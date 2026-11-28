@@ -1,5 +1,11 @@
 # Step 14 mover migration manifest
 
+## Test ID rename, 2026-11-28
+
+| Former | Replacement | Compatibility and reason |
+| --- | --- | --- |
+| Native descriptor `CME` (CME shock evolution, `component_tests.cpp`, added by 2a28f9b on 2026-11-24) | `CME01`; `main.cpp` prepared-input defaults and the Table entry `SEP--CME-shock-evolution` (`--test CME01`) follow it | Every catalog ID must contain a digit (`test/routine_fixtures.py`, `test/run_tests.py`). The parser rejected `CME` and stopped the complete `run_tests.py --all` run, including CV10–CV12 and IV06, from 2026-11-24. `--test CME` and `--test cme-shock-evolution` (case-insensitive) still map to `CME01` in `util/sep_cli.cpp`; `CME` is deprecated and may be removed after a documented interval. |
+
 ## Stage-8/9 admission and execution interfaces
 
 | Existing interface | Change | Compatibility / reason |

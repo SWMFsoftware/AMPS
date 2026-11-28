@@ -39,7 +39,15 @@ evolution.
    runner; IV06 is to be rewritten with a computed resonance or retired.
 
 Next step, not started: the independent stopped benchmarks and negative
-controls of design section 8.
+controls of design section 8. The detailed plan for that step (phase A1,
+proposed FWE01–FWE03), the one-bin constrained kernel after it (A2, FWE04–FWE09)
+and the two-branch audit (B0–B5) is
+[SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md).
+Its audit found that the nightly `run-tests` step, which runs CV10–CV12 and
+IV06 with every other linked test, stopped after 0 s from 2026-11-24 on: the
+catalog parser rejected the descriptor ID `CME` (2a28f9b), which has no
+digit. The descriptor is now `CME01`; `--test CME` and `--test
+cme-shock-evolution` still select it.
 
 ## Real-event SEP tests, 2013-04-11 event, 2026-11-25
 
@@ -144,7 +152,7 @@ Evidence is in `/data/vtenishe/TEST/sep-cme-event-input-20261124.ERDXGP/`.
 
 `SEP--CME-shock-evolution` is registered in the legacy Table under the SEP
 family. Python prepares an HCI/SI fit from 332 manufactured calibrated
-picks. `./amps --test CME` loads that event and uses the shared C++ geometry,
+picks. `./amps --test CME01` (named `CME` until 2026-11-28) loads that event and uses the shared C++ geometry,
 upstream, drag and MHD jump kernels at fixed 1200 s query intervals. The
 initial frame and all fifteen steps carry 49 rays each. The final reference
 at 18000 s has 37 solved fast shocks and 12 subfast rays. The

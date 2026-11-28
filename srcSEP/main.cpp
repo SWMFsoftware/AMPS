@@ -220,7 +220,7 @@ int main(int argc,char **argv) {
     // The legacy CME test prepares its own event in the run directory before
     // entering MPI. Resolve these defaults before the test runner changes
     // to rank-local scratch. Explicit reviewed paths use the normal CLI.
-    if (selectedComponentTests.size() == 1 && selectedComponentTests.front()->id == "CME" &&
+    if (selectedComponentTests.size() == 1 && selectedComponentTests.front()->id == "CME01" &&
         testContext.inputPath.empty()) {
       testContext.inputPath = "prepared.event";
       testContext.artifactDirectory = "shock-trace";

@@ -1,8 +1,11 @@
 # CME shock evolution regression
 
 The legacy AMPS Table entry is `SEP--CME-shock-evolution` in the SEP family.
-The standalone srcSEP case ID is `CME`. The descriptive CLI alias is
-`--test cme-shock-evolution`.
+The standalone srcSEP case ID is `CME01`. The descriptive CLI alias is
+`--test cme-shock-evolution`; the former ID `CME` (2026-11-24 to 2026-11-28)
+is still accepted as a deprecated alias. It became `CME01` because every
+catalog ID must contain a digit: the native catalog parser rejected `CME`
+and stopped the whole linked-test run.
 
 From an installed AMPS checkout, regenerate the legacy targets after a Table
 change and then run the case.
@@ -69,7 +72,7 @@ the snapshots, with the prepared event in that directory.
 /usr/bin/python3 srcSEP/test/cme_shock_evolution/regression.py prepare /path/to/run/prepared.event \
   --data srcSEP/test/cme_shock_evolution/observations.json --issue 2026-10-06T03:10:00Z --legacy
 cd /path/to/run
-/path/to/amps --test CME
+/path/to/amps --test CME01
 ```
 
 The default output directory is `shock-trace`. To select explicit paths, pass

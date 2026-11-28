@@ -589,7 +589,7 @@ Run=
 >>>@# Exercise the same fitter on archive rays. This event tests refusal of a fit on the SSE width boundary.
 >>>@OBS=srcSEP/test/cme_shock_evolution/observed_2020_11_29; PYTHONDONTWRITEBYTECODE=1 "$${AMPS_CME_PYTHON:-/usr/bin/python3}" srcSEP/test/cme_shock_evolution/regression.py check-archived-observations "$(TESTSEP--CME-shock-evolutionDIR)/observed-2020-11-29.json" --data "$(TESTSEP--CME-shock-evolutionDIR)/packed-observations.json" --sources "$$OBS/sources.json" --reference "$$OBS/observations.json" --issue 2026-11-24T12:00:00Z
 >>>@PYTHONDONTWRITEBYTECODE=1 "$${AMPS_CME_PYTHON:-/usr/bin/python3}" srcSEP/test/cme_shock_evolution/regression.py prepare "$(TESTSEP--CME-shock-evolutionDIR)/prepared.event" --data srcSEP/test/cme_shock_evolution/observations.json --issue 2026-10-06T03:10:00Z --legacy
->>>cd "$(TESTSEP--CME-shock-evolutionDIR)" && $(MPIRUN) ./amps --test CME
+>>>cd "$(TESTSEP--CME-shock-evolutionDIR)" && $(MPIRUN) ./amps --test CME01
 >>>@touch "$(TESTSEP--CME-shock-evolutionDIR)/shock-trace.completed"
 >>>@echo "test_SEP--CME-shock-evolution_run... done" >> test_SEP--CME-shock-evolution.diff
 

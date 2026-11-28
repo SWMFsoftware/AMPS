@@ -55,7 +55,9 @@ target with per-particle residual-hazard clocks, and the Stage 12 SWCME1D
 `SHOCK_ONLY` material profile as the first coupled-case background. The
 retained two-branch model below is a regression baseline only: its tests
 describe software behavior and are not run as qualification of self-excited
-waves. The next step is the independent stopped benchmarks of design section 8.
+waves. The next step is the independent stopped benchmarks of design section 8;
+the algorithms, tests and gates of that step and the following ones are in
+[the validation plan](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md).
 
 ## Four-spectrum WKB boundary and material-tube contract
 

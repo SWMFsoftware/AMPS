@@ -14,6 +14,12 @@ solver: fixed-W versus constrained drift, positivity, sharp spectral
 interfaces, finite-weight noise, combined event timing and physical versus
 canonical momentum must all be resolved before production qualification.
 
+[SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
+plans the next steps of that design and of the retained two-branch baseline:
+the stopped benchmarks and the one-bin constrained kernel with their proposed
+FWE tests, and the gate-by-gate audit of CV10–CV12 and IV06. It is a plan; it
+implements nothing.
+
 The source-owned finite-amplitude experiment is documented in
 [FINITE_AMPLITUDE_RESPONSE_STUDY.md](FINITE_AMPLITUDE_RESPONSE_STUDY.md).
 It reuses the same equilibrium/constants helper, adds explicit monoenergetic

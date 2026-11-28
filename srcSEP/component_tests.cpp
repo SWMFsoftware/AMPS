@@ -1077,12 +1077,17 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
         SEP::Testing::SwcmeImprovementDescriptors();
     descriptors.insert(descriptors.end(), swcme_descriptors.begin(),
                        swcme_descriptors.end());
-    // The legacy Table prepares this input with Python before choosing CME.
+    // The legacy Table prepares this input with Python before choosing CME01.
     // Keep the prepared-input case explicit in the native catalog. Only the
     // designated MPI writer touches shared evidence. Registry reduction owns
     // the final status, so a failed root callback fails every participant.
+    // The ID was "CME" from 2a28f9b (2026-11-24) to 2026-11-28. Every catalog
+    // ID contains a digit (test/routine_fixtures.py, test/run_tests.py): the
+    // catalog parser rejected "CME" and stopped the whole linked-test run, so
+    // it became CME01. sep_cli.cpp maps the old selector and the descriptive
+    // alias to this ID (MIGRATION_MANIFEST.md).
     SEP::Testing::Descriptor cme;
-    cme.id = "CME";
+    cme.id = "CME01";
     cme.name = "CME shock evolution";
     cme.group = "cme-shock-evolution";
     cme.description = "Trace a Python-prepared CME shock at 20-minute epochs through five hours.";

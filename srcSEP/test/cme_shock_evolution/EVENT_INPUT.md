@@ -8,12 +8,12 @@ fitted event for the linked srcSEP diagnostic.
 /usr/bin/python3 srcSEP/test/cme_shock_evolution/regression.py prepare /path/to/run/prepared.event \
   --data /path/to/event/observations.json --issue 2012-05-17T02:45:00Z
 
-/path/to/amps --test CME \
+/path/to/amps --test CME01 \
   --test-input /path/to/run/prepared.event --test-output-dir /path/to/run/shock-trace
 ```
 
 Use your event's issue time and a fresh output directory. The date above is
-an example. `--test CME` on its own reads `prepared.event` and writes
+an example. `--test CME01` on its own reads `prepared.event` and writes
 `shock-trace/` in the working directory.
 
 The [29 November 2020 observation package](observed_2020_11_29/README.md)

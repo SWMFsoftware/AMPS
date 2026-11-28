@@ -539,8 +539,9 @@ void PrintHelp(const char* program_name, std::ostream& out) {
       << "  " << exe << " --run-test-manager\n"
       << "  " << exe << " --list-tests\n"
       << "  " << exe << " --test DXX01 --test=TURB01\n"
-      << "  " << exe << " --test CME --test-input prepared.event --test-output-dir shock-trace\n"
-      << "    cme-shock-evolution is the descriptive alias for CME.\n"
+      << "  " << exe << " --test CME01 --test-input prepared.event --test-output-dir shock-trace\n"
+      << "    cme-shock-evolution is the descriptive alias for CME01; the former ID CME\n"
+      << "    is still accepted (deprecated).\n"
       << "  " << exe << " --test-group parker\n"
       << "  " << exe << " --all-tests --test-json results.json --test-junit results.xml\n"
       << "  " << exe << " --test CV01 --test-input CV01-native.args --test-output-dir evidence/CV01\n"
@@ -756,7 +757,11 @@ bool ParseCommandLine(int argc, char** argv, Options& options,
       if (option_name == "--test") {
         // Normalize the descriptive alias to the one authoritative ID before
         // registry selection. It can share the same prepared-input contract.
-        if (ToLower(selector) == "cme-shock-evolution") selector = "CME";
+        // "CME" is the deprecated former ID (2026-11-24 to 2026-11-28); it
+        // stays accepted, case-insensitively like the alias, so existing
+        // commands keep selecting the same case (MIGRATION_MANIFEST.md).
+        const std::string lowered = ToLower(selector);
+        if (lowered == "cme-shock-evolution" || lowered == "cme") selector = "CME01";
         options.testIds.push_back(selector);
       }
       else if(option_name=="--test-group")options.testGroups.push_back(selector);

@@ -522,7 +522,10 @@ nothing and qualify nothing.
    retired). It is not a production closure for self-excited waves.
 
 The first implementation step is section 9 (a): the independent stopped
-benchmarks and negative controls of section 8.
+benchmarks and negative controls of section 8. Its detailed plan, and that of
+section 9 (b), is
+[SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
+(phases A1 and A2).
 
 Already fixed and **not** questions to reopen: magnetic-only storage and
 `E_wave=2 W`, four independent spectra, the real-wave QLT normalization,
