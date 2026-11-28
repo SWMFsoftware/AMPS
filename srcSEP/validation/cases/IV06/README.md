@@ -1,21 +1,30 @@
-# IV06 — coupled self-generated turbulence feedback
+# IV06 legacy scalar turbulence feedback diagnostic
 
-IV06 implements the plan's three-control experiment: frozen turbulence,
-one-way streaming-driven growth, and two-way growth plus production pitch-angle
-scattering. A narrow beam drives one registered resonant bin. Increased wave
-energy raises `D_mumu`; the resulting isotropization reduces streaming and
-self-limits subsequent growth.
+This Extended software regression retains the selector `IV06` and uses one
+branch-integrated wave energy `W = E+` [J]. The frozen control keeps particle
+pitches and wave energy fixed. The one-way control applies a prescribed
+deposit `Delta W = W expm1(2 gamma mean(mu) dt)` through the linked turbulence
+core. Time is in seconds and `gamma` is in inverse seconds. The two-way
+control also scatters pitches at fixed momentum with
+`D_mumu = D0 (W/W0) (1-mu^2)` [s⁻¹]. The streaming proxy is the dimensionless
+sum of particle pitch cosines.
 
-The early one-way rate is checked against the CV11 exponential law, while the
-coupled timeline compares streaming with the one-way control. Every requested
-growth increment is submitted through the production turbulence core as a
-pending particle-to-wave exchange. A closed reservoir removes the amount that
-the production ledger reports as applied (rather than assuming that the full
-request survived its positivity policy), so both the wave-only ledger residual
-and the combined particle-plus-wave energy invariant are saved for audit.
-Gates also require unchanged frozen waves and exact resonant-bin localization.
-The PNG/EPS timeline shows the causal reduction; raw rows retain anisotropy,
-streaming, `D_mumu`, wave energy, combined closure, and wave-ledger closure.
+The deposit is debited from a separate scalar reserve. The recorded sum of
+wave energy and reserve checks bookkeeping. The recorded `resonant_bin`
+is the fixture constant 3. The plots compare the one-way and two-way controls,
+and the raw CSV retains their anisotropy, streaming, scattering, and ledgers.
+Both linked and aggregate reports carry the label
+`retired scalar implementation, not IV06 evidence` alongside the outcome.
+The original physics requirement remains open for the four-spectrum model.
+The legacy two-branch model is maintained for independent paired comparisons
+with its actual particle–wave path.
 
-Run: `python3 test/run_tests.py --amps /path/to/amps --validation-case IV06
---output-dir test_output/IV06`.
+Use a serial linked srcSEP executable.
+
+```sh
+python3 test/run_tests.py --amps /path/to/amps --validation-case IV06 \
+  --output-dir test_output/IV06
+```
+
+`--all` includes this diagnostic. The required `--routine` campaign consists
+of the Routine descriptors.

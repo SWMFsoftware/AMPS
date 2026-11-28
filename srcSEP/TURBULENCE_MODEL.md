@@ -53,11 +53,12 @@ with the constrained interacting jump approximation, the phase-population
 finite-volume system only as its independent reference, the continuum QLT
 target with per-particle residual-hazard clocks, and the Stage 12 SWCME1D
 `SHOCK_ONLY` material profile as the first coupled-case background. The
-retained two-branch model below is a regression baseline only: its tests
-describe software behavior and are not run as qualification of self-excited
-waves. The next step is the independent stopped benchmarks of design section 8;
-the algorithms, tests and gates of that step and the following ones are in
-[the validation plan](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md).
+four-spectrum model is the production target. Maintain the legacy two-branch
+model for controlled cross-model validation and software regression. The
+first paired case requires reviewed model inputs, normalization, and common
+diagnostics. The independent stopped benchmarks of design section 8 are the
+next step in production qualification.
+[Validation plan](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
 
 ## Four-spectrum WKB boundary and material-tube contract
 
@@ -281,6 +282,37 @@ advance a mover stream. `EvidenceHashHex` hashes the canonical reduced result;
 PAR01–PAR05 require the same hash across synthetic worker and rank layouts.
 
 ## Verification
+
+`make -C srcSEP test-finite-wave-energy-unit` from the AMPS checkout runs
+the stopped collision references and keyed jump-process checks. FWE01
+compares the stimulated normal form `L f=q W f''` with its continuum and
+discrete exit-time solutions. FWE02 detects the extra drift introduced by
+differentiating the constrained wave energy. FWE03 checks the one-bin
+scale and speed reference independently of the collision kernel. Its
+Gauss–Kronrod and tanh–sinh quadratures report plasma-frame exit times and
+numerical error estimates. The same callbacks are selectable with
+`./amps --test-group FWE` in a configured srcSEP executable.
+[Frozen benchmark contract](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#3-phase-a1-stopped-references-and-the-normal-form-harness-next-step)
+
+`util/sep_finite_wave_jump.*` implements the private A2 one-bin proposal.
+`PrepareOneBin` obtains the orbit and connected pitch interval from RC.
+`PrepareFiniteWaveStep` constructs the feasible neighbors and solves
+`q_+ h_+ - q_- h_- = b_fixed` and
+`q_+ h_+^2 + q_- h_-^2 = 2 D` in plasma-frame seconds. The drift takes the
+pitch derivative at fixed magnetic energy. Every selectable target contains
+a checked represented-particle transfer and an independently audited
+binary64 wave change. A nonzero transfer lost in either storage domain
+returns `Unresolved` before event selection.
+
+`AdvanceOneBin` returns a private particle/bin candidate and complete keyed
+clock state. Its optical-depth anchor and absolute deadline preserve event
+times across cuts of one constant-rate interval. A real rate change carries
+the integrated residual to a new anchor. At exact depletion the stimulated
+operator pauses with zero rates. FWE04–FWE09 exercise conservation, resonance
+normalization, convergence, wrong drift, depletion, and exact clock replay.
+Spectral interfaces, shared-bin rate updates, material coupling, and native
+publication remain the later qualification phases.
+[One-bin contract](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#4-phase-a2-the-one-bin-constrained-jump-kernel)
 
 ```sh
 make test-turbulence-core-unit

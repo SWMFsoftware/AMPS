@@ -1214,6 +1214,79 @@ PARK01 | parker | duplicate
             self.assertEqual(completed.returncode, 2, completed.stdout)
             self.assertIn("linked srcSEP/AMPS executable is missing", completed.stdout)
 
+    def test_iv06_extended_diagnostic_preserves_explicit_and_all_results(self):
+        """Check the evidence label and routing independently of the model.
+
+        The injected outcomes are software-only. A successful scalar
+        diagnostic stays PASS, a failed comparison stays FAIL, and a runner
+        error stays ERROR, all with the same non-gating evidence scope.
+        """
+        specification = importlib.util.spec_from_file_location(
+            "srcsep_iv06_case_boundary", CASE_RUNNER)
+        cases = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(cases)
+        runner = _load_runner_module()
+        descriptor = next(row for row in cases._registry() if row["id"] == "IV06")
+        label = "retired scalar implementation, not IV06 evidence"
+        self.assertEqual(descriptor["runtime_class"], "extended")
+        self.assertEqual(descriptor["report_label"], label)
+        with tempfile.TemporaryDirectory(prefix="srcsep-iv06-software-") as temporary:
+            root = Path(temporary)
+            executable = root / "software-only"
+            executable.write_text("software-only")
+            args = SimpleNamespace(amps=str(executable), model_args=[], mpi_np=None,
+                                   mpiexec="mpiexec", timeout=None)
+
+            def discovery(_executable, _arguments, cwd):
+                (cwd / "discovery.log").write_text(
+                    "ID | group | class | initialization | build modes | description\n"
+                    "IV06 | integrated-manufactured | extended | none | software-only | fixture\n")
+                return ["IV06"]
+
+            def portfolio(command, _cwd, _log, _environment, _timeout):
+                self.assertEqual(Path(command[1]), CASE_RUNNER)
+                self.assertEqual(command[command.index("--case") + 1], "IV06")
+                output = Path(command[command.index("--output-dir") + 1])
+                return cases.run(["IV06"], output, None, executable, None)
+
+            def fixture(**_kwargs):
+                if status == "ERROR":
+                    raise RuntimeError("software-only execution failure")
+                return {
+                    "id": "IV06", "status": status,
+                    "message": "software-only fixture result",
+                    "configuration": ["software_only=true"], "elapsed_seconds": 0,
+                    "seed": None, "metrics": [], "artifacts": [],
+                }
+
+            with mock.patch.object(cases, "_verify_linked_registry"), \
+                 mock.patch.object(cases, "_load_entrypoint",
+                                   return_value=SimpleNamespace(run_case=fixture)), \
+                 mock.patch.object(runner, "_discover_all_ids", side_effect=discovery), \
+                 mock.patch.object(runner, "_run_routine_tests") as routine, \
+                 mock.patch.object(runner, "_run_streaming", side_effect=portfolio), \
+                 mock.patch("sys.stdout", new_callable=io.StringIO):
+                for status, expected_code in (("PASS", 0), ("FAIL", 1), ("ERROR", 2)):
+                    with self.subTest(status=status):
+                        explicit = root / (status + "-explicit")
+                        self.assertEqual(cases.run(["IV06"], explicit, None, executable, None),
+                                         expected_code)
+                        aggregate = root / (status + "-all")
+                        aggregate.mkdir()
+                        code, combined, _commands = runner._run_all_tests(
+                            args, aggregate, aggregate / "test-run.log")
+                        self.assertEqual(code, expected_code)
+                        for report in (explicit / "srcsep-tests.json", combined):
+                            result, = json.loads(report.read_text())["results"]
+                            self.assertEqual(result["status"], status)
+                            self.assertTrue(result["message"].startswith(label))
+                            self.assertEqual(result["runtime_class"], "extended")
+                            self.assertEqual(result["evidence_class"],
+                                             "legacy-software-regression")
+                            self.assertEqual(result["release_status"], "diagnostic-only")
+                            self.assertIn(label, report.with_suffix(".xml").read_text())
+                routine.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

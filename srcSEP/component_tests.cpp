@@ -24,6 +24,8 @@
 #include "util/sep_population_native_validation.h"
 #include "util/sep_conservation_resampling_validation.h"
 #include "util/sep_resonant_collision_validation.h"
+#include "util/sep_finite_wave_validation.h"
+#include "util/sep_finite_wave_jump_validation.h"
 #include "util/sep_checkpoint_native_validation.h"
 #include "util/sep_source_native_validation.h"
 #include "util/sep_maxwellian_native_validation.h"
@@ -704,7 +706,19 @@ SEP::Testing::Result RunIV02LinkedModel() { return RunLinkedControlledModel("IV0
 SEP::Testing::Result RunIV03LinkedModel() { return RunLinkedControlledModel("IV03"); }
 SEP::Testing::Result RunIV04LinkedModel() { return RunLinkedControlledModel("IV04"); }
 SEP::Testing::Result RunIV05LinkedModel() { return RunLinkedControlledModel("IV05"); }
-SEP::Testing::Result RunIV06LinkedModel() { return RunLinkedControlledModel("IV06"); }
+SEP::Testing::Result RunIV06LinkedModel() {
+  // Preserve the actual model-stage status, metrics, and diagnostic artifacts.
+  // The historical check evolves one integrated E+ [J] using a seeded growth
+  // rate and debits a separate scalar reservoir. Its successful execution
+  // establishes a software regression result for that calculation.
+  auto result = RunLinkedControlledModel("IV06");
+  const std::string scope = "retired scalar implementation, not IV06 evidence";
+  result.message = scope + " | " + result.message;
+  result.configuration.push_back("evidence_scope=" + scope);
+  result.configuration.push_back("evidence_class=legacy-software-regression");
+  result.configuration.push_back("release_status=diagnostic-only");
+  return result;
+}
 SEP::Testing::Result RunXM01LinkedModel() { return RunLinkedControlledModel("XM01"); }
 SEP::Testing::Result RunXM02LinkedModel() { return RunLinkedControlledModel("XM02"); }
 SEP::Testing::Result RunXM03LinkedModel() { return RunLinkedControlledModel("XM03"); }
@@ -769,7 +783,8 @@ SEP::Testing::Descriptor MakeControlledValidationDescriptor(
 
 SEP::Testing::Descriptor MakeIntegratedValidationDescriptor(
     const char* id, const char* name, const char* description,
-    SEP::Testing::TestCallback callback) {
+    SEP::Testing::TestCallback callback,
+    SEP::Testing::RuntimeClass runtime = SEP::Testing::RuntimeClass::Routine) {
   // Integrated manufactured cases exercise several production operators in
   // one controlled scenario.  Give them their own registry group so users can
   // select the IV campaign independently from the single-operator CV cases
@@ -777,7 +792,7 @@ SEP::Testing::Descriptor MakeIntegratedValidationDescriptor(
   SEP::Testing::Descriptor descriptor = MakeDescriptor(
       id, name, "integrated-manufactured", description,
       SEP::Testing::InitializationLevel::None,
-      SEP::Testing::RuntimeClass::Routine, "fixed case seed from reviewed input",
+      runtime, "fixed case seed from reviewed input",
       "isolated process and artifact directory; immutable synthetic input",
       callback);
   // Each IV callback writes a single deterministic evidence table before the
@@ -1046,6 +1061,17 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
     const auto resonant_descriptors=SEP::Testing::ResonantCollisionDescriptors();
     descriptors.insert(descriptors.end(),resonant_descriptors.begin(),
                        resonant_descriptors.end());
+    // These stopped-process cases use the same callbacks as the dependency-light
+    // runner. Each native rank executes an independent, identically keyed
+    // verification fixture and writes only within its own artifact context.
+    const auto finite_wave_descriptors=SEP::Testing::FiniteWaveEnergyDescriptors();
+    descriptors.insert(descriptors.end(),finite_wave_descriptors.begin(),
+                       finite_wave_descriptors.end());
+    // Candidate one-bin proposals remain private on each native test rank.
+    // Their reference-only counterparts can also link without this kernel.
+    const auto finite_wave_jump_descriptors=SEP::Testing::FiniteWaveJumpDescriptors();
+    descriptors.insert(descriptors.end(),finite_wave_jump_descriptors.begin(),
+                       finite_wave_jump_descriptors.end());
     const auto checkpoint_descriptors=SEP::Testing::CheckpointNativeDescriptors();
     descriptors.insert(descriptors.end(),checkpoint_descriptors.begin(),
                        checkpoint_descriptors.end());
@@ -1165,8 +1191,10 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
           "Remap a uniform state through stretching, compression, and sinusoidal segment motion and verify free-stream preservation.", RunIV04LinkedModel),
       MakeIntegratedValidationDescriptor("IV05", "Moving shock crossing and acceleration",
           "Compare stationary/moving shock frames, interpolated crossings, node coincidence, and the CV09 DSA reference.", RunIV05LinkedModel),
-      MakeIntegratedValidationDescriptor("IV06", "Coupled self-generated turbulence feedback",
-          "Compare frozen, one-way, and two-way scattering/growth controls with resonant and total-energy evidence.", RunIV06LinkedModel),
+      MakeIntegratedValidationDescriptor(
+          "IV06", "Legacy scalar turbulence feedback diagnostic",
+          "Retired scalar implementation, not IV06 evidence.",
+          RunIV06LinkedModel, SEP::Testing::RuntimeClass::Extended),
       MakeCrossModelValidationDescriptor("XM01", "Independent focused-transport PDE solver comparison",
           "Compare linked production characteristics with an independent conservative finite-volume solver for streaming, scattering, focusing, adiabatic momentum change, and their combination.", RunXM01LinkedModel),
       MakeCrossModelValidationDescriptor("XM02", "Published M-FLAMPA Parker-spiral comparison",

@@ -15,10 +15,11 @@ interfaces, finite-weight noise, combined event timing and physical versus
 canonical momentum must all be resolved before production qualification.
 
 [SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
-plans the next steps of that design and of the retained two-branch baseline:
-the stopped benchmarks and the one-bin constrained kernel with their proposed
-FWE tests, and the gate-by-gate audit of CV10–CV12 and IV06. It is a plan; it
-implements nothing.
+tracks the stopped FWE01–FWE03 benchmarks, the one-bin constrained kernel
+and its FWE04–FWE09 gates, and the legacy two-branch comparison work.
+FWE01–FWE03 exercise the independent stopped references and numerical
+harness. The plan and [development status](../../STATUS.md) record the
+evidence and scope of each qualified phase.
 
 The source-owned finite-amplitude experiment is documented in
 [FINITE_AMPLITUDE_RESPONSE_STUDY.md](FINITE_AMPLITUDE_RESPONSE_STUDY.md).

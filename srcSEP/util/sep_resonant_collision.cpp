@@ -257,6 +257,47 @@ Resonance EvaluateResonance(const Spectrum& s,const Orbit& o,double pitch) {
   return result;
 }
 
+ResonancePitchInterval MapResonancePitchInterval(const Spectrum& spectrum,
+    const Orbit& orbit,Helicity helicity,std::size_t bin) {
+  ResonancePitchInterval result;
+  result.status=ValidateSpectrum(spectrum);
+  if(!result.status.ok())return result;
+  result.status=ValidateOrbit(orbit);
+  if(!result.status.ok())return result;
+  if((helicity!=Helicity::Left&&helicity!=Helicity::Right)||
+      bin>=spectrum.kEdgesPerM.size()-1) {
+    result.status=Error("invalid bin or helicity for mapped collision interval");
+    return result;
+  }
+  if(orbit.stationaryInWaveFrame) {
+    result.status=Status::Error(StatusCode::OutOfDomain,
+        "stationary wave-frame particle has no finite resonance interval");
+    return result;
+  }
+  // k_res=k_star/|zeta| [1/m]. The two positive edges map in reverse
+  // order to |zeta|, then intersect the physical pitch range |zeta|<=1.
+  // Its sign follows the same signed-charge helicity convention as
+  // EvaluateResonance. This exposes geometry without inventing bin power
+  // or assigning the shared edge to a transmission process.
+  const double scale=ResonanceScale(spectrum,orbit);
+  const double minimum=scale/spectrum.kEdgesPerM[bin+1];
+  const double maximum=std::min(1.0,scale/spectrum.kEdgesPerM[bin]);
+  if(!Positive(scale)||!Positive(minimum)) {
+    result.status=Status::Error(StatusCode::UnresolvedCoefficient,
+        "finite-band resonance boundary is outside pitch resolution");
+    return result;
+  }
+  if(!(minimum<maximum)) {
+    result.status=Status::Error(StatusCode::OutOfDomain,
+        "wavenumber bin has no interior wave-frame pitch support");
+    return result;
+  }
+  const bool positive=(orbit.chargeC>0)==(helicity==Helicity::Right);
+  result.lowerWavePitch=positive?minimum:-maximum;
+  result.upperWavePitch=positive?maximum:-minimum;
+  return result;
+}
+
 GeneratorResult BuildGenerator(const Spectrum& s,const Orbit& o,std::size_t count) {
   GeneratorResult result;result.status=ValidateDomain(s);if(!result.status.ok())return result;
   result.status=ValidateOrbit(o);if(!result.status.ok())return result;

@@ -709,8 +709,8 @@ single-epoch bundle to make live evolution appear available.
   families and observational qualification require their own completed
   contracts; none is supplied by a new backend adapter. The route to the
   local-wave-evolution and feedback contract (self-excited Alfvén turbulence:
-  the four-spectrum particle/wave exchange and the retained two-branch
-  baseline) is planned in
+  the four-spectrum particle/wave exchange for production and the legacy
+  two-branch model for cross-model validation) is planned in
   [SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md);
   it changes nothing in stages 0–21.
 - Keep existing references, physical bounds, acceptance criteria and test IDs.

@@ -298,6 +298,15 @@ def run(selected_ids: Sequence[str], output_dir: Path,
         if not isinstance(result, dict):
             raise CaseRunnerError(f"{case_id} run_case() did not return a result object")
         result["id"] = case_id
+        if "report_label" in descriptor:
+            # The registry owns scientific scope. Apply its label after the
+            # child returns so execution errors and scored results carry the
+            # same scope into detached reports and nightly aggregation. The
+            # status, exit code, metrics and artifacts remain child evidence.
+            label = descriptor["report_label"]
+            result["message"] = f"{label} | {result.get('message', 'no diagnostic')}"
+            for key in ("runtime_class", "evidence_class", "release_status"):
+                result[key] = descriptor[key]
         results.append(result)
         case_records.append({
             "id": case_id,

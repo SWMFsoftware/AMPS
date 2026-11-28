@@ -1,7 +1,7 @@
 # Self-excited Alfvén turbulence: validation plan for the next steps
 
-Written 2026-11-28. This is a plan. It implements nothing and qualifies
-nothing. The user accepted its decisions on 2026-11-28 (section 7): the test
+Written 2026-11-28. The plan records predeclared gates and the evidence
+for completed phases. The user accepted its decisions on 2026-11-28 (section 7): the test
 IDs FWE01–FWE09 in group `FWE`, the statistical convention with Monte-Carlo
 sampling on the coarsest mesh only, convergence bands derived and frozen
 before the first run, the retirement of the scalar IV06 implementation as
@@ -14,35 +14,38 @@ evolution throughout this plan.
 The plan covers the two tracks the user selected on 2026-11-28
 ([STATUS.md](../../STATUS.md#self-consistent-turbulence-decisions-2026-11-28)):
 
-- **Track A, the four-spectrum model.** Build the independent stopped
-  benchmarks of the finite-wave-energy design and then the one-bin
-  constrained jump kernel they are designed to test.
-- **Track B, the retained two-branch model.** Audit CV10–CV12 against their
-  original acceptance gates as a regression baseline, restore their routine
-  run, and rewrite or retire IV06.
+- **Track A, the four-spectrum production model.** Build the independent
+  stopped benchmarks of the finite-wave-energy design and then the one-bin
+  constrained jump kernel they are designed to test. Complete production
+  qualification through the later Track A gates.
+- **Track B, the legacy two-branch comparator.** Maintain the integrated and
+  wave-number-resolved implementations for cross-model validation. Audit
+  CV10–CV12 against their original acceptance gates as software regressions
+  and retain the scalar IV06 fixture as a diagnostic under B4. Define the
+  paired comparisons in section 6.4.
 
 ## 1. Position in the development roadmap
 
 | Roadmap document | Item | What this plan contributes |
 |---|---|---|
-| [development_requirements.json](../development_requirements.json) | **DEV11** "Retain, stabilize and validate self-consistent Alfvén turbulence" (partial / not-assessed) | Track A builds the first verified pieces of the exchange law that DEV11's gate "resolve physical energy and exchange laws" needs; Track B supplies the retained-model regression evidence. |
+| [development_requirements.json](../development_requirements.json) | **DEV11** "Retain, stabilize and validate self-consistent Alfvén turbulence" (partial / not-assessed) | Track A builds and qualifies the production closure. Track B maintains the legacy comparator and its software regressions. |
 | same | **CP05** "Verify native particle-wave exchange and persistent turbulence ownership" (partial / not-assessed) | Track A phases A1–A2 are the first two steps of the CP05 collision sequence (design section 9 (a), (b)). |
 | same | **Q04** finite wave budgets (partially resolved 2026-11-28) | Track A implements the selected continuum-QLT treatment: feasible targets before hazards, `W=0` absorbing, typed Unresolved. |
 | same | **CP04** wave-energy meaning and normalization | Track A reuses the adopted RC normalization (`2 mu0 W_B`, one-helicity `P_h`) and does not redefine it. |
 | same | **CV10, CV11, CV12** (present-unassessed / not-assessed) | Track B audits them as the retained-model baseline. |
-| same | **IV06** "Coupled self-generated turbulence feedback" (partial / incomplete) | Track B rewrites or retires the current scalar version; the four-spectrum IV06-equivalent comes after Track A phase A5 (section 4.3). |
+| same | **IV06** "Coupled self-generated turbulence feedback" (partial / incomplete) | Track B moves the scalar fixture to diagnostic use. The four-spectrum IV06-equivalent comes after Track A phase A6 (section 5). |
 | [FINITE_WAVE_ENERGY_COLLISION_DESIGN.md](FINITE_WAVE_ENERGY_COLLISION_DESIGN.md) | Sections 2–4, 8, 9 (a)–(f), 10 | Track A phases A1 = section 9 (a), A2 = section 9 (b); A3–A6 list (c)–(f). |
 | [WAVE_EVOLUTION_CONTRACT_REVIEW.md](WAVE_EVOLUTION_CONTRACT_REVIEW.md) | Independent qualification sequence, step 6 "Coupled particles" | Track A is the collision half of step 6; steps 1–5 are already covered at component level by WKB01–08 and MTG01–06. |
 | [TURBULENCE_MODEL.md](../../TURBULENCE_MODEL.md) | Four-spectrum contract; retained two-branch model | Both tracks. |
 | [INTEGRATION_ROADMAP_STANDALON.md](../../INTEGRATION_ROADMAP_STANDALON.md) | "Prescribed read-only turbulence remains the first integration target. Local wave evolution, feedback ... require their own completed contracts" | This plan is the route to that separate wave-feedback contract. It changes nothing in stages 0–21. |
-| [STATUS.md](../../STATUS.md) | Self-consistent turbulence decisions, 2026-11-28 | The "next step" named there is phase A1. |
+| [STATUS.md](../../STATUS.md) | Self-consistent turbulence decisions, 2026-11-28 | Records the A1, A2 and scalar-IV06 evidence. |
 
 Order of the work and its gates:
 
 ```text
-A1 stopped references + normal-form harness (FWE01-FWE03)      <- next step
+A1 stopped references + normal-form harness (FWE01-FWE03)      PASS
  |  gate: FWE01-FWE03 PASS, strict + ASan/UBSan, native two-rank callbacks
-A2 one-bin constrained jump kernel, no native publication (FWE04-FWE09)
+A2 one-bin constrained jump kernel, no native publication (FWE04-FWE09) PASS
  |  gate: FWE04-FWE09 PASS; derived convergence orders met
 A3 sharp two-bin interface, empty band and 90-degree gap        (design 9 (c))
 A4 two branches sharing waves; weight convergence               (design 9 (d))
@@ -53,9 +56,10 @@ A6 one native transaction with atomic publication               (design 9 (f))
 B0 restore the nightly run-tests step (stopped since 11-24 by the "CME" ID)
 B1 record the gate-by-gate audit of CV10-CV12 and IV06 (section 6.2)
 B2 make their checks able to fail where the model has the capability
-B3 record the gate items the retained model cannot meet
-B4 IV06: retire the scalar version or rewrite it (user decision)
+B3 record the gate items the retained cases cannot verify
+B4 IV06: move the scalar fixture to Extended diagnostic use
 B5 keep per-case metric values in the nightly archive
+   paired comparisons: prepare both paths and run a reviewed common case (section 6.4)
 ```
 
 Only A1 and A2 are specified in full here; they are the next steps. A3–A6 are
@@ -218,8 +222,70 @@ this must be shown numerically, not assumed (task A1.4). The bin edges
 which contains `[l, r]`. These are mathematical test coordinates, not
 production parameters or physical limits (design section 8.2).
 
+Here `A0` is in kg/m, the phase Jacobian `J` in kg² m/s,
+the anchored scale `s` in m/kg, and the speed density `J/W` in kg s/m.
+Their product in the Green integral is in plasma-frame seconds.
+
+The user approved the controlled RC/FCT fixture for FWE03 and FWE05–FWE07.
+The reference uses the following declared SI inputs from
+`sep_resonant_collision_validation.cpp` and
+`sep_frozen_collision_transaction_validation.cpp`:
+
+| Input | Value |
+|---|---:|
+| Proton mass | `1.67262192369e-27 kg` |
+| Proton charge | `+1.602176634e-19 C` |
+| Speed of light | `299792458 m/s` |
+| Fixture permeability | `1.256637062e-6 H/m` |
+| Mean magnetic field | `5e-9 T` |
+| Along-B Alfvén speed `u` | `4e5 m/s` |
+| Cell volume | `1e6 m^3` |
+| Plasma-frame orbit-source speed and pitch cosine | `2e7 m/s`, `0.4` |
+| Statistical weight `w` | `1e6` represented protons |
+
+Construct the orbit from the source speed and pitch with the exact Lorentz
+transformation: `p_parallel' = Gamma (p_parallel - u E/c^2)`,
+`p_perp' = p_perp`. Use its `p'` and `E'` at the declared test starting
+pitch `zeta0=1/2`. Set `W0=a(r-zeta0)` and use the positive-pitch proton
+resonance on the along-B branch (right polarization in the RC convention).
+The independent reference uses these constants and its own transformation.
+
+Anchor the scale at `s(l)=0`. For the upper part of the Green integral, use
+the stable ratio `[s(r)-s(y)]/(r-y)`, with its analytic endpoint limit
+`s'(r)`. The full endpoint integrand is `P_r s'(r) J(r)/a`. Both methods
+split the integration at `zeta0`, where the Green function changes form.
+
 The candidate kernel that uses these coefficients is built in A2; A1 builds
 and checks only the references.
+
+### 3.3.1 Frozen FWE01 time-error bounds
+
+On the uniform mesh `W_i=i h`, write `T_i` for the discrete mean exit
+time. Its backward equation is
+`T_(i+1)-2 T_i+T_(i-1)=-h/(q i)`, with both boundary times zero.
+Summation of first differences gives the independent discrete result
+`T_i=(i h/q)(H_N-H_i)`, where `H_n=sum_(k=1)^n 1/k`. At `i=N/4`,
+the harmonic tail is the right-endpoint sum of `1/x` from `i` to `N`.
+Its difference from the integral is half the endpoint difference
+`(1/i-1/N)/2` minus the composite trapezoid error. On each unit cell
+`[j-1,j]`, bound that error by the minimum and maximum of
+`(1/x)''/12 = 1/(6 x^3)`. Replacing these sums with the integral gives
+`(1/i^2-1/N^2)/12` with error at most `(i^-3-N^-3)/6`. Therefore the
+declared SI fixture satisfies
+
+```text
+abs((T_exact - T_i)/(1 s) - [3/(8 N) - 5/(16 N^2)]) <= 21/(8 N^3).
+```
+
+The leading time error is first order. Applying the bound separately to
+successive errors and rounding the order intervals outward gives these
+frozen gates. No sampled or candidate solver output enters their derivation.
+
+| Metric | Acceptance |
+|---|---:|
+| Order from 64 to 128 intervals | `[0.9873, 0.9937]` |
+| Order from 128 to 256 intervals | `[0.9944, 0.9961]` |
+| Absolute error at 256 intervals | `<= 1.461e-3 s` |
 
 ### 3.4 Tasks
 
@@ -248,8 +314,9 @@ and checks only the references.
     standard errors;
   - Monte-Carlo mean exit time vs the discrete value: within 6 sample
     standard errors;
-  - discrete mean exit time vs `ln(4)/4`: observed order within the band
-    derived in A1.3, and error decreasing on every refinement;
+  - discrete mean exit time agrees with the harmonic-tail formula to
+    `1e-12` relative error and satisfies both frozen order intervals, the
+    finest error bound, and strict decrease on every refinement;
   - no path leaves `[0, M]`; every path ends on an endpoint.
 - Seeds: `TestSeed(default, FWE01 purpose)`; one stream per path.
 - Failure modes caught: a wrong rate normalization, a missing absorbing mass at
@@ -272,7 +339,7 @@ and checks only the references.
   kernel is compared with them.
 - Metrics and acceptance:
   - closed-form `s(zeta)` vs quadrature of `1/(J d)` at 33 points of `[l, r]`:
-    relative difference ≤ `1e-13`;
+    exact zero at `l` and relative difference ≤ `1e-13` at the other points;
   - `P_r` from `s` vs `ln(5/4)/ln(15/7)`: ≤ `1e-14` relative;
   - `T(zeta0)` from the two quadratures: relative difference ≤ `1e-12`, each
     within its own error estimate;
@@ -286,6 +353,13 @@ and checks only the references.
 FWE01–FWE03 PASS in strict and ASan/UBSan builds and as native callbacks on one
 and two ranks; the A1.3 derivation is recorded; STATUS.md lists the build, the
 commands and the results. A1 qualifies the harness and the references only.
+
+**Result.** All three cases passed each source and linked gate. FWE01
+observed orders were `0.990521695534` and `0.995281537627` with a finest
+time error of `0.001460075502 s`. FWE03 obtained
+`P_r=0.292785493578126589` and `T=1745.403390544174 s`. The linked
+one- and two-rank callbacks emitted byte-identical CSVs.
+[Commands and evidence](../../STATUS.md#finite-wave-energy-verification-and-scalar-iv06-disposition)
 
 ## 4. Phase A2: the one-bin constrained jump kernel
 
@@ -340,14 +414,24 @@ One event:
    `Q dt`; when it reaches zero the event fires, the mark is chosen with
    probabilities `q_plus/Q`, `q_minus/Q`, and a new `tau = -ln U` is drawn. The
    residual survives outer-step, snapshot and restart cuts (design section 6).
-5. **Transfer.** For the chosen `Delta zeta`: particle `Delta K = w A Delta zeta`,
-   `Delta p_parallel = w Gamma p' Delta zeta`, magnetic
-   `Delta W = -(w A/2) Delta zeta`, so `w Delta K + 2 Delta W = 0` and
-   `sum w p_parallel + 2 W/u` is constant (canonical pseudomomentum, design
-   section 7). The new particle momenta come from `ToPlasmaFrame(orbit,
+   Under constant `Q` retain the optical depth and time at the start of that
+   rate interval, together with its absolute event deadline. An outer cut
+   advances the current time only. At a change of rate, evaluate the residual
+   from the old anchor before setting the new deadline. This gives a canonical
+   floating-point event time across cuts of the same rate interval.
+5. **Transfer.** The represented-particle increments are
+   `Delta K_rep = w A Delta zeta` and `Delta P_parallel,rep = w Gamma p' Delta zeta`.
+   The magnetic increment is `Delta W = -Delta K_rep/2`, so
+   `Delta K_rep + 2 Delta W = 0` and
+   `Delta P_parallel,rep + 2 Delta W/u = 0` (canonical pseudomomentum,
+   design section 7). The new particle momenta come from `ToPlasmaFrame(orbit,
    zeta_new)`; the energy actually encoded in the stored momenta is evaluated
    independently and its difference from the canonical increment is reported
-   as roundoff, as FCT does.
+   as roundoff, as FCT does. In the frozen one-orbit problem, retain the
+   affine energy anchor `W_anchor-a(zeta-zeta_anchor)` and round each proposed
+   bin to its binary64 representation. Audit the difference of the actual
+   binary64 bin values and independently encoded particle momenta. Perform
+   this feasibility audit before any event selection.
 6. **Output.** A private proposal: before/after particle, `BinExchange` for the
    one bin, the residual optical depth, the stream state and a status. Nothing
    is published to a wave owner or a PIC particle.
@@ -369,15 +453,69 @@ gap, and the continuum-QLT interpretation of finite weights.
 | A2.6 | Derive, before running, the expected convergence orders of `P_r` and `T` for the kernel's nonuniform steps near the depletion node; freeze the bands. |
 | A2.7 | Documentation as in A1.6, plus the kernel's API in TURBULENCE_MODEL.md. |
 
+### 4.2.1 Frozen A2.6 convergence bounds for the stopped fixture
+
+The three specified meshes place both stopping points and the initial pitch
+on nodes. In exact arithmetic the last jump to depletion has length `h`
+since `W=a(r-zeta)`. All interior nodes therefore use the symmetric step
+lengths. On this fixture `D>0` and `abs(h b_fixed/(2 D))<1` on every
+interior node, so the prospective step-halving policy is inactive. Other
+depletion geometries are checked in FWE08.
+
+Let `beta=b_fixed/D=(log(J d))'` and write `q_i+/-` for the declared
+rates. The backward hit equation gives an exact discrete scale:
+
+```text
+q_i+/- = D_i/h^2 (1 +/- h beta_i/2)
+s_0,h = 0,  delta s_0,h = h
+delta s_i,h = delta s_(i-1),h * q_i-/q_i+
+s_(i+1),h = s_i,h + delta s_i,h
+P_i,h = s_i,h / s_N,h
+T_i,h = sum_(j=1)^(N-1) G_h(i,j) / (q_j+ delta s_j,h)
+G_h(i,j) = s_min(i,j),h (s_N,h - s_max(i,j),h)/s_N,h .
+```
+
+The time formula is the discrete Green inverse with zero endpoint times.
+Expanding `log(q_i-/q_i+)=-h beta_i+O(h^3)` shows that the discrete edge
+scale is proportional to `h s'(zeta_i+h/2)` with uniform relative
+`O(h^2)` error after accumulation. Its cumulative scale therefore gives
+second-order hit probability. The rate-scale product satisfies
+`1/(q_i+ delta s_i,h) = h/(D_i s'(zeta_i)) [1+O(h^2)]` with consistent
+scale normalization. The Green factor cancels the pole of `1/W` at the
+depletion endpoint. The remaining interior quadrature omits half the
+right-endpoint contribution, so
+`T_h = T - h P_r s'(r) J(r)/(2a) + O(h^2)`. The left endpoint integrand
+vanishes. Exit-time error is first order.
+
+Evaluate these exact discrete formulas independently of the candidate code,
+with the section 3.3 analytic scale and high-precision Green quadrature.
+Using 70 decimal digits gives the following pre-run values and the outward
+acceptance bounds. The cases must report both successive refinement orders
+and decreasing error.
+
+| Metric | Independent values for the proposed resolution sequence | Frozen acceptance |
+|---|---|---|
+| Hit probability order | `1.9851167354`, `1.9962970028` | both in `[1.980, 2.010]` |
+| Exit-time order | `0.9847438408`, `0.9924615506` | both in `[0.980, 1.000]` |
+| Finest hit-probability absolute error | `1.5694434733e-7` | `<= 1.60e-7` |
+| Finest exit-time absolute error | `13.598097334 s` | `<= 13.61 s` |
+
+The deterministic hit errors on the first two meshes are
+`2.4789663902e-6` and `6.2616812537e-7`. Use `2.50e-6`, `6.40e-7`,
+and `1.60e-7` as the respective absolute error bounds when checking each
+mesh individually in FWE05 and rejecting the negative control in FWE07.
+
 ### 4.3 Test specifications
 
-**FWE04 — per-event identities and feasibility.** Over 65,536
-events from a spread of states: `|w Delta K + 2 Delta W|` ≤ declared roundoff
-bound computed from the operands; canonical pseudomomentum conserved to the
-same kind of bound; every accepted state has `W >= 0`; both rates are
-nonnegative; the encoded-momentum energy agrees with the canonical increment
-within its stated rounding bound; no event is produced from an infeasible
-generator.
+**FWE04 — per-event identities and feasibility.** Over 65,536 events from
+a spread of states including nonunit weights, explicitly check
+`|Delta K_rep + 2 Delta W|` against a declared operand-based roundoff bound.
+Check canonical pseudomomentum against its own operand-based bound, and
+recompute the represented increments from the actual stored momenta and bin.
+A deliberately double-weighted debit must fail. Every accepted state has
+`W >= 0`, both rates are nonnegative, and the encoded-momentum energy agrees
+with the canonical increment within its stated rounding bound. A nonzero
+transfer that disappears at storage precision is Unresolved.
 
 **FWE05 — hit probability with the real coefficients.** Section 3.3
 problem; meshes `h = 1/64, 1/128, 1/256` on `[l, r]`; deterministic discrete
@@ -416,6 +554,13 @@ independent references. It does not qualify interfaces between bins, two
 branches sharing waves, weight convergence, material/WKB coupling or native
 publication; those are A3–A6.
 
+**Result.** All six cases passed each source and linked gate. The finest
+hit-probability and exit-time errors were `1.56944e-7` and `13.59810 s`,
+with observed orders within the frozen A2.6 bounds. FWE04 audited all
+65,536 accepted transfers and rejected the doubled debit. FWE08 passed
+all 20 checks and FWE09 reproduced 1,624 events across 4,872 cut/restore
+operations. [Commands and evidence](../../STATUS.md#finite-wave-energy-verification-and-scalar-iv06-disposition)
+
 ## 5. Later phases of Track A (outline, each needs its own plan)
 
 | Phase | Design section | Content | Entry condition |
@@ -432,13 +577,13 @@ power localized to resolved resonant bins and helicities, two-way coupling
 reducing streaming against a one-way control, total-energy gate), which needs
 its own approved ID.
 
-## 6. Track B: retained two-branch model as a regression baseline
+## 6. Track B: legacy two-branch model for cross-model validation
 
-Decision of 2026-11-28: the retained two-branch model (integrated `E+/E-` and
-branch-major `E+/-(k)`, `util/sep_turbulence_core.*`) is a regression
-baseline, not a production closure. Its cases are audited against their
-**original** acceptance gates. Where the model lacks a capability the gate
-requires, the record says so; the gate is not reworded to fit the model.
+The legacy model retains integrated `E+/E-`, branch-major `E+/-(k)`, and
+their particle-wave coupling paths. Maintain both representations for
+software regression and controlled comparison with the four-spectrum model.
+Audit the existing cases against their **original** acceptance gates and
+record the capability or evidence missing for each open item.
 
 ### 6.1 How the cases run today (audit of 2026-11-28)
 
@@ -461,11 +606,15 @@ requires, the record says so; the gate is not reworded to fit the model.
   (`validation/cases/advanced_case_runner.py:267, 288, 309`;
   `integrated_case_runner.py:107`); CV10 and CV11 recompute the reference
   formula inline.
-- The production operator exercised is small: the particle/wave exchange is a
+- The exchange operator exercised by these fixtures is a
   limited addition `max(request, -E)` to the integrated energies
   (`sep_turbulence_core.cpp:154-182, 818-829`), followed by a shape-preserving
   rescale of a spectral state (`MatchSpectrumBranchToIntegrated`, lines
-  71-90). The retained model computes no resonance.
+  71-90). This operator applies an input transfer. The separate legacy
+  wave-number-resolved `WaveParticleCouplingManager` in
+  `turbulence_wave_number_resolved/turbulence_wave_number_resolved.cpp`
+  uses per-bin streaming inputs and redistributes energy to resonant
+  particles. The scalar IV06 fixture calls the input-transfer operator.
 
 ### 6.2 Gate-by-gate audit
 
@@ -483,7 +632,7 @@ because the case's own code decides the result.
 | CV11 | Positivity preserved | count of non-positive rows; limiter makes it impossible to fail | by construction |
 | CV11 | No change in zero-rate bins | inactive-bin energy ≤ 1e-14 J (the last bin receives a rounding remainder, `sep_turbulence_core.cpp:86`) | weaker |
 | CV11 | Expected temporal order over three steps | order ≥ 1.8 of the case's own midpoint quadrature (`advanced_validation_models.cpp:700-702`) | by construction (not production) |
-| CV11 | Correct resonant-bin mapping | the active bin is an input; the model computes no resonance | missing (capability absent) |
+| CV11 | Correct resonant-bin mapping | the active bin is an input to the tested source application | missing in the tested path |
 | CV12 | Cumulative total-energy drift ≤ 0.1 % | ≤ 1e-3 from the model's own total column | met, but the particle reservoir (1.9e-10 to 3.0e-9 J) is far below the 0.01 J moved per step, so particle energy can go negative unchecked |
 | CV12 | Exchange residual within the predicted sampling uncertainty | per-step residual ≤ 1e-12 from the model's own column; no uncertainty predicted | weaker / missing |
 | CV12 | Uncoupled controls constant | the controls call no operator (`advanced_validation_models.cpp:762`) | by construction |
@@ -499,12 +648,33 @@ because the case's own code decides the result.
 | B0 | **Restore the `run-tests` step.** Done 2026-11-28 (decision 7.5): the descriptor is `CME01`; `main.cpp`, the Table entry (`--test CME01`) and the CLI follow it, and `--test CME` (deprecated) and `--test cme-shock-evolution` map to it (`util/sep_cli.cpp`, MIGRATION_MANIFEST.md). `CME01` is Extended, so `routine_fixture_manifest.json` is unchanged. Checked in a clean configured export: all 258 catalog rows pass the parser, `run_tests.py --all` discovers and executes 258 tests (242 PASS, 1 FAIL, 15 ERROR; CV10–CV12 and IV06 PASS; the FAIL and 14 ERRORs are the same tests as on 2026-11-23; the 15th ERROR was `CME01`, run alone in an empty directory without the Python-prepared event that only its Table entry creates. Fixed the same day: `main.cpp` applies the `prepared.event`/`shock-trace` defaults only when that file exists, so the case reports its documented SKIP there, while an explicit missing `--test-input` stays an ERROR), and the three selectors run the same case (PASS, regression check PASS, identical `shock-trace`). | The nightly `run-tests` step runs all entries again; CV10–CV12 and IV06 produce results. |
 | B1 | **Record the audit.** Copy table 6.2 into `development_requirements.json` (`unmet_or_unverified_gates` of CV10–CV12, IV06) with the file:line evidence; validation status stays `not-assessed`; nothing is promoted. | Recorded and reviewed. |
 | B2 | **Make the checks able to fail where the model has the capability.** Each change gets a failing-before regression (AGENTS.md step 4): CV10 scores every spectral bin and compares with the independent reference CSV per scenario (with an area-weighted reference for the expanding scenario and the remap-consistent reference for the moving grid), per-profile refinement orders, and the production limiter counter exported and scored (a positivity correction is then a visible FAIL); CV11 scores the ledger column and the exact zero-rate condition and uses the reference CSV; CV12 sizes the particle reservoir so it cannot go negative, exercises the operators in the controls, and either predicts the sampling uncertainty or records that item as missing. Thresholds stay as in the original gates. | Each new check fails on a deliberately broken input and passes on the current model, or reports a real FAIL that is kept. |
-| B3 | **Record what the retained model cannot meet.** CV11 resonant-bin mapping, CV11 rate from production, IV06 localization and particle energy transfer: recorded as "not met: capability absent in the retained model". Those cases continue to run as software regressions with that label; they are not validation PASSes. | Status texts updated; no gate reworded. |
+| B3 | **Record what the existing cases leave open.** CV11 resonant-bin mapping and rate calculation, and IV06 localization and particle kinetic-energy transfer, remain unverified by these fixtures. Maintain the cases as software regressions with their scope recorded. | Status text identifies each open original gate and the path exercised. |
 | B4 | **IV06** (decision 7.4, accepted). Retire the scalar implementation as validation evidence: Routine to Extended, result labelled "retired scalar implementation, not IV06 evidence", code kept until the replacement passes; update `routine_fixture_manifest.json` and `development_requirements.json`. The IV06 requirement is met later by the four-spectrum model after A6 (section 5). | The nightly no longer reports the scalar IV06 as a Routine PASS. |
 | B5 | **Keep the evidence.** The nightly keeps each case's JSON record with its metric values (today only the status survives in the archive). | Metric values visible in the nightly archive. |
 
 B0 is independent of everything else and unblocks the routine run of all
 linked tests, not only these cases.
+
+### 6.4 Paired comparison contract
+
+- Run the actual legacy particle-wave path for the chosen representation
+  and the corresponding four-spectrum path in explicitly configured,
+  isolated runs. Record the source revision, model and representation, input
+  snapshots, numerical controls, and signed energy ledgers for both.
+- Before comparing, establish the common domain and audit the energy and
+  variance normalization, field-aligned branch signs, frames, spectral
+  support, and boundary/source terms. Use matched backgrounds and initial
+  particle distributions wherever both paths support them. Report differences
+  in closure, limiters, and accessible resonance support with the results.
+- Candidate common outputs are branch energy, growth history, particle
+  streaming, and actual particle-wave energy exchange. With compatible bin
+  edges and audited units, sum the new left and right helicity energies
+  within each propagation branch for comparison to legacy spectral bins.
+  The integrated legacy representation supports comparison of branch totals.
+- User review is pending for the first legacy representation, matched test
+  problem, metrics, and the interpretation of agreement. Freeze those
+  choices before comparing results. The independent analytical, numerical,
+  conservation, and native gates in Track A control production qualification.
 
 ## 7. Decisions (accepted by the user, 2026-11-28)
 
@@ -522,10 +692,15 @@ linked tests, not only these cases.
    moves from Routine to Extended and its result is labelled "retired scalar
    implementation, not IV06 evidence"; the code stays until its replacement
    passes. The IV06 requirement is met by the four-spectrum model after A6,
-   with the same test meaning. Not yet implemented (B4).
+   with the same test meaning. The B4 registries and reporting are implemented.
+   The linked scalar case passed through its explicit diagnostic workflow.
 5. **`CME` descriptor ID.** Renamed to `CME01`; `--test CME` (deprecated) and
    `--test cme-shock-evolution` still select it. Done 2026-11-28 (B0).
 6. **After a typed Unresolved result (needed before A6).** For the first
    qualification the run stops with that error. Automatic particle splitting
    is a population-control action with its own lineage and weight rules and
    would come with its own tests.
+7. **Maintain two self-excited models.** Qualify the four-spectrum model for
+   production and maintain the legacy two-branch model for cross-model
+   validation. Section 6.4 records the comparison work. The legacy model's
+   maintenance continues independently of the scalar IV06 fixture's status.

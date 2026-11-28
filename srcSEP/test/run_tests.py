@@ -127,6 +127,8 @@ SOURCE_SUITES: Dict[str, str] = {
     "finite-amplitude-study": "test-finite-amplitude-study-unit",
     "conservative-resampling": "test-conservation-resampling-unit",
     "resonant-collision": "test-resonant-collision-unit",
+    # The same stopped equations and references back the native FWE group.
+    "finite-wave-energy": "test-finite-wave-energy-unit",
     # Bookkeeping only: frozen accepted proposals, deterministic magnetic/
     # total ledgers and whole-batch rejection. No production collision driver.
     "frozen-collision-transaction": "test-frozen-collision-transaction-unit",
@@ -167,7 +169,7 @@ SOURCE_SUITES: Dict[str, str] = {
 ANALYTICAL_IDS = {
     "CV01", "CV02", "CV03", "CV04", "CV05", "CV06", "CV07", "CV08",
     "CV09", "CV10", "CV11", "CV12", "IV01", "IV02", "IV03", "IV04",
-    "IV05", "IV06", "DXX01", "FTE01",
+    "IV05", "DXX01", "FTE01",
     "XM01",
     "PARKER01", "TURB01", "VAL01", "CROSS02",
     *(f"PARK{i:02d}" for i in range(1, 8)),
@@ -248,7 +250,7 @@ Examples:
      CV06-CV09 are extended stochastic/distribution campaigns. CV10-CV12 are
      bounded turbulence-advection, source-history, and energy-ledger checks.
 
-     Run all integrated manufactured cases through the linked application:
+     Run the integrated cases and legacy scalar IV06 diagnostic through the linked application:
 
        python3 test/run_tests.py --amps ../amps \
          --validation-case IV01 --validation-case IV02 \
@@ -256,8 +258,8 @@ Examples:
          --validation-case IV05 --validation-case IV06 \
          --output-dir test_output/IV01-IV06
 
-     These combine geometry/operators, moving grids and shocks, and nonlinear
-     wave feedback. They are required nightly cases in the validation plan.
+     IV01-IV05 are Routine manufactured checks. IV06 is an Extended software
+     diagnostic included in --all and available by explicit selection.
 
      Run the cross-model portfolio using its registered inputs:
 
@@ -1219,22 +1221,30 @@ def _save_figure(figure: Any, stem: Path, formats: Sequence[str]) -> List[str]:
 
 
 def _plot_series(plt: Any, test_id: str, status: str, series: Tuple[Any, ...],
-                 stem: Path, formats: Sequence[str]) -> List[str]:
+                 stem: Path, formats: Sequence[str], *,
+                 scalar_iv06: bool = False) -> List[str]:
     (x_name, numerical_name, analytical_name, x, numerical, analytical,
      quantity, units) = series
     figure, axes = plt.subplots(
         2, 1, figsize=(8.5, 6.8), sharex=True,
         gridspec_kw={"height_ratios": [3.0, 1.25]})
     solution_axis, residual_axis = axes
+    # IV06 retains the historical CSV column names for compatibility. Both
+    # series come from the same scalar fixture, comparing dimensionless
+    # sum(mu) across the two controls as a function of time [s].
+    reference_label = "One-way control" if scalar_iv06 else f"Analytical ({analytical_name})"
+    model_label = "Two-way control" if scalar_iv06 else f"Numerical ({numerical_name})"
+    comparison_title = ("legacy scalar turbulence diagnostic" if scalar_iv06
+                        else "numerical and analytical solution")
     solution_axis.plot(x, analytical, color="black", linewidth=2.0,
-                       label=f"Analytical ({analytical_name})")
+                       label=reference_label)
     solution_axis.plot(x, numerical, color="#1565c0", linewidth=1.5,
                        marker="o", markersize=3.0,
-                       label=f"Numerical ({numerical_name})")
+                       label=model_label)
     y_label = quantity + (f" [{units}]" if units else "")
     solution_axis.set_ylabel(y_label)
     solution_axis.set_title(
-        f"{test_id}: numerical and analytical solution [{status}]")
+        f"{test_id}: {comparison_title} [{status}]")
     solution_axis.grid(True, color="0.85", linewidth=0.7)
     solution_axis.legend(frameon=False)
 
@@ -1246,7 +1256,8 @@ def _plot_series(plt: Any, test_id: str, status: str, series: Tuple[Any, ...],
     residual_axis.plot(x, residual, color="#c62828", linewidth=1.2,
                        marker="o", markersize=2.8)
     residual_axis.set_xlabel(x_name)
-    residual_axis.set_ylabel("model - reference" +
+    residual_axis.set_ylabel(("two-way minus one-way" if scalar_iv06
+                              else "model - reference") +
                              (f" [{units}]" if units else ""))
     residual_axis.grid(True, color="0.88", linewidth=0.7)
     figure.tight_layout()
@@ -1353,7 +1364,9 @@ def generate_plots(report: Dict[str, Any], report_path: Path, output_dir: Path,
         if series:
             outputs = _plot_series(
                 plt, test_id, str(result.get("status", "UNKNOWN")),
-                series, stem, formats)
+                series, stem, formats,
+                scalar_iv06=(test_id.upper() == "IV06" and
+                             result.get("release_status") == "diagnostic-only"))
             kind = "solution-series"
         else:
             outputs = _plot_metrics(plt, result, stem, formats)

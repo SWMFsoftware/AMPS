@@ -18,15 +18,47 @@ def _order(errors:Dict[float,float])->float:
  if len(items)<2:return 99.0
  return math.log(items[-1][1]/items[0][1])/math.log(items[-1][0]/items[0][0])
 
-def _plot(cid:str,out:Path,title:str,x:Sequence[float],model:Sequence[float],ref:Sequence[float],xlabel:str,ylabel:str)->List[Path]:
- """Create review figures from the exact same series saved for scoring."""
- import matplotlib;matplotlib.use("Agg");import matplotlib.pyplot as plt
- fig,ax=plt.subplots(2,1,figsize=(8,7),sharex=True,gridspec_kw={"height_ratios":[3,1]})
- ax[0].plot(x,ref,"k-",label="independent reference");ax[0].plot(x,model,"o",label="linked srcSEP/AMPS");ax[0].set_title(f"{cid}: {title}");ax[0].set_ylabel(ylabel);ax[0].legend();ax[0].grid(alpha=.25)
- ax[1].axhline(0,color="black",linewidth=1);ax[1].plot(x,[a-b for a,b in zip(model,ref)],"o-");ax[1].set_xlabel(xlabel);ax[1].set_ylabel("residual");ax[1].grid(alpha=.25);fig.tight_layout();paths=[]
- for ext in ("png","eps"):
-  p=out/f"{cid}_comparison.{ext}";fig.savefig(p,dpi=180 if ext=="png" else None);paths.append(p)
- plt.close(fig);return paths
+def _plot(cid: str, out: Path, title: str, x: Sequence[float],
+          model: Sequence[float], ref: Sequence[float],
+          xlabel: str, ylabel: str) -> List[Path]:
+    """Create review figures from the same series saved for scoring."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    reference_label = "independent reference"
+    model_label = "linked srcSEP/AMPS"
+    residual_label = "residual"
+    if cid == "IV06":
+        # Its two curves are the one-way and two-way runs, both in fixture
+        # elapsed time [s]. The difference of their dimensionless proxies
+        # sum(mu) measures the old response to prescribed scattering.
+        title = "legacy scalar turbulence diagnostic"
+        reference_label = "one-way control"
+        model_label = "two-way control"
+        residual_label = "two-way minus one-way"
+
+    figure, axes = plt.subplots(2, 1, figsize=(8, 7), sharex=True,
+                                gridspec_kw={"height_ratios": [3, 1]})
+    axes[0].plot(x, ref, "k-", label=reference_label)
+    axes[0].plot(x, model, "o", label=model_label)
+    axes[0].set_title(f"{cid}: {title}")
+    axes[0].set_ylabel(ylabel)
+    axes[0].legend()
+    axes[0].grid(alpha=.25)
+    axes[1].axhline(0, color="black", linewidth=1)
+    axes[1].plot(x, [a - b for a, b in zip(model, ref)], "o-")
+    axes[1].set_xlabel(xlabel)
+    axes[1].set_ylabel(residual_label)
+    axes[1].grid(alpha=.25)
+    figure.tight_layout()
+    paths = []
+    for extension in ("png", "eps"):
+        path = out / f"{cid}_comparison.{extension}"
+        figure.savefig(path, dpi=180 if extension == "png" else None)
+        paths.append(path)
+    plt.close(figure)
+    return paths
 
 def _solution(cid:str,out:Path,x,model,ref,units,title,xlabel,ylabel):
  p=out/f"{cid}_solution.csv";write_csv(p,("coordinate","numerical","analytical","residual","units"),({"coordinate":a,"numerical":b,"analytical":c,"residual":b-c,"units":units}for a,b,c in zip(x,model,ref)));return[p]+_plot(cid,out,title,x,model,ref,xlabel,ylabel)

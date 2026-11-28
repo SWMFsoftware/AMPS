@@ -322,6 +322,27 @@ class StatusVocabulary(unittest.TestCase):
 
 
 class SrcSepRunTests(Fixture):
+    def test_extended_scalar_diagnostic_retains_label_and_case_report(self):
+        # This software-only record follows the portfolio rather than native
+        # filename. The aggregate must expose its diagnostic scope and the
+        # exact case report while keeping its software regression status.
+        label = "retired scalar implementation, not IV06 evidence"
+        message = label + " | software-only fixture"
+        report = self.out / "run-tests"
+        self.write_json("run-tests/srcsep-tests.json", {"results": [
+            {"id": "IV06", "status": "PASS", "message": message}]})
+        self.write_json("run-tests/individual/IV06/srcsep-tests.json", {})
+        context = self.ctx("run-tests")
+        record, = orch.reader_srcsep_run_tests(report)(context)
+        self.assertEqual((record.test_id, record.status, record.message),
+                         ("IV06", "PASS", message))
+        self.assertEqual(record.evidence, [
+            str(report / "individual/IV06/srcsep-tests.json")])
+        junit = self.out / "nightly.xml"
+        orch.write_junit(junit, "srcSEP", [
+            orch.StepRun(context.step, "PASS", 0, 0, record.log, [record])])
+        self.assertIn(label, junit.read_text())
+
     def test_failed_test_section_is_copied_from_shared_log(self):
         report = self.out / "run-tests"
         self.write_json("run-tests/srcsep-tests.json", {"results": [

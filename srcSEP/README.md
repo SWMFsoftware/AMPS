@@ -896,8 +896,9 @@ subsystem, and the Step 12 deterministic parallel-reduction contract.
 Step 13 adds reportable, fail-closed acceptance fixtures, Step 14 removes
 the retired mover implementations/aliases while enforcing a clean source
 handoff, and Step 15 adds a claim-separated scientific-validation campaign.
-The numbered campaign now includes linked-application cases `CV01`–`CV12` and
-integrated manufactured cases `IV01`–`IV06`.
+The numbered campaign now includes linked-application cases `CV01`–`CV12`,
+Routine manufactured cases `IV01`–`IV05`, and the Extended scalar turbulence
+diagnostic at selector `IV06`.
 Cross-model cases `XM01`–`XM03` add an independent focused-transport PDE
 comparison, a publication-informed M-FLAMPA transport benchmark, and a linked
 Earth-observation comparison for the 2013 April 11 event. XM03 now generates
@@ -907,11 +908,12 @@ does not require or accept an external model export.
 They cover ballistic streaming; constant/nonuniform spatial diffusion;
 adiabatic cooling; magnetic focusing; Legendre pitch diffusion; telegraph and
 first-passage transport; planar DSA; turbulence advection and growth; and
-closed particle-wave exchange. IV01-IV06 then couple Parker geometry,
+closed particle-wave exchange. IV01–IV05 couple Parker geometry,
 scattering/focusing, manufactured multi-coordinate transport, moving grids,
-moving shocks, and nonlinear wave feedback through the same native-registry,
-reviewed-input, independent-reference, metric, visualization, and provenance
-contract.
+and moving shocks through the same native registry and evidence contract.
+The scalar IV06 diagnostic retains the historical prescribed growth and
+scattering control as a software regression. Its four-spectrum physics
+requirement remains open.
 See [STEP13_CHANGE_MANIFEST.md](STEP13_CHANGE_MANIFEST.md),
 [STEP14_CHANGE_MANIFEST.md](STEP14_CHANGE_MANIFEST.md), and
 [STEP15_CHANGE_MANIFEST.md](STEP15_CHANGE_MANIFEST.md). The CV06–CV12 design,

@@ -279,7 +279,8 @@ def reader_srcsep_run_tests(report_dir: Path) -> Reader:
     report_dir/test-run.log in which each test starts with a timestamped
     ``] RUN ... --test ID`` (native registry) or ``--case ID`` (validation
     case) line; a failed test's sections are copied to its own log.  Its
-    report_dir/individual/<ID>/<ID>.json is listed as evidence."""
+    report_dir/individual/<ID>/<ID>.json or the linked portfolio's
+    srcsep-tests.json is listed as evidence."""
     def read(ctx: StepContext) -> List[TestRecord]:
         payload = read_json(report_dir / "srcsep-tests.json")
         shared = report_dir / "test-run.log"
@@ -290,9 +291,15 @@ def reader_srcsep_run_tests(report_dir: Path) -> Reader:
         for item in payload.get("results", []):
             test_id = str(item.get("id", "?"))
             status = normalize_status(item.get("status"))
-            evidence = [str(path) for path in
-                        (report_dir / "individual" / test_id / f"{test_id}.json",)
-                        if path.is_file()]
+            case_directory = report_dir / "individual" / test_id
+            # Registered portfolio cases such as Extended IV06 use the
+            # validation runner's aggregate filename. Link its labeled result
+            # and metrics alongside the nightly record in the same way as
+            # native per-ID reports.
+            evidence = [str(path) for path in (
+                case_directory / f"{test_id}.json",
+                case_directory / "srcsep-tests.json",
+            ) if path.is_file()]
             log, line = str(shared), 0
             if status in ("FAIL", "ERROR"):
                 log, line = extract_marked_sections(ctx, test_id, shared, lines)
@@ -1490,6 +1497,15 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
              reader=read_bracket_text,
              runner="srcSEP/test/run_resonant_collision_tests.sh",
              namespace="srcsep-registry"),
+        Step("finite-wave-energy",
+             "stopped finite-wave-energy harness and independent one-bin "
+             "scale/speed references, then the constrained one-bin kernel "
+             "in separate strict and sanitized builds",
+             [["make", "-C", "srcSEP", "test-finite-wave-energy-unit"]],
+             reader=reader_required_bracket_text(tuple(f"FWE{i:02d}" for i in range(1, 10))),
+             runner="srcSEP/test/run_finite_wave_energy_tests.sh",
+             namespace="srcsep-registry",
+             env={"SRCSEP_REPORT_DIR": str(out / "finite-wave-energy")}),
         Step("frozen-collision-transaction",
              "prepare-only frozen-wave accepted proposal batching, canonical provenance, nonnegative magnetic budgets and total/roundoff ledgers; no PIC commit or coupled-CTMC claim",
              [["make", "-C", "srcSEP", "test-frozen-collision-transaction-unit"]],
@@ -1894,6 +1910,10 @@ def write_junit(path: Path, app_label: str, runs: List[StepRun]) -> None:
                 parts.append(f'      <error message="{detail}"/>')
             elif record.status == "SKIP":
                 parts.append("      <skipped/>")
+            # A successful software diagnostic still carries its evidence
+            # scope, including when an operator reads only the nightly XML.
+            if record.message:
+                parts.append(f"      <system-out>{detail}</system-out>")
             parts.append("    </testcase>")
         parts.append("  </testsuite>")
     parts.append("</testsuites>")

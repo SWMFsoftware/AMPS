@@ -658,7 +658,7 @@ python3 test/run_tests.py --amps /path/to/amps \
   --validation-case CV10 --validation-case CV11 \
   --validation-case CV12 --output-dir /evidence/srcsep/CV06-CV12
 
-# Run integrated manufactured geometry/operator/coupling cases.
+# Run the integrated cases and the Extended scalar IV06 diagnostic.
 python3 test/run_tests.py --amps /path/to/amps \
   --validation-case IV01 --validation-case IV02 \
   --validation-case IV03 --validation-case IV04 \
@@ -1345,7 +1345,7 @@ A source-only linked-case `SKIP` is not converted into a release pass.
 | `IV03` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | The full smooth manufactured residual converges at second order without loss of positivity. | Exact/operator residual rows at three levels; L2/order evidence. |
 | `IV04` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | Uniform physical state survives conservative remap on translated-shape grids at roundoff. | Four node motions, three resolutions, node/segment/integral/ledger diagnostics. |
 | `IV05` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | Moving and stationary shock frames give the same crossings, momentum, and DSA spectrum. | Two shock speeds, three timesteps, 5k histories, exact-node flag. |
-| `IV06` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | Resonant wave growth strengthens scattering and self-limits streaming while total energy closes. | Frozen/one-way/two-way timelines, resonant bin, Dmumu, streaming and ledger evidence. |
+| `IV06` | `integrated-manufactured` | extended | linked srcSEP/AMPS registry | Prescribed scalar growth, pitch scattering, and reservoir bookkeeping retain their software regression. | Frozen/one-way/two-way timelines and scalar ledgers labeled with their diagnostic scope. |
 | `XM01` | `cross-model` | extended | linked srcSEP/AMPS registry | Production focused-transport samples agree with an independent conservative PDE solver across isolated and combined operators. | Two sampling refinements; full `(s,mu)` probability, intensity, anisotropy, momentum, JSON/JUnit, and PNG/EPS. |
 | `XM02` | `cross-model` | extended | linked srcSEP/AMPS registry | A controlled production-core first-passage ensemble uses the reported 0.05/0.3/1.0 au MFPs and compares unit-peak profiles with Zhao et al. Figure 7. | Fixed publication input, native model CSV, digitized reference/provenance, metrics, and PNG/EPS; no external CSV. |
 | `XM03` | `cross-model` | extended | linked srcSEP/AMPS registry | Event-informed one-field-line Parker transport is compared with ACE/EPAM, GOES-13/EPEAD, and SOHO/ERNE Earth spectra in Liu et al. Figure 12. | Fixed paper-derived input/source trace, 80 vector-extracted observations, one global amplitude, metrics, and individual 4/12/36 h publication PNG/EPS figures with in-panel legends; no external CSV. |
@@ -2199,6 +2199,38 @@ that correction and its actual re-execution in
 and [`STATUS.md`](../STATUS.md); historical six-case PASS evidence does not
 cover the added negative control.
 
+## Stopped finite-wave-energy benchmarks
+
+`make -C srcSEP test-finite-wave-energy-unit` runs FWE01–FWE09 in
+strict C++11 builds and under ASan/UBSan. The reference/harness and
+one-bin proposal callbacks build separately. The Python suite and SEP
+orchestrator step are both named `finite-wave-energy`. The source runner
+prints the artifact directory. Set `SRCSEP_REPORT_DIR` to preserve the
+per-build JSON, JUnit, and CSV tables under a particular parent directory.
+
+FWE01 checks the absorbing normal form against its exact continuum and
+discrete harmonic-tail references and a keyed sampling estimate on the
+coarsest mesh. FWE02 detects the wrong total derivative from its exit
+probabilities while its energy ledger closes. FWE03 cross-checks the
+one-bin scale, speed, and exit-time reference, including approach to zero
+stored magnetic energy. The tests use controlled equations with SI
+energy and plasma-frame time.
+
+In a configured SEP build, use `./amps --test-group FWE --test-output PATH`
+and `mpiexec -n 2 ./amps --test-group FWE --test-output OTHER_PATH` for
+the same linked callbacks. Each rank owns a separate evidence directory;
+FWE01 uses identical logical path keys regardless of rank. These
+benchmarks qualify the stopped harness and reference calculations.
+
+FWE04–FWE09 exercise the private one-bin proposal. They check represented
+particle and stored-wave ledgers, exact depletion, agreement with the
+independent stopped scale/speed reference, rejection of a wrong drift, and
+replay of event timestamps and keyed draws across cuts. FWE05 and FWE06
+sample the candidate generators on the coarsest pitch mesh using the
+stopped-chain harness and solve the same rates deterministically on every
+mesh. These callbacks verify the one-bin kernel; native publication and
+shared-wave coupling have their own later gates.
+
 ## Paired fresh-process native checkpoint gate
 
 The `fresh-process-checkpoint` orchestrator step runs
@@ -2829,10 +2861,11 @@ and remains required on the declared MPI decompositions.
 maintained Python `--routine` entry use `routine_fixtures.py`. The native
 `amps --all-tests` CLI retains its existing selection and startup semantics.
 The maintained dispatcher reads the actual compiled catalog and requires all
-223 reviewed Routine IDs, including their initialization, seed/repeat,
-isolation and tag metadata. Each case receives its declared startup protocol;
-CV01–CV12 and IV01–IV06 execute their complete independent comparisons. No
-Routine ID is removed to avoid a prerequisite. Missing fixtures, changed
+reviewed Routine IDs, including their initialization, seed/repeat,
+isolation and tag metadata. Each case receives its declared startup protocol.
+CV01–CV12 and IV01–IV05 execute their registered comparisons. The Extended
+scalar IV06 diagnostic stays available via `--validation-case IV06` and the
+`--all` portfolio, and its result carries its diagnostic scope. Missing fixtures, changed
 metadata, duplicate/foreign reports, contradictory child exits and incomplete
 role groups are ERROR. Native SKIP remains visible and makes this required
 aggregate unsuccessful. Extended cases remain separate explicit campaigns.
