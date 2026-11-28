@@ -14,7 +14,10 @@ fitted event for the linked srcSEP diagnostic.
 
 Use your event's issue time and a fresh output directory. The date above is
 an example. `--test CME01` on its own reads `prepared.event` and writes
-`shock-trace/` in the working directory.
+`shock-trace/` in the working directory. If the working directory has no
+`prepared.event`, the case reports SKIP; this is what `test/run_tests.py
+--all` shows, because it runs every test alone in an empty directory. A
+`--test-input` path that does not exist is an ERROR.
 
 The [29 November 2020 observation package](observed_2020_11_29/README.md)
 walks through image retrieval, front selection and HCI packing using actual

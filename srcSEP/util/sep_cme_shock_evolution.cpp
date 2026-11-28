@@ -158,10 +158,13 @@ Result RunCmeShockEvolution() {
   Result result;
   const auto& context = GetExecutionContext();
   if (context.inputPath.empty() || context.artifactDirectory.empty()) {
-    // Extended discovery can include this case in a mixed catalog. A real
+    // Extended discovery can include this case in a mixed catalog, and
+    // test/run_tests.py --all runs it alone in an empty directory. A real
     // trace needs its own prepared event and isolated output directory.
     result.status = Status::Skip;
-    result.message = "select CME individually after preparing the event with regression.py";
+    result.message = "no prepared event: run CME01 where regression.py prepare wrote "
+                     "prepared.event (Table SEP--CME-shock-evolution), or pass --test-input "
+                     "and --test-output-dir";
     return result;
   }
 
