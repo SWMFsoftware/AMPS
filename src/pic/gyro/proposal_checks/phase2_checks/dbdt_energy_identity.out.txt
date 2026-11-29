@@ -1,0 +1,33 @@
+REPLICA / MODEL CHECK -- not production evidence (PHASE2_DESIGN.md section 7, D6)
+
+Identities at 20000 random states (B, grad B, d_tB, E, v_par, mu, q = +-1, m, dt random; seed 2026):
+  I-a  max relative residual = 5.61e-14
+  I-b  max relative residual = 3.92e-14
+  I-c  max relative residual = 8.64e-13
+  I-d  max relative residual = 1.02e-13
+  size of the unbalanced term |m v d_tb.dX/dt| / (|qE.dX/dt| + |mu d_t|B||): median 5.78e-03, 90% 8.43e-02, max 2.07e+01
+  (random O(1) states: the term is O(epsilon) in the drift ordering, not small in this unordered sample)
+
+Route-A lag for a uniformly rotating b(t) = (cos wt, sin wt, 0) (exact d_tb = w z x b):
+  stored at the deposit of step n-1 from B^n and B^{n-1}: sdot_A = (b^n - b^{n-1})/dt  ~ d_tb(t^{n-1/2});
+  used by the push of step n, whose time centre is t^{n+1/2} (theta = 1/2).
+  w dt     route A        2 sA^{n-1/2} - sA^{n-3/2}
+  0.4      3.9607e-01     1.5072e-01    
+  0.2      1.9951e-01     3.8169e-02    
+  0.1      9.9938e-02     9.5731e-03    
+  0.05     4.9992e-02     2.3952e-03    
+  0.025    2.4999e-02     5.9892e-04    
+  order 0.4->0.2: route A 0.989, extrapolated 1.981
+  order 0.2->0.1: route A 0.997, extrapolated 1.995
+  order 0.1->0.05: route A 0.999, extrapolated 1.999
+  order 0.05->0.025: route A 1.000, extrapolated 2.000
+
+Interpretation (model statements):
+  * I-a: without db/dt the coupled GC + Maxwell energy balance closes with the intrinsic magnetization -mu b alone;
+  * I-b: adding -(m v/q) d_tb to E* adds the particle-energy source -m v d_tb.dX/dt, which the field equations
+    of Phase 1 (J = q dX/dt + c curl(-mu b) + polarization) do not return to the field;
+  * I-c: the moving magnetization M_v = (m v/|B|)(I - bb) dX/dt (the B-variation of the m v b.dX/dt term of the
+    GC Lagrangian) returns exactly this energy;
+  * I-d: the route-A kernel identity holds exactly for any stored sdot, so the discrete defect of route A is the
+    mismatch between the particle side m v^n sdot.V_bar (lagged sdot) and the field side of M_v (current dB);
+  * the lag is first order in dt; a linear extrapolation of two stored values is second order.

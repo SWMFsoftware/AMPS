@@ -72,6 +72,34 @@ namespace GYROKINETIC {
   int Mover_FirstOrder (long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
   int Mover_SecondOrder(long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
 
+  //----------------------------------------------------------------------------
+  // Implicit guiding-centre push for the ECSIM field solver
+  // (src/pic/gyro/PHASE1_DESIGN.md section 2.5; the response is the shared kernel
+  //  PIC::GYROKINETIC::Implicit::ComputeImplicitResponse in gc_implicit_response.h).
+  //
+  //   X^{n+1/2} -> X^{n+3/2},  v_par^n -> v_par^{n+1},  mu unchanged,
+  //   fields: B^n (ECSIM PrevBOffset buffer during the push), E^{n+theta}, E^{n+1}.
+  //   transport: rule R1 (PHASE1_DESIGN.md section 2.5, corrected 2026-11-28): the response is re-evaluated at the
+  //   predictor X* = X + (dt/2) V'(X) with v_par^{n+1}, and X^{n+3/2} = X + dt V_t(X*); documented fallback
+  //   V'(X) when X* is outside the domain.
+  //
+  // It is the only push that is consistent with the GC branch of the ECSIM deposit
+  // (the same kernel, the same X, B memory and field-access function), so in an
+  // ECSIM build with _PIC_GYROKINETIC_MODEL_MODE_ ON every marker of a species with
+  // PIC::GYROKINETIC::IsGuidingCenterSpecies(spec)==true is moved by it
+  // (PIC::Mover::DispatchParticleMover and the ECSIM mover loops in pic_mover.cpp).
+  //
+  // Contract (stops the run with exit() otherwise):
+  //   * _PIC_GYROKINETIC_MODEL_MODE_ ON and the ECSIM field solver (compile time);
+  //   * the species of ptr is a GC species;
+  //   * dtTotal equals PIC::FieldSolver::Electromagnetic::ECSIM::dtTotal to 1e-12
+  //     relative (a partial-step push is not consistent with the implicit deposit);
+  //   * the kernel returns Status::Success (|B|>0, B*par>0, finite state and fields).
+  // Particle-list protocol, boundary handling, deletion and return codes are those of
+  // PIC::Mover::Lapenta2017 (src/pic/pic_mover_boris.cpp).
+  //----------------------------------------------------------------------------
+  int Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
+
 } // namespace GYROKINETIC
 } // namespace PIC
 

@@ -1,0 +1,36 @@
+
+=== Moon: solar wind (nominal 1 AU) ===
+ n=5.00e+06 m^-3  B=5.00e-09 T  Te=12.0 eV  Ti=8.0 eV  mi=1.0 amu  flow=4.00e+05 m/s
+ w_pe=1.261e+05  W_ce=8.794e+02  w_pe/W_ce=143.4  W_ci=4.789e-01 rad/s (T_ci=13.1 s)
+ w_LH=2.052e+01 rad/s ; w_s=w_pe^2/W_ce=1.810e+07 rad/s (spurious GC mode w/o e-polarization)
+ lambda_De=11.5 m  d_e=2.38e+03 m  d_i=1.02e+05 m  rho_e=1.65e+03 m  rho_i(th)=5.78e+04 m  rho_i(pickup,u)=8.35e+05 m
+ v_te=1.453e+06 m/s (v_te/c=4.85e-03)  v_A=4.877e+04 m/s  S_e=w_pe^2/W_ce^2=2.06e+04  S_i=c^2/v_A^2=3.78e+07
+ chosen dx=5e+03 m : dx/lambda_De=434  dx/rho_e=3.03  dx/d_e=2.1  dx/d_i=0.0491
+ EXPLICIT: dt_CFL=9.629e-06 s  dt(w_pe)=1.585e-05 s  -> steps per ion gyro-period ~1.36e+06
+ IMPLICIT accuracy: dt(W_ci dt=0.1)=2.088e-01 s  dt(ion dx/u)=1.250e-02 s  dt(e transit dx/v_te)=3.442e-03 s
+   ratio implicit(min of ion limits & e-transit)/explicit = 357 ; without e-transit limit (e-subcycling) = 1.3e+03
+   W_ce*dt at implicit dt = 3.03 ; w_pe*dt = 434 ; c dt/dx = 206
+
+=== Moon: terrestrial plasma sheet (nom.) ===
+ n=3.00e+05 m^-3  B=5.00e-09 T  Te=500.0 eV  Ti=3000.0 eV  mi=1.0 amu  flow=1.00e+05 m/s
+ w_pe=3.090e+04  W_ce=8.794e+02  w_pe/W_ce=35.1  W_ci=4.789e-01 rad/s (T_ci=13.1 s)
+ w_LH=2.051e+01 rad/s ; w_s=w_pe^2/W_ce=1.086e+06 rad/s (spurious GC mode w/o e-polarization)
+ lambda_De=303 m  d_e=9.7e+03 m  d_i=4.16e+05 m  rho_e=1.07e+04 m  rho_i(th)=1.12e+06 m  rho_i(pickup,u)=2.09e+05 m
+ v_te=9.378e+06 m/s (v_te/c=3.13e-02)  v_A=1.991e+05 m/s  S_e=w_pe^2/W_ce^2=1.23e+03  S_i=c^2/v_A^2=2.27e+06
+ chosen dx=2e+04 m : dx/lambda_De=65.9  dx/rho_e=1.88  dx/d_e=2.06  dx/d_i=0.0481
+ EXPLICIT: dt_CFL=3.852e-05 s  dt(w_pe)=6.473e-05 s  -> steps per ion gyro-period ~3.41e+05
+ IMPLICIT accuracy: dt(W_ci dt=0.1)=2.088e-01 s  dt(ion dx/u)=3.731e-02 s  dt(e transit dx/v_te)=2.133e-03 s
+   ratio implicit(min of ion limits & e-transit)/explicit = 55.4 ; without e-transit limit (e-subcycling) = 969
+   W_ce*dt at implicit dt = 1.88 ; w_pe*dt = 65.9 ; c dt/dx = 32
+
+=== Enceladus: cold torus (nominal) ===
+ n=7.00e+07 m^-3  B=3.25e-07 T  Te=2.0 eV  Ti=35.0 eV  mi=18.0 amu  flow=2.60e+04 m/s
+ w_pe=4.720e+05  W_ce=5.716e+04  w_pe/W_ce=8.3  W_ci=1.742e+00 rad/s (T_ci=3.61 s)
+ w_LH=3.133e+02 rad/s ; w_s=w_pe^2/W_ce=3.897e+06 rad/s (spurious GC mode w/o e-polarization)
+ lambda_De=1.26 m  d_e=635 m  d_i=1.15e+05 m  rho_e=10.4 m  rho_i(th)=7.86e+03 m  rho_i(pickup,u)=1.49e+04 m
+ v_te=5.931e+05 m/s (v_te/c=1.98e-03)  v_A=2.004e+05 m/s  S_e=w_pe^2/W_ce^2=68.2  S_i=c^2/v_A^2=2.24e+06
+ chosen dx=1e+03 m : dx/lambda_De=796  dx/rho_e=96.4  dx/d_e=1.57  dx/d_i=0.00869
+ EXPLICIT: dt_CFL=1.926e-06 s  dt(w_pe)=4.237e-06 s  -> steps per ion gyro-period ~1.87e+06
+ IMPLICIT accuracy: dt(W_ci dt=0.1)=5.740e-02 s  dt(ion dx/u)=3.846e-02 s  dt(e transit dx/v_te)=1.686e-03 s
+   ratio implicit(min of ion limits & e-transit)/explicit = 875 ; without e-transit limit (e-subcycling) = 2e+04
+   W_ce*dt at implicit dt = 96.4 ; w_pe*dt = 796 ; c dt/dx = 505

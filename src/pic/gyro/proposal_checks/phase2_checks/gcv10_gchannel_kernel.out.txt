@@ -1,0 +1,4 @@
+states 20000
+G as written (mirror work with V_bar): max rel residual 8.158e-01
+G with V_bar - v_pol in both terms : max rel residual 1.184e-13
+written residual + mu v_pol.grad|B|   : max rel 1.184e-13

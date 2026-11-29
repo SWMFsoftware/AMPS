@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""Compile and execute the production CIC/deposition contract tests."""
+"""Compile and execute the production CIC/deposition contract tests.
+
+test_deposition.cpp owns the charge/q*v/segment-continuity cases;
+test_magnetization_current.cpp owns the CIC shape-gradient and guiding-centre
+magnetization-current (K_c = m x grad S_c) cases.  Both translation units link
+the header-only production kernels in src/pic/pic_deposition_kernels.h into
+one private executable below work_dir; no AMPS configuration or root build is
+touched.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +25,12 @@ EXPECTED_CASES=[
     "PIC-DEPOSITION-TOTALS-001",
     "PIC-DEPOSITION-CONTINUITY-001",
     "PIC-DEPOSITION-INVALID-001",
+    "PIC-DEPOSITION-GRADIENT-FD-001",
+    "PIC-DEPOSITION-MAGNETIZATION-PARTITION-001",
+    "PIC-DEPOSITION-MAGNETIZATION-ADJOINT-001",
+    "PIC-DEPOSITION-MAGNETIZATION-LATTICE-001",
+    "PIC-DEPOSITION-MAGNETIZATION-INVALID-001",
+    "PIC-DEPOSITION-GRADIENT-FACE-001",
 ]
 
 def main() -> int:
@@ -36,6 +50,7 @@ def main() -> int:
             "-I",str(repo/"src"/"pic"),"-I",str(TEST_ROOT/"native"),
             str(TEST_ROOT/"native"/"test_main.cpp"),
             str(Path(__file__).with_name("test_deposition.cpp")),
+            str(Path(__file__).with_name("test_magnetization_current.cpp")),
             "-o",str(executable)],repo,timeout=timeout)
         if built.returncode!=0:
             return write_result(context,"FAIL","deposition fixture did not compile",

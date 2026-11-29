@@ -500,19 +500,19 @@ int PIC::Mover::GuidingCenter::Mover_SecondOrder(long int ptr, double dtTotal,cT
   //interaction with the faces of the block and internal surfaces
   //check whether the particle trajectory is intersected the spherical body
 #if  _TARGET_ID_(_TARGET_) != _TARGET_NONE__ID_ && _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_ 
-  double rFinal2;
+  static const double TargetSphereCenter[3]={0.0,0.0,0.0}; //the _TARGET_ sphere is centred at the origin
 
-  //if the particle is inside the sphere -> apply the boundary condition procedure
-  if ((rFinal2=xFinal[0]*xFinal[0]+xFinal[1]*xFinal[1]+xFinal[2]*xFinal[2])<_RADIUS_(_TARGET_)*_RADIUS_(_TARGET_)) {
-    double r=sqrt(rFinal2);
+  //if the step enters the sphere or ends inside it -> apply the boundary condition procedure at the contact point
+  //(finding F26, Phase 1c; PIC::Mover::SphereContactPoint).  The chord xInit -> xFinal of this two-stage step is
+  //tested; with axial symmetry xFinal was rotated into the y=0 plane above, so only the end point is tested there.
+  if (PIC::Mover::SphereContactPoint((_PIC_SYMMETRY_MODE_ == _PIC_SYMMETRY_MODE__AXIAL_) ? NULL : xInit,xFinal,TargetSphereCenter,_RADIUS_(_TARGET_))==true) {
     int code;
 
     static cInternalSphericalData_UserDefined::fParticleSphereInteraction ParticleSphereInteraction=
         ((cInternalSphericalData*)(PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement))->ParticleSphereInteraction;
     static void* BoundaryElement=PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement;
 
-    //move the particle location at the surface of the sphere
-    for (int idim=0;idim<DIM;idim++) xFinal[idim]*=_RADIUS_(_TARGET_)/r;
+    //xFinal is the contact point on the sphere surface (set by SphereContactPoint)
 
     //determine the block of the particle location
     newNode=PIC::Mesh::mesh->findTreeNode(xFinal,startNode);
@@ -531,7 +531,7 @@ int PIC::Mover::GuidingCenter::Mover_SecondOrder(long int ptr, double dtTotal,cT
 #else
   //no target (e.g. a CCMC run): the sphere registered by the application, as in PIC::Mover::Boris(). The test
   //above needs _RADIUS_(_TARGET_), so guiding centers used to pass through such a sphere (e.g. through the Earth)
-  if (PIC::Mover::RegisteredInternalSphereInteraction(spec,ptr,xFinal,vFinal,dtTotal,startNode,newNode)==true) return _PARTICLE_LEFT_THE_DOMAIN_;
+  if (PIC::Mover::RegisteredInternalSphereInteraction(spec,ptr,(_PIC_SYMMETRY_MODE_ == _PIC_SYMMETRY_MODE__AXIAL_) ? NULL : xInit,xFinal,vFinal,dtTotal,startNode,newNode)==true) return _PARTICLE_LEFT_THE_DOMAIN_;
 #endif //_TARGET_ == _TARGET_NONE_
 
   //advance the particle's position and velocity
@@ -693,7 +693,9 @@ int PIC::Mover::GuidingCenter::Mover_FirstOrder(long int ptr, double dtTotal,cTr
 
 
 
-  // advance coordinates 
+  // advance coordinates (the start of the step is kept for the sphere-contact test below, finding F26)
+  const double xStepStart[3]={x[0],x[1],x[2]};
+
   for (idim=0;idim<3;idim++) {
     x[idim]+=dtTotal*(Vguide_perpInit[idim]+v[idim]);
   }
@@ -757,11 +759,13 @@ int PIC::Mover::GuidingCenter::Mover_FirstOrder(long int ptr, double dtTotal,cTr
   //interaction with the faces of the block and internal surfaces
   //check whether the particle trajectory is intersected the spherical body
   if  ((_TARGET_ID_(_TARGET_) != _TARGET_NONE__ID_) && (_INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_)) { 
-    double rFinal2;
+    static const double TargetSphereCenter[3]={0.0,0.0,0.0}; //the _TARGET_ sphere is centred at the origin
+    double xContact[3]={x[0],x[1],x[2]};
 
-    //if the particle is inside the sphere -> apply the boundary condition procedure
-    if ((rFinal2=Vector3D::DotProduct(x,x))<_RADIUS_(_TARGET_)*_RADIUS_(_TARGET_)) {
-      double r=sqrt(rFinal2);
+    //if the step xStepStart -> x enters the sphere or ends inside it -> the marker is deleted (finding F26, Phase 1c:
+    //only the end point was tested before, so a chord through the sphere was missed).  xContact (the contact point)
+    //is not used: this mover has no interaction callback.
+    if (PIC::Mover::SphereContactPoint(xStepStart,xContact,TargetSphereCenter,_RADIUS_(_TARGET_))==true) {
       int code=_PARTICLE_DELETED_ON_THE_FACE_;
 
       /*      static cInternalSphericalData_UserDefined::fParticleSphereInteraction ParticleSphereInteraction=

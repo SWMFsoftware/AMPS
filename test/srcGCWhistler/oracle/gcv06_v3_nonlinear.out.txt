@@ -1,0 +1,25 @@
+max local exponent of d_n on clean windows (n >= 40): 3.110
+r-independence (C2 max/min over omega_pe/|Omega_e|, reproduced classes, |Omega_e| dt >= 10): {'gc_polon_k0.1_w100': 1.0003683860998889, 'gc_polon_k0.3_w100': 1.0006912612103107, 'gc_polon_k0.3_w10': 1.0230471876031113}
+  fo_polon_r100_k0.1_w10         N= 603 C2 =      88.21   (iii) extrapolated (n_c=208, p=2.99)
+  fo_polon_r10_k0.3_w1           N= 756 C2 =      9.829   (i) reproduced
+  gc_poloff_r10_k0.3_w1          N= 693 C2 =      9.059   (i) reproduced
+  gc_polon_r100_k0.1_w0.01       N=1000 C2 =      10.16   (i) reproduced
+  gc_polon_r100_k0.1_w0.1        N=1000 C2 =      10.17   (i) reproduced
+  gc_polon_r100_k0.1_w1          N=1000 C2 =       10.2   (i) reproduced
+  gc_polon_r100_k0.1_w10         N= 603 C2 =      74.97   (iv) pooled over r ((iii) extrapolated) (n_c=239, p=1.21)
+  gc_polon_r100_k0.1_w100        N= 200 C2 =       3144   (i) reproduced
+  gc_polon_r100_k0.3_w0.01       N=1000 C2 =      28.88   (i) reproduced
+  gc_polon_r100_k0.3_w0.1        N=1000 C2 =         29   (i) reproduced
+  gc_polon_r100_k0.3_w1          N= 750 C2 =      36.43   (iii) extrapolated (n_c=280, p=0.21)
+  gc_polon_r100_k0.3_w10         N= 200 C2 =      200.8   (i) reproduced
+  gc_polon_r100_k0.3_w100        N= 200 C2 =       3397   (i) reproduced
+  gc_polon_r10_k0.1_w0.01        N=1000 C2 =      1.023   (i) reproduced
+  gc_polon_r10_k0.1_w0.1         N=1000 C2 =      1.024   (i) reproduced
+  gc_polon_r10_k0.1_w1           N=1000 C2 =      1.072   (i) reproduced
+  gc_polon_r10_k0.1_w10          N= 603 C2 =      74.97   (iii) extrapolated (n_c=302, p=2.88)
+  gc_polon_r10_k0.1_w100         N= 200 C2 =       3144   (iv) pooled over r ((i) reproduced)
+  gc_polon_r10_k0.3_w0.01        N=1000 C2 =      2.944   (i) reproduced
+  gc_polon_r10_k0.3_w0.1         N=1000 C2 =      3.096   (i) reproduced
+  gc_polon_r10_k0.3_w1           N= 751 C2 =      5.763   (i) reproduced
+  gc_polon_r10_k0.3_w10          N= 200 C2 =      200.8   (iv) pooled over r ((i) reproduced)
+  gc_polon_r10_k0.3_w100         N= 200 C2 =       3397   (iv) pooled over r ((i) reproduced)

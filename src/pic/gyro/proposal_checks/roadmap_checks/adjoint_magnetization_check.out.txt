@@ -1,0 +1,9 @@
+REPLICA CHECK — centre-deposited magnetization (option D/a) with ECSIM face-averaged curls
+(1) adjoint sum_c B.C1E vs sum_n E.C2B      rel diff = 0.00e+00
+(2) max|div_h(C2 M)| * h / max|C2 M|          = 1.06e-16
+(3) particle vs grid magnetization identity  rel diff = 0.00e+00
+(4) field work of J_M vs particle mu b.dB_h  rel diff = 1.79e-16
+(5) option E (corner dipole) vs particle mu b.dB_h, random E: rel diff = 5.03e-01  (not an identity)
+    smooth E, h = 1.000: option E pointwise max|curl E_h(X) - S.(C1 E)|/max = 4.334e-01;  option D/a identities (1),(3),(4) = 2.7e-16, 1.3e-16, 1.3e-16
+    smooth E, h = 0.500: option E pointwise max|curl E_h(X) - S.(C1 E)|/max = 1.974e-01;  option D/a identities (1),(3),(4) = 5.4e-16, 6.9e-17, 4.2e-16
+    smooth E, h = 0.250: option E pointwise max|curl E_h(X) - S.(C1 E)|/max = 9.156e-02;  option D/a identities (1),(3),(4) = 7.2e-16, 2.0e-16, 2.0e-16

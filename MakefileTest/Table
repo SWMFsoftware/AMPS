@@ -7665,6 +7665,141 @@ Check=
 <#
 
 ==============================================================================
+GCV-01 (provisional label, registered 2026-11-27): guiding-centre (GC) magnetization current deposited by
+the production ECSIM ProcessCell / UpdateJMassMatrix, compared at the grid nodes with an independent analytic
+oracle, in four builds (NORM, SI, NORM-moments, SI-moments), each run with 1 and 4 MPI processes; plus the
+negative (G1) and positive (G2) cases of the run-time guard of GC species with ECSIM (proposal D1).
+Specification and frozen acceptance criteria: test/srcGCMagnetizationCurrent/README.md (sections 12, 17, 18).
+The compile stage configures the tree four times (one Config.pl configuration per build) and keeps the four
+executables in the run directory; the oracle and the checks need only the Python standard library
+(/usr/bin/python3). Result: empty test_gc-magnetization-current.diff only when every configuration and both
+guard cases PASS; otherwise one line per failing criterion (a missing result is never empty).
+==============================================================================
+
+#>
+Name=test/gc-magnetization-current
+Family=pic-field-solver
+Time=30
+
+Compile=
+>>>@echo "test_gc-magnetization-current_compile..." > test_gc-magnetization-current.diff
+>>>cd ./share/; mkdir -p lib
+>>>cd ./share/Library/src; make LIB
+>>>rm -rf $(TESTgc-magnetization-currentDIR); mkdir -p $(TESTgc-magnetization-currentDIR)/configs
+>>>@# one configuration after another: ./Config.pl -application=test/gc-magnetization-<build> -spice-path=nospice,
+>>>@# make amps; run_gcv01.sh --stage build keeps amps.exe, config.log, build.log and build_manifest.json in
+>>>@# configs/nightly_<build>; a failed build prints the end of its logs here and fails the compile stage
+>>>@rc=0; for b in norm si norm-moments si-moments; do rm -rf build srcTemp;                                    \
+>>>test/srcGCMagnetizationCurrent/run_gcv01.sh --stage build --tree . --label nightly --build $$b                 \
+>>>--out $(TESTgc-magnetization-currentDIR)/configs --jobs $(TESTCOMPILEJOBS) --python /usr/bin/python3           \
+>>>|| { rc=1; tail -n 40 $(TESTgc-magnetization-currentDIR)/configs/nightly_$$b/config.log                        \
+>>>$(TESTgc-magnetization-currentDIR)/configs/nightly_$$b/build.log; }; done; exit $$rc
+>>>@echo "test_gc-magnetization-current_compile... done" >> test_gc-magnetization-current.diff
+
+Rundir=
+>>>@echo "test_gc-magnetization-current_rundir..." >> test_gc-magnetization-current.diff
+>>>@# the run directory and the four executables (configs/nightly_<build>/amps.exe) were made by the compile stage
+>>>rm -f amps
+>>>@for b in norm si norm-moments si-moments; do test -x $(TESTgc-magnetization-currentDIR)/configs/nightly_$$b/amps.exe \
+>>>|| { echo "GCV-01: the executable of configuration nightly_$$b is missing"; exit 1; }; done
+>>>@echo "test_gc-magnetization-current_rundir... done" >> test_gc-magnetization-current.diff
+
+Run=
+>>>@echo "test_gc-magnetization-current_run..." >> test_gc-magnetization-current.diff
+>>>@echo Test test_gc-magnetization-current has started: `date`
+>>>@# per configuration: mpirun -np 1 and -np 4 (README section 4), the oracle per run and the np1/np4 comparison;
+>>>@# with the NORM executable also the guard cases (run_gcv01.sh --guard): G1 -no-gc-override without
+>>>@# AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM must stop with the guard's message, G2 -no-gc-override with
+>>>@# AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1 must run and PASS (np 1). The output of the programs goes to files.
+>>>-@for b in norm si norm-moments si-moments; do if [ $$b = norm ]; then G=--guard; else G=; fi;               \
+>>>test/srcGCMagnetizationCurrent/run_gcv01.sh --stage run --tree . --label nightly --build $$b $$G               \
+>>>--out $(TESTgc-magnetization-currentDIR)/configs --np "1 4" --python /usr/bin/python3; done
+>>>-/usr/bin/python3 -I test/srcGCMagnetizationCurrent/gcv01_oracle.py summary --root $(TESTgc-magnetization-currentDIR)/configs \
+>>>--out $(TESTgc-magnetization-currentDIR)/summary.json
+>>>@echo "test_gc-magnetization-current_run... done" >> test_gc-magnetization-current.diff
+>>>@echo Test test_gc-magnetization-current has finished: `date`
+
+Check=
+>>>@echo "test_gc-magnetization-current_check..." >> test_gc-magnetization-current.diff
+>>>@# empty result file: the four configurations PASS (np1, np4 and cross-np; frozen criteria A0-A6 and, in the
+>>>@# moments builds, M1/M2) and the guard cases G1, G2 PASS; otherwise one line per failing criterion or missing file
+>>>-@(/usr/bin/python3 -I test/srcGCMagnetizationCurrent/gcv01_checks.py nightly-diff --root $(TESTgc-magnetization-currentDIR) \
+>>>--cfg-root $(TESTgc-magnetization-currentDIR)/configs --label nightly                                           \
+>>>|| echo "GCV-01 ERROR: the nightly check failed (exit code $$?)") > test_gc-magnetization-current.diff 2>&1
+>>>-@cp test_gc-magnetization-current.diff $(TESTgc-magnetization-currentDIR)/nightly.diff
+>>>@ls -l test_gc-magnetization-current.diff
+>>>@echo Test test_gc-magnetization-current has finished: `date`
+
+<#
+
+==============================================================================
+GCV-03a (provisional label, registered 2026-11-27): uniform cold magnetized two-species (e-, H+) oscillation
+advanced by the production ECSIM implicit field solve (default _PIC_ECSIM_MODE_NEW_ RHS) and the Lapenta2017
+mover in a periodic box, compared with an independent implicit-midpoint oracle, in NORM and SI units, each with
+1 and 4 MPI processes. Specification and frozen acceptance criteria A1-A7:
+test/srcECSIMUniformOscillation/README.md (sections 7, 9, 13).
+The compile stage configures the tree twice (NORM, SI). DEPENDENCY: the oracle runs as /usr/bin/python3 -I and
+needs numpy (Ubuntu package python3-numpy) for its float64 cross-check; without numpy every run is SKIPPED, and a
+SKIPPED run gives a non-empty result. Result: empty test_ecsim-uniform-oscillation.diff only when the four runs
+PASS; otherwise one line per run with its failing criteria (a missing result is never empty).
+==============================================================================
+
+#>
+Name=test/ecsim-uniform-oscillation
+Family=pic-field-solver
+Time=15
+
+Compile=
+>>>@echo "test_ecsim-uniform-oscillation_compile..." > test_ecsim-uniform-oscillation.diff
+>>>cd ./share/; mkdir -p lib
+>>>cd ./share/Library/src; make LIB
+>>>rm -rf $(TESTecsim-uniform-oscillationDIR); mkdir -p $(TESTecsim-uniform-oscillationDIR)/bin $(TESTecsim-uniform-oscillationDIR)/build
+>>>@# run_gcv03a.sh build: rm -rf build amps; ./Config.pl -application=test/ecsim-uniform-oscillation-<mode>
+>>>@# -spice-path=nospice -spice-kernels=nospice; make amps; the executable and its SHA-256 are kept in the run
+>>>@# directory (bin/, build/<mode>.log); a failed build prints the end of its log here and fails the compile stage
+>>>@rc=0; for m in norm si; do rm -rf srcTemp;                                                                     \
+>>>GCV03A_JOBS=$(TESTCOMPILEJOBS) GCV03A_CONFIG_KEYS="-spice-path=nospice -spice-kernels=nospice"                 \
+>>>test/srcECSIMUniformOscillation/run_gcv03a.sh build $$PWD $$m $$PWD/$(TESTecsim-uniform-oscillationDIR)/bin/amps_$$m \
+>>>$$PWD/$(TESTecsim-uniform-oscillationDIR)/build/$$m.log                                                           \
+>>>|| { rc=1; tail -n 40 $(TESTecsim-uniform-oscillationDIR)/build/$$m.log; }; done; exit $$rc
+>>>@echo "test_ecsim-uniform-oscillation_compile... done" >> test_ecsim-uniform-oscillation.diff
+
+Rundir=
+>>>@echo "test_ecsim-uniform-oscillation_rundir..." >> test_ecsim-uniform-oscillation.diff
+>>>@# the run directory and the two executables (bin/amps_norm, bin/amps_si) were made by the compile stage
+>>>rm -f amps
+>>>@for m in norm si; do test -x $(TESTecsim-uniform-oscillationDIR)/bin/amps_$$m                                 \
+>>>|| { echo "GCV-03a: the executable bin/amps_$$m is missing"; exit 1; }; done
+>>>@echo "test_ecsim-uniform-oscillation_rundir... done" >> test_ecsim-uniform-oscillation.diff
+
+Run=
+>>>@echo "test_ecsim-uniform-oscillation_run..." >> test_ecsim-uniform-oscillation.diff
+>>>@echo Test test_ecsim-uniform-oscillation has started: `date`
+>>>@# mpirun -np 1 and -np 4 per unit mode (README section 5); each run in its own new directory runs/<mode>_np<N>,
+>>>@# then the oracle and the checker (run_gcv03a.sh check -> runs/<mode>_np<N>/result.json)
+>>>rm -rf $(TESTecsim-uniform-oscillationDIR)/runs
+>>>-@for m in norm si; do for np in 1 4; do                                                                        \
+>>>test/srcECSIMUniformOscillation/run_gcv03a.sh run $$PWD/$(TESTecsim-uniform-oscillationDIR)/bin/amps_$$m $$m $$np \
+>>>$$PWD/$(TESTecsim-uniform-oscillationDIR)/runs/$${m}_np$$np;                                                     \
+>>>test/srcECSIMUniformOscillation/run_gcv03a.sh check $$PWD/$(TESTecsim-uniform-oscillationDIR)/runs/$${m}_np$$np $$m \
+>>>nightly_$${m}_np$$np; done; done
+>>>@echo "test_ecsim-uniform-oscillation_run... done" >> test_ecsim-uniform-oscillation.diff
+>>>@echo Test test_ecsim-uniform-oscillation has finished: `date`
+
+Check=
+>>>@echo "test_ecsim-uniform-oscillation_check..." >> test_ecsim-uniform-oscillation.diff
+>>>@# empty result file: the four runs (norm/si x np 1/4) PASS the frozen criteria A1-A7; otherwise one line per run
+>>>@# that is FAIL, ERROR or SKIPPED, with its first failing criterion and values; summary.json in the run directory
+>>>-@(/usr/bin/python3 -I test/srcECSIMUniformOscillation/gcv03a_nightly_check.py --runs $(TESTecsim-uniform-oscillationDIR)/runs \
+>>>--summary $(TESTecsim-uniform-oscillationDIR)/summary.json                                                       \
+>>>|| echo "GCV-03a ERROR: the nightly check failed (exit code $$?)") > test_ecsim-uniform-oscillation.diff 2>&1
+>>>-@cp test_ecsim-uniform-oscillation.diff $(TESTecsim-uniform-oscillationDIR)/nightly.diff
+>>>@ls -l test_ecsim-uniform-oscillation.diff
+>>>@echo Test test_ecsim-uniform-oscillation has finished: `date`
+
+<#
+
+==============================================================================
 Test for Gridless Cutoff Rigidity Steady State with T96 Background Magnetic Field
 ==============================================================================
 

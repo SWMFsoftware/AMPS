@@ -70,7 +70,23 @@ static PIC::Mover::fSpeciesDependentParticleMover ResolveMoverPtr(const std::str
 
   if (s=="boris" || s=="b") return &PIC::Mover::Boris;
   if (s=="lapenta" || s=="lapenta2017" || s=="l") return &PIC::Mover::Lapenta2017;
-  if (s=="guiding-center" || s=="guidingcenter" || s=="gc" || s=="g") return &PIC::GYROKINETIC::Mover_SecondOrder;
+  if (s=="guiding-center" || s=="guidingcenter" || s=="gc" || s=="g") {
+    // This test is built with the ECSIM field solver (input/test/const-field-bc.input and
+    // const-field-bc_hybrid.input), and MoverTestConstBC() is its per-particle mover (the
+    // _PIC_PARTICLE_MOVER__MOVE_PARTICLE_TIME_STEP_ macro, expanded by PIC::Mover::DispatchParticleMover).
+    // With ECSIM the GC push must be the one that matches the implicit GC deposit,
+    // PIC::GYROKINETIC::Mover_ECSIM_Implicit (src/pic/gyro/PHASE1_DESIGN.md section 2.5); the explicit
+    // Mover_SecondOrder reads other field time levels and is not consistent with the solve.
+    // Note: with _PIC_GYROKINETIC_MODEL_MODE_ ON, DispatchParticleMover moves the markers of every species flagged
+    // by PIC::GYROKINETIC::SetGuidingCenterSpecies() (-gc-spec; electrons by default) with Mover_ECSIM_Implicit
+    // before this callback is reached.  Selecting "guiding-center" for a species that is NOT flagged therefore
+    // reaches Mover_ECSIM_Implicit here, which stops the run: such a species is deposited as full orbit.
+#if _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+    return &PIC::GYROKINETIC::Mover_ECSIM_Implicit;
+#else
+    return &PIC::GYROKINETIC::Mover_SecondOrder;
+#endif
+  }
 
   return nullptr;
 }

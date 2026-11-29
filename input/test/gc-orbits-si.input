@@ -1,0 +1,104 @@
+#main
+! GCV-04 (provisional label): single-marker guiding-centre orbits through the production implicit GC push
+! PIC::GYROKINETIC::Mover_ECSIM_Implicit in prescribed static fields (no field solve, no deposit).
+! Specification: test/srcGCOrbits/README.md
+! Build: ./Config.pl -application=test/gc-orbits-si -spice-path=nospice ; make -j8 amps
+
+SpeciesList=H_PLUS,Electron
+
+DebuggerMode=off !on,off
+ForceRepeatableSimulationPath=on ! on,off
+
+! the GCV-04 driver calls the GC push directly; a production mover is selected for the (non-GC) species and for the
+! non-gated dispatch diagnostic (-push-path moveparticles)
+MoverIntegratorMode=Lapenta2017
+
+makefile  SOURCES=src
+makefile  RUNDIR=run
+makefile  MPIRUN=mpirun -np 4
+
+makefile LINK_SWMF_SHARED_LIB=on
+
+ExcludeModule=ELECTRON_IMPACT
+ExcludeModule=SPUTTERING
+ExcludeModule=DUST
+ExcludeModule=CHARGE_EXCHANGE
+ExcludeModule=PHOTOLYTIC_REACTIONS
+ExcludeModule=EXOSPHERE
+ExcludeModule=SURFACE
+
+ProjectSourceDirectory=test/srcGCOrbits
+WorkingSourceDirectory=srcTemp
+SourceDirectory=src
+
+TrajectoryIntersectionWithBlockFaces=on !on, off
+
+ErrorLog=PT/amps_error.log
+Prefix=AMPS
+DiagnosticStream=PT
+OutputDirectory=PT/plots
+
+StdoutErrorLog=off !on,off -> print out error message on the screen
+
+TimeStepMode=SingleGlobalTimeStep
+ParticleWeightMode=SpeciesGlobalParticleWeight
+ParticleWeightCorrectionMode=on
+
+CouplerMode=off
+
+#endmain
+
+
+#include species.input
+
+
+#General
+  RequestedParticleBufferLength=1000
+  FirstPrintedOutputFile=0
+
+  ! non-periodic box: the prescribed analytic fields are not periodic (README section 5)
+  define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_OFF_
+  define _PIC_LINEAR_SOLVER_MODE_ _PIC_MODE_ON_
+
+  ! guiding-centre electrons: mu and v_par slots, GC model (as input/test/gc-magnetization-*.input)
+  define _USE_MAGNETIC_MOMENT_ _PIC_MODE_ON_
+  define _USE_PARTICLE_V_PARALLEL_NORM_ _PIC_MODE_ON_
+  define _PIC_GYROKINETIC_MODEL_MODE_ _PIC_MODE_ON_
+
+  define  _PIC_DEBUGGER_MODE_  _PIC_DEBUGGER_MODE_ON_
+
+  ReferenceInjectionParticleNumber=60000
+  MaxMeshRefinmentLevel=12
+  EnforceRequestedMeshResolution=off !on,off
+  InitialSampleLength=2
+  TestRunTotalIteration=1
+
+  MeshType=uniform !uniform,non-uniform
+  BlockCells=8,8,8
+  GhostCells=1,1,1
+
+  NastranSurfaceUserData=off
+  ControlParticleInsideNastranSurface=off
+
+  TrajectoryTracing=off
+  MaxSampledTrajectoryNumber=25000
+  define _PIC_PARTICLE_TRACKER_MODE_ _PIC_MODE_OFF_
+
+  define _CURRENT_MODE_ _PIC_MODE_ON_
+  define _PIC_FIELD_SOLVER_MODE_ _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  define _PIC_FIELD_SOLVER_INPUT_UNIT_  _PIC_FIELD_SOLVER_INPUT_UNIT_SI_
+#endGeneral
+
+#interface
+  cell_centered_linear_interpolation_mode=amps
+  cell_centered_linear_interpolation_src=default
+#endinterface
+
+#block ../exosphere.pl !process the data block with the setting of the exospehre model
+  SPICE=off !on, off
+
+  define _TARGET_ _TARGET_NONE_
+
+  addPhysicalModelHeader=GCOrbits.dfn
+
+#endblock

@@ -1,0 +1,1125 @@
+{
+ "DQ": 0.2,
+ "W_POOL": 10.0,
+ "campaign": "/data/vtenishe/GYRO-test/AMPS/test_output/gc_pic/GCV-06/20261128T045234Z",
+ "classes": {
+  "fo_polon_r100_k0.1_w10": {
+   "C2": 88.20715738486666,
+   "N": 603,
+   "n_c": 208,
+   "p": 2.9873623018342528,
+   "rule": "(iii) extrapolated",
+   "runs": [
+    "norm_fo_r100_k0.1_w10_polon_eig_a2e-05_np1",
+    "si_fo_r100_k0.1_w10_polon_eig_a2e-05_np1"
+   ]
+  },
+  "fo_polon_r10_k0.3_w1": {
+   "C2": 9.82889866452626,
+   "N": 756,
+   "d_N": [
+    3.931559465810505e-09,
+    3.929024615939681e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_fo_r10_k0.3_w1_polon_eig_a2e-05_np1",
+    "si_fo_r10_k0.3_w1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_poloff_r10_k0.3_w1": {
+   "C2": 9.058605380470171,
+   "N": 693,
+   "d_N": [
+    3.6234421521880692e-09,
+    3.6210293862368545e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r10_k0.3_w1_poloff_eig_a2e-05_np1",
+    "si_gc_r10_k0.3_w1_poloff_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.1_w0.01": {
+   "C2": 10.164032635722553,
+   "N": 1000,
+   "d_N": [
+    4.065568271213157e-09,
+    4.065613054289021e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.1_w0.01_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.1_w0.01_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.1_w0.1": {
+   "C2": 10.166357515018484,
+   "N": 1000,
+   "d_N": [
+    4.06602949288365e-09,
+    4.066543006007394e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.1_w0.1_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.1_w0.1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.1_w1": {
+   "C2": 10.196503034139631,
+   "N": 1000,
+   "d_N": [
+    4.0780114588678846e-09,
+    4.0786012136558535e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.1_w1_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.1_w1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.1_w10": {
+   "C2": 74.96986567909626,
+   "C2_class": 38.93363043156187,
+   "C2_class_rule": "(iii) extrapolated",
+   "N": 603,
+   "n_c": 239,
+   "p": 1.2102701405545382,
+   "rule": "(iv) pooled over r ((iii) extrapolated)",
+   "runs": [
+    "norm_gc_r100_k0.1_w10_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.1_w10_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.1_w100": {
+   "C2": 3143.5919055467184,
+   "N": 200,
+   "d_N": [
+    1.2574367622186876e-06,
+    1.2574313606539563e-06
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.1_w100_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.1_w100_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.3_w0.01": {
+   "C2": 28.881489202812883,
+   "N": 1000,
+   "d_N": [
+    1.1552468230512162e-08,
+    1.1552595681125156e-08
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.3_w0.01_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.3_w0.01_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.3_w0.1": {
+   "C2": 29.00263761755359,
+   "N": 1000,
+   "d_N": [
+    1.1601055047021438e-08,
+    1.1601005595615636e-08
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.3_w0.1_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.3_w0.1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.3_w1": {
+   "C2": 36.434365654133764,
+   "N": 750,
+   "n_c": 280,
+   "p": 0.2065557645381201,
+   "rule": "(iii) extrapolated",
+   "runs": [
+    "norm_gc_r100_k0.3_w1_polon_eig_a2e-05_np1",
+    "norm_gc_r100_k0.3_w1_polon_eig_a2e-05_np4",
+    "si_gc_r100_k0.3_w1_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.3_w1_polon_eig_a2e-05_np4",
+    "norm_gc_r100_k0.3_w1_polon_eig_a2e-05_it1000_n150"
+   ]
+  },
+  "gc_polon_r100_k0.3_w10": {
+   "C2": 200.84232645768466,
+   "N": 200,
+   "d_N": [
+    8.033693058307388e-08,
+    8.033634238063007e-08
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.3_w10_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.3_w10_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r100_k0.3_w100": {
+   "C2": 3397.365898429484,
+   "N": 200,
+   "d_N": [
+    1.3589463593717938e-06,
+    1.3589327207492486e-06
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r100_k0.3_w100_polon_eig_a2e-05_np1",
+    "si_gc_r100_k0.3_w100_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.1_w0.01": {
+   "C2": 1.0225448317482437,
+   "N": 1000,
+   "d_N": [
+    4.089537269921159e-10,
+    4.090179326992976e-10
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r10_k0.1_w0.01_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.1_w0.01_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.1_w0.1": {
+   "C2": 1.0244316145401122,
+   "N": 1000,
+   "d_N": [
+    4.0977264581604497e-10,
+    4.0943633257922957e-10
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r10_k0.1_w0.1_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.1_w0.1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.1_w1": {
+   "C2": 1.072357562711003,
+   "N": 1000,
+   "d_N": [
+    4.289430250844012e-10,
+    4.2847330306764954e-10
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r10_k0.1_w1_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.1_w1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.1_w10": {
+   "C2": 74.96986567909626,
+   "N": 603,
+   "n_c": 302,
+   "p": 2.8829259742475917,
+   "rule": "(iii) extrapolated",
+   "runs": [
+    "norm_gc_r10_k0.1_w10_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.1_w10_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.1_w100": {
+   "C2": 3143.5919055467184,
+   "C2_class": 3142.4342764394637,
+   "C2_class_rule": "(i) reproduced",
+   "N": 200,
+   "d_N": [
+    1.2569540201745352e-06,
+    1.2569502716503992e-06,
+    1.2569706304635932e-06,
+    1.2569737105757856e-06
+   ],
+   "rule": "(iv) pooled over r ((i) reproduced)",
+   "runs": [
+    "norm_gc_r10_k0.1_w100_polon_eig_a2e-05_np1",
+    "norm_gc_r10_k0.1_w100_polon_eig_a2e-05_np4",
+    "si_gc_r10_k0.1_w100_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.1_w100_polon_eig_a2e-05_np4"
+   ]
+  },
+  "gc_polon_r10_k0.3_w0.01": {
+   "C2": 2.9440374227252812,
+   "N": 1000,
+   "d_N": [
+    1.1775920254240325e-09,
+    1.1776149690901127e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r10_k0.3_w0.01_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.3_w0.01_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.3_w0.1": {
+   "C2": 3.0963873576069565,
+   "N": 1000,
+   "d_N": [
+    1.2381519223433474e-09,
+    1.2385549430427828e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r10_k0.3_w0.1_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.3_w0.1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.3_w1": {
+   "C2": 5.763283571235861,
+   "N": 751,
+   "d_N": [
+    2.302669167911268e-09,
+    2.3053134284943447e-09
+   ],
+   "rule": "(i) reproduced",
+   "runs": [
+    "norm_gc_r10_k0.3_w1_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.3_w1_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.3_w10": {
+   "C2": 200.84232645768466,
+   "C2_class": 196.3177543435083,
+   "C2_class_rule": "(i) reproduced",
+   "N": 200,
+   "d_N": [
+    7.851812270374681e-08,
+    7.852710173740333e-08
+   ],
+   "rule": "(iv) pooled over r ((i) reproduced)",
+   "runs": [
+    "norm_gc_r10_k0.3_w10_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.3_w10_polon_eig_a2e-05_np1"
+   ]
+  },
+  "gc_polon_r10_k0.3_w100": {
+   "C2": 3397.365898429484,
+   "C2_class": 3395.0190534495687,
+   "C2_class_rule": "(i) reproduced",
+   "N": 200,
+   "d_N": [
+    1.3580050415341e-06,
+    1.3580076213798278e-06
+   ],
+   "rule": "(iv) pooled over r ((i) reproduced)",
+   "runs": [
+    "norm_gc_r10_k0.3_w100_polon_eig_a2e-05_np1",
+    "si_gc_r10_k0.3_w100_polon_eig_a2e-05_np1"
+   ]
+  }
+ },
+ "eps_v2": 2e-05,
+ "max_local_exponent_clean_n_ge_40": 3.1102141908868126,
+ "r_independence_ratio_reproduced_classes": {
+  "gc_polon_k0.1_w100": 1.0003683860998889,
+  "gc_polon_k0.3_w10": 1.0230471876031113,
+  "gc_polon_k0.3_w100": 1.0006912612103107
+ },
+ "runs": {
+  "norm_fo_r100_k0.1_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 1.4677216907653822e-09,
+   "N": 603,
+   "class": "fo_polon_r100_k0.1_w10",
+   "completed": true,
+   "d_N": 655.7963640035247,
+   "envelope_exponent": 2.7873623018342526,
+   "intact": false,
+   "local_exponents": [
+    2.5263996372749618,
+    2.7468547312277405
+   ],
+   "n_c": 208,
+   "usable": true
+  },
+  "norm_fo_r10_k0.3_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 3.931559465810505e-09,
+   "N": 756,
+   "class": "fo_polon_r10_k0.3_w1",
+   "completed": true,
+   "d_N": 3.931559465810505e-09,
+   "envelope_exponent": 2.884500936278902,
+   "intact": true,
+   "local_exponents": [
+    0.32894710076936473,
+    1.1292754277203239,
+    2.501914322312883,
+    2.846223777012055
+   ],
+   "n_c": 756,
+   "usable": true
+  },
+  "norm_gc_r100_k0.1_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 4.065568271213157e-09,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.1_w0.01",
+   "completed": true,
+   "d_N": 4.065568271213157e-09,
+   "envelope_exponent": 3.452382764023168e-05,
+   "intact": true,
+   "local_exponents": [
+    0.7245044387935472,
+    -0.2786700291547757,
+    0.31949416819906584,
+    -1.174165959370565
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r100_k0.1_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.06602949288365e-09,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.1_w0.1",
+   "completed": true,
+   "d_N": 4.06602949288365e-09,
+   "envelope_exponent": 3.3694123467995986e-05,
+   "intact": true,
+   "local_exponents": [
+    0.9942591153938768,
+    1.7254693211837933,
+    0.8213929760797114,
+    0.16689681619838065
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r100_k0.1_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 5.088362067032138e-07,
+   "N": 200,
+   "class": "gc_polon_r100_k0.1_w100",
+   "completed": true,
+   "d_N": 1.2574367622186876e-06,
+   "envelope_exponent": 2.80222641526829,
+   "intact": false,
+   "local_exponents": [
+    2.6779943897890064
+   ],
+   "n_c": 146,
+   "usable": true
+  },
+  "norm_gc_r100_k0.1_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 5.081054241972697e-09,
+   "N": 603,
+   "class": "gc_polon_r100_k0.1_w10",
+   "completed": false,
+   "d_N": null,
+   "envelope_exponent": 1.0102701405545382,
+   "intact": false,
+   "local_exponents": [
+    0.9673399411978947,
+    0.960294866533263
+   ],
+   "n_c": 239,
+   "usable": true
+  },
+  "norm_gc_r100_k0.1_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.077409783902694e-09,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.1_w1",
+   "completed": true,
+   "d_N": 4.0780114588678846e-09,
+   "envelope_exponent": 0.000658981816325799,
+   "intact": false,
+   "local_exponents": [
+    -4.135989578820512,
+    2.5488054419067705
+   ],
+   "n_c": 187,
+   "usable": true
+  },
+  "norm_gc_r100_k0.3_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1552468230512162e-08,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.3_w0.01",
+   "completed": true,
+   "d_N": 1.1552468230512162e-08,
+   "envelope_exponent": 0.0005833479326427061,
+   "intact": true,
+   "local_exponents": [
+    0.7245788460854161,
+    -0.2812536624088806,
+    0.3215938437849485,
+    -1.173764718686292
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r100_k0.3_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1601055047021438e-08,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.3_w0.1",
+   "completed": true,
+   "d_N": 1.1601055047021438e-08,
+   "envelope_exponent": 0.004114770508106132,
+   "intact": true,
+   "local_exponents": [
+    0.968666382689767,
+    1.7236691843560819,
+    0.8302133575667676,
+    0.1673573770193782
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r100_k0.3_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 5.368116511729038e-07,
+   "N": 200,
+   "class": "gc_polon_r100_k0.3_w100",
+   "completed": true,
+   "d_N": 1.3589463593717938e-06,
+   "envelope_exponent": 2.905080076854031,
+   "intact": false,
+   "local_exponents": [
+    2.7987548821714374
+   ],
+   "n_c": 146,
+   "usable": true
+  },
+  "norm_gc_r100_k0.3_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 8.873728677141767e-09,
+   "N": 200,
+   "class": "gc_polon_r100_k0.3_w10",
+   "completed": true,
+   "d_N": 8.033693058307388e-08,
+   "envelope_exponent": 2.30130362407305,
+   "intact": false,
+   "local_exponents": [
+    1.932305757528259
+   ],
+   "n_c": 93,
+   "usable": true
+  },
+  "norm_gc_r100_k0.3_w1_polon_eig_a2e-05_it1000_n150": {
+   "D_clean": 1.1829895794505639e-08,
+   "N": 750,
+   "class": "gc_polon_r100_k0.3_w1",
+   "completed": false,
+   "d_N": null,
+   "envelope_exponent": 0.002067216465989272,
+   "intact": false,
+   "local_exponents": [
+    -3.9613646218460072,
+    2.4123331863298088
+   ],
+   "n_c": 150,
+   "usable": true
+  },
+  "norm_gc_r100_k0.3_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1891597616039888e-08,
+   "N": 750,
+   "class": "gc_polon_r100_k0.3_w1",
+   "completed": true,
+   "d_N": 502.53243243239945,
+   "envelope_exponent": 0.007547401525961254,
+   "intact": false,
+   "local_exponents": [
+    -3.960202577841359,
+    2.4107437620311103
+   ],
+   "n_c": 264,
+   "usable": true
+  },
+  "norm_gc_r100_k0.3_w1_polon_eig_a2e-05_np4": {
+   "D_clean": 1.189072924954736e-08,
+   "N": 750,
+   "class": "gc_polon_r100_k0.3_w1",
+   "completed": true,
+   "d_N": 264.05460092298216,
+   "envelope_exponent": 0.007354306494795862,
+   "intact": false,
+   "local_exponents": [
+    -3.9622776553556642,
+    2.413358380039331
+   ],
+   "n_c": 247,
+   "usable": true
+  },
+  "norm_gc_r10_k0.1_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 4.089537269921159e-10,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.1_w0.01",
+   "completed": true,
+   "d_N": 4.089537269921159e-10,
+   "envelope_exponent": 0.0,
+   "intact": true,
+   "local_exponents": [
+    0.38818487539692664,
+    -0.6538836944616074,
+    0.5948459596699862,
+    -1.8589221905157531
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r10_k0.1_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.0977264581604497e-10,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.1_w0.1",
+   "completed": true,
+   "d_N": 4.0977264581604497e-10,
+   "envelope_exponent": 0.0014389128888010296,
+   "intact": true,
+   "local_exponents": [
+    0.7303833841142142,
+    -0.2821969505521507,
+    0.32335902763320107,
+    -1.1824903745599566
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r10_k0.1_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 1.2569540201745352e-06,
+   "N": 200,
+   "class": "gc_polon_r10_k0.1_w100",
+   "completed": true,
+   "d_N": 1.2569540201745352e-06,
+   "envelope_exponent": 2.8497563722359454,
+   "intact": true,
+   "local_exponents": [
+    2.6797897525841585,
+    2.8124420965768717
+   ],
+   "n_c": 200,
+   "usable": true
+  },
+  "norm_gc_r10_k0.1_w100_polon_eig_a2e-05_np4": {
+   "D_clean": 1.2569502716503992e-06,
+   "N": 200,
+   "class": "gc_polon_r10_k0.1_w100",
+   "completed": true,
+   "d_N": 1.2569502716503992e-06,
+   "envelope_exponent": 2.849795783339176,
+   "intact": true,
+   "local_exponents": [
+    2.6802475533802306,
+    2.8125085944177224
+   ],
+   "n_c": 200,
+   "usable": true
+  },
+  "norm_gc_r10_k0.1_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 4.084831630690237e-09,
+   "N": 603,
+   "class": "gc_polon_r10_k0.1_w10",
+   "completed": true,
+   "d_N": 65.46865008885126,
+   "envelope_exponent": 2.6829259742475915,
+   "intact": false,
+   "local_exponents": [
+    -2.9210242493466154,
+    3.1015873934334275,
+    2.911927876849091
+   ],
+   "n_c": 302,
+   "usable": true
+  },
+  "norm_gc_r10_k0.1_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.289430250844012e-10,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.1_w1",
+   "completed": true,
+   "d_N": 4.289430250844012e-10,
+   "envelope_exponent": 0.059365600902908516,
+   "intact": true,
+   "local_exponents": [
+    0.9547107218559926,
+    1.696756893275779,
+    0.8345546115328746,
+    0.16720705875799535
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r10_k0.3_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1775920254240325e-09,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.3_w0.01",
+   "completed": true,
+   "d_N": 1.1775920254240325e-09,
+   "envelope_exponent": 0.004239623967009709,
+   "intact": true,
+   "local_exponents": [
+    0.3694472367676844,
+    -0.6586956754540981,
+    0.6012171721539576,
+    -1.8044028044355622
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r10_k0.3_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 1.2381519223433474e-09,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.3_w0.1",
+   "completed": true,
+   "d_N": 1.2381519223433474e-09,
+   "envelope_exponent": 0.0443913295842078,
+   "intact": true,
+   "local_exponents": [
+    0.7528575325473555,
+    -0.23606074311787315,
+    0.314287710811666,
+    -1.2326970095261311
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "norm_gc_r10_k0.3_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 1.0441994745246527e-06,
+   "N": 200,
+   "class": "gc_polon_r10_k0.3_w100",
+   "completed": true,
+   "d_N": 1.3580050415341e-06,
+   "envelope_exponent": 2.928406379184042,
+   "intact": false,
+   "local_exponents": [
+    2.7980019135398084,
+    2.912255637716248
+   ],
+   "n_c": 183,
+   "usable": true
+  },
+  "norm_gc_r10_k0.3_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 1.692220226820941e-08,
+   "N": 200,
+   "class": "gc_polon_r10_k0.3_w10",
+   "completed": true,
+   "d_N": 7.851812270374681e-08,
+   "envelope_exponent": 3.0465441789722236,
+   "intact": false,
+   "local_exponents": [
+    2.0638296575878674
+   ],
+   "n_c": 119,
+   "usable": true
+  },
+  "norm_gc_r10_k0.3_w1_poloff_eig_a2e-05_np1": {
+   "D_clean": 3.6234421521880692e-09,
+   "N": 693,
+   "class": "gc_poloff_r10_k0.3_w1",
+   "completed": true,
+   "d_N": 3.6234421521880692e-09,
+   "envelope_exponent": 2.8552392472488695,
+   "intact": true,
+   "local_exponents": [
+    -0.4084123065901305,
+    0.7665162718625593,
+    1.8279581595988377,
+    2.7651688621337596
+   ],
+   "n_c": 693,
+   "usable": true
+  },
+  "norm_gc_r10_k0.3_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 2.302669167911268e-09,
+   "N": 751,
+   "class": "gc_polon_r10_k0.3_w1",
+   "completed": true,
+   "d_N": 2.302669167911268e-09,
+   "envelope_exponent": 0.7437107553726447,
+   "intact": true,
+   "local_exponents": [
+    0.30679962796882493,
+    1.5643210782165042,
+    1.0640088920206532,
+    -0.16188744170827857
+   ],
+   "n_c": 751,
+   "usable": true
+  },
+  "si_fo_r100_k0.1_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 6.166775104875304e-10,
+   "N": 603,
+   "class": "fo_polon_r100_k0.1_w10",
+   "completed": true,
+   "d_N": 1175.7885289059245,
+   "envelope_exponent": 2.691633649258639,
+   "intact": false,
+   "local_exponents": [
+    2.533905292118842,
+    2.7084369240118997
+   ],
+   "n_c": 153,
+   "usable": true
+  },
+  "si_fo_r10_k0.3_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 3.929024615939681e-09,
+   "N": 756,
+   "class": "fo_polon_r10_k0.3_w1",
+   "completed": true,
+   "d_N": 3.929024615939681e-09,
+   "envelope_exponent": 2.892585967555061,
+   "intact": true,
+   "local_exponents": [
+    0.5651687563263685,
+    1.2277887953993079,
+    2.600982369849547,
+    2.8595922387691837
+   ],
+   "n_c": 756,
+   "usable": true
+  },
+  "si_gc_r100_k0.1_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 4.065613054289021e-09,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.1_w0.01",
+   "completed": true,
+   "d_N": 4.065613054289021e-09,
+   "envelope_exponent": 3.484737607768402e-05,
+   "intact": true,
+   "local_exponents": [
+    0.7245101682845376,
+    -0.278678449863278,
+    0.31950332693829914,
+    -1.1741640942984093
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r100_k0.1_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.066543006007394e-09,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.1_w0.1",
+   "completed": true,
+   "d_N": 4.066543006007394e-09,
+   "envelope_exponent": 0.0002928372668240733,
+   "intact": true,
+   "local_exponents": [
+    0.9940492632858939,
+    1.7257050984765028,
+    0.8215551495609548,
+    0.16685509764713366
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r100_k0.1_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 1.2574313606539563e-06,
+   "N": 200,
+   "class": "gc_polon_r100_k0.1_w100",
+   "completed": true,
+   "d_N": 1.2574313606539563e-06,
+   "envelope_exponent": 2.8496118107202997,
+   "intact": true,
+   "local_exponents": [
+    2.6781247377651067,
+    2.812129578511506
+   ],
+   "n_c": 200,
+   "usable": true
+  },
+  "si_gc_r100_k0.1_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 4.068521560528158e-09,
+   "N": 603,
+   "class": "gc_polon_r100_k0.1_w10",
+   "completed": false,
+   "d_N": null,
+   "envelope_exponent": 0.9828195673455301,
+   "intact": false,
+   "local_exponents": [
+    0.9692010300677726,
+    0.9613930166177684
+   ],
+   "n_c": 192,
+   "usable": true
+  },
+  "si_gc_r100_k0.1_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.076772959948068e-09,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.1_w1",
+   "completed": true,
+   "d_N": 4.0786012136558535e-09,
+   "envelope_exponent": 0.0003618498703645777,
+   "intact": false,
+   "local_exponents": [
+    -4.129943951293726,
+    2.5412407924108744
+   ],
+   "n_c": 188,
+   "usable": true
+  },
+  "si_gc_r100_k0.3_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1552595681125156e-08,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.3_w0.01",
+   "completed": true,
+   "d_N": 1.1552595681125156e-08,
+   "envelope_exponent": 0.0005715693349309507,
+   "intact": true,
+   "local_exponents": [
+    0.7245662630458191,
+    -0.2812530756129114,
+    0.32158161219552556,
+    -1.1737612117216758
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r100_k0.3_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1601005595615636e-08,
+   "N": 1000,
+   "class": "gc_polon_r100_k0.3_w0.1",
+   "completed": true,
+   "d_N": 1.1601005595615636e-08,
+   "envelope_exponent": 0.0041090489557968944,
+   "intact": true,
+   "local_exponents": [
+    0.9680127117468468,
+    1.7243509231031577,
+    0.8302655974366564,
+    0.1672921147258312
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r100_k0.3_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 4.713696196655329e-08,
+   "N": 200,
+   "class": "gc_polon_r100_k0.3_w100",
+   "completed": true,
+   "d_N": 1.3589327207492486e-06,
+   "envelope_exponent": 2.735425731270055,
+   "intact": false,
+   "local_exponents": [],
+   "n_c": 63,
+   "usable": true
+  },
+  "si_gc_r100_k0.3_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 1.6113590623598298e-08,
+   "N": 200,
+   "class": "gc_polon_r100_k0.3_w10",
+   "completed": true,
+   "d_N": 8.033634238063007e-08,
+   "envelope_exponent": 2.5402168096364672,
+   "intact": false,
+   "local_exponents": [
+    1.9368753313233782
+   ],
+   "n_c": 114,
+   "usable": true
+  },
+  "si_gc_r100_k0.3_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1891904535834473e-08,
+   "N": 750,
+   "class": "gc_polon_r100_k0.3_w1",
+   "completed": true,
+   "d_N": 364.73697571449406,
+   "envelope_exponent": 0.0075099454059461244,
+   "intact": false,
+   "local_exponents": [
+    -3.9624423650493945,
+    2.413330550050593
+   ],
+   "n_c": 239,
+   "usable": true
+  },
+  "si_gc_r100_k0.3_w1_polon_eig_a2e-05_np4": {
+   "D_clean": 1.1890095002325974e-08,
+   "N": 750,
+   "class": "gc_polon_r100_k0.3_w1",
+   "completed": true,
+   "d_N": 330.28898218982147,
+   "envelope_exponent": 0.0065557645381200905,
+   "intact": false,
+   "local_exponents": [
+    -3.9717754526719897,
+    2.420956256959879
+   ],
+   "n_c": 280,
+   "usable": true
+  },
+  "si_gc_r10_k0.1_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 4.090179326992976e-10,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.1_w0.01",
+   "completed": true,
+   "d_N": 4.090179326992976e-10,
+   "envelope_exponent": 0.0,
+   "intact": true,
+   "local_exponents": [
+    0.3881351315000063,
+    -0.6540120939380214,
+    0.5946355118968483,
+    -1.8567989185341667
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r10_k0.1_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.0943633257922957e-10,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.1_w0.1",
+   "completed": true,
+   "d_N": 4.0943633257922957e-10,
+   "envelope_exponent": 0.001214243224027541,
+   "intact": true,
+   "local_exponents": [
+    0.7282894011703258,
+    -0.28035999862129013,
+    0.3214829554607511,
+    -1.1816438342023343
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r10_k0.1_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 1.2569706304635932e-06,
+   "N": 200,
+   "class": "gc_polon_r10_k0.1_w100",
+   "completed": true,
+   "d_N": 1.2569706304635932e-06,
+   "envelope_exponent": 2.8496438799226658,
+   "intact": true,
+   "local_exponents": [
+    2.6781660442058572,
+    2.812174016235566
+   ],
+   "n_c": 200,
+   "usable": true
+  },
+  "si_gc_r10_k0.1_w100_polon_eig_a2e-05_np4": {
+   "D_clean": 1.0838296239594352e-06,
+   "N": 200,
+   "class": "gc_polon_r10_k0.1_w100",
+   "completed": true,
+   "d_N": 1.2569737105757856e-06,
+   "envelope_exponent": 2.8428675554845286,
+   "intact": false,
+   "local_exponents": [
+    2.6786130843351863,
+    2.8122296458311604
+   ],
+   "n_c": 190,
+   "usable": true
+  },
+  "si_gc_r10_k0.1_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 8.667944044757637e-10,
+   "N": 603,
+   "class": "gc_polon_r10_k0.1_w10",
+   "completed": true,
+   "d_N": 0.0019652229743889068,
+   "envelope_exponent": 0.5836550344997411,
+   "intact": false,
+   "local_exponents": [
+    -2.934594494388408,
+    3.1102141908868126
+   ],
+   "n_c": 172,
+   "usable": true
+  },
+  "si_gc_r10_k0.1_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 4.2847330306764954e-10,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.1_w1",
+   "completed": true,
+   "d_N": 4.2847330306764954e-10,
+   "envelope_exponent": 0.05640822421550707,
+   "intact": true,
+   "local_exponents": [
+    0.9620030616921363,
+    1.716911996773066,
+    0.8310191027764148,
+    0.17320345968420117
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r10_k0.3_w0.01_polon_eig_a2e-05_np1": {
+   "D_clean": 1.1776149690901127e-09,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.3_w0.01",
+   "completed": true,
+   "d_N": 1.1776149690901127e-09,
+   "envelope_exponent": 0.004455577085352866,
+   "intact": true,
+   "local_exponents": [
+    0.3695386473167223,
+    -0.6586687372867424,
+    0.6011906585429384,
+    -1.8051197520408793
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r10_k0.3_w0.1_polon_eig_a2e-05_np1": {
+   "D_clean": 1.2385549430427828e-09,
+   "N": 1000,
+   "class": "gc_polon_r10_k0.3_w0.1",
+   "completed": true,
+   "d_N": 1.2385549430427828e-09,
+   "envelope_exponent": 0.04604612246984404,
+   "intact": true,
+   "local_exponents": [
+    0.7498711761058517,
+    -0.23714704490172345,
+    0.31362619664419916,
+    -1.2374363382103946
+   ],
+   "n_c": 1000,
+   "usable": true
+  },
+  "si_gc_r10_k0.3_w100_polon_eig_a2e-05_np1": {
+   "D_clean": 8.343916696037521e-08,
+   "N": 200,
+   "class": "gc_polon_r10_k0.3_w100",
+   "completed": true,
+   "d_N": 1.3580076213798278e-06,
+   "envelope_exponent": 2.787405031521379,
+   "intact": false,
+   "local_exponents": [],
+   "n_c": 77,
+   "usable": true
+  },
+  "si_gc_r10_k0.3_w10_polon_eig_a2e-05_np1": {
+   "D_clean": 1.4502482236200699e-08,
+   "N": 200,
+   "class": "gc_polon_r10_k0.3_w10",
+   "completed": true,
+   "d_N": 7.852710173740333e-08,
+   "envelope_exponent": 2.922742529048003,
+   "intact": false,
+   "local_exponents": [
+    2.0721585015415123
+   ],
+   "n_c": 113,
+   "usable": true
+  },
+  "si_gc_r10_k0.3_w1_poloff_eig_a2e-05_np1": {
+   "D_clean": 3.6210293862368545e-09,
+   "N": 693,
+   "class": "gc_poloff_r10_k0.3_w1",
+   "completed": true,
+   "d_N": 3.6210293862368545e-09,
+   "envelope_exponent": 2.862744341225979,
+   "intact": true,
+   "local_exponents": [
+    -0.3896951226687754,
+    0.7002862668181816,
+    1.867295582628292,
+    2.7723182962310426
+   ],
+   "n_c": 693,
+   "usable": true
+  },
+  "si_gc_r10_k0.3_w1_polon_eig_a2e-05_np1": {
+   "D_clean": 2.3053134284943447e-09,
+   "N": 751,
+   "class": "gc_polon_r10_k0.3_w1",
+   "completed": true,
+   "d_N": 2.3053134284943447e-09,
+   "envelope_exponent": 0.7441644118922642,
+   "intact": true,
+   "local_exponents": [
+    0.2730333603951939,
+    1.5818667190243636,
+    1.0827567532912654,
+    -0.1601092724265815
+   ],
+   "n_c": 751,
+   "usable": true
+  }
+ },
+ "script": "gcv06_v3_nonlinear.py"
+}

@@ -1,0 +1,7 @@
+//GCV-04 (provisional label): physical-model header of test/srcGCOrbits.
+//It is included into the generated AMPS headers through 'addPhysicalModelHeader' of the input files
+//input/test/gc-orbits-{norm,si}.input. The test defines no model macros.
+
+#ifndef _GC_ORBITS_DFN_
+#define _GC_ORBITS_DFN_
+#endif

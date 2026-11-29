@@ -1,0 +1,8 @@
+//GCV-11 (provisional label): physical-model header of test/srcECSIMSolverControl, included into the
+//generated AMPS headers through 'addPhysicalModelHeader' of input/test/ecsim-solver-control-{norm,si}.input.
+//The test defines no model macros: the production code compiled from both input files is the code of
+//input/test/gc-whistler-{norm,si}.input (GCV-06), with only the project directory changed.
+
+#ifndef _ECSIM_SOLVER_CONTROL_DFN_
+#define _ECSIM_SOLVER_CONTROL_DFN_
+#endif

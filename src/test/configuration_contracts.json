@@ -168,8 +168,8 @@
       "generated_outputs": ["internal-boundary macros and sphere user-data types"],
       "status": "partial",
       "suite_ids": ["CORE-PIC-NATIVE-001"],
-      "case_ids": ["PHYS-MOVER-SURFACE-001", "T4-BOUNDARY-ABSORB-OUTER-001", "T4-BOUNDARY-TANGENT-001", "T4-BOUNDARY-START-INSIDE-001", "T4-BOUNDARY-MOVING-PLANE-001", "T4-BOUNDARY-MOVING-SPHERE-001"],
-      "reason": "Analytic static-sphere reflection/absorption/tangent/start-inside cases and exact inertial moving-plane/sphere events check hit time, position, remaining flight, callback counts, and list integrity.",
+      "case_ids": ["PHYS-MOVER-SURFACE-001", "T4-BOUNDARY-ABSORB-OUTER-001", "T4-BOUNDARY-TANGENT-001", "T4-BOUNDARY-START-INSIDE-001", "T4-BOUNDARY-BORIS-CHORD-001", "T4-BOUNDARY-MOVING-PLANE-001", "T4-BOUNDARY-MOVING-SPHERE-001"],
+      "reason": "Analytic static-sphere reflection/absorption/tangent/start-inside cases, a Boris one-step chord through the sphere absorbed at its closed-form entry point (finding F26), and exact inertial moving-plane/sphere events check hit time, position, remaining flight, callback counts, and list integrity.",
       "gaps": ["production diffuse callback", "circle/rotation-body/Nastran mover dispatch", "multiple simultaneous boundaries", "coarse/fine and rank crossing"]
     },
     {

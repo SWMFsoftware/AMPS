@@ -230,13 +230,18 @@ int PIC::Mover::Relativistic::GuidingCenter::Mover_FirstOrder(long int ptr,doubl
 
 
   #if  _TARGET_ID_(_TARGET_) != _TARGET_NONE__ID_ && _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_ 
-  double rFinal = sqrt(xFinal[0]*xFinal[0]+xFinal[1]*xFinal[1]+xFinal[2]*xFinal[2]);
-  if (rFinal<_RADIUS_(_TARGET_))  { 
+  // first contact of the step xInit -> xFinal with the target sphere (finding F26, Phase 1c).  Before, only the end
+  // point was tested (a chord through the sphere was missed) and the callback received the START point xInit; it now
+  // receives the contact point on the sphere.  The marker is deleted whatever the callback returns, as before.
+  static const double TargetSphereCenter[3]={0.0,0.0,0.0};
+  double xContact[3]={xFinal[0],xFinal[1],xFinal[2]};
+
+  if (PIC::Mover::SphereContactPoint(xInit,xContact,TargetSphereCenter,_RADIUS_(_TARGET_))==true)  {
     static cInternalSphericalData_UserDefined::fParticleSphereInteraction ParticleSphereInteraction=
       ((cInternalSphericalData*)(PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement))->ParticleSphereInteraction;
     static void* BoundaryElement=PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement;
     
-    code= ParticleSphereInteraction(spec,ptr,xInit,vInit,dtTotal,(void*)startNode,BoundaryElement);
+    code= ParticleSphereInteraction(spec,ptr,xContact,vInit,dtTotal,(void*)startNode,BoundaryElement);
     
     
     PIC::ParticleBuffer::DeleteParticle(ptr);

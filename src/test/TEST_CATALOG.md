@@ -14,8 +14,8 @@ python3 src/test/generate_test_catalog.py
 python3 src/test/generate_test_catalog.py --check
 ```
 
-Registry summary: **67 suites / 1342 cases**. Registry SHA-256: `3b14de21a268aa44b9229de6b9ad3e8cf3549fb39dc3f4a15e773f1926b63f5c`.
-Description provenance: **808 maintained source descriptions / 534 stable-ID fallbacks**.
+Registry summary: **69 suites / 1368 cases**. Registry SHA-256: `9fac5b546dc92b3cd6e5f2a8c5946385821dc650f23d650ea158a0c5009a5603`.
+Description provenance: **834 maintained source descriptions / 534 stable-ID fallbacks**.
 
 ## Suite index
 
@@ -32,7 +32,9 @@ Description provenance: **808 maintained source descriptions / 534 stable-ID fal
 | `CORE-ECSIM-OPERATORS-001` | `src/pic/ecsim` | module | nightly, profile, extended | 5 | exclusive | Native periodic ECSIM curl, grad-div, Laplacian, and curl-curl manufactured-solution convergence at orders 2/4/6/8 | [runner](tests/pic/ecsim_operators/run_test.py) |
 | `CORE-PIC-AUXILIARY-001` | `src/pic` | unit | nightly, extended | 6 | nonexclusive | Ray-box clipping, constant/affine column quadrature, typed stopping-table interpolation, and background update ownership | [runner](tests/pic/auxiliary/run_test.py) |
 | `CORE-ECSIM-BOUNDARIES-001` | `src/pic/ecsim` | unit | nightly, extended | 4 | nonexclusive | Periodic, Dirichlet, homogeneous-Neumann and typed unsupported perfect-conductor ECSIM increment-row policy | [runner](tests/pic/ecsim_boundaries/run_test.py) |
-| `CORE-PIC-DEPOSITION-001` | `src/pic` | module | nightly, extended | 4 | nonexclusive | Production CIC corner weights, one-particle charge/current totals, exact segment continuity, and typed invalid domains | [runner](tests/pic/deposition/run_test.py) |
+| `CORE-PIC-DEPOSITION-001` | `src/pic` | module | nightly, extended | 10 | nonexclusive | Production CIC corner weights, one-particle charge/current totals, exact segment continuity, CIC shape gradients, guiding-centre magnetization-current partition/adjoint/lattice identities, and typed invalid domains | [runner](tests/pic/deposition/run_test.py) |
+| `CORE-GYRO-IMPLICIT-RESPONSE-001` | `src/pic/gyro` | unit | nightly, extended | 10 | nonexclusive | Stand-alone guiding-centre implicit-response kernel (gate K1): truncation-free Jacobian of an independent section 2.2 evaluation, exact energy identity, exact relation to ECSIM full-orbit alpha, analytic/complex-step field geometry, unif... | [runner](tests/pic/gyro_implicit/run_test.py) |
+| `CORE-PIC-SPHERE-CONTACT-001` | `src/pic` | unit | nightly, extended | 9 | nonexclusive | Stand-alone segment/sphere contact kernel used by every particle mover (finding F26, Phase 1c): closed-form chord entry with both end points outside, grazing chords on both sides of tangency, entry point instead of the radial projection... | [runner](tests/pic/sphere_contact/run_test.py) |
 | `CORE-PIC-FIELD-SOLVER-001` | `src/pic/ecsim` | module | nightly, extended | 5 | nonexclusive | Independent manufactured Poisson residual/convergence and periodic Yee dispersion/energy gates | [runner](tests/pic/field_solver/run_test.py) |
 | `CORE-PIC-FIELD-LINE-001` | `src/pic` | module | nightly, extended | 11 | nonexclusive | Field-line interpolation/exchange/splitting plus material geometry, magnetic tracing and segment sampling exposure | [runner](tests/pic/field_line/run_test.py) |
 | `CORE-PIC-FIELD-LINE-NATIVE-SERIAL-001` | `src/pic` | integration | extended | 1 | nonexclusive | Native material geometry/particle/sampling with explicit serial MPI dependency adapter; not MPI qualification | [runner](tests/pic/field_line/run_native_geometry.py) |
@@ -52,7 +54,7 @@ Description provenance: **808 maintained source descriptions / 534 stable-ID fal
 | `CORE-DUST-001` | `src/models/dust` | module | nightly | 8 | nonexclusive | Dependency-light dust size distributions, charging/force limits, spherical source laws, Mie interpolation, moments, and dust-owned size-group split/merge | [runner](tests/models/dust/run_test.py) |
 | `CORE-DUST-NATIVE-001` | `src/models/dust` | integration | nightly, profile, extended | 1 | exclusive | Clean configured test/model-dust build and one-rank equilibrium/transient charging convergence across four grain radii | [runner](tests/models/dust_native/run_test.py) |
 | `CORE-DUST-INJECTION-NATIVE-001` | `src/models/dust` | integration | nightly, profile, extended | 1 | exclusive | Clean configured DUST build and one-rank production spherical injection, AMR ownership, individual-weight, mover, sampling, and mass-ledger qualification | [runner](tests/models/dust_injection_native/run_test.py) |
-| `CORE-PIC-NATIVE-001` | `src/pic` | module | nightly, profile, extended | 95 | exclusive | One configured native AMPS build covering generator/deck validation, particle buffers, global units, particle-weight/time-step contracts, and 3-D PIC physics | [runner](tests/pic/native_core/run_test.py) |
+| `CORE-PIC-NATIVE-001` | `src/pic` | module | nightly, profile, extended | 96 | exclusive | One configured native AMPS build covering generator/deck validation, particle buffers, global units, particle-weight/time-step contracts, and 3-D PIC physics | [runner](tests/pic/native_core/run_test.py) |
 | `CORE-PHOTOCHEM-DAUGHTER-001` | `src/models/photolytic_reactions` | module | nightly, profile, extended | 1 | exclusive | Production whole-mesh photochemistry dispatch with individual-weight H2O to OH+H daughter insertion and independent physical budgets | [runner](tests/pic/native_core/run_test.py) |
 | `CORE-T6-REACTIONS-NATIVE-001` | `src/models/electron_impact` | module | nightly, profile, extended | 7 | exclusive | Configured optional charge-exchange and Burger electron-impact archives with analytic rates, thresholds, branching, product identity, conservation, and typed unavailable domains | [runner](tests/pic/native_core/run_test.py) |
 | `CORE-PIC-PERFORMANCE-001` | `src/pic` | module | nightly, extended, distributed | 13 | nonexclusive | Order-preserving performance kernels: independent periodic copy, layout, fragmentation, alias fallback and communicator matrix at 1/2/4 ranks | [runner](tests/pic/performance/run_test.py) |
@@ -246,7 +248,7 @@ Periodic, Dirichlet, homogeneous-Neumann and typed unsupported perfect-conductor
 
 ### 12. `CORE-PIC-DEPOSITION-001`
 
-Production CIC corner weights, one-particle charge/current totals, exact segment continuity, and typed invalid domains **4 cases.** Eligible for suite-level concurrency.
+Production CIC corner weights, one-particle charge/current totals, exact segment continuity, CIC shape gradients, guiding-centre magnetization-current partition/adjoint/lattice identities, and typed invalid domains **10 cases.** Eligible for suite-level concurrency.
 
 | Case | What | How | Why | Where |
 | --- | --- | --- | --- | --- |
@@ -254,8 +256,47 @@ Production CIC corner weights, one-particle charge/current totals, exact segment
 | `PIC-DEPOSITION-TOTALS-001` | CIC deposition preserves total represented charge and q times velocity | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_deposition.cpp) |
 | `PIC-DEPOSITION-CONTINUITY-001` | segment current satisfies nodal continuity across multiple cells | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_deposition.cpp) |
 | `PIC-DEPOSITION-INVALID-001` | deposition rejects nonfinite coordinates, invalid steps, and off-grid segments | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_deposition.cpp) |
+| `PIC-DEPOSITION-GRADIENT-FD-001` | CIC shape gradients equal truncation-free central differences of production weights at anisotropic h | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_magnetization_current.cpp) |
+| `PIC-DEPOSITION-MAGNETIZATION-PARTITION-001` | shape gradients and dipole corner currents sum to zero and the corner currents carry moment m | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_magnetization_current.cpp) |
+| `PIC-DEPOSITION-MAGNETIZATION-ADJOINT-001` | dipole corner currents are the adjoint of the curl of an independent trilinear interpolant | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_magnetization_current.cpp) |
+| `PIC-DEPOSITION-MAGNETIZATION-LATTICE-001` | sub-lattice of GC dipoles with linear density deposits the exact interior current mu n0 a y | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_magnetization_current.cpp) |
+| `PIC-DEPOSITION-MAGNETIZATION-INVALID-001` | gradient and magnetization kernels return typed status without partial writes for invalid input | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_magnetization_current.cpp) |
+| `PIC-DEPOSITION-GRADIENT-FACE-001` | face, edge and vertex coordinates and tolerance-outside values give the clipped one-sided gradients | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/deposition/run_test.py); [case source](tests/pic/deposition/test_magnetization_current.cpp) |
 
-### 13. `CORE-PIC-FIELD-SOLVER-001`
+### 13. `CORE-GYRO-IMPLICIT-RESPONSE-001`
+
+Stand-alone guiding-centre implicit-response kernel (gate K1): truncation-free Jacobian of an independent section 2.2 evaluation, exact energy identity, exact relation to ECSIM full-orbit alpha, analytic/complex-step field geometry, uniform-B limit, Evaluate consistency, and typed Status rejection **10 cases.** Eligible for suite-level concurrency.
+
+| Case | What | How | Why | Where |
+| --- | --- | --- | --- | --- |
+| `GYRO-IMPLICIT-JACOBIAN-FD-001` | response A and a equal truncation-free central-difference Jacobians of an independent direct section 2.2 evaluation | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-ENERGY-IDENTITY-001` | q E.V_bar equals m v_bar (v_par^{n+1}-v_par^n)/dt + mu V_bar.grad(abs B) without polarization and differs by q E*.v_pol with it | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-ECSIM-ALPHA-001` | theta=1/2 uniform-B response differs from ECSIM full-orbit (q dt/2m) alpha by the exact closed-form remainder for Omega dt 0.5..1e3 | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-GEOMETRY-ANALYTIC-001` | grad(abs B), curl b, B* and B*par for toroidal 1/r, linear slab, helical and dipole fields equal analytic and complex-step derivatives; b.curl b = 0 in vacuum | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-UNIFORM-LIMIT-001` | uniform B gives A=(q dt/2m)bb+X_b/B+P, V_bar=v_bar b+E x b/B+v_pol and v_pol=(m/(q B^2 theta dt))(I-bb)(E-E^n), B = abs(B) | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-REJECT-FIELD-001` | zero B returns ZeroMagneticField and B*par <= 0 (exact zero, negative, random helical states) returns NonPositiveBstarPar | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-REJECT-ARGUMENT-001` | null pointers, dt<=0, theta<=0, theta>=1 with polarization, m<=0, q=0, mu<0 and null E^n with polarization return InvalidArgument | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-REJECT-NONFINITE-INPUT-001` | NaN or infinite B, gradB, v_par, mu, q, m, dt, theta or E^n (with polarization) return NonFiniteInput | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-REJECT-NONFINITE-OUTPUT-001` | finite inputs whose results overflow return NonFiniteOutput; Success always comes with finite outputs and a unit b | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-EVALUATE-001` | Evaluate equals p_hat + a.E and V_hat + A E, returns (p_hat, V_hat) at E = 0, and matches the direct section 2.2 evaluation; B*, B*par and geometry match the oracle | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+
+### 14. `CORE-PIC-SPHERE-CONTACT-001`
+
+Stand-alone segment/sphere contact kernel used by every particle mover (finding F26, Phase 1c): closed-form chord entry with both end points outside, grazing chords on both sides of tangency, entry point instead of the radial projection of an inside end point, outward motion from the surface, start-inside and zero-length steps, misses, lunar-radius scale, and the Invalid contract **9 cases.** Eligible for suite-level concurrency.
+
+| Case | What | How | Why | Where |
+| --- | --- | --- | --- | --- |
+| `PIC-SPHERE-CONTACT-CHORD-001` | a chord with both end points outside the sphere is detected at its closed-form entry point | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-GRAZING-001` | a grazing chord just inside the sphere is detected; one just outside is not | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-ENTRY-NOT-PROJECTION-001` | a step that ends inside reports its entry point, not the radial projection of the end point | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-OUTWARD-001` | a marker on the surface, or rounded just inside it, moving outward is not a contact | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-START-INSIDE-001` | a step that starts inside keeps the end-point rule: inside end -> radial projection, outside end -> none | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-NO-MOTION-001` | a zero-length step is a contact only inside; a point at the centre is projected along +x | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-MISS-001` | segments that stop short of the sphere, point away from it, or pass outside are not contacts | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-SCALE-001` | lunar-radius scale: a 1 km step crossing the surface obliquely is located to round-off | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+| `PIC-SPHERE-CONTACT-INVALID-001` | non-finite positions and a non-positive or non-finite radius are rejected as Invalid | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/sphere_contact/run_test.py); [case source](tests/pic/sphere_contact/test_sphere_contact.cpp) |
+
+### 15. `CORE-PIC-FIELD-SOLVER-001`
 
 Independent manufactured Poisson residual/convergence and periodic Yee dispersion/energy gates **5 cases.** Eligible for suite-level concurrency.
 
@@ -267,7 +308,7 @@ Independent manufactured Poisson residual/convergence and periodic Yee dispersio
 | `PIC-FIELD-WAVE-ENERGY-001` | Yee staggered invariant and particle-plus-field ledger close independently | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/ecsim`; preserves this contract as an exact global result | [src/pic/ecsim](../pic/ecsim); [adapter](tests/pic/field_solver/run_test.py); [case source](tests/pic/field_solver/test_field_solver.cpp) |
 | `PIC-FIELD-SOLVER-INVALID-001` | field kernels reject unstable, nonfinite, and impossible requests | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/ecsim`; preserves this contract as an exact global result | [src/pic/ecsim](../pic/ecsim); [adapter](tests/pic/field_solver/run_test.py); [case source](tests/pic/field_solver/test_field_solver.cpp) |
 
-### 14. `CORE-PIC-FIELD-LINE-001`
+### 16. `CORE-PIC-FIELD-LINE-001`
 
 Field-line interpolation/exchange/splitting plus material geometry, magnetic tracing and segment sampling exposure **11 cases.** Eligible for suite-level concurrency.
 
@@ -285,7 +326,7 @@ Field-line interpolation/exchange/splitting plus material geometry, magnetic tra
 | `PIC-FIELDLINE-MATERIAL-EXPOSURE-001` | new and old segments normalize by their own exposure, including vacuum | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/field_line/run_test.py); [case source](tests/pic/field_line/test_field_line.cpp) |
 | `PIC-FIELDLINE-MATERIAL-TRACE-001` | inner tracing follows curved B and material ordering independently of magnetic polarity | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/field_line/run_test.py); [case source](tests/pic/field_line/test_field_line.cpp) |
 
-### 15. `CORE-PIC-FIELD-LINE-NATIVE-SERIAL-001`
+### 17. `CORE-PIC-FIELD-LINE-NATIVE-SERIAL-001`
 
 Native material geometry/particle/sampling with explicit serial MPI dependency adapter; not MPI qualification **1 cases.** Eligible for suite-level concurrency.
 
@@ -293,7 +334,7 @@ Native material geometry/particle/sampling with explicit serial MPI dependency a
 | --- | --- | --- | --- | --- |
 | `PIC-FIELDLINE-NATIVE-SERIAL-001` | PIC fieldline native serial case 001 | integration; isolated suite adapter; tools mpi_cxx, make | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/field_line/run_native_geometry.py) |
 
-### 16. `CORE-PIC-FIELD-LINE-NATIVE-MPI-001`
+### 18. `CORE-PIC-FIELD-LINE-NATIVE-MPI-001`
 
 Native material geometry/particle/sampling in one real MPI rank; not decomposition qualification **1 cases.** Eligible for suite-level concurrency.
 
@@ -301,7 +342,7 @@ Native material geometry/particle/sampling in one real MPI rank; not decompositi
 | --- | --- | --- | --- | --- |
 | `PIC-FIELDLINE-NATIVE-MPI1-001` | PIC fieldline native mpi1 case 001 | integration; isolated suite adapter; tools mpi_cxx, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/field_line/run_native_geometry.py) |
 
-### 17. `CORE-PIC-CALLBACK-OUTPUT-001`
+### 19. `CORE-PIC-CALLBACK-OUTPUT-001`
 
 Runtime and particle callback order/exactly-once dispatch plus deterministic trajectory base formatting **4 cases.** Eligible for suite-level concurrency.
 
@@ -312,7 +353,7 @@ Runtime and particle callback order/exactly-once dispatch plus deterministic tra
 | `PIC-TRAJECTORY-FORMAT-001` | trajectory base record has deterministic variable order and formatting | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/callback_output/run_test.py); [case source](tests/pic/callback_output/test_callback_output.cpp) |
 | `PIC-CALLBACK-OUTPUT-INVALID-001` | null callbacks and nonfinite trajectory fields are rejected | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/callback_output/run_test.py); [case source](tests/pic/callback_output/test_callback_output.cpp) |
 
-### 18. `CORE-PIC-RESTART-001`
+### 20. `CORE-PIC-RESTART-001`
 
 Versioned restart metadata, round-trip/continuation, bounds, corruption, compatibility, atomic publication, and legacy policy **8 cases.** Eligible for suite-level concurrency.
 
@@ -327,7 +368,7 @@ Versioned restart metadata, round-trip/continuation, bounds, corruption, compati
 | `PIC-RESTART-ATOMIC-001` | interrupted temporary publication leaves the prior complete restart readable | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/persistence/run_test.py); [case source](tests/pic/persistence/test_persistence.cpp) |
 | `PIC-RESTART-LEGACY-POLICY-001` | unversioned files require an explicit same-build legacy opt-in | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/persistence/run_test.py); [case source](tests/pic/persistence/test_persistence.cpp) |
 
-### 19. `CORE-PIC-DATAFILE-001`
+### 21. `CORE-PIC-DATAFILE-001`
 
 Versioned background fixture, changed decomposition consumption, and kind/layout compatibility **3 cases.** Eligible for suite-level concurrency.
 
@@ -337,7 +378,7 @@ Versioned background fixture, changed decomposition consumption, and kind/layout
 | `PIC-DATAFILE-DECOMPOSITION-001` | concatenated rank chunks can be consumed under a different read decomposition | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/persistence/run_test.py); [case source](tests/pic/persistence/test_persistence.cpp) |
 | `PIC-DATAFILE-COMPATIBILITY-001` | data-file kind and layout identity prevent accidental cross-format reads | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/persistence/run_test.py); [case source](tests/pic/persistence/test_persistence.cpp) |
 
-### 20. `CORE-PIC-OUTPUT-001`
+### 22. `CORE-PIC-OUTPUT-001`
 
 Tecplot trajectory variable order/units, finite records, and invalid output rejection **2 cases.** Eligible for suite-level concurrency.
 
@@ -346,7 +387,7 @@ Tecplot trajectory variable order/units, finite records, and invalid output reje
 | `PIC-OUTPUT-TECPLOT-LAYOUT-001` | trajectory Tecplot variables retain order, units, dimensions, and finite records | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/persistence/run_test.py); [case source](tests/pic/persistence/test_persistence.cpp) |
 | `PIC-OUTPUT-NONFINITE-001` | nonfinite output values are rejected before publication | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/persistence/run_test.py); [case source](tests/pic/persistence/test_persistence.cpp) |
 
-### 21. `CORE-SPECIES-RADIATION-001`
+### 23. `CORE-SPECIES-RADIATION-001`
 
 Helium/sodium radiation-table reference points, inverse-square scaling, acceleration units, and invalid domains **4 cases.** Eligible for suite-level concurrency.
 
@@ -357,7 +398,7 @@ Helium/sodium radiation-table reference points, inverse-square scaling, accelera
 | `SPECIES-RADIATION-ACCELERATION-001` | radiation accelerations retain published units and photon momentum | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/species`; preserves this contract as an exact global result | [src/species](../species); [adapter](tests/species/radiation/run_test.py); [case source](tests/species/radiation/test_species_radiation.cpp) |
 | `SPECIES-RADIATION-INVALID-001` | nonfinite velocity and nonpositive/nonfinite distance are rejected | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/species`; preserves this contract as an exact global result | [src/species](../species); [adapter](tests/species/radiation/run_test.py); [case source](tests/species/radiation/test_species_radiation.cpp) |
 
-### 22. `CORE-INTERFACE-ABI-001`
+### 24. `CORE-INTERFACE-ABI-001`
 
 C/C++/Fortran ABI, Geopack coordinate/unit conventions, and typed optional-provider contracts **11 cases.** Eligible for suite-level concurrency.
 
@@ -375,7 +416,7 @@ C/C++/Fortran ABI, Geopack coordinate/unit conventions, and typed optional-provi
 | `INTERFACE-PROVIDER-KAMELEON-001` | Provider kameleon case 001 | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/interface`; preserves this contract as an exact global result | [src/interface](../interface); [adapter](tests/interface/run_test.py) |
 | `INTERFACE-PROVIDER-SWMF-001` | Provider swmf case 001 | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/interface`; preserves this contract as an exact global result | [src/interface](../interface); [adapter](tests/interface/run_test.py) |
 
-### 23. `CORE-CHEMICAL-DATABASE-001`
+### 25. `CORE-CHEMICAL-DATABASE-001`
 
 Production shared chemical data-access integrity, exact schemas, immutable ownership, honest rights/capabilities, namespace compatibility and portable source-only API checks; no physical validation **1 cases.** Eligible for suite-level concurrency.
 
@@ -383,7 +424,7 @@ Production shared chemical data-access integrity, exact schemas, immutable owner
 | --- | --- | --- | --- | --- |
 | `CHEMICAL-DATABASE-PROTOCOL-001` | Chemical database protocol case 001 | module; isolated suite adapter; tools cxx, python | partial coverage evidence for `src/models/chemical_database`; preserves this contract as an exact global result | [src/models/chemical_database](../models/chemical_database); [adapter](tests/models/chemical_database/run_test.py) |
 
-### 24. `CORE-CHEMICAL-SOLVER-001`
+### 26. `CORE-CHEMICAL-SOLVER-001`
 
 Dependency-light adaptive implicit chemistry integration, network validation, analytic kinetics, stiff Robertson behavior, positivity, conservation, and typed failures **7 cases.** Eligible for suite-level concurrency.
 
@@ -397,7 +438,7 @@ Dependency-light adaptive implicit chemistry integration, network validation, an
 | `CHEM-SOLVER-INVALID-001` | Invalid case 001 | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/chemical_solver`; preserves this contract as an exact global result | [src/models/chemical_solver](../models/chemical_solver); [adapter](tests/models/chemical_solver/run_test.py) |
 | `CHEM-SOLVER-SINGULAR-001` | Singular case 001 | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/chemical_solver`; preserves this contract as an exact global result | [src/models/chemical_solver](../models/chemical_solver); [adapter](tests/models/chemical_solver/run_test.py) |
 
-### 25. `CORE-COMET-LIBRARIES-001`
+### 27. `CORE-COMET-LIBRARIES-001`
 
 Imported reaction network, collision database, cooling, fluorescence and reference-data contracts **5 cases.** Eligible for suite-level concurrency.
 
@@ -409,7 +450,7 @@ Imported reaction network, collision database, cooling, fluorescence and referen
 | `COMET-FLUORESCENCE-001` | `src/models/resonance_fluorescence/resonance_fluorescence.cpp` with `tests/test_resonance_fluorescence.cpp`: maintained independent line-profile/normalization and metadata checks. Protects reusable spectroscopy without invoking a comet t... | module; isolated suite adapter; tools cxx, python | partial coverage evidence for `src/models/cometary_physics`; preserves this contract as an exact global result | [src/models/cometary_physics](../models/cometary_physics); [adapter](tests/models/comet_libraries/run_test.py); [case source](tests/models/comet_libraries/README.md) |
 | `COMET-REFERENCE-DATA-001` | Read-only `tools/generate_reference_tables.py --check` plus `tests/test_reference_data.py`: reviewed data hashes, generated-include agreement, and independence of the generated bits from the interpreter's float summation (left-to-right v... | module; isolated suite adapter; tools cxx, python | partial coverage evidence for `src/models/cometary_physics`; preserves this contract as an exact global result | [src/models/cometary_physics](../models/cometary_physics); [adapter](tests/models/comet_libraries/run_test.py); [case source](tests/models/comet_libraries/README.md) |
 
-### 26. `CORE-SURFACE-EXOSPHERE-001`
+### 28. `CORE-SURFACE-EXOSPHERE-001`
 
 Dependency-light spherical surface geometry, default exosphere surface state, source normalization, angular laws, and flux accounting **8 cases.** Eligible for suite-level concurrency.
 
@@ -424,7 +465,7 @@ Dependency-light spherical surface geometry, default exosphere surface state, so
 | `EXOSPHERE-POISSON-SCHEDULER-001` | production surface events use the stationary Poisson waiting-time law | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/surface`; preserves this contract as an exact global result | [src/models/surface](../models/surface); [adapter](tests/models/surface_exosphere/run_test.py); [case source](tests/models/surface_exosphere/test_surface_exosphere.cpp) |
 | `EXOSPHERE-COMPILED-SOURCE-SELECTION-001` | compiled source-process selection follows physical-rate fractions | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/surface`; preserves this contract as an exact global result | [src/models/surface](../models/surface); [adapter](tests/models/surface_exosphere/run_test.py); [case source](tests/models/surface_exosphere/test_surface_exosphere.cpp) |
 
-### 27. `CORE-EXOSPHERE-SPHERE-NATIVE-001`
+### 29. `CORE-EXOSPHERE-SPHERE-NATIVE-001`
 
 Clean configured one-rank spherical exosphere source dispatch, AMR ownership, particle weight, surface interaction, inventory, and sampling-ledger qualification **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -432,7 +473,7 @@ Clean configured one-rank spherical exosphere source dispatch, AMR ownership, pa
 | --- | --- | --- | --- | --- |
 | `CORE-EXOSPHERE-SPHERE-INTEGRATION-001` | Core exosphere sphere integration case 001 | integration; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/models/exosphere`; preserves this contract as an exact global result | [src/models/exosphere](../models/exosphere); [adapter](tests/models/exosphere_native/run_test.py) |
 
-### 28. `CORE-SPUTTERING-001`
+### 30. `CORE-SPUTTERING-001`
 
 Ice sputtering tables, selectable emission-angle laws, source-rate accounting, product ledgers, and H2O/O2 speed importance weights **10 cases.** Eligible for suite-level concurrency.
 
@@ -449,7 +490,7 @@ Ice sputtering tables, selectable emission-angle laws, source-rate accounting, p
 | `SPUTTERING-PRODUCT-LEDGER-001` | product identity, mass, momentum, energy, and rate ledgers close | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/sputtering`; preserves this contract as an exact global result | [src/models/sputtering](../models/sputtering); [adapter](tests/models/sputtering/run_test.py); [case source](tests/models/sputtering/test_sputtering.cpp) |
 | `SPUTTERING-RATE-LEDGER-CLOSURE-001` | angular samples close planned product, mass, momentum, and energy rates | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/sputtering`; preserves this contract as an exact global result | [src/models/sputtering](../models/sputtering); [adapter](tests/models/sputtering/run_test.py); [case source](tests/models/sputtering/test_sputtering.cpp) |
 
-### 29. `CORE-DUST-001`
+### 31. `CORE-DUST-001`
 
 Dependency-light dust size distributions, charging/force limits, spherical source laws, Mie interpolation, moments, and dust-owned size-group split/merge **8 cases.** Eligible for suite-level concurrency.
 
@@ -464,7 +505,7 @@ Dependency-light dust size distributions, charging/force limits, spherical sourc
 | `CORE-DUST-MOMENTS-001` | weighted dust count velocity charge and current moments close | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/dust`; preserves this contract as an exact global result | [src/models/dust](../models/dust); [adapter](tests/models/dust/run_test.py); [case source](tests/models/dust/test_dust_core.cpp) |
 | `CORE-DUST-SPLIT-MERGE-001` | dust split/merge preserves budgets inside one intrinsic size group | module; isolated suite adapter; tools cxx | partial coverage evidence for `src/models/dust`; preserves this contract as an exact global result | [src/models/dust](../models/dust); [adapter](tests/models/dust/run_test.py); [case source](tests/models/dust/test_dust_core.cpp) |
 
-### 30. `CORE-DUST-NATIVE-001`
+### 32. `CORE-DUST-NATIVE-001`
 
 Clean configured test/model-dust build and one-rank equilibrium/transient charging convergence across four grain radii **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -472,7 +513,7 @@ Clean configured test/model-dust build and one-rank equilibrium/transient chargi
 | --- | --- | --- | --- | --- |
 | `CORE-DUST-CHARGING-DYNAMICS-001` | Core dust charging dynamics case 001 | integration; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/models/dust`; preserves this contract as an exact global result | [src/models/dust](../models/dust); [adapter](tests/models/dust_native/run_test.py) |
 
-### 31. `CORE-DUST-INJECTION-NATIVE-001`
+### 33. `CORE-DUST-INJECTION-NATIVE-001`
 
 Clean configured DUST build and one-rank production spherical injection, AMR ownership, individual-weight, mover, sampling, and mass-ledger qualification **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -480,9 +521,9 @@ Clean configured DUST build and one-rank production spherical injection, AMR own
 | --- | --- | --- | --- | --- |
 | `CORE-DUST-INJECTION-INTEGRATION-001` | Core dust injection integration case 001 | integration; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/models/dust`; preserves this contract as an exact global result | [src/models/dust](../models/dust); [adapter](tests/models/dust_injection_native/run_test.py) |
 
-### 32. `CORE-PIC-NATIVE-001`
+### 34. `CORE-PIC-NATIVE-001`
 
-One configured native AMPS build covering generator/deck validation, particle buffers, global units, particle-weight/time-step contracts, and 3-D PIC physics **95 cases.** Runs behind an exclusive checkout barrier.
+One configured native AMPS build covering generator/deck validation, particle buffers, global units, particle-weight/time-step contracts, and 3-D PIC physics **96 cases.** Runs behind an exclusive checkout barrier.
 
 | Case | What | How | Why | Where |
 | --- | --- | --- | --- | --- |
@@ -528,6 +569,7 @@ One configured native AMPS build covering generator/deck validation, particle bu
 | `T4-BOUNDARY-ABSORB-OUTER-001` | sphere absorption and outer-domain loss delete exactly one particle | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
 | `T4-BOUNDARY-TANGENT-001` | near-tangent sphere trajectory is a no-hit with intact list state | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
 | `T4-BOUNDARY-START-INSIDE-001` | a particle starting inside a sphere is projected and absorbed once | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
+| `T4-BOUNDARY-BORIS-CHORD-001` | Boris: a one-step chord through the sphere is absorbed at its closed-form entry point | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
 | `T4-BOUNDARY-MOVING-PLANE-001` | moving-plane event time, reflection, remaining step, and callback are exact | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
 | `T4-BOUNDARY-MOVING-SPHERE-001` | moving-sphere quadratic event and surface-frame reflection are exact | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
 | `T4-INJECTION-MAXWELLIAN-FLUX-001` | half-space Maxwellian flux matches independent zero/inward/outward laws | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
@@ -582,7 +624,7 @@ One configured native AMPS build covering generator/deck validation, particle bu
 | `PIC-WEIGHT-TIMESTEP-INVALID-SPECIES-001` | PIC weight timestep invalid species case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 | `PIC-RESTART-NATIVE-ROUNDTRIP-001` | native AMR particle restart preserves particle and generated-layout state | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/persistence_native.cpp) |
 
-### 33. `CORE-PHOTOCHEM-DAUGHTER-001`
+### 35. `CORE-PHOTOCHEM-DAUGHTER-001`
 
 Production whole-mesh photochemistry dispatch with individual-weight H2O to OH+H daughter insertion and independent physical budgets **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -590,7 +632,7 @@ Production whole-mesh photochemistry dispatch with individual-weight H2O to OH+H
 | --- | --- | --- | --- | --- |
 | `T6-PHOTOCHEM-DRIVER-DAUGHTER-001` | whole-mesh hook inserts weighted H2O daughters with closed physical budgets | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/models/photolytic_reactions`; preserves this contract as an exact global result | [src/models/photolytic_reactions](../models/photolytic_reactions); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t6_photochem.cpp) |
 
-### 34. `CORE-T6-REACTIONS-NATIVE-001`
+### 36. `CORE-T6-REACTIONS-NATIVE-001`
 
 Configured optional charge-exchange and Burger electron-impact archives with analytic rates, thresholds, branching, product identity, conservation, and typed unavailable domains **7 cases.** Runs behind an exclusive checkout barrier.
 
@@ -604,7 +646,7 @@ Configured optional charge-exchange and Burger electron-impact archives with ana
 | `T6-ELECTRON-IMPACT-PRODUCTS-001` | Burger H2O product branching, identity and physical conservation | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/models/electron_impact`; preserves this contract as an exact global result | [src/models/electron_impact](../models/electron_impact); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t6_reactions.cpp) |
 | `T6-ELECTRON-IMPACT-CONDITIONED-001` | conditioned Burger products sample eligible channels and reject gaps | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/models/electron_impact`; preserves this contract as an exact global result | [src/models/electron_impact](../models/electron_impact); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t6_reactions.cpp) |
 
-### 35. `CORE-PIC-PERFORMANCE-001`
+### 37. `CORE-PIC-PERFORMANCE-001`
 
 Order-preserving performance kernels: independent periodic copy, layout, fragmentation, alias fallback and communicator matrix at 1/2/4 ranks **13 cases.** Eligible for suite-level concurrency.
 
@@ -624,7 +666,7 @@ Order-preserving performance kernels: independent periodic copy, layout, fragmen
 | `PERF-SPMV-REFRESH-001` | new solves refresh coefficients/storage while iterative RHS values remain live | module; 4-rank adapter; tools python, mpi_cxx, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/performance/run_test.py); [case source](tests/pic/performance/test_sparse_matvec.cpp) |
 | `PERF-SPMV-EMPTY-INVALID-001` | empty snapshots and invalid rows, lengths or RHS pointers are rejected | module; 4-rank adapter; tools python, mpi_cxx, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/performance/run_test.py); [case source](tests/pic/performance/test_sparse_matvec.cpp) |
 
-### 36. `CORE-PIC-PERIODIC-001`
+### 38. `CORE-PIC-PERIODIC-001`
 
 Configured periodic AMR initialization, real/ghost pairing, particle wrapping, list transfer, and associated-data synchronization **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -632,7 +674,7 @@ Configured periodic AMR initialization, real/ghost pairing, particle wrapping, l
 | --- | --- | --- | --- | --- |
 | `T4-BOUNDARY-PERIODIC-001` | periodic AMR pairs wrap particles and synchronize node data | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t4.cpp) |
 
-### 37. `CORE-PIC-COLLISION-VHS-001`
+### 39. `CORE-PIC-COLLISION-VHS-001`
 
 Generated VHS parameter tables, speed-dependent cross sections, and independent Maxwell relative-speed quadrature **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -640,7 +682,7 @@ Generated VHS parameter tables, speed-dependent cross sections, and independent 
 | --- | --- | --- | --- | --- |
 | `T5-COLLISION-VHS-001` | generated VHS tables reproduce sigma(g) and Maxwell quadrature | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t5.cpp) |
 
-### 38. `CORE-PIC-COLLISION-VSS-001`
+### 40. `CORE-PIC-COLLISION-VSS-001`
 
 Generated VSS sigma/alpha parameters, analytical angular moments, and elastic invariants through the production selector dispatcher **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -648,7 +690,7 @@ Generated VSS sigma/alpha parameters, analytical angular moments, and elastic in
 | --- | --- | --- | --- | --- |
 | `T5-COLLISION-VSS-001` | VSS sigma, pair alpha, angular moments, and invariants are analytical | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t5.cpp) |
 
-### 39. `CORE-PIC-IDF-ROTZ-Z2-001`
+### 41. `CORE-PIC-IDF-ROTZ-Z2-001`
 
 Generated LB Zrot=2 profile and independent one-half RT event probability **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -656,7 +698,7 @@ Generated LB Zrot=2 profile and independent one-half RT event probability **1 ca
 | --- | --- | --- | --- | --- |
 | `T5-IDF-ROTZ-Z2-001` | configured Zrot=2 produces an RT probability of one half | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t5.cpp) |
 
-### 40. `CORE-PIC-IDF-ROTZ-Z10-001`
+### 42. `CORE-PIC-IDF-ROTZ-Z10-001`
 
 Generated LB Zrot=10 profile and independent one-tenth RT event probability **1 cases.** Runs behind an exclusive checkout barrier.
 
@@ -664,7 +706,7 @@ Generated LB Zrot=10 profile and independent one-tenth RT event probability **1 
 | --- | --- | --- | --- | --- |
 | `T5-IDF-ROTZ-Z10-001` | configured Zrot=10 produces an RT probability of one tenth | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t5.cpp) |
 
-### 41. `CORE-PIC-SPLIT-MERGE-001`
+### 43. `CORE-PIC-SPLIT-MERGE-001`
 
 Packed individual-weight particle layout and conservative Cartesian split/merge physical moments **15 cases.** Runs behind an exclusive checkout barrier.
 
@@ -686,7 +728,7 @@ Packed individual-weight particle layout and conservative Cartesian split/merge 
 | `T5-COLLISION-INDIVIDUAL-WEIGHT-NTC-001` | NTC preserves both directed rates for unequal record weights | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t5.cpp) |
 | `T5-COLLISION-INDIVIDUAL-WEIGHT-MF-001` | majorant-frequency preserves directed rates for unequal record weights | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py); [case source](../../test/srcCoreUnitTests/physics_t5.cpp) |
 
-### 42. `CORE-PIC-PBUFFER-LAYOUT-ALIGNED-FIXED-001`
+### 44. `CORE-PIC-PBUFFER-LAYOUT-ALIGNED-FIXED-001`
 
 Aligned-16 fixed-weight particle-record offsets, clone/reuse policy, list integrity, and isolated fatal paths **7 cases.** Runs behind an exclusive checkout barrier.
 
@@ -700,7 +742,7 @@ Aligned-16 fixed-weight particle-record offsets, clone/reuse policy, list integr
 | `PIC-PBUFFER-LAYOUT-ALIGNED-FIXED-INVALID-001` | Invalid case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 | `PIC-PBUFFER-LAYOUT-ALIGNED-FIXED-EXHAUSTION-001` | Exhaustion case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 
-### 43. `CORE-PIC-PBUFFER-LAYOUT-ALIGNED-INDIVIDUAL-001`
+### 45. `CORE-PIC-PBUFFER-LAYOUT-ALIGNED-INDIVIDUAL-001`
 
 Aligned-16 individual-weight particle layout plus independent split/merge regression profile **13 cases.** Runs behind an exclusive checkout barrier.
 
@@ -720,7 +762,7 @@ Aligned-16 individual-weight particle layout plus independent split/merge regres
 | `PIC-MERGE-ALIGNED-EXTENDED-STATE-001` | Merge aligned extended state case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 | `PIC-WEIGHT-ALIGNED-INDIVIDUAL-INVALID-001` | Weight aligned individual invalid case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 
-### 44. `CORE-PIC-WEIGHT-TIME-LOCAL-001`
+### 46. `CORE-PIC-WEIGHT-TIME-LOCAL-001`
 
 Generated species-local particle-weight and time-step profile using independent block-associated storage **5 cases.** Runs behind an exclusive checkout barrier.
 
@@ -732,7 +774,7 @@ Generated species-local particle-weight and time-step profile using independent 
 | `PIC-WEIGHT-TIMESTEP-LOCAL-INVALID-VALUE-001` | Weight timestep local invalid value case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 | `PIC-WEIGHT-TIMESTEP-LOCAL-INVALID-SPECIES-001` | Weight timestep local invalid species case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 
-### 45. `CORE-PIC-WEIGHT-TIME-SINGLE-GLOBAL-001`
+### 47. `CORE-PIC-WEIGHT-TIME-SINGLE-GLOBAL-001`
 
 Generated single-global particle-weight and time-step profile proving cross-species slot aliasing **4 cases.** Runs behind an exclusive checkout barrier.
 
@@ -743,7 +785,7 @@ Generated single-global particle-weight and time-step profile proving cross-spec
 | `PIC-WEIGHT-TIMESTEP-SINGLE-GLOBAL-INVALID-VALUE-001` | Weight timestep single global invalid value case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 | `PIC-WEIGHT-TIMESTEP-SINGLE-GLOBAL-INVALID-SPECIES-001` | Weight timestep single global invalid species case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/pic`; preserves this contract as an exact global result | [src/pic](../pic); [adapter](tests/pic/native_core/run_test.py) |
 
-### 46. `CORE-MESH-MPI-OWNERSHIP-001`
+### 48. `CORE-MESH-MPI-OWNERSHIP-001`
 
 Collective 1/2/4-rank AMR ownership, owner-to-ghost halo, send-mask, block/particle migration, periodic/loss, restart-decomposition, and rank-invariant global-state matrix **16 cases.** Runs behind an exclusive checkout barrier.
 
@@ -766,7 +808,7 @@ Collective 1/2/4-rank AMR ownership, owner-to-ghost halo, send-mask, block/parti
 | `PIC-MPI-RESTART-REPARTITION-001` | PIC MPI restart repartition case 001 | integration; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/meshAMR`; preserves this contract as an exact global result | [src/meshAMR](../meshAMR); [adapter](tests/pic/mpi_distributed/run_test.py) |
 | `PIC-MPI-RANK-INVARIANCE-001` | PIC MPI rank invariance case 001 | integration; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/meshAMR`; preserves this contract as an exact global result | [src/meshAMR](../meshAMR); [adapter](tests/pic/mpi_distributed/run_test.py) |
 
-### 47. `CORE-MESH-NATIVE-001`
+### 49. `CORE-MESH-NATIVE-001`
 
 Three clean one-rank DIM profiles covering AMR topology/adaptation/data transfer, cut-cell geometry, NASTRAN I/O, and production PIC interpolation **58 cases.** Runs behind an exclusive checkout barrier.
 
@@ -831,7 +873,7 @@ Three clean one-rank DIM profiles covering AMR topology/adaptation/data transfer
 | `MESH-CUTCELL-SPHERE-AREA-CONVERGENCE-001` | Mesh cutcell sphere area convergence case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/meshAMR`; preserves this contract as an exact global result | [src/meshAMR](../meshAMR); [adapter](tests/mesh/native/run_test.py) |
 | `MESH-CUTCELL-NASTRAN-ROUNDTRIP-001` | Mesh cutcell nastran roundtrip case 001 | module; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `src/meshAMR`; preserves this contract as an exact global result | [src/meshAMR](../meshAMR); [adapter](tests/mesh/native/run_test.py) |
 
-### 48. `CORE-MODEL-SEP-COMMON-001`
+### 50. `CORE-MODEL-SEP-COMMON-001`
 
 All archive, mean-free-path, parallel/perpendicular-diffusion and pitch-angle local registries with explicit acceptance limitations **143 cases.** Runs behind an exclusive checkout barrier.
 
@@ -981,7 +1023,7 @@ All archive, mean-free-path, parallel/perpendicular-diffusion and pitch-angle lo
 | `SEP-COMMON-PITCH-AP-ENERGY-02` | Closed particle–wave box and topology change; separate explicit damping/escape run | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/sep_common/run_test.py); [case source](../models/sep_common/pitch_angle_diffusion/PITCH_ANGLE_SCATTERING_MODEL.md) |
 | `SEP-COMMON-PITCH-AP-GEOM-01-04` | Uniform B/ν on equivalent field-line and 3-D meshes with nonuniform resolution | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/sep_common/run_test.py); [case source](../models/sep_common/pitch_angle_diffusion/PITCH_ANGLE_SCATTERING_MODEL.md) |
 
-### 49. `CORE-SEP-STANDALONE-INTEGRATION-001`
+### 51. `CORE-SEP-STANDALONE-INTEGRATION-001`
 
 Production standalone SEP/core adapter, net source and moving absorbing-boundary integration; native qualification remains explicit **30 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1018,7 +1060,7 @@ Production standalone SEP/core adapter, net source and moving absorbing-boundary
 | `SINT31` | Sint31 | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `SINT32` | Sint32 | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 50. `CORE-SEP-STANDALONE-NATIVE-001`
+### 52. `CORE-SEP-STANDALONE-NATIVE-001`
 
 Actual native reduced core material geometry, SSE connectivity, net source, absorbing returns, signed ledgers and all three movers; real MPI 1 and 4 ranks **15 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1040,7 +1082,7 @@ Actual native reduced core material geometry, SSE connectivity, net source, abso
 | `SINT32N` | Sint32n | integration; serialized configuration owner; tools python, mpi_cxx, make, mpiexec | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `MCP08` | Mcp08 | integration; serialized configuration owner; tools python, mpi_cxx, make, mpiexec | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 51. `CORE-SEP-MATERIAL-CHECKPOINT-001`
+### 53. `CORE-SEP-MATERIAL-CHECKPOINT-001`
 
 Three-mover moving material topology/sampling continuation on real MPI 1/2/4/8; exact histories across 1<->8 repartition and atomic corrupt-checkpoint rejection **11 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1058,7 +1100,7 @@ Three-mover moving material topology/sampling continuation on real MPI 1/2/4/8; 
 | `MCP11` | Mcp11 | integration; serialized configuration owner; tools python, mpi_cxx, make, mpiexec | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `MCP12` | Mcp12 | integration; serialized configuration owner; tools python, mpi_cxx, make, mpiexec | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 52. `CORE-SEP-STAGE7-CHECKPOINT-001`
+### 54. `CORE-SEP-STAGE7-CHECKPOINT-001`
 
 Repaired moving-host checkpoint fixtures, isolated wave/codec assertions and combined two-/four-thread fresh production continuation, including real MPI eight ranks **20 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1085,7 +1127,7 @@ Repaired moving-host checkpoint fixtures, isolated wave/codec assertions and com
 | `TCR03` | Tcr03 | integration; serialized configuration owner; tools python, mpi_cxx, make, mpiexec | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `MCP13` | Mcp13 | integration; serialized configuration owner; tools python, mpi_cxx, make, mpiexec | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 53. `CORE-SEP-MATERIAL-BACKGROUND-001`
+### 55. `CORE-SEP-MATERIAL-BACKGROUND-001`
 
 Immutable material interface, exact profile admission, canonical species/derivatives/motion/front, metadata codec and rollback **20 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1112,7 +1154,7 @@ Immutable material interface, exact profile admission, canonical species/derivat
 | `MBC19` | Mbc19 | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `MBC20` | Mbc20 | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 54. `CORE-SEP-BACKEND-ADMISSION-001`
+### 56. `CORE-SEP-BACKEND-ADMISSION-001`
 
 Canonical SWCME diagnostic equivalence and neutral exchange compatibility; explicit rejection of unsupported moving material backends **5 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1124,7 +1166,7 @@ Canonical SWCME diagnostic equivalence and neutral exchange compatibility; expli
 | `SBACK04` | Sback04 | integration; serialized configuration owner; tools python, cxx | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `SBACK05` | Sback05 | integration; serialized configuration owner; tools python, cxx | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 55. `CORE-SEP-BACKEND-NATIVE-001`
+### 57. `CORE-SEP-BACKEND-NATIVE-001`
 
 Three standalone movers reject unsupported SWCME material transport before native allocation on real MPI two ranks **3 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1134,7 +1176,7 @@ Three standalone movers reject unsupported SWCME material transport before nativ
 | `SBACK07` | Sback07 | integration; serialized configuration owner; tools python, mpiexec | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `SBACK08` | Sback08 | integration; serialized configuration owner; tools python, mpiexec | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 56. `CORE-SEP-FULL-APPLICATION-001`
+### 58. `CORE-SEP-FULL-APPLICATION-001`
 
 Three-mover full reduced SSE/Parker application: 400 unchanged 300-s physical steps, complete material sampling output and independent number/energy ledgers **3 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1144,7 +1186,7 @@ Three-mover full reduced SSE/Parker application: 400 unchanged 300-s physical st
 | `SAPP02` | Sapp02 | integration; serialized configuration owner; tools python, make, mpi_cxx, mpiexec | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 | `SAPP03` | Sapp03 | integration; serialized configuration owner; tools python, make, mpi_cxx, mpiexec | partial coverage evidence for `src/models/sep_common`; preserves this contract as an exact global result | [src/models/sep_common](../models/sep_common); [adapter](tests/models/cme/sep_standalone/run_test.py) |
 
-### 57. `CORE-MODEL-SWCME-001`
+### 59. `CORE-MODEL-SWCME-001`
 
 Bounded R1 and material-upstream verification plus dormant extended and observational registries with typed blockers **157 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1308,7 +1350,7 @@ Bounded R1 and material-upstream verification plus dormant extended and observat
 | `SWCME-VP15` | SEP time profile spectrum peak and fluence | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/swcme`; preserves this contract as an exact global result | [src/models/swcme](../models/swcme); [adapter](tests/models/swcme/run_test.py); [case source](../models/swcme/test/validation/campaign.json) |
 | `SWCME-VP16` | Held-out multi-event and cross-model skill assessment | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/swcme`; preserves this contract as an exact global result | [src/models/swcme](../models/swcme); [adapter](tests/models/swcme/run_test.py); [case source](../models/swcme/test/validation/campaign.json) |
 
-### 58. `CORE-MODEL-SEP-CORONAL-CME-001`
+### 60. `CORE-MODEL-SEP-CORONAL-CME-001`
 
 Authoritative 232-case staged coronal-CME verification registry including ellipsoid and piston event assembly **232 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1547,7 +1589,7 @@ Authoritative 232-case staged coronal-CME verification registry including ellips
 | `SCCM-S14BG09` | Sccm s14bg09 | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_coronal_cme`; preserves this contract as an exact global result | [src/models/sep_coronal_cme](../models/sep_coronal_cme); [adapter](tests/models/cme/sep_coronal_cme/run_test.py) |
 | `SCCM-S14BG10` | Sccm s14bg10 | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_coronal_cme`; preserves this contract as an exact global result | [src/models/sep_coronal_cme](../models/sep_coronal_cme); [adapter](tests/models/cme/sep_coronal_cme/run_test.py) |
 
-### 59. `CORE-MODEL-SEP-CORONA-SWCME-FULL-001`
+### 61. `CORE-MODEL-SEP-CORONA-SWCME-FULL-001`
 
 Forty-six full-volume software/reference checks covering contact/slip, stable geometry, shared mesh/CT/energy and analytical material transport; BG3D-4/G1 remain unqualified **46 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1600,7 +1642,7 @@ Forty-six full-volume software/reference checks covering contact/slip, stable ge
 | `CSWC-FULL-CSWC0628-XRAY-MATERIAL-REJECTION` | Rejects folds, unresolved rank, unrepresentable Jacobian and nonfinite map rates; distinguishes resolved small-J kernel behavior from the separate frozen physical minimum-J gate. Same source. | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_corona_swcme_full/run_test.py); [case source](tests/models/cme/README.md) |
 | `CSWC-FULL-ARCHCSWC01` | Cswc full archcswc01 | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_corona_swcme_full/run_test.py) |
 
-### 60. `CORE-MODEL-SEP-CORONA-SWCME-REDUCED-001`
+### 62. `CORE-MODEL-SEP-CORONA-SWCME-REDUCED-001`
 
 Complete 97-row reduced-front plus ambient registry with 35 explicit routine native SKIPs **97 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1704,7 +1746,7 @@ Complete 97-row reduced-front plus ambient registry with 35 explicit routine nat
 | `CSWC-REDUCED-NATIVE-RESTART-REPARTITION-4-RSH27` | Particle exclusion | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_corona_swcme_reduced/run_test.py); [case source](../models/sep_corona_swcme/docs/shock-front/model.md) |
 | `CSWC-REDUCED-NATIVE-RESTART-REPARTITION-4-RSH29` | background-only restart reproduces later geometry/jumps/exports byte-for-byte and rejects a changed physics identity transactionally | integration; serialized configuration owner; tools python, cxx, make | partial coverage evidence for `src/models/sep_corona_swcme`; preserves this contract as an exact global result | [src/models/sep_corona_swcme](../models/sep_corona_swcme); [adapter](tests/models/cme/sep_corona_swcme_reduced/run_test.py); [case source](../models/sep_corona_swcme/test/shock_front/test_reduced.cpp) |
 
-### 61. `CORE-LEGACY-REGISTRY-AUDIT-001`
+### 63. `CORE-LEGACY-REGISTRY-AUDIT-001`
 
 Explicit governance/disposition audit for every roadmap legacy application without behavioral migration qualification **13 cases.** Eligible for suite-level concurrency.
 
@@ -1724,7 +1766,7 @@ Explicit governance/disposition audit for every roadmap legacy application witho
 | `LEGACY-MODEL-COLLISION-TEST-001` | srcModelCollisionTest | module; isolated suite adapter; tools python | partial coverage evidence for `src/test`; preserves this contract as an exact global result | [src/test](.); [adapter](tests/legacy/registry/run_test.py) |
 | `LEGACY-MODEL-DUST-TEST-001` | srcModelDustTest | module; isolated suite adapter; tools python | partial coverage evidence for `src/test`; preserves this contract as an exact global result | [src/test](.); [adapter](tests/legacy/registry/run_test.py) |
 
-### 62. `CORE-T12-PORTABILITY-001`
+### 64. `CORE-T12-PORTABILITY-001`
 
 Bounded compiler, Fortran ABI, sanitizer, leak, OpenMP, MPI, CUDA and performance matrix plus the truthful strict-coverage gate **16 cases.** Eligible for suite-level concurrency.
 
@@ -1747,7 +1789,7 @@ Bounded compiler, Fortran ABI, sanitizer, leak, OpenMP, MPI, CUDA and performanc
 | `T12-PERFORMANCE-IO-001` | performance-io | integration; isolated suite adapter; tools python, cxx, mpi_cxx | partial coverage evidence for `src/general`; preserves this contract as an exact global result | [src/general](../general); [adapter](tests/portability/matrix/run_test.py) |
 | `T12-COVERAGE-STRICT-001` | Runs `--coverage --require-complete-coverage` and reports its real exit status. The current incomplete inventory is therefore `FAIL`, keeping T12 open. | integration; isolated suite adapter; tools python, cxx, mpi_cxx | partial coverage evidence for `src/general`; preserves this contract as an exact global result | [src/general](../general); [adapter](tests/portability/matrix/run_test.py); [case source](tests/portability/matrix/README.md) |
 
-### 63. `APPLICATION-ENCELADUS-FORWARD-001`
+### 65. `APPLICATION-ENCELADUS-FORWARD-001`
 
 Complete dependency-light Enceladus forward-model parser, source, chemistry, numerics and 31-value reference campaign **45 cases.** Eligible for suite-level concurrency.
 
@@ -1799,7 +1841,7 @@ Complete dependency-light Enceladus forward-model parser, source, chemistry, num
 | `ENCELADUS-REF-PARSED-NONUNIFORM-SPLIT-POSITION-SHIFT` | Ref parsed nonuniform split position shift | integration; isolated suite adapter; tools python, cxx | partial coverage evidence for `srcEnceladus`; preserves this contract as an exact global result | [srcEnceladus](../../srcEnceladus); [adapter](tests/applications/enceladus/run_test.py) |
 | `ENCELADUS-REF-NEGATIVE-VALIDATION-CHECKS` | Ref negative validation checks | integration; isolated suite adapter; tools python, cxx | partial coverage evidence for `srcEnceladus`; preserves this contract as an exact global result | [srcEnceladus](../../srcEnceladus); [adapter](tests/applications/enceladus/run_test.py) |
 
-### 64. `APPLICATION-ENCELADUS-NATIVE-STARTUP-001`
+### 66. `APPLICATION-ENCELADUS-NATIVE-STARTUP-001`
 
 Clean Enceladus build; six legacy startup gates and six case, MPI, transport, UVIS and runtime mesh groups **12 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1818,7 +1860,7 @@ Clean Enceladus build; six legacy startup gates and six case, MPI, transport, UV
 | `ENCELADUS-N10-RUNTIME-MESH` | A noncubic domain with box/sphere/shell refinements produces actual observation cells within 80 km and the independently calculated global timestep. | system; serialized configuration owner; tools python, make | partial coverage evidence for `srcEnceladus`; preserves this contract as an exact global result | [srcEnceladus](../../srcEnceladus); [adapter](tests/applications/enceladus_native/run_test.py); [case source](../../srcEnceladus/test/README.md) |
 | `ENCELADUS-N11-CASE-ERRORS` | Native local validation rejects a domain cutting the surface, an unattainable cell target and a misspelled mesh key before allocation. | system; serialized configuration owner; tools python, make | partial coverage evidence for `srcEnceladus`; preserves this contract as an exact global result | [srcEnceladus](../../srcEnceladus); [adapter](tests/applications/enceladus_native/run_test.py); [case source](../../srcEnceladus/test/README.md) |
 
-### 65. `APPLICATION-ENCELADUS-E3-001`
+### 67. `APPLICATION-ENCELADUS-E3-001`
 
 Capability-gated clean build and 10,000-step E3 process, transport-ledger, and flyby-product campaign **13 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1838,7 +1880,7 @@ Capability-gated clean build and 10,000-step E3 process, transport-ledger, and f
 | `ENCELADUS-E3R11-FLYBY-MESH-RESOLUTION` | E3r11 flyby mesh resolution | system; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `srcEnceladus`; preserves this contract as an exact global result | [srcEnceladus](../../srcEnceladus); [adapter](tests/applications/enceladus_e3/run_test.py) |
 | `ENCELADUS-E3R12-FLYBY-PNG` | E3r12 flyby png | system; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `srcEnceladus`; preserves this contract as an exact global result | [srcEnceladus](../../srcEnceladus); [adapter](tests/applications/enceladus_e3/run_test.py) |
 
-### 66. `APPLICATION-MOON-REGRESSION-001`
+### 68. `APPLICATION-MOON-REGRESSION-001`
 
 Clean Moon/SPICE build plus all U01-U26 and bounded linked I11-I24 regression outcomes with typed scientific skips **40 cases.** Runs behind an exclusive checkout barrier.
 
@@ -1885,7 +1927,7 @@ Clean Moon/SPICE build plus all U01-U26 and bounded linked I11-I24 regression ou
 | `MOON-I23` | Moon i23 | system; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `srcMoon`; preserves this contract as an exact global result | [srcMoon](../../srcMoon); [adapter](tests/applications/moon_regression/run_test.py) |
 | `MOON-I24` | Moon i24 | system; serialized configuration owner; tools python, make, mpiexec | partial coverage evidence for `srcMoon`; preserves this contract as an exact global result | [srcMoon](../../srcMoon); [adapter](tests/applications/moon_regression/run_test.py) |
 
-### 67. `APPLICATION-MOON-M0-001`
+### 69. `APPLICATION-MOON-M0-001`
 
 Complete Moon I01-I10 M0 registry with explicit non-execution until its multi-build workflow satisfies the mandatory native preflight **10 cases.** Eligible for suite-level concurrency.
 

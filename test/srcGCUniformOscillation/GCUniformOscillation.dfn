@@ -1,0 +1,15 @@
+//GCV-05 / GCV-03 (provisional labels): physical-model header of test/srcGCUniformOscillation
+//(addPhysicalModelHeader of input/test/gc-uniform-oscillation-{norm,si}.input).
+//The driver uses a uniform periodic mesh only; the test defines no model macros.
+
+#ifndef _GC_UNIFORM_OSCILLATION_DFN_
+#define _GC_UNIFORM_OSCILLATION_DFN_
+
+#define _UNIFORM_MESH_    0
+#define _NONUNIFORM_MESH_ 1
+
+#ifndef _TEST_MESH_MODE_
+#define _TEST_MESH_MODE_ _UNIFORM_MESH_
+#endif
+
+#endif

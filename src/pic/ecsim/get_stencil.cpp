@@ -1338,11 +1338,28 @@ if (_PIC_STENCIL_NUMBER_==375) {
     return support_corner_vector[pos];
   };
 
-  // Accumulate a delta coefficient into BOTH the semantic vector entry and the
-  // legacy array entry.
+  // Accumulate a delta coefficient into the semantic vector entry.
+  //
+  // UNITS (finding F18, corrected 2026-11-27).  The linear system is solved in the Gaussian units of the
+  // ECSIM field equations, with the unknown x = E_conv*dE.  The RHS of row iVar is
+  //
+  //   rhs = theta*c*dt (curl B^n)_G - (theta*c*dt)^2 (curl curl E^n)_G - 4*pi*theta*dt (Jhat + M E^n_G),
+  //
+  // with E^n_G = E_conv*E^n_stored and B^n_G = B_conv*B^n_stored (stored fields are SI in SI mode,
+  // normalized in NORM mode; Jhat and M are already Gaussian, deposited by ProcessCell).
+  // UpdateRhs() evaluates rhs = sum coeff*sample with the RAW stored sample (update_rhs.cpp,
+  // SampleRhsScalar), so every coefficient must carry its unit conversion (update_rhs.cpp:42-45):
+  //   * E^n samples (curl-curl / Laplacian / grad-div terms built here)  -> factor E_conv
+  //   * B^n samples (curl B, add_center_B_coeff below)                   -> factor B_conv
+  //   * mass-matrix samples: E_conv folded into mmScale above
+  //   * Jhat sample: no conversion.
+  // These are exactly the factors applied by UpdateRhs_Legacy.  Before the correction the E^n and B^n
+  // coefficients carried no conversion, which is invisible in NORM mode (E_conv = B_conv = 1, so the
+  // multiplication below is exact and NORM results are unchanged) but made the default SI-mode solve
+  // inconsistent and unstable (GCV-03a, test/srcECSIMUniformOscillation/README.md section 12).
   auto add_corner_E_coeff = [&](int di,int dj,int dk,unsigned char comp,double delta) -> void {
     RhsEntry &e = ensure_corner_E(di,dj,dk,comp);
-    e.coeff += delta;
+    e.coeff += delta*E_conv;
   };
 
   // Pre-create ALL Corner/E entries referenced by the configured stencil for this row.
@@ -1560,9 +1577,11 @@ int idx2;
     return support_center_vector[pos];
   };
 
+  // The stored B sample is converted to the Gaussian B of the field equations by B_conv
+  // (see the UNITS note at add_corner_E_coeff; finding F18).  Exact in NORM mode (B_conv = 1).
   auto add_center_B_coeff = [&](PIC::Mesh::cDataCenterNode* cn, unsigned char bcomp, double delta) -> void {
     RhsEntry& e = ensure_center_B(cn, bcomp);
-    e.coeff += delta;  // semantic UpdateRhs uses coeff
+    e.coeff += delta*B_conv;  // semantic UpdateRhs uses coeff
   };
 
   // curlB contributions:

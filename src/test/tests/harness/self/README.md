@@ -49,6 +49,54 @@ pinned case totals are therefore CORE 62/1222, Enceladus 3/70 and Moon 2/50,
 that is `[1222, 70, 50]`. The suite pin `[62, 3, 2]` and the exact Moon
 identity pin above are unchanged.
 
+## GC magnetization-deposit registry extension (2026-11-27)
+
+The existing `CORE-PIC-DEPOSITION-001` owner adds six stand-alone cases for
+the CIC shape gradient and the guiding-centre magnetization-current kernel
+(`PIC-DEPOSITION-GRADIENT-FD-001`, `-GRADIENT-FACE-001`,
+`-MAGNETIZATION-PARTITION-001`, `-MAGNETIZATION-ADJOINT-001`,
+`-MAGNETIZATION-LATTICE-001`, `-MAGNETIZATION-INVALID-001`). No suite or
+campaign membership changes. The explicit CORE pin moves from 62/1220 to
+62/1226; Enceladus 3/62 and Moon 2/50 are unchanged. Thresholds, exact-set
+checks and the strict-coverage control are unchanged.
+
+## GC implicit-response kernel owner (gate K1, 2026-11-27)
+
+The new stand-alone suite `CORE-GYRO-IMPLICIT-RESPONSE-001`
+(`tests/pic/gyro_implicit/`, ten `GYRO-IMPLICIT-*` cases for
+`src/pic/gyro/gc_implicit_response.h`, gate K1 of
+`src/pic/gyro/PHASE1_DESIGN.md`) joins the `nightly` and `extended`
+campaigns. It is nonexclusive and compiles only the header. The explicit
+CORE pin moves from 62/1226 to 63/1236, and the pinned nightly and extended
+campaign sets name the new suite. Smoke, distributed, profile and
+application-smoke sets, Enceladus 3/62 and Moon 2/50 are unchanged.
+Thresholds, exact-set checks and the strict-coverage control are unchanged.
+
+## Combined pin after the 2026-11-28 merge
+
+The Enceladus case-runner/runtime-mesh work (upstream) and the GC deposition
+and K1 owners (above) are independent. The combined explicit pins are CORE
+63/1238 (1220 + 2 INP + 6 deposition + 10 K1), Enceladus 3/70 and Moon 2/50,
+that is suites `[63, 3, 2]` and cases `[1238, 70, 50]`. The exact Moon identity
+pin, the thresholds, the exact-set checks and the strict-coverage control are
+unchanged.
+
+## Phase 1c additions (2026-11-29)
+
+Finding F26 (segment/sphere contact, `src/pic/pic_sphere_contact.h`) adds two
+registered checks:
+
+- the new stand-alone owner `CORE-PIC-SPHERE-CONTACT-001` (nightly and
+  extended), with nine closed-form cases: +1 core suite, +9 core cases;
+- the production-wiring case `T4-BOUNDARY-BORIS-CHORD-001` in the existing
+  `CORE-PIC-NATIVE-001` owner, also in its `CORE-PIC-PHYSICS-001` and
+  `CORE-PIC-BOUNDARY-001` aliases: +1 core case. The `CORE-PIC-PHYSICS-001`
+  alias pin goes from 36 to 37 cases.
+
+The pins are now CORE 64/1248, Enceladus 3/70 and Moon 2/50: suites
+`[64, 3, 2]`, cases `[1248, 70, 50]`. The nightly and extended campaign sets
+include `CORE-PIC-SPHERE-CONTACT-001`. Nothing else changed.
+
 ## Run the owner or the new coverage case
 
 From the AMPS root:

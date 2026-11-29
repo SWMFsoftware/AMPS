@@ -1,0 +1,46 @@
+REPLICA CHECK — ECSIM+GC field-operator spectrum (uniform plasma, periodic N=16^3, true c, theta=1/2)
+  Moon solar wind, n/n0 = 1: (theta c dt/h)^2 = 1.06e+04, n(w_pe dt)^2/4 = 4.71e+04, S_e = 2.09e+04
+     cond_2(L) over k          = 2.856e+00
+     spread |lambda(P0^-1 L)|   = 1.901e+00   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 2.234e+00   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 6.3e-16 (relative residual attainable, order of magnitude)
+  Moon solar wind, n/n0 = 0.001: (theta c dt/h)^2 = 1.06e+04, n(w_pe dt)^2/4 = 4.71e+01, S_e = 2.09e+01
+     cond_2(L) over k          = 1.933e+03
+     spread |lambda(P0^-1 L)|   = 1.108e+03   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 1.932e+03   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 4.3e-13 (relative residual attainable, order of magnitude)
+  Moon solar wind, n/n0 = 0: (theta c dt/h)^2 = 1.06e+04, n(w_pe dt)^2/4 = 0.00e+00, S_e = 0.00e+00
+     cond_2(L) over k          = 4.244e+04
+     spread |lambda(P0^-1 L)|   = 4.244e+04   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 4.244e+04   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 9.3e-12 (relative residual attainable, order of magnitude)
+  Moon plasma sheet, n/n0 = 1: (theta c dt/h)^2 = 2.56e+02, n(w_pe dt)^2/4 = 1.09e+03, S_e = 1.21e+03
+     cond_2(L) over k          = 2.365e+00
+     spread |lambda(P0^-1 L)|   = 1.939e+00   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 1.939e+00   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 5.2e-16 (relative residual attainable, order of magnitude)
+  Moon plasma sheet, n/n0 = 0.001: (theta c dt/h)^2 = 2.56e+02, n(w_pe dt)^2/4 = 1.09e+00, S_e = 1.21e+00
+     cond_2(L) over k          = 4.911e+02
+     spread |lambda(P0^-1 L)|   = 4.910e+02   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 4.910e+02   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 1.1e-13 (relative residual attainable, order of magnitude)
+  Moon plasma sheet, n/n0 = 0: (theta c dt/h)^2 = 2.56e+02, n(w_pe dt)^2/4 = 0.00e+00, S_e = 0.00e+00
+     cond_2(L) over k          = 1.025e+03
+     spread |lambda(P0^-1 L)|   = 1.025e+03   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 1.025e+03   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 2.3e-13 (relative residual attainable, order of magnitude)
+  Enceladus, n/n0 = 1: (theta c dt/h)^2 = 6.38e+04, n(w_pe dt)^2/4 = 1.58e+05, S_e = 6.88e+01
+     cond_2(L) over k          = 3.527e+03
+     spread |lambda(P0^-1 L)|   = 7.729e+01   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 2.176e+03   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 7.8e-13 (relative residual attainable, order of magnitude)
+  Enceladus, n/n0 = 0.001: (theta c dt/h)^2 = 6.38e+04, n(w_pe dt)^2/4 = 1.58e+02, S_e = 6.88e-02
+     cond_2(L) over k          = 2.377e+05
+     spread |lambda(P0^-1 L)|   = 7.349e+04   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 2.375e+05   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 5.2e-11 (relative residual attainable, order of magnitude)
+  Enceladus, n/n0 = 0: (theta c dt/h)^2 = 6.38e+04, n(w_pe dt)^2/4 = 0.00e+00, S_e = 0.00e+00
+     cond_2(L) over k          = 2.550e+05
+     spread |lambda(P0^-1 L)|   = 2.550e+05   (local mass block only)
+     spread |lambda(P1^-1 L)|   = 2.550e+05   (block-Jacobi incl. curl-curl diagonal)
+     GMRES floor estimate kappa*eps ~ 5.6e-11 (relative residual attainable, order of magnitude)

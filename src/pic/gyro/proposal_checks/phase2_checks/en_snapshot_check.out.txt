@@ -1,0 +1,65 @@
+REPLICA / MODEL CHECK -- not production evidence (PHASE2_DESIGN.md section 3, D15)
+
+Part A. Replay of the reviewer's probe (B=(0,0,1), gradB=0, v_par=0, mu=0, q=-1, m=1, dt=0.1, pol ON,
+        E^n=(0.2,0.15,0), E^{n+theta}=(0.25,0.19,0); metric |V_dep - V_push|_xy / |V_dep|_xy)
+  reviewer's C++ output (old_e_probe.txt): 0.5 -> 0; 0.99 -> 0; 1-1e-8 -> 5.4506586060362347e-08;
+                                            1-1e-12 -> 0.00024376625505405261
+  theta = 0.5                    rebuilt E^n = (0.20000000000000001, 0.14999999999999999)  mismatch = 0
+  theta = 0.98999999999999999    rebuilt E^n = (0.20000000000000001, 0.14999999999999999)  mismatch = 0
+  theta = 0.99999998999999995    rebuilt E^n = (0.19999999611421942, 0.15000000055511151)  mismatch = 5.4506586060362341e-08
+  theta = 0.99999999999900002    rebuilt E^n = (0.19998334628622183, 0.14999444876207393)  mismatch = 0.00024376625505405264
+
+Part B. A-priori bound of the rebuild error, Monte Carlo (seed 20261129, 2000 samples per theta)
+  bound  |dE^n|_inf <= c_rec u (|E^{n+th}| + th|E^{n+1}| + (1-th)|E^n|)/(1-th) per component, c_rec = 4
+  (two roundings in UpdateE, two in the rebuild, each relative u, propagated through the division by 1-th)
+  current bound  |dV|/|V_bar| <= |P|_2 |dE^n|_2 / |V_bar|  (P = (m/(q B^2 th dt))(I-bb), |P|_2 = |cp|)
+  theta                  max dE/bnd   max relV     max bndV     med relV     violations
+  0.5                    0.000e+00    0.000e+00    4.863e-13    0.000e+00    0         
+  0.59999999999999998    3.800e-01    1.351e-14    2.117e-13    1.751e-16    0         
+  0.75                   1.631e-01    2.470e-14    3.481e-13    8.730e-17    0         
+  0.90000000000000002    2.175e-01    8.309e-14    1.598e-12    7.139e-16    0         
+  0.98999999999999999    1.837e-01    7.195e-13    1.339e-11    6.149e-15    0         
+  0.999                  1.460e-01    7.102e-12    1.407e-10    6.660e-14    0         
+  0.99990000000000001    1.242e-01    3.967e-11    7.683e-10    6.002e-13    0         
+  0.99999899999999997    1.235e-01    5.050e-09    3.690e-07    6.703e-11    0         
+  0.99999998999999995    1.249e-01    1.976e-06    3.647e-05    6.284e-09    0         
+  0.99999999989999999    1.239e-01    3.140e-05    7.129e-04    5.736e-07    0         
+  0.99999999999900002    1.240e-01    7.494e-03    1.066e-01    6.457e-05    0         
+  (relV = |V_dep - V_push|/|V_dep| with V_dep using the exact E^n; 'violations' counts samples above the bound)
+
+Part C. Boundary callbacks between deposit and push (exact rational arithmetic, one corner component)
+  sequence (PIC::TimeStep / ECSIM::TimeStep): deposit reads E^n_dep -> setE_curr_BC: E^n_rhs = E^n_dep + d0 ->
+  solve -> setE_half_BC -> UpdateE: E^{n+1} = (E^{n+th} - (1-th) E^n_rhs)/th -> setE_curr_BC: + d1 -> push rebuild
+  theta=1/2    d0=0        d1=1/1000    rebuilt - deposit = -1/1000      predicted d0 - th d1/(1-th) = -1/1000       equal: True   snapshot: 0
+  theta=1/2    d0=1/1000   d1=0         rebuilt - deposit = 1/1000       predicted d0 - th d1/(1-th) = 1/1000        equal: True   snapshot: 0
+  theta=1/2    d0=1/1000   d1=1/1000    rebuilt - deposit = 0            predicted d0 - th d1/(1-th) = 0             equal: True   snapshot: 0
+  theta=9/10   d0=0        d1=1/1000    rebuilt - deposit = -9/1000      predicted d0 - th d1/(1-th) = -9/1000       equal: True   snapshot: 0
+  theta=99/100 d0=0        d1=1/1000    rebuilt - deposit = -99/1000     predicted d0 - th d1/(1-th) = -99/1000      equal: True   snapshot: 0
+
+Part D. A-priori round-off support of GCV-19 M1 = max_{n,c} |J_solve,c - J_push,c| / max_n |J_e,push,or,n|
+  J_solve,c = Jhat_c + E_conv sum_d M_cd E^{n+th}_d and J_push,c = sum_p q w V_bar_p W_c / V are the same
+  per-marker algebra summed in a different order; GCV-05 README section 6 bounds the periodic, uniform case by
+  R_u = 100 u (|Jhat| + |K| |E^{n+th}|)/|J_e,push| (column 'G1/G2 round-off').  In a bounded domain the field is
+  not uniform; the point-wise field is bounded a priori by the energy of the conserving scheme,
+  |E_c|^2 V_c/(8 pi) <= W  =>  |E_c|/|E|_rms <= sqrt(N_corner / f_E),  f_E = field-energy fraction at t = 0,
+  and the same factor bounds |Jhat_c| (it is linear in E^n and in the marker velocities, which the same energy
+  bounds).  Bound used: R_19 = R_u * sqrt(N_corner / f_E).  Support rule: R_19 <= T/10 = 1e-11.
+  Validity condition: the discrete energy must not grow (fixture with E_b = 0 conducting faces, no Poynting
+  flux); the GCV-19 checker therefore re-evaluates the same bound in-run from the stored magnitudes
+  max|E_c|, max|Jhat_c|, max|K_c| (magnitudes only, never the measured error) and declares ERROR if > T/10.
+  domain 8^3 box (N_corner = 729):
+    C1: R_u = 1.30e-14, factor = 45.0, R_19 = 5.85e-13  -> decidable
+    C2: R_u = 1.50e-14, factor = 48.5, R_19 = 7.27e-13  -> decidable
+    C3: R_u = 1.10e-13, factor = 50.1, R_19 = 5.52e-12  -> decidable
+    C4: R_u = 3.90e-13, factor = 53.0, R_19 = 2.07e-11  -> NOT decidable a priori (ERROR if run as a gate)
+  domain 16x8x8 box (N_corner = 1377):
+    C1: R_u = 1.30e-14, factor = 61.8, R_19 = 8.04e-13  -> decidable
+    C2: R_u = 1.50e-14, factor = 66.6, R_19 = 1.00e-12  -> decidable
+    C3: R_u = 1.10e-13, factor = 68.9, R_19 = 7.58e-12  -> decidable
+    C4: R_u = 3.90e-13, factor = 72.8, R_19 = 2.84e-11  -> NOT decidable a priori (ERROR if run as a gate)
+
+Interpretation (model statements, to be confirmed by GCV-19 on the production path):
+  * the rebuild error grows like u/(1-theta) (Part A reproduces the reviewer's numbers; Part B: bound holds);
+  * a callback change of E between deposit and push shifts the rebuilt E^n by d0 - theta d1/(1-theta) (Part C);
+  * a deposit-time snapshot removes both: the push evaluates the kernel with the deposit's bits;
+  * GCV-19 M1 at T = 1e-10 is decidable a priori for C1-C3-type cases, not for C4-type (Part D).

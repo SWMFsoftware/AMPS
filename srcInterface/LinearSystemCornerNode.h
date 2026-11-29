@@ -11,6 +11,11 @@
 #include "linear_solver_wrapper_c.h"
 #include <functional>
 #include <iostream>
+#include <vector>   //solver-control work buffers (SolveControlled)
+#include <cmath>    //std::sqrt, std::isfinite, std::fabs (SolveControlled, block-Jacobi preconditioner)
+#include <cfloat>   //DBL_EPSILON (block-Jacobi singularity test)
+#include <limits>   //std::numeric_limits<double>::infinity()
+#include <cstring>  //memcpy
 
 #if _AVX_INSTRUCTIONS_USAGE_MODE_ == _AVX_INSTRUCTIONS_USAGE_MODE__ON_
 #include <immintrin.h>
@@ -1638,9 +1643,135 @@ bool operator==(const cMatrixRow& other) const {
   void MultiplyVector(double *p,double *x,int length);
 
   //call the linear system solver, and unpack the solution afterward
+  //(the original interface: one GMRES call, no preconditioner; equivalent to SolveControlled() with a default cSolveControl)
   void Solve(void (*fInitialUnknownValues)(double* x,cCornerNode* CornerNode),void (*fUnpackSolution)(double* x,cCornerNode* CornerNode),double Tol,int nMaxIter,
       int (*fPackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned long int* NodeDataLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* SendDataBuffer),
       int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer));
+
+  //-----------------------------------------------------------------------------------------------------------------
+  // Solver control (Phase 1b: src/pic/gyro/PHASE1B_SOLVER_DESIGN.md section 2; user documentation in
+  // src/pic/ecsim/README.md section 5).
+  //
+  // The system A x = b (one unknown per matrix row; the rows of one corner node are NodeUnknownVariableVectorLength
+  // consecutive rows) is solved by the SWMF GMRES (share/Library/src/ModLinearSolver.f90, called through
+  // linear_solver_wrapper(), share/Library/src/linear_solver_wrapper.f90, which is not modified here).  That call
+  //   * starts from x_0 = 0 (the wrapper sets x = 0; UseInitialGuess = .false.),
+  //   * uses nKrylov = MaxMatvec = nMaxIter, i.e. no restart inside one call,
+  //   * stops when its Arnoldi estimate of ||b - A x_k||_2 <= Tol ||b||_2 (TypeStop = 'rel'), or after nMaxIter
+  //     matrix-vector products,
+  //   * gets A v from the user callback linear_solver_matvec_c (ECSIM: ECSIM::matvec -> MultiplyVector()),
+  //   * returns neither its iteration count nor its residual estimate to the caller.
+  //
+  // SolveControlled() adds, entirely on the AMPS side:
+  //  (1) the true residual of the returned x: r = b - A x, with one extra call of the same callback, and
+  //      rho = ||r||_2 / ||b||_2 with MPI-global sums.  This is read only: x is not changed by it.
+  //  (2) restart by iterative refinement: while rho > Tol and restarts remain, solve A d = r with the same GMRES
+  //      call (zero initial guess for d), set x <- x + d, recompute r and rho.  The restart targets the ABSOLUTE
+  //      residual of the outer system, ||b - A (x + d)|| <= Tol ||b||: since GMRES stops on ||r - A d|| <= tol ||r||,
+  //      the restart call uses tol_inner = Tol ||b||/||r||, clamped to [DBL_EPSILON, 1); tol_inner >= 1 means the
+  //      outer test is already met and no call is made.
+  //  (3) an optional right block-Jacobi preconditioner P (one NxN block per corner node, N = 3):
+  //      GMRES solves (A P^-1) y = b, then x = P^-1 y.  P^-1 is applied inside the matvec callback that GMRES calls
+  //      (ControlledMatvec), before the user callback.  The residual GMRES minimizes, b - A P^-1 y = b - A x, is the
+  //      residual of x itself, so Tol keeps its meaning.
+  //  (4) counts: GMRES calls and the matvecs made by GMRES in each call (= GMRES iterations, since x_0 = 0 costs
+  //      no matvec), obtained by counting the callback invocations.
+  //
+  // Defaults (MaxRestarts = 0, Preconditioner = None): the linear_solver_wrapper() call and every matvec that
+  // determines x are exactly those of the original Solve(), so x is bit-identical.  The extra residual matvec
+  // happens after GMRES returns and writes only a private buffer.
+  //-----------------------------------------------------------------------------------------------------------------
+  enum class cBlockJacobiMode {
+    None,              //no preconditioner (the original behaviour)
+    UserBlock,         //P_c = I + sum over the self columns of the rows of corner c of fBlockElement(row,iElement)
+    FullDiagonalBlock  //P_c = the self block of A, i.e. sum over the self columns of MatrixElementValue
+  };
+
+  class cSolveControl {
+  public:
+    double Tol;           //relative tolerance of each GMRES call (TypeStop='rel' with x_0 = 0: ||b - A x|| <= Tol ||b||)
+    int MaxIterPerCall;   //maximum number of matvecs (= Krylov dimension) of one GMRES call; >= 1
+    int MaxRestarts;      //iterative-refinement restarts after the first GMRES call; >= 0
+    cBlockJacobiMode Preconditioner;
+
+    //UserBlock only: the contribution of the element iElement of 'row' to the row of P (called only for the
+    //elements whose column is an unknown of the row's own corner node).  The identity is added by the solver.
+    double (*fBlockElement)(cMatrixRow* row,int iElement);
+
+    cSolveControl() {
+      Tol=1.0E-6,MaxIterPerCall=200,MaxRestarts=0;
+      Preconditioner=cBlockJacobiMode::None,fBlockElement=NULL;
+    }
+  };
+
+  class cSolveResult {
+  public:
+    int nGmresCalls;                 //linear_solver_wrapper() calls (1 + restarts performed)
+    int nGmresIterations;            //matvecs made by GMRES, summed over all calls (= total GMRES iterations)
+    int nCallsAtIterationCap;        //GMRES calls that used all MaxIterPerCall matvecs
+    int nResidualMatvecs;            //extra (read-only) matvecs used for the true residual
+    std::vector<int> IterationsPerCall;           //GMRES iterations of each call
+    std::vector<double> RelativeResidualPerCall;  //rho of the accumulated x after each call (true residual)
+    std::vector<double> TolPerCall;               //relative tolerance passed to each call (Tol; tol_inner for restarts)
+    double RhsNorm;                  //||b||_2, MPI-global [units of the unknown vector b]
+    double ResidualNorm;             //||b - A x||_2 of the returned x, MPI-global [same units]
+    double RelativeResidual;         //ResidualNorm/RhsNorm; 0 if both are 0; +inf if only RhsNorm is 0
+    bool Finite;                     //RelativeResidual is finite
+    bool Converged;                  //RelativeResidual <= Tol (false for a non-finite value)
+    long int nBlockJacobiBlocks;     //global number of preconditioner blocks (0 without preconditioner)
+    double BlockJacobiMinRcond;      //global min over the blocks of 1/(||P_c||_inf ||P_c^-1||_inf); -1 without preconditioner
+
+    cSolveResult() {Reset();}
+
+    void Reset() {
+      nGmresCalls=0,nGmresIterations=0,nCallsAtIterationCap=0,nResidualMatvecs=0;
+      IterationsPerCall.clear(),RelativeResidualPerCall.clear(),TolPerCall.clear();
+      RhsNorm=0.0,ResidualNorm=0.0,RelativeResidual=0.0;
+      Finite=false,Converged=false;
+      nBlockJacobiBlocks=0,BlockJacobiMinRcond=-1.0;
+    }
+  };
+
+  //Solve() with residual check, restarts and preconditioner (see above).  On return x has been unpacked with
+  //fUnpackSolution and the ghost-block exchange has been done, as in Solve().  SubdomainPartialRHS still holds b
+  //and SubdomainPartialUnknownsVector holds the returned x (in the row order of MatrixRowTable), so a caller can
+  //recompute b - A x independently from the stored rows.
+  void SolveControlled(void (*fInitialUnknownValues)(double* x,cCornerNode* CornerNode),void (*fUnpackSolution)(double* x,cCornerNode* CornerNode),
+      const cSolveControl& Control,cSolveResult& Result,
+      int (*fPackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned long int* NodeDataLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* SendDataBuffer),
+      int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer));
+
+  //block-Jacobi preconditioner: inverse blocks of the local corner nodes, row-major NxN per block, in the row order
+  //of MatrixRowTable (block g <-> rows N*g ... N*g+N-1).  Rebuilt by every SolveControlled() call that uses it, after
+  //the caller has updated the matrix coefficients, so it always corresponds to the current matrix.
+  std::vector<double> BlockJacobiInverse;
+  long int BlockJacobiLocalBlocks=0;
+
+  //build BlockJacobiInverse from the current rows (MPI: each process inverts only the blocks of the rows it owns)
+  void BuildBlockJacobiPreconditioner(const cSolveControl& Control,cSolveResult& Result);
+
+  //out = P^-1 in for the local unknown vector of length n (n = MatrixRowTableLength); in and out must not overlap
+  void ApplyBlockJacobiInverse(const double* in,double* out,int n) const;
+
+  //MPI-global Euclidean norm of a distributed vector (each process holds its own rows)
+  static double GlobalNorm2(const double* v,int n);
+
+  //work buffers of SolveControlled() (length MatrixRowTableLength)
+  std::vector<double> ControlPrecondWork,ControlResidual,ControlCorrection,ControlCorrectionRhs;
+
+  //matvec callback installed in linear_solver_matvec_c while GMRES runs inside SolveControlled(): counts the calls
+  //and, with a preconditioner, returns A (P^-1 VecIn) using the user's callback for A.
+  class cControlledMatvecState {
+  public:
+    cLinearSystemCornerNode* Instance;
+    void (*UserMatvec)(double* VecIn,double* VecOut,int n);
+    bool ApplyPreconditioner;
+    long int nCalls;
+    cControlledMatvecState() {Instance=NULL,UserMatvec=NULL,ApplyPreconditioner=false,nCalls=0;}
+  };
+
+  static cControlledMatvecState& ControlledMatvecState() {static cControlledMatvecState State; return State;}
+  static void ControlledMatvec(double* VecIn,double* VecOut,int n);
 
   //update the RHS vector
   void UpdateRhs(double (*fSetRhs)(int,cRhsSupportTable*,int,cRhsSupportTable*,int,vector<cRhsSupportTable>& support_corner_vector,vector<cRhsSupportTable>& support_center_vector));
@@ -3269,6 +3400,9 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
 #endif //_PIC_MATMUL_MPI_MULTITHREAD_
 #endif //__CUDA_ARCH__
 
+//-------------------------------------------------------------------------------------------------------------------
+//the original interface: one GMRES call with tolerance Tol and at most nMaxIter iterations, no preconditioner.
+//The true residual is computed (read only) and discarded.
 template <class cCornerNode, int NodeUnknownVariableVectorLength,int MaxStencilLength,
 int MaxRhsSupportLength_CornerNodes,int MaxRhsSupportLength_CenterNodes,
 int MaxMatrixElementParameterTableLength,int MaxMatrixElementSupportTableLength>
@@ -3279,8 +3413,222 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
       int (*fPackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned long int* NodeDataLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* SendDataBuffer),
       int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer)
       ) {
+  cSolveControl Control;
+  cSolveResult Result;
+
+  Control.Tol=Tol;
+  Control.MaxIterPerCall=nMaxIter;
+  Control.MaxRestarts=0;
+  Control.Preconditioner=cBlockJacobiMode::None;
+
+  SolveControlled(fInitialUnknownValues,fUnpackSolution,Control,Result,fPackBlockData,fUnpackBlockData);
+}
+
+//-------------------------------------------------------------------------------------------------------------------
+//MPI-global 2-norm: sqrt( sum over all processes of sum_i v_i^2 ).  Each matrix row (unknown) is owned by exactly one
+//process (BuildMatrix() creates the rows of a corner node only on the process that owns its block), so the sum counts
+//every unknown once.
+template <class cCornerNode, int NodeUnknownVariableVectorLength,int MaxStencilLength,
+int MaxRhsSupportLength_CornerNodes,int MaxRhsSupportLength_CenterNodes,
+int MaxMatrixElementParameterTableLength,int MaxMatrixElementSupportTableLength>
+double cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxStencilLength,MaxRhsSupportLength_CornerNodes,MaxRhsSupportLength_CenterNodes,MaxMatrixElementParameterTableLength,MaxMatrixElementSupportTableLength>::GlobalNorm2(const double* v,int n) {
+  double LocalSum=0.0,GlobalSum=0.0;
+
+  for (int i=0;i<n;i++) LocalSum+=v[i]*v[i];
+
+  MPI_Allreduce(&LocalSum,&GlobalSum,1,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  return std::sqrt(GlobalSum);
+}
+
+//-------------------------------------------------------------------------------------------------------------------
+//The matvec seen by GMRES inside SolveControlled().
+//  without preconditioner: VecOut = A VecIn                (the user callback, called with GMRES's own pointers)
+//  with preconditioner:    VecOut = A (P^-1 VecIn)         (P^-1 applied to the locally owned unknowns first)
+//P is block diagonal over corner nodes and each process owns all unknowns of its corner nodes, so P^-1 VecIn needs no
+//communication.  The user callback then exchanges the ghost values of (P^-1 VecIn) from their owners
+//(MultiplyVector -> ExchangeIntermediateUnknownsData), so every process uses the owner's block for every unknown.
+template <class cCornerNode, int NodeUnknownVariableVectorLength,int MaxStencilLength,
+int MaxRhsSupportLength_CornerNodes,int MaxRhsSupportLength_CenterNodes,
+int MaxMatrixElementParameterTableLength,int MaxMatrixElementSupportTableLength>
+void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxStencilLength,MaxRhsSupportLength_CornerNodes,MaxRhsSupportLength_CenterNodes,MaxMatrixElementParameterTableLength,MaxMatrixElementSupportTableLength>::ControlledMatvec(double* VecIn,double* VecOut,int n) {
+  cControlledMatvecState& State=ControlledMatvecState();
+
+  if ((State.Instance==NULL)||(State.UserMatvec==NULL)) exit(__LINE__,__FILE__,"Error: the controlled matvec is called outside SolveControlled()");
+
+  State.nCalls++;
+
+  if (State.ApplyPreconditioner==true) {
+    cLinearSystemCornerNode* self=State.Instance;
+
+    if ((int)self->ControlPrecondWork.size()<n) exit(__LINE__,__FILE__,"Error: the preconditioner work buffer is shorter than the vector");
+    self->ApplyBlockJacobiInverse(VecIn,self->ControlPrecondWork.data(),n);
+    State.UserMatvec(self->ControlPrecondWork.data(),VecOut,n);
+  }
+  else {
+    State.UserMatvec(VecIn,VecOut,n);
+  }
+}
+
+//-------------------------------------------------------------------------------------------------------------------
+//out = P^-1 in.  Block g acts on the unknowns N*g ... N*g+N-1 (N = NodeUnknownVariableVectorLength):
+//  out[N g + p] = sum_q Pinv_g[p][q] in[N g + q]
+template <class cCornerNode, int NodeUnknownVariableVectorLength,int MaxStencilLength,
+int MaxRhsSupportLength_CornerNodes,int MaxRhsSupportLength_CenterNodes,
+int MaxMatrixElementParameterTableLength,int MaxMatrixElementSupportTableLength>
+void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxStencilLength,MaxRhsSupportLength_CornerNodes,MaxRhsSupportLength_CenterNodes,MaxMatrixElementParameterTableLength,MaxMatrixElementSupportTableLength>::ApplyBlockJacobiInverse(const double* in,double* out,int n) const {
+  const int N=NodeUnknownVariableVectorLength;
+
+  if ((long int)n!=N*BlockJacobiLocalBlocks) exit(__LINE__,__FILE__,"Error: the vector length differs from the number of preconditioner unknowns");
+  if (in==out) exit(__LINE__,__FILE__,"Error: ApplyBlockJacobiInverse() needs distinct input and output vectors");
+
+  for (long int g=0;g<BlockJacobiLocalBlocks;g++) {
+    const double *Pinv=BlockJacobiInverse.data()+N*N*g;
+    const double *v=in+N*g;
+    double *z=out+N*g;
+
+    for (int p=0;p<N;p++) {
+      double s=0.0;
+
+      for (int q=0;q<N;q++) s+=Pinv[N*p+q]*v[q];
+      z[p]=s;
+    }
+  }
+}
+
+//-------------------------------------------------------------------------------------------------------------------
+//Build the block-Jacobi preconditioner from the CURRENT matrix rows.
+//
+//Block of corner node g (rows N*g+p, p = 0..N-1, of MatrixRowTable; N = 3, components x,y,z):
+//  the "self columns" of row N*g+p are its elements whose unknown is owned by this process (Thread == ThisThread) and
+//  belongs to the same corner node (UnknownVectorIndex == g); the element's column component is q = iVar.
+//  UserBlock:          P_g[p][q] = delta_pq + sum_{self elements with column q} fBlockElement(row,iElement)
+//  FullDiagonalBlock:  P_g[p][q] =            sum_{self elements with column q} MatrixElementValue
+//(A sum, because with periodic boundaries in a small domain two stencil taps can map to the same unknown; then the
+//block is that of the assembled operator.)  A Dirichlet/identity row (single element 1 on its own unknown, no other
+//coefficients) gives the identity row in both modes.
+//
+//Each block is inverted explicitly (3x3 adjugate / determinant).  A block is singular, and the run stops, if the
+//determinant is zero or not finite, an entry of P or P^-1 is not finite, or the reciprocal condition number
+//rcond = 1/(||P||_inf ||P^-1||_inf) is below DBL_EPSILON (the inverse would carry no correct digit).
+//
+//MPI: a process builds and inverts only the blocks of the rows it owns; the blocks of ghost unknowns are never needed,
+//because P^-1 is applied by the owner before the ghost exchange of the matvec (see ControlledMatvec()).
+template <class cCornerNode, int NodeUnknownVariableVectorLength,int MaxStencilLength,
+int MaxRhsSupportLength_CornerNodes,int MaxRhsSupportLength_CenterNodes,
+int MaxMatrixElementParameterTableLength,int MaxMatrixElementSupportTableLength>
+void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxStencilLength,MaxRhsSupportLength_CornerNodes,MaxRhsSupportLength_CenterNodes,MaxMatrixElementParameterTableLength,MaxMatrixElementSupportTableLength>::BuildBlockJacobiPreconditioner(const cSolveControl& Control,cSolveResult& Result) {
+  const int N=NodeUnknownVariableVectorLength;
+  const double MinAllowedRcond=DBL_EPSILON; //numerically singular below this reciprocal condition number
+
+  if (N!=3) exit(__LINE__,__FILE__,"Error: the block-Jacobi preconditioner is implemented for 3x3 blocks (NodeUnknownVariableVectorLength==3) only");
+  if ((Control.Preconditioner==cBlockJacobiMode::UserBlock)&&(Control.fBlockElement==NULL)) exit(__LINE__,__FILE__,"Error: cBlockJacobiMode::UserBlock needs fBlockElement");
+  if (MatrixRowTableLength%N!=0) exit(__LINE__,__FILE__,"Error: the number of matrix rows is not a multiple of the number of unknowns per corner node");
+
+  BlockJacobiLocalBlocks=MatrixRowTableLength/N;
+  BlockJacobiInverse.assign(N*N*BlockJacobiLocalBlocks,0.0);
+
+  double LocalMinRcond=std::numeric_limits<double>::infinity();
+
+  for (long int g=0;g<BlockJacobiLocalBlocks;g++) {
+    double a[9];
+
+    //P_g: the identity (UserBlock) plus the self-column contributions of the three rows of the corner node
+    for (int i=0;i<9;i++) a[i]=0.0;
+    if (Control.Preconditioner==cBlockJacobiMode::UserBlock) a[0]=1.0,a[4]=1.0,a[8]=1.0;
+
+    for (int p=0;p<N;p++) {
+      const long int irow=N*g+p;
+      cMatrixRow* row=MatrixRowTable[irow];
+
+      //the block layout assumes that row N*g+p is component p of the unknown group g (BuildMatrix() numbering:
+      //rows of a corner node are consecutive, iVar = 0..N-1, and the group index is LinearSolverUnknownVectorIndex)
+      const int RowGroup=(row->CornerNode!=NULL) ? row->CornerNode->LinearSolverUnknownVectorIndex : row->ElementDataTable[0].UnknownVectorIndex;
+
+      if ((row->iVar!=p)||(RowGroup!=g)) {
+        exit(__LINE__,__FILE__,"Error: the matrix rows are not ordered as consecutive component triplets of one corner node; the block-Jacobi preconditioner cannot be built");
+      }
+
+      for (int iElement=0;iElement<row->nNonZeroElements;iElement++) {
+        const cStencilElementData* data=row->ElementDataTable+iElement;
+
+        if ((data->Thread!=PIC::ThisThread)||(data->UnknownVectorIndex!=g)) continue; //not a column of this corner node
+
+        const int q=data->iVar;
+        if ((q<0)||(q>=N)) exit(__LINE__,__FILE__,"Error: invalid column component in a matrix row");
+
+        a[N*p+q]+=(Control.Preconditioner==cBlockJacobiMode::FullDiagonalBlock) ? data->MatrixElementValue : Control.fBlockElement(row,iElement);
+      }
+    }
+
+    //explicit inverse: Pinv = adj(P)/det(P), adj(P)[i][j] = cofactor C_ji
+    const double c00=a[4]*a[8]-a[5]*a[7], c01=a[5]*a[6]-a[3]*a[8], c02=a[3]*a[7]-a[4]*a[6];
+    const double det=a[0]*c00+a[1]*c01+a[2]*c02;
+    double *inv=BlockJacobiInverse.data()+N*N*g;
+    bool singular=(!std::isfinite(det))||(det==0.0);
+
+    if (singular==false) {
+      inv[0]=c00/det;                 inv[1]=(a[2]*a[7]-a[1]*a[8])/det; inv[2]=(a[1]*a[5]-a[2]*a[4])/det;
+      inv[3]=c01/det;                 inv[4]=(a[0]*a[8]-a[2]*a[6])/det; inv[5]=(a[2]*a[3]-a[0]*a[5])/det;
+      inv[6]=c02/det;                 inv[7]=(a[1]*a[6]-a[0]*a[7])/det; inv[8]=(a[0]*a[4]-a[1]*a[3])/det;
+
+      double NormP=0.0,NormPinv=0.0;
+
+      for (int p=0;p<N;p++) {
+        double sp=0.0,si=0.0;
+
+        for (int q=0;q<N;q++) {
+          if ((!std::isfinite(a[N*p+q]))||(!std::isfinite(inv[N*p+q]))) singular=true;
+          sp+=std::fabs(a[N*p+q]),si+=std::fabs(inv[N*p+q]);
+        }
+
+        if (sp>NormP) NormP=sp;
+        if (si>NormPinv) NormPinv=si;
+      }
+
+      const double rcond=(singular==false) ? 1.0/(NormP*NormPinv) : 0.0;
+
+      if (!(rcond>=MinAllowedRcond)) singular=true;
+      if ((singular==false)&&(rcond<LocalMinRcond)) LocalMinRcond=rcond;
+    }
+
+    if (singular==true) {
+      char msg[600];
+
+      snprintf(msg,sizeof(msg),"Error: singular block-Jacobi preconditioner block (process %d, local block %ld, det=%e): "
+          "P=[[%e,%e,%e],[%e,%e,%e],[%e,%e,%e]]",PIC::ThisThread,g,det,a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8]);
+      exit(__LINE__,__FILE__,msg);
+    }
+  }
+
+  //global block count and smallest reciprocal condition number (for the report)
+  long int LocalBlocks=BlockJacobiLocalBlocks,GlobalBlocks=0;
+  double GlobalMinRcond=0.0;
+
+  MPI_Allreduce(&LocalBlocks,&GlobalBlocks,1,MPI_LONG,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(&LocalMinRcond,&GlobalMinRcond,1,MPI_DOUBLE,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+
+  Result.nBlockJacobiBlocks=GlobalBlocks;
+  Result.BlockJacobiMinRcond=GlobalMinRcond;
+}
+
+//-------------------------------------------------------------------------------------------------------------------
+template <class cCornerNode, int NodeUnknownVariableVectorLength,int MaxStencilLength,
+int MaxRhsSupportLength_CornerNodes,int MaxRhsSupportLength_CenterNodes,
+int MaxMatrixElementParameterTableLength,int MaxMatrixElementSupportTableLength>
+void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxStencilLength,MaxRhsSupportLength_CornerNodes,MaxRhsSupportLength_CenterNodes,MaxMatrixElementParameterTableLength,MaxMatrixElementSupportTableLength>::SolveControlled(void (*fInitialUnknownValues)(double* x,cCornerNode* CornerNode),
+      void (*fUnpackSolution)(double* x,cCornerNode* CornerNode),
+      const cSolveControl& Control,cSolveResult& Result,
+      int (*fPackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned long int* NodeDataLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* SendDataBuffer),
+      int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer)
+      ) {
   cMatrixRow* row;
   int cnt;
+
+  //the control parameters that the GMRES call cannot handle (nKrylov = 0 is out of range in ModLinearSolver::gmres)
+  if (Control.MaxIterPerCall<1) exit(__LINE__,__FILE__,"Error: SolveControlled() needs MaxIterPerCall >= 1");
+  if (Control.MaxRestarts<0) exit(__LINE__,__FILE__,"Error: SolveControlled() needs MaxRestarts >= 0");
+
+  Result.Reset();
 
   //count the total number of the variables, and create the data buffers
   if (SubdomainPartialRHS==NULL) {
@@ -3329,8 +3677,10 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
   //NodeUnknownVariableVectorLength*_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*(nRealBlocks+nVirtualBlocks)
   //in general: without periodic boundaries BuildMatrix() also makes rows of the corner nodes on the
   //domain's max faces. With that shorter length MultiplyVector() wrote past the end of the solver's
-  //vectors (NaN from the second solve on, or the debugger's "out of bound" exit). The solver runs
-  //without a preconditioner (PrecondParam=0), so nVar*nI*nJ*nK*nBlock only sets the vector length.
+  //vectors (NaN from the second solve on, or the debugger's "out of bound" exit). The SWMF wrapper's
+  //own (left, BILU-type) preconditioner is never used (PrecondParam=0), so nVar*nI*nJ*nK*nBlock only sets
+  //the vector length; the optional block-Jacobi preconditioner of SolveControlled() is applied on the AMPS
+  //side, inside the matvec callback.
   if (cnt!=MatrixRowTableLength) exit(__LINE__,__FILE__,"Error: the row list and the row table differ in length");
   int nVar=1; //one unknown per matrix row
   int nDim = 3; //dimension
@@ -3349,6 +3699,16 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
 //  double ** precond_matrix_II;// pointer to precondition matrix; us  null if no preconditioner
   int lTest=(PIC::ThisThread==0);//1: need test output; 0: no test statement
 
+  //the user's matvec (A v); GMRES gets it through ControlledMatvec(), the true residual calls it directly
+  void (*UserMatvec)(double* VecIn,double* VecOut,int n)=linear_solver_matvec_c;
+  if (UserMatvec==NULL) exit(__LINE__,__FILE__,"Error: linear_solver_matvec_c is not set");
+  if (UserMatvec==ControlledMatvec) exit(__LINE__,__FILE__,"Error: SolveControlled() is re-entered while a controlled solve is running");
+
+  const bool UsePreconditioner=(Control.Preconditioner!=cBlockJacobiMode::None);
+
+  ControlResidual.assign(cnt,0.0);
+  if (UsePreconditioner==true) ControlPrecondWork.assign(cnt,0.0);
+
   { // Bound compact coefficients to this fixed-operator solve only.
 #if _CUDA_MODE_ == _OFF_ && _PIC_MATMUL_MPI_MULTITHREAD_ == _PIC_MODE_OFF_ && _AVX_MATMUL_ == _OFF_
   struct CompactSolveScope {
@@ -3358,7 +3718,96 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
   } compact_scope(CompactSolveActive);
   CompactMultiplyValid=false;
 #endif
-  linear_solver_wrapper("GMRES", &Tol,&nMaxIter, &nVar, &nDim,&nI, &nJ, &nK, &nBlock, &iComm, Rhs_I,Sol_I, &PrecondParam, NULL, &lTest);
+
+  //P^-1 from the current matrix coefficients (the caller has run UpdateMatrixNonZeroCoefficients() for this solve);
+  //rebuilt on every solve, so it can never belong to an older matrix
+  if (UsePreconditioner==true) BuildBlockJacobiPreconditioner(Control,Result);
+
+  //one GMRES call for A sol = rhs with relative tolerance CallTolIn (stop: ||rhs - A sol|| <= CallTolIn ||rhs||), zero
+  //initial guess (set by the wrapper).  With the preconditioner GMRES returns y of (A P^-1) y = rhs, and sol <- P^-1 y.
+  //Returns the number of matvecs GMRES made (= its iterations).
+  auto RunGmres=[&](double* rhs,double* sol,double CallTolIn) -> int {
+    cControlledMatvecState& State=ControlledMatvecState();
+
+    State.Instance=this,State.UserMatvec=UserMatvec,State.ApplyPreconditioner=UsePreconditioner,State.nCalls=0;
+
+    double CallTol=CallTolIn;            //intent(in) in the wrapper; a copy as in the original call
+    int CallMaxIter=Control.MaxIterPerCall;
+
+    linear_solver_matvec_c=ControlledMatvec;
+    linear_solver_wrapper("GMRES", &CallTol,&CallMaxIter, &nVar, &nDim,&nI, &nJ, &nK, &nBlock, &iComm, rhs,sol, &PrecondParam, NULL, &lTest);
+    linear_solver_matvec_c=UserMatvec;
+
+    const int nIterations=(int)State.nCalls;
+    State.Instance=NULL,State.UserMatvec=NULL,State.ApplyPreconditioner=false;
+
+    if (UsePreconditioner==true) {
+      ApplyBlockJacobiInverse(sol,ControlPrecondWork.data(),cnt);
+      memcpy(sol,ControlPrecondWork.data(),cnt*sizeof(double));
+    }
+
+    return nIterations;
+  };
+
+  //true residual of the current Sol_I: ControlResidual = b - A x (one user matvec; Sol_I is only read),
+  //returns rho = ||b - A x||_2/||b||_2 (MPI-global)
+  const double RhsNorm=GlobalNorm2(Rhs_I,cnt);
+
+  auto UpdateTrueResidual=[&]() -> double {
+    UserMatvec(Sol_I,ControlResidual.data(),cnt);
+    Result.nResidualMatvecs++;
+
+    for (int ii=0;ii<cnt;ii++) ControlResidual[ii]=Rhs_I[ii]-ControlResidual[ii];
+
+    Result.ResidualNorm=GlobalNorm2(ControlResidual.data(),cnt);
+
+    if (RhsNorm>0.0) return Result.ResidualNorm/RhsNorm;
+    return (Result.ResidualNorm==0.0) ? 0.0 : std::numeric_limits<double>::infinity();
+  };
+
+  auto RecordCall=[&](int nIterations,double rho,double CallTol) {
+    Result.nGmresCalls++;
+    Result.TolPerCall.push_back(CallTol);
+    Result.nGmresIterations+=nIterations;
+    if (nIterations>=Control.MaxIterPerCall) Result.nCallsAtIterationCap++;
+    Result.IterationsPerCall.push_back(nIterations);
+    Result.RelativeResidualPerCall.push_back(rho);
+  };
+
+  Result.RhsNorm=RhsNorm;
+
+  //first call: A x = b with the relative tolerance Tol (the original solve)
+  int nIterations=RunGmres(Rhs_I,Sol_I,Control.Tol);
+  double rho=UpdateTrueResidual();
+
+  RecordCall(nIterations,rho,Control.Tol);
+
+  //restarts by iterative refinement: A d = r, x <- x + d.  Not attempted for a non-finite residual.
+  //Target of a restart: the absolute residual of the outer system, ||b - A (x + d)||_2 = ||r - A d||_2 <= Tol ||b||_2.
+  //GMRES stops on ||r - A d|| <= tol_inner ||r||, hence tol_inner = Tol ||b||/||r||, clamped to [DBL_EPSILON, 1):
+  //below DBL_EPSILON a relative reduction is not meaningful in double precision; tol_inner >= 1 means that
+  //||r|| <= Tol ||b|| already holds (the outer test is met), so no call is made.
+  const double MinInnerTol=DBL_EPSILON;
+
+  for (int iRestart=0;(iRestart<Control.MaxRestarts)&&(!(rho<=Control.Tol))&&std::isfinite(rho);iRestart++) {
+    double InnerTol=(Result.ResidualNorm>0.0) ? Control.Tol*RhsNorm/Result.ResidualNorm : 1.0;
+
+    if (!(InnerTol<1.0)) break;
+    if (InnerTol<MinInnerTol) InnerTol=MinInnerTol;
+
+    ControlCorrectionRhs.assign(ControlResidual.begin(),ControlResidual.end());
+    ControlCorrection.assign(cnt,0.0);
+
+    nIterations=RunGmres(ControlCorrectionRhs.data(),ControlCorrection.data(),InnerTol);
+    for (int ii=0;ii<cnt;ii++) Sol_I[ii]+=ControlCorrection[ii];
+
+    rho=UpdateTrueResidual();
+    RecordCall(nIterations,rho,InnerTol);
+  }
+
+  Result.RelativeResidual=rho;
+  Result.Finite=std::isfinite(rho);
+  Result.Converged=(rho<=Control.Tol);
   }
 
   //unpack the solution

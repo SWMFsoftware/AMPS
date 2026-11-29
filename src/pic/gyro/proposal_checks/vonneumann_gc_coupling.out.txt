@@ -1,0 +1,55 @@
+Mode 1: parallel Langmuir oscillation (k||B), spectral radius
+  wpe*dt   AMPS-now    GC-impl   explicit
+     0.5     1.0000     1.0000     1.0000
+     1.0     1.0000     1.0000     1.0000
+     1.9     1.0000     1.0000     1.0000
+     2.1     1.8773     1.0000     1.8773
+     5.0    22.9564     1.0000    22.9564
+    20.0   397.9975     1.0000   397.9975
+   200.0 39998.0000     1.0000 39998.0000
+
+Mode 2: whistler (k||B0), wpe/wce = 100, wce = 1; k in units of 1/d_e (d_e = c/wpe)
+  k d_e = 0.3: GC whistler frequency = 0.09 wce ; c k = 30.0 wce
+    wce*dt   AMPS-now    GC-impl   explicit
+     1e-03    10.0476     1.0000    10.0499
+     1e-02    97.8047     1.0000   100.0050
+     1e-01   307.7064     1.0000  1000.0410
+     1e+00    44.4365     1.0000 10040.4169
+     1e+01     5.6172     1.0000 134535.6417
+  k d_e = 1.0: GC whistler frequency = 1.00 wce ; c k = 100.0 wce
+    wce*dt   AMPS-now    GC-impl   explicit
+     1e-03    10.0251     1.0000    10.0499
+     1e-02    80.0102     1.0000   100.0100
+     1e-01    38.6645     1.0000  1004.9861
+     1e+00     5.2194     1.0000 14141.4286
+     1e+01     1.8259     1.0000 1004985.5917
+  k d_e = 3.0: GC whistler frequency = 9.00 wce ; c k = 300.0 wce
+    wce*dt   AMPS-now    GC-impl   explicit
+     1e-03     9.8313     1.0000    10.0503
+     1e-02    30.9085     1.0000   100.4078
+     1e-01     5.5920     1.0000  1344.7647
+     1e+00     1.8816     1.0000 90551.8878
+     1e+01     1.2326     1.0000 9000553.5388
+
+Continuous k||B0 transverse eigenfrequencies |w|/wce, wpe/wce = 100
+  k d_e=0.3:
+     GC, no electron polarization : [9.000000e-02 9.000000e-02 1.000009e+04 1.000009e+04]
+     GC, with electron polarization: [0.083 0.083 1.083 1.083]
+     cold full-orbit electrons     : [8.30000e-02 1.03946e+02 1.04863e+02]
+  k d_e=1.0:
+     GC, no electron polarization : [1.0000e+00 1.0000e+00 1.0001e+04 1.0001e+04]
+     GC, with electron polarization: [0.618 0.618 1.618 1.618]
+     cold full-orbit electrons     : [  0.5   141.172 141.672]
+  k d_e=3.0:
+     GC, no electron polarization : [8.9920000e+00 8.9920000e+00 1.0008992e+04 1.0008992e+04]
+     GC, with electron polarization: [2.541 2.541 3.541 3.541]
+     cold full-orbit electrons     : [  0.9   316.178 316.278]
+
+Explicit leapfrog fields + time-centred (pointwise CN) Hall current, k d_e=0.3, wpe/wce=100
+  wce*dt=  1e-03  c k dt=  0.030  spectral radius=1.0000
+  wce*dt=  5e-03  c k dt=  0.150  spectral radius=1.0000
+  wce*dt=  1e-02  c k dt=  0.300  spectral radius=1.0000
+  wce*dt=  6e-02  c k dt=  1.800  spectral radius=1.0000
+  wce*dt=  7e-02  c k dt=  2.100  spectral radius=1.0000
+  wce*dt=  1e-01  c k dt=  3.000  spectral radius=1.0000
+  wce*dt=  1e+00  c k dt= 30.000  spectral radius=1.0000

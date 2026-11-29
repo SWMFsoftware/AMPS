@@ -1,0 +1,154 @@
+Literature thresholds used for comparison (definitions in DECISION_SUPPORT_RESEARCH.md, item 1):
+  eps_rho = rho/L_B : 1e-2 (CHIMP, Sorathia et al. 2021; Oyre et al. 2025), 0.073 (Pfefferle et al. 2015, general criterion), 0.1 (PLUTO warning, Mignone et al. 2023; Gamma=0.1 in Ricketson & Chacon 2020)
+  rho/dx   : 0.4 and 1 (Bacchini et al. 2020, f_rho)
+  kappa    : >3 adiabatic (Delcourt et al. 2017), >2.5 fully magnetized (Munoz & Buechner 2018), ~1 chaotic (BZ 1989)
+  E_perp/B : < c (Bacchini 2020: E/B<f_E=1 in c=1 units; PLUTO deletes at E_perp>=B)
+
+===========================================================================================
+PART B. Grid/time-step level GC parameters at the nominal regimes of plasma_scales.py [NOM]
+===========================================================================================
+regime      rho_e/dx k_max rho_e k_max d_e w_wh(k_max)/W_e  W_e dt (pi/dt)/W_e  u/v_te   dx needed for w_wh(k_max)/W_e<=0.1
+Moon SW         0.33        1.04      1.49            0.69    3.03        1.04   0.275   22.4 km (= 9.42 d_e; current dx = 5 km)
+Moon PS        0.533        1.68      1.52           0.699    1.88        1.67  0.0107   91.4 km (= 9.42 d_e; current dx = 20 km)
+Enc torus     0.0104      0.0326         2           0.799    96.4      0.0326  0.0438   5.99 km (= 9.42 d_e; current dx = 1 km)
+ w_wh: cold parallel whistler with electron inertia, w = W_e k^2 d_e^2/(1+k^2 d_e^2) (w << w_pe form).
+
+=================================
+PART A. Application cases (a)-(e)
+=================================
+
+(a) Lunar wake boundary/rarefaction. Published: central-wake potential ~ -300 V [L10]; E ~ 2e-4 V/m at 6.5 R_L [L11];
+    B enhancement and boundary gradient scale: NOT FOUND in sources read -> L scanned [ASM]. B=5 nT, Te=12 eV [NOM];
+    wake Te 'increased' [L10] without number -> Te x2 shown [ASM].
+    Te=  12 eV rho_e= 1652.0 m | L=     5 km: eps=3.30e-01 L=   100 km: eps=1.65e-02 L=   430 km: eps=3.84e-03 L=  1737 km: eps=9.51e-04
+    Te=  24 eV rho_e= 2336.3 m | L=     5 km: eps=4.67e-01 L=   100 km: eps=2.34e-02 L=   430 km: eps=5.43e-03 L=  1737 km: eps=1.35e-03
+    E-ordering |E|/(v_te B) with |E|=2e-4 V/m [L11; direction not stated, so an upper bound for E_par], Te=12 eV: 0.0275 ; -300 V over L=R_M (1737 km) [ASM geometry] -> E=1.73e-04 V/m
+    E-ordering |E|/(v_te B) with |E|=2e-4 V/m [L11; direction not stated, so an upper bound for E_par], Te=24 eV: 0.0195 ; -300 V over L=R_M (1737 km) [ASM geometry] -> E=1.73e-04 V/m
+
+(b) Lunar crustal magnetic anomalies.
+    B: 718 nT surface max, Crisium antipode (SVM map) [L05]; 40 nT at 24 km (Crisium antipode) [L06];
+       16 nT at ~25 km over SPA, standoff field 45 nT [L08]; Reiner Gamma surface field 'several hundred nT' [L07].
+    Scales: mini-magnetosphere 100 to several hundred km [L19]; barrier width ~ d_e = 1-2 km [L09, theory];
+            PIC charge-separation layer E_x>40 mV/m, max thickness 8.2 km, peak E_x=141 mV/m [L07 model].
+    Source depth: NOT FOUND -> near-surface L_B = d/3 (dipole at depth d) scanned [ASM].
+    Cross-study two-altitude estimate L_B ~ 24 km/ln(718/40) = 8.3 km (718 nT [L05] and 40 nT [L06] are from different maps; ILLUSTRATIVE ONLY; [L07] states the SVM map overestimates spatial scales ~2.5x)
+    Te=13 eV [L07], B=   16 nT: rho_e=  537.3 m, eps_rho L=1.5km:3.58e-01 L=8.2km:6.55e-02 L=8.3km:6.46e-02 d=5km:3.22e-01 d=25km:6.45e-02
+    Te=13 eV [L07], B=   45 nT: rho_e=  191.1 m, eps_rho L=1.5km:1.27e-01 L=8.2km:2.33e-02 L=8.3km:2.30e-02 d=5km:1.15e-01 d=25km:2.29e-02
+    Te=13 eV [L07], B=  300 nT: rho_e=   28.7 m, eps_rho L=1.5km:1.91e-02 L=8.2km:3.49e-03 L=8.3km:3.45e-03 d=5km:1.72e-02 d=25km:3.44e-03
+    Te=13 eV [L07], B=  718 nT: rho_e=   12.0 m, eps_rho L=1.5km:7.98e-03 L=8.2km:1.46e-03 L=8.3km:1.44e-03 d=5km:7.18e-03 d=25km:1.44e-03
+    At B=45 nT [L08] with E=141 mV/m [L07 model]: v_E=3.13e+06 m/s, v_E/v_te=2.07, rho_e/L_E(8.2 km)=0.0233, v_E/(W_e L_E)=0.0483, e E rho_e/T_e=2.07
+    Potential >135 V (Gerasimovic, ENA) [L20] and ~150 V/q deceleration at ~25 km (SPA) [L08]; over the ~100 km anomaly size [L08] that is E ~ 1.5e-03 V/m [ASM: uniform drop].
+
+(c) Magnetotail current sheet at ~60 R_E. L~1000 km (mean), B_lobe~10 nT, B0=60-90% of B_lobe, |Bn|<~1 nT,
+    |Bn|/B0<0.1 for 60% [L01]; weak sheets Bz~1.5 nT [L02]; Te 60->320 eV (event) [L01], 59 and 247 eV [L03].
+    Harris-type model [ASM]: R_c,min = L Bn/B0 ; rho_max = m v/(e Bn) ; kappa = sqrt(R_c,min/rho_max).
+    Electron energies: E=T_e and E=10 T_e [ASM tail].
+    L=1000 km, B0=7.5 nT, Bn=0.30 nT: R_c,min=  40.0 km | kappa_e Te=60,E=1T: 0.68  Te=60,E=10T: 0.38  Te=320,E=1T: 0.45  Te=320,E=10T: 0.25
+    L=1000 km, B0=7.5 nT, Bn=0.75 nT: R_c,min= 100.0 km | kappa_e Te=60,E=1T: 1.69  Te=60,E=10T: 0.95  Te=320,E=1T: 1.12  Te=320,E=10T: 0.63
+    L=1000 km, B0=7.5 nT, Bn=1.00 nT: R_c,min= 133.3 km | kappa_e Te=60,E=1T: 2.26  Te=60,E=10T: 1.27  Te=320,E=1T: 1.49  Te=320,E=10T: 0.84
+    L=1000 km, B0=7.5 nT, Bn=1.50 nT: R_c,min= 200.0 km | kappa_e Te=60,E=1T: 3.39  Te=60,E=10T: 1.91  Te=320,E=1T: 2.23  Te=320,E=10T: 1.25
+    L=3000 km [L02 flank range], Bn=1.5 nT: kappa_e(320 eV)=3.86
+    L=12000 km [L02 flank range], Bn=1.5 nT: kappa_e(320 eV)=7.73
+    Bn for kappa_e=3 at L=1000 km, B0=7.5 nT (kappa^2 = L Bn^2 e/(B0 m v)):
+      Te=60 eV, E=1T_e: Bn >= 1.33 nT
+      Te=60 eV, E=10T_e: Bn >= 2.36 nT
+      Te=320 eV, E=1T_e: Bn >= 2.02 nT
+      Te=320 eV, E=10T_e: Bn >= 3.59 nT
+
+(d) Enceladus. B0=325 nT, cold Te 1.35-2.3 eV, hot 100 eV (0.5% of n0), dB up to 30 nT (E5) [L12];
+    obstacle diameter >= 6 R_Enc [L13] (R_Enc=252 km); H2O up to ~1e9 cm^-3 (INMS, E3/E5/E7) [L14],
+    max ~3e14 m^-3 at 66-90 km [L15]; plume n_e=300 cm^-3, n_i=30000 cm^-3, Te=2 eV, n_e/n_i<0.01 [L16].
+    Te=  2.0 eV rho_e=  10.4 m; L_B=(B0/dB)*252 km=2730 km [ASM]: eps_rho=3.80e-06
+    Te=  2.0 eV rho_e=  10.4 m; L_B=(B0/dB)*1512 km=16380 km [ASM]: eps_rho=6.33e-07
+    Te=100.0 eV rho_e=  73.4 m; L_B=(B0/dB)*252 km=2730 km [ASM]: eps_rho=2.69e-05
+    Te=100.0 eV rho_e=  73.4 m; L_B=(B0/dB)*1512 km=16380 km [ASM]: eps_rho=4.48e-06
+    Electron-H2O collisions, nu = n_n sigma v_mean [L17 cross sections at E listed; E~T_e is ASM]:
+      n_n=3e14 m^-3 [L15], Te=1 eV: nu_int=    240 s^-1 (nu/W_e=4.19e-03, mfp=  2.79 km), nu_mt=   35.7 s^-1 (nu/W_e=6.25e-04, mfp= 18.73 km); nu_int*dt(1.686 ms [NOM])=0.40
+      n_n=3e14 m^-3 [L15], Te=2 eV: nu_int=    179 s^-1 (nu/W_e=3.13e-03, mfp=  5.28 km), nu_mt=   25.9 s^-1 (nu/W_e=4.53e-04, mfp= 36.59 km); nu_int*dt(1.686 ms [NOM])=0.30
+      n_n=1e15 m^-3 [L14], Te=1 eV: nu_int=    798 s^-1 (nu/W_e=1.40e-02, mfp=  0.84 km), nu_mt=    119 s^-1 (nu/W_e=2.08e-03, mfp=  5.62 km); nu_int*dt(1.686 ms [NOM])=1.35
+      n_n=1e15 m^-3 [L14], Te=2 eV: nu_int=    597 s^-1 (nu/W_e=1.04e-02, mfp=  1.58 km), nu_mt=   86.2 s^-1 (nu/W_e=1.51e-03, mfp= 10.98 km); nu_int*dt(1.686 ms [NOM])=1.01
+      n_n needed for nu/W_e=1 at Te=1 eV: 7.16e+16 m^-3 (integral), 4.80e+17 m^-3 (mt)
+      n_n needed for nu/W_e=1 at Te=2 eV: 9.57e+16 m^-3 (integral), 6.63e+17 m^-3 (mt)
+    plume lambda_De(n_e=300 cm^-3, 2 eV [L16])=0.61 m; rho_e(2 eV)=10.4 m
+
+(e) Lunar dayside photoelectron sheath. T_ph~2.2 eV [L18]; sunlit potential +5-10 V expected [L04];
+    plasma-sheet surface potentials -180 to -450 V at Te~400 eV [L04]. Photoelectron density: NOT FOUND -> scanned [ASM].
+    n_ph=1e+07 m^-3 [ASM]: lambda_D= 3.49 m | B=5nT: rho_e/lD=    203 B=45nT: rho_e/lD=   22.5 B=718nT: rho_e/lD=   1.41
+    n_ph=1e+08 m^-3 [ASM]: lambda_D= 1.10 m | B=5nT: rho_e/lD=    642 B=45nT: rho_e/lD=   71.3 B=718nT: rho_e/lD=   4.47
+    n_ph=1e+09 m^-3 [ASM]: lambda_D= 0.35 m | B=5nT: rho_e/lD=2.03e+03 B=45nT: rho_e/lD=    225 B=718nT: rho_e/lD=   14.1
+    rho_e(2.2 eV) = 707 m (5 nT), 4.9 m (718 nT); grid dx=5 km [NOM].
+
+==========================================================================================
+PART C0. Replica of units/pic_units_normalization.h: which scales change when c_sim = u_SI
+==========================================================================================
+  u_SI=    4e+05: w_pe,code/(w_pe T0)=0.00133426 (u_SI/c=0.00133426); W_e,code/(W_e T0)=1; d_e,code/(d_e/L0_m)=1
+  u_SI=    3e+06: w_pe,code/(w_pe T0)=0.0100069 (u_SI/c=0.0100069); W_e,code/(W_e T0)=1; d_e,code/(d_e/L0_m)=1
+  u_SI=    3e+08: w_pe,code/(w_pe T0)=1 (u_SI/c=1); W_e,code/(W_e T0)=1; d_e,code/(d_e/L0_m)=1
+
+===========================================================================================================
+PART C. Reduced speed of light: dimensionless consequences (nominal inputs [NOM]; tail energy 10 T_e [ASM])
+===========================================================================================================
+cols: label c_sim c/c_sim | v_te v_tail v_Ae v_A u (each / c_sim) | w_pe,sim/W_e S_e,sim S_i,sim | lD_sim[m] lD_sim/dx lD_sim/rho_e | v_ph,wh(k=pi/dx)/c_sim | c_sim dt/dx
+-- Moon SW: v_te=1.45e+06 v_tail=6.5e+06 v_Ae=2.09e+06 v_A=4.88e+04 u=4e+05 m/s; d_e=2.38e+03 m, rho_e=1.65e+03 m (both invariant); lambda_De(true c)=11.5 m; whistler v_ph(k=pi/dx)=9.66e+05 m/s
+   u_SI=u      4e+05     749 |    3.63    16.2    5.22    0.122        1 |    0.191    0.0366      67.3 |  8.63e+03     1.73     5.22 |    2.42 |    0.275
+   c/100       3e+06     100 |   0.485    2.17   0.697   0.0163    0.133 |     1.43      2.06  3.78e+03 |  1.15e+03     0.23    0.697 |   0.322 |     2.06
+   c/30     9.99e+06      30 |   0.145    0.65   0.209  0.00488     0.04 |     4.78      22.9   4.2e+04 |       345   0.0691    0.209 |  0.0967 |     6.88
+   c/10        3e+07      10 |  0.0485   0.217  0.0697  0.00163   0.0133 |     14.3       206  3.78e+05 |       115    0.023   0.0697 |  0.0322 |     20.6
+   c/3      9.99e+07       3 |  0.0145   0.065  0.0209 0.000488    0.004 |     47.8  2.29e+03   4.2e+06 |      34.5  0.00691   0.0209 | 0.00967 |     68.8
+   c           3e+08       1 | 0.00485  0.0217 0.00697 0.000163  0.00133 |      143  2.06e+04  3.78e+07 |      11.5   0.0023  0.00697 | 0.00322 |      206
+-- Moon PS: v_te=9.38e+06 v_tail=4.19e+07 v_Ae=8.53e+06 v_A=1.99e+05 u=1e+05 m/s; d_e=9.7e+03 m, rho_e=1.07e+04 m (both invariant); lambda_De(true c)=303 m; whistler v_ph(k=pi/dx)=3.91e+06 m/s
+   u_SI=u      1e+05   3e+03 |    93.8     419    85.3     1.99        1 |   0.0117  0.000137     0.252 |   9.1e+05     45.5     85.3 |    39.1 |   0.0107
+   c/100       3e+06     100 |    3.13      14    2.85   0.0664   0.0334 |    0.351     0.123       227 |  3.03e+04     1.52     2.85 |    1.31 |     0.32
+   c/30     9.99e+06      30 |   0.938     4.2   0.854   0.0199     0.01 |     1.17      1.37  2.52e+03 |   9.1e+03    0.455    0.854 |   0.392 |     1.07
+   c/10        3e+07      10 |   0.313     1.4   0.285  0.00664  0.00334 |     3.51      12.3  2.27e+04 |  3.03e+03    0.152    0.285 |   0.131 |      3.2
+   c/3      9.99e+07       3 |  0.0938    0.42  0.0854  0.00199    0.001 |     11.7       137  2.52e+05 |       910   0.0455   0.0854 |  0.0392 |     10.7
+   c           3e+08       1 |  0.0313    0.14  0.0285 0.000664 0.000334 |     35.1  1.23e+03  2.27e+06 |       303   0.0152   0.0285 |  0.0131 |       32
+-- Enc torus: v_te=5.93e+05 v_tail=2.65e+06 v_Ae=3.63e+07 v_A=2e+05 u=2.6e+04 m/s; d_e=635 m, rho_e=10.4 m (both invariant); lambda_De(true c)=1.26 m; whistler v_ph(k=pi/dx)=1.45e+07 m/s
+   u_SI=u    2.6e+04 1.15e+04 |    22.8     102 1.4e+03     7.71        1 | 0.000716  5.13e-07    0.0168 |  1.45e+04     14.5  1.4e+03 |     559 |   0.0438
+   c/100       3e+06     100 |   0.198   0.885    12.1   0.0669  0.00867 |   0.0826   0.00682       224 |       126    0.126     12.1 |    4.85 |     5.05
+   c/30     9.99e+06      30 |  0.0594   0.265    3.63   0.0201   0.0026 |    0.275    0.0758  2.49e+03 |      37.7   0.0377     3.63 |    1.46 |     16.8
+   c/10        3e+07      10 |  0.0198  0.0885    1.21  0.00669 0.000867 |    0.826     0.682  2.24e+04 |      12.6   0.0126     1.21 |   0.485 |     50.5
+   c/3      9.99e+07       3 | 0.00594  0.0265   0.363  0.00201  0.00026 |     2.75      7.58  2.49e+05 |      3.77  0.00377    0.363 |   0.146 |      168
+   c           3e+08       1 | 0.00198 0.00885   0.121 0.000669 8.67e-05 |     8.26      68.2  2.24e+06 |      1.26  0.00126    0.121 |  0.0485 |      505
+
+=============================================================================================
+PART D. Item 5: GC equation forms in a static field (ODE-property check; NOT production code)
+=============================================================================================
+ Normalized: B0=1, L=1, electron q=-1, m=1. Static B=(tanh z, 0.3, 0.1); phi=0.01 cos(A), A=-ln cosh z+0.1x (E.B=0).
+ A: Littlejohn/Cary-Brizard (B*, B*par)   B: A with B*par->|B| in both denominators
+ C: Northrop form as in gyro_mover.cpp and proposal 6.2/6.7 (m dv/dt = q b.E*)   D: C + v kappa.(E* x b)/B in dv/dt
+ v=0.03 (rho/L ~ 0.095 at |B|min); v_E/v up to ~1.06; seed 12345, N=64 markers, t=400/Omega0, RK4
+  form A dt=0.2: max_t|H-H0|/K0 median 1.95e-13 max 9.16e-12; min B*par/B 0.687
+  form A dt=0.1: max_t|H-H0|/K0 median 2.31e-14 max 5.71e-13; min B*par/B 0.687
+  form B dt=0.2: max_t|H-H0|/K0 median 2.16e-13 max 1.47e-12; min B*par/B 0.687
+  form B dt=0.1: max_t|H-H0|/K0 median 2.70e-14 max 8.48e-14; min B*par/B 0.687
+  form C dt=0.2: max_t|H-H0|/K0 median 3.80e-02 max 1.96e-01; min B*par/B 0.717
+  form C dt=0.1: max_t|H-H0|/K0 median 3.80e-02 max 1.96e-01; min B*par/B 0.717
+  form D dt=0.2: max_t|H-H0|/K0 median 1.70e-13 max 5.49e-12; min B*par/B 0.690
+  form D dt=0.1: max_t|H-H0|/K0 median 3.08e-14 max 3.24e-13; min B*par/B 0.690
+  form A: Liouville |div(J zdot)|/sum_j|J zdot_j| (J=B*par for A, |B| otherwise) median 4.36e-12 max 7.09e-10
+  form B: Liouville |div(J zdot)|/sum_j|J zdot_j| (J=B*par for A, |B| otherwise) median 4.35e-12 max 7.10e-10
+  form C: Liouville |div(J zdot)|/sum_j|J zdot_j| (J=B*par for A, |B| otherwise) median 3.25e-02 max 1.91e+00
+  form D: Liouville |div(J zdot)|/sum_j|J zdot_j| (J=B*par for A, |B| otherwise) median 3.22e-02 max 8.58e-01
+
+References keys:
+  [L01] Kamaletdinov, Artemyev, Runov, Angelopoulos 2024 JGR 129 e2023JA032130 (arXiv:2309.16194 full text, read by sub-agent)
+  [L02] Vasko et al. 2015 JGR 120 8663 (abstract)
+  [L03] Poppe et al. 2012 GRL 39 L01102 (full text)
+  [L04] Halekas et al. 2011 JGR 116 A07103 (full text)
+  [L05] Tsunakawa et al. 2015 JGR Planets 120 1160 (abstract)
+  [L06] Hood et al. 2001 JGR 106 27825 (full text)
+  [L07] Deca et al. 2018 Commun. Phys. 1, 12 (full text; PIC MODEL OUTPUT, not observation)
+  [L08] Saito et al. 2012 EPS 64 83 (full text)
+  [L09] Bamford et al. 2012 PRL 109 081101 (arXiv:1207.2076; theory estimate)
+  [L10] Halekas et al. 2005 JGR 110 A07222 (abstract)
+  [L11] Ogilvie et al. 1996 GRL 23 1255 (abstract)
+  [L12] Kriegel et al. 2011 JGR 116 A10223 (full text)
+  [L13] Khurana et al. 2007 JGR 112 (abstract)
+  [L14] Dong et al. 2011 JGR 116 (abstract)
+  [L15] Teolis et al. 2017 Astrobiology 17 926 (full text)
+  [L16] Morooka et al. 2011 JGR 116 A12221 (full text)
+  [L17] Song et al. 2021 J. Phys. Chem. Ref. Data 50 023103, Tables 3-4 (full text; supersedes Itikawa & Mason 2005)
+  [L18] Feuerbacher et al. 1972, as quoted by Poppe et al. 2012 (secondary)
+  [L19] Wieser et al. 2010 GRL 37 (abstract); Lin et al. 1998 Science 281 1480 (abstract)
+  [L20] Futaana et al. 2013 GRL 40 262 (abstract + arXiv:1302.5771)

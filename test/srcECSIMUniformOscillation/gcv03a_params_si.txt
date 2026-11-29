@@ -1,0 +1,42 @@
+# GCV-03a (provisional) declared run-time inputs -- SI build (_PIC_FIELD_SOLVER_INPUT_UNIT_SI_)
+#
+# Read by BOTH the AMPS driver (main.cpp) and the independent oracle (oracle/gcv03a_oracle.py).
+# Format: "key value [value value]"; '#' starts a comment.  All values are in the units in which
+# the SI build STORES them: m, s, m/s, m^-3, T (ECSIM converts internally to Gaussian cgs with
+# B_conv, length_conv, E_conv, charge_conv, mass_conv; see src/pic/pic_field_solver_ecsim.cpp:194-215).
+# Species masses/charges come from input/species.input (ELECTRON, H_PLUS) in kg and C.
+#
+# Derived (by the oracle, from these inputs):  omega_pe*dt ~ 1.13,  |Omega_ce|*dt ~ 0.64,
+# c*dt/h ~ 0.60, displacement of the electrons over the run ~ 3 cells.
+
+unit_mode SI
+
+# number of PIC::TimeStep() calls
+n_steps 200
+
+# global time step [s]
+dt 2.0e-5
+
+# cubic, triply periodic box [xmin,xmax]^3 [m]; 2x2x2 real blocks of 4^3 cells -> cells_per_dim=8
+xmin -4.0e4
+xmax  4.0e4
+cells_per_dim 8
+
+# quiet start (see the NORM file)
+particles_per_cell_dim 2
+lattice_offset_electron 0.25 0.35 0.45
+lattice_offset_ion      0.60 0.70 0.80
+
+# number density of each species [m^-3]
+number_density 1.0e6
+
+# uniform magnetic field B0 [T], B0 || (1, 0.5, 2), |B0| = 1.833e-7 T
+B0 8.0e-8 4.0e-8 1.6e-7
+
+# initial velocities [m/s]
+v0_electron  6.0e6  -3.0e6  4.0e6
+v0_ion      -4.0e4   8.0e4  2.0e4
+
+# ECSIM GMRES controls set by the driver (PIC::CPLR::FLUID::EFieldTol / EFieldIter)
+solver_tol 1.0e-13
+solver_max_iter 200

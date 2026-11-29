@@ -263,7 +263,8 @@ def test_selection_contract(context: Dict) -> None:
         case=[], campaign="smoke", tier=None)
     selected = module.select_tests(tests, alias_args)
     assert [item["id"] for item in selected] == ["CORE-PIC-NATIVE-001"]
-    assert len(selected[0]["selected_cases"]) == 36
+    # 36 + 1: T4-BOUNDARY-BORIS-CHORD-001 (Phase 1c, finding F26, 2026-11-29)
+    assert len(selected[0]["selected_cases"]) == 37
     assert all(value.startswith(("PHYS-", "T4-"))
                for value in selected[0]["selected_cases"])
 
@@ -352,11 +353,24 @@ def test_selection_contract(context: Dict) -> None:
     # input/digest core cases (INP-06/07) and eight Enceladus cases (U09, U10,
     # N06-N11) on top of the upstream inventory: core 1220 + 2 = 1222 and
     # Enceladus 62 + 8 = 70. The suite counts are unchanged (new cases only).
+    # 2026-11-27: the existing CORE-PIC-DEPOSITION-001 owner adds six
+    # stand-alone shape-gradient/GC magnetization-current cases (4 -> 10);
+    # no suite is added (+6 core cases).
+    # 2026-11-27 (gate K1, src/pic/gyro/PHASE1_DESIGN.md): the new stand-alone
+    # owner CORE-GYRO-IMPLICIT-RESPONSE-001 adds one nightly/extended suite and
+    # ten cases (+1 core suite, +10 core cases).
+    # Combined (merged 2026-11-28): core 62 + 1 = 63 suites and
+    # 1220 + 2 + 6 + 10 = 1238 cases; Enceladus 3/70; Moon 2/50.
+    # 2026-11-29 (Phase 1c, finding F26): the new stand-alone owner
+    # CORE-PIC-SPHERE-CONTACT-001 adds one nightly/extended suite and nine
+    # cases, and the existing CORE-PIC-NATIVE-001 owner adds the Boris chord
+    # wiring case T4-BOUNDARY-BORIS-CHORD-001: core 63 + 1 = 64 suites and
+    # 1238 + 9 + 1 = 1248 cases.
     suite_counts = [len(item["tests"]) for item in streams]
-    assert suite_counts == [62, 3, 2], "suites per stream: %r" % suite_counts
+    assert suite_counts == [64, 3, 2], "suites per stream: %r" % suite_counts
     case_counts = [sum(len(test["selected_cases"]) for _, test in item["tests"])
                    for item in streams]
-    assert case_counts == [1222, 70, 50], "cases per stream: %r" % case_counts
+    assert case_counts == [1248, 70, 50], "cases per stream: %r" % case_counts
     # srcMoon test IDs are frozen by its roadmap (U01-U26 stand-alone,
     # I01-I46 linked). Pin each owner's exact identities from those ranges,
     # not only their number, so exchanging one ID for another or moving an
@@ -435,7 +449,9 @@ def test_selection_contract(context: Dict) -> None:
         "CORE-T6-REACTIONS-NATIVE-001", "CORE-MESH-NATIVE-001",
         "CORE-MESH-MPI-OWNERSHIP-001",
         "CORE-ECSIM-OPERATORS-001", "CORE-ECSIM-BOUNDARIES-001",
-        "CORE-PIC-DEPOSITION-001", "CORE-PIC-FIELD-SOLVER-001",
+        "CORE-PIC-DEPOSITION-001", "CORE-GYRO-IMPLICIT-RESPONSE-001",
+        "CORE-PIC-SPHERE-CONTACT-001",
+        "CORE-PIC-FIELD-SOLVER-001",
         "CORE-PIC-AUXILIARY-001", "CORE-PIC-FIELD-LINE-001",
         "CORE-PIC-CALLBACK-OUTPUT-001", "CORE-PIC-RESTART-001",
         "CORE-PIC-DATAFILE-001", "CORE-PIC-OUTPUT-001"}
@@ -457,6 +473,7 @@ def test_selection_contract(context: Dict) -> None:
         "CORE-MESH-NATIVE-001",
         "CORE-ECSIM-OPERATORS-001",
         "CORE-ECSIM-BOUNDARIES-001", "CORE-PIC-DEPOSITION-001",
+        "CORE-GYRO-IMPLICIT-RESPONSE-001", "CORE-PIC-SPHERE-CONTACT-001",
         "CORE-PIC-FIELD-SOLVER-001", "CORE-PIC-AUXILIARY-001",
         "CORE-PIC-FIELD-LINE-001", "CORE-PIC-CALLBACK-OUTPUT-001",
         "CORE-PIC-FIELD-LINE-NATIVE-SERIAL-001",

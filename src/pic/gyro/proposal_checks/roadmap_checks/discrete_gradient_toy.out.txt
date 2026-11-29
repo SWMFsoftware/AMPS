@@ -1,0 +1,11 @@
+REPLICA CHECK — 1-D mirror: energy error over 20 bounce periods (Picard tol 1e-13, max 60 iterations; 60 = not converged)
+  analytic B:
+    w_b dt = 0.40:  LF max|dW/W| = 3.73e-03   IM = 8.84e-05 (Picard<= 11)   DG = 3.46e-15 (Picard<= 11)
+    w_b dt = 0.20:  LF max|dW/W| = 9.02e-04   IM = 2.28e-05 (Picard<= 8)   DG = 1.63e-15 (Picard<= 8)
+    w_b dt = 0.10:  LF max|dW/W| = 2.24e-04   IM = 5.75e-06 (Picard<= 6)   DG = 3.46e-15 (Picard<= 6)
+    w_b dt = 0.05:  LF max|dW/W| = 5.58e-05   IM = 1.44e-06 (Picard<= 5)   DG = 8.74e-15 (Picard<= 34)
+  S1 interpolant h=L/8:
+    w_b dt = 0.40:  LF max|dW/W| = 6.37e-02   IM = 3.36e-02 (Picard<= 60)   DG = 1.44e-14 (Picard<= 19)
+    w_b dt = 0.20:  LF max|dW/W| = 1.60e-02   IM = 9.04e-02 (Picard<= 60)   DG = 7.90e-15 (Picard<= 12)
+    w_b dt = 0.10:  LF max|dW/W| = 7.38e-03   IM = 1.35e-02 (Picard<= 60)   DG = 5.26e-15 (Picard<= 10)
+    w_b dt = 0.05:  LF max|dW/W| = 1.09e-03   IM = 1.09e-03 (Picard<= 2)   DG = 1.82e-15 (Picard<= 13)

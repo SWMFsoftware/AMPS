@@ -46,7 +46,16 @@ void PIC::GYROKINETIC::Init() {
 }
 
 //===================================================================
-//Particle mover 
+//Particle mover (legacy species dispatcher, kept for non-ECSIM applications)
+//
+//No application in the repository installs this function as its mover (2026-11-27).  It can be reached only
+//through an application's mover macro/callback or a direct call.  In an ECSIM build with
+//_PIC_GYROKINETIC_MODEL_MODE_ ON, PIC::Mover::DispatchParticleMover routes GC markers to
+//PIC::GYROKINETIC::Mover_ECSIM_Implicit before any callback, so this function then sees GC markers only when it
+//is called directly.  For that case a GC species is routed to Mover_ECSIM_Implicit, the only push that matches
+//the implicit GC deposit of ECSIM (src/pic/gyro/PHASE1_DESIGN.md sections 2.5, 4).  In every other build
+//(no ECSIM, or _PIC_GYROKINETIC_MODEL_MODE_ OFF, where the deposit has no GC branch) the new branch is compiled
+//out and the historical routing to PIC::Mover::GuidingCenter::Mover_FirstOrder is unchanged.
 int PIC::GYROKINETIC::Mover(long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
   int res,spec;
 
@@ -56,7 +65,11 @@ int PIC::GYROKINETIC::Mover(long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh::
   //  - if UseGuidingCenterSpeciesTable[spec] is true -> guiding-center / gyrokinetic mover
   //  - else                                         -> default full-orbit mover
   if (IsGuidingCenterSpecies(spec)==true) {
+#if (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_) && (_PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_)
+    res=PIC::GYROKINETIC::Mover_ECSIM_Implicit(ptr,dtTotal,startNode);
+#else
     res=PIC::Mover::GuidingCenter::Mover_FirstOrder(ptr,dtTotal,startNode);
+#endif
   }
   else {
     //Default for non-GC species in this module.

@@ -1,0 +1,52 @@
+# GCV-06 v3 freeze record, refreshed for 14.13 (gate scope) and 15 (Phase-1b API mapping, tree p1b), 2026-11-28T09:41:51Z, before any v3/v3b run.
+# Files of test/srcGCWhistler at the freeze (sha256sum):
+9e6bf836d617055b7bbb07dee1eb95902e278b31255c642dbb42cc9e9cc18dd6  README.md
+2faabc605c3b90fa27b70b6fb8a5fce339cbfd50e4b52a6c2bde63591e1bda03  main.cpp
+ae022e6a282cbb75426b1034f30331d0b427f26a1ec2a331ad6e389cda9cb560  main_lib.cpp
+25fcabcaa845edff4685df41d6c794c771bbf397f8462cfeee11a96cad08874a  makefile
+5cf86adb537ac4367a7f1c531f64285776cddf3ae4bf94a4d7ff2cf8b1b1b228  GCWhistler.dfn
+c482be7c5ab9171dca421413b1b9f7e297b540b94d3ac04501121721c69d36bb  run_gcv06.sh
+3d44bf03ef04c0008932ecea74080c317d3268eed1d56ff162b15cd146febae8  oracle/gcv06_oracle.py
+5b1aec26a3b50eb6d6804fe39b1606f9d8751b223f8117aa65364add438c8aec  oracle/gcv06_check.py
+c29e413ba683325f023bcd26587420f02062b61513ff3bd9b9c8fc3881e6a842  oracle/gcv06_summary.py
+92b4839fbe45d37f1521e6e80f5198a7af3af92954e9abc0c15bd70b19909df8  oracle/gcv06_v3_nonlinear.py
+b25bf9f9529dbb9ba3460e59ef308e2530d65f99bb92bf3b9dcb2711bb54e6cc  oracle/gcv06_v3_gmres_model.py
+30addb61ff049fcdcebdc1e940a882b28959597f36adf5028fa0d46333777d25  oracle/gcv06_v3_nonlinear.out.json
+386f9bd3ef795fb8fa79a46d1c5f3b1720409d36d9d541c80b76ac8b9ab8bacb  oracle/gcv06_v3_nonlinear.out.txt
+0b6609ae7ef1c373a0aa16ddad048d78c401562c4fc8116be90c805b56cd12b5  oracle/gcv06_v3_gmres_model.out.txt
+#
+# SUPERSEDED (kept for traceability): the 14.12 freeze record, which itself keeps the 14 record
+#   # GCV-06 v3 freeze record, refreshed for amendment 14.12 (v3 primary: Preconditioner None; v3b secondary: BlockJacobiMass), 2026-11-28T09:35:20Z, before any v3/v3b run.
+#   # Files of test/srcGCWhistler at the freeze (sha256sum):
+#   bcc5ccc76d02fbb8ee533d219107c1ed6ee905835684ef84d06e22c4f7156bec  README.md
+#   f6f6ecc04aa0e4a9f98f17ed697052bb56a05df63ddf462714e0af9ac89e027d  main.cpp
+#   ae022e6a282cbb75426b1034f30331d0b427f26a1ec2a331ad6e389cda9cb560  main_lib.cpp
+#   25fcabcaa845edff4685df41d6c794c771bbf397f8462cfeee11a96cad08874a  makefile
+#   5cf86adb537ac4367a7f1c531f64285776cddf3ae4bf94a4d7ff2cf8b1b1b228  GCWhistler.dfn
+#   c482be7c5ab9171dca421413b1b9f7e297b540b94d3ac04501121721c69d36bb  run_gcv06.sh
+#   3d44bf03ef04c0008932ecea74080c317d3268eed1d56ff162b15cd146febae8  oracle/gcv06_oracle.py
+#   5cd47e279ac014bfa180993c40da5cb56d9686db4395bd559f35b0544734ef76  oracle/gcv06_check.py
+#   a11e893142221ed562b3d360e1cc9ed34ccf5bae779cea76a10d6fec15332b08  oracle/gcv06_summary.py
+#   92b4839fbe45d37f1521e6e80f5198a7af3af92954e9abc0c15bd70b19909df8  oracle/gcv06_v3_nonlinear.py
+#   b25bf9f9529dbb9ba3460e59ef308e2530d65f99bb92bf3b9dcb2711bb54e6cc  oracle/gcv06_v3_gmres_model.py
+#   30addb61ff049fcdcebdc1e940a882b28959597f36adf5028fa0d46333777d25  oracle/gcv06_v3_nonlinear.out.json
+#   386f9bd3ef795fb8fa79a46d1c5f3b1720409d36d9d541c80b76ac8b9ab8bacb  oracle/gcv06_v3_nonlinear.out.txt
+#   0b6609ae7ef1c373a0aa16ddad048d78c401562c4fc8116be90c805b56cd12b5  oracle/gcv06_v3_gmres_model.out.txt
+#   #
+#   # SUPERSEDED (kept for traceability): the section-14 freeze record
+#   #   # GCV-06 v3 freeze record (README section 14), 2026-11-28T09:23:15Z, before any v3 run.
+#   #   # Files of test/srcGCWhistler at the freeze (sha256sum):
+#   #   b69a5f3ef202112f0b242f0501fd57a289b85eeefd7234fedd45a7c195666125  README.md
+#   #   f6f6ecc04aa0e4a9f98f17ed697052bb56a05df63ddf462714e0af9ac89e027d  main.cpp
+#   #   ae022e6a282cbb75426b1034f30331d0b427f26a1ec2a331ad6e389cda9cb560  main_lib.cpp
+#   #   25fcabcaa845edff4685df41d6c794c771bbf397f8462cfeee11a96cad08874a  makefile
+#   #   5cf86adb537ac4367a7f1c531f64285776cddf3ae4bf94a4d7ff2cf8b1b1b228  GCWhistler.dfn
+#   #   4b8fa0d32fcccaa4c5086527607bf711172b4e414625cd4a4a3cecc5fd449d4c  run_gcv06.sh
+#   #   0319ddaf31cad09d959a84e730cf8105a4298df4a2f031e69d67ea1d43991685  oracle/gcv06_oracle.py
+#   #   4daf1d82fba7a44f3c0c65d51fd52d5e668039408afafe60f245b6e232266c59  oracle/gcv06_check.py
+#   #   8121568ccc080cf72e49a2a87ebec9b15b4aab48c4e01b4cb732f00e26047db1  oracle/gcv06_summary.py
+#   #   92b4839fbe45d37f1521e6e80f5198a7af3af92954e9abc0c15bd70b19909df8  oracle/gcv06_v3_nonlinear.py
+#   #   b25bf9f9529dbb9ba3460e59ef308e2530d65f99bb92bf3b9dcb2711bb54e6cc  oracle/gcv06_v3_gmres_model.py
+#   #   30addb61ff049fcdcebdc1e940a882b28959597f36adf5028fa0d46333777d25  oracle/gcv06_v3_nonlinear.out.json
+#   #   386f9bd3ef795fb8fa79a46d1c5f3b1720409d36d9d541c80b76ac8b9ab8bacb  oracle/gcv06_v3_nonlinear.out.txt
+#   #   6e4237aecf3114d94c390ba6b68e9434d8230cf5bba5e0764cc056a1414e42c6  oracle/gcv06_v3_gmres_model.out.txt

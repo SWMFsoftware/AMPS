@@ -1,0 +1,7 @@
+//GCV-01 (provisional label): physical-model header of test/srcGCMagnetizationCurrent.
+//It is included into the generated AMPS headers through 'addPhysicalModelHeader' of the
+//input files input/test/gc-magnetization-*.input. The test defines no model macros.
+
+#ifndef _GC_MAGNETIZATION_CURRENT_DFN_
+#define _GC_MAGNETIZATION_CURRENT_DFN_
+#endif

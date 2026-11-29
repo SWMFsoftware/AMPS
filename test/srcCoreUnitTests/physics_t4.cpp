@@ -589,6 +589,56 @@ AMPS_TEST_CASE("T4-BOUNDARY-START-INSIDE-001",
   AMPS_EXPECT_TRUE(!PIC::ParticleBuffer::IsParticleAllocated(particle));
 }
 
+// Position handed to the sphere callback by the mover (finding F26, Phase 1c): the contact point.
+double boris_contact[3] = {0.0, 0.0, 0.0};
+int RecordAndAbsorbSphere(int, long int, double* x, double*, double&, void*, void*) {
+  ++absorbing_count;
+  for (int d = 0; d < 3; ++d) boris_contact[d] = x[d];
+  return _PARTICLE_DELETED_ON_THE_FACE_;
+}
+
+AMPS_TEST_CASE("T4-BOUNDARY-BORIS-CHORD-001",
+               "Boris: a one-step chord through the sphere is absorbed at its closed-form entry point") {
+  // Production wiring of the segment/sphere contact (PIC::Mover::RegisteredInternalSphereInteraction ->
+  // PIC::SphereContact::FirstContact).  Neutral H2O (q = 0, E = B = 0, no target gravity), so the Boris step
+  // is exactly x1 = x0 + dt v (PHYS-MOVER-BORIS-001).  The fixture sphere has centre 0 and R = 0.2 m.
+  // Oracle: the entry point of the x-directed line at offset h is (-sqrt(R^2 - h^2), h, 0).
+  // (1) chord: x0 = (-0.6, 0.1, 0), v = (1, 0, 0) m/s, dt = 1 s -> x1 = (0.4, 0.1, 0); both end points are
+  //     outside (0.608 m, 0.412 m > R), so the end-point-only test used before Phase 1c did not absorb it.
+  // (2) end point inside: x0 = (-0.6, 0.05, 0), dt v = (0.6, 0, 0) -> x1 = (0, 0.05, 0) inside; the callback
+  //     must receive the entry point, not the radial projection (0, 0.2, 0) of x1 used before Phase 1c.
+  // Tolerance: the contact is the double-precision root of a well-conditioned quadratic (h/R <= 0.5) moved
+  // radially onto the sphere; 64 ulp of the 1 m length scale (1.4e-14 m) bounds the rounding.
+  cInternalSphericalData* sphere = AMPS::CoreTests::MoverFixtureSphere();
+  AMPS_EXPECT_TRUE(sphere != NULL);
+  AMPS::CoreTests::Fixture::ValueScope<decltype(sphere->ParticleSphereInteraction)>
+      callback_scope(sphere->ParticleSphereInteraction);
+  AMPS::CoreTests::Fixture::ValueScope<int> count_scope(absorbing_count);
+  sphere->ParticleSphereInteraction = RecordAndAbsorbSphere;
+  const double R = 0.2;
+  const double tolerance = 64.0 * std::numeric_limits<double>::epsilon();
+
+  const double starts[2][3] = {{-0.6, 0.1, 0.0}, {-0.6, 0.05, 0.0}};
+  const double velocities[2][3] = {{1.0, 0.0, 0.0}, {0.6, 0.0, 0.0}};
+
+  for (int c = 0; c < 2; ++c) {
+    absorbing_count = 0;
+    const double h = starts[c][1];
+    const double entry[3] = {-std::sqrt(R * R - h * h), h, 0.0};
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node =
+        AMPS::CoreTests::MoverFixtureNode(starts[c]);
+    ParticleBufferScope particles(16);
+    const long int particle = PIC::ParticleBuffer::GetNewParticle(true);
+    PIC::ParticleBuffer::SetI(_H2O_SPEC_, particle);  // neutral: q/m = 0
+    PIC::ParticleBuffer::SetX(const_cast<double*>(starts[c]), particle);
+    PIC::ParticleBuffer::SetV(const_cast<double*>(velocities[c]), particle);
+    AMPS_EXPECT_EQ(PIC::Mover::Boris(particle, 1.0, node), _PARTICLE_LEFT_THE_DOMAIN_);
+    AMPS_EXPECT_EQ(absorbing_count, 1);
+    AMPS_EXPECT_TRUE(!PIC::ParticleBuffer::IsParticleAllocated(particle));
+    for (int d = 0; d < 3; ++d) AMPS_EXPECT_NEAR(boris_contact[d], entry[d], tolerance);
+  }
+}
+
 AMPS_TEST_CASE("T4-BOUNDARY-MOVING-PLANE-001",
                "moving-plane event time, reflection, remaining step, and callback are exact") {
   AMPS::CoreTests::Fixture::ValueScope<PIC::Mover::fFindMovingSurfaceIntersection>

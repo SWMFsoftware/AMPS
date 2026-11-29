@@ -1,0 +1,10 @@
+//GCV-03a (provisional): definitions of the uniform ECSIM oscillation test application
+//(addPhysicalModelHeader of input/test/ecsim-uniform-oscillation-{norm,si}.input).
+//The driver uses a uniform periodic mesh only.
+
+#define _UNIFORM_MESH_    0
+#define _NONUNIFORM_MESH_ 1
+
+#ifndef _TEST_MESH_MODE_
+#define _TEST_MESH_MODE_ _UNIFORM_MESH_
+#endif

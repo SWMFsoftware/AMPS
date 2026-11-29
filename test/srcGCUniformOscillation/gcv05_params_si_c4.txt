@@ -1,0 +1,51 @@
+# GCV-05 / GCV-03 (provisional) declared run-time inputs -- SI build (_PIC_FIELD_SOLVER_INPUT_UNIT_SI_), case C4
+#
+# Read by BOTH the AMPS driver (test/srcGCUniformOscillation/main.cpp) and the independent oracle
+# (oracle/gcv05_oracle.py).  Format: "key value [value value]"; '#' starts a comment.  Values are in the
+# units in which the SI build STORES them: m, s, m/s, m^-3, T, J/T (ECSIM converts internally to Gaussian cgs with B_conv, length_conv,
+# E_conv, charge_conv, mass_conv; src/pic/pic_field_solver_ecsim.cpp:194-215).
+# Species masses/charges are NOT set here: ELECTRON (guiding centre) and H_PLUS (full orbit) come from
+# input/species.input.  Design targets of this case (README section 5): omega_pe*dt ~ 100, |Omega_e|*dt ~ 100 (GC regime), c*dt/h ~ 1, B0 || (-2, 1, 1.5).
+# The oracle reports the derived dimensionless numbers in oracle.json ("derived").
+
+unit_mode SI
+case C4
+
+# number of PIC::TimeStep() calls
+n_steps 200
+
+# global time step
+dt 1.8e-3
+
+# cubic, triply periodic box [xmin,xmax]^3; BlockCells=4,4,4 -> 2x2x2 real blocks, 8 cells per direction
+xmin -2.0e6
+xmax 2.0e6
+cells_per_dim 8
+
+# quiet start: particles_per_cell_dim^3 markers per cell and species on a regular sub-lattice,
+# x = x_cell_min + h*(i + f_d)/N_l (the same lattice offset f in every cell)
+particles_per_cell_dim 2
+lattice_offset_electron 0.25 0.35 0.45
+lattice_offset_ion      0.60 0.70 0.80
+
+# number density of each species; the marker weight is w = n h^3 / N_l^3
+number_density 1.0e6
+
+# uniform magnetic field B0, oblique to all axes
+B0 -2.4e-7 1.2e-7 1.8e-7
+
+# GC electrons: initial parallel velocity (all markers) and magnetic moment (all markers; dynamically inert
+# in a uniform B, README section 3.4).  The stored transport velocity is initialized to v_par0*b.
+v_parallel0_electron 3.0e6
+mu_electron 1.27e-11
+
+# full-orbit ions: initial velocity (all markers), with components along and across B0
+v0_ion -6.0e4 9.0e4 3.0e4
+
+# electron polarization drift in the GC response (PIC::GYROKINETIC::Implicit::PolarizationEnabled).
+# run_gcv05.sh makes the 'off' configuration by replacing this one line (README section 8).
+polarization on
+
+# ECSIM GMRES controls set by the driver (PIC::CPLR::FLUID::EFieldTol / EFieldIter); README section 6
+solver_tol 1.0e-14
+solver_max_iter 200

@@ -1,0 +1,12 @@
+linear  |B| = B0(1 + z/L), L = 4   z(t^{1/2}) = 1, v^0 = 1/2, T = 8
+  dt=1/4     sum R_disp(T) = -6.250000e-02   max_t|sum| = 6.250000e-02   centred functional max dev = 0.000e+00
+  dt=1/8     sum R_disp(T) = -3.125000e-02   max_t|sum| = 3.125000e-02  order(max) 1.000   centred functional max dev = 0.000e+00
+  dt=1/16    sum R_disp(T) = -1.562500e-02   max_t|sum| = 1.562500e-02  order(max) 1.000   centred functional max dev = 0.000e+00
+  dt=1/32    sum R_disp(T) = -7.812500e-03   max_t|sum| = 7.812500e-03  order(max) 1.000   centred functional max dev = 0.000e+00
+  dt=1/64    sum R_disp(T) = -3.906250e-03   max_t|sum| = 3.906250e-03  order(max) 1.000   centred functional max dev = 0.000e+00
+bottle  |B| = B0(1 + z^2/L^2), L = 4   z(t^{1/2}) = 1, v^0 = 1/2, T = 8
+  dt=1/4     sum R_disp(T) = -3.024694e-03   max_t|sum| = 1.541111e-02   centred functional max dev = 4.882e-04
+  dt=1/8     sum R_disp(T) = -1.532647e-03   max_t|sum| = 7.871944e-03  order(max) 0.969   centred functional max dev = 1.221e-04
+  dt=1/16    sum R_disp(T) = -7.710400e-04   max_t|sum| = 3.980705e-03  order(max) 0.984   centred functional max dev = 3.051e-05
+  dt=1/32    sum R_disp(T) = -3.866530e-04   max_t|sum| = 2.001274e-03  order(max) 0.992   centred functional max dev = 7.629e-06
+  dt=1/64    sum R_disp(T) = -1.936039e-04   max_t|sum| = 1.003409e-03  order(max) 0.996   centred functional max dev = 1.907e-06

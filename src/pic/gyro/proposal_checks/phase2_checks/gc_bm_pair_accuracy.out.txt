@@ -1,0 +1,140 @@
+REPLICA / MODEL CHECK -- not production evidence (PHASE2_DESIGN.md section 5, D7)
+
+Part A. 1-D point-wise accuracy, f(x) = sin(2 pi x/L) + 0.3 cos(4 pi x/L + 0.7), L = 1, 4000 random points (seed 7)
+  N      S1 value    S2 value    P1 grad     DA grad     S2 grad    
+  8      1.437e-01   1.479e-01   1.944e+00   4.892e+00   1.944e+00  
+  16     4.051e-02   4.060e-02   4.921e-01   2.593e+00   4.921e-01  
+  32     1.022e-02   1.027e-02   1.311e-01   1.312e+00   1.311e-01  
+  64     2.588e-03   2.588e-03   3.329e-02   6.545e-01   3.329e-02  
+  128    6.473e-04   6.474e-04   8.354e-03   3.305e-01   8.354e-03  
+  256    1.618e-04   1.619e-04   2.091e-03   1.653e-01   2.091e-03  
+  observed orders (log2 of consecutive ratios):
+     8->16   1.83        1.86        1.98        0.92        1.98       
+    16->32   1.99        1.98        1.91        0.98        1.91       
+    32->64   1.98        1.99        1.98        1.00        1.98       
+    64->128  2.00        2.00        1.99        0.99        1.99       
+   128->256  2.00        2.00        2.00        1.00        2.00       
+  => P1 gradient: 2nd order; DA (exact S1 derivative): 1st order point-wise; S2 gradient: 2nd order.
+
+Part B. GCV-04 d1 replica: on-axis bounce, |B|/B0 = 1 + z^2/L^2 sampled at centres z_k = (k+1/2)h, h = L/8,
+        L = 1, v_perp0 = 1 (omega_b = 1, T0 = 2 pi), mu B0/m = 1/2, z^{1/2} = 0, v^0 = 0.5, leapfrog map of the
+        R1 push on the axis: v^{n+1} = v^n - dt (mu/m) G(z^{n+1/2}),  z^{n+3/2} = z^{n+1/2} + dt v^{n+1}.
+        Frozen d1 criteria (GCV-04 README 12.4): D1-map <= 1e-12; DT_bound |e_T| <= 2 (w dt)^2/24; DT_order >= 1.8;
+        DE_bound d_eps <= 2 f_HO tan^2(asin(w dt/2)) (f_HO = 0.2); DE_order >= 1.8; DE_bounded last <= 1.1 first + 1e-14.
+  operator P1:
+    w dt=0.2    D1-map=5.00e-16 (ok)  e_T=-1.671e-03 bound 3.33e-03 (ok)  d_eps=2.02e-03  bound 4.04e-03 (ok)  last/first=1.001  (ok)
+    w dt=0.1    D1-map=2.78e-16 (ok)  e_T=-4.170e-04 bound 8.33e-04 (ok)  d_eps=5.01e-04  bound 1.00e-03 (ok)  last/first=1.000  (ok)
+    w dt=0.05   D1-map=1.60e-16 (ok)  e_T=-1.042e-04 bound 2.08e-04 (ok)  d_eps=1.25e-04  bound 2.50e-04 (ok)  last/first=1.000  (ok)
+    w dt=0.025  D1-map=1.04e-16 (ok)  e_T=-2.604e-05 bound 5.21e-05 (ok)  d_eps=3.13e-05  bound 6.25e-05 (ok)  last/first=1.000  (ok)
+    orders 0.2->0.1: DT_order=2.003(ok)  DE_order=2.011(ok)
+    orders 0.1->0.05: DT_order=2.001(ok)  DE_order=2.003(ok)
+    orders 0.05->0.025: DT_order=2.000(ok)  DE_order=2.001(ok)
+    => d1 replica verdict under the frozen criteria: PASS
+  operator DA:
+    w dt=0.2    D1-map=2.40e-02 (FAIL)  e_T=-2.379e-02 bound 3.33e-03 (FAIL)  d_eps=1.18e-02  bound 4.04e-03 (FAIL)  last/first=0.785  (ok)
+    w dt=0.1    D1-map=1.08e-02 (FAIL)  e_T=-1.324e-02 bound 8.33e-04 (FAIL)  d_eps=3.03e-03  bound 1.00e-03 (FAIL)  last/first=1.000  (ok)
+    w dt=0.05   D1-map=6.22e-03 (FAIL)  e_T=-6.624e-03 bound 2.08e-04 (FAIL)  d_eps=4.86e-03  bound 2.50e-04 (FAIL)  last/first=0.977  (ok)
+    w dt=0.025  D1-map=3.12e-03 (FAIL)  e_T=-7.271e-03 bound 5.21e-05 (FAIL)  d_eps=3.03e-03  bound 6.25e-05 (FAIL)  last/first=1.000  (ok)
+    orders 0.2->0.1: DT_order=0.846(FAIL)  DE_order=1.963(ok)
+    orders 0.1->0.05: DT_order=0.999(FAIL)  DE_order=-0.680(FAIL)
+    orders 0.05->0.025: DT_order=-0.134(FAIL)  DE_order=0.682(FAIL)
+    => d1 replica verdict under the frozen criteria: FAIL
+  operator S2:
+    w dt=0.2    D1-map=3.89e-16 (ok)  e_T=-1.671e-03 bound 3.33e-03 (ok)  d_eps=2.02e-03  bound 4.04e-03 (ok)  last/first=1.001  (ok)
+    w dt=0.1    D1-map=2.40e-16 (ok)  e_T=-4.170e-04 bound 8.33e-04 (ok)  d_eps=5.01e-04  bound 1.00e-03 (ok)  last/first=1.000  (ok)
+    w dt=0.05   D1-map=1.34e-16 (ok)  e_T=-1.042e-04 bound 2.08e-04 (ok)  d_eps=1.25e-04  bound 2.50e-04 (ok)  last/first=1.000  (ok)
+    w dt=0.025  D1-map=1.18e-16 (ok)  e_T=-2.604e-05 bound 5.21e-05 (ok)  d_eps=3.13e-05  bound 6.25e-05 (ok)  last/first=1.000  (ok)
+    orders 0.2->0.1: DT_order=2.003(ok)  DE_order=2.011(ok)
+    orders 0.1->0.05: DT_order=2.001(ok)  DE_order=2.003(ok)
+    orders 0.05->0.025: DT_order=2.000(ok)  DE_order=2.001(ok)
+    => d1 replica verdict under the frozen criteria: PASS
+
+Part C. GCV-04 c replica: B = B0 R0/r phi_hat, axis through (-R0, 0), R0 = 100 rho0, m = 1, q = -1, B0 = 1,
+        v_par = v_perp0 = 1, mu = 1/2, origin P = a cell corner; centres at ((i+1/2)h, (j+1/2)h).
+        Drift from the Phase-1 kernel at E = 0: V = [v_par B* - (mu/q)(grad|B| x b)]/B*_par, B* = B + (m v_par/q) curl b.
+        Metric e = V_z,h/V_z,exact - 1, V_z,exact = (m/(q|B| r))(v_par^2 + mu|B|/m) (README 6.2 c).
+        Frozen criteria: C1 |e0| <= 2(1/6)(h/R0)^2; C2 order >= 1.8; C3 orbit max <= 2*0.51*(h/R0)^2.
+  op    h/R0     e0          e0/(h/R0)^2  C1 bound    orbit max    C3 bound     verdict    
+  P1    1/16     6.536e-04   0.1673       1.302e-03   1.873e-03    3.984e-03    ok         
+  P1    1/32     1.629e-04   0.1668       3.255e-04   3.717e-04    9.961e-04    ok         
+  P1    1/64     4.070e-05   0.1667       8.138e-05   9.908e-05    2.490e-04    ok         
+  P1    1/128    1.017e-05   0.1667       2.035e-05   2.625e-05    6.226e-05    ok         
+        C2 orders of e0: 2.00, 2.00, 2.00  (ok)  => c replica verdict: PASS
+  DA    1/16     6.536e-04   0.1673       1.302e-03   3.050e-03    3.984e-03    ok         
+  DA    1/32     1.629e-04   0.1668       3.255e-04   2.341e-03    9.961e-04    FAIL       
+  DA    1/64     4.070e-05   0.1667       8.138e-05   1.485e-03    2.490e-04    FAIL       
+  DA    1/128    1.017e-05   0.1667       2.035e-05   1.683e-03    6.226e-05    FAIL       
+        C2 orders of e0: 2.00, 2.00, 2.00  (ok)  => c replica verdict: FAIL
+  S2    1/16     6.536e-04   0.1673       1.302e-03   1.274e-03    3.984e-03    ok         
+  S2    1/32     1.629e-04   0.1668       3.255e-04   2.815e-04    9.961e-04    ok         
+  S2    1/64     4.070e-05   0.1667       8.138e-05   7.106e-05    2.490e-04    ok         
+  S2    1/128    1.017e-05   0.1667       2.035e-05   1.837e-05    6.226e-05    ok         
+        C2 orders of e0: 2.00, 2.00, 2.00  (ok)  => c replica verdict: PASS
+  (P1 must reproduce GCV-04 README 11.2: e0/(h/R0)^2 = 0.1673, 0.1668, 0.1667, 0.1667 and the R1 orbit max
+   1.87e-3 ... 2.63e-5 of README addendum A1; the orbit points here are on the exact circle, a proxy of X*_n.)
+
+Part D. Loop integral of G.dl around a square of side 2.3h (random origin, seed 11), f = sin(2pi x)cos(2pi y)
+        + 0.5 sin(2pi(x+2y)), L = 1; relative to side*max|grad f|.  An exact gradient gives quadrature error only.
+  N=8    P1: 8.994e-04   DA: 8.705e-17   S2: 5.803e-17
+  N=16   P1: 4.537e-03   DA: 1.161e-16   S2: 2.321e-16
+  N=32   P1: 1.124e-04   DA: 8.615e-18   S2: 2.947e-17
+  N=64   P1: 3.393e-06   DA: 1.016e-16   S2: 2.902e-17
+  (piecewise 3-point Gauss between the h/2 lines: exact for these piecewise quadratics, so DA and S2 show
+   round-off only; the P1 value is the circulation of a field that is not the gradient of any one scalar)
+
+Part E. GCV-01 replica (1-D reduction of the frozen fixture: 16 cells of h = 1 on [-8, 8), periodic, K = 3
+        markers per cell at xi = (k+1/2)/3, weight w = (n0 h/K)(1 + a x), n0 = 2, a = 1/16, b = z, gradient x;
+        node current J_y in units of c mu: E (option E, corner CIC Galerkin dipole: the GCV-01 oracle),
+        D (S1 centre deposit + ECSIM 2x2 face-averaged curl), S2 (S2 centre deposit + the same curl).
+        GCV-01 oracle: interior n0 a = 1/8; periodic sheet node x = -8: -15/8.
+  node x  |  E (oracle)    |  D (S1 + curl)        rel.err vs oracle |  S2 + curl            rel.err vs oracle
+     -8   | -15/8          | -103/72               -2.370e-01        | -265/216              -3.457e-01  
+     -7   | 1/8            | -7/72                 -1.778e+00        | -43/216               -2.593e+00  
+     -6   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+     -5   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+     -4   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+     -3   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+     -2   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+     -1   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      0   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      1   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      2   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      3   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      4   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      5   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      6   | 1/8            | 1/8                   0.000e+00         | 1/8                   0.000e+00   
+      7   | 1/8            | -7/72                 -1.778e+00        | -43/216               -2.593e+00  
+  sums over all nodes: E 0, D 0, S2 0 (periodic: the total magnetization current vanishes)
+  D differs from the GCV-01 per-node oracle at nodes x = -8, -7, 7
+  S2 differs from the GCV-01 per-node oracle at nodes x = -8, -7, 7
+  Interpretation: the centre deposits reproduce the interior value exactly away from the sheet but spread the
+  sheet over the neighbouring nodes; the frozen GCV-01 per-node criteria (A1 interior, A3 sheet, <= 1e-10) are
+  therefore not met by D or S2 at the nodes listed, a priori.  The node sums (sheet integral) agree.
+
+Part F. Uniform GC density next to a non-periodic face at x = 0 (domain x >= 0, h = 1, quiet lattice of K markers
+        per cell at xi = (k+1/2)/K, unit weight per cell, b = z, mu = 1): centre magnetization M_c (units mu n) and the
+        interior-corner current J_y at x = 1, 2, 3 (units c mu n/h; exact value 0). Corner x = 0 is the boundary row.
+        Boundary models of the centre deposit (the B interpolant uses the same weights):
+          renorm : drop centres outside the domain, renormalize the remaining weights (S1: what CellCentered::Linear does)
+          zero   : drop them without renormalization (no plasma outside: the physical surface current of a plasma edge)
+          fold   : add the weight of an outside centre to its mirror centre (even extension; proposed model D25)
+        and option E (corner Galerkin dipole, Phase 1) for comparison.
+  K = 2 markers per cell:
+    S1 renorm M_0..M_3 = 1, 1, 1, 1                         J(x=1,2,3) = 0, 0, 0
+    S1 zero   M_0..M_3 = 7/8, 1, 1, 1                       J(x=1,2,3) = 1/8, 0, 0
+    S1 fold   M_0..M_3 = 1, 1, 1, 1                         J(x=1,2,3) = 0, 0, 0
+    S2 renorm M_0..M_3 = 22573/22816, 23059/22816, 1, 1     J(x=1,2,3) = 243/11408, -243/22816, 0
+    S2 zero   M_0..M_3 = 27/32, 1, 1, 1                     J(x=1,2,3) = 5/32, 0, 0
+    S2 fold   M_0..M_3 = 1, 1, 1, 1                         J(x=1,2,3) = 0, 0, 0
+    option E           J(x=1,2,3) = 0, 0, 0
+  K = 3 markers per cell:
+    S1 renorm M_0..M_3 = 1, 1, 1, 1                         J(x=1,2,3) = 0, 0, 0
+    S1 zero   M_0..M_3 = 8/9, 1, 1, 1                       J(x=1,2,3) = 1/9, 0, 0
+    S1 fold   M_0..M_3 = 1, 1, 1, 1                         J(x=1,2,3) = 0, 0, 0
+    S2 renorm M_0..M_3 = 4994861/5045544, 5096227/5045544, 1, 1 J(x=1,2,3) = 50683/2522772, -50683/5045544, 0
+    S2 zero   M_0..M_3 = 181/216, 1, 1, 1                   J(x=1,2,3) = 35/216, 0, 0
+    S2 fold   M_0..M_3 = 1, 1, 1, 1                         J(x=1,2,3) = 0, 0, 0
+    option E           J(x=1,2,3) = 0, 0, 0
+  Interpretation: S1 renorm and every fold give J = 0 at the interior corners (no spurious current); S2 renorm and
+  'zero' leave a current at x = 1 (and S2 at x = 2), i.e. inside the Ampere rows; 'zero' is the physical edge current
+  only if the plasma really ends at the face.

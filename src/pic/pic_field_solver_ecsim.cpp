@@ -20,8 +20,15 @@ The Maple script used for calculating the lookup tables for the previous impleme
 
 
 #include "pic.h"
+#include "pic_deposition_kernels.h"
 #include "array_3d.h"
 #include <array>
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+// Shared implicit GC response kernel (src/pic/gyro/PHASE1_DESIGN.md section 2): used by the GC branch of the
+// non-AVX ProcessCell; the GC push evaluates the same kernel (src/pic/gyro/gyro_mover.cpp).
+#include "gyro/gc_implicit_response.h"
+#endif
 
 #if _AVX_INSTRUCTIONS_USAGE_MODE_ == _AVX_INSTRUCTIONS_USAGE_MODE__ON_
 #include <immintrin.h>
@@ -112,6 +119,11 @@ PIC::FieldSolver::Electromagnetic::ECSIM::setB_corner_BC;
 
 cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_, _PIC_STENCIL_NUMBER_+1,16,1,1> *PIC::FieldSolver::Electromagnetic::ECSIM::Solver;
 cLinearSystemCenterNode<PIC::Mesh::cDataCenterNode,1,7,0,1,1,0>  *PIC::FieldSolver::Electromagnetic::ECSIM::PoissonSolver;
+
+//control and report of the E-field linear solve (pic.h; src/pic/ecsim/README.md section 5).  The constructors set the
+//defaults that reproduce the original solve.
+PIC::FieldSolver::Electromagnetic::ECSIM::cLinearSolverSettings PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverSettings;
+PIC::FieldSolver::Electromagnetic::ECSIM::cLinearSolverReport PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverReport;
 
 bool PIC::FieldSolver::Electromagnetic::ECSIM::DoDivECorrection = false;
 int PIC::FieldSolver::Electromagnetic::ECSIM::CurrentEOffset=-1;
@@ -1811,7 +1823,22 @@ _TARGET_DEVICE_ _CUDA_MANAGED_ int Offset_MagneticField=-1;
 _TARGET_DEVICE_ _CUDA_MANAGED_ int Offset_ElectricField=-1;
 
 // ================================================================================================================================
-// Guiding-center magnetization-current closure for ECSIM corner currents
+// Guiding-center magnetization-current closure for ECSIM corner currents  -- LEGACY, AVX ProcessCell ONLY
+//
+// !!! KNOWN DEFECT (src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md, finding F2) !!!
+// This closure is retained only because the AVX variant of ProcessCell still calls it.  The non-AVX
+// ProcessCell (the production path) no longer uses it; it deposits the GC magnetization current with
+// PIC::DepositionKernels::DepositMagnetizationCurrent, J_c = c sum_p (m_p x grad S_c(X_p))/V, m_p = -mu w b.
+// Two errors make the result below equal to -1/3 of the correct c*curl(M) for a smooth magnetization:
+//   (1) sign: the deposited moment is +mu*b, whereas the gyration of either charge sign is diamagnetic,
+//       M = -n mu b;
+//   (2) magnitude: the "corner M_a" passed in are the partial (single-cell) CIC sums of one cell, not the
+//       assembled nodal magnetization; differentiating these partial values with the one-sided corner trace
+//       and summing over the 8 cells around a node gives 1/3 of the derivative of the assembled field
+//       (per cell the corner-pair difference is G*h/24, times 8 cells -> G/3).
+//   In SI mode it also omits the factor c of the Gaussian J = c curl M and the J/T -> erg/G conversion of mu.
+// Evidence: deterministic replica vs a full-orbit CIC oracle, ratio -0.3331
+// (src/pic/gyro/proposal_checks/check_magnetization_lattice.py).  Do not use for new code.
 //
 // Physics
 // -------
@@ -1927,17 +1954,41 @@ static inline void ECSIM_AddGuidingCenterMagnetizationCurrentToCorners(
 
 #if  _AVX_INSTRUCTIONS_USAGE_MODE_ == _AVX_INSTRUCTIONS_USAGE_MODE__OFF_
 
+#if (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_) && (_PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_)
+// The implicit GC deposit needs v_par^n of each marker.  Without the dedicated slot
+// (_USE_PARTICLE_V_PARALLEL_NORM_ OFF) PIC::ParticleBuffer::GetVParallel() returns v[0] of the 3D velocity
+// vector, which is not v_par: the response would be silently wrong.  Such a build is therefore rejected.
+// (_USE_MAGNETIC_MOMENT_ = ON, which the GC model needs for mu, switches the slot on in picParticleDataMacro.h.)
+#if _USE_PARTICLE_V_PARALLEL_NORM_ != _PIC_MODE_ON_
+#error "ECSIM implicit GC deposit: _PIC_GYROKINETIC_MODEL_MODE_ is ON with ECSIM but _USE_PARTICLE_V_PARALLEL_NORM_ is not ON (v_par slot required)"
+#endif
+#endif
 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+// Text of a typed kernel status, for the error message of the deposit (host only).
+static const char* ECSIM_GC_ImplicitStatusName(PIC::GYROKINETIC::Implicit::Status s) {
+  switch (s) {
+  case PIC::GYROKINETIC::Implicit::Status::Success:             return "Success";
+  case PIC::GYROKINETIC::Implicit::Status::InvalidArgument:     return "InvalidArgument";
+  case PIC::GYROKINETIC::Implicit::Status::ZeroMagneticField:   return "ZeroMagneticField";
+  case PIC::GYROKINETIC::Implicit::Status::NonPositiveBstarPar: return "NonPositiveBstarPar";
+  case PIC::GYROKINETIC::Implicit::Status::NonFiniteInput:      return "NonFiniteInput";
+  case PIC::GYROKINETIC::Implicit::Status::NonFiniteOutput:     return "NonFiniteOutput";
+  }
+
+  return "unknown";
+}
+#endif
 
 _TARGET_HOST_ _TARGET_DEVICE_
 bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCellIn,int kCellIn,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node,cCellData *CellData,int id_pack,int size_pack,
     double *MassTable,double *ChargeTable,int particle_data_length,PIC::ParticleBuffer::byte *particle_data_buffer,cProcessCellData DataIn) {
 #if _MESH_DIMENSION_ == 3
-  double *B_CenterStorage[_TOTAL_BLOCK_CELLS_X_*_TOTAL_BLOCK_CELLS_Y_*_TOTAL_BLOCK_CELLS_Z_];
+  // Corner-B pointer cache (corner-based B mode only).  The centre-based mode reads B through the stencil's
+  // cell pointers (finding F23, Phase 1c) and needs no cache.
   double *B_CornerStorage[(_TOTAL_BLOCK_CELLS_X_+1)*(_TOTAL_BLOCK_CELLS_Y_+1)*(_TOTAL_BLOCK_CELLS_Z_+1)];
   // Per-call host views borrow node-data addresses, never previous-epoch fields.
   // Device/independent callers use their original local neighborhoods.
-  double** B_Center=DataIn.CenterFieldNodes!=NULL ? DataIn.CenterFieldNodes:B_CenterStorage;
   double** B_corner=DataIn.CornerFieldNodes!=NULL ? DataIn.CornerFieldNodes:B_CornerStorage;
   bool res=false;
 
@@ -1968,21 +2019,6 @@ pthread_t current_thread=pthread_self();
 pthread_setaffinity_np(current_thread,sizeof(cpu_set_t),&cpuset);
 */
 
-  if  (_PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CENTER_BASED_ && DataIn.CenterFieldNodes==NULL) {
-    for (int k=kCellIn-1;k<=kCellIn+1;k++) {
-      for (int j=jCellIn-1;j<=jCellIn+1;j++)  {
-
-        #pragma ivdep
-        for (int i=iCellIn-1;i<=iCellIn+1;i++) {
-          int LocalCenterId = _getCenterNodeLocalNumber(i,j,k);
-          if (!node->block->GetCenterNode(LocalCenterId)) continue;
-          char *offset=node->block->GetCenterNode(LocalCenterId)->GetAssociatedDataBufferPointer()+MagneticField_RelativeOffset;
-          double * ptr =  (double*)(offset+CurrentBOffset);
-          B_Center[LocalCenterId]=ptr;
-        }
-      }
-    }
-  }
 
 
   if  (_PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CORNER_BASED_ && DataIn.CornerFieldNodes==NULL) {
@@ -2043,16 +2079,18 @@ pthread_setaffinity_np(current_thread,sizeof(cpu_set_t),&cpuset);
       }
     }
 
-    // --- Magnetization current closure support (guiding-center species) ---
-    // We accumulate the magnetic dipole moment density M = (sum mu * b) / V on the 8 corners of the cell,
-    // then add J_mag = curl(M) (cell-centered, distributed to corners).
-    double MCornerSum[8][3];
+    // --- Magnetization current of guiding-center (GC) species ---
+    // JMagG[c] accumulates sum_p m_p x grad S_c(X_p) for the 8 corners of this cell (corner order of
+    // CellData->CornerData), with the GC dipole moment m_p = -mu_p*w_p*b_p in the solver's Gaussian units.
+    // After the particle loop  J_c += LightSpeed*JMagG[c]/CellVolume  (Gaussian J_M = c curl M).
+    // See PIC::DepositionKernels::DepositMagnetizationCurrent for the derivation and its properties.
+    double JMagG[8][3];
     bool cell_has_gc = false;
 
     for (int ii=0; ii<8; ii++){
       #pragma ivdep
       for (int jj=0; jj<3; jj++){
-        MCornerSum[ii][jj]=0.0;
+        JMagG[ii][jj]=0.0;
       }
     }
 
@@ -2132,16 +2170,14 @@ pthread_setaffinity_np(current_thread,sizeof(cpu_set_t),&cpuset);
       LocalParticleWeight=block->GetLocalParticleWeight(spec);
       LocalParticleWeight*=PIC::ParticleBuffer::GetIndividualStatWeightCorrection(ParticleData);
 
-      // Guiding-center species flag used for diagnostics/moments.
+      // Guiding-center (GC) species flag.
       //
-      // IMPORTANT CONVENTION:
-      //   The gyrokinetic mover commits the *effective* transport velocity into the standard
-      //   particle velocity vector V:
-      //       V = v_eff = b*v_parallel + v_drift
-      //   Therefore ECSIM MUST NOT add v_drift again during deposition.
-      //
-      // We still use this flag to include the unresolved perpendicular kinetic energy carried
-      // by v_normal (|v_perp|) in diagnostic moments (e.g., ParticleEnergyCell).
+      // GC markers do not use the full-orbit alpha response.  Their current and mass-matrix block come from
+      // the implicit GC response (block "Guiding-centre (GC) species: implicit linear response" below), which
+      // is built from v_par^n, mu and the fields at the marker; the stored velocity vector V (the transport
+      // velocity committed by the GC mover) is used only by the diagnostics (CFL speed) and the corner moments.
+      // The flag also selects the GC magnetization current, the GC energy diagnostic and the gyrotropic
+      // second moments.
       const bool use_gc_species =
         (_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_ON_) && PIC::GYROKINETIC::IsGuidingCenterSpecies(spec);
 
@@ -2174,16 +2210,30 @@ pthread_setaffinity_np(current_thread,sizeof(cpu_set_t),&cpuset);
           double *B_temp,Weight=Weight_table[iStencil];
           int LocalCellID=LocalCellID_table[iStencil];
 
-          switch(_PIC_FIELD_SOLVER_B_MODE_) {
-          case _PIC_FIELD_SOLVER_B_CENTER_BASED_:
-            B_temp=B_Center[LocalCellID];
-            break;
-          case _PIC_FIELD_SOLVER_B_CORNER_BASED_:
-             B_temp = B_corner[LocalCellID];
-             break;
-          defaut:
-             exit(__LINE__,__FILE__,"Error: the mode is unknown");
-          }
+#if _PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CENTER_BASED_
+          // B^n of the stencil cell, read through the stencil's own cell pointer (finding F23, Phase 1c,
+          // src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md section 18).
+          //
+          // The cell-centred stencil is not confined to this block.  At a coarse/fine interface
+          // GetTriliniarInterpolationMutiBlockStencil() adds cells of the neighbouring blocks, with
+          // LocalCellID numbered inside THAT block (pic_interpolation_routines.cpp, AddPhysicalStencilCell),
+          // and the constant fallback can switch to the block found by findTreeNode().  The previous code
+          // indexed a pointer cache built from node->block only, for the cells next to (iCellIn,jCellIn,kCellIn),
+          // with that LocalCellID: at an interface it read a different cell of this block, or a cache slot
+          // that had never been filled.  The cell pointer always addresses the cell the weight belongs to.
+          // In a block whose stencil stays inside the block (every uniform-resolution mesh) the pointer is
+          // node->block->GetCenterNode(LocalCellID), i.e. the same memory the cache held, with the same
+          // weights and summation order, so the result is bitwise unchanged there.
+          // Storage: centre node, MagneticField.RelativeOffset + CurrentBOffset = B^n (code units).
+          (void)LocalCellID;
+          B_temp=(double*)(MagneticFieldStencil.cell[iStencil]->GetAssociatedDataBufferPointer()+MagneticField_RelativeOffset+CurrentBOffset);
+#elif _PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CORNER_BASED_
+          // The corner stencil (CornerBased::InitStencil) uses only the corners of node->block that bound the
+          // particle's cell, all of which are in the cache built above.
+          B_temp = B_corner[LocalCellID];
+#else
+#error "ECSIM::ProcessCell: unknown _PIC_FIELD_SOLVER_B_MODE_"
+#endif
 
           #pragma ivdep
           for (int idim=0;idim<3;idim++) B[idim]+=Weight*B_temp[idim];
@@ -2204,17 +2254,32 @@ double Braw[3] = {B[0], B[1], B[2]};
         double c0,QdT_over_2m_squared;
         double mass;
 
-        //chargeQ = ChargeTable[spec]*charge_conv;
-        //mass= MassTable[spec]*mass_conv;
-        switch (_PIC_FIELD_SOLVER_INPUT_UNIT_) {
-        case _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_:
-          chargeQ=picunits::si2no_q(ChargeTable[spec],PIC::Units::Factors);
-          mass=picunits::si2no_m(MassTable[spec],PIC::Units::Factors);
-          break;
-        default:
-          chargeQ = ChargeTable[spec];
-          mass= MassTable[spec];
-        }
+        // Particle charge and mass in the units of the ECSIM field equations.
+        //
+        // The field solve is written in Gaussian form (4*pi, c).  B and v were converted above with
+        // B_conv and length_conv, dx/CellVolume with length_conv, and B is divided by LightSpeed below.
+        // The charge and mass therefore have to be in the matching units, so that
+        //   (a) alpha (built from q*dt*B/(2*m*c)) equals the rotation used by the Lapenta2017 mover, and
+        //   (b) J = sum q*alpha*v*W/V and M = sum q^2*dt*alpha*W*W/(2*m*V) carry the Gaussian units
+        //       expected by E_conv, the 4*pi*theta*dt*M term of the matrix and the RHS.
+        //
+        //  NORM: si2no_q/si2no_m of the active PIC::Units::Factors -- the same conversion the
+        //        Lapenta2017 and guiding-center movers use; LightSpeed=1, B_conv=length_conv=1.
+        //  SI  : the solver works in Gaussian cgs: q [statC] = q[C]*charge_conv (0.1*c[cm/s]),
+        //        m [g] = m[kg]*mass_conv (1e3), B [G], v [cm/s], V [cm^3], c [cm/s].
+        //        Then q_cgs*B_G/(m_cgs*c_cgs) = q_SI*B_T/m_SI, i.e. alpha is identical to the SI mover.
+        //        Before this correction SI mode used the raw SI q[C] and m[kg] here, which made alpha,
+        //        J and the mass matrix inconsistent with the mover and with the Gaussian field
+        //        equations (the AVX variant and UpdateJMassMatrix's qom already used charge_conv/mass_conv).
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+        chargeQ=picunits::si2no_q(ChargeTable[spec],PIC::Units::Factors);
+        mass=picunits::si2no_m(MassTable[spec],PIC::Units::Factors);
+#elif _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_SI_
+        chargeQ = ChargeTable[spec]*charge_conv;
+        mass = MassTable[spec]*mass_conv;
+#else
+#error "ECSIM::ProcessCell: unknown _PIC_FIELD_SOLVER_INPUT_UNIT_"
+#endif
 
         //effect of particle weight
         chargeQ *= LocalParticleWeight;
@@ -2260,43 +2325,267 @@ double Braw[3] = {B[0], B[1], B[2]};
 
         PIC::InterpolationRoutines::CornerBased::InitStencil(xInit,node,CornerBasedStencil,WeightPG);
 
-// Guiding-center magnetization closure:
-// Each macro-particle carries a magnetic dipole moment mu (scalar) aligned with b = B/|B|.
-// We deposit mu*b to the cell corners and later add J_mag = curl(M) to the corner currents.
-if (use_gc_species) {
-  const double mu = PIC::ParticleBuffer::GetMagneticMoment(ParticleData);
-  const double mu_tot = mu * LocalParticleWeight; // scale by statistical weight (macro-particle represents many particles)
+        // ------------------------------------------------------------------------------------------
+        // Guiding-center (GC) magnetization current
+        // ------------------------------------------------------------------------------------------
+        // Physics.  The unresolved gyration of a GC marker of statistical weight w is a magnetic dipole
+        //     m_p = -mu_p * w * b_p ,   mu_p = m_s v_perp^2 / (2|B|) > 0 ,   b_p = B(X_p)/|B(X_p)| ,
+        // which is diamagnetic for either sign of the charge (the gyration current of an electron and of
+        // an ion both oppose B).  The magnetization density is M(x) = sum_p m_p delta(x - X_p), and its
+        // current (Gaussian units, as used inside ECSIM) is
+        //     J_M = c curl M .
+        // In the GC picture this is the part of the gyration current that does not cancel between
+        // neighbouring gyro-orbits; e.g. for uniform b and mu and a GC density n(x),
+        //     M = -mu n b ,   J_M = c curl M = c mu b x grad(n)   (the diamagnetic current;
+        //     for b = z and n = n(x): J_y = +c mu dn/dx).  The GC velocity V
+        // committed by the mover carries only v_par*b + v_drift, so without J_M the plasma current
+        // misses the magnetization current entirely.
+        //
+        // Discretization (Galerkin projection on the CIC basis S_c used for q*v):
+        //     V_c J_c = int S_c c curl M dV = c sum_p m_p x grad S_c(X_p) ,
+        // computed per particle by PIC::DepositionKernels::DepositMagnetizationCurrent.  Properties:
+        //   * exact for a magnetization linear in x (reproduces J_y = mu dn/dx for b = z);
+        //   * sum_c (m_p x grad S_c) = 0: a dipole adds no net current;
+        //   * sum_c J_c.E_c V = c sum_p m_p.(curl E_h)(X_p) for the trilinear interpolant E_h of the
+        //     corner field, i.e. the field-particle energy exchange is that of the dipoles with curl E_h.
+        //   This replaces the previous closure (corner-partial M = +mu*b*W with a one-sided corner
+        //   derivative, summed over cells), which had the wrong sign and 1/3 of the magnitude of curl M
+        //   (src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md, finding F2, Appendix A.1).
+        //
+        // Units.  mu is stored by the GC mover in the units of its own (q,m,B,v): normalized units in
+        // NORM mode and SI [J/T] in SI mode.  The solver here is Gaussian:
+        //     NORM: mu_G = mu (LightSpeed = 1, B_conv = length_conv = 1, m in si2no units);
+        //     SI  : mu_G [erg/G] = mu[J/T] * mass_conv*length_conv^2/B_conv = 1e3 * mu[J/T],
+        //           J_M [statA/cm^2] = c[cm/s] * curl M_G, which equals 1e-5*c*(curl M)_SI [A/m^2].
+        //
+        // Remaining limitation (not addressed here): the mirror force/grad-B drift use a field gradient
+        // that is not the adjoint of this deposit (F11).  (The GC plasma current and its mass-matrix block
+        // are deposited by the implicit GC response below, PHASE1_DESIGN.md section 2.6.)
+        if (use_gc_species) {
+          const double mu = PIC::ParticleBuffer::GetMagneticMoment(ParticleData);
 
-  const double absB = sqrt(Braw[0]*Braw[0] + Braw[1]*Braw[1] + Braw[2]*Braw[2]);
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_SI_
+          const double mu_conv = mass_conv*length_conv*length_conv/B_conv; // J/T -> erg/G
+#else
+          const double mu_conv = 1.0;
+#endif
+          const double mu_tot = mu*mu_conv*LocalParticleWeight; // macro-particle represents w particles
 
-  if (absB > 0.0) {
-    const double b0 = Braw[0]/absB;
-    const double b1 = Braw[1]/absB;
-    const double b2 = Braw[2]/absB;
+          const double absB = sqrt(Braw[0]*Braw[0] + Braw[1]*Braw[1] + Braw[2]*Braw[2]);
 
-    for (int iCorner=0; iCorner<8; iCorner++){
-      const double w = mu_tot * WeightPG[iCorner];
-      MCornerSum[iCorner][0] += w*b0;
-      MCornerSum[iCorner][1] += w*b1;
-      MCornerSum[iCorner][2] += w*b2;
-    }
+          if (absB > 0.0) {
+            // dipole moment of the macro-particle, m_p = -mu*w*b (Gaussian units)
+            const double moment[3] = {-mu_tot*Braw[0]/absB, -mu_tot*Braw[1]/absB, -mu_tot*Braw[2]/absB};
 
-    cell_has_gc = true;
-  }
-}
+            // Dimensionless coordinate of the GC inside this cell (iCellIn,jCellIn,kCellIn), xi in [0,1]^3.
+            // The block geometry is in code length units; the gradient uses the solver's dx (cm in SI).
+            const int iCellLocal[3] = {iCellIn,jCellIn,kCellIn};
+            double xi[3];
 
+            for (int d=0; d<3; d++) {
+              const double dxCode = (node->xmax[d]-node->xmin[d])/nCell[d];
+              xi[d] = (xInit[d]-node->xmin[d])/dxCode - iCellLocal[d];
+            }
+
+            double KLex[8][3]; // m x grad S_c, corner order c = ix+2*iy+4*iz
+
+            if (PIC::DepositionKernels::DepositMagnetizationCurrent(xi,dx,moment,KLex) !=
+                PIC::DepositionKernels::Status::Success) {
+              // A GC in this cell's particle list must lie inside the cell (up to roundoff); anything
+              // else is a broken particle-list/geometry contract, not a recoverable state.
+              exit(__LINE__,__FILE__,"Error: GC magnetization deposit: particle is outside its cell or has non-finite data");
+            }
+
+            // CellData->CornerData order is (0,0,0),(1,0,0),(1,1,0),(0,1,0),(0,0,1),(1,0,1),(1,1,1),(0,1,1)
+            // (the same as WeightPG); map from the kernel's lexicographic corner order.
+            const int LexOfCorner[8] = {0,1,3,2,4,5,7,6};
+
+            for (int iCorner=0; iCorner<8; iCorner++) {
+              const double *K = KLex[LexOfCorner[iCorner]];
+              JMagG[iCorner][0] += K[0];
+              JMagG[iCorner][1] += K[1];
+              JMagG[iCorner][2] += K[2];
+            }
+
+            cell_has_gc = true;
+          }
+          else {
+            // |B| = 0: mu and b are undefined, the GC approximation is invalid.  The deposit is skipped
+            // (no dipole); the mover is responsible for flagging such markers (proposal F12/§5.5).
+          }
+        }
 
         double vsqr = vInit[0]*vInit[0] + vInit[1]*vInit[1] + vInit[2]*vInit[2];
 
-        // For guiding-center species, add perpendicular kinetic energy from v_normal (|v_perp|).
-        // V already includes drifts (v_eff) by mover convention; v_normal represents unresolved gyromotion.
+        // Diagnostics: kinetic energy and the speed used for the per-species CFL number.
+        //   Full-orbit species: W = m|v|^2/2 and the speed |v|.
+        //   GC species (first-order guiding centre):
+        //       W_gc = m v_par^2/2 + mu|B|                      (added here)
+        //            + m |v_E|^2/2, v_E = E^n x b/|B|            (polarization drift ON only; added in the GC
+        //                                                         response block below, where E^n is read)
+        //   where mu|B| = m v_perp^2/2 is the gyration energy.  The drift part of V = v_par*b + v_drift is
+        //   otherwise not a kinetic-energy term at this order (|v_drift| ~ epsilon*v), so |V|^2 is not used; the
+        //   previous m(|V|^2+v_perp^2)/2 included m|v_drift|^2/2 (proposal F7).  The CFL speed of a GC is
+        //   its transport speed |V| (the gyration does not move the marker).
+        //   Units: Gaussian (erg) in SI mode, normalized energy in NORM mode; mass includes the weight.
+        //   The cell sum is added to the reported particle energy once per cell (finding F24, Phase 1c).
+        //
+        // gc_muB = w*mu*|B| and gc_b = b are kept for the gyrotropic pressure term of the corner moments below.
+        double gc_muB=0.0, gc_b[3]={0.0,0.0,0.0};
+
         if (use_gc_species) {
-          const double vperp = PIC::ParticleBuffer::GetVNormal(ParticleData);
-          vsqr += vperp*vperp;
+          const double absB = sqrt(Braw[0]*Braw[0] + Braw[1]*Braw[1] + Braw[2]*Braw[2]);
+          double vpar;
+
+#if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_ON_
+          vpar = PIC::ParticleBuffer::GetVParallel(ParticleData)*length_conv;
+#else
+          // no v_par slot: v_par = V.b, exact for the perpendicular drifts (E x B, grad-B, curvature)
+          vpar = (absB>0.0) ? (vInit[0]*Braw[0]+vInit[1]*Braw[1]+vInit[2]*Braw[2])/absB : 0.0;
+#endif
+
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_SI_
+          const double mu_conv = mass_conv*length_conv*length_conv/B_conv; // J/T -> erg/G
+#else
+          const double mu_conv = 1.0;
+#endif
+          const double muB = PIC::ParticleBuffer::GetMagneticMoment(ParticleData)*mu_conv*LocalParticleWeight*absB;
+
+          gc_muB = muB;
+          if (absB>0.0) for (int d=0;d<3;d++) gc_b[d]=Braw[d]/absB;
+
+          vmean_cell[spec] += sqrt(vsqr)*GlobalTimeStep;
+          ParticleEnergyCell += 0.5*mass*vpar*vpar + muB;
+        }
+        else {
+          vmean_cell[spec] += sqrt(vsqr)*GlobalTimeStep;
+          ParticleEnergyCell += 0.5*mass*vsqr;
         }
 
-        vmean_cell[spec] += sqrt(vsqr)*GlobalTimeStep;
-        ParticleEnergyCell += 0.5*mass*vsqr;
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+        // ------------------------------------------------------------------------------------------
+        // Guiding-centre (GC) species: implicit linear response  (src/pic/gyro/PHASE1_DESIGN.md §2.6)
+        // ------------------------------------------------------------------------------------------
+        // A full-orbit particle enters the ECSIM solve through  v_bar = alpha (v^n + (q dt/2m) E^{n+theta}),
+        // i.e. through an explicit part (alpha v^n -> J_hat) and a linear part ((q dt/2m) alpha -> mass matrix).
+        // A GC marker enters in the same way through the affine response of the shared kernel
+        // PIC::GYROKINETIC::Implicit::ComputeImplicitResponse (gc_implicit_response.h), evaluated at the marker
+        // position X = X^{n+1/2} with v_par^n and the invariant mu (Littlejohn / Cary-Brizard first-order GC,
+        // linearized at v_par^n, theta-centred, E = E^{n+theta}):
+        //   |B| = sqrt(B.B),  b = B/|B|,  B* = B + (m v_par^n/q) curl b,  B*_par = b.B*  (> 0),
+        //   v_par_bar = p_hat + a.E ,     p_hat = v_par^n - (dt/2)(mu/m)(B*.grad|B|)/B*_par,  a = (dt/2)(q/m) B*/B*_par
+        //   V_bar     = V_hat + A E ,     V_hat = p_hat B*/B*_par - (mu/q)(grad|B| x b)/B*_par - P E^n
+        //                                 A     = (B*/B*_par) a^T + X_b/B*_par + P ,   X_b E = E x b,
+        //   P = (m/(q |B|^2 theta dt)) (I - b b)        (polarization drift, PolarizationEnabled; else P = 0)
+        // so that V_bar = v_par_bar B*/B*_par + (E* x b)/B*_par + P (E^{n+theta} - E^n),  E* = E - (mu/q) grad|B|.
+        // The GC current is J = q w V_bar W_c / V (no alpha rotation: the gyration is averaged out, its
+        // magnetization current is deposited separately above).  Hence, per marker and corner c, d:
+        //   J_hat_c += q_G w length_conv V_hat W_c / V
+        //   M_cd    += q_G w (length_conv/E_conv) A W_c W_d / V     (same 3x3 block for (c,d) and (d,c), like alpha)
+        // chargeQ = q_G w already holds the Gaussian charge times the statistical weight.
+        //
+        // Unit conversion (kernel in the SI-form "code" units of the GC mover, solver in Gaussian form):
+        //   kernel input : q, m   NORM: si2no_q/si2no_m of the species tables; SI: q [C], m [kg]  (as the mover,
+        //                         PIC::GYROKINETIC GetSpeciesMassCharge; NOT the Gaussian chargeQ/mass above),
+        //                  B, grad B, E^n, x: stored field units (NORM normalized; SI T, T/m, V/m, m),
+        //                  v_par^n [m/s in SI], mu [J/T in SI] as stored by the mover; dt = ECSIM::dtTotal,
+        //                  theta = ECSIM::theta.
+        //   kernel output: V_hat [code velocity: m/s in SI], A [code velocity / code E: (m/s)/(V/m) in SI].
+        //   solver       : velocity v_G = length_conv v_code (cm/s in SI);  E_G = E_conv E_code (statV/cm in SI);
+        //                  the mass matrix multiplies E_G (get_stencil.cpp: mmScale = -4 pi dt theta E_conv acting
+        //                  on stored E), so  J_G = q_G w length_conv (V_hat + A E_code)
+        //                                      = q_G w length_conv V_hat + q_G w (length_conv/E_conv) A E_G.
+        //   Check: SI  q_G w (length_conv/E_conv) A = (0.1 c q w)(1e2 c/1e6)(q dt/2m) for the parallel element
+        //          = q_G w (q_G dt/(2 m_G)) with q_G = 0.1 c q, m_G = 1e3 m: the same scaling as the full-orbit
+        //          block chargeQ*QdT_over_2m*alpha.  NORM: length_conv = E_conv = 1.
+        //
+        // Time levels at this call (end of step n-1, after the push and UpdateB/UpdateE of step n-1):
+        //   B^n     : buffer CurrentBOffset (the push of step n reads the same memory through PrevBOffset),
+        //   E^n     : corner buffer CurrentEOffset (UpdateE wrote E^n there).
+        // Both are read with the L1 accessors GetGCMagneticFieldAndGradient / GetGCElectricField, which the GC
+        // push also uses, so that J_solve(E) = J_hat + M E equals the current of the push to round-off (§4).
+        // The stored particle velocity V is NOT used by the GC current (finding F4).
+        //
+        // Not included (Phase 1, declared): the -(m v_par/q) db/dt term of E* (§2.4); the adjoint pairing of
+        // grad|B| with the magnetization deposit (F11).
+        double gc_Vhat_G[3]={0.0,0.0,0.0};  // length_conv*V_hat: solver velocity unit (cm/s in SI)
+        double gc_A_G[9]={0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0}; // (length_conv/E_conv)*A, gc_A_G[3*i+j]=dV_i/dE_j
+
+        if (use_gc_species) {
+#ifndef __CUDA_ARCH__
+          double gc_B[3],gc_gradB[3][3],gc_En[3];
+
+          // B^n and grad B^n at X^{n+1/2} (gc_gradB[i][j] = dB_j/dx_i), E^n at X^{n+1/2}; stored code units
+          GetGCMagneticFieldAndGradient(gc_B,gc_gradB,xInit,node,CurrentBOffset);
+          GetGCElectricField(gc_En,xInit,node,CurrentEOffset);
+
+          // charge and mass of ONE physical particle in the code units of the GC mover (PHASE1_DESIGN.md §6).
+          // ChargeTable/MassTable are the SI species tables (all callers fill them from
+          // PIC::MolecularData::ElectricChargeTable/MolMass), so these equal GetSpeciesMassCharge of gyro_mover.cpp.
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+          const double gc_q=picunits::si2no_q(ChargeTable[spec],PIC::Units::Factors);
+          const double gc_m=picunits::si2no_m(MassTable[spec],PIC::Units::Factors);
+#else
+          const double gc_q=ChargeTable[spec];  // [C]
+          const double gc_m=MassTable[spec];    // [kg]
+#endif
+
+          // v_par^n and mu as committed by the GC mover (code units; the slot is guaranteed by the #error above)
+          const double gc_vpar=PIC::ParticleBuffer::GetVParallel(ParticleData);
+          const double gc_mu=PIC::ParticleBuffer::GetMagneticMoment(ParticleData);
+
+          PIC::GYROKINETIC::Implicit::cResponse gc_r;
+          const PIC::GYROKINETIC::Implicit::Status gc_status=PIC::GYROKINETIC::Implicit::ComputeImplicitResponse(
+              gc_B,gc_gradB,gc_vpar,gc_mu,gc_q,gc_m,dtTotal,theta,gc_En,
+              PIC::GYROKINETIC::Implicit::PolarizationEnabled,gc_r);
+
+          if (gc_status!=PIC::GYROKINETIC::Implicit::Status::Success) {
+            // Phase 1: an invalid GC state (|B| = 0, B*_par <= 0, non-finite data, invalid arguments) stops the run;
+            // deletion with accounting is Phase 5 (proposal D4).
+            char msg[1000];
+
+            snprintf(msg,sizeof(msg),"Error: ECSIM::ProcessCell: implicit GC response failed: status=%d (%s), species=%d (%s), "
+                "x=(%.17e,%.17e,%.17e) [code length], B=(%e,%e,%e) [code], v_par=%e, mu=%e, q=%e, m=%e, dt=%e, theta=%e, polarization=%d",
+                (int)gc_status,ECSIM_GC_ImplicitStatusName(gc_status),spec,PIC::MolecularData::GetChemSymbol(spec),
+                xInit[0],xInit[1],xInit[2],gc_B[0],gc_B[1],gc_B[2],gc_vpar,gc_mu,gc_q,gc_m,dtTotal,theta,
+                (int)PIC::GYROKINETIC::Implicit::PolarizationEnabled);
+            exit(__LINE__,__FILE__,msg);
+          }
+
+          // Energy diagnostic, polarization term (F7 completed in Phase 1c; review of 2026-11-29).
+          // With the polarization drift modelled, the GC energy of the proposal (section 5.4) is
+          //   W_gc = 1/2 m v_par^2 + mu|B| + 1/2 m |v_E|^2 ,   v_E = E x b / |B| ,
+          // and the last term is what the uniform-field invariant of GCV-05 contains (n m |E_perp|^2/(2|B|^2)).
+          // The first two terms are added above; Phase 1 omitted the third.
+          // Time level and position: E^n and B^n at the marker position X^{n+1/2}, the fields the response
+          // above is built from (the same staggering as mu|B| above).
+          // Units: v_E is in code velocity units (SI: (V/m)/T = m/s), length_conv converts it to the solver
+          // velocity unit (cm/s in SI) of the other terms, and `mass` is the Gaussian mass times the particle
+          // weight (see above), so the term is in erg (SI) or normalized energy (NORM).
+          // |B| > 0 is guaranteed here (the kernel returned Success, not ZeroMagneticField).
+          if (PIC::GYROKINETIC::Implicit::PolarizationEnabled) {
+            const double gc_absB=sqrt(gc_B[0]*gc_B[0]+gc_B[1]*gc_B[1]+gc_B[2]*gc_B[2]);
+            const double gc_bx=gc_B[0]/gc_absB,gc_by=gc_B[1]/gc_absB,gc_bz=gc_B[2]/gc_absB;
+            const double gc_vE_G[3]={length_conv*(gc_En[1]*gc_bz-gc_En[2]*gc_by)/gc_absB,
+                                     length_conv*(gc_En[2]*gc_bx-gc_En[0]*gc_bz)/gc_absB,
+                                     length_conv*(gc_En[0]*gc_by-gc_En[1]*gc_bx)/gc_absB};
+
+            ParticleEnergyCell += 0.5*mass*(gc_vE_G[0]*gc_vE_G[0]+gc_vE_G[1]*gc_vE_G[1]+gc_vE_G[2]*gc_vE_G[2]);
+          }
+
+          // convert to the solver units (see above)
+          const double gc_A_conv=length_conv/E_conv;
+
+          for (int i=0;i<3;i++) {
+            gc_Vhat_G[i]=length_conv*gc_r.V_hat[i];
+            for (int j=0;j<3;j++) gc_A_G[3*i+j]=gc_A_conv*gc_r.A[i][j];
+          }
+#else
+          // Device builds: the L1 accessors search the AMR tree on the host; the GC deposit is host-only (Phase 1).
+          exit(__LINE__,__FILE__,"Error: ECSIM::ProcessCell: guiding-centre species are not supported in device (CUDA) builds");
+#endif
+        }
+#endif // _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
 
         //compute alpha*vInit
         double vRot[3]={0.0,0.0,0.0};
@@ -2308,14 +2597,15 @@ if (use_gc_species) {
           }
         }
 
-// For guiding-center species the mover already committed the effective transport velocity:
-//   vInit = v_eff = v_parallel*b + v_drift
-// ECSIM's full-orbit implicit response (alpha rotation / mass-matrix) does not apply.
-if (use_gc_species) {
-  vRot[0]=vInit[0];
-  vRot[1]=vInit[1];
-  vRot[2]=vInit[2];
-}
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+        // GC species: the explicit part of the implicit response replaces alpha*v (the stored V is not used);
+        // Jg[c] += chargeQ*W_c*length_conv*V_hat below.
+        if (use_gc_species) {
+          vRot[0]=gc_Vhat_G[0];
+          vRot[1]=gc_Vhat_G[1];
+          vRot[2]=gc_Vhat_G[2];
+        }
+#endif
 
         for (int iCorner=0; iCorner<8; iCorner++){
           double t=chargeQ*WeightPG[iCorner];
@@ -2360,14 +2650,33 @@ if (use_gc_species) {
             SpeciesData_GI[ii][tempOffset+RhoUyUz_]+=t1*vInit[2];
             SpeciesData_GI[ii][tempOffset+RhoUxUz_]+=t0*vInit[2];
 
+            // Guiding-center species: the marker velocity V = v_par*b + v_drift carries no gyration, so
+            // the second moment must add the gyro-averaged perpendicular part.  For a gyrotropic
+            // distribution of gyrophases,
+            //     m <v_perp,i v_perp,j> = (m v_perp^2/2) (delta_ij - b_i b_j) = mu|B| (delta_ij - b_i b_j),
+            // so  sum m v_i v_j W = sum [ m V_i V_j + w mu |B| (delta_ij - b_i b_j) ] W .
+            // Without this term the GC pressure tensor has no p_perp (the gyration energy), and the
+            // temperature/pressure moments passed to output or to a fluid coupler are wrong.
+            // gc_muB = w*mu*|B| in the solver's units (erg in SI mode), consistent with t=mass*W.
+            if (use_gc_species) {
+              const double p=gc_muB*WeightPG[ii];
+
+              SpeciesData_GI[ii][tempOffset+RhoUxUx_]+=p*(1.0-gc_b[0]*gc_b[0]);
+              SpeciesData_GI[ii][tempOffset+RhoUyUy_]+=p*(1.0-gc_b[1]*gc_b[1]);
+              SpeciesData_GI[ii][tempOffset+RhoUzUz_]+=p*(1.0-gc_b[2]*gc_b[2]);
+              SpeciesData_GI[ii][tempOffset+RhoUxUy_]-=p*gc_b[0]*gc_b[1];
+              SpeciesData_GI[ii][tempOffset+RhoUyUz_]-=p*gc_b[1]*gc_b[2];
+              SpeciesData_GI[ii][tempOffset+RhoUxUz_]-=p*gc_b[0]*gc_b[2];
+            }
           }
         }
 
 
 
 
-// Mass-matrix (implicit response) is only valid for full-orbit species.
-// For guiding-center species we skip it (they contribute explicit current only) and rely on closures.
+// Mass matrix (implicit response).  Full-orbit species: the block chargeQ*(q dt/2m)*alpha below.
+// Guiding-centre species (GC builds only): the block chargeQ*(length_conv/E_conv)*A of the implicit GC response
+// in the 'else' branch after this one (PHASE1_DESIGN.md section 2.6).
 if (!use_gc_species) {
         double matrixConst = chargeQ*QdT_over_2m/CellVolume;
 
@@ -2404,6 +2713,30 @@ if (!use_gc_species) {
 
 
         }
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+        else {
+          // GC species: mass-matrix block of the implicit response (PHASE1_DESIGN.md section 2.6),
+          //   M_cd += chargeQ * (length_conv/E_conv) * A * W_c W_d / V ,
+          // with gc_A_G = (length_conv/E_conv)*A already in solver units (row i = current component, column j =
+          // E component, the layout of alpha).  As for alpha, the scalar weight W_c W_d is symmetric in (c,d) and
+          // the SAME 3x3 block (not its transpose) is added to both (c,d) and (d,c) when MassMatrix_GGD is
+          // collected below: J_c,i += chargeQ W_c A_ij W_d E_d,j for every ordered pair of corners.
+          // The loop structure is that of the full-orbit block above.
+          double matrixConstGC = chargeQ/CellVolume;
+
+          for (int iCorner=0; iCorner<8; iCorner++){
+            double tempWeightConst = matrixConstGC*WeightPG[iCorner];
+
+            for (int jCorner=0; jCorner<=iCorner; jCorner++){
+              double tempWeightProduct = WeightPG[jCorner]*tempWeightConst;
+              double *tmpPtr =MassMatrix_GGD[iCorner][jCorner];
+
+              #pragma ivdep
+              for (int idim=0;idim<9;idim++) tmpPtr[idim]+=gc_A_G[idim]*tempWeightProduct;
+            }//jCorner
+          }//iCorner
+        }
+#endif
         particleNumber[spec]++;
       }
 
@@ -2430,12 +2763,21 @@ if (!use_gc_species) {
         }
 
 
-// Add the guiding-center magnetization current using a corner-based Q1 reconstruction
-// that is consistent with ECSIM's corner-current representation.  See the helper
-// routine above for the detailed physical and numerical rationale.
-if (cell_has_gc) {
-  ECSIM_AddGuidingCenterMagnetizationCurrentToCorners(CellData,MCornerSum,CellVolume,dx);
-}
+        // Guiding-center magnetization current, J_c += c * sum_p (m_p x grad S_c(X_p)) / V
+        // (Gaussian units; LightSpeed = 1 in NORM mode).  CellVolume is the same control volume used for
+        // the q*v current above, so both parts of J are normalized identically before the corner
+        // contributions of neighbouring cells/blocks are summed by the regular J exchange.
+        if (cell_has_gc) {
+          const double c_over_V = LightSpeed/CellVolume;
+
+          for (int iCorner=0; iCorner<8; iCorner++){
+            double *CornerJ=CellData->CornerData[iCorner].CornerJ;
+
+            CornerJ[0] += c_over_V*JMagG[iCorner][0];
+            CornerJ[1] += c_over_V*JMagG[iCorner][1];
+            CornerJ[2] += c_over_V*JMagG[iCorner][2];
+          }
+        }
 
 #ifdef __CUDA_ARCH__
 __syncwarp;
@@ -2509,11 +2851,11 @@ __syncwarp;
 _TARGET_HOST_ _TARGET_DEVICE_
 bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCellIn,int kCellIn,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node,cCellData *CellData,int id_pack,int size_pack,double *MassTable,double *ChargeTable,int particle_data_length,PIC::ParticleBuffer::byte *particle_data_buffer,cProcessCellData DataIn) {
 #if _MESH_DIMENSION_ == 3
-  double *B_CenterStorage[_TOTAL_BLOCK_CELLS_X_*_TOTAL_BLOCK_CELLS_Y_*_TOTAL_BLOCK_CELLS_Z_];
+  // Corner-B pointer cache (corner-based B mode only).  The centre-based mode reads B through the stencil's
+  // cell pointers (finding F23, Phase 1c) and needs no cache.
   double *B_CornerStorage[(_TOTAL_BLOCK_CELLS_X_+1)*(_TOTAL_BLOCK_CELLS_Y_+1)*(_TOTAL_BLOCK_CELLS_Z_+1)];
   // Per-call host views borrow node-data addresses, never previous-epoch fields.
   // Device/independent callers use their original local neighborhoods.
-  double** B_Center=DataIn.CenterFieldNodes!=NULL ? DataIn.CenterFieldNodes:B_CenterStorage;
   double** B_corner=DataIn.CornerFieldNodes!=NULL ? DataIn.CornerFieldNodes:B_CornerStorage;
   bool res=false;
 
@@ -2526,21 +2868,6 @@ bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCell
   #endif
 
 
-  if  (_PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CENTER_BASED_ && DataIn.CenterFieldNodes==NULL) {
-    for (int k=kCellIn-1;k<=kCellIn+1;k++) {
-      for (int j=jCellIn-1;j<=jCellIn+1;j++)  {
-
-        #pragma ivdep
-        for (int i=iCellIn-1;i<=iCellIn+1;i++) {
-          int LocalCenterId = _getCenterNodeLocalNumber(i,j,k);
-          if (!node->block->GetCenterNode(LocalCenterId)) continue;
-          char *offset=node->block->GetCenterNode(LocalCenterId)->GetAssociatedDataBufferPointer()+MagneticField_RelativeOffset;
-          double * ptr =  (double*)(offset+CurrentBOffset);
-          B_Center[LocalCenterId]=ptr;
-        }
-      }
-    }
-  }
 
 
   if  (_PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CORNER_BASED_ && DataIn.CornerFieldNodes==NULL) {
@@ -2693,6 +3020,16 @@ bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCell
       const bool use_gc_species =
         (_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_ON_) && PIC::GYROKINETIC::IsGuidingCenterSpecies(spec);
 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+      // The implicit GC response (current + mass-matrix block, PHASE1_DESIGN.md section 2.6) exists only in the
+      // non-AVX ProcessCell.  This AVX variant would deposit an explicit, lagged GC current without a mass-matrix
+      // block (finding F1) and the old magnetization closure (F2), so GC species are rejected here.
+      // (UpdateJMassMatrix also stops AVX builds with GC species before the deposit.)
+      if (use_gc_species) {
+        exit(__LINE__,__FILE__,"Error: ECSIM::ProcessCell (AVX variant): guiding-centre species are not supported; build with _AVX_INSTRUCTIONS_USAGE_MODE_ = OFF");
+      }
+#endif
+
       ptrNext=PIC::ParticleBuffer::GetNext(ParticleData);
 
       if (ptrNext!=-1) {
@@ -2722,16 +3059,18 @@ bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCell
         for (int iStencil=0;iStencil<Length;iStencil++) {
           int LocalCellID=LocalCellID_table[iStencil];
 
-          switch(_PIC_FIELD_SOLVER_B_MODE_) {
-            case _PIC_FIELD_SOLVER_B_CENTER_BASED_:
-              B_v=_mm256_fmadd_pd(_mm256_set1_pd(Weight_table[iStencil]),_mm256_loadu_pd(B_Center[LocalCellID]),B_v);
-              break;
-            case _PIC_FIELD_SOLVER_B_CORNER_BASED_:
-              B_v=_mm256_fmadd_pd(_mm256_set1_pd(Weight_table[iStencil]),_mm256_loadu_pd(B_corner[LocalCellID]),B_v);
-              break;
-            defaut:
-              exit(__LINE__,__FILE__,"Error: the mode is unknown");
-          }
+#if _PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CENTER_BASED_
+          // B^n through the stencil's cell pointer, not a cache of node->block indexed by LocalCellID: at a
+          // coarse/fine interface the stencil names cells of other blocks (finding F23; see the non-AVX
+          // ProcessCell).  Bitwise unchanged wherever the stencil stays inside the block.
+          (void)LocalCellID;
+          B_v=_mm256_fmadd_pd(_mm256_set1_pd(Weight_table[iStencil]),
+              _mm256_loadu_pd((double*)(MagneticFieldStencil.cell[iStencil]->GetAssociatedDataBufferPointer()+MagneticField_RelativeOffset+CurrentBOffset)),B_v);
+#elif _PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CORNER_BASED_
+          B_v=_mm256_fmadd_pd(_mm256_set1_pd(Weight_table[iStencil]),_mm256_loadu_pd(B_corner[LocalCellID]),B_v);
+#else
+#error "ECSIM::ProcessCell (AVX): unknown _PIC_FIELD_SOLVER_B_MODE_"
+#endif
         }
 
         //convert from SI to cgs
@@ -3328,8 +3667,75 @@ bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCell
 #endif //_AVX_INSTRUCTIONS_USAGE_MODE_ == _AVX_INSTRUCTIONS_USAGE_MODE__OFF_
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+//===================================================================================================
+// Run-time guard: guiding-centre species with ECSIM (proposal D1).  See the declaration in pic.h.
+// Every rank evaluates the same species table, so all ranks stop consistently.
+//===================================================================================================
+bool PIC::FieldSolver::Electromagnetic::ECSIM::AllowExperimentalGuidingCenterCoupling=false;
+
+void PIC::FieldSolver::Electromagnetic::ECSIM::CheckGuidingCenterCouplingAllowed() {
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  static bool warned=false;
+  bool gc_present=false;
+
+  for (int s=0;s<PIC::nTotalSpecies;s++) if (PIC::GYROKINETIC::IsGuidingCenterSpecies(s)) gc_present=true;
+  if (gc_present==false) return;
+
+  const char *env=getenv("AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM");
+  const bool allowed=AllowExperimentalGuidingCenterCoupling || (env!=NULL && strcmp(env,"1")==0);
+
+  if (allowed==false) {
+    if (PIC::ThisThread==0) {
+      printf("$PREFIX: ERROR: guiding-centre species are active with the ECSIM field solver.\n"
+             "$PREFIX:   This coupling is EXPERIMENTAL and not physically qualified: GC species are not in the\n"
+             "$PREFIX:   implicit mass matrix (explicit, lagged current; unstable E x B coupling), the GC movers\n"
+             "$PREFIX:   read inconsistent field time levels, and the Northrop v_par equation lacks the\n"
+             "$PREFIX:   curvature coupling (src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md: F1, F3, F4, F17).\n"
+             "$PREFIX:   For development/verification runs only: set\n"
+             "$PREFIX:   PIC::FieldSolver::Electromagnetic::ECSIM::AllowExperimentalGuidingCenterCoupling=true\n"
+             "$PREFIX:   in the driver or AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1 in the environment.\n");
+    }
+    exit(__LINE__,__FILE__,"Error: guiding-centre species with ECSIM are blocked (experimental coupling, see proposal D1)");
+  }
+
+  if ((warned==false) && (PIC::ThisThread==0)) {
+    printf("$PREFIX: WARNING: EXPERIMENTAL guiding-centre + ECSIM coupling explicitly allowed; results are not physically qualified (proposal D1).\n");
+  }
+  warned=true;
+#endif
+}
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+//===================================================================================================
+// The implicit guiding-centre (GC) deposit (PHASE1_DESIGN.md section 2.6) is implemented only in the
+// non-AVX host ProcessCell.  The AVX ProcessCell and the device (CUDA) path UpdateJMassMatrixGPU would
+// deposit GC species without their mass-matrix block, so runs with GC species are stopped there before
+// the first deposit.  Every rank evaluates the same species table, so all ranks stop consistently.
+//===================================================================================================
+static void ECSIM_StopIfGuidingCenterSpeciesUnsupported(const char *variant) {
+  for (int s=0;s<PIC::nTotalSpecies;s++) if (PIC::GYROKINETIC::IsGuidingCenterSpecies(s)) {
+    char msg[400];
+
+    snprintf(msg,sizeof(msg),"Error: ECSIM::UpdateJMassMatrix: guiding-centre species %d (%s) is not supported by the %s deposit; "
+        "the implicit GC deposit exists only in the non-AVX host ProcessCell (_AVX_INSTRUCTIONS_USAGE_MODE_ = OFF, _CUDA_MODE_ = OFF)",
+        s,PIC::MolecularData::GetChemSymbol(s),variant);
+    exit(__LINE__,__FILE__,msg);
+  }
+}
+#endif
+
 void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
 #if _MESH_DIMENSION_ == 3
+  // Stop unqualified GC + ECSIM runs before any deposit (proposal D1).
+  CheckGuidingCenterCouplingAllowed();
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+#if _AVX_INSTRUCTIONS_USAGE_MODE_ != _AVX_INSTRUCTIONS_USAGE_MODE__OFF_
+  // AVX ProcessCell: no implicit GC response (see above)
+  ECSIM_StopIfGuidingCenterSpeciesUnsupported("AVX ProcessCell");
+#endif
+#endif
+
   //the table of cells' particles
   //long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
   long int *FirstCellParticleTable;
@@ -3412,6 +3818,10 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
       int CornerUpdateTable[8]={0,1,2,3,4,5,6,7};
       int CornerUpdateTableLength=8;
 
+      //the particle energy of a cell is added ONCE per processed cell (finding F24, Phase 1c); it was added once per
+      //cell corner, i.e. 8 times, so the reported particle energy was 8x the particle energy
+      ParticleEnergyTable[this_thread_id]+=CellData->ParticleEnergy;
+
       while (CornerUpdateTableLength>0) {
         //loop through all non-updated corners to find that one which is not locked
         for (int it=0;it<CornerUpdateTableLength;it++) {
@@ -3433,8 +3843,6 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
 
             for (int ii=0; ii<10*PIC::nTotalSpecies; ii++) target[ii]+=source[ii];
           }
-
-          ParticleEnergyTable[this_thread_id]+=CellData->ParticleEnergy;
 
           for (int iSp=0;iSp<PIC::nTotalSpecies;iSp++) {
             if (CellData->cflCell[iSp]>cflTable[this_thread_id][iSp]) cflTable[this_thread_id][iSp]=CellData->cflCell[iSp];
@@ -3772,9 +4180,11 @@ do {
           double *target,*source;
           int idim,ii;
 
-          for (int icor=0;icor<8;icor++) {
-            *ParticleEnergy+=CellData.ParticleEnergy;
+          //the particle energy of a cell is added ONCE per processed cell (finding F24, Phase 1c); it was added
+          //inside the corner loop, i.e. 8 times
+          *ParticleEnergy+=CellData.ParticleEnergy;
 
+          for (int icor=0;icor<8;icor++) {
             for (int iSp=0;iSp<PIC::nTotalSpecies;iSp++) {
               if (CellData.cflCell[iSp]>cfl[iSp]) cfl[iSp]=CellData.cflCell[iSp];
             }
@@ -3888,16 +4298,9 @@ barrier.Sync();
     // Pointer-index reuse is restricted to the uniform-grid contract of this
     // fast path. Adaptive interpolation can name support in a different leaf;
     // those callers keep ProcessCell's original neighborhood construction.
+    // The centre-based B mode needs no table: since Phase 1c ProcessCell reads centre B through the
+    // stencil's cell pointers (finding F23), so CenterFieldNodes is left NULL.
     if (_AMR_MESH_TYPE_==_AMR_MESH_TYPE__UNIFORM_ &&
-        _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_) {
-      const int count=_TOTAL_BLOCK_CELLS_X_*_TOTAL_BLOCK_CELLS_Y_*_TOTAL_BLOCK_CELLS_Z_;
-      block_fields[ib].assign(count,NULL);
-      for (int n=0;n<count;n++) if (auto* center=node->block->GetCenterNode(n))
-        block_fields[ib][n]=reinterpret_cast<double*>(center->GetAssociatedDataBufferPointer()+
-            PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+CurrentBOffset);
-      block_data[ib].CenterFieldNodes=block_fields[ib].data();
-    }
-    else if (_AMR_MESH_TYPE_==_AMR_MESH_TYPE__UNIFORM_ &&
         _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CORNER_BASED_) {
       const int count=(_TOTAL_BLOCK_CELLS_X_+1)*(_TOTAL_BLOCK_CELLS_Y_+1)*(_TOTAL_BLOCK_CELLS_Z_+1);
       block_fields[ib].assign(count,NULL);
@@ -4081,12 +4484,11 @@ barrier.Sync();
     //the contributions of the higher threads to the shared corner nodes, in the thread order
     for (int t=1;t<nThreads;t++) for (auto& c : deferred[t]) add_corner(&c);
 
-    //the particle energy: the MPI-only loop adds the energy of a cell once for each of its 8 corners
+    //the particle energy: the energy of a processed cell is added once, in the cell order of the MPI-only loop
+    //(finding F24, Phase 1c: both loops added it once for each of the 8 corners of the cell, i.e. 8 times)
     double e=0.0;
 
-    for (size_t n=0;n<cell_energy.size();n++) if (cell_processed[n]!=0) {
-      for (int icor=0;icor<8;icor++) e+=cell_energy[n];
-    }
+    for (size_t n=0;n<cell_energy.size();n++) if (cell_processed[n]!=0) e+=cell_energy[n];
 
     ParticleEnergyTable[0]=e;
     for (int t=1;t<nThreads;t++) ParticleEnergyTable[t]=0.0;
@@ -4149,6 +4551,10 @@ barrier.Sync();
           CellData_TH=(CellData_TH==CellDataTable_Bank0+this_thread_id) ? CellDataTable_Bank1+this_thread_id : CellDataTable_Bank0+this_thread_id;
           break;
         case _PIC_MODE_OFF_:
+          //the particle energy of a cell is added ONCE per processed cell (finding F24, Phase 1c); it was added
+          //inside the corner loop below, i.e. 8 times.  ParticleEnergyTable is per thread: no lock is needed.
+          ParticleEnergyTable[this_thread_id]+=CellData_TH->ParticleEnergy;
+
           while (CornerUpdateTableLength>0) {
             //loop through all non-updated corners to find that one which is not locked
             for (int it=0;it<CornerUpdateTableLength;it++) {
@@ -4159,8 +4565,6 @@ barrier.Sync();
               #endif
               {
                 //the corner can be processes. access to the corner's data is locked for other threads
-
-                ParticleEnergyTable[this_thread_id]+=CellData_TH->ParticleEnergy;
 
                 for (int iSp=0;iSp<PIC::nTotalSpecies;iSp++) {
                   if (CellData_TH->cflCell[iSp]>cflTable[this_thread_id][iSp]) cflTable[this_thread_id][iSp]=CellData_TH->cflCell[iSp];
@@ -4307,6 +4711,11 @@ barrier.Sync();
 
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrixGPU(){
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  // device (CUDA) deposit: no implicit GC response (see ECSIM_StopIfGuidingCenterSpeciesUnsupported)
+  ECSIM_StopIfGuidingCenterSpeciesUnsupported("device (UpdateJMassMatrixGPU)");
+#endif
+
   //the table of cells' particles
   //long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
   long int *FirstCellParticleTable;
@@ -4504,15 +4913,13 @@ __syncwarp;
         double *target,*source;
         int idim,ii;
 
-
+            //the particle energy of a cell is added ONCE per processed cell (finding F24, Phase 1c); it was added
+            //inside the corner loop below, i.e. 8 times
+            ParticleEnergyTable[this_thread_id]+=CellData_TH.ParticleEnergy;
 
             //loop through all non-updated corners to find that one which is not locked
             for (int icor=0;icor<8;icor++) {
 
-
-
-
-                ParticleEnergyTable[this_thread_id]+=CellData_TH.ParticleEnergy;
 
                 for (int iSp=0;iSp<PIC::nTotalSpecies;iSp++) {
                   if (CellData_TH.cflCell[iSp]>cflTable[this_thread_id][iSp]) cflTable[this_thread_id][iSp]=CellData_TH.cflCell[iSp];
@@ -6611,9 +7018,16 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   CumulativeTiming::SolveTime.Start();
   linear_solver_matvec_c = matvec;
 
+  //settings changed by a driver are printed once (nothing is printed with the defaults)
+  PrintLinearSolverSettingsIfNonDefault();
+
   if (PIC::ThisThread==0) printf("---------------Solving E field-----------\n");
 
-  Solver->Solve(SetInitialGuess,ProcessFinalSolution,PIC::CPLR::FLUID::EFieldTol,PIC::CPLR::FLUID::EFieldIter,PackBlockData_E,UnpackBlockData_E); 
+  //GMRES (+ optional restarts and block-Jacobi preconditioner), true residual -> LinearSolverReport, ResidualPolicy.
+  //With the default LinearSolverSettings this is the original call
+  //  Solver->Solve(SetInitialGuess,ProcessFinalSolution,PIC::CPLR::FLUID::EFieldTol,PIC::CPLR::FLUID::EFieldIter,PackBlockData_E,UnpackBlockData_E);
+  //plus the read-only residual evaluation.
+  SolveFieldLinearSystem();
 
   CumulativeTiming::SolveTime.UpdateTimer();
   CumulativeTiming::UpdateBTime.Start();
@@ -6654,6 +7068,191 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   CumulativeTiming::TotalRunTime.UpdateTimer();
  }
 
+
+//=====================================================================================================================
+// E-field linear solve: settings, preconditioner callback, report and residual policy
+// (Phase 1b, src/pic/gyro/PHASE1B_SOLVER_DESIGN.md section 2; src/pic/ecsim/README.md section 5)
+//
+// The system (Gaussian form; NORM mode: c = 1, E_conv = 1):
+//   A x = b,   A = I + (theta c dt)^2 curl_h curl_h + 4 pi theta dt M,   x = E_conv (E^{n+theta} - E^n)
+// with one row per corner node and component (MatrixRowTable).  The coefficients are assembled by
+// UpdateMatrixElement():  A_ij = MatrixElementParameterTable[0] (identity + curl-curl, time independent)
+//                               + 4 pi dtTotal theta * (*MatrixElementSupportTable[0]) (mass-matrix entry, if any).
+//=====================================================================================================================
+
+double PIC::FieldSolver::Electromagnetic::ECSIM::cLinearSolverSettings::EffectiveTol() const {
+  //Tol <= 0 means "not set": the value used before Phase 1b (PIC::CPLR::FLUID::EFieldTol, set by drivers or #EFIELDSOLVER)
+  return (Tol>0.0) ? Tol : PIC::CPLR::FLUID::EFieldTol;
+}
+
+int PIC::FieldSolver::Electromagnetic::ECSIM::cLinearSolverSettings::EffectiveMaxIterPerCall() const {
+  //MaxIterPerCall <= 0 means "not set": the value used before Phase 1b.  EFieldIter is a double; the original call
+  //converted it to the int argument nMaxIter of Solve(), which is the conversion below.
+  return (MaxIterPerCall>0) ? MaxIterPerCall : (int)PIC::CPLR::FLUID::EFieldIter;
+}
+
+bool PIC::FieldSolver::Electromagnetic::ECSIM::cLinearSolverSettings::IsDefault() const {
+  return (!(Tol>0.0))&&(MaxIterPerCall<=0)&&(MaxRestarts==0)&&
+      (Preconditioner==LinearSolverPreconditioner::None)&&(ResidualPolicy==LinearSolverResidualPolicy::Report);
+}
+
+const char* PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverPreconditionerName(LinearSolverPreconditioner p) {
+  switch (p) {
+  case LinearSolverPreconditioner::None: return "None";
+  case LinearSolverPreconditioner::BlockJacobiMass: return "BlockJacobiMass";
+  case LinearSolverPreconditioner::BlockJacobiFull: return "BlockJacobiFull";
+  }
+
+  return "(invalid)";
+}
+
+const char* PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverResidualPolicyName(LinearSolverResidualPolicy p) {
+  switch (p) {
+  case LinearSolverResidualPolicy::Report: return "Report";
+  case LinearSolverResidualPolicy::Warn: return "Warn";
+  case LinearSolverResidualPolicy::Error: return "Error";
+  }
+
+  return "(invalid)";
+}
+
+const char* PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverStatusName(LinearSolverStatus s) {
+  switch (s) {
+  case LinearSolverStatus::NotRun: return "NotRun";
+  case LinearSolverStatus::Converged: return "Converged";
+  case LinearSolverStatus::NotConverged: return "NotConverged";
+  case LinearSolverStatus::NonFinite: return "NonFinite";
+  }
+
+  return "(invalid)";
+}
+
+//Printed on rank 0 at the first field solve (the settings are driver-settable until then) and again only if a driver
+//changes them later.  Default settings are never printed, so the stdout of default runs is unchanged.
+void PIC::FieldSolver::Electromagnetic::ECSIM::PrintLinearSolverSettingsIfNonDefault() {
+  static bool Printed=false;
+  static cLinearSolverSettings LastPrinted;
+  const cLinearSolverSettings& S=LinearSolverSettings;
+
+  if (S.IsDefault()==true) return;
+
+  if ((Printed==true)&&(LastPrinted.Tol==S.Tol)&&(LastPrinted.MaxIterPerCall==S.MaxIterPerCall)&&(LastPrinted.MaxRestarts==S.MaxRestarts)&&
+      (LastPrinted.Preconditioner==S.Preconditioner)&&(LastPrinted.ResidualPolicy==S.ResidualPolicy)) return;
+
+  Printed=true,LastPrinted=S;
+
+  if (PIC::ThisThread==0) {
+    printf("$PREFIX: ECSIM linear solver settings (non-default): Tol=%.6e (%s), MaxIterPerCall=%d (%s), MaxRestarts=%d, Preconditioner=%s, ResidualPolicy=%s\n",
+        S.EffectiveTol(),(S.Tol>0.0) ? "LinearSolverSettings.Tol" : "PIC::CPLR::FLUID::EFieldTol",
+        S.EffectiveMaxIterPerCall(),(S.MaxIterPerCall>0) ? "LinearSolverSettings.MaxIterPerCall" : "PIC::CPLR::FLUID::EFieldIter",
+        S.MaxRestarts,LinearSolverPreconditionerName(S.Preconditioner),LinearSolverResidualPolicyName(S.ResidualPolicy));
+  }
+}
+
+//BlockJacobiMass: the contribution of a self-column element (column = an unknown of the row's own corner node) to the
+//preconditioner block P_c = I + (4 pi theta dt M)_cc.  It is the mass-matrix term of the ASSEMBLED coefficient,
+//  A_ij - MatrixElementParameterTable[0]  (= 4 pi dtTotal theta * (*MatrixElementSupportTable[0]) of UpdateMatrixElement()),
+//read back from the row rather than recomputed, so P follows whatever UpdateMatrixElement() put into A.  It differs
+//from the product by at most about one unit roundoff of |A_ij| (the rounding of the assembled sum).  For an element
+//without a mass-matrix support (boundary/identity rows, the 375-stencil extension) it is exactly 0.
+double PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverMassTermOfElement(cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_,_PIC_STENCIL_NUMBER_+1,16,1,1>::cMatrixRow* row,int iElement) {
+  return row->ElementDataTable[iElement].MatrixElementValue-row->Elements[iElement].MatrixElementParameterTable[0];
+}
+
+//The E-field solve of TimeStep().  Must be called after UpdateRhs() and UpdateMatrixNonZeroCoefficients() and with
+//linear_solver_matvec_c = matvec.
+void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
+  typedef cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_,_PIC_STENCIL_NUMBER_+1,16,1,1> cSystem;
+  const cLinearSolverSettings& S=LinearSolverSettings;
+  cSystem::cSolveControl Control;
+  cSystem::cSolveResult Result;
+
+  if (S.MaxRestarts<0) exit(__LINE__,__FILE__,"Error: ECSIM::LinearSolverSettings.MaxRestarts must be >= 0");
+
+  Control.Tol=S.EffectiveTol();
+  Control.MaxIterPerCall=S.EffectiveMaxIterPerCall();
+  Control.MaxRestarts=S.MaxRestarts;
+
+  switch (S.Preconditioner) {
+  case LinearSolverPreconditioner::None:
+    Control.Preconditioner=cSystem::cBlockJacobiMode::None;
+    break;
+  case LinearSolverPreconditioner::BlockJacobiMass:
+    Control.Preconditioner=cSystem::cBlockJacobiMode::UserBlock;
+    Control.fBlockElement=LinearSolverMassTermOfElement;
+    break;
+  case LinearSolverPreconditioner::BlockJacobiFull:
+    Control.Preconditioner=cSystem::cBlockJacobiMode::FullDiagonalBlock;
+    break;
+  default:
+    exit(__LINE__,__FILE__,"Error: invalid ECSIM::LinearSolverSettings.Preconditioner");
+  }
+
+  switch (S.ResidualPolicy) {
+  case LinearSolverResidualPolicy::Report: case LinearSolverResidualPolicy::Warn: case LinearSolverResidualPolicy::Error:
+    break;
+  default:
+    exit(__LINE__,__FILE__,"Error: invalid ECSIM::LinearSolverSettings.ResidualPolicy");
+  }
+
+  Solver->SolveControlled(SetInitialGuess,ProcessFinalSolution,Control,Result,PackBlockData_E,UnpackBlockData_E);
+
+  //---- report of the last solve (all values are MPI-global, identical on every rank)
+  cLinearSolverReport& R=LinearSolverReport;
+
+  R.iSolve=R.nSolves;
+  R.nSolves++;
+
+  R.Tol=Control.Tol,R.MaxIterPerCall=Control.MaxIterPerCall,R.MaxRestarts=Control.MaxRestarts,R.Preconditioner=S.Preconditioner;
+  R.nGmresCalls=Result.nGmresCalls;
+  R.nRestarts=Result.nGmresCalls-1;
+  R.nGmresIterations=Result.nGmresIterations;
+  R.nCallsAtIterationCap=Result.nCallsAtIterationCap;
+  R.IterationsPerCall=Result.IterationsPerCall;
+  R.RelativeResidualPerCall=Result.RelativeResidualPerCall;
+  R.TolPerCall=Result.TolPerCall;
+  R.RhsNorm=Result.RhsNorm;
+  R.ResidualNorm=Result.ResidualNorm;
+  R.RelativeResidual=Result.RelativeResidual;
+  R.RelativeResidualFirstCall=(Result.RelativeResidualPerCall.empty()==false) ? Result.RelativeResidualPerCall[0] : Result.RelativeResidual;
+  R.nPreconditionerBlocks=Result.nBlockJacobiBlocks;
+  R.PreconditionerMinRcond=Result.BlockJacobiMinRcond;
+
+  if (Result.Finite==false) R.Status=LinearSolverStatus::NonFinite;
+  else if (Result.Converged==true) R.Status=LinearSolverStatus::Converged;
+  else R.Status=LinearSolverStatus::NotConverged;
+
+  //---- run-level summary
+  const double RhoForMax=(Result.Finite==true) ? Result.RelativeResidual : std::numeric_limits<double>::infinity();
+
+  if ((R.MaxRelativeResidualSolve<0)||(RhoForMax>R.MaxRelativeResidual)) {
+    R.MaxRelativeResidual=RhoForMax;
+    R.MaxRelativeResidualSolve=R.iSolve;
+  }
+
+  if (R.nGmresIterations>R.MaxGmresIterations) R.MaxGmresIterations=R.nGmresIterations;
+  if (R.nGmresCalls>R.MaxGmresCalls) R.MaxGmresCalls=R.nGmresCalls;
+  R.TotalGmresIterations+=R.nGmresIterations;
+  if (R.Status==LinearSolverStatus::NotConverged) R.nNotConverged++;
+  if (R.Status==LinearSolverStatus::NonFinite) R.nNonFinite++;
+
+  //---- residual policy (Report: nothing else to do)
+  if ((R.Status!=LinearSolverStatus::Converged)&&(S.ResidualPolicy!=LinearSolverResidualPolicy::Report)) {
+    char msg[512];
+
+    snprintf(msg,sizeof(msg),"ECSIM linear solve %ld: %s, true relative residual %.6e (Tol %.6e) after %d GMRES call(s), %d iteration(s) "
+        "(MaxIterPerCall %d, MaxRestarts %d, Preconditioner %s)",R.iSolve,LinearSolverStatusName(R.Status),R.RelativeResidual,R.Tol,
+        R.nGmresCalls,R.nGmresIterations,R.MaxIterPerCall,R.MaxRestarts,LinearSolverPreconditionerName(R.Preconditioner));
+
+    if (S.ResidualPolicy==LinearSolverResidualPolicy::Warn) {
+      if (PIC::ThisThread==0) printf("$PREFIX: WARNING: %s\n",msg);
+    }
+    else {
+      //Error: every rank has the same (global) residual, so every rank stops here
+      exit(__LINE__,__FILE__,msg);
+    }
+  }
+}
 
 //set the initial guess
 void PIC::FieldSolver::Electromagnetic::ECSIM::SetInitialGuess(double* x,PIC::Mesh::cDataCornerNode* CornerNode) {
@@ -7917,6 +8516,163 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::GetMagneticFieldGradient(double *
       gradB[3+idim]=0.0;
       gradB[6+idim]=0.0;
     }
+  }
+}
+
+//===============================================================================================================
+// Field access for the implicit guiding-centre (GC) response (L1 of src/pic/gyro/PHASE1_DESIGN.md, section 6)
+//===============================================================================================================
+// Why these functions exist.
+//   ECSIM's energy theorem holds only if the current that the field solve assumes, J_solve(E) = J_hat + M E,
+//   equals the current that the particle push produces with E = E^{n+theta}.  For a GC marker both sides are
+//   built from the affine response V_bar(E) = V_hat + A E of the shared kernel
+//   (src/pic/gyro/gc_implicit_response.h), which depends on B and grad B at the GC position X^{n+1/2}:
+//     * deposit (end of step n-1, ProcessCell):  B^n is in the buffer CurrentBOffset;
+//     * push    (step n, after UpdateB swapped the buffers):  B^n is in the buffer PrevBOffset (the same memory).
+//   The existing accessors GetMagneticField/GetMagneticFieldGradient read byte offset 0 of the B storage, i.e.
+//   B^n and B^{n+1} on alternate steps (finding F3), so they cannot be used.  The functions below take the
+//   buffer offset explicitly; called with the same (x, node, buffer memory) they return bitwise-identical
+//   results, which makes the deposit and the push see the same b, |B|, grad|B| and curl b.
+//
+// Storage layout (set in ECSIM::Init):
+//   centre node:  MagneticField.RelativeOffset + {0, 3*sizeof(double)} -> the two B buffers (Bx,By,Bz each);
+//   corner node:  ElectricField.RelativeOffset + {CurrentEOffset, OffsetE_HalfTimeStep} -> E^n (or E^{n+1}
+//                 after UpdateE) and E^{n+theta} (Ex,Ey,Ez each).
+// Units: the stored ("code") units -- NORM: normalized; SI: B [T], E [V/m], x [m], grad B [T/m].  No Gaussian
+// conversion is applied here; ProcessCell converts the kernel output (see the GC block of ProcessCell).
+//
+// Host only: the functions search the AMR tree (PIC::Mesh::mesh->findTreeNode) and use the host interpolation
+// stencils; the GC deposit is not available in device (CUDA) builds.
+
+// B at x by the cell-centred linear interpolation used by GetMagneticField (same stencil builder, same
+// summation order), read from the B buffer at byte offset BOffset.
+static void ECSIM_GC_InterpolateCenterB(double B[3],double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,int BOffset) {
+  PIC::InterpolationRoutines::CellCentered::cStencil BStencil;
+
+  B[0]=0.0,B[1]=0.0,B[2]=0.0;
+  PIC::InterpolationRoutines::CellCentered::Linear::InitStencil(x,node,BStencil);
+
+  // An empty stencil would silently return B = 0, which the GC kernel would then report as a zero field;
+  // it can only arise from a broken geometry contract, so stop here with the location.
+  if (BStencil.Length<=0) {
+    char msg[300];
+    snprintf(msg,sizeof(msg),"Error: GC field access: empty cell-centred B stencil at x=(%.17e,%.17e,%.17e)",x[0],x[1],x[2]);
+    exit(__LINE__,__FILE__,msg);
+  }
+
+  const int iBx=PIC::FieldSolver::Electromagnetic::ECSIM::BxOffsetIndex;
+  const int iBy=PIC::FieldSolver::Electromagnetic::ECSIM::ByOffsetIndex;
+  const int iBz=PIC::FieldSolver::Electromagnetic::ECSIM::BzOffsetIndex;
+
+  for (int iStencil=0;iStencil<BStencil.Length;iStencil++) {
+    const double *t=(const double*)(BStencil.cell[iStencil]->GetAssociatedDataBufferPointer()+
+                                    PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+BOffset);
+    const double w=BStencil.Weight[iStencil];
+
+    B[0]+=w*t[iBx];
+    B[1]+=w*t[iBy];
+    B[2]+=w*t[iBz];
+  }
+}
+
+void PIC::FieldSolver::Electromagnetic::ECSIM::GetGCMagneticFieldAndGradient(double B[3],double gradB[3][3],double *x,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int BOffset) {
+  // Contract checks (each is a programming error, never a recoverable physical state).
+  if (_PIC_FIELD_SOLVER_B_MODE_!=_PIC_FIELD_SOLVER_B_CENTER_BASED_) {
+    exit(__LINE__,__FILE__,"Error: GetGCMagneticFieldAndGradient requires the cell-centred B mode (_PIC_FIELD_SOLVER_B_CENTER_BASED_)");
+  }
+
+  if ((BOffset!=CurrentBOffset)&&(BOffset!=PrevBOffset)) {
+    exit(__LINE__,__FILE__,"Error: GetGCMagneticFieldAndGradient: BOffset must be ECSIM::CurrentBOffset or ECSIM::PrevBOffset");
+  }
+
+  if (node==NULL) exit(__LINE__,__FILE__,"Error: GetGCMagneticFieldAndGradient: node==NULL");
+
+  // Algorithm of GetMagneticFieldGradient (kept identical apart from the explicit buffer and the index order
+  // of the result):
+  //   B0 = B_h(x)   (trilinear interpolant of the cell-centred B),
+  //   for each direction i, with the half-cell step d_i = 0.5*Delta x_i of the block of x:
+  //     both probes x +- d_i e_i in the domain:   dB_j/dx_i = (B_h(x+d_i e_i) - B_h(x-d_i e_i)) / (2 d_i)
+  //     only x + d_i e_i in the domain:            dB_j/dx_i = (B_h(x+d_i e_i) - B0) / d_i
+  //     only x - d_i e_i in the domain:            dB_j/dx_i = (B0 - B_h(x-d_i e_i)) / d_i
+  //   Each probe is interpolated in the block that contains it (findTreeNode starting from node).
+  //   GetMagneticFieldGradient returns a zero derivative when both probes are outside the domain; that can
+  //   only happen for a domain thinner than one cell, and a silent zero would remove the grad-B and curvature
+  //   physics, so this function stops instead.
+  // Output layout: gradB[i][j] = dB_j/dx_i (GetMagneticFieldGradient: gradB[3*j+i]).  Units: B per code length.
+  ECSIM_GC_InterpolateCenterB(B,x,node,BOffset);
+
+  const int nCells[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
+
+  for (int idim=0;idim<3;idim++) {
+    double x_plus[3]={x[0],x[1],x[2]},x_minus[3]={x[0],x[1],x[2]};
+    double B_plus[3],B_minus[3];
+
+    // half of the local cell size of the block of x, code length units
+    const double dx=0.5*(node->xmax[idim]-node->xmin[idim])/nCells[idim];
+
+    x_plus[idim]+=dx;
+    x_minus[idim]-=dx;
+
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node_plus=PIC::Mesh::mesh->findTreeNode(x_plus,node);
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node_minus=PIC::Mesh::mesh->findTreeNode(x_minus,node);
+
+    const bool has_plus=(node_plus!=NULL);
+    const bool has_minus=(node_minus!=NULL);
+
+    if (has_plus) ECSIM_GC_InterpolateCenterB(B_plus,x_plus,node_plus,BOffset);
+    if (has_minus) ECSIM_GC_InterpolateCenterB(B_minus,x_minus,node_minus,BOffset);
+
+    if (has_plus && has_minus) {
+      // central difference
+      for (int j=0;j<3;j++) gradB[idim][j]=(B_plus[j]-B_minus[j])/(2.0*dx);
+    }
+    else if (has_plus) {
+      // forward one-sided difference (x - d_i e_i is outside the domain)
+      for (int j=0;j<3;j++) gradB[idim][j]=(B_plus[j]-B[j])/dx;
+    }
+    else if (has_minus) {
+      // backward one-sided difference (x + d_i e_i is outside the domain)
+      for (int j=0;j<3;j++) gradB[idim][j]=(B[j]-B_minus[j])/dx;
+    }
+    else {
+      char msg[300];
+      snprintf(msg,sizeof(msg),"Error: GetGCMagneticFieldAndGradient: both half-cell probes in direction %d are outside the domain at x=(%.17e,%.17e,%.17e)",idim,x[0],x[1],x[2]);
+      exit(__LINE__,__FILE__,msg);
+    }
+  }
+}
+
+void PIC::FieldSolver::Electromagnetic::ECSIM::GetGCElectricField(double E[3],double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int EOffset) {
+  if ((EOffset!=CurrentEOffset)&&(EOffset!=OffsetE_HalfTimeStep)) {
+    exit(__LINE__,__FILE__,"Error: GetGCElectricField: EOffset must be ECSIM::CurrentEOffset or ECSIM::OffsetE_HalfTimeStep");
+  }
+
+  if (node==NULL) exit(__LINE__,__FILE__,"Error: GetGCElectricField: node==NULL");
+
+  // E_h(x) = sum_c W_c(x) E_c : the trilinear corner interpolant (the CIC weights W_c that ProcessCell also
+  // uses for the deposit), with the stencil builder and summation order of GetElectricField.
+  PIC::InterpolationRoutines::CornerBased::cStencil Stencil;
+
+  E[0]=0.0,E[1]=0.0,E[2]=0.0;
+  PIC::InterpolationRoutines::CornerBased::InitStencil(x,node,Stencil);
+
+  // The corner stencil builder returns an empty stencil for a block that is not allocated on this rank; a
+  // silent E = 0 is not acceptable for the implicit response.
+  if (Stencil.Length<=0) {
+    char msg[300];
+    snprintf(msg,sizeof(msg),"Error: GetGCElectricField: empty corner stencil (block not allocated?) at x=(%.17e,%.17e,%.17e)",x[0],x[1],x[2]);
+    exit(__LINE__,__FILE__,msg);
+  }
+
+  for (int iStencil=0;iStencil<Stencil.Length;iStencil++) {
+    const double *t=(const double*)(Stencil.cell[iStencil]->GetAssociatedDataBufferPointer()+
+                                    PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset+EOffset);
+    const double w=Stencil.Weight[iStencil];
+
+    E[0]+=w*t[ExOffsetIndex];
+    E[1]+=w*t[EyOffsetIndex];
+    E[2]+=w*t[EzOffsetIndex];
   }
 }
 

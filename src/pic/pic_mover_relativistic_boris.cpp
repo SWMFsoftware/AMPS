@@ -271,20 +271,19 @@ int PIC::Mover::Relativistic::Boris(long int ptr,double dtTotalIn,cTreeNodeAMR<P
     //interaction with the faces of the block and internal surfaces
     //check whether the particle trajectory is intersected the spherical body
 #if  _TARGET_ID_(_TARGET_) != _TARGET_NONE__ID_ && _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_ 
-    double rFinal2;
     static double rSphere=max(_RADIUS_(_TARGET_),Exosphere::Planet->Radius);
+    static const double TargetSphereCenter[3]={0.0,0.0,0.0}; //the _TARGET_ sphere is centred at the origin
 
-    //if the particle is inside the sphere -> apply the boundary condition procedure
-    if ((rFinal2=xFinal[0]*xFinal[0]+xFinal[1]*xFinal[1]+xFinal[2]*xFinal[2])<rSphere*rSphere) {
-      double r=sqrt(rFinal2);
+    //if the step enters the sphere or ends inside it -> apply the boundary condition procedure at the contact point
+    //(finding F26, Phase 1c: the end point alone was tested before, see PIC::Mover::SphereContactPoint)
+    if (PIC::Mover::SphereContactPoint(xInit,xFinal,TargetSphereCenter,rSphere)==true) {
       int code;
 
       static cInternalSphericalData_UserDefined::fParticleSphereInteraction ParticleSphereInteraction=
           ((cInternalSphericalData*)(PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement))->ParticleSphereInteraction;
       static void* BoundaryElement=PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement;
 
-      //move the particle location at the surface of the sphere
-      for (int idim=0;idim<DIM;idim++) xFinal[idim]*=rSphere/r;
+      //xFinal is the contact point on the sphere surface (set by SphereContactPoint)
 
       //determine the block of the particle location
       newNode=PIC::Mesh::mesh->findTreeNode(xFinal,startNode);
@@ -303,7 +302,7 @@ int PIC::Mover::Relativistic::Boris(long int ptr,double dtTotalIn,cTreeNodeAMR<P
 #else
     //no target (e.g. a CCMC run): the sphere registered by the application, as in PIC::Mover::Boris(). The test
     //above needs _RADIUS_(_TARGET_), so particles used to pass through such a sphere (e.g. through the Earth)
-    if (PIC::Mover::RegisteredInternalSphereInteraction(spec,ptr,xFinal,vFinal,dt,startNode,newNode)==true) return _PARTICLE_LEFT_THE_DOMAIN_;
+    if (PIC::Mover::RegisteredInternalSphereInteraction(spec,ptr,xInit,xFinal,vFinal,dt,startNode,newNode)==true) return _PARTICLE_LEFT_THE_DOMAIN_;
 #endif //_TARGET_ == _TARGET_NONE_
 
 

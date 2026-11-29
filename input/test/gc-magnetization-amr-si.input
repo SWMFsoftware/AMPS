@@ -1,0 +1,110 @@
+#main
+! GCV-01 (provisional label), AMR-interface case: production-path test of the cell-centred B read by
+! ECSIM::ProcessCell at a 2:1 coarse/fine interface (finding F23), through the GC magnetization current,
+! the gyrotropic corner moments and the GC energy diagnostic of ECSIM::UpdateJMassMatrix().
+! Specification: test/srcGCMagnetizationCurrent/README.md, section 19
+! Build: ./Config.pl -application=test/gc-magnetization-amr-si -spice-path=nospice ; make -j8 amps
+
+SpeciesList=H_PLUS,Electron
+
+DebuggerMode=off !on,off
+ForceRepeatableSimulationPath=on ! on,off
+
+! the mover is never called by the GCV-01 driver; a production mover is selected only to compile
+MoverIntegratorMode=Lapenta2017
+
+makefile  SOURCES=src
+makefile  RUNDIR=run
+makefile  MPIRUN=mpirun -np 4
+
+makefile LINK_SWMF_SHARED_LIB=on
+
+ExcludeModule=ELECTRON_IMPACT
+ExcludeModule=SPUTTERING
+ExcludeModule=DUST
+ExcludeModule=CHARGE_EXCHANGE
+ExcludeModule=PHOTOLYTIC_REACTIONS
+ExcludeModule=EXOSPHERE
+ExcludeModule=SURFACE
+
+ProjectSourceDirectory=test/srcGCMagnetizationCurrent
+WorkingSourceDirectory=srcTemp
+SourceDirectory=src
+
+TrajectoryIntersectionWithBlockFaces=on !on, off
+
+ErrorLog=PT/amps_error.log
+Prefix=AMPS
+DiagnosticStream=PT
+OutputDirectory=PT/plots
+
+StdoutErrorLog=off !on,off -> print out error message on the screen
+
+TimeStepMode=SingleGlobalTimeStep
+ParticleWeightMode=SpeciesGlobalParticleWeight
+! individual statistical weights carry the density profile n(x)=n0(1+a x_g) of the fixture
+ParticleWeightCorrectionMode=on
+
+CouplerMode=off
+
+#endmain
+
+
+#include species.input
+
+
+#General
+  RequestedParticleBufferLength=1000000
+  FirstPrintedOutputFile=0
+
+  ! periodic box: required by the fixture (production periodic BC with a ghost-block layer)
+  define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_ON_
+  define _PIC_LINEAR_SOLVER_MODE_ _PIC_MODE_ON_
+
+  ! guiding-centre electrons (as input/test/const-field-bc_hybrid.input)
+  define _USE_MAGNETIC_MOMENT_ _PIC_MODE_ON_
+  define _USE_PARTICLE_V_PARALLEL_NORM_ _PIC_MODE_ON_
+  define _PIC_GYROKINETIC_MODEL_MODE_ _PIC_MODE_ON_
+
+  define  _PIC_DEBUGGER_MODE_  _PIC_DEBUGGER_MODE_ON_
+
+  ReferenceInjectionParticleNumber=60000
+  MaxMeshRefinmentLevel=12
+  EnforceRequestedMeshResolution=off !on,off
+  InitialSampleLength=2
+  TestRunTotalIteration=1
+
+  ! AMR-interface case: a refined cube inside the periodic box (README section 19.4); the cell-centred
+  ! interpolation uses the multi-block AMR stencil only with the non-uniform mesh type
+  MeshType=non_uniform !uniform,non_uniform
+  BlockCells=8,8,8
+  GhostCells=1,1,1
+
+  NastranSurfaceUserData=off
+  ControlParticleInsideNastranSurface=off
+
+  TrajectoryTracing=off
+  MaxSampledTrajectoryNumber=25000
+  define _PIC_PARTICLE_TRACKER_MODE_ _PIC_MODE_OFF_
+
+  define _CURRENT_MODE_ _PIC_MODE_ON_
+  define _PIC_FIELD_SOLVER_MODE_ _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  define _PIC_FIELD_SOLVER_INPUT_UNIT_  _PIC_FIELD_SOLVER_INPUT_UNIT_SI_
+
+  ! select the AMR-interface case of the GCV-01 driver (test/srcGCMagnetizationCurrent/gcv01_amr.h)
+  define _GCV01_AMR_MODE_ _PIC_MODE_ON_
+#endGeneral
+
+#interface
+  cell_centered_linear_interpolation_mode=amps
+  cell_centered_linear_interpolation_src=default
+#endinterface
+
+#block ../exosphere.pl !process the data block with the setting of the exospehre model
+  SPICE=off !on, off
+
+  define _TARGET_ _TARGET_NONE_
+
+  addPhysicalModelHeader=GCMagnetizationCurrent.dfn
+
+#endblock

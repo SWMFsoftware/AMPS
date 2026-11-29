@@ -1,0 +1,47 @@
+# GCV-03a (provisional) declared run-time inputs -- NORM build (_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_)
+#
+# Read by BOTH the AMPS driver (main.cpp) and the independent oracle (oracle/gcv03a_oracle.py).
+# Format: "key value [value value]"; '#' starts a comment.  All values are in the units in which
+# the NORM build STORES them: normalized length, time, velocity, number density and magnetic field
+# (PIC::Units::Factors of PIC::Units::InitializeAMUChargeNormalization; c = 1 inside ECSIM).
+# Species masses/charges are NOT set here: they come from input/species.input (ELECTRON, H_PLUS)
+# and are converted by the code with picunits::si2no_m / si2no_q.
+#
+# Derived (by the oracle, from these inputs):  omega_pe*dt ~ 1.20,  |Omega_ce|*dt ~ 0.80,
+# c*dt/h = 1, displacement of the electrons over the run ~ 3 cells.
+
+unit_mode NORM
+
+# number of PIC::TimeStep() calls
+n_steps 200
+
+# global time step (normalized)
+dt 1.0
+
+# cubic, triply periodic box [xmin,xmax]^3; the periodic mesh generator with BlockCells=4,4,4 makes
+# 2x2x2 real blocks, i.e. cells_per_dim=8 (checked by the driver at run time)
+xmin -4.0
+xmax  4.0
+cells_per_dim 8
+
+# quiet start: particles_per_cell_dim^3 particles per cell and species on a regular sub-lattice,
+# x = x_cell_min + h*(i + f_d)/N_l,  i = 0..N_l-1, f_d = lattice offset (same in every cell)
+particles_per_cell_dim 2
+lattice_offset_electron 0.25 0.35 0.45
+lattice_offset_ion      0.60 0.70 0.80
+
+# number density of each species (normalized); the particle weight is w = n*h^3/N_l^3
+number_density 6.3e-5
+
+# uniform magnetic field B0 (normalized), oblique to all axes: B0 || (1, 0.5, 2)
+B0 1.92e-4 9.6e-5 3.84e-4
+
+# initial velocity, identical for every particle of a species (normalized; c = 1)
+# electron: v.b/|v| = 0.70, i.e. both parallel and perpendicular components
+v0_electron  0.012  -0.006  0.008
+# ion: different direction, |v_i| ~ |v_e|/85 so that the ion kinetic energy is ~1/4 of the electron one
+v0_ion      -8.0e-5  1.6e-4  4.0e-5
+
+# ECSIM GMRES controls set by the driver (PIC::CPLR::FLUID::EFieldTol / EFieldIter)
+solver_tol 1.0e-13
+solver_max_iter 200

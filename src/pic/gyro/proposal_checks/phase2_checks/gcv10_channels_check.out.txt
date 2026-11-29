@@ -1,0 +1,22 @@
+REPLICA / MODEL CHECK -- not production evidence (PHASE2_DESIGN.md section 9, GCV-10)
+
+C-bet2: R_bet2 = mu(|B+dB| - |B| - b.dB) at 20000 random (B, dB), |dB|/|B| = 10^U(-6,-1), mu = 1:
+  samples with R_bet2 < -4u|B| (round-off allowance): 0
+  |dB|/|B| in [1e-6, 1e-5): R/(|dB_perp|^2/2|B|) min 0.998906 max 1.001433 (n = 3846)
+  |dB|/|B| in [1e-5, 1e-4): R/(|dB_perp|^2/2|B|) min 0.999771 max 1.000131 (n = 4044)
+  |dB|/|B| in [1e-4, 1e-3): R/(|dB_perp|^2/2|B|) min 0.999040 max 1.000950 (n = 4016)
+  |dB|/|B| in [1e-3, 1e-2): R/(|dB_perp|^2/2|B|) min 0.990503 max 1.009782 (n = 4025)
+  |dB|/|B| in [1e-2, 1e-1): R/(|dB_perp|^2/2|B|) min 0.912858 max 1.105806 (n = 3949)
+  (ratio -> 1 as |dB| -> 0; deviations at small |dB| are round-off of the O(|dB|^2) difference)
+
+C-polB: D_pol = d/dt(m|v_E|^2/2) - q E.v_pol along E(t) = E0 + E1 t, B(t) = B0 + B1 t (random, seed 1129), m = 1:
+  max relative residual of the D_pol formula vs the finite difference: 1.83e-07 (truncation O(h^2), h = 1e-4)
+  |D_pol| / |q E.v_pol|: median 2.95e-01, 90% 1.81e+00 (unordered O(1) sample; in the GC ordering D_pol/(qE.v_pol) ~ (d_t|B|/|B|)/(d_t|E|/|E|))
+
+Interpretation (model statements):
+  * the semi-implicit betatron remainder is non-negative at every step (secular gain, O(dt^2) per step, O(dt)
+    per unit time); a GCV-10 order criterion >= 1.8 for the total energy is therefore not supported a priori
+    whenever B_perp varies in time; the channel has to be predicted and accounted for, not bounded by an order;
+  * with the linear polarization drift the model itself does not conserve m v_par^2/2 + mu|B| + m|v_E|^2/2 + field
+    energy when |B| or b changes in time; the defect D_pol is a model term (independent of dt) and has to be
+    accounted for separately in GCV-10 (it is an open physics item, not a discretization error).

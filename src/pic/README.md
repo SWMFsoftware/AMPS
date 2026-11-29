@@ -234,6 +234,84 @@ their own established selection paths. Changing the switch does not select a
 physics model by itself; model parsing and callback registration are
 application responsibilities.
 
+## ECSIM particle moments: SI units and guiding-centre magnetization (2026-11-27)
+
+The non-AVX `ECSIM::ProcessCell` is the production deposit of the implicit
+current `Ĵ = Σ qαvW/V` and the mass matrix `M = Σ (q²Δt/2m) α W W/V`. It was
+corrected in three respects:
+
+- **SI mode charge and mass.** In SI mode the charge and mass are now
+  `q·charge_conv` [statC] and `m·mass_conv` [g]. These match the Gaussian
+  B/c and cm³ already used in the same routine, so that α equals the
+  Lapenta2017 rotation:
+  ```
+  q_cgs B_G /(m_cgs c) = q_SI B_T / m_SI
+  ```
+  Before the fix, raw SI q and m were used. NORM mode is unchanged.
+- **Magnetization current of guiding-centre species.** It is now the Galerkin
+  dipole deposit
+  ```
+  V J_c += c Σ_p m_p × ∇S_c(X_p),   m_p = −μ w b
+  ```
+  computed by `PIC::DepositionKernels::DepositMagnetizationCurrent`. The
+  previous closure gave −1/3 of `c ∇×M`.
+- **GC energy diagnostic.** It is now `½ m v∥² + μ|B|`, plus `½ m |v_E|²`
+  with the polarization drift ON (Phase 1c). The reported particle energy
+  counts each cell once; every deposit path used to count it 8 times (F24).
+- **B at the particle.** It is read through the interpolation stencil's own
+  cell pointers, which is correct at AMR coarse/fine interfaces (F23,
+  Phase 1c).
+- **GC corner second moments.** They now include the gyrotropic pressure
+  `w μ|B|(I − bb)`.
+
+**Caveat for SI mode.** The default (NEW) ECSIM right-hand side does not yet
+apply `E_conv`/`B_conv` to its E^n and curl-B^n terms (finding F18). SI mode is
+therefore usable only with `_PIC_ECSIM_MODE_LEGACY_` until that is fixed.
+
+Unit tables, the full discrete system, the remaining open findings and the
+verification list are in [`ecsim/README.md`](ecsim/README.md) and
+[`gyro/README.md`](gyro/README.md). The rationale is in
+`gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md`.
+
+## Particle–sphere contact in the movers (Phase 1c, 2026-11-29)
+
+Every mover that interacts with an internal body sphere now uses one kernel,
+`PIC::SphereContact::FirstContact` (`pic_sphere_contact.h`, finding F26):
+- Boris, through `PIC::Mover::RegisteredInternalSphereInteraction`;
+- Markidis2010, Lapenta2017 and the relativistic Boris, in their `_TARGET_`
+  branches and through the helper;
+- the guiding-centre movers (`pic_mover_guiding_center.cpp`,
+  `pic_mover_relativistic_guiding_center.cpp`, the explicit and implicit GC
+  movers in `gyro/gyro_mover.cpp`).
+
+The kernel returns the first entry point of the straight step
+x_init → x_final into the sphere. Before Phase 1c only the end point was
+tested: a step entering and leaving the sphere with both end points outside
+was missed, and the callback received the radial projection of an inside end
+point instead of the crossing point.
+
+The kernel keeps the established rules:
+- a step that starts inside the sphere is a contact only if it also ends inside
+  (radial projection of the end point);
+- a marker on the surface, or rounded just inside it, that moves outward is not
+  absorbed.
+
+Where x_init → x_final is not the straight step, the end-point test is kept:
+Boris and the guiding-centre mover with `_PIC_SYMMETRY_MODE__AXIAL_` rotate the
+final position into the y = 0 plane first. The relativistic guiding-centre
+mover now passes the contact point to its callback, where it used to pass the
+start point.
+
+`PIC::Mover::RegisteredInternalSphereInteraction` takes `xInit` as a new
+argument. `PIC::Mover::SphereContactPoint` exposes the classification.
+
+Tests:
+- `CORE-PIC-SPHERE-CONTACT-001`: the kernel against closed-form chord geometry;
+- `T4-BOUNDARY-BORIS-CHORD-001`: production Boris wiring;
+- the GCV-04 sphere case: GC mover wiring.
+
+Results of applications whose particles cross a sphere can change.
+
 ## T4/T5 validated physics seams
 
 The configured core-test application supplies uniform SI electric and

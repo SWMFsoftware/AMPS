@@ -6915,14 +6915,24 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
 
     int Boris(long int ptr, double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
 
+    //Contact of the step xInit -> xFinal with the sphere |x - center| = R (finding F26, Phase 1c; the geometry is
+    //PIC::SphereContact::FirstContact, src/pic/pic_sphere_contact.h).  Returns true when the straight step enters
+    //the sphere (first entry point) or ends inside it, and then replaces xFinal by the contact point on the sphere.
+    //xInit==NULL selects the end-point-only test (used where the stored xInit and xFinal are not the two ends of a
+    //straight step, e.g. after the rotation into the y=0 plane of _PIC_SYMMETRY_MODE__AXIAL_).  A non-finite
+    //position or R <= 0 stops the run.  Units: any consistent length unit.
+    bool SphereContactPoint(const double *xInit,double *xFinal,const double *center,double R);
+
     //Interaction of a particle with the first internal sphere registered in PIC::Mesh::mesh->InternalBoundaryList
-    //(centered at the sphere's OriginPosition, radius Sphere->Radius). When xFinal is inside the sphere the particle
-    //is moved onto the sphere surface and the sphere's ParticleSphereInteraction() is applied. Returns true when the
-    //particle was deleted (the caller returns _PARTICLE_LEFT_THE_DOMAIN_); newNode is set to the block of the (moved)
-    //particle location (NULL when it is outside the domain). Without a registered sphere only newNode is set.
+    //(centered at the sphere's OriginPosition, radius Sphere->Radius). When the step xInit -> xFinal enters the
+    //sphere or ends inside it (SphereContactPoint), xFinal is moved to the contact point on the sphere surface and
+    //the sphere's ParticleSphereInteraction() is applied. Returns true when the particle was deleted (the caller
+    //returns _PARTICLE_LEFT_THE_DOMAIN_); newNode is set to the block of the (moved) particle location (NULL when it
+    //is outside the domain). Without a registered sphere only newNode is set.  Before Phase 1c only the end point
+    //was tested (a chord through the sphere was missed and the callback got the radial projection of the end point).
     //Used by PIC::Mover::Boris() in every application, and by the other movers in applications without a target
     //(_TARGET_NONE_, e.g. CCMC), where their legacy test against _RADIUS_(_TARGET_) does not exist.
-    bool RegisteredInternalSphereInteraction(int spec,long int ptr,double *xFinal,double *vFinal,double dt,
+    bool RegisteredInternalSphereInteraction(int spec,long int ptr,const double *xInit,double *xFinal,double *vFinal,double dt,
         cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode);
 
     void BorisSplitAcceleration_default(double *accl, double *rotation, int spec,long int ptr,double *x,double *v,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>  *startNode);
@@ -10733,6 +10743,30 @@ namespace FieldSolver {
           void GetMagneticField(double *B,double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node);
           void GetMagneticFieldGradient(double *gradB,double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node);
 
+          // ---- Field access for the implicit guiding-centre (GC) response (L1 of src/pic/gyro/PHASE1_DESIGN.md §6) ----
+          // The ECSIM GC deposit (non-AVX ProcessCell, end of step n-1) and the GC push (Mover_ECSIM_Implicit, step n)
+          // must evaluate b, |B| and grad B at the same GC position from the same B memory with the same function;
+          // only then is the current assumed by the field solve equal to the current produced by the push (§4).
+          // Both functions are host-only (they search the AMR tree) and read the stored fields in their storage
+          // ("code") units: NORM -> normalized; SI -> B [T], grad B [T/m], E [V/m], x [m].
+          //
+          // B and gradB at x (code units of the stored field) from the B buffer at byte offset BOffset
+          // (CurrentBOffset or PrevBOffset), relative to MagneticField.RelativeOffset of each centre node.
+          // gradB[i][j] = dB_j/dx_i.  Algorithm: the existing GetMagneticFieldGradient method (centred differences
+          // of the trilinear cell-centred interpolant, half-cell steps, one-sided at domain faces), with B read
+          // from BOffset instead of byte offset 0.  Deterministic: the same arguments give bitwise-identical results.
+          // Requires the cell-centred B mode (_PIC_FIELD_SOLVER_B_CENTER_BASED_); any other BOffset, a NULL node,
+          // an empty interpolation stencil or both half-cell probes of a direction outside the domain (where
+          // GetMagneticFieldGradient returns a zero derivative) stops the run (exit) instead of returning a value.
+          void GetGCMagneticFieldAndGradient(double B[3],double gradB[3][3],double *x,
+                                             cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int BOffset);
+
+          // Corner-E interpolation at x (trilinear corner weights, code units) from the E time level at byte offset
+          // EOffset (CurrentEOffset or OffsetE_HalfTimeStep) relative to ElectricField.RelativeOffset.
+          // Same stencil and summation order as GetElectricField.  x must lie in node (else exit, as in the stencil
+          // builder); any other EOffset or an empty stencil (block not allocated) stops the run.
+          void GetGCElectricField(double E[3],double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int EOffset);
+
 class cCellData {
 public:
 
@@ -10824,7 +10858,7 @@ public:
   // original standalone/device caller and incomplete-geometry behavior.
   const double* CellSize;
   double CellVolume;
-  double** CenterFieldNodes;
+  double** CenterFieldNodes;   // not read since Phase 1c: centre B is read through the stencil cell pointers (F23)
   double** CornerFieldNodes;
 
   _TARGET_HOST_ _TARGET_DEVICE_
@@ -10880,6 +10914,18 @@ bool ProcessCell(int iCellIn,int jCellIn,int kCellIn,cTreeNodeAMR<PIC::Mesh::cDa
             extern double theta;
             extern double LightSpeed;
 
+            // Run-time guard for guiding-centre (GC) species coupled to ECSIM (proposal D1,
+            // src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md).  The GC + ECSIM coupling is EXPERIMENTAL:
+            // GC species are not in the implicit mass matrix (their current is explicit and lagged, which is
+            // linearly unstable for the E x B current), the GC movers read inconsistent field time levels and
+            // the Northrop v_par equation does not conserve energy.  UpdateJMassMatrix() therefore stops a run
+            // in which any species is a GC species, unless the coupling is explicitly allowed by
+            //   * setting AllowExperimentalGuidingCenterCoupling=true in the application/test driver, or
+            //   * the environment variable AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1 at run time.
+            // An allowed run prints a warning once.  Results of such runs are not physically qualified.
+            extern bool AllowExperimentalGuidingCenterCoupling;
+            void CheckGuidingCenterCouplingAllowed();
+
             //timing of the solver execution
             namespace CumulativeTiming {
               extern Debugger::cTimer UpdateJMassMatrixTime;
@@ -10908,6 +10954,115 @@ bool ProcessCell(int iCellIn,int jCellIn,int kCellIn,cTreeNodeAMR<PIC::Mesh::cDa
             // matrix operation for the matrix solver
             void matvec(double* VecIn, double * VecOut, int n);
             void PoissonMatvec(double* VecIn, double * VecOut, int n);
+
+            //-------------------------------------------------------------------------------------------------
+            // Control and report of the E-field linear solve (Phase 1b, src/pic/gyro/PHASE1B_SOLVER_DESIGN.md
+            // section 2; user documentation: src/pic/ecsim/README.md section 5).
+            //
+            // TimeStep() solves (I + (theta c dt)^2 curl curl + 4 pi theta dt M) x = b, x = E_conv dE, with
+            // Solver->SolveControlled() (srcInterface/LinearSystemCornerNode.h).  After every solve the true
+            // residual rho = ||b - A x||_2/||b||_2 (MPI-global, read only) is stored in LinearSolverReport.
+            // The settings below are set by drivers before PIC::TimeStep(); they have no input-file keys.
+            // Defaults reproduce the original solve bit for bit (one GMRES call, no preconditioner, nothing printed).
+            //-------------------------------------------------------------------------------------------------
+            enum class LinearSolverPreconditioner {
+              None,             //default: unpreconditioned GMRES (the original behaviour)
+              BlockJacobiMass,  //right preconditioner, per corner node P_c = I + (4 pi theta dt M)_cc, the self block of the
+                                //mass-matrix term taken from the assembled rows (A_ij - MatrixElementParameterTable[0])
+              BlockJacobiFull   //diagnostic: P_c = A_cc, the full self block (identity + curl-curl + mass-matrix terms)
+            };
+
+            enum class LinearSolverResidualPolicy {
+              Report,  //default: store rho in LinearSolverReport only; nothing is printed
+              Warn,    //also print one line (rank 0) for every solve that ends with rho > Tol (or non-finite)
+              Error    //stop the run (exit) when a solve ends with rho > Tol (or non-finite) after all restarts
+            };
+
+            enum class LinearSolverStatus {
+              NotRun,        //no solve yet
+              Converged,     //rho <= Tol
+              NotConverged,  //rho > Tol after all restarts
+              NonFinite      //rho is NaN or infinite (b, A or x contains non-finite values)
+            };
+
+            class cLinearSolverSettings {
+            public:
+              double Tol;          //relative tolerance of each GMRES call; <= 0 (default -1): PIC::CPLR::FLUID::EFieldTol (1e-6)
+              int MaxIterPerCall;  //max iterations (matvecs) per GMRES call; <= 0 (default -1): (int)PIC::CPLR::FLUID::EFieldIter (200)
+              int MaxRestarts;     //iterative-refinement restarts after the first GMRES call (default 0); must be >= 0.
+                                   //A restart solves A d = r to ||r - A d|| <= Tol ||b|| (tol_inner = Tol ||b||/||r||)
+              LinearSolverPreconditioner Preconditioner;  //default None
+              LinearSolverResidualPolicy ResidualPolicy;  //default Report
+
+              cLinearSolverSettings() {
+                Tol=-1.0,MaxIterPerCall=-1,MaxRestarts=0;
+                Preconditioner=LinearSolverPreconditioner::None,ResidualPolicy=LinearSolverResidualPolicy::Report;
+              }
+
+              double EffectiveTol() const;   //the tolerance actually used
+              int EffectiveMaxIterPerCall() const;  //the per-call iteration limit actually used
+              bool IsDefault() const;        //all five settings have their default values
+            };
+
+            class cLinearSolverReport {
+            public:
+              //---- the last solve
+              long int iSolve;             //0-based index of the last solve in this run (-1: none yet)
+              LinearSolverStatus Status;
+              double Tol;                  //effective settings used by the last solve
+              int MaxIterPerCall,MaxRestarts;
+              LinearSolverPreconditioner Preconditioner;
+              int nGmresCalls;             //GMRES calls (1 + restarts used)
+              int nRestarts;               //restarts used (= nGmresCalls - 1)
+              int nGmresIterations;        //GMRES iterations (matvecs made by GMRES) summed over the calls
+              int nCallsAtIterationCap;    //calls that stopped at MaxIterPerCall
+              std::vector<int> IterationsPerCall;
+              std::vector<double> RelativeResidualPerCall; //true rho of the accumulated x after each call
+              std::vector<double> TolPerCall;   //relative tolerance of each call: Tol, then tol_inner = Tol ||b||/||r|| (restarts)
+              double RhsNorm;              //||b||_2 (MPI-global; Gaussian/normalized units of E_conv*E)
+              double ResidualNorm;         //||b - A x||_2 (MPI-global)
+              double RelativeResidual;     //rho = ResidualNorm/RhsNorm (0 if both are 0, +inf if only RhsNorm is 0)
+              double RelativeResidualFirstCall;  //rho after the first GMRES call
+              long int nPreconditionerBlocks;    //global number of 3x3 blocks (0 without preconditioner)
+              double PreconditionerMinRcond;     //global min 1/(||P_c||_inf ||P_c^-1||_inf) (-1 without preconditioner)
+
+              //---- run-level summary (all solves of this run)
+              long int nSolves;
+              double MaxRelativeResidual;  //max rho (a non-finite rho counts as +inf)
+              long int MaxRelativeResidualSolve;  //iSolve of that maximum
+              int MaxGmresIterations;      //max per-solve nGmresIterations
+              int MaxGmresCalls;           //max per-solve nGmresCalls
+              long int TotalGmresIterations;
+              long int nNotConverged;      //solves with Status NotConverged
+              long int nNonFinite;         //solves with Status NonFinite
+
+              cLinearSolverReport() {
+                iSolve=-1,Status=LinearSolverStatus::NotRun;
+                Tol=0.0,MaxIterPerCall=0,MaxRestarts=0,Preconditioner=LinearSolverPreconditioner::None;
+                nGmresCalls=0,nRestarts=0,nGmresIterations=0,nCallsAtIterationCap=0;
+                RhsNorm=0.0,ResidualNorm=0.0,RelativeResidual=0.0,RelativeResidualFirstCall=0.0;
+                nPreconditionerBlocks=0,PreconditionerMinRcond=-1.0;
+                nSolves=0,MaxRelativeResidual=0.0,MaxRelativeResidualSolve=-1;
+                MaxGmresIterations=0,MaxGmresCalls=0,TotalGmresIterations=0,nNotConverged=0,nNonFinite=0;
+              }
+            };
+
+            extern cLinearSolverSettings LinearSolverSettings;
+            extern cLinearSolverReport LinearSolverReport;
+
+            const char* LinearSolverPreconditionerName(LinearSolverPreconditioner p);
+            const char* LinearSolverResidualPolicyName(LinearSolverResidualPolicy p);
+            const char* LinearSolverStatusName(LinearSolverStatus s);
+
+            //print the effective settings (rank 0) if they are not the defaults and were not printed before
+            void PrintLinearSolverSettingsIfNonDefault();
+
+            //BlockJacobiMass: the mass-matrix part of the assembled coefficient of element iElement of 'row'
+            //(UpdateMatrixElement(): A_ij = MatrixElementParameterTable[0] + 4 pi theta dt (*MatrixElementSupportTable[0]))
+            double LinearSolverMassTermOfElement(cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_,_PIC_STENCIL_NUMBER_+1,16,1,1>::cMatrixRow* row,int iElement);
+
+            //the E-field solve of TimeStep(): settings -> SolveControlled() -> LinearSolverReport -> ResidualPolicy
+            void SolveFieldLinearSystem();
 
             //construct the matrix stencil
             void GetStencil_Legacy(int i,int j,int k,int iVar,

@@ -449,6 +449,23 @@ void PIC::Mover::SetUserDefinedParticleMover(
 void PIC::Mover::DispatchParticleMover(
     long int ptr, double localTimeStep,
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node) {
+#if (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_) && \
+    (_PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_)
+  // Guiding-centre (GC) species with the ECSIM field solver (src/pic/gyro/PHASE1_DESIGN.md sections 2.5, 3, 4).
+  // The ECSIM deposit (non-AVX ProcessCell) puts every marker of a GC species into the implicit solve through
+  // the GC response (V_hat, A) of src/pic/gyro/gc_implicit_response.h.  The only push that produces the current
+  // assumed by that solve is PIC::GYROKINETIC::Mover_ECSIM_Implicit (same kernel, X, B memory, v_par and mu), so
+  // a GC marker is routed to it here, before the legacy macro or the user-defined callback below: any other mover
+  // (Lapenta2017, Boris, the explicit GC movers, an application callback) would break the consistency
+  // J_solve = J_push.  This branch also covers the injection paths that call DispatchParticleMover with a
+  // partial interval; Mover_ECSIM_Implicit stops the run for those (a partial GC push is not consistent with
+  // the implicit deposit).  All other particles take the unchanged path below.  The block is compiled only in
+  // ECSIM builds with _PIC_GYROKINETIC_MODEL_MODE_ ON, so every other build is unchanged.
+  if (PIC::GYROKINETIC::IsGuidingCenterSpecies(PIC::ParticleBuffer::GetI(ptr))==true) {
+    (void)PIC::GYROKINETIC::Mover_ECSIM_Implicit(ptr,localTimeStep,node);
+    return;
+  }
+#endif
 #if _PIC_LOCAL_TIME_STEP_FLUX_RESAMPLING_MODE_ == _PIC_MODE_ON_
   if (LocalTimeStepValidationMover!=NULL) {
     (void)LocalTimeStepValidationMover(ptr,localTimeStep,node);
@@ -735,6 +752,16 @@ void LapentaMultiThreadedMover(int this_thread_id,int thread_id_table_size) {
           ParticleData=_GetParticleDataPointer(ptr,ParticleDataLength,ParticleDataBuffer);
           ParticleList=PIC::ParticleBuffer::GetNext(ParticleData);
 
+#if (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_) && (_PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_)
+          // GC species: the push that matches the implicit GC deposit (see PIC::Mover::DispatchParticleMover).
+          // The function enforces _SINGLE_GLOBAL_TIME_STEP_ above, so the interval is TimeStepTable[0]; the
+          // list protocol of Mover_ECSIM_Implicit includes the _PIC_MOVER__MPI_MULTITHREAD_ (atomic) insertion.
+          if (PIC::GYROKINETIC::IsGuidingCenterSpecies(PIC::ParticleBuffer::GetI(ParticleData))==true) {
+            PIC::GYROKINETIC::Mover_ECSIM_Implicit(ptr,TimeStepTable[0],node);
+            continue;
+          }
+#endif
+
           PIC::Mover::Lapenta2017(ParticleData,ptr,&data);
         }
       }
@@ -791,6 +818,20 @@ _TARGET_DEVICE_ _CUDA_MANAGED_   double B_corner[(_TOTAL_BLOCK_CELLS_X_+1)*(_TOT
 void LapentaMultiThreadedMoverGPU() {
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,**BlockTable=PIC::DomainBlockDecomposition::BlockTable;
   int nlocal_blocks=PIC::DomainBlockDecomposition::nLocalBlocks;
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  // Guiding-centre species are not supported by the GPU particle mover (src/pic/gyro/PHASE1_DESIGN.md, scope):
+  // the device lambdas below call Lapenta2017 for every particle, which is not the push that matches the GC
+  // deposit, and the GC species table is host memory.  The check is made on the host, before any particle is
+  // moved, for every species flagged as GC.
+  for (int s=0;s<PIC::nTotalSpecies;s++) if (PIC::GYROKINETIC::IsGuidingCenterSpecies(s)==true) {
+    char msg[512];
+
+    snprintf(msg,sizeof(msg),"Error: species %d is a guiding-centre species: guiding-centre species are not supported by the GPU particle mover "
+        "(LapentaMultiThreadedMoverGPU); the implicit GC push PIC::GYROKINETIC::Mover_ECSIM_Implicit is host-only",s);
+    exit(__LINE__,__FILE__,msg);
+  }
+#endif
 
   int this_thread_id=0,thread_id_table_size=1;
   double MolMass[_TOTAL_SPECIES_NUMBER_],ElectricChargeTable[_TOTAL_SPECIES_NUMBER_],TimeStepTable[_TOTAL_SPECIES_NUMBER_];
