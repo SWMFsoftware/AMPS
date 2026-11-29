@@ -150,17 +150,16 @@ void SaveTable(Result& result, const std::string& name,
 // Its header's chart relation is D=(1-zeta^2)nu/(2 Gamma^2) in
 // plasma-frame seconds. Dividing by W_ref checks the candidate d [1/(J s)]
 // independently, including the time transformation and spectral measure.
-long double RcCoefficientError(const RC::Spectrum& spectrum,
-    const FWE::OneBinContext& context, double pitch, long double actual) {
+long double RcUnitDiffusion(const RC::Spectrum& spectrum,
+    const FWE::OneBinContext& context, double pitch) {
   const auto rc=RC::EvaluateResonance(spectrum,context.orbit,pitch);
   if (!rc.status.ok() || !rc.active || rc.bin!=context.settings.bin ||
       rc.helicity!=context.settings.helicity)
     throw std::runtime_error("RC normalization check did not select the declared bin");
   const long double gamma=context.orbit.waveGamma;
   const long double waveJ=spectrum.magneticEnergyJ[1][0];
-  const long double expected=(1.0L-pitch)*(1.0L+pitch)*rc.frequencyPerS/
+  return (1.0L-pitch)*(1.0L+pitch)*rc.frequencyPerS/
       (2*gamma*gamma*waveJ);
-  return std::fabs(actual-expected)/expected;
 }
 
 struct MeshResult {
@@ -168,6 +167,7 @@ struct MeshResult {
   long double hitUpper=0;
   long double exitTimeS=0;
   long double maxRcCoefficientError=0;
+  long double maxPlasmaRateError=0;
   long double maxStoredResidualJ=0;
   long double maxResidualOverBound=0;
 };
@@ -207,9 +207,29 @@ MeshResult EvaluateMesh(std::size_t inverseStep, bool wrongDrift=false) {
           (!prepared.plus.depletion || prepared.plus.state.magneticEnergyJ!=0)))
       throw std::runtime_error("one-bin proposal changed a dyadic neighbor or missed depletion");
     result.chain.rates[i]=prepared.rates;
-    const auto error=RcCoefficientError(spectrum,model,pitch,prepared.coefficients.d);
+    const long double unitDiffusion=RcUnitDiffusion(spectrum,model,pitch);
+    const auto error=std::fabs(prepared.coefficients.d-unitDiffusion)/unitDiffusion;
     if (!std::isfinite(error)) throw std::runtime_error("nonfinite RC coefficient check");
     result.maxRcCoefficientError=std::max(result.maxRcCoefficientError,error);
+
+    if (!wrongDrift) {
+      // D in plasma-frame s^-1 follows from the fixed-wave RC frequency and
+      // the actual stored W. For positive wave pitch, b/D is the log
+      // derivative of Jd, proportional to (1-zeta^2)/zeta within the bin.
+      // Check the absolute q±=D/h^2(1±h b/(2D)) on the declared dyadic mesh.
+      // A common time factor in the candidate D and b would pass a hit
+      // probability test and evade a loose exit-time convergence gate.
+      const long double zeta=pitch;
+      const long double beta=-2*zeta/((1-zeta)*(1+zeta))-1/zeta;
+      const long double rateScale=unitDiffusion*state.magneticEnergyJ/(step*step);
+      const long double expectedPlus=rateScale*(1+step*beta/2);
+      const long double expectedMinus=rateScale*(1-step*beta/2);
+      const long double rateError=std::max(
+          std::fabs(prepared.rates.plusPerS-expectedPlus)/expectedPlus,
+          std::fabs(prepared.rates.minusPerS-expectedMinus)/expectedMinus);
+      if (!std::isfinite(rateError)) throw std::runtime_error("nonfinite plasma-time rate check");
+      result.maxPlasmaRateError=std::max(result.maxPlasmaRateError,rateError);
+    }
 
     // A wrong probability generator can still conserve every accepted
     // represented-particle plus wave transfer. Measure that actual ledger
@@ -269,8 +289,13 @@ Result StoppedConvergence(Observable observable) {
     errors[k]=std::fabs(discrete-exact);
     Measure(result,"RC_per_magnetic_joule_relative_error"+suffix,
         mesh.maxRcCoefficientError,"1","<=",RcArithmeticGuard);
-    if (probability) Measure(result,"hit_absolute_error"+suffix,errors[k],"1","<=",ProbabilityBounds[k]);
-    else Measure(result,"exit_time_absolute_error"+suffix,errors[k],"s");
+    if (probability) {
+      Measure(result,"hit_absolute_error"+suffix,errors[k],"1","<=",ProbabilityBounds[k]);
+    } else {
+      Measure(result,"exit_time_absolute_error"+suffix,errors[k],"s");
+      Measure(result,"plasma_time_rate_relative_error"+suffix,
+          mesh.maxPlasmaRateError,"1","<=",RcArithmeticGuard);
+    }
     table << InverseSteps[k] << ',' << discrete << ',';
     if (k==0) {
       const auto sample=FF::SampleStoppedChain(mesh.chain,(mesh.chain.nodes.size()-1)/2,
@@ -340,11 +365,6 @@ Result WrongOrbitDrift() {
   return result;
 }
 
-void Restore(KeyedRandomStream& stream, const KeyedRandomStreamState& state) {
-  const auto status=stream.RestoreState(state);
-  if (!status.ok()) throw std::runtime_error("one-bin keyed-state restore: "+status.message);
-}
-
 void EncodeClockEvent(std::ostringstream& output, std::size_t event,
                       const FWE::OneBinStep& step) {
   // Hex-float encodings compare every numerical bit without comparing C++
@@ -364,6 +384,7 @@ void EncodeClockEvent(std::ostringstream& output, std::size_t event,
 
 struct PathTrace {
   std::string bytes;
+  std::string failure;
   std::size_t events=0, cuts=0;
 };
 
@@ -375,6 +396,15 @@ PathTrace TracePath(const FWE::OneBinContext& model, std::uint64_t seed,
   KeyedRandomStream random(seed,particle,ClockOperator,0);
   auto output=Table();
   PathTrace path;
+  // A rejected transition or an invalid checkpoint returned by the clock
+  // is failed physics-path evidence. Keep the trace through the last valid
+  // event, with its logical particle and event index for diagnosis.
+  const auto fail=[&](const std::string& reason) {
+    path.bytes=output.str();
+    path.failure="particle "+std::to_string(particle)+", event "+
+        std::to_string(path.events)+", "+reason;
+    return path;
+  };
   const std::size_t maximumEvents=128*(InverseSteps[0]/2)*(InverseSteps[0]/2);
   while (path.events<maximumEvents) {
     const auto complete=FWE::AdvanceOneBin(model,state,clock,random,full);
@@ -384,7 +414,7 @@ PathTrace TracePath(const FWE::OneBinContext& model, std::uint64_t seed,
     }
     if (complete.status.code!=FWE::JumpCode::Ok || !complete.jumped ||
         !(complete.clock.nowS>clock.nowS))
-      throw std::runtime_error("could not trace the stopped one-bin event: "+complete.status.message);
+      return fail("one-bin full step did not advance to an event "+complete.status.message);
     auto accepted=complete;
     if (cutAndRestart) {
       const long double start=clock.nowS;
@@ -399,27 +429,29 @@ PathTrace TracePath(const FWE::OneBinContext& model, std::uint64_t seed,
             waiting.clock.nowS!=cut || !(depth>0) ||
             waiting.state.wavePitch!=state.wavePitch ||
             waiting.state.magneticEnergyJ!=state.magneticEnergyJ)
-          throw std::runtime_error("one-bin cut failed to preserve the pending event");
+          return fail("one-bin cut failed to preserve the pending event");
         // Restore the persisted clock and RNG in fresh process-like values.
         // The anchor and deadline keep falling inside one constant-rate
         // interval from changing the physical timestamp or selected mark.
         state=waiting.state;
         clock=waiting.clock;
         random=KeyedRandomStream(seed,particle,ClockOperator,0);
-        Restore(random,waiting.random);
+        const auto restored=random.RestoreState(waiting.random);
+        if (!restored.ok()) return fail("cut returned an invalid keyed checkpoint "+restored.message);
         ++path.cuts;
       }
       accepted=FWE::AdvanceOneBin(model,state,clock,random,complete.clock.nowS);
       if (accepted.status.code!=FWE::JumpCode::Ok || !accepted.jumped)
-        throw std::runtime_error("restarted clock missed its exact event deadline");
+        return fail("restarted clock missed its exact event deadline");
     }
     EncodeClockEvent(output,path.events,accepted);
     state=accepted.state;
     clock=accepted.clock;
-    Restore(random,accepted.random);
+    const auto restored=random.RestoreState(accepted.random);
+    if (!restored.ok()) return fail("event returned an invalid keyed checkpoint "+restored.message);
     ++path.events;
   }
-  throw std::runtime_error("one-bin event clock path exceeded its declared work guard");
+  return fail("one-bin clock path exceeded its declared work guard");
 }
 
 Result ClockReproducibility() {
@@ -429,28 +461,39 @@ Result ClockReproducibility() {
   constexpr std::size_t particles=8;
   const auto model=FF::MakeStoppedContext(1.0/InverseSteps[0]);
   std::vector<PathTrace> first;
+  std::size_t failedPaths=0;
+  const auto trace=[&](std::size_t particle, bool restart) {
+    auto path=TracePath(model,result.seed,particle,restart);
+    if (!path.failure.empty() && ++failedPaths==1) result.message=path.failure;
+    return path;
+  };
   auto evidence=Table();
   evidence << "particle," << "event,time_s,pitch,magnetic_J,anchor_pitch,anchor_J,"
       "p_parallel_kg_m_per_s,p_perp_kg_m_per_s,clock_anchor_s,anchor_tau,rate_per_s,deadline_s,armed,"
       "random_schema,key,integer_state,has_spare,spare_normal\n";
   for (std::size_t particle=0;particle<particles;++particle) {
-    first.push_back(TracePath(model,result.seed,particle,false));
+    first.push_back(trace(particle,false));
     std::istringstream records(first.back().bytes);
     for (std::string row;std::getline(records,row);) evidence << particle << ',' << row << '\n';
   }
   std::size_t replayDifferences=0, cutDifferences=0, reorderedDifferences=0, cuts=0, events=0;
   for (std::size_t particle=0;particle<particles;++particle) {
-    const auto rerun=TracePath(model,result.seed,particle,false);
-    const auto restarted=TracePath(model,result.seed,particle,true);
-    replayDifferences+=rerun.bytes!=first[particle].bytes;
-    cutDifferences+=restarted.bytes!=first[particle].bytes;
+    const auto rerun=trace(particle,false);
+    const auto restarted=trace(particle,true);
+    const auto& original=first[particle];
+    replayDifferences+=!original.failure.empty() || !rerun.failure.empty() || rerun.bytes!=original.bytes;
+    cutDifferences+=!original.failure.empty() || !restarted.failure.empty() || restarted.bytes!=original.bytes;
     cuts+=restarted.cuts;
-    events+=first[particle].events;
+    events+=original.events;
   }
   for (std::size_t i=particles;i>0;--i) {
     const auto particle=i-1;
-    reorderedDifferences+=TracePath(model,result.seed,particle,false).bytes!=first[particle].bytes;
+    const auto reordered=trace(particle,false);
+    const auto& original=first[particle];
+    reorderedDifferences+=!original.failure.empty() || !reordered.failure.empty() ||
+        reordered.bytes!=original.bytes;
   }
+  Measure(result,"clock_path_invariant_failures",failedPaths,"count","<=",0);
   Measure(result,"fixed_seed_path_differences",replayDifferences,"count","<=",0);
   Measure(result,"split_restart_path_differences",cutDifferences,"count","<=",0);
   Measure(result,"reordered_particle_path_differences",reorderedDifferences,"count","<=",0);

@@ -254,15 +254,13 @@ JumpStatus StageTarget(const OneBinContext& context, const OneBinState& state,
       static_cast<long double>(target.state.magneticEnergyJ) - state.magneticEnergyJ;
 
   // A nonzero transfer must be independently visible, with its correct
-  // sign, in both storage domains and on the exchange wire. A scale-based
-  // rounding allowance never licenses a zero, flipped, or infinite debit.
+  // sign, in stored particle momentum and on the particle exchange wire.
+  // The magnetic energy audit below applies the same representability rule.
   if (!SameNonzeroSign(target.exchange.particleEnergyChangeJ,
                        target.canonicalEnergyChangeJ) ||
-      !SameNonzeroSign(target.exchange.magneticEnergyChangeJ, canonicalMagnetic) ||
       !SameNonzeroSign(target.encodedEnergyChangeJ, target.canonicalEnergyChangeJ) ||
       !SameNonzeroSign(target.encodedParallelMomentumChangeKgMPerS,
-                       target.canonicalParallelMomentumChangeKgMPerS) ||
-      !SameNonzeroSign(target.actualMagneticChangeJ, canonicalMagnetic)) {
+                       target.canonicalParallelMomentumChangeKgMPerS)) {
     return Result(JumpCode::Unresolved,
                   "nonzero prospective transfer is erased or changes sign at storage precision");
   }
@@ -297,6 +295,10 @@ JumpStatus StageTarget(const OneBinContext& context, const OneBinState& state,
                          std::fabs(context.constraintJ * deltaPitch) +
                          state.magneticEnergyJ) +
       exactDepletionError;
+  const auto magneticAudit = AuditOneBinMagneticTransfer(
+      state.magneticEnergyJ, target.state.magneticEnergyJ, target.canonicalEnergyChangeJ,
+      target.exchange.magneticEnergyChangeJ, target.magneticRoundoffBoundJ);
+  if (!magneticAudit.ok()) return magneticAudit;
   target.particleEnergyRoundoffJ =
       target.encodedEnergyChangeJ - target.canonicalEnergyChangeJ;
   target.particleMomentumRoundoffKgMPerS = target.encodedParallelMomentumChangeKgMPerS -
@@ -317,7 +319,6 @@ JumpStatus StageTarget(const OneBinContext& context, const OneBinState& state,
       !Positive(target.canonicalPseudomomentumRoundoffBoundKgMPerS) ||
       std::fabs(target.particleEnergyRoundoffJ) > target.particleEnergyRoundoffBoundJ ||
       std::fabs(target.particleMomentumRoundoffKgMPerS) > target.parallelMomentumRoundoffBoundKgMPerS ||
-      std::fabs(target.magneticRoundoffJ) > target.magneticRoundoffBoundJ ||
       std::fabs(target.totalEnergyResidualJ) > target.totalEnergyRoundoffBoundJ ||
       std::fabs(target.canonicalPseudomomentumResidualKgMPerS) >
           target.canonicalPseudomomentumRoundoffBoundKgMPerS) {
@@ -363,6 +364,27 @@ long double DrawDepth(Transport::KeyedRandomStream* random) {
 }
 
 } // namespace
+
+JumpStatus AuditOneBinMagneticTransfer(double beforeJ, double afterJ,
+                                       long double representedEnergyChangeJ,
+                                       double exchangeMagneticChangeJ,
+                                       long double roundoffBoundJ) {
+  // A shear Alfvén wave's total energy is 2 W. The canonical particle
+  // increment already includes the statistical weight, so its one debit
+  // is Delta W=-Delta K_rep/2. The exchange directly rounds that debit,
+  // while actual storage uses the difference of two rounded bin energies.
+  const long double expectedJ = -representedEnergyChangeJ / 2;
+  const long double actualJ = static_cast<long double>(afterJ) - beforeJ;
+  if (!Nonnegative(beforeJ) || !Nonnegative(afterJ) || !Nonnegative(roundoffBoundJ) ||
+      !SameNonzeroSign(actualJ, expectedJ) || !SameNonzeroSign(exchangeMagneticChangeJ, expectedJ) ||
+      std::fabs(expectedJ) > std::numeric_limits<double>::max() ||
+      exchangeMagneticChangeJ != static_cast<double>(expectedJ) ||
+      std::fabs(actualJ - expectedJ) > roundoffBoundJ) {
+    return Result(JumpCode::Unresolved,
+                  "prospective magnetic transfer does not store or encode the one-bin debit");
+  }
+  return JumpStatus();
+}
 
 PreparedOneBin PrepareOneBin(const RC::Spectrum& spectrum, RC::Branch branch,
                               const RC::Particle& orbitSource,
@@ -517,15 +539,8 @@ PreparedFiniteWaveStep PrepareFiniteWaveStep(const OneBinContext& context,
   if (!result.status.ok()) {
     return result;
   }
-  const long double total = result.rates.plusPerS + result.rates.minusPerS;
-  const long double plusFraction = result.rates.plusPerS / total;
-  // KeyedRandomStream draws from the binary64 open-unit grid. Both
-  // positive branches must remain selectable under the strict U<P_+
-  // mark comparison; an arbitrarily tiny mark cannot silently vanish.
-  constexpr long double MinimumDraw = Binary64Epsilon / 2;
-  if (!Positive(total) ||
-      (result.rates.plusPerS > 0 && result.rates.minusPerS > 0 &&
-       !(plusFraction > MinimumDraw && plusFraction <= 1 - MinimumDraw))) {
+  // Check mark resolution before any prospective transfer or clock draw.
+  if (!JumpMarkIsRepresentable(result.rates)) {
     PreparedFiniteWaveStep rejected;
     rejected.status = Result(JumpCode::Unresolved,
                              "positive one-bin mark is outside RNG resolution");

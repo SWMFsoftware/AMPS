@@ -18,8 +18,10 @@ canonical momentum must all be resolved before production qualification.
 tracks the stopped FWE01–FWE03 benchmarks, the one-bin constrained kernel
 and its FWE04–FWE09 gates, and the legacy two-branch comparison work.
 FWE01–FWE03 exercise the independent stopped references and numerical
-harness. The plan and [development status](../../STATUS.md) record the
-evidence and scope of each qualified phase.
+harness. The FWE03 absolute time can be recomputed with
+`python3 -B srcSEP/validation/physics/recompute_fwe03_exit_time.py` from the
+repository root with `mpmath` installed. The plan and development status
+record the evidence and scope of each qualified phase. [Status](../../STATUS.md)
 
 The source-owned finite-amplitude experiment is documented in
 [FINITE_AMPLITUDE_RESPONSE_STUDY.md](FINITE_AMPLITUDE_RESPONSE_STUDY.md).

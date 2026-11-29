@@ -112,6 +112,13 @@ struct PreparedFiniteWaveStep {
   OneBinTarget minus, plus;
 };
 
+// Audit the prospective magnetic stores and exchange wire against
+// Delta W=-Delta K_rep/2, in joules. The bound covers storage rounding.
+JumpStatus AuditOneBinMagneticTransfer(double beforeJ, double afterJ,
+                                       long double representedEnergyChangeJ,
+                                       double exchangeMagneticChangeJ,
+                                       long double roundoffBoundJ);
+
 // Both neighbor geometries define the generator. Only positive-rate
 // transfers are staged, before any optical-depth or event-mark draw.
 PreparedFiniteWaveStep PrepareFiniteWaveStep(const OneBinContext& context,

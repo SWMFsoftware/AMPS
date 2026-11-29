@@ -181,17 +181,100 @@ probes are under `/tmp/sep-a1-audit.bGmYmN/`. The linked command selected
   limits. A positive mark probability of approximately `8.67e-19` is below
   the smallest keyed uniform draw, and a positive integrated hazard of
   approximately `1.58e-30` leaves a unit residual unchanged. Both attempts
-  currently return success. These cases remain open outside the A1 fixture.
+  returned success in the audited revision.
 - Both FWE03 quadratures share an integrand. An isolated mutation that
   doubled the affine wave constraint halved both exit-time results to
   approximately `872.7017 s` while FWE03 still reported PASS. The independent
   integrating-factor calculation confirms the current unmodified result.
-  This is a coverage gap for a common normalization error.
+  This exposed a coverage gap for a common normalization error.
 - The routine manifest still includes CV10–CV12. The legacy turbulence
   core and its CLI/source checks passed again with
   `make -C srcSEP test-turbulence-core-unit` (23/23 descriptors).
   Scalar IV06 remains Extended. The paired legacy/four-spectrum comparison
   is still tracked in validation plan section 6.4.
+
+#### A1 and A2 review fixes
+
+The FWE01 sampler rejects either positive mark outside the keyed uniform
+grid and a positive cut that leaves the residual hazard unchanged. Rejection
+preserves state and RNG. The original sampler admitted all three controls.
+FWE02 now reconstructs `b(0) = 2 b(h) - b(2 h)` from the first two interior
+rate pairs. It recovers `1 J/s` on each mesh. Both FWE03 Green quadratures
+agree within `2e-19` relative with the separately integrated backward ODE
+value `1745.40339054417363888 s`. Doubling the affine constraint in the
+reference makes both ODE comparisons fail at `0.5` relative error.
+
+FWE04 exercises the staging audit with doubled stored and wire debits.
+FWE06 compares absolute plasma-time rates on each of the three meshes.
+The largest relative error is `4.58e-16` against `128` binary64 epsilons.
+FWE08 passes 28 boundary and failure checks, including six unequal-stencil
+cases across both branches and both finite empty-bin pauses. The largest
+unequal-stencil moment residual is `5.26e-6` of its roundoff bound. FWE09
+replays 1,624 events across 4,872 cuts with zero path differences and records
+clock-invariant violations as FAIL. The review's original strict metrics
+match numerically except for the expanded FWE08 check count and the replaced
+FWE02 drift metrics.
+
+The unmutated review control passed all six A2 cases. Each of its 11
+mutations exited 1 with at least one FAIL and zero ERRORs. FWE08 detected
+the swapped unequal stencil (M3) and the finite-pause random draw (M11).
+FWE06 detected the common `Gamma` time factor (M8). FWE09 reported FAIL for
+the halved deadline (M4) and re-anchoring at cuts (M5). The reviewed seed
+and all previously frozen tolerances were retained.
+
+FWE01–FWE09 passed **9/9** in strict C++11, **9/9** with ASan/UBSan, and
+**9/9** in each of the one-rank and two-rank native campaigns. All ten
+native CSV tables were byte-identical across the layouts and ranks. The
+orchestrator step passed **9/9**. RC, FCT and legacy turbulence source gates
+passed **6/6**, **9/9**, and **23/23**. Routine wiring, fixture protocol,
+and orchestrator unit tests passed **10/10**, **13/13**, and **52/52**.
+The documentation check detected pre-existing Python bytecode in the working
+tree. In a clean source export the documentation, warning, and sanitizer
+checks passed. Its optional static analyzer was skipped under GCC 9.4.
+
+The native catalog matches all 231 routine IDs, including CV10–CV12.
+Each of those three software regressions passed in the linked validation-case
+workflow. The explicit scalar IV06 diagnostic passed with its retirement
+label and remains Extended. Both legacy local-evolution selections exited
+through the production closure preflight. The original dated decisions
+are recorded separately from the subsequent direction to keep both models.
+The paired comparison and production qualification remain open.
+
+Evidence is under `/tmp/sep-fwe-review-fixes.XqNAHT/`. The isolated build
+uses AMPS `352d9f0c6f9d1572d6982f5cc636adfe8309398a` plus the FWE changes,
+GCC 9.4, Open MPI 4.0.3, and one OpenMP thread per rank. The compiled source
+copies match the working source. `source-and-exe-sha256.txt` records the
+source and executable hashes. No observational data are required for these
+controlled tests. Commands from the repository root, with the native
+configuration and MPI commands run in the isolated `AMPS` export:
+
+```sh
+campaign=/tmp/sep-fwe-review-fixes.XqNAHT
+SRCSEP_REPORT_DIR="$campaign/source" make -C srcSEP test-finite-wave-energy-unit
+make -C srcSEP test-resonant-collision-unit test-frozen-collision-transaction-unit test-turbulence-core-unit
+/usr/bin/python3 -B srcSEP/validation/physics/recompute_fwe03_exit_time.py
+python3 -B "$campaign/review-mutation/mutate.py"
+python3 -B srcSEP/test/test_routine_wiring.py
+python3 -B srcSEP/test/test_routine_fixtures.py
+python3 -B tools/test_sep_test_orchestrator.py
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build --only finite-wave-energy --output-dir "$campaign/orchestrator"
+make -C "$campaign/clean-doc/srcSEP" test-documentation-unit
+OMP_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/run_tests.py --amps "$campaign/AMPS/amps" \
+  --validation-case CV10 --validation-case CV11 --validation-case CV12 \
+  --validation-case IV06 --plot none --output-dir "$campaign/legacy"
+(cd "$campaign/AMPS" &&
+  ./Config.pl -install -application=test/sep_reduced_front__field_line -spice-path=nospice -openmp=on &&
+  make -j20 amps)
+cd "$campaign/AMPS"
+export OMP_NUM_THREADS=1
+for n in 1 2; do
+  mpiexec -n "$n" ./amps --test-group FWE --test-output "$campaign/native-n$n" \
+    --test-json "$campaign/native-n$n.json" --test-junit "$campaign/native-n$n.xml"
+done
+mpiexec -n 1 ./amps --list-tests
+timeout 20 mpiexec -n 1 ./amps --turbulence-source self-consistent-integrated --coupling off
+timeout 20 mpiexec -n 1 ./amps --turbulence-source self-consistent-spectral --coupling off
+```
 
 ## Real-event SEP tests, 2013-04-11 event, 2026-11-25
 

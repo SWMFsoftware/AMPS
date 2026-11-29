@@ -2210,11 +2210,13 @@ per-build JSON, JUnit, and CSV tables under a particular parent directory.
 
 FWE01 checks the absorbing normal form against its exact continuum and
 discrete harmonic-tail references and a keyed sampling estimate on the
-coarsest mesh. FWE02 detects the wrong total derivative from its exit
-probabilities while its energy ledger closes. FWE03 cross-checks the
-one-bin scale, speed, and exit-time reference, including approach to zero
-stored magnetic energy. The tests use controlled equations with SI
-energy and plasma-frame time.
+coarsest mesh. It rejects positive marks outside the keyed RNG grid and
+cuts whose hazard cannot reduce the stored residual. FWE02 detects the
+wrong total derivative from its exit probabilities and reconstructed
+interior drift as the energy ledger closes. FWE03 checks the one-bin scale,
+the approach to zero stored magnetic energy, and the absolute exit time
+against an independent backward ODE reference. The tests use SI energy
+and plasma-frame time.
 
 In a configured SEP build, use `./amps --test-group FWE --test-output PATH`
 and `mpiexec -n 2 ./amps --test-group FWE --test-output OTHER_PATH` for
@@ -2223,13 +2225,16 @@ FWE01 uses identical logical path keys regardless of rank. These
 benchmarks qualify the stopped harness and reference calculations.
 
 FWE04–FWE09 exercise the private one-bin proposal. They check represented
-particle and stored-wave ledgers, exact depletion, agreement with the
-independent stopped scale/speed reference, rejection of a wrong drift, and
-replay of event timestamps and keyed draws across cuts. FWE05 and FWE06
+particle and stored-wave ledgers, exact depletion, unequal-step moments,
+finite empty-bin pauses, agreement with the independent stopped scale/speed
+reference, and rejection of a wrong drift. FWE05 and FWE06
 sample the candidate generators on the coarsest pitch mesh using the
 stopped-chain harness and solve the same rates deterministically on every
-mesh. These callbacks verify the one-bin kernel; native publication and
-shared-wave coupling have their own later gates.
+mesh. FWE06 checks each absolute rate in plasma-frame time against the
+fixed-wave RC normalization and independent drift ratio. FWE09 verifies
+the candidate event clock through exact split/restart replay. These callbacks
+verify the private one-bin kernel. Native publication and shared-wave
+coupling have their own later gates.
 
 ## Paired fresh-process native checkpoint gate
 

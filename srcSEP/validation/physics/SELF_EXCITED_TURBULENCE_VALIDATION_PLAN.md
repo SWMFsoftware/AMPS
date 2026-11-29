@@ -1,4 +1,4 @@
-# Self-excited Alfvén turbulence: validation plan for the next steps
+# Self-excited Alfvén turbulence validation plan
 
 Written 2026-11-28. The plan records predeclared gates and the evidence
 for completed phases. The user accepted its decisions on 2026-11-28 (section 7): the test
@@ -62,9 +62,9 @@ B5 keep per-case metric values in the nightly archive
    paired comparisons: prepare both paths and run a reviewed common case (section 6.4)
 ```
 
-Only A1 and A2 are specified in full here; they are the next steps. A3–A6 are
-listed with their entry conditions so that the design can be reviewed as a
-whole, and each needs its own detailed plan and approval before it starts.
+A1 and A2 are specified in full here and have passed their controlled gates.
+A3 is the next Track A phase. A3–A6 are listed with their entry conditions,
+and each needs its own detailed plan and approval before it starts.
 
 ## 2. Conventions common to every new test
 
@@ -132,7 +132,7 @@ existing component families (RC, FCT, WN):
   Monte-Carlo estimate, standard error, reference, error) as CSV under the
   runner's report directory and lists it in `Result::artifacts`.
 
-## 3. Phase A1: stopped references and the normal-form harness (next step)
+## 3. Phase A1: stopped references and the normal-form harness
 
 Design reference: section 8, table rows 1–2, and section 8.1; section 9 (a).
 
@@ -318,6 +318,9 @@ frozen gates. No sampled or candidate solver output enters their derivation.
     `1e-12` relative error and satisfies both frozen order intervals, the
     finest error bound, and strict decrease on every refinement;
   - no path leaves `[0, M]`; every path ends on an endpoint.
+  - a positive mark probability outside the keyed RNG grid or a positive
+    cut that cannot reduce the stored residual hazard returns
+    `UnresolvedCoefficient` with the clock, node, and RNG unchanged.
 - Seeds: `TestSeed(default, FWE01 purpose)`; one stream per path.
 - Failure modes caught: a wrong rate normalization, a missing absorbing mass at
   `W = 0`, a hidden reflection, a clock that draws marks before the hazard
@@ -328,9 +331,12 @@ frozen gates. No sampled or candidate solver output enters their derivation.
   of design section 2.2, which conserves energy as well as the correct one.
 - Procedure: FWE01 harness with the 3.2 wrong-drift rates on the same meshes.
 - PASS condition: the wrong generator **fails** FWE01's discrete hit-probability
-  criterion on every mesh, its hit probability moves away from `3/4` on
-  refinement, and its zero-state drift is positive; its per-jump energy ledger
-  is balanced (recorded, showing that conservation alone does not decide).
+  criterion on every mesh, and its hit probability moves away from `3/4` on
+  refinement. The extrapolated interior drift at `W = 0` must recover the
+  prescribed positive `q` within `1e-12` relative. Reconstruct the drift as
+  `b(W_i) = h (q_plus - q_minus)` and use `b(0) = 2 b(h) - b(2h)`.
+  The stopped endpoint still has zero outgoing rates. The per-jump energy
+  ledger closes.
 - This test passes when the control is detected; if the wrong generator passes
   FWE01, FWE02 fails.
 
@@ -343,6 +349,12 @@ frozen gates. No sampled or candidate solver output enters their derivation.
   - `P_r` from `s` vs `ln(5/4)/ln(15/7)`: ≤ `1e-14` relative;
   - `T(zeta0)` from the two quadratures: relative difference ≤ `1e-12`, each
     within its own error estimate;
+  - each quadrature agrees to `1e-12` relative with the independent backward
+    ODE result `1745.403390544173638879546124128338868024 s`. Recompute
+    this result with `python3 -B srcSEP/validation/physics/recompute_fwe03_exit_time.py`
+    using `mpmath`. The script solves `((J d) T')' = -J/W` via one analytic
+    integral and numerical integration of the first-order equation. This
+    checks the time normalization shared by the two Green quadratures;
   - accessibility: the integrand `G J/W` is bounded on `[l, r)` and its limit
     at `r` is finite (A1.4);
   - independence: the reference sources do not include or link RC/FCT/kernel
@@ -512,7 +524,9 @@ a spread of states including nonunit weights, explicitly check
 `|Delta K_rep + 2 Delta W|` against a declared operand-based roundoff bound.
 Check canonical pseudomomentum against its own operand-based bound, and
 recompute the represented increments from the actual stored momenta and bin.
-A deliberately double-weighted debit must fail. Every accepted state has
+A deliberately double-weighted debit must fail. The kernel's pre-draw audit
+also rejects a doubled stored debit and a doubled exchange-wire debit in
+separate controls on a positive bin. Every accepted state has
 `W >= 0`, both rates are nonnegative, and the encoded-momentum energy agrees
 with the canonical increment within its stated rounding bound. A nonzero
 transfer that disappears at storage precision is Unresolved.
@@ -520,14 +534,21 @@ transfer that disappears at storage precision is Unresolved.
 **FWE05 — hit probability with the real coefficients.** Section 3.3
 problem; meshes `h = 1/64, 1/128, 1/256` on `[l, r]`; deterministic discrete
 `P_r,h` on each, and 65,536 keyed paths on the coarsest mesh `h = 1/64`.
+The A1 sampler draws those paths from A2's rate table. FWE09 verifies the
+A2 event clock and restart path.
 Acceptance: Monte-Carlo within 6 binomial standard errors of `P_r,h` on that
 mesh; `P_r,h` converges to
 `0.2927854935781266...` with the A2.6 order; the finest error ≤ the A2.6 bound.
 
-**FWE06 — exit time and normalization.** Same runs; the
-deterministic and Monte-Carlo mean exit times against the FWE03 quadrature
-`T(zeta0)`; acceptance as FWE05 with sample standard errors. This is the test
-that detects a wrong `A0`, `V`, `Delta k`, weight or time frame.
+**FWE06 — exit time and normalization.** On the same meshes, compare the
+deterministic mean exit time with the FWE03 `T(zeta0)` using the A2.6 bounds.
+The A1 Monte-Carlo sampler uses the A2 rate table and must agree with the
+discrete exit time within six sample standard errors on the coarsest mesh.
+At every interior node, compare the absolute rates in plasma time with
+`q_plus/minus = (D/h^2) (1 +/- h b/(2D))` to within `128` binary64 epsilons
+relative. Use `D = W (1-zeta^2) nu_RC/(2 Gamma^2 W_ref)` from the fixed-wave
+RC frequency and `b/D = -2 zeta/(1-zeta^2) - 1/zeta` from the scale law.
+This also detects a common time factor that leaves hit probabilities intact.
 
 **FWE07 — wrong drift with the real coefficients.** The kernel run
 with `b_total = b_fixed - a d` (design section 2.2), which adds an extra `1/W`
@@ -535,8 +556,11 @@ to the scale derivative. PASS when FWE05's criteria reject it on every mesh;
 its energy ledger is balanced and recorded.
 
 **FWE08 — depletion and typed failures.** `W = 0` gives zero rates,
-no event and no random draw; a depletion target lands on `W = 0` exactly;
-infeasible or unresolvable steps return Unresolved with the stream state and
+no event and no random draw. A finite cut advances time without consuming
+hazard or randomness for both unarmed and armed clocks. A depletion target
+lands on `W = 0` exactly. On both branches, verify the first and second rate
+moments at depletion offsets `h/4`, `h/2`, and `3h/4`. Infeasible or
+unresolvable steps return Unresolved with the stream state and
 all inputs unchanged; non-finite input, zero or negative weight, a pitch
 outside the connected support, a zero-power gap and a helicity or bin
 mismatch return explicit failures.
@@ -545,21 +569,22 @@ mismatch return explicit failures.
 byte-identical paths; cutting a path at arbitrary times (outer steps, saving
 and restoring the stream and residual optical depth) gives the identical path;
 evaluating particles in a different order gives identical per-particle paths.
+A violated path or checkpoint invariant returns FAIL with particle and event
+context. Fixture setup and report I/O failures return ERROR.
 
 ### 4.4 Exit gate of A2
 
 FWE04–FWE09 PASS (strict, ASan/UBSan, native one and two ranks) with the A2.6
 orders frozen in advance. This verifies the one-bin constrained kernel against
-independent references. It does not qualify interfaces between bins, two
-branches sharing waves, weight convergence, material/WKB coupling or native
-publication; those are A3–A6.
+independent references. A3–A6 cover interfaces between bins, shared waves,
+weight convergence, material/WKB coupling, and native publication.
 
-**Result.** All six cases passed each source and linked gate. The finest
+All six cases passed each source and linked gate. The finest
 hit-probability and exit-time errors were `1.56944e-7` and `13.59810 s`,
 with observed orders within the frozen A2.6 bounds. FWE04 audited all
 65,536 accepted transfers and rejected the doubled debit. FWE08 passed
-all 20 checks and FWE09 reproduced 1,624 events across 4,872 cut/restore
-operations. [Commands and evidence](../../STATUS.md#finite-wave-energy-verification-and-scalar-iv06-disposition)
+all 28 checks after the review additions. FWE09 reproduced 1,624 events
+across 4,872 cut/restore operations. [Commands and evidence](../../STATUS.md#a1-and-a2-review-fixes)
 
 ## 5. Later phases of Track A (outline, each needs its own plan)
 
@@ -568,7 +593,7 @@ operations. [Commands and evidence](../../STATUS.md#finite-wave-energy-verificat
 | A3 | 4 items 2–3; 8 rows "Two nonempty bins", "Empty band and 90-degree gap"; 9 (c) | Weak transmission law at every k and helicity edge (the divergence form of a piecewise `D`); sharp two-bin reference from the original PDE; no flux through disconnected support. | A2 gate. |
 | A4 | 4 item 4; 6; 8 rows "Two branches sharing waves", "Finite weight sequence"; 9 (d) | Both branches in one phase space, re-rating every particle that shares a changed bin, the exact small master-equation reference; weight convergence `sum w^2 -> 0` at fixed physical density. | A3 gate. |
 | A5 | 5; 6; 9 (e) | The phase-population finite-volume system (Option B) as the independent continuum reference; chronology with material transport, WKB work and boundary supply; outer-splitting convergence. | A4 gate. |
-| A6 | 7; 9 (f) | One native transaction staging particle phase, RNG and clock state, the four-spectrum owner, geometry identities and external ledgers before an atomic publication; the run-level policy after Unresolved (open decision) must be selected first. | A5 gate; Unresolved policy decided; native admission of the Stage 12 SWCME1D `SHOCK_ONLY` background. |
+| A6 | 7; 9 (f) | One native transaction staging particle phase, RNG and clock state, the four-spectrum owner, geometry identities and external ledgers before an atomic publication. The initial qualification run stops on Unresolved per decision 7.6. | A5 gate and native admission of the Stage 12 SWCME1D `SHOCK_ONLY` background. |
 
 After A6: the coupled step 6 of the WAVE_EVOLUTION qualification sequence on
 the Stage 12 profile, the CP05 native exchange gates, and an IV06-equivalent
@@ -578,6 +603,9 @@ reducing streaming against a one-way control, total-energy gate), which needs
 its own approved ID.
 
 ## 6. Track B: legacy two-branch model for cross-model validation
+
+The 2026-11-28 plan originally scoped Track B to the retained two-branch
+regression baseline. The later direction in section 7 adds paired comparison.
 
 The legacy model retains integrated `E+/E-`, branch-major `E+/-(k)`, and
 their particle-wave coupling paths. Maintain both representations for
@@ -700,7 +728,12 @@ linked tests, not only these cases.
    qualification the run stops with that error. Automatic particle splitting
    is a population-control action with its own lineage and weight rules and
    would come with its own tests.
+
+### Later user direction
+
 7. **Maintain two self-excited models.** Qualify the four-spectrum model for
    production and maintain the legacy two-branch model for cross-model
-   validation. Section 6.4 records the comparison work. The legacy model's
-   maintenance continues independently of the scalar IV06 fixture's status.
+   validation and software regression. Section 6.4 records the comparison
+   work. The legacy model's maintenance continues independently of the
+   scalar IV06 fixture's status. Production preflight still rejects local
+   evolution and particle-wave exchange pending the native closure gate.

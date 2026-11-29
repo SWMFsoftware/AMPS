@@ -411,8 +411,9 @@
         "Resolve physical energy and exchange laws.",
         "Establish native persistent ownership, one-time SWMF handoff, pending transactions, remap/restart, and complete signed source/sink accounting.",
         "Component checkpoints and ledgers do not establish application-level persistence or physical particle-wave closure.",
-        "2026-11-28 user decisions (FINITE_WAVE_ENERGY_COLLISION_DESIGN.md section 10): the four-spectrum coupling uses weighted native particles with the constrained interacting jump approximation (section 4); the phase-population finite-volume system (section 5) supplies its independent continuum reference. The first coupled case uses the approved Stage 12 SWCME1D SHOCK_ONLY material profile (WAVE_EVOLUTION_CONTRACT_REVIEW.md).",
-        "Maintain both models. Track A qualifies the four-spectrum closure for production. Track B maintains the integrated and wave-number-resolved legacy two-branch paths for cross-model validation and software regression. The first paired comparison requires review of the model representation, common domain and inputs, normalization, and metrics (SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6.4)."
+        "Historical record. 2026-11-28 user decisions (FINITE_WAVE_ENERGY_COLLISION_DESIGN.md section 10): the four-spectrum coupling uses weighted native particles with the constrained interacting jump approximation (section 4); the phase-population finite-volume system (section 5) is built only as its independent continuum reference. The first coupled case uses the approved Stage 12 SWCME1D SHOCK_ONLY material profile (WAVE_EVOLUTION_CONTRACT_REVIEW.md). The two-branch model is a regression baseline only.",
+        "Historical record. Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md - Track A phases A1-A6 for the four-spectrum exchange law, Track B for the retained two-branch baseline.",
+        "2026-11-28 follow-up. Maintain both models. Track A qualifies the four-spectrum closure for production. Track B maintains the integrated and wave-number-resolved legacy two-branch paths for cross-model validation and software regression. The first paired comparison requires review of the model representation, common domain and inputs, normalization, and metrics (SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6.4). Production preflight still rejects local evolution and particle-wave exchange pending the native closure gate."
       ],
       "clarification_dependencies": [
         "Q01",
@@ -887,7 +888,8 @@
       "registered_release_status": "not-specified",
       "unmet_or_unverified_gates": [
         "Registration and source presence are established; a requirement-by-requirement implementation audit and current independent/native completion evidence remain necessary.",
-        "Maintain CV10 as a software regression of the legacy two-branch model. Audit it against its original acceptance gate and run it in the linked routine suite. Track B section 6.4 describes future paired comparisons using the legacy model.",
+        "Historical record. 2026-11-28 user decision: the retained two-branch model (integrated E+/E- and branch-major E+/-(k) with the legacy growth/reflection/cascade adapters) is a regression baseline only, not a production closure. Audit this case against its original acceptance gate, run it natively and in the routine sep runner; production preflight continues to reject the model.",
+        "2026-11-28 follow-up. Maintain CV10 as a software regression of the legacy two-branch model. Audit it against its original acceptance gate and run it in the linked routine suite. Track B section 6.4 describes future paired comparisons using the legacy model.",
         "Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6 - audit: invariant and refinement checks cover spectral bin 0 only and are pooled; the positivity check cannot fail (the case does not export the production limiter counter); variable-speed advection is missing."
       ],
       "clarification_dependencies": []
@@ -922,7 +924,9 @@
       "registered_release_status": "not-specified",
       "unmet_or_unverified_gates": [
         "Registration and source presence are established; a requirement-by-requirement implementation audit and current independent/native completion evidence remain necessary.",
-        "Maintain CV11 as a software regression of the legacy two-branch model. Audit it against its original acceptance gate and run it in the linked routine suite. Track B section 6.4 describes future paired comparisons using the legacy model.",
+        "Historical record. 2026-11-28 user decision: the retained two-branch model (integrated E+/E- and branch-major E+/-(k) with the legacy growth/reflection/cascade adapters) is a regression baseline only, not a production closure. Audit this case against its original acceptance gate, run it natively and in the routine sep runner; production preflight continues to reject the model.",
+        "Historical record. Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6 - audit: the case computes the growth increment itself; resonant-bin mapping is absent from the retained model; the temporal-order check measures the case's own quadrature.",
+        "2026-11-28 follow-up. Maintain CV11 as a software regression of the legacy two-branch model. Audit it against its original acceptance gate and run it in the linked routine suite. Track B section 6.4 describes future paired comparisons using the legacy model.",
         "Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6 - audit: the case computes the growth increment itself and supplies the active bin; the temporal-order check measures the case's own quadrature."
       ],
       "clarification_dependencies": []
@@ -957,7 +961,8 @@
       "registered_release_status": "not-specified",
       "unmet_or_unverified_gates": [
         "Registration and source presence are established; a requirement-by-requirement implementation audit and current independent/native completion evidence remain necessary.",
-        "Maintain CV12 as a software regression of the legacy two-branch model. Audit it against its original acceptance gate and run it in the linked routine suite. Track B section 6.4 describes future paired comparisons using the legacy model.",
+        "Historical record. 2026-11-28 user decision: the retained two-branch model (integrated E+/E- and branch-major E+/-(k) with the legacy growth/reflection/cascade adapters) is a regression baseline only, not a production closure. Audit this case against its original acceptance gate, run it natively and in the routine sep runner; production preflight continues to reject the model.",
+        "2026-11-28 follow-up. Maintain CV12 as a software regression of the legacy two-branch model. Audit it against its original acceptance gate and run it in the linked routine suite. Track B section 6.4 describes future paired comparisons using the legacy model.",
         "Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6 - audit: uncoupled controls call no operator; the particle reservoir is far smaller than the exchanged energy; no sampling uncertainty is predicted."
       ],
       "clarification_dependencies": []
@@ -1231,7 +1236,9 @@
         "Current wave state uses integrated energy; resonant_bin is hard-coded as 3 in model output, reference, and scorer. Local B/rigidity resonance and resolved spectral localization are not calculated.",
         "Growth is a prescribed scalar expression; a separate scalar reservoir is decremented by the applied source while simulated particles evolve pitch only at fixed momentum. This closure is not a demonstrated transfer of actual particle kinetic energy.",
         "Complete independent particle/time/segment/k-bin/seed refinements, physical resonance, and native causal exchange using the agreed energy and growth laws.",
-        "B4 moves the scalar IV06 fixture to Extended diagnostic use. The legacy two-branch model is maintained independently for controlled cross-model validation (Track B section 6.4).",
+        "Historical record. 2026-11-28 user decision: the retained two-branch model (integrated E+/E- and branch-major E+/-(k) with the legacy growth/reflection/cascade adapters) is a regression baseline only, not a production closure. Rewrite this case with a computed local resonance (no hard-coded bin) and actual particle energy transfer, or retire it; production preflight continues to reject the model.",
+        "Historical record. Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6 - audit: resonant bin hard-coded as 3 in output and scorer, prescribed scalar growth, fixed-momentum scattering; recommended: retire the scalar implementation as evidence and meet IV06 with the four-spectrum model after phase A6.",
+        "2026-11-28 follow-up. B4 moves the scalar IV06 fixture to Extended diagnostic use. The legacy two-branch model is maintained independently for controlled cross-model validation (Track B section 6.4).",
         "Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 6 - audit: resonant bin hard-coded as 3 in output and scorer, prescribed scalar growth, fixed-momentum scattering. The four-spectrum model addresses the IV06 requirement after phase A6."
       ],
       "clarification_dependencies": [
@@ -1849,6 +1856,7 @@
         "Legacy isotropic MFP reset, fixed-plasma-momentum Dmumu kick, aggregate-power reconstruction and heuristic growth/reflection do not qualify the adopted closure. Dependent production runs reject explicitly; diagnostic fixtures retain unqualified metadata.",
         "Controlled WKB01-08 now implement signed-characteristic reservoirs, spectral ray transfer, exact external energy/action accounts and background side/cap work; build7 all8 callbacks PASS on two ranks. Actual native material geometry, coupled publication and complete physical-domain study remain unqualified.",
         "Material Cauchy/Nanson and affine cap+side GCL MTG01-06 pass source and build9 native callbacks after independent review exposed encoded-flux cancellation; the expanded regression fails before the fix. Certified reference-scale signed-dot checks and true curved-density mass now pass, with independent exact-rational2000-case review and native related31/31. Actual native material mapping/publication and arbitrary nonaffine cell integration remain unimplemented.",
+        "Historical record. Plan (2026-11-28): srcSEP/validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md - phases A1 (stopped benchmarks, proposed FWE01-FWE03) and A2 (one-bin constrained jump kernel, proposed FWE04-FWE09) are design section 9 (a) and (b); A3-A6 follow.",
         "FWE01-FWE03 stopped references and FWE04-FWE09 private one-bin collision proposals passed strict C++11, ASan/UBSan, and linked one- and two-rank callbacks against the frozen criteria. This evidence covers design section 9 (a) and (b). Sharp interfaces, shared-bin rate and weight limits, material chronology, and native publication remain A3-A6. See srcSEP/STATUS.md."
       ],
       "clarification_dependencies": [

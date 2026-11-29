@@ -37,6 +37,18 @@ StoppedStep FailedStep(StatusCode code, const char* message) {
 
 } // namespace
 
+bool JumpMarkIsRepresentable(const JumpRates& rates) {
+  const long double total = rates.minusPerS + rates.plusPerS;
+  if (!ValidRates(rates) || total == 0) return false;
+  if (rates.minusPerS == 0 || rates.plusPerS == 0) return true;
+  // KeyedRandomStream uses the open grid U=k*2^-53, for
+  // 1<=k<=2^53-1. With U<pPlus, the first grid point must allow a plus
+  // mark and the last point must allow a minus mark.
+  constexpr long double minimumDraw = std::numeric_limits<double>::epsilon() / 2.0L;
+  const long double pPlus = rates.plusPerS / total;
+  return pPlus > minimumDraw && pPlus <= 1 - minimumDraw;
+}
+
 Status MatchMoments(long double hMinus, long double hPlus,
                     GeneratorCoefficients coefficients, JumpRates* output) {
   if (!output || !Positive(hMinus) || !Positive(hPlus) ||
@@ -221,6 +233,10 @@ StoppedStep AdvanceStopped(const StoppedChain& chain, long double durationS,
     result.elapsedS = durationS;
     return result;
   }
+  if (!JumpMarkIsRepresentable(rate)) {
+    return FailedStep(StatusCode::UnresolvedCoefficient,
+                      "positive stopped mark is outside RNG resolution");
+  }
 
   // Work on local copies so an unrepresentable elapsed time or residual
   // cannot partially consume either the clock or the keyed stream.
@@ -235,12 +251,14 @@ StoppedStep AdvanceStopped(const StoppedChain& chain, long double durationS,
   if (std::isfinite(durationS) && durationS < waitingS) {
     // Integrate constant Q only over this accepted cut: tau <- tau-Q*dt.
     // In particular, leave the event mark in the unread keyed stream.
-    candidate.opticalDepth =
-        std::fma(-total, durationS, candidate.opticalDepth);
-    if (!Positive(candidate.opticalDepth)) {
+    // The positive cut must reduce the stored residual. If Q*dt falls
+    // below its resolution, accepting the cut would silently lose hazard.
+    const long double residual = std::fma(-total, durationS, candidate.opticalDepth);
+    if (!Positive(residual) || residual >= candidate.opticalDepth) {
       return FailedStep(StatusCode::UnresolvedCoefficient,
                         "unrepresentable stopped-flight optical depth");
     }
+    candidate.opticalDepth = residual;
     result.elapsedS = durationS;
   } else {
     if (!Positive(waitingS)) {

@@ -168,6 +168,23 @@ long double BoundFraction(long double difference, long double limit) {
   return std::fabs(difference)/limit;
 }
 
+long double MomentBoundFraction(const FWE::OneBinState& state,
+                                const FWE::PreparedFiniteWaveStep& prepared) {
+  // Use the encoded neighbor distances, including a shortened drain. In
+  // plasma-frame seconds, E[d zeta]/dt=q+ h+ - q- h-=b and
+  // E[(d zeta)^2]/dt=q+ h+^2 + q- h-^2=2D. Bound the first
+  // residual by the magnitudes of its cancelling operand terms.
+  const long double hMinus=static_cast<long double>(state.wavePitch)-prepared.minus.state.wavePitch;
+  const long double hPlus=static_cast<long double>(prepared.plus.state.wavePitch)-state.wavePitch;
+  const long double down=prepared.rates.minusPerS*hMinus;
+  const long double up=prepared.rates.plusPerS*hPlus;
+  const long double twiceDiffusion=2*prepared.coefficients.diffusion;
+  return std::max(
+      BoundFraction(up-down-prepared.coefficients.drift,
+                    64*UnitRoundoff*(up+down+std::fabs(prepared.coefficients.drift))),
+      BoundFraction(up*hPlus+down*hMinus-twiceDiffusion,64*UnitRoundoff*twiceDiffusion));
+}
+
 bool AuditEvent(const FWE::OneBinState& state, const FWE::OneBinStep& step,
                 const FWE::PreparedFiniteWaveStep& prepared,
                 const OrbitReference& orbit, long double weight, RC::Branch branch,
@@ -266,23 +283,44 @@ bool AuditEvent(const FWE::OneBinState& state, const FWE::OneBinStep& step,
   worst->doubledDebit = std::min(worst->doubledDebit,
                                 BoundFraction(doubleWeightedResidual,canonicalEnergyBound));
 
-  // Assert the generator identities with the actual feasible neighbors.
-  // q+ h+ - q- h- = b and q+ h+^2 + q- h-^2 = 2D, in plasma time.
   const long double hMinus = static_cast<long double>(state.wavePitch)-prepared.minus.state.wavePitch;
   const long double hPlus = static_cast<long double>(prepared.plus.state.wavePitch)-state.wavePitch;
-  const long double down = prepared.rates.minusPerS*hMinus;
-  const long double up = prepared.rates.plusPerS*hPlus;
-  const long double twiceDiffusion = 2*prepared.coefficients.diffusion;
-  worst->moments = std::max({worst->moments,
-      BoundFraction(up-down-prepared.coefficients.drift,
-                    64*UnitRoundoff*(up+down+std::fabs(prepared.coefficients.drift))),
-      BoundFraction(up*hPlus+down*hMinus-twiceDiffusion,64*UnitRoundoff*twiceDiffusion)});
+  worst->moments = std::max(worst->moments,MomentBoundFraction(state,prepared));
 
   return deltaPitch!=0 && waveAfter>=0 && hMinus>0 && hPlus>0 &&
          prepared.rates.minusPerS>=0 && prepared.rates.plusPerS>=0 &&
          std::isfinite(prepared.rates.minusPerS) && std::isfinite(prepared.rates.plusPerS) &&
          exchange.branch==branch && exchange.helicity==RC::Helicity::Right && exchange.bin==0 &&
          (SameStorage(step.state,prepared.plus.state) || SameStorage(step.state,prepared.minus.state));
+}
+
+void CheckMagneticDebitAudit(Result& result, const RC::Spectrum& spectrum,
+                             const RC::Particle& source, const FWE::OneBinInput& fixture) {
+  const auto context = ValidContext(spectrum,RC::Branch::AlongB,source,StandardOptions(fixture));
+  const auto start = Fixture::MakeStoppedState(context,0.5);
+  const auto prepared = FWE::PrepareFiniteWaveStep(context,start);
+  const auto& target = prepared.plus;
+  const long double debit = -target.canonicalEnergyChangeJ/2;
+  // On this interior fixture, W_after=W_before+2*debit is still positive.
+  // Feed it to the same audit called by StageTarget before the mark is
+  // drawn. Corrupt bin storage and the magnetic exchange wire separately
+  // to distinguish rejection for a wrong amount from sign or positivity.
+  const double doubledStore = static_cast<double>(start.magneticEnergyJ+2*debit);
+  const double doubledWire = static_cast<double>(2*debit);
+  const auto audit = [&](double storage, double wire) {
+    return FWE::AuditOneBinMagneticTransfer(start.magneticEnergyJ,storage,
+        target.canonicalEnergyChangeJ,wire,target.magneticRoundoffBoundJ).code;
+  };
+  const double stored = target.state.magneticEnergyJ;
+  const double wire = target.exchange.magneticEnergyChangeJ;
+  Gate(result,"invalid_staged_magnetic_debit_control",
+      prepared.status.code!=FWE::JumpCode::Ok || target.depletion || debit>=0 ||
+      doubledStore<=0 || doubledStore==stored || doubledWire==wire ||
+      audit(stored,wire)!=FWE::JumpCode::Ok,0,"==","count");
+  Gate(result,"kernel_audit_accepted_doubled_stored_debit",
+      audit(doubledStore,wire)!=FWE::JumpCode::Unresolved,0,"==","count");
+  Gate(result,"kernel_audit_accepted_doubled_wire_debit",
+      audit(stored,doubledWire)!=FWE::JumpCode::Unresolved,0,"==","count");
 }
 
 Result PerEventIdentities() {
@@ -365,6 +403,7 @@ Result PerEventIdentities() {
   Gate(result,"actual_parallel_bound_fraction",worst.actualParallel,1,"<=","fraction");
   Gate(result,"generator_moment_bound_fraction",worst.moments,1,"<=","fraction");
   Gate(result,"double_weighted_debit_minimum_bound_fraction",worst.doubledDebit,1,">","fraction");
+  CheckMagneticDebitAudit(result,spectrum,source,fixture);
   Publish(result,"FWE04_event_identities.csv",table);
   result.message = result.status==Status::Pass ?
       "represented energy and canonical pseudomomentum close on actual encoded states" :
@@ -419,6 +458,59 @@ Result DepletionAndTypedFailures() {
          !paused.jumped && SameStorage(paused.state,zero) &&
          SameClock(paused.clock,initialClock) && SameStream(paused.random,saved) &&
          SameStream(keyed.SaveState(),saved));
+
+  // The armed clock last used Q=0.5 s^-1 at t=1 s. At t=2 s it has
+  // residual tau=1.25-0.5*(2-1)=0.75. A zero-power cut through t=6 s
+  // crosses its old deadline, so using that deadline or consuming a new
+  // waiting-depth draw would alter a future realization.
+  FWE::OneBinClock armed;
+  armed.armed=true;
+  armed.anchorTimeS=1;
+  armed.nowS=2;
+  armed.ratePerS=0.5L;
+  armed.anchorOpticalDepth=1.25L;
+  armed.deadlineS=3.5L;
+  constexpr long double pauseCutoffS=6;
+  for (const auto& clock : {initialClock,armed}) {
+    const auto cut=FWE::AdvanceOneBin(context,zero,clock,keyed,pauseCutoffS);
+    const long double residual=clock.armed?0.75L:0.0L;
+    record(clock.armed?"armed-empty-bin-finite-cut":"unarmed-empty-bin-finite-cut",
+        FWE::JumpCode::Absorbing,cut.status.code,
+        !cut.jumped && SameStorage(cut.state,zero) && cut.clock.nowS==pauseCutoffS &&
+        cut.clock.ratePerS==0 && cut.clock.armed==clock.armed &&
+        cut.clock.deadlineS==FullEvent && FWE::ResidualOpticalDepth(cut.clock)==residual &&
+        SameStream(cut.random,saved) && SameStream(keyed.SaveState(),saved));
+  }
+
+  // The dyadic offsets leave one neighbor at the full h and shorten the
+  // draining neighbor by a known fraction. Reversing u reverses the drain,
+  // so swapping h+ and h- cannot hide behind the direction of a test case.
+  auto twoBranchSpectrum=spectrum;
+  twoBranchSpectrum.magneticEnergyJ[3][0]=positiveWave;
+  long double maximumUnequalMomentBoundFraction=0;
+  for (const auto branch : {RC::Branch::AlongB,RC::Branch::AgainstB}) {
+    const bool drainsPlus=branch==RC::Branch::AlongB;
+    const auto branchContext=ValidContext(twoBranchSpectrum,branch,source,options);
+    for (int quarter=1;quarter<=3;++quarter) {
+      const double offset=quarter*PitchStep/4;
+      const double root=drainsPlus?startPitch+offset:startPitch-offset;
+      const auto state=FWE::MakeOneBinAnchoredState(branchContext,startPitch,root,0);
+      const auto stencil=FWE::PrepareFiniteWaveStep(branchContext,state);
+      const auto& drain=drainsPlus?stencil.plus:stencil.minus;
+      const auto& fill=drainsPlus?stencil.minus:stencil.plus;
+      const auto boundFraction=MomentBoundFraction(state,stencil);
+      maximumUnequalMomentBoundFraction=std::max(maximumUnequalMomentBoundFraction,boundFraction);
+      const std::string name=std::string(drainsPlus?"along-B":"against-B")+
+          "-depletion-offset-"+std::to_string(quarter)+"-quarters";
+      record(name.c_str(),FWE::JumpCode::Ok,stencil.status.code,
+             drain.depletion && drain.state.wavePitch==root &&
+             drain.state.magneticEnergyJ==0 &&
+             fill.state.wavePitch==(drainsPlus?startPitch-PitchStep:startPitch+PitchStep) &&
+             stencil.rates.plusPerS>0 && stencil.rates.minusPerS>0 && boundFraction<=1);
+    }
+  }
+  Gate(result,"unequal_stencil_moment_bound_fraction",
+       maximumUnequalMomentBoundFraction,1,"<=","fraction");
 
   // W=a(zeta_d-zeta) with zeta_d=zeta+h/2. The feasible forward target
   // lies exactly at depletion on an intentionally nonuniform stencil,
@@ -589,7 +681,7 @@ Result DepletionAndTypedFailures() {
   invalid.upperWavePitch = 0.25;
   expectBadContext("finite-band-ninety-degree-gap",spectrum,invalid);
 
-  Gate(result,"depletion_and_failure_checks",checked,20,"==","count");
+  Gate(result,"depletion_and_failure_checks",checked,20+2+2*3,"==","count");
   Gate(result,"incorrect_depletion_or_typed_failure_checks",failed,0,"==","count");
   Publish(result,"FWE08_boundary_failures.csv",table);
   result.message = result.status==Status::Pass ?

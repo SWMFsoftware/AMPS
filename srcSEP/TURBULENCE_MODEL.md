@@ -56,8 +56,9 @@ target with per-particle residual-hazard clocks, and the Stage 12 SWCME1D
 four-spectrum model is the production target. Maintain the legacy two-branch
 model for controlled cross-model validation and software regression. The
 first paired case requires reviewed model inputs, normalization, and common
-diagnostics. The independent stopped benchmarks of design section 8 are the
-next step in production qualification.
+diagnostics. The controlled stopped benchmarks and private one-bin kernel
+have passed A1 and A2. A3 covers the sharp two-bin interface, empty band, and
+90-degree resonance gap. Production qualification also requires A4–A6.
 [Validation plan](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
 
 ## Four-spectrum WKB boundary and material-tube contract

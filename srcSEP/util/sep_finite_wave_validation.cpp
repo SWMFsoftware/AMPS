@@ -162,6 +162,36 @@ bool CheckStoppedClock(const FWE::StoppedChain& chain, std::uint64_t seed) {
   return true;
 }
 
+std::size_t UnresolvedStoppedFlightFailures(std::uint64_t seed) {
+  FWE::StoppedChain chain;
+  chain.nodes={0,1,2};
+  chain.rates.resize(chain.nodes.size());
+  const long double tinyMark=std::ldexp(1.0L,-60);
+  constexpr long double full=std::numeric_limits<long double>::infinity();
+  // Either positive mark can be lost on the binary64 keyed grid. Also
+  // test a finite cut with Q dt below an ulp of the armed unit residual.
+  // Work below the target's long-double precision on every platform.
+  // All three failures must leave the clock and RNG unchanged.
+  const long double tinyCut=std::ldexp(1.0L,-std::numeric_limits<long double>::digits-8);
+  std::size_t failures=0;
+  for (const auto scenario : {0,1,2}) {
+    chain.rates[1].minusPerS=scenario==0?tinyMark:1;
+    chain.rates[1].plusPerS=scenario==1?tinyMark:1;
+    const bool finiteCut=scenario==2;
+    FWE::StoppedState state;
+    state.node=1;
+    state.armed=finiteCut;
+    state.opticalDepth=finiteCut?1:0;
+    KeyedRandomStream stream(seed,0,StoppedOperator,0);
+    const auto before=stream.SaveState();
+    const auto step=FWE::AdvanceStopped(chain,finiteCut?tinyCut:full,&state,&stream);
+    failures+=step.status.code!=Transport::StatusCode::UnresolvedCoefficient || step.jumped ||
+        step.elapsedS!=0 || state.node!=1 || state.armed!=finiteCut ||
+        state.opticalDepth!=(finiteCut?1:0) || !SameStream(before,stream.SaveState());
+  }
+  return failures;
+}
+
 } // namespace
 
 FiniteWaveFixture::StoppedSample FiniteWaveFixture::SampleStoppedChain(
@@ -245,6 +275,8 @@ Result NormalFormBenchmark() {
     if (mesh==0) {
       UpperBound(result,"clock_and_absorbing_state_failures",
           CheckStoppedClock(chain,result.seed)?0:1,0,"count");
+      UpperBound(result,"unresolved_stopped_flights_accepted_or_mutated",
+          UnresolvedStoppedFlightFailures(result.seed),0,"count");
       const auto sample=FiniteWaveFixture::SampleStoppedChain(chain,i,PathCount,
           result.seed,StoppedOperator);
       UpperBound(result,"incomplete_or_out_of_domain_paths",
@@ -349,16 +381,21 @@ Result WrongDriftControl() {
     Report(result,"wrong_drift_lower_hit_probability"+suffix,p0,"1");
     const long double residualJ=EnergyIdentityResidual(chain);
     UpperBound(result,"wrong_drift_energy_identity_residual"+suffix,residualJ,0,"J");
+    // The endpoint is stopped. Recover the W -> 0 interior drift from
+    // b(W_i)=h(q_plus-q_minus) at the first two nodes, extrapolating the
+    // affine form b(0)=2b(h)-b(2h). The wrong generator prescribes b=q.
+    const long double h=chain.nodes[1]-chain.nodes[0];
+    const auto& first=chain.rates[1];
+    const auto& second=chain.rates[2];
+    const long double zeroDrift=h*(2*(first.plusPerS-first.minusPerS)-
+                                   (second.plusPerS-second.minusPerS));
+    UpperBound(result,"wrong_zero_state_drift_relative_error"+suffix,
+        RelativeError(zeroDrift,DiffusionScaleJPerS),Accuracy,"1");
+    Report(result,"wrong_continuum_zero_state_drift"+suffix,zeroDrift,"J/s");
     previousError=error;
     csv << n << ",0.25," << p0 << ',' << wrong << ",0.75," << error << ','
         << solution.meanExitTimeS.at(n/4) << ',' << residualJ << '\n';
   }
-  // The stopped numerical node is deliberately absorbing. The positive
-  // drift at zero refers to the underlying wrong continuum generator, in
-  // which b=q persists all the way to W=0 and changes accessibility.
-  Report(result,"wrong_continuum_zero_state_drift",DiffusionScaleJPerS,"J/s");
-  UpperBound(result,"nonpositive_wrong_zero_state_drift",
-      DiffusionScaleJPerS>0?0:1,0,"count");
   CommitCsv(result,"FWE02-wrong-drift.csv",csv);
   return result;
 }
@@ -445,6 +482,16 @@ Result OneBinReferences() {
       RelativeError(ts.value,gk.value),1e-12L,"1");
   UpperBound(result,"exit_time_difference_gk_estimate",differenceS,gk.absoluteError,"s");
   UpperBound(result,"exit_time_difference_ts_estimate",differenceS,ts.absoluteError,"s");
+  // The independently integrated backward ODE fixes the absolute seconds
+  // scale. The two Green rules share W=a(r-zeta) and would agree even if
+  // that constraint were scaled incorrectly. Reproduce this fixture with
+  // validation/physics/recompute_fwe03_exit_time.py.
+  constexpr long double BackwardOdeExitTimeS=1745.403390544173638879546124128338868024L;
+  UpperBound(result,"exit_time_gauss_kronrod_backward_ode_relative_error",
+      RelativeError(gk.value,BackwardOdeExitTimeS),Accuracy,"1");
+  UpperBound(result,"exit_time_tanh_sinh_backward_ode_relative_error",
+      RelativeError(ts.value,BackwardOdeExitTimeS),Accuracy,"1");
+  Report(result,"exit_time_backward_ode_reference",BackwardOdeExitTimeS,"s");
   Report(result,"exit_time_gauss_kronrod",gk.value,"s");
   Report(result,"exit_time_tanh_sinh",ts.value,"s");
 

@@ -22,6 +22,10 @@ struct JumpRates {
   long double plusPerS = 0;
 };
 
+// A positive nearest-neighbor rate must be selectable by the keyed mark
+// U < q_plus/(q_minus+q_plus), including at the two ends of its grid.
+bool JumpMarkIsRepresentable(const JumpRates& rates);
+
 struct StoppedChain {
   std::vector<long double> nodes;
   std::vector<JumpRates> rates;
