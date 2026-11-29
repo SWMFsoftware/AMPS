@@ -16,14 +16,15 @@ printf 'Finite-wave-energy reports: %s\n' "$report_dir"
 build() {
   output=$1
   shift
-  # The common sources contain the independent scale/speed reference and
-  # stopped-chain solver. A1 compiles this list alone to demonstrate that
-  # neither the reference nor its checks require the RC or one-bin kernel.
+  # The common sources contain the independent scale/speed references and
+  # stopped-chain solver. FWE01–03 and FWE10 link without RC or either jump
+  # kernel, so the oracle cannot evaluate the rates it is meant to test.
   "${CXX:-c++}" -std=c++11 -Wall -Wextra -Wpedantic -Werror -O1 -g "$@" \
     -I"$src_root/.." -I"$src_root/util" \
     "$src_root/util/sep_finite_wave_reference.cpp" \
     "$src_root/util/sep_finite_wave_harness.cpp" \
     "$src_root/util/sep_finite_wave_validation.cpp" \
+    "$src_root/util/sep_finite_wave_a3_reference.cpp" \
     "$src_root/../src/models/sep_common/sep_transport_common.cpp" \
     "$src_root/../src/models/sep_common/sep_test_registry.cpp" \
     "$src_root/test/test_finite_wave_energy.cpp" -o "$output"
@@ -40,12 +41,13 @@ ASAN_OPTIONS=detect_leaks=0 "$build_dir/fwe-sanitized" "$report_dir/sanitized"
 build_jump() {
   output=$1
   shift
-  # A2 links the actual RC orbit mapping and one-bin candidate separately.
-  # Keep these production dependencies distinct from the A1 oracle check.
-  build "$output" -DSRCSEP_FWE_ONE_BIN_TESTS "$@" \
+  # A2 and A3 use RC's signed orbit mapping and privately staged candidates.
+  # Keep these production dependencies distinct from the reference-only build.
+  build "$output" -DSRCSEP_FWE_KERNEL_TESTS "$@" \
     "$src_root/util/sep_resonant_collision.cpp" \
     "$src_root/util/sep_finite_wave_jump.cpp" \
     "$src_root/util/sep_finite_wave_jump_validation.cpp" \
+    "$src_root/util/sep_finite_wave_a3_validation.cpp" \
     "$src_root/util/sep_finite_wave_identity_validation.cpp"
 }
 

@@ -7,13 +7,14 @@
 #include <cstddef>
 #include <limits>
 #include <string>
+#include <vector>
 
 namespace SEP {
 namespace Validation {
 namespace FiniteWaveEnergy {
 
-// The A2 one-bin kernel stages private candidates. It has no permission to
-// mutate a PIC particle, a wave owner, or an external random stream.
+// Finite-wave proposals stage private candidates. They have no permission
+// to mutate a PIC particle, a wave owner, or an external random stream.
 enum class JumpCode { Ok, Absorbing, Unresolved, InvalidInput };
 
 struct JumpStatus {
@@ -151,6 +152,100 @@ OneBinStep AdvanceOneBin(const OneBinContext& context, const OneBinState& state,
                         const OneBinClock& clock,
                         const Transport::KeyedRandomStream& random,
                         long double cutoffS);
+
+// Only ValidationStudy spectra may request an explicit incorrect interface
+// rule. The ordinary path always uses the positive-power transmission law.
+enum class InterfaceControl { None, ArithmeticMean, RCEdgeAssignment, WaveFree,
+                              Sticky, DepartureBin };
+
+struct MultiBinOptions {
+  Transport::ResonantCollision::Helicity helicity =
+      Transport::ResonantCollision::Helicity::Right;
+  double lowerWavePitch = -1; // Used only with lowerStops.
+  double upperWavePitch = 1;  // Used only with upperStops.
+  double maximumPitchStep = 0;
+  double particleWeight = 0; // Number of represented physical particles.
+  unsigned maximumHalvings = 0;
+  bool lowerStops = false;
+  bool upperStops = false;
+  InterfaceControl control = InterfaceControl::None;
+};
+
+struct BinAnchorState {
+  double magneticEnergyJ = 0; // Actual binary64 magnetic energy [J].
+  double anchorWavePitch = 0;
+  long double anchorMagneticJ = 0;
+};
+
+struct MultiBinState {
+  double wavePitch = 0;
+  // Indexed in the original k-bin order of the selected branch/helicity.
+  // Bins outside the component are retained unchanged for auditing.
+  std::vector<BinAnchorState> bins;
+};
+
+struct MultiBinGeometry {
+  double lowerWavePitch = 0;
+  double upperWavePitch = 0;
+  long double normalization = 0; // A0_i [kg/m].
+  bool supported = false;
+  bool component = false;
+};
+
+struct MultiBinContext {
+  Transport::ResonantCollision::Orbit orbit;
+  MultiBinOptions settings;
+  long double constraintJ = 0; // a=w Gamma u p'/2, signed magnetic J/pitch.
+  double lowerWavePitch = 0;   // Effective component bounds, including stops.
+  double upperWavePitch = 0;
+  std::vector<MultiBinGeometry> bins;
+  std::vector<BinAnchorState> initialBins;
+  bool validationStudy = false;
+  bool ready = false;
+};
+
+struct PreparedMultiBin {
+  JumpStatus status;
+  MultiBinContext context;
+};
+
+MultiBinState MakeMultiBinState(double wavePitch, const std::vector<double>& magneticEnergyJ);
+MultiBinState MakeMultiBinAnchoredState(const MultiBinContext& context,
+                                       const MultiBinState& anchorState, double wavePitch);
+
+// The source is used only to pin the elastic orbit. The component and its
+// wave energies come from the separately declared start state.
+PreparedMultiBin PrepareSupport(
+    const Transport::ResonantCollision::Spectrum& spectrum,
+    Transport::ResonantCollision::Branch branch,
+    const Transport::ResonantCollision::Particle& orbitSource,
+    const MultiBinOptions& options, const MultiBinState& start);
+
+struct PreparedMultiBinStep {
+  JumpStatus status;
+  JumpRates rates;
+  OneBinCoefficients minusCoefficients, plusCoefficients;
+  // Each positive-rate target carries only the bin it traverses, and its
+  // after-state for that bin. Advance returns a new private spectrum state.
+  OneBinTarget minus, plus;
+  bool atEdge = false;
+};
+
+PreparedMultiBinStep PrepareMultiBinStep(const MultiBinContext& context,
+                                         const MultiBinState& state);
+
+struct MultiBinStep {
+  JumpStatus status;
+  MultiBinState state;
+  OneBinClock clock;
+  Transport::KeyedRandomStreamState random;
+  OneBinTarget event;
+  bool jumped = false;
+};
+
+MultiBinStep AdvanceMultiBin(const MultiBinContext& context, const MultiBinState& state,
+                            const OneBinClock& clock,
+                            const Transport::KeyedRandomStream& random, long double cutoffS);
 
 } // namespace FiniteWaveEnergy
 } // namespace Validation

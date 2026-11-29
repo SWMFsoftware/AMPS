@@ -363,6 +363,72 @@ long double DrawDepth(Transport::KeyedRandomStream* random) {
   return -std::log(static_cast<long double>(random->UniformOpen01()));
 }
 
+// Integrate a piecewise constant hazard Q (s^-1) from its immutable
+// time/depth anchor: t_event=t_anchor+tau_anchor/Q. Pause leaves the earned
+// residual intact. Once a due event is selected, the caller classifies its
+// prechecked destination so the new depth belongs only to a live state.
+template <typename IsAbsorbing>
+bool AdvanceClock(const JumpRates& rates, const OneBinClock& clock,
+                  const Transport::KeyedRandomStream& random, long double cutoffS,
+                  IsAbsorbing isAbsorbing, JumpStatus* status, OneBinClock* nextClock,
+                  Transport::KeyedRandomStreamState* nextRandom, bool* plus) {
+  if (status->code == JumpCode::Absorbing) {
+    // Stimulation vanishes at W=0. An outer/snapshot cut may advance
+    // time without drawing or consuming any remaining optical depth.
+    const long double residual = ResidualOpticalDepth(clock);
+    if (clock.armed && !Positive(residual)) {
+      *status = Result(JumpCode::Unresolved,
+                       "paused clock has an unrepresentable remaining optical depth");
+    } else if (std::isfinite(cutoffS)) {
+      *nextClock = UnscheduledClock(cutoffS, residual);
+    }
+    return false;
+  }
+  if (!status->ok() || cutoffS == clock.nowS) {
+    return false;
+  }
+  const long double rate = rates.plusPerS + rates.minusPerS;
+  if (!Positive(rate)) {
+    *status = Result(JumpCode::Unresolved, "one-bin total event rate is unresolved");
+    return false;
+  }
+  auto candidateRandom = random;
+  OneBinClock candidateClock = clock;
+  if (!clock.armed || clock.ratePerS != rate) {
+    // At a real rate change, re-anchor exactly once from the old
+    // integrated hazard. An unchanged rate keeps the existing deadline
+    // so inserting cuts never changes the reported physical event time.
+    const long double depth = clock.armed
+        ? ResidualOpticalDepth(clock) : DrawDepth(&candidateRandom);
+    const long double interval = depth / rate;
+    const long double deadline = clock.nowS + interval;
+    if (!Positive(depth) || !Positive(interval) || !std::isfinite(deadline) ||
+        !(deadline > clock.nowS)) {
+      *status = Result(JumpCode::Unresolved,
+                       "one-bin collision deadline is outside time resolution");
+      return false;
+    }
+    candidateClock = UnscheduledClock(clock.nowS, depth);
+    candidateClock.ratePerS = rate;
+    candidateClock.deadlineS = deadline;
+  }
+  if (cutoffS < candidateClock.deadlineS) {
+    // Accept only elapsed plasma-frame time. The future event mark stays
+    // unread and the original hazard integration anchor is preserved.
+    candidateClock.nowS = cutoffS;
+    *nextClock = candidateClock;
+    *nextRandom = candidateRandom.SaveState();
+    return false;
+  }
+  // Event mark is drawn only when the deadline has been reached. The
+  // post-event optical depth belongs to the next constant-rate segment.
+  *plus = candidateRandom.UniformOpen01() < rates.plusPerS / rate;
+  *nextClock = UnscheduledClock(candidateClock.deadlineS,
+      isAbsorbing(*plus) ? 0 : DrawDepth(&candidateRandom));
+  *nextRandom = candidateRandom.SaveState();
+  return true;
+}
+
 } // namespace
 
 JumpStatus AuditOneBinMagneticTransfer(double beforeJ, double afterJ,
@@ -594,66 +660,583 @@ OneBinStep AdvanceOneBin(const OneBinContext& context, const OneBinState& state,
   }
   const auto prepared = PrepareFiniteWaveStep(context, state);
   result.status = prepared.status;
-  if (prepared.status.code == JumpCode::Absorbing) {
-    // Stimulation vanishes at W=0. An outer/snapshot cut may advance
-    // time without drawing or consuming any remaining optical depth.
-    const long double residual = ResidualOpticalDepth(clock);
-    if (clock.armed && !Positive(residual)) {
-      result.status = Result(JumpCode::Unresolved,
-                            "paused clock has an unrepresentable remaining optical depth");
-    } else if (std::isfinite(cutoffS)) {
-      result.clock = UnscheduledClock(cutoffS, residual);
+  const auto isAbsorbing = [&](bool plus) {
+    const auto& destination = plus ? prepared.plus.state : prepared.minus.state;
+    return destination.magneticEnergyJ == 0 ||
+        (context.lowerStops && destination.wavePitch == context.lowerWavePitch) ||
+        (context.upperStops && destination.wavePitch == context.upperWavePitch);
+  };
+  bool plus = false;
+  if (AdvanceClock(prepared.rates, clock, random, cutoffS, isAbsorbing,
+                   &result.status, &result.clock, &result.random, &plus)) {
+    result.event = plus ? prepared.plus : prepared.minus;
+    result.state = result.event.state;
+    result.jumped = true;
+  }
+  return result;
+}
+
+namespace {
+
+constexpr std::size_t NoBin = std::numeric_limits<std::size_t>::max();
+
+struct BinSides {
+  std::size_t minus = NoBin;
+  std::size_t plus = NoBin;
+  bool atEdge = false;
+};
+
+// Use the canonical encoded boundaries, never a round trip through
+// k_res=k_star/|zeta| at an edge. Spectral order reverses the pitch order
+// on the positive-sign interval only.
+BinSides LocateBins(const MultiBinContext& context, double pitch) {
+  BinSides located;
+  for (std::size_t bin = 0; bin < context.bins.size(); ++bin) {
+    const auto& geometry = context.bins[bin];
+    if (!geometry.component) continue;
+    if (geometry.lowerWavePitch < pitch && pitch < geometry.upperWavePitch) {
+      located.minus = located.plus = bin;
+      return located;
     }
-    return result;
+    if (pitch == geometry.lowerWavePitch) located.plus = bin;
+    if (pitch == geometry.upperWavePitch) located.minus = bin;
   }
-  if (!result.status.ok() || cutoffS == clock.nowS) {
-    return result;
+  located.atEdge = located.minus != NoBin || located.plus != NoBin;
+  return located;
+}
+
+bool Adjacent(const MultiBinGeometry& first, const MultiBinGeometry& second) {
+  return first.upperWavePitch == second.lowerWavePitch ||
+      first.lowerWavePitch == second.upperWavePitch;
+}
+
+double ClampToBin(const MultiBinGeometry& geometry, double pitch) {
+  return std::max(geometry.lowerWavePitch, std::min(geometry.upperWavePitch, pitch));
+}
+
+long double MultiBinEnergy(long double constraintJ, const MultiBinGeometry& geometry,
+                           const BinAnchorState& anchor, double pitch) {
+  // Eq. 2.2 gives each bin its own invariant
+  // W_i+a c_i(zeta)=W_ai+a c_i(zeta_ai). The clamp keeps the wave
+  // reservoir bitwise still when the particle moves outside that bin.
+  return std::fma(-constraintJ, static_cast<long double>(ClampToBin(geometry, pitch)) -
+                  ClampToBin(geometry, anchor.anchorWavePitch), anchor.anchorMagneticJ);
+}
+
+bool ValidAnchor(const BinAnchorState& anchor) {
+  return PhysicalPitch(anchor.anchorWavePitch) && Nonnegative(anchor.anchorMagneticJ) &&
+      Nonnegative(anchor.magneticEnergyJ);
+}
+
+bool SameStoredValue(long double lhs, long double rhs) {
+  return lhs == rhs && std::signbit(lhs) == std::signbit(rhs);
+}
+
+bool SameAnchor(const BinAnchorState& lhs, const BinAnchorState& rhs) {
+  // Numerical equality and the sign of zero describe the encoded result
+  // without comparing the padding bytes on implementations of long double.
+  return SameStoredValue(lhs.magneticEnergyJ, rhs.magneticEnergyJ) &&
+      SameStoredValue(lhs.anchorWavePitch, rhs.anchorWavePitch) &&
+      SameStoredValue(lhs.anchorMagneticJ, rhs.anchorMagneticJ);
+}
+
+bool KnownInterfaceControl(InterfaceControl control) {
+  switch (control) {
+    case InterfaceControl::None:
+    case InterfaceControl::ArithmeticMean:
+    case InterfaceControl::RCEdgeAssignment:
+    case InterfaceControl::WaveFree:
+    case InterfaceControl::Sticky:
+    case InterfaceControl::DepartureBin:
+      return true;
   }
-  const long double rate = prepared.rates.plusPerS + prepared.rates.minusPerS;
-  if (!Positive(rate)) {
-    result.status = Result(JumpCode::Unresolved, "one-bin total event rate is unresolved");
-    return result;
+  return false;
+}
+
+// Adapt one physical bin to the A2 helpers without changing their
+// operation ordering. For an in-bin jump c_i(zeta)=zeta. Clamping
+// the anchor alone therefore reproduces the exact Eq. 2.2 evaluation.
+OneBinContext BinContext(const MultiBinContext& context, std::size_t bin) {
+  const auto& geometry = context.bins[bin];
+  OneBinContext view;
+  view.orbit = context.orbit;
+  view.settings.helicity = context.settings.helicity;
+  view.settings.bin = bin;
+  view.settings.particleWeight = context.settings.particleWeight;
+  view.constraintJ = context.constraintJ;
+  view.normalization = geometry.normalization;
+  view.lowerWavePitch = std::max(geometry.lowerWavePitch, context.lowerWavePitch);
+  view.upperWavePitch = std::min(geometry.upperWavePitch, context.upperWavePitch);
+  view.ready = true;
+  return view;
+}
+
+OneBinState BinState(const MultiBinContext& context, const MultiBinState& state,
+                     std::size_t bin) {
+  const auto& anchor = state.bins[bin];
+  OneBinState view;
+  view.wavePitch = state.wavePitch;
+  view.magneticEnergyJ = anchor.magneticEnergyJ;
+  view.anchorWavePitch = ClampToBin(context.bins[bin], anchor.anchorWavePitch);
+  view.anchorMagneticJ = anchor.anchorMagneticJ;
+  return view;
+}
+
+bool IsDeclaredStop(const MultiBinContext& context, double pitch) {
+  return (context.settings.lowerStops && pitch == context.lowerWavePitch) ||
+      (context.settings.upperStops && pitch == context.upperWavePitch);
+}
+
+bool AbsentOrEmpty(const MultiBinState& state, std::size_t bin, const OneBinTarget* target) {
+  if (bin == NoBin) return true;
+  return (target && target->exchange.bin == bin
+      ? target->state.magneticEnergyJ : state.bins[bin].magneticEnergyJ) == 0;
+}
+
+bool IsAbsorbing(const MultiBinContext& context, const MultiBinState& state,
+                  const BinSides& sides, const OneBinTarget* target = nullptr) {
+  const double pitch = target ? target->state.wavePitch : state.wavePitch;
+  // A depletion at a shared edge with a populated neighbor is a live
+  // reflecting state. Its next waiting depth belongs to the neighbor's
+  // one-sided generator, not to the bin that the event just depleted.
+  return IsDeclaredStop(context, pitch) ||
+      (AbsentOrEmpty(state, sides.minus, target) && AbsentOrEmpty(state, sides.plus, target));
+}
+
+JumpStatus CheckMultiBinState(const MultiBinContext& context, const MultiBinState& state,
+                              BinSides* sides) {
+  if (!context.ready || state.bins.size() != context.bins.size() ||
+      context.initialBins.size() != state.bins.size() || !PhysicalPitch(state.wavePitch) ||
+      state.wavePitch < context.lowerWavePitch || state.wavePitch > context.upperWavePitch) {
+    return Result(JumpCode::InvalidInput, "state is outside its prepared connected bin component");
   }
-  auto candidateRandom = random;
-  OneBinClock candidateClock = clock;
-  if (!clock.armed || clock.ratePerS != rate) {
-    // At a real rate change, re-anchor exactly once from the old
-    // integrated hazard. An unchanged rate keeps the existing deadline
-    // so inserting cuts never changes the reported physical event time.
-    const long double depth = clock.armed
-        ? ResidualOpticalDepth(clock) : DrawDepth(&candidateRandom);
-    const long double interval = depth / rate;
-    const long double deadline = clock.nowS + interval;
-    if (!Positive(depth) || !Positive(interval) || !std::isfinite(deadline) ||
-        !(deadline > clock.nowS)) {
-      result.status = Result(JumpCode::Unresolved,
-                            "one-bin collision deadline is outside time resolution");
-      return result;
+  if (!KnownInterfaceControl(context.settings.control) ||
+      (!context.validationStudy && context.settings.control != InterfaceControl::None)) {
+    return Result(JumpCode::InvalidInput, "interface controls require an explicit validation-study mode");
+  }
+  *sides = LocateBins(context, state.wavePitch);
+  if (sides->minus == NoBin && sides->plus == NoBin) {
+    return Result(JumpCode::InvalidInput, "state has no mapped bin in its prepared component");
+  }
+  for (std::size_t bin = 0; bin < state.bins.size(); ++bin) {
+    const auto& stored = state.bins[bin];
+    if (!ValidAnchor(stored)) return Result(JumpCode::InvalidInput, "invalid bin energy or affine anchor");
+    if (!context.bins[bin].component) {
+      if (!SameAnchor(stored, context.initialBins[bin])) {
+        return Result(JumpCode::InvalidInput, "a bin outside the component was changed");
+      }
+      continue;
     }
-    candidateClock = UnscheduledClock(clock.nowS, depth);
-    candidateClock.ratePerS = rate;
-    candidateClock.deadlineS = deadline;
+    const long double exact = MultiBinEnergy(context.constraintJ, context.bins[bin],
+                                            stored, state.wavePitch);
+    if (!Nonnegative(exact) || exact > std::numeric_limits<double>::max() ||
+        static_cast<double>(exact) != stored.magneticEnergyJ) {
+      return Result(JumpCode::InvalidInput, "stored magnetic bin disagrees with its clamped affine anchor");
+    }
+    if (exact > 0 && stored.magneticEnergyJ == 0) {
+      return Result(JumpCode::Unresolved, "positive clamped bin energy underflows binary64 storage");
+    }
   }
-  if (cutoffS < candidateClock.deadlineS) {
-    // Accept only elapsed plasma-frame time. The future event mark stays
-    // unread and the original hazard integration anchor is preserved.
-    candidateClock.nowS = cutoffS;
-    result.clock = candidateClock;
-    result.random = candidateRandom.SaveState();
+  // D4 defers treatment of the exactly field-aligned endpoint.
+  if (std::fabs(state.wavePitch) == 1) {
+    return Result(JumpCode::Unresolved, "field-aligned pitch requires a separate endpoint model");
+  }
+  if (IsAbsorbing(context, state, *sides)) {
+    return Result(JumpCode::Absorbing, "stopped or depleted connected bin state");
+  }
+  return JumpStatus();
+}
+
+JumpStatus ChooseMultiBinTarget(const OneBinContext& view, const OneBinState& source,
+                                long double h, bool plus, TargetGeometry* target) {
+  const long double energyJ = AnchoredMagneticEnergy(view, source, source.wavePitch);
+  const auto status = ChooseTarget(view, source, energyJ, h, plus, target);
+  if (!status.ok()) return status;
+  if (std::fabs(target->pitch) == 1) {
+    return Result(JumpCode::Unresolved, "field-aligned target requires a separate endpoint model");
+  }
+  return JumpStatus();
+}
+
+JumpStatus StageMultiBinTarget(const OneBinContext& view, const OneBinState& source,
+                               const TargetGeometry& target, const RC::Particle& before,
+                               std::size_t debitBin, double originalAnchor, OneBinTarget* output) {
+  // Eq. 2.2 partitions Delta W=-w Gamma u p' Delta zeta/2 into exactly
+  // one bin. Validation may plant an incorrect debit even if the total
+  // wave ledger would balance. It must fail before any clock/RNG draw.
+  if (debitBin != view.settings.bin || !Inside(view, target.pitch)) {
+    return Result(JumpCode::InvalidInput, "prospective wave debit leaves its traversed bin");
+  }
+  const auto status = StageTarget(view, source, target, before, output);
+  if (!status.ok()) return status;
+  // The view clamps the anchor for arithmetic, but the actual public
+  // anchor belongs to the multi-bin state. Retain it on an ordinary
+  // jump and reset only the depleted bin on exact exhaustion.
+  if (!output->depletion) output->state.anchorWavePitch = originalAnchor;
+  return JumpStatus();
+}
+
+bool SetOneSidedRate(long double numerator, long double distance, long double width,
+                     long double timeFactor, long double* ratePerS) {
+  const long double denominator = distance * width;
+  if (!Positive(denominator)) return false;
+  *ratePerS = numerator / denominator / timeFactor;
+  return numerator == 0 ? *ratePerS == 0 : Positive(*ratePerS);
+}
+
+void ApplyInterfaceControl(InterfaceControl control, const MultiBinState& state,
+                           const BinSides& bins, OneBinCoefficients* minus,
+                           OneBinCoefficients* plus) {
+  // All these rate-only controls exhibit the same per-event conservation.
+  // They change the relative conductances or the edge holding time only.
+  const long double beta = minus->drift / minus->diffusion;
+  switch (control) {
+    case InterfaceControl::ArithmeticMean:
+      minus->diffusion = plus->diffusion = (minus->diffusion + plus->diffusion) / 2;
+      break;
+    case InterfaceControl::RCEdgeAssignment:
+      // At a mathematically exact edge, RC upper_bound uses the higher k
+      // bin. With opposite pitch signs the higher-k bin is on a different
+      // pitch side. This prescription is a deliberate control only.
+      minus->diffusion = plus->diffusion = bins.minus > bins.plus
+          ? minus->diffusion : plus->diffusion;
+      break;
+    case InterfaceControl::WaveFree: {
+      const long double meanEnergyJ = (static_cast<long double>(state.bins[bins.minus].magneticEnergyJ) +
+          state.bins[bins.plus].magneticEnergyJ) / 2;
+      minus->diffusion = meanEnergyJ * minus->d;
+      plus->diffusion = meanEnergyJ * plus->d;
+      break;
+    }
+    default:
+      return;
+  }
+  minus->drift = beta * minus->diffusion;
+  plus->drift = beta * plus->diffusion;
+}
+
+} // namespace
+
+MultiBinState MakeMultiBinState(double wavePitch, const std::vector<double>& magneticEnergyJ) {
+  MultiBinState state;
+  state.wavePitch = wavePitch;
+  state.bins.reserve(magneticEnergyJ.size());
+  for (double energyJ : magneticEnergyJ) {
+    BinAnchorState bin;
+    bin.anchorWavePitch = wavePitch;
+    bin.anchorMagneticJ = bin.magneticEnergyJ = energyJ;
+    state.bins.push_back(bin);
+  }
+  return state;
+}
+
+MultiBinState MakeMultiBinAnchoredState(const MultiBinContext& context,
+                                       const MultiBinState& anchorState, double wavePitch) {
+  MultiBinState state = anchorState;
+  state.wavePitch = wavePitch;
+  if (state.bins.size() != context.bins.size()) return state;
+  // Useful for independent deterministic state probes. Keep original
+  // anchors and evaluate the prefix-clamped orbit without stepping it.
+  for (std::size_t bin = 0; bin < state.bins.size(); ++bin) {
+    const auto& geometry = context.bins[bin];
+    if (!geometry.component) continue;
+    const long double exact = MultiBinEnergy(context.constraintJ, geometry, state.bins[bin], wavePitch);
+    state.bins[bin].magneticEnergyJ = std::isfinite(exact) &&
+        std::fabs(exact) <= std::numeric_limits<double>::max()
+        ? static_cast<double>(exact) : std::numeric_limits<double>::quiet_NaN();
+  }
+  return state;
+}
+
+PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
+                                const RC::Particle& orbitSource,
+                                const MultiBinOptions& options, const MultiBinState& start) {
+  PreparedMultiBin prepared;
+  const auto reject = [&](JumpCode code, const char* message) {
+    prepared.status = Result(code, message);
+    return prepared;
+  };
+  if (spectrum.kEdgesPerM.size() < 2 || start.bins.size() != spectrum.kEdgesPerM.size() - 1 ||
+      !PhysicalPitch(start.wavePitch) || !PhysicalPitch(options.lowerWavePitch) ||
+      !PhysicalPitch(options.upperWavePitch) || options.lowerWavePitch >= options.upperWavePitch ||
+      !Positive(options.maximumPitchStep) || !Positive(options.particleWeight) ||
+      !KnownInterfaceControl(options.control) ||
+      (options.control != InterfaceControl::None &&
+       spectrum.domain.authority != RC::DomainAuthority::ValidationStudy) ||
+      (branch != RC::Branch::AlongB && branch != RC::Branch::AgainstB) ||
+      (options.helicity != RC::Helicity::Left && options.helicity != RC::Helicity::Right)) {
+    return reject(JumpCode::InvalidInput, "invalid connected-bin spectrum, declared state or options");
+  }
+  const std::size_t polarization = 2 * static_cast<std::size_t>(branch) +
+      static_cast<std::size_t>(options.helicity);
+  const auto spectrumStatus = RC::ValidateSpectrum(spectrum);
+  if (!spectrumStatus.ok()) {
+    prepared.status = FromTransport(spectrumStatus);
+    return prepared;
+  }
+  if (!std::all_of(start.bins.begin(), start.bins.end(), ValidAnchor)) {
+    return reject(JumpCode::InvalidInput, "declared bin stores or anchors are invalid");
+  }
+
+  // The spectrum supplies the frozen physical geometry and its other three
+  // polarizations. Replace only the selected reservoir values in this
+  // private witness copy so RC sees the actual declared start energies.
+  auto currentSpectrum = spectrum;
+  for (std::size_t bin = 0; bin < start.bins.size(); ++bin) {
+    currentSpectrum.magneticEnergyJ[polarization][bin] = start.bins[bin].magneticEnergyJ;
+  }
+  const auto orbit = RC::PrepareOrbit(currentSpectrum, branch, orbitSource);
+  if (!orbit.status.ok()) {
+    prepared.status = FromTransport(orbit.status);
+    return prepared;
+  }
+  const long double a = (static_cast<long double>(options.particleWeight) / 2) *
+      orbit.orbit.waveGamma * orbit.orbit.waveSpeedMPerS * orbit.orbit.momentumInWaveFrameKgMPerS;
+  if (!Positive(std::fabs(a))) {
+    return reject(JumpCode::InvalidInput, "connected-bin orbit requires nonzero magnetic work per pitch step");
+  }
+  const double scale = std::fabs(orbit.orbit.chargeC) * spectrum.meanMagneticFieldT *
+      orbit.orbit.waveGamma / orbit.orbit.momentumInWaveFrameKgMPerS;
+
+  MultiBinContext context;
+  context.orbit = orbit.orbit;
+  context.settings = options;
+  context.constraintJ = a;
+  context.validationStudy = spectrum.domain.authority == RC::DomainAuthority::ValidationStudy;
+  context.bins.resize(start.bins.size());
+  context.initialBins = start.bins;
+  std::size_t previous = NoBin, first = NoBin, last = NoBin;
+  std::size_t emptyFirst = NoBin, emptyLast = NoBin;
+  for (std::size_t bin = 0; bin < start.bins.size(); ++bin) {
+    const auto interval = RC::MapResonancePitchInterval(currentSpectrum, context.orbit, options.helicity, bin);
+    if (!interval.status.ok()) {
+      if (interval.status.code == StatusCode::OutOfDomain) {
+        // Match RC's binary64 evaluation. A bin ending at k_star or
+        // below is outside physical pitch support. A collapsed interval
+        // with k_hi > k_star cannot be discarded as zero physical power.
+        if (scale / spectrum.kEdgesPerM[bin + 1] >= 1) continue;
+        return reject(JumpCode::Unresolved, "a supported bin collapsed at binary64 pitch resolution");
+      }
+      prepared.status = FromTransport(interval.status);
+      return prepared;
+    }
+    auto& geometry = context.bins[bin];
+    geometry.supported = true;
+    geometry.lowerWavePitch = interval.lowerWavePitch;
+    geometry.upperWavePitch = interval.upperWavePitch;
+    if (previous != NoBin && !Adjacent(context.bins[previous], geometry)) {
+      return reject(JumpCode::InvalidInput, "consecutive mapped bins disagree on their canonical edge");
+    }
+    previous = bin;
+    if (start.wavePitch < geometry.lowerWavePitch || start.wavePitch > geometry.upperWavePitch) continue;
+    if (start.bins[bin].magneticEnergyJ > 0) {
+      if (first == NoBin) first = bin;
+      last = bin;
+    } else if (start.wavePitch == geometry.lowerWavePitch || start.wavePitch == geometry.upperWavePitch) {
+      if (emptyFirst == NoBin) emptyFirst = bin;
+      emptyLast = bin;
+    }
+  }
+  if (first == NoBin) {
+    if (emptyFirst == NoBin) {
+      return reject(JumpCode::InvalidInput, "declared start is outside occupied bins or inside a zero-power interval");
+    }
+    // A declared edge with zero power on both sides still has a valid
+    // clock state. Give it only the closed common edge as its component.
+    first = emptyFirst;
+    last = emptyLast;
+    context.lowerWavePitch = context.upperWavePitch = start.wavePitch;
+  } else {
+    const auto populated = [&](std::size_t bin) {
+      return context.bins[bin].supported && start.bins[bin].magneticEnergyJ > 0;
+    };
+    while (first > 0 && populated(first - 1)) --first;
+    while (last + 1 < context.bins.size() && populated(last + 1)) ++last;
+    context.lowerWavePitch = std::min(context.bins[first].lowerWavePitch, context.bins[last].lowerWavePitch);
+    context.upperWavePitch = std::max(context.bins[first].upperWavePitch, context.bins[last].upperWavePitch);
+  }
+  if ((options.lowerStops && (options.lowerWavePitch < context.lowerWavePitch ||
+                              options.lowerWavePitch > start.wavePitch)) ||
+      (options.upperStops && (options.upperWavePitch > context.upperWavePitch ||
+                              options.upperWavePitch < start.wavePitch))) {
+    return reject(JumpCode::InvalidInput, "declared stop is outside the component or beyond the start");
+  }
+  if (options.lowerStops) context.lowerWavePitch = options.lowerWavePitch;
+  if (options.upperStops) context.upperWavePitch = options.upperWavePitch;
+  const long double chargeC = context.orbit.chargeC;
+  for (std::size_t bin = first; bin <= last; ++bin) {
+    auto& geometry = context.bins[bin];
+    geometry.component = true;
+    if (start.bins[bin].magneticEnergyJ == 0) continue;
+    const double midpoint = geometry.lowerWavePitch +
+        (geometry.upperWavePitch - geometry.lowerWavePitch) / 2;
+    if (!(geometry.lowerWavePitch < midpoint && midpoint < geometry.upperWavePitch)) {
+      return reject(JumpCode::Unresolved, "mapped bin has no representable interior resonance witness");
+    }
+    const auto witness = RC::EvaluateResonance(currentSpectrum, context.orbit, midpoint);
+    if (!witness.status.ok()) {
+      prepared.status = FromTransport(witness.status);
+      return prepared;
+    }
+    if (!witness.active || witness.helicity != options.helicity || witness.bin != bin) {
+      return reject(JumpCode::InvalidInput, "interior witness disagrees with mapped bin or helicity");
+    }
+    const long double width = static_cast<long double>(spectrum.kEdgesPerM[bin + 1]) -
+        spectrum.kEdgesPerM[bin];
+    geometry.normalization = Pi * spectrum.vacuumPermeabilityHPerM * chargeC * chargeC /
+        (spectrum.volumeM3 * width);
+    if (!Positive(geometry.normalization)) {
+      return reject(JumpCode::Unresolved, "a populated bin normalization is unresolved");
+    }
+  }
+
+  context.ready = true;
+  BinSides sides;
+  prepared.status = CheckMultiBinState(context, start, &sides);
+  if (prepared.status.ok()) prepared.context = std::move(context);
+  return prepared;
+}
+
+PreparedMultiBinStep PrepareMultiBinStep(const MultiBinContext& context,
+                                         const MultiBinState& state) {
+  PreparedMultiBinStep result;
+  const auto rejected = [](const JumpStatus& status) {
+    PreparedMultiBinStep failure;
+    failure.status = status;
+    return failure;
+  };
+  BinSides sides;
+  result.status = CheckMultiBinState(context, state, &sides);
+  if (result.status.code != JumpCode::Ok) return result;
+  result.atEdge = sides.atEdge;
+
+  const bool minusActive = !AbsentOrEmpty(state, sides.minus, nullptr);
+  const bool plusActive = !AbsentOrEmpty(state, sides.plus, nullptr);
+  OneBinContext minusView, plusView;
+  OneBinState minusSource, plusSource;
+  if (minusActive) {
+    minusView = BinContext(context, sides.minus);
+    minusSource = BinState(context, state, sides.minus);
+    result.status = ComputeCoefficients(minusView, minusSource, &result.minusCoefficients);
+    if (!result.status.ok()) return rejected(result.status);
+  }
+  if (plusActive) {
+    plusView = BinContext(context, sides.plus);
+    plusSource = BinState(context, state, sides.plus);
+    if (sides.atEdge) {
+      result.status = ComputeCoefficients(plusView, plusSource, &result.plusCoefficients);
+      if (!result.status.ok()) return rejected(result.status);
+    } else {
+      // Both directions in the interior are generated by the same bin.
+      result.plusCoefficients = result.minusCoefficients;
+    }
+  }
+  if (sides.atEdge && minusActive && plusActive) {
+    ApplyInterfaceControl(context.settings.control, state, sides,
+                          &result.minusCoefficients, &result.plusCoefficients);
+  }
+
+  const auto& minus = result.minusCoefficients;
+  const auto& plus = result.plusCoefficients;
+  TargetGeometry minusGeometry, plusGeometry;
+  long double h = context.settings.maximumPitchStep;
+  for (unsigned halvings = 0; ; ++halvings) {
+    if (minusActive) {
+      result.status = ChooseMultiBinTarget(minusView, minusSource, h, false, &minusGeometry);
+      if (!result.status.ok()) return rejected(result.status);
+    }
+    if (plusActive) {
+      result.status = ChooseMultiBinTarget(plusView, plusSource, h, true, &plusGeometry);
+      if (!result.status.ok()) return rejected(result.status);
+    }
+
+    // Both distances are measured to the actual binary64 node. Across
+    // a sharp populated edge, Eq. 4.1 uses the diffusion and drift from
+    // the destination side. At a reflecting edge the absent side has
+    // exactly zero distance, so Eq. 4.3 gives q_in=2D_in/h_in² (s^-1).
+    const long double hMinus = minusGeometry.distance;
+    const long double hPlus = plusGeometry.distance;
+    const long double minusNumerator = std::fma(-minus.drift, hPlus, 2 * minus.diffusion);
+    const long double plusNumerator = std::fma(plus.drift, hMinus, 2 * plus.diffusion);
+    if (minusNumerator >= 0 && plusNumerator >= 0) {
+      if (!sides.atEdge) {
+        const auto rates = MatchMoments(hMinus, hPlus, {minus.diffusion, minus.drift}, &result.rates);
+        if (!rates.ok()) return rejected(FromTransport(rates));
+      } else {
+        const long double width = hMinus + hPlus;
+        const bool sticky = minusActive && plusActive &&
+            context.settings.control == InterfaceControl::Sticky;
+        const long double timeFactor = sticky ? 2 : 1;
+        if ((minusActive && !SetOneSidedRate(minusNumerator, hMinus, width, timeFactor,
+                                             &result.rates.minusPerS)) ||
+            (plusActive && !SetOneSidedRate(plusNumerator, hPlus, width, timeFactor,
+                                            &result.rates.plusPerS))) {
+          return rejected(Result(JumpCode::Unresolved, "one-sided jump rates are not representable"));
+        }
+      }
+      break;
+    }
+    if (halvings == context.settings.maximumHalvings ||
+        !std::isfinite(minusNumerator) || !std::isfinite(plusNumerator)) {
+      return rejected(Result(JumpCode::Unresolved, "edge positivity requires more than the declared halvings"));
+    }
+    h /= 2;
+  }
+
+  // A real nonzero mark below the sampling grid cannot be suppressed
+  // or re-drawn. The same test guards the interior and edge generators.
+  if (!JumpMarkIsRepresentable(result.rates)) {
+    return rejected(Result(JumpCode::Unresolved, "positive connected-bin mark is outside RNG resolution"));
+  }
+  const auto before = RC::ToPlasmaFrame(context.orbit, state.wavePitch);
+  if (!before.status.ok()) return rejected(FromTransport(before.status));
+  const bool wrongDebit = sides.atEdge && minusActive && plusActive &&
+      context.settings.control == InterfaceControl::DepartureBin;
+  if (result.rates.minusPerS > 0) {
+    result.status = StageMultiBinTarget(minusView, minusSource, minusGeometry, before.particle,
+                                        wrongDebit ? sides.plus : sides.minus,
+                                        state.bins[sides.minus].anchorWavePitch, &result.minus);
+    if (!result.status.ok()) return rejected(result.status);
+  }
+  if (result.rates.plusPerS > 0) {
+    result.status = StageMultiBinTarget(plusView, plusSource, plusGeometry, before.particle,
+                                        wrongDebit ? sides.minus : sides.plus,
+                                        state.bins[sides.plus].anchorWavePitch, &result.plus);
+    if (!result.status.ok()) return rejected(result.status);
+  }
+  return result;
+}
+
+MultiBinStep AdvanceMultiBin(const MultiBinContext& context, const MultiBinState& state,
+                            const OneBinClock& clock, const Transport::KeyedRandomStream& random,
+                            long double cutoffS) {
+  MultiBinStep result;
+  result.state = state;
+  result.clock = clock;
+  result.random = random.SaveState();
+  if (!ValidClock(clock) || !(cutoffS >= clock.nowS)) {
+    result.status = Result(JumpCode::InvalidInput, "invalid connected-bin clock, anchor or cutoff");
     return result;
   }
-  // Event mark is drawn only when the deadline has been reached. The
-  // post-event optical depth belongs to the next constant-rate segment.
-  const bool plus = candidateRandom.UniformOpen01() < prepared.rates.plusPerS / rate;
-  result.event = plus ? prepared.plus : prepared.minus;
-  result.state = result.event.state;
-  const bool stopped = result.state.magneticEnergyJ == 0 ||
-      (context.lowerStops && result.state.wavePitch == context.lowerWavePitch) ||
-      (context.upperStops && result.state.wavePitch == context.upperWavePitch);
-  result.clock = UnscheduledClock(candidateClock.deadlineS,
-      stopped ? 0 : DrawDepth(&candidateRandom));
-  result.random = candidateRandom.SaveState();
-  result.jumped = true;
+  const auto prepared = PrepareMultiBinStep(context, state);
+  result.status = prepared.status;
+  const auto isAbsorbing = [&](bool plus) {
+    const auto& target = plus ? prepared.plus : prepared.minus;
+    const auto destination = LocateBins(context, target.state.wavePitch);
+    return IsAbsorbing(context, state, destination, &target);
+  };
+  bool plus = false;
+  if (AdvanceClock(prepared.rates, clock, random, cutoffS, isAbsorbing,
+                   &result.status, &result.clock, &result.random, &plus)) {
+    result.event = plus ? prepared.plus : prepared.minus;
+    const auto& encoded = result.event.state;
+    result.state.wavePitch = encoded.wavePitch;
+    auto& changed = result.state.bins[result.event.exchange.bin];
+    changed.magneticEnergyJ = encoded.magneticEnergyJ;
+    changed.anchorWavePitch = encoded.anchorWavePitch;
+    changed.anchorMagneticJ = encoded.anchorMagneticJ;
+    result.jumped = true;
+  }
   return result;
 }
 

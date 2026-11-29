@@ -2201,9 +2201,9 @@ cover the added negative control.
 
 ## Stopped finite-wave-energy benchmarks
 
-`make -C srcSEP test-finite-wave-energy-unit` runs FWE01–FWE09 in
-strict C++11 builds and under ASan/UBSan. The reference/harness and
-one-bin proposal callbacks build separately. The Python suite and SEP
+`make -C srcSEP test-finite-wave-energy-unit` runs FWE01–FWE16 in
+strict C++11 builds and under ASan/UBSan. The independent reference and
+linked kernel callbacks build separately. The Python suite and SEP
 orchestrator step are both named `finite-wave-energy`. The source runner
 prints the artifact directory. Set `SRCSEP_REPORT_DIR` to preserve the
 per-build JSON, JUnit, and CSV tables under a particular parent directory.
@@ -2235,6 +2235,24 @@ fixed-wave RC normalization and independent drift ratio. FWE09 verifies
 the candidate event clock through exact split/restart replay. These callbacks
 verify the private one-bin kernel. Native publication and shared-wave
 coupling have their own later gates.
+
+FWE10–FWE16 exercise sharp interfaces between populated bins on both pitch
+signs, reflection at zero power, and exact partition of each private jump
+to one magnetic bin. FWE10 uses an independently frozen backward ODE and
+signed scale and speed. FWE11 and FWE12 solve the held jump rates and sample
+the multi-bin event loop. FWE11 also checks the left and right rate arrays
+used by RC's event sampler against the fixed-wave scale solution.
+FWE13–FWE16 check negative controls, per-bin conservation, typed failures,
+and event-clock replay. FWE14 independently rejects wrong-bin labels and
+stores in copied staged events. FWE15 verifies successful recovery after
+two pitch-step halvings and checks reachability of the sole stop. The A3
+mutation runner records the particular callback assertion or kernel guard
+that detects each variant.
+
+Use
+`python3 -B srcSEP/test/compare_fwe_predecessors.py BASELINE CANDIDATE`
+to compare A1/A2 seeds, metrics, and CSV bytes across two source runs or two
+native reports of the same layout. [A3 plan](../validation/physics/A3_TWO_BIN_INTERFACE_PLAN.md)
 
 ## Paired fresh-process native checkpoint gate
 

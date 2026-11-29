@@ -1498,11 +1498,11 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
              runner="srcSEP/test/run_resonant_collision_tests.sh",
              namespace="srcsep-registry"),
         Step("finite-wave-energy",
-             "stopped finite-wave-energy harness and independent one-bin "
-             "scale/speed references, then the constrained one-bin kernel "
+             "stopped finite-wave-energy references and constrained one-bin "
+             "and signed multi-bin kernel checks "
              "in separate strict and sanitized builds",
              [["make", "-C", "srcSEP", "test-finite-wave-energy-unit"]],
-             reader=reader_required_bracket_text(tuple(f"FWE{i:02d}" for i in range(1, 10))),
+             reader=reader_required_bracket_text(tuple(f"FWE{i:02d}" for i in range(1, 17))),
              runner="srcSEP/test/run_finite_wave_energy_tests.sh",
              namespace="srcsep-registry",
              env={"SRCSEP_REPORT_DIR": str(out / "finite-wave-energy")}),

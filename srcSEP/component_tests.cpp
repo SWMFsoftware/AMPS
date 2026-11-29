@@ -26,6 +26,8 @@
 #include "util/sep_resonant_collision_validation.h"
 #include "util/sep_finite_wave_validation.h"
 #include "util/sep_finite_wave_jump_validation.h"
+#include "util/sep_finite_wave_a3_reference.h"
+#include "util/sep_finite_wave_a3_validation.h"
 #include "util/sep_checkpoint_native_validation.h"
 #include "util/sep_source_native_validation.h"
 #include "util/sep_maxwellian_native_validation.h"
@@ -1072,6 +1074,14 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
     const auto finite_wave_jump_descriptors=SEP::Testing::FiniteWaveJumpDescriptors();
     descriptors.insert(descriptors.end(),finite_wave_jump_descriptors.begin(),
                        finite_wave_jump_descriptors.end());
+    // Native ranks keep independent signed-interface trajectories and use
+    // the same evidence checks as the dependency-light A3 binaries.
+    const auto finite_wave_a3_references=SEP::Testing::FiniteWaveA3ReferenceDescriptors();
+    descriptors.insert(descriptors.end(),finite_wave_a3_references.begin(),
+                       finite_wave_a3_references.end());
+    const auto finite_wave_a3_descriptors=SEP::Testing::FiniteWaveA3Descriptors();
+    descriptors.insert(descriptors.end(),finite_wave_a3_descriptors.begin(),
+                       finite_wave_a3_descriptors.end());
     const auto checkpoint_descriptors=SEP::Testing::CheckpointNativeDescriptors();
     descriptors.insert(descriptors.end(),checkpoint_descriptors.begin(),
                        checkpoint_descriptors.end());

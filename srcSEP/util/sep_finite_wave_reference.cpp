@@ -234,6 +234,16 @@ struct StoppedOrbit {
 
 } // namespace
 
+Quadrature IntegrateGaussKronrod(const std::function<long double(long double)>& function,
+                                long double lower, long double upper) {
+  return GaussKronrod(function, lower, upper);
+}
+
+Quadrature IntegrateTanhSinh(const std::function<long double(long double)>& function,
+                            long double lower, long double upper, long double functionBound) {
+  return TanhSinh(function, lower, upper, functionBound);
+}
+
 bool EvaluateNormalForm(long double maximumJ, long double qJPerS,
                         std::size_t initialNode, std::size_t intervals,
                         NormalFormReference* output) {

@@ -214,6 +214,9 @@ MAINLIBOBJ += util/sep_finite_wave_reference.o util/sep_finite_wave_harness.o ut
 # The controlled A2 callbacks link the production RC orbit adapter and the
 # candidate kernel, without making the one-bin proposal a native publisher.
 MAINLIBOBJ += util/sep_finite_wave_jump.o util/sep_finite_wave_jump_validation.o util/sep_finite_wave_identity_validation.o
+# The A3 callbacks use the same independent benchmark and private multi-bin
+# event loop in both the source and native registries.
+MAINLIBOBJ += util/sep_finite_wave_a3_reference.o util/sep_finite_wave_a3_validation.o
 MAINLIBOBJ += physics_checkpoint.o util/sep_checkpoint_native_validation.o
 MAINLIBOBJ += source_capabilities.o util/sep_source_native_validation.o
 MAINLIBOBJ += util/sep_maxwellian_native_validation.o

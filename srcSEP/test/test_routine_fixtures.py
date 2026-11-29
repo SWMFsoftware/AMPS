@@ -79,19 +79,19 @@ class ProtocolTests(unittest.TestCase):
         code = P.run(args, self.framework)
         return code, json.loads((self.output / "srcsep-tests.json").read_text())
 
-    def test_exact_231_membership_and_no_extended_leak(self):
-        self.assertEqual(len(self.rows), 231)
+    def test_exact_238_membership_and_no_extended_leak(self):
+        self.assertEqual(len(self.rows), 238)
         # These callbacks are Routine stopped-reference checks. IV06 remains
         # selectable as an Extended legacy diagnostic and cannot satisfy this
         # manifest even when its scalar source-transfer assertions pass.
-        self.assertTrue(({"S13AD01"} | {f"FWE{i:02d}" for i in range(1, 10)}).issubset(
+        self.assertTrue(({"S13AD01"} | {f"FWE{i:02d}" for i in range(1, 17)}).issubset(
             self.manifest["expected_ids"]))
         self.assertNotIn("IV06", self.manifest["expected_ids"])
         extra = dict(self.rows[0], id="EXTENDED999", **{"class": "extended"})
         self.catalog += "\n" + " | ".join(extra[k] for k in ("id", "group", "class", "initialization", "build_modes", "description"))
         code, report = self.run_driver()
         self.assertEqual(code, 0)
-        self.assertEqual(report["totals"]["passed"], 231)
+        self.assertEqual(report["totals"]["passed"], 238)
         self.assertEqual([r["id"] for r in report["results"]], self.manifest["expected_ids"])
         self.assertTrue(all("EXTENDED999" not in c for c in self.calls))
 

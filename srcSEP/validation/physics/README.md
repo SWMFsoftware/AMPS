@@ -23,6 +23,15 @@ harness. The FWE03 absolute time can be recomputed with
 repository root with `mpmath` installed. The plan and development status
 record the evidence and scope of each qualified phase. [Status](../../STATUS.md)
 
+The A3 contract specifies FWE10–FWE16 for sharp k-bin interfaces, empty bands,
+and the 90-degree gap. The independent fixture and reference header is
+reproduced by `python3 -B srcSEP/validation/physics/freeze_a3_two_bin_reference.py`
+with `mpmath`. Before writing the header, the script checks both represented
+transfers at every FWE14 source stencil against the signed SI ledgers and the
+two-mark RNG contract. The earlier parameter survey in
+`a3_two_bin_interface_reference.py` also needs `numpy` and runs a slower
+smooth-edge calculation. [A3 plan](A3_TWO_BIN_INTERFACE_PLAN.md)
+
 The source-owned finite-amplitude experiment is documented in
 [FINITE_AMPLITUDE_RESPONSE_STUDY.md](FINITE_AMPLITUDE_RESPONSE_STUDY.md).
 It reuses the same equilibrium/constants helper, adds explicit monoenergetic

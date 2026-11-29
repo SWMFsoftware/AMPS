@@ -293,7 +293,7 @@ scale and speed reference independently of the collision kernel. Its
 Gauss–Kronrod and tanh–sinh quadratures report plasma-frame exit times and
 numerical error estimates. The same callbacks are selectable with
 `./amps --test-group FWE` in a configured srcSEP executable.
-[Frozen benchmark contract](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#3-phase-a1-stopped-references-and-the-normal-form-harness-next-step)
+[Frozen benchmark contract](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#3-phase-a1-stopped-references-and-the-normal-form-harness)
 
 `util/sep_finite_wave_jump.*` implements the private A2 one-bin proposal.
 `PrepareOneBin` obtains the orbit and connected pitch interval from RC.
@@ -311,9 +311,16 @@ times across cuts of one constant-rate interval. A real rate change carries
 the integrated residual to a new anchor. At exact depletion the stimulated
 operator pauses with zero rates. FWE04–FWE09 exercise conservation, resonance
 normalization, convergence, wrong drift, depletion, and exact clock replay.
-Spectral interfaces, shared-bin rate updates, material coupling, and native
-publication remain the later qualification phases.
 [One-bin contract](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#4-phase-a2-the-one-bin-constrained-jump-kernel)
+
+`PrepareSupport`, `PrepareMultiBinStep`, and `AdvanceMultiBin` provide A3's
+private signed-interface proposals. Within a connected component, the
+clamped affine constraint assigns one bin to each transfer. A populated
+interface implements continuity of `D dP/dzeta`. A zero-power side has
+zero outward hazard and the inward half-cell rate is `2D/h^2`. FWE10–FWE16
+exercise the independent signed references, transfer audits, and clock
+behavior. Shared-wave rates, material coupling, and native publication
+belong to A4–A6. [A3 contract](validation/physics/A3_TWO_BIN_INTERFACE_PLAN.md)
 
 ```sh
 make test-turbulence-core-unit

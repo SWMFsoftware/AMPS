@@ -47,7 +47,7 @@ A1 stopped references + normal-form harness (FWE01-FWE03)      PASS
  |  gate: FWE01-FWE03 PASS, strict + ASan/UBSan, native two-rank callbacks
 A2 one-bin constrained jump kernel, no native publication (FWE04-FWE09) PASS
  |  gate: FWE04-FWE09 PASS; derived convergence orders met
-A3 sharp two-bin interface, empty band and 90-degree gap        (design 9 (c))
+A3 sharp two-bin interface, empty band and 90-degree gap        PASS (FWE10-FWE16)
 A4 two branches sharing waves; weight convergence               (design 9 (d))
 A5 material/WKB chronology; the section 5 continuum reference   (design 9 (e))
 A6 one native transaction with atomic publication               (design 9 (f))
@@ -62,9 +62,9 @@ B5 keep per-case metric values in the nightly archive
    paired comparisons: prepare both paths and run a reviewed common case (section 6.4)
 ```
 
-A1 and A2 are specified in full here and have passed their controlled gates.
-A3 is the next Track A phase. A3–A6 are listed with their entry conditions,
-and each needs its own detailed plan and approval before it starts.
+A1–A3 have passed their controlled gates. The separate A3 plan records the
+edge fixtures, pre-run bounds, and evidence. A4–A6 each need their own detailed
+plan and approval before they start. [A3 plan](A3_TWO_BIN_INTERFACE_PLAN.md)
 
 ## 2. Conventions common to every new test
 
@@ -590,7 +590,7 @@ across 4,872 cut/restore operations. [Commands and evidence](../../STATUS.md#a1-
 
 | Phase | Design section | Content | Entry condition |
 |---|---|---|---|
-| A3 | 4 items 2–3; 8 rows "Two nonempty bins", "Empty band and 90-degree gap"; 9 (c) | Weak transmission law at every k and helicity edge (the divergence form of a piecewise `D`); sharp two-bin reference from the original PDE; no flux through disconnected support. | A2 gate. |
+| A3 | 4 items 2–3; 8 rows "Two nonempty bins", "Empty band and 90-degree gap"; 9 (c) | Weak transmission across populated k edges on both pitch signs, independent stopped references, and zero flux through disconnected support. Controlled suite FWE10–FWE16. [A3 plan](A3_TWO_BIN_INTERFACE_PLAN.md) | A2 gate. |
 | A4 | 4 item 4; 6; 8 rows "Two branches sharing waves", "Finite weight sequence"; 9 (d) | Both branches in one phase space, re-rating every particle that shares a changed bin, the exact small master-equation reference; weight convergence `sum w^2 -> 0` at fixed physical density. | A3 gate. |
 | A5 | 5; 6; 9 (e) | The phase-population finite-volume system (Option B) as the independent continuum reference; chronology with material transport, WKB work and boundary supply; outer-splitting convergence. | A4 gate. |
 | A6 | 7; 9 (f) | One native transaction staging particle phase, RNG and clock state, the four-spectrum owner, geometry identities and external ledgers before an atomic publication. The initial qualification run stops on Unresolved per decision 7.6. | A5 gate and native admission of the Stage 12 SWCME1D `SHOCK_ONLY` background. |

@@ -276,6 +276,163 @@ timeout 20 mpiexec -n 1 ./amps --turbulence-source self-consistent-integrated --
 timeout 20 mpiexec -n 1 ./amps --turbulence-source self-consistent-spectral --coupling off
 ```
 
+#### A3 signed sharp interfaces
+
+A3 adds private events for one orbit on one branch and helicity. Populated
+interfaces enforce continuity of `D dP/dzeta` for either pitch sign. A
+represented jump exchanges energy with its traversed bin only. Empty bands
+and the finite resonance gap reflect the trajectory. Shared-bin evolution,
+material coupling, and native publication remain A4–A6.
+
+The A2-only helper refactor passed the strict and ASan/UBSan source gates.
+FWE01–FWE09 match the clean `095c2e2` baseline in seeds, metrics, and CSV
+bytes. The independently generated A3.7 fixture header reproduces byte for
+byte from the approved binary64 orbit and 70-digit backward ODE and discrete
+solves. Its SHA-256 is
+`b7ed00ad143a3dac42e59d58c68b2734c86040c67b655b2deacb46cae2e3db2a`.
+The pre-run D3 decision fixes 16,384 F1 paths in each stochastic convergence
+case because the larger ensemble would add about 180 seconds of sanitized
+A2-equivalent staging before variable-bin overhead. The six-standard-error
+criterion and every deterministic bound remain as declared.
+
+Source-only FWE10 passed strict C++11 and ASan/UBSan without RC or the
+kernel linked. The CSV is byte-identical across those builds. An unsigned
+scale control trips the negative-pitch scale quadrature check while the
+mirror probability still agrees. The F6 and F7 absolute exit times are
+`160.638072700357 s` and `461.016593533455 s` respectively. The tiny positive
+landing smoke test retained the nonzero bin and returned `Unresolved` at
+the next rate preparation.
+
+The controlled A3 exit gate passed. FWE01–FWE16 passed 16/16 each in strict
+C++11, under ASan/UBSan, and in linked one- and two-rank AMPS runs. FWE01–FWE09
+match the clean A1/A2 baseline in seeds, metrics, and CSV bytes in each
+layout. All 17 native CSV files were byte-identical across ranks and layouts.
+The F1 kernel sampling in
+FWE11 and FWE12 completed 5,599,554 events per callback. The hit fraction
+was `1.35960` standard errors from the discrete prediction and the mean time
+was `0.02405` standard errors away. FWE14 accepted all 65,536 proposed
+events. FWE15 reached the sole stop on every one of its 4,096 paths per
+reflecting fixture. FWE16 compared 41,392 events across 124,176 cuts with
+zero replay differences. All 11 planted defects produced `FAIL` with no
+`ERROR`. The unmutated controls passed. RC, FCT, and legacy turbulence
+source gates passed 6/6, 9/9, and 23/23. Routine wiring, fixture protocol,
+and orchestrator unit checks passed 10/10, 13/13, and 52/52.
+
+The linked test catalog matched 238 routine IDs. The first linked run had
+a stale FWE15 object because the refreshed source retained its older
+timestamp. Its report was retained. The regenerated application's changed
+translation unit was recompiled before the final relink. The documentation
+gate passed in the isolated export. Its optional static analyzer was
+skipped under GCC 9.4.
+
+Campaign evidence is under `/tmp/sep-a3-implementation.PpJdON/`. The source
+base is `095c2e2` plus the A3 changes. The native fixture is configured
+with OpenMP enabled and uses one OpenMP thread per MPI rank. No external
+observational data enter the controlled gate. Commands from the AMPS root
+and its isolated native export are recorded below. `phase-gate.log` records
+the predecessor and MPI comparisons. `a3-native-final-sha256.txt` pins the
+source inputs and the built executable with SHA-256
+`369bfb6ba2d9fca1808efddd56bee40c7c3df9edfff48366029cc49d565366a0`.
+
+```sh
+campaign=/tmp/sep-a3-implementation.PpJdON
+SRCSEP_REPORT_DIR="$campaign/baseline/results" make -C "$campaign/baseline/srcSEP" test-finite-wave-energy-unit
+SRCSEP_REPORT_DIR="$campaign/refactor/results" make -C "$campaign/refactor/srcSEP" test-finite-wave-energy-unit
+python3 -B srcSEP/test/compare_fwe_predecessors.py "$campaign/baseline/results" "$campaign/refactor/results"
+/usr/bin/python3 -B srcSEP/validation/physics/freeze_a3_two_bin_reference.py
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build --only finite-wave-energy --output-dir "$campaign/orchestrator"
+python3 -B srcSEP/test/run_fwe_a3_mutations.py "$campaign/mutations-final" --jobs 6
+make -C srcSEP test-resonant-collision-unit test-frozen-collision-transaction-unit test-turbulence-core-unit
+python3 -B srcSEP/test/test_routine_wiring.py
+python3 -B srcSEP/test/test_routine_fixtures.py
+python3 -B tools/test_sep_test_orchestrator.py
+make -C "$campaign/AMPS/srcSEP" test-documentation-unit
+(cd "$campaign/AMPS" &&
+  ./Config.pl -install -application=test/sep_reduced_front__field_line -spice-path=nospice -openmp=on &&
+  make -j20 amps)
+for n in 1 2; do
+  (cd "$campaign/mpi-work-n$n" &&
+    OMP_NUM_THREADS=1 mpiexec -n "$n" "$campaign/AMPS/amps" --test-group FWE \
+    --test-output "$campaign/final-native-n$n" --test-json "$campaign/final-native-n$n.json" \
+    --test-junit "$campaign/final-native-n$n.xml")
+done
+python3 -B "$campaign/verify-results.py" "$campaign"
+```
+
+##### A3 review follow-up
+
+FWE11 now evaluates the fixed-wave stopped probability directly from RC's
+left and right rates. FWE14 retains the C6 staging guard check and adds
+direct partition-audit checks on a valid staged event and copies with a
+wrong bin label or stored debit. The freeze script independently checks
+both targets at 93 FWE14 source stencils. Regeneration reproduces the
+existing frozen header byte for byte.
+
+FWE15 now checks atomic rejection at the stiff interface with zero or one
+halving, and the unequal targets at pitch `7/8` and `63/64` with two
+halvings. It verifies the sole-stop probability by reverse reachability on
+the candidate rate graph, with the existing `1e-12` bound on the numerical
+solve. FWE16 classifies fixture setup exceptions as `ERROR` and path
+invariant violations as `FAIL`. The A3.9 runner requires each planted
+defect to fail its named assertion or reach its named kernel guard.
+
+The strict mutation campaign detected 12 of 12 defects, with nine named
+test assertions and three kernel guards. Disabling edge halving trips
+`edge_halving_two_pass`. With the unmodified kernel, the two halved rates
+agree with the independent edge formula to `2.93e-16` relative error, and
+the test-only redirected debit preserves the total magnetic change
+exactly. Separate controls that corrupt one RC rate, invalidate FWE16
+fixture setup, or violate replay produce `FAIL`, `ERROR`, and `FAIL`
+respectively.
+
+FWE15 profiling kept 4,096 paths per fixture and reproduced the original
+strict boundary CSV byte for byte. F3 contributed 16,887,504 of 19,213,996
+events. A separate 32-path F3 Callgrind profile attributed 87.2% of
+instructions to multi-bin preparation, including 37.9% to target staging.
+Profile evidence is under `/tmp/sep-a3-f9.1msvTC/`. The collision kernel,
+test sample sizes, and acceptance thresholds retain their existing values.
+
+The review campaign is under `/tmp/sep-a3-review-implementation.XsTICr/`.
+It uses GCC 9.4, Open MPI 4.0.3, and the same configured reduced-front SEP
+application with one OpenMP thread per rank. The compiled native
+validation source matches the checkout source byte for byte. The native
+executable SHA-256 is
+`ea7c20e892077b3f37866b5d94dc8931d3b70093063e2d6c14c8e05af9c6e039`.
+The orchestrated strict C++11 and ASan/UBSan runs and the linked one- and
+two-rank runs each passed all 16 callbacks. FWE01–FWE09 match the original
+clean `095c2e2` baseline in seeds, metrics, and CSV bytes in all four modes.
+All 17 native CSVs match byte for byte across layouts and ranks. The
+follow-up preserves A3 closure on the tested worktree. RC, FCT, and legacy
+turbulence source checks passed 6/6, 9/9, and 23/23. The routine wiring,
+fixture, and orchestrator tests passed 10/10, 13/13, and 52/52. The
+documentation gate passed its required checks. The optional `-fanalyzer`
+check was skipped because GCC 9.4 does not provide it. The final comparison
+is recorded in `phase-gate.log`.
+
+```sh
+campaign=/tmp/sep-a3-review-implementation.XsTICr
+/usr/bin/python3 -B srcSEP/validation/physics/freeze_a3_two_bin_reference.py
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build --only finite-wave-energy --output-dir "$campaign/orchestrator"
+python3 -B srcSEP/test/run_fwe_a3_mutations.py "$campaign/mutations-final" --jobs 6
+python3 -B "$campaign/check-review-controls.py" "$campaign"
+make -C srcSEP test-resonant-collision-unit test-frozen-collision-transaction-unit test-turbulence-core-unit
+python3 -B srcSEP/test/test_routine_wiring.py
+python3 -B srcSEP/test/test_routine_fixtures.py
+python3 -B tools/test_sep_test_orchestrator.py
+make -C "$campaign/AMPS/srcSEP" test-documentation-unit
+(cd "$campaign/AMPS" &&
+  ./Config.pl -install -application=test/sep_reduced_front__field_line -spice-path=nospice -openmp=on &&
+  make -j16 amps)
+for n in 1 2; do
+  (cd "$campaign/mpi-work-n$n" &&
+    mpiexec -n "$n" --output-filename "$campaign/mpi-stdout-n$n" \
+    /usr/bin/env OMP_NUM_THREADS=1 "$campaign/AMPS/amps" --test-group FWE \
+    --test-output "$campaign/native-n$n" --test-json "$campaign/native-n$n.json" \
+    --test-junit "$campaign/native-n$n.xml")
+done
+python3 -B "$campaign/verify-results.py" "$campaign"
+```
+
 ## Real-event SEP tests, 2013-04-11 event, 2026-11-25
 
 The user judged the first implementation incorrect: three

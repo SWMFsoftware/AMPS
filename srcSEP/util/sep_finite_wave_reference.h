@@ -2,6 +2,7 @@
 #define SRCSEP_FINITE_WAVE_REFERENCE_H
 
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace SEP {
@@ -45,6 +46,13 @@ struct Quadrature {
   long double absoluteError = 0;
   bool converged = false;
 };
+
+// Shared numerical integration for independent stopped references. The
+// tanh-sinh caller supplies a true bound for the finite endpoint tails.
+Quadrature IntegrateGaussKronrod(const std::function<long double(long double)>& function,
+                                long double lower, long double upper);
+Quadrature IntegrateTanhSinh(const std::function<long double(long double)>& function,
+                            long double lower, long double upper, long double functionBound);
 
 struct OneBinReference {
   long double kStarPerM = 0;
