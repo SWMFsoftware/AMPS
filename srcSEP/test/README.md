@@ -2317,8 +2317,13 @@ A4 exit gate through three `MakefileTest/Table` blocks with `Tier=long`:
 | Block | Layout | Ranks |
 |---|---|---|
 | `SEP--A4-FWE22--source` | strict, then ASan/UBSan after a strict PASS (`run_finite_wave_energy_tests.sh --extended`) | 1 |
-| `SEP--A4-FWE22--native-np1` | native `test/sep_reduced_front__field_line` build, `-openmp=on`, one OpenMP thread per rank | 1 |
+| `SEP--A4-FWE22--native-np1` | native `test/sep_reduced_front__field_line` build in the nightly runner's configuration (MPI only, no SPICE) | 1 |
 | `SEP--A4-FWE22--native-np2` | the same build on two ranks | 2 |
+
+The native blocks build MPI-only, as the nightly srcSEP runner does, and
+not with OpenMP as the A4 closure campaign's native build did. The A4 cases
+give byte-identical output files in both builds (23 of 23 routine files,
+2026-11-30), and the check below requires FWE22 to do the same.
 
 Each block reads the committed W1 reference
 [`../validation/physics/a4_w1_reference/`](../validation/physics/a4_w1_reference/README.md),

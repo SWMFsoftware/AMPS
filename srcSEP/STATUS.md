@@ -660,6 +660,18 @@ they require every layout to reproduce the closure strict CSV byte for byte
 and native layouts, together with that cross-layout identity, is the
 remaining A4 exit evidence.
 
+Nightly-configuration check of commit `88df521` (2026-11-30). An MPI-only
+build, configured as the nightly srcSEP runner does, ran
+`run_tests.py --all --exclude FWE22`: 264 PASS of 280, with all 22 routine
+FWE cases among them. The 15 non-passing cases are the same IDs, with the
+same messages, as in the nightly of 2026-11-29 at `41abac0`. That nightly
+refused all 238 routine cases ("routine descriptor metadata changed");
+A4's 244-row manifest matches the catalog again. The native FWE22 blocks
+of the long routine now build in this MPI-only configuration. The A4
+routine output files are byte-identical between it and the closure
+campaign's OpenMP build (23 of 23). The srcSEP runner's limit is 210 min
+for an expected 149 min.
+
 ## Real-event SEP tests, 2013-04-11 event, 2026-11-25
 
 The user judged the first implementation incorrect: three
