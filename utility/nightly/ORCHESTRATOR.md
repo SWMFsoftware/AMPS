@@ -250,7 +250,7 @@ suite: `CORE-CHEMICAL-DATABASE-001`, whose `shared-protocol/result.json` checks 
 
 **Starting the night (`bin/amps_nightly_test.sh`).** Cron starts the copy of this script in `~/bin`
 (installed with `amps-nightly install`; README "Installing the nightly on a machine"). It downloads AMPS
-(`git clone --depth 1` of the branch), updates the nightly's own SWMF_data copy (reset and cleaned every night:
+(full history of all remote branches and tags, with the configured branch checked out), updates the nightly's own SWMF_data copy (reset and cleaned every night:
 Makefile.test checks edit reference files in place), and runs `nightly_run.sh --commit <sha>` from the
 download, so the tool, `runners.json`, the machine files and the tested code are all the same commit; then
 `nightly_pack.sh` and, on the server, `nightly_update.sh`. `--commit` must be on the branch. The commits of

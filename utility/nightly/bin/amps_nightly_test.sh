@@ -7,7 +7,7 @@
 #
 # Each night it
 #   1. takes a lock, so that only one night runs at a time on this machine;
-#   2. downloads AMPS: git clone --depth 1 of $BRANCH into $TESTDIR/AMPS (the previous night's copy
+#   2. downloads AMPS with full history and checks out $BRANCH in $TESTDIR/AMPS (the previous night's copy
 #      is kept as $TESTDIR/AMPS.prev, and used if the download fails);
 #   3. pulls SWMF_data: the nightly's own copy, at the "swmf_data" var of this machine's file
 #      (cloned the first time, then updated to the newest commit of its branch);
@@ -134,8 +134,9 @@ fi
 # 2. download AMPS
 tool=$TESTDIR
 rm -rf "$tool/AMPS.new"
-say "downloading AMPS ($BRANCH) from $REPOSITORY"
-if git clone --quiet --depth 1 --branch "$BRANCH" "$REPOSITORY" "$tool/AMPS.new"; then
+say "downloading AMPS with full history ($BRANCH) from $REPOSITORY"
+if git clone --quiet --branch "$BRANCH" --no-single-branch --tags "$REPOSITORY" "$tool/AMPS.new" &&
+   [ "$(git -C "$tool/AMPS.new" rev-parse --is-shallow-repository)" = false ]; then
     rm -rf "$tool/AMPS.prev"
     if [ -d "$tool/AMPS" ]; then
         mv "$tool/AMPS" "$tool/AMPS.prev"
