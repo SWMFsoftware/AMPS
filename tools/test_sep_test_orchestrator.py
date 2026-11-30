@@ -67,6 +67,59 @@ class Fixture(unittest.TestCase):
         return path
 
 
+class SharedWaveReportGate(Fixture):
+    """Extended requires both compiler modes after the strict gate passes."""
+
+    def test_missing_or_skipped_sanitizer_case_is_an_error(self):
+        root = self.out / "reports"
+        layout = {"extended-strict": ("FWE22",), "extended-sanitized": ("FWE22",)}
+        reader = orch.reader_finite_wave_reports(layout)
+        ctx = self.ctx(log_text=f"Finite-wave-energy reports: {root}\n")
+        self.write_json("reports/extended-strict/results.json",
+                        {"results": [{"id": "FWE22", "status": "PASS"}]})
+        self.assertEqual([item.status for item in reader(ctx)], ["PASS", "ERROR"])
+
+        sanitizer = "reports/extended-sanitized/results.json"
+        self.write_json(sanitizer, {"results": [{"id": "FWE22", "status": "SKIP"}]})
+        self.assertEqual([item.status for item in reader(ctx)], ["PASS", "ERROR"])
+        self.write_json(sanitizer, {"results": [{"id": "FWE22", "status": "PASS"}]})
+        self.assertEqual([item.status for item in reader(ctx)], ["PASS", "PASS"])
+
+    def test_strict_failure_accounts_for_unlaunched_sanitizer(self):
+        # A real strict verdict plus the runner's stop marker identifies a
+        # deliberately unlaunched ensemble. Either alone leaves a missing
+        # required result as an infrastructure error.
+        root = self.out / "reports"
+        layout = {"extended-strict": ("FWE22",), "extended-sanitized": ("FWE22",)}
+        reader = orch.reader_finite_wave_reports(layout, extended_fail_fast=True)
+        log = f"Finite-wave-energy reports: {root}\n"
+        stopped = self.ctx(log_text=log + "Extended FWE22 stopped before sanitized build\n", exit_code=2)
+        result_file = "reports/extended-strict/results.json"
+        self.write_json(result_file, {"results": [{"id": "FWE22", "status": "FAIL"}]})
+        self.assertEqual([item.status for item in reader(stopped)], ["FAIL", "SKIP"])
+        self.assertEqual([item.status for item in reader(self.ctx(log_text=log, exit_code=2))],
+                         ["FAIL", "ERROR"])
+        self.write_json(result_file, {"results": [{"id": "FWE22", "status": "PASS"}]})
+        stopped = self.ctx(log_text=log + "Extended FWE22 stopped before sanitized build\n", exit_code=2)
+        self.assertEqual([item.status for item in reader(stopped)], ["PASS", "ERROR"])
+
+    def test_extended_step_is_opt_in_and_skipped_by_quick(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            orch.main(["--app", "srcsep", "--dry-run", "--skip-build"])
+        self.assertIn("[finite-wave-energy]", output.getvalue())
+        self.assertNotIn("[finite-wave-energy-extended]", output.getvalue())
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            orch.main(["--app", "srcsep", "--only", "finite-wave-energy-extended", "--dry-run"])
+        self.assertIn("[finite-wave-energy-extended]", output.getvalue())
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            orch.main(["--app", "srcsep", "--only", "finite-wave-energy-extended", "--quick",
+                       "--skip-build", "--dry-run"])
+        self.assertIn("(--quick)", output.getvalue())
+
+
 class SharedInitializerAudit(Fixture):
     """The source guard follows actual shared ownership and rejects corruption."""
     def test_analytic_history_guard_and_early_return_are_required(self):

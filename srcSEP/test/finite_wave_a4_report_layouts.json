@@ -1,0 +1,11 @@
+{
+  "source": {
+    "strict": ["FWE01", "FWE02", "FWE03", "FWE10"],
+    "sanitized": ["FWE01", "FWE02", "FWE03", "FWE10"],
+    "jump-strict": ["FWE04", "FWE05", "FWE06", "FWE07", "FWE08", "FWE09", "FWE11", "FWE12", "FWE13", "FWE14", "FWE15", "FWE16"],
+    "jump-sanitized": ["FWE04", "FWE05", "FWE06", "FWE07", "FWE08", "FWE09", "FWE11", "FWE12", "FWE13", "FWE14", "FWE15", "FWE16"],
+    "shared-strict": ["FWE17", "FWE18", "FWE19", "FWE20", "FWE21", "FWE23"],
+    "shared-sanitized": ["FWE17", "FWE18", "FWE19", "FWE20", "FWE21", "FWE23"]
+  },
+  "native": ["FWE01", "FWE02", "FWE03", "FWE04", "FWE05", "FWE06", "FWE07", "FWE08", "FWE09", "FWE10", "FWE11", "FWE12", "FWE13", "FWE14", "FWE15", "FWE16", "FWE17", "FWE18", "FWE19", "FWE20", "FWE21", "FWE23"]
+}

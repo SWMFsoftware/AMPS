@@ -1,0 +1,186 @@
+{
+  "deck_payload_sha256": "4de2d4353ef33a413fb2d6c4ec76355156d2927fe678d263d8dcfc20e7c87418",
+  "exact_exhaustion_sequence": [
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      1
+    ]
+  ],
+  "f_edge_continuation_horizon_s": 12,
+  "f_edge_moments": [
+    0.003922258438466606,
+    0.0001267707049526471,
+    1.3047245222548278e-22
+  ],
+  "f_edge_stop_sequence": [
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      4
+    ],
+    [
+      2,
+      0
+    ]
+  ],
+  "f_ulp": {
+    "edges": [
+      1.0,
+      1.96,
+      8.0
+    ],
+    "minus_to_plus": 16384,
+    "pitches": [
+      0.375,
+      0.5
+    ],
+    "plus_quanta": 0.0078125,
+    "weights": [
+      1.3877787807814457e-11,
+      976.5625
+    ]
+  },
+  "fwe20_keys": [
+    {
+      "hi": 0.005909370623322618,
+      "key": 135,
+      "lo": 0.0,
+      "uniform": 0.00428832346324548
+    },
+    {
+      "hi": 0.6577152962756321,
+      "key": 4,
+      "lo": 0.35672005513839644,
+      "uniform": 0.5563686270916325
+    },
+    {
+      "hi": 0.35672005513839644,
+      "key": 119,
+      "lo": 0.3548137327512711,
+      "uniform": 0.35544815729369494
+    }
+  ],
+  "halving": {
+    "forged": "Unresolved",
+    "full": "Unresolved",
+    "half": "Ok",
+    "halving_limit": 1,
+    "remaining_per_slope": 0.014374999999999999,
+    "root_distance": 0.03,
+    "start": -0.99,
+    "step": 0.03125,
+    "target": -0.974375
+  },
+  "root_regressions": [
+    [
+      "ambiguous_order",
+      1,
+      0,
+      0,
+      8.673617379884035e-19,
+      "Unresolved",
+      false,
+      0.53125,
+      false
+    ],
+    [
+      "ambiguous_root_pitch",
+      0.5,
+      5.551115123125783e-17,
+      0,
+      8.673617379884035e-19,
+      "Unresolved",
+      false,
+      0.515625,
+      false
+    ],
+    [
+      "round_down",
+      0.5,
+      1.3877787807814457e-17,
+      0,
+      8.673617379884035e-19,
+      "Ok",
+      true,
+      0.515625,
+      true
+    ],
+    [
+      "round_up",
+      0.5,
+      -1.3877787807814457e-17,
+      0,
+      8.673617379884035e-19,
+      "Ok",
+      true,
+      0.515625,
+      true
+    ],
+    [
+      "positive_sub_ulp_residual",
+      1,
+      0,
+      1e-26,
+      0,
+      "Ok",
+      false,
+      0.53125,
+      false
+    ],
+    [
+      "quotient_trap",
+      1,
+      2.6469779601696886e-23,
+      0,
+      0,
+      "Ok",
+      false,
+      0.53125,
+      false
+    ]
+  ],
+  "schema": "srcsep-a48a-v1",
+  "source_hashes": {
+    "a4_shared_waves_reference.py": "c9b7f8a9544e40672592839ad68eb5a372c139c2f9015802c38b570c46b8b97d",
+    "freeze_a4_shared_waves.py": "8423c473f6aa48f444cb309dea59d7665d920c9179078813a6cc9827dafdb6ed"
+  }
+}

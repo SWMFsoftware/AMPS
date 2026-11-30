@@ -28,6 +28,7 @@
 #include "util/sep_finite_wave_jump_validation.h"
 #include "util/sep_finite_wave_a3_reference.h"
 #include "util/sep_finite_wave_a3_validation.h"
+#include "util/sep_finite_wave_a4_validation.h"
 #include "util/sep_checkpoint_native_validation.h"
 #include "util/sep_source_native_validation.h"
 #include "util/sep_maxwellian_native_validation.h"
@@ -1082,6 +1083,12 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
     const auto finite_wave_a3_descriptors=SEP::Testing::FiniteWaveA3Descriptors();
     descriptors.insert(descriptors.end(),finite_wave_a3_descriptors.begin(),
                        finite_wave_a3_descriptors.end());
+    // Each rank verifies a private, identically keyed cell. The A4 callbacks
+    // share an internal wave budget within that cell and publish test artifacts
+    // only. The weight-convergence callback declares its Extended class.
+    const auto finite_wave_a4_descriptors=SEP::Testing::FiniteWaveA4Descriptors();
+    descriptors.insert(descriptors.end(),finite_wave_a4_descriptors.begin(),
+                       finite_wave_a4_descriptors.end());
     const auto checkpoint_descriptors=SEP::Testing::CheckpointNativeDescriptors();
     descriptors.insert(descriptors.end(),checkpoint_descriptors.begin(),
                        checkpoint_descriptors.end());

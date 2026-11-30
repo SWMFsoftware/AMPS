@@ -127,8 +127,10 @@ SOURCE_SUITES: Dict[str, str] = {
     "finite-amplitude-study": "test-finite-amplitude-study-unit",
     "conservative-resampling": "test-conservation-resampling-unit",
     "resonant-collision": "test-resonant-collision-unit",
-    # The same stopped equations and references back the native FWE group.
+    # The routine source suite and opt-in W1 ensemble use the same callbacks
+    # as the native FWE group.
     "finite-wave-energy": "test-finite-wave-energy-unit",
+    "finite-wave-energy-extended": "test-finite-wave-energy-extended",
     # Bookkeeping only: frozen accepted proposals, deterministic magnetic/
     # total ledgers and whole-batch rejection. No production collision driver.
     "frozen-collision-transaction": "test-frozen-collision-transaction-unit",
@@ -1007,6 +1009,16 @@ def _run_all_tests(args: argparse.Namespace, output_dir: Path,
     discovery=create_native_work_directory(output_dir,"discovery")
     ids = _discover_all_ids(executable, args.model_args,discovery)
     validation_ids = _validation_case_ids()
+    # --exclude removes Extended IDs that a scheduled job runs instead (the
+    # nightly passes FWE22, which the long routine runs through
+    # MakefileTest/Table). It never removes a Routine ID: that would silently
+    # weaken the routine gate, so the routine check below refuses it.
+    excluded=set(getattr(args,"excluded",()) or ())
+    for test_id in sorted(excluded-set(ids)):
+        print(f"--exclude {test_id}: not in this executable's catalog; nothing to exclude")
+    if excluded&set(ids):
+        print("Excluded from --all (run by a scheduled job instead): "+", ".join(sorted(excluded&set(ids))))
+    ids=[test_id for test_id in ids if test_id not in excluded]
     individual = output_dir / "individual"
     individual.mkdir(parents=True, exist_ok=True)
     reports: List[Path] = []
@@ -1027,6 +1039,9 @@ def _run_all_tests(args: argparse.Namespace, output_dir: Path,
         try:routine_rows=dispatcher.parse_catalog(discovery_text)
         except ValueError as error:raise RunnerError(str(error)) from error
         routine_ids=[row["id"] for row in routine_rows]
+        refused=sorted(excluded&set(routine_ids))
+        if refused:
+            raise RunnerError("--exclude cannot remove Routine IDs: "+", ".join(refused))
         if routine_ids:
             routine_output=output_dir/"routine-required";routine_output.mkdir(parents=True,exist_ok=True)
             required_routine_exit,routine_report,routine_commands=_run_routine_tests(args,routine_output,routine_ids)
@@ -1581,6 +1596,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--all", action="store_true",
                         help=("run every discovered test in an isolated process, "
                               "continuing after failures and printing a summary"))
+    parser.add_argument("--exclude", dest="excluded", action="append", default=[], metavar="ID",
+                        help=("with --all: do not run this Extended ID, because a scheduled job runs "
+                              "it elsewhere (e.g. FWE22 in the long routine); Routine IDs cannot be "
+                              "excluded; repeatable"))
     parser.add_argument("--suite", dest="suites", action="append", default=[],
                         choices=sorted(SOURCE_SUITES),
                         help="run a dependency-light Make suite; repeatable")
@@ -1657,6 +1676,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "--suite, --from-json, or --list")
     if args.all and (args.routine or args.tests or args.groups):
         raise RunnerError("--all cannot be combined with other native selectors")
+    if args.excluded and not args.all:
+        raise RunnerError("--exclude is valid only with --all")
     if args.routine and (args.tests or args.groups):
         raise RunnerError("--routine cannot be combined with --test or --group")
     if args.validation_all and args.validation_cases:

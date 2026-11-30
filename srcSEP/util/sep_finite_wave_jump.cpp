@@ -1,7 +1,10 @@
 #include "sep_finite_wave_jump.h"
 
 #include <algorithm>
+#include <array>
+#include <cfenv>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -41,6 +44,262 @@ bool Nonnegative(long double value) {
 
 bool PhysicalPitch(double pitch) {
   return pitch >= -1 && pitch <= 1 && std::isfinite(pitch);
+}
+
+// Error-free expansions used only by the shared-wave path. Grow keeps the
+// exact value as increasing-magnitude components: at each addition
+// x+y=sum+tail in real arithmetic. The highest nonzero term fixes the sign.
+// These operations require round-to-nearest and gradual underflow.
+struct Expansion {
+  std::array<long double, 12> terms{};
+  std::size_t size = 0;
+
+  static void TwoSum(long double x, long double y, long double& sum, long double& tail) {
+    sum = x + y;
+    const long double yRound = sum - x;
+    tail = (x - (sum - yRound)) + (y - yRound);
+  }
+
+  bool Grow(long double term) {
+    if (!std::isfinite(term) || size == terms.size()) return false;
+    std::size_t used = 0;
+    for (std::size_t i = 0; i < size; ++i) {
+      long double sum, tail;
+      TwoSum(term, terms[i], sum, tail);
+      if (!std::isfinite(sum) || !std::isfinite(tail)) return false;
+      if (tail != 0) terms[used++] = tail;
+      term = sum;
+    }
+    if (term != 0) terms[used++] = term;
+    size = used;
+    return true;
+  }
+
+  bool Product(long double x, long double y) {
+    if (x == 0 || y == 0) return true;
+    const long double rounded = x * y;
+    // The fused residual is exact when the product and its last possible
+    // nonzero bit are in range. Reject arithmetic outside that proof.
+    const long double safeMinimum = std::ldexp(std::numeric_limits<long double>::min(),
+                                               std::numeric_limits<long double>::digits);
+    return std::fabs(rounded) >= safeMinimum && std::isfinite(rounded) &&
+        Grow(std::fma(x, y, -rounded)) && Grow(rounded);
+  }
+
+  long double High() const { return size ? terms[size - 1] : 0; }
+};
+
+bool AddBudget(const SharedBinBudget& budget, Expansion& value) {
+  return Nonnegative(budget.errorJ) && value.Grow(budget.loJ) && value.Grow(budget.hiJ);
+}
+
+long double UpwardSum(long double a, long double b) {
+  long double sum, tail;
+  Expansion::TwoSum(a, b, sum, tail);
+  return tail > 0 ? std::nextafter(sum, NoDeadline) : sum;
+}
+
+bool CompressBudget(const Expansion& value, long double originalError, SharedBinBudget& budget) {
+  if (!value.size) {
+    budget = SharedBinBudget(0, 0, originalError);
+    return true;
+  }
+  // Sweep large to small, then small to large to make the retained leading
+  // two terms non-overlapping. An exactly representable pair retains e_B=0.
+  std::array<long double, 12> parts{};
+  std::size_t bottom = value.size;
+  long double q = value.High();
+  for (std::size_t i = value.size - 1; i-- > 0;) {
+    long double sum, tail;
+    Expansion::TwoSum(q, value.terms[i], sum, tail);
+    if (tail != 0) parts[--bottom] = sum;
+    q = tail != 0 ? tail : sum;
+  }
+  parts[--bottom] = q;
+  std::size_t used = 0;
+  for (std::size_t i = bottom + 1; i < value.size; ++i) {
+    long double sum, tail;
+    Expansion::TwoSum(parts[i], q, sum, tail);
+    if (tail != 0) parts[used++] = tail;
+    q = sum;
+  }
+  long double error = originalError;
+  for (std::size_t i = 0; i + 1 < used; ++i) error = UpwardSum(error, std::fabs(parts[i]));
+  budget = SharedBinBudget(q, used ? parts[used - 1] : 0, error);
+  return std::isfinite(q) && Nonnegative(error);
+}
+
+bool EvenDouble(double value) {
+  std::uint64_t bits = 0;
+  static_assert(sizeof(bits) == sizeof(value), "binary64 required");
+  std::memcpy(&bits, &value, sizeof(value));
+  return (bits & 1) == 0;
+}
+
+std::uint64_t OrderedDouble(double value) {
+  constexpr std::uint64_t sign = UINT64_C(1) << 63;
+  std::uint64_t bits = 0;
+  std::memcpy(&bits, &value, sizeof(value));
+  return bits & sign ? ~bits : bits ^ sign;
+}
+
+double FromOrderedDouble(std::uint64_t ordered) {
+  constexpr std::uint64_t sign = UINT64_C(1) << 63;
+  const auto bits = ordered & sign ? ordered ^ sign : ~ordered;
+  double value;
+  std::memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+bool PrecisionSupported() {
+#ifdef __FAST_MATH__
+  // Reassociation can remove the TwoSum residual or change comparisons
+  // against a midpoint. The opt-in shared budget cannot certify that build.
+  return false;
+#else
+  return std::numeric_limits<double>::is_iec559 &&
+      std::numeric_limits<double>::digits == 53 &&
+      std::numeric_limits<long double>::radix == 2 &&
+      std::numeric_limits<long double>::digits > 53 &&
+      std::numeric_limits<long double>::min_exponent < -1075 &&
+      std::fegetround() == FE_TONEAREST;
+#endif
+}
+
+// Correct an intermediate long-double approximation by comparing to the
+// exact neighboring midpoints. In the rare cancellation case, e.g. a
+// signed pitch that is very close to zero, bisect representable binary64
+// values using the same exact comparator. compare(x) returns sign(true-x).
+template<class Compare>
+bool RoundBinary64(long double approximation, double minimum, double maximum,
+                   Compare compare, double& rounded) {
+  const double candidate = static_cast<double>(approximation);
+  if (!std::isfinite(candidate)) return false;
+  constexpr double Inf = std::numeric_limits<double>::infinity();
+  const auto midpoint = [](double left, double right) {
+    return static_cast<long double>(left) / 2 + static_cast<long double>(right) / 2;
+  };
+  bool needsSearch = false;
+  for (int direction : {-1, 1}) {
+    const double adjacent = std::nextafter(candidate, direction < 0 ? -Inf : Inf);
+    if (!std::isfinite(adjacent)) continue;
+    long double sign = 0;
+    if (!compare(midpoint(candidate, adjacent), sign)) return false;
+    if (direction * sign > 0 || (sign == 0 && !EvenDouble(candidate))) {
+      const auto outer = std::nextafter(adjacent, direction < 0 ? -Inf : Inf);
+      if (sign != 0 && std::isfinite(outer)) {
+        if (!compare(midpoint(adjacent, outer), sign)) return false;
+        needsSearch = direction * sign > 0 || (sign == 0 && !EvenDouble(adjacent));
+      }
+      if (!needsSearch) {
+        rounded = adjacent;
+        return true;
+      }
+      break;
+    }
+  }
+  if (!needsSearch) {
+    rounded = candidate;
+    return true;
+  }
+  long double lowerSide, upperSide;
+  if (!compare(minimum, lowerSide) || !compare(maximum, upperSide) || lowerSide < 0 || upperSide > 0) {
+    return false;
+  }
+  auto lower = OrderedDouble(minimum), upper = OrderedDouble(maximum);
+  while (upper - lower > 1) {
+    const auto middle = lower + (upper - lower) / 2;
+    const auto value = FromOrderedDouble(middle);
+    long double side;
+    if (!compare(value, side)) return false;
+    if (side == 0) {
+      rounded = value;
+      return true;
+    }
+    if (side > 0) lower = middle;
+    else upper = middle;
+  }
+  const double left = FromOrderedDouble(lower), right = FromOrderedDouble(upper);
+  long double side;
+  if (!compare(midpoint(left, right), side)) return false;
+  rounded = side > 0 || (side == 0 && !EvenDouble(left)) ? right : left;
+  return true;
+}
+
+bool TransferExpansion(double after, double before, long double slope, Expansion& value) {
+  long double distance, low;
+  Expansion::TwoSum(after, -static_cast<long double>(before), distance, low);
+  return value.Product(slope, low) && value.Product(slope, distance);
+}
+
+// A certified nearest-even pitch represents roots within its binary64
+// rounding cell. Even at a binade boundary, the larger adjacent gap gives
+// |B_true - |a| d_stored| <= |a| max(gap_left,gap_right)/2 [J].
+// Check that inequality in expansion arithmetic before turning any
+// discrepancy into an allowance for removing a bin's remaining energy.
+bool SharedDepletionRoundoff(const Expansion& residual, double storedPitch,
+                             long double slopeJ, long double budgetErrorJ,
+                             long double& boundJ, long double& capJ) {
+  const long double gapLeft = static_cast<long double>(storedPitch) -
+      std::nextafter(storedPitch, -std::numeric_limits<double>::infinity());
+  const long double gapRight = std::nextafter(storedPitch, std::numeric_limits<double>::infinity()) -
+      static_cast<long double>(storedPitch);
+  const long double halfGap = std::max(gapLeft, gapRight) / 2;
+  const auto slope = std::fabs(slopeJ);
+  Expansion cap;
+  if (!cap.Product(slope, halfGap)) return false;
+  const long double direction = residual.High() < 0 ? -1 : 1;
+  Expansion excess;
+  if (!excess.Grow(budgetErrorJ)) return false;
+  boundJ = budgetErrorJ;
+  for (std::size_t i = 0; i < residual.size; ++i) {
+    const long double term = direction * residual.terms[i];
+    if (!excess.Grow(term)) return false;
+    boundJ = UpwardSum(boundJ, term);
+  }
+  capJ = 0;
+  for (std::size_t i = 0; i < cap.size; ++i) {
+    if (!excess.Grow(-cap.terms[i])) return false;
+    capJ = UpwardSum(capJ, cap.terms[i]);
+  }
+  if (excess.High() > 0 || !Nonnegative(boundJ) || !Nonnegative(capJ)) return false;
+  // Both directed sums bound the certified discrepancy. Intersect them
+  // so representation of the bound itself cannot exceed the rounding cap.
+  boundJ = std::min(boundJ, capJ);
+  return true;
+}
+
+// This helper runs after the platform check at the A4 entry point. The
+// intermediate hi+lo is only a guess, never the published energy if the
+// expansion's exact sign relative to a binary64 midpoint disagrees.
+JumpStatus ProjectBudget(const SharedBinBudget& budget, double& magneticJ) {
+  Expansion value;
+  if (!AddBudget(budget, value) || value.High() < 0) {
+    return Result(JumpCode::InvalidInput, "invalid shared magnetic budget");
+  }
+  if (budget.loJ == 0) {
+    if (budget.hiJ > std::numeric_limits<double>::max()) {
+      return Result(JumpCode::Unresolved, "shared magnetic budget overflows binary64 storage");
+    }
+    magneticJ = static_cast<double>(budget.hiJ);
+  } else {
+    const auto compare = [&](long double test, long double& sign) {
+      auto difference = value;
+      if (!difference.Grow(-test)) return false;
+      sign = difference.High();
+      return true;
+    };
+    long double over = 0;
+    if (!compare(std::numeric_limits<double>::max(), over) || over > 0 ||
+        !RoundBinary64(budget.hiJ + budget.loJ, 0, std::numeric_limits<double>::max(), compare, magneticJ)) {
+      return Result(JumpCode::Unresolved, "shared magnetic budget overflows binary64 storage");
+    }
+  }
+  if (value.High() > 0 && magneticJ == 0) {
+    return Result(JumpCode::Unresolved, "positive shared magnetic budget underflows binary64 storage");
+  }
+  magneticJ = magneticJ == 0 ? 0.0 : magneticJ;
+  return JumpStatus();
 }
 
 bool Inside(const OneBinContext& context, double pitch) {
@@ -139,6 +398,10 @@ struct TargetGeometry {
   double pitch = 0;
   long double distance = 0;
   long double depletionPitch = 0;
+  long double depletionRoundoffBoundJ = 0;
+  double sharedMagneticJ = 0;
+  SharedBinBudget sharedBudget;
+  bool useSharedBudget = false;
   bool depletion = false;
 };
 
@@ -175,6 +438,116 @@ JumpStatus ChooseTarget(const OneBinContext& context, const OneBinState& state,
   return JumpStatus();
 }
 
+// Decide the unrounded depletion/event ordering in energy space:
+// R = B - |a| d. (B,error) represents [(B-error),(B+error)] in magnetic J.
+// For root placement, compare each interval endpoint to the energy of the
+// neighboring binary64 pitch midpoints. These exact comparisons enclose
+// the rounded root without needing a rounded division followed by a cast.
+JumpStatus ChooseSharedTarget(const OneBinContext& context, const OneBinState& state,
+                              const SharedBinBudget& budget, long double h, bool plus,
+                              TargetGeometry& output) {
+  // Positivity can reject this trial and retry with h/2. A depletion
+  // decision and its receipts are valid for this trial geometry only.
+  TargetGeometry target;
+  target.useSharedBudget = true;
+  const double end = plus ? context.upperWavePitch : context.lowerWavePitch;
+  const long double current = state.wavePitch;
+  const long double direction = plus ? 1 : -1;
+  long double available, availableTail;
+  Expansion::TwoSum(direction * end, -direction * current, available, availableTail);
+  const bool reachesBoundary = h > available || (h == available && availableTail <= 0);
+  const long double distance = reachesBoundary ? available : h;
+  const long double slope = std::fabs(context.constraintJ);
+  const bool drains = (context.constraintJ > 0) == plus;
+  const auto unresolved = Result(JumpCode::Unresolved, "shared magnetic target is outside its precision domain");
+  if (reachesBoundary) {
+    target.pitch = end;
+  } else {
+    // The proposed physical step remains h up to root ordering. Round the
+    // exact nominal pitch once, including the normally zero TwoSum tail.
+    long double nominal, tail;
+    Expansion::TwoSum(current, direction * distance, nominal, tail);
+    if (tail == 0) {
+      target.pitch = static_cast<double>(nominal);
+    } else {
+      const auto compare = [&](long double midpoint, long double& sign) {
+        Expansion difference;
+        if (!difference.Grow(tail) || !difference.Grow(nominal) || !difference.Grow(-midpoint)) return false;
+        sign = difference.High();
+        return true;
+      };
+      if (!RoundBinary64(nominal, -1, 1, compare, target.pitch)) return unresolved;
+    }
+  }
+  if (drains) {
+    Expansion residual;
+    if (!AddBudget(budget, residual) ||
+        !(reachesBoundary
+              ? TransferExpansion(end, state.wavePitch, -direction * slope, residual)
+              : residual.Product(-slope, distance))) return unresolved;
+    auto low = residual;
+    auto high = residual;
+    if (!low.Grow(-budget.errorJ) || !high.Grow(budget.errorJ)) return unresolved;
+    if (budget.errorJ == 0 && residual.High() == 0) {
+      target.depletion = true;
+    } else if (high.High() < 0) {
+      target.depletion = true;
+      double pitches[2]{};
+      for (unsigned i = 0; i < 2; ++i) {
+        const long double signedError = i == 0 ? -budget.errorJ : budget.errorJ;
+        Expansion endpoint;
+        if (!AddBudget(budget, endpoint) || !endpoint.Grow(signedError) || endpoint.High() <= 0) {
+          return unresolved;
+        }
+        const long double approximatePitch = current + direction *
+            ((budget.hiJ + budget.loJ) + signedError) / slope;
+        const auto compare = [&](long double midpoint, long double& sign) {
+          auto difference = endpoint;
+          long double dHigh, dLow;
+          Expansion::TwoSum(midpoint, -current, dHigh, dLow);
+          if (!difference.Product(-direction * slope, dLow) ||
+              !difference.Product(-direction * slope, dHigh)) return false;
+          sign = direction * difference.High();
+          return true;
+        };
+        if (!RoundBinary64(approximatePitch, -1, 1, compare, pitches[i])) return unresolved;
+      }
+      if (pitches[0] != pitches[1]) {
+        return Result(JumpCode::Unresolved, "depletion root interval spans different stored pitches");
+      }
+      target.pitch = pitches[0];
+    } else if (!(low.High() > 0)) {
+      return Result(JumpCode::Unresolved, "shared magnetic root ordering is ambiguous");
+    }
+  }
+  target.distance = direction * (static_cast<long double>(target.pitch) - current);
+  if (!Inside(context, target.pitch) || !Positive(target.distance)) return unresolved;
+
+  Expansion remainder;
+  if (!AddBudget(budget, remainder) ||
+      !TransferExpansion(target.pitch, state.wavePitch, -context.constraintJ, remainder)) {
+    return unresolved;
+  }
+  if (target.depletion) {
+    // For the rounded target z_s, max_{B_true}|B_true-a(z_s-z)| is the
+    // center discrepancy plus e_B. This replaces (rather than duplicates)
+    // A3's point-root term. Exact exhaustion resets the shared budget to 0.
+    long double capJ = 0;
+    if (!SharedDepletionRoundoff(remainder, target.pitch, slope, budget.errorJ,
+                                 target.depletionRoundoffBoundJ, capJ)) {
+      return Result(JumpCode::Unresolved, "shared depletion exceeds the binary64 pitch rounding cell");
+    }
+    output = target;
+    return JumpStatus();
+  }
+  auto lower = remainder;
+  if (!lower.Grow(-budget.errorJ) || lower.High() <= 0 ||
+      !CompressBudget(remainder, budget.errorJ, target.sharedBudget)) return unresolved;
+  const auto status = ProjectBudget(target.sharedBudget, target.sharedMagneticJ);
+  if (status.ok()) output = target;
+  return status;
+}
+
 bool SameNonzeroSign(long double actual, long double reference) {
   return std::isfinite(actual) && std::isfinite(reference) &&
       ((actual > 0 && reference > 0) || (actual < 0 && reference < 0));
@@ -193,6 +566,8 @@ JumpStatus StageTarget(const OneBinContext& context, const OneBinState& state,
   // anchor. A positive state may not underflow to a depletion node.
   if (target.depletion) {
     target.state = MakeOneBinState(geometry.pitch, 0);
+  } else if (geometry.useSharedBudget) {
+    target.state = MakeOneBinState(geometry.pitch, geometry.sharedMagneticJ);
   } else {
     const long double exact = AnchoredMagneticEnergy(context, state, geometry.pitch);
     if (!Positive(exact) || exact > std::numeric_limits<double>::max()) {
@@ -285,9 +660,12 @@ JumpStatus StageTarget(const OneBinContext& context, const OneBinState& state,
   // contribute in their own units. Depletion sets W=0 before selection; add
   // the measured allowed conversion of its exact root to the stored pitch.
   const long double exactDepletionError = target.depletion
-      ? std::fabs((static_cast<long double>(geometry.pitch) -
-                   geometry.depletionPitch) * context.constraintJ)
+      ? (geometry.useSharedBudget ? geometry.depletionRoundoffBoundJ :
+          std::fabs((static_cast<long double>(geometry.pitch) -
+                     geometry.depletionPitch) * context.constraintJ))
       : 0;
+  target.sharedBudget = geometry.sharedBudget;
+  target.depletionRoundoffBoundJ = exactDepletionError;
   target.magneticRoundoffBoundJ =
       2 * Binary64Epsilon * (state.magneticEnergyJ +
                              static_cast<long double>(target.state.magneticEnergyJ)) +
@@ -430,6 +808,70 @@ bool AdvanceClock(const JumpRates& rates, const OneBinClock& clock,
 }
 
 } // namespace
+
+JumpStatus ProjectSharedBudget(const SharedBinBudget& budget, double* magneticJ) {
+  if (!magneticJ || !PrecisionSupported()) {
+    return Result(JumpCode::InvalidInput, "shared magnetic arithmetic requires nearest-even binary floating point");
+  }
+  double projected = 0;
+  const auto status = ProjectBudget(budget, projected);
+  if (status.ok()) *magneticJ = projected;
+  return status;
+}
+
+JumpStatus AuditSharedBudgetTransfer(const SharedBinBudget& before, const SharedBinBudget& after,
+                                     double pitchBefore, double pitchAfter, long double slopeJ,
+                                     bool depletion, long double depletionRoundoffJ,
+                                     long double* magneticChangeJ) {
+  if (!magneticChangeJ || !PhysicalPitch(pitchBefore) || !PhysicalPitch(pitchAfter) ||
+      !Positive(std::fabs(slopeJ)) || !Nonnegative(depletionRoundoffJ)) {
+    return Result(JumpCode::InvalidInput, "invalid authoritative magnetic transfer operands");
+  }
+  Expansion change;
+  if (!AddBudget(after, change) || !AddBudget(SharedBinBudget(-before.hiJ, -before.loJ, before.errorJ), change)) {
+    return Result(JumpCode::Unresolved, "authoritative magnetic difference is outside working precision");
+  }
+  // An ordinary update preserves inherited budget uncertainty and adds
+  // only this storage tail. A depletion instead clears the budget exactly
+  // and covers its admissible root interval through the one depletion term.
+  long double allowed = depletionRoundoffJ;
+  if (depletion) {
+    if (after.hiJ != 0 || after.loJ != 0 || after.errorJ != 0) {
+      return Result(JumpCode::InvalidInput, "depletion did not exactly reset the authoritative budget");
+    }
+  } else {
+    if (after.errorJ < before.errorJ || depletionRoundoffJ != 0) {
+      return Result(JumpCode::InvalidInput, "invalid error receipt for a non-depleting magnetic budget");
+    }
+    allowed = UpwardSum(after.errorJ, -before.errorJ);
+  }
+  auto discrepancy = change;
+  if (!TransferExpansion(pitchAfter, pitchBefore, slopeJ, discrepancy)) {
+    return Result(JumpCode::Unresolved, "authoritative magnetic discrepancy is outside working precision");
+  }
+  if (depletion) {
+    long double requiredJ = 0, capJ = 0;
+    if (!(slopeJ * (static_cast<long double>(pitchAfter) - pitchBefore) > 0) ||
+        !SharedDepletionRoundoff(discrepancy, pitchAfter, slopeJ, before.errorJ, requiredJ, capJ) ||
+        allowed > capJ) {
+      return Result(JumpCode::Unresolved, "shared depletion exceeds the binary64 pitch rounding cell");
+    }
+  }
+  const bool negative = discrepancy.High() < 0;
+  const long double error = depletion ? before.errorJ : 0;
+  if (!discrepancy.Grow(negative ? -error : error) ||
+      !discrepancy.Grow(negative ? allowed : -allowed) ||
+      (negative ? discrepancy.High() < 0 : discrepancy.High() > 0)) {
+    return Result(JumpCode::Unresolved, "authoritative magnetic transfer exceeds its exact-expansion bound");
+  }
+  long double diagnostic = 0;
+  for (std::size_t i = 0; i < change.size; ++i) diagnostic += change.terms[i];
+  if (!std::isfinite(diagnostic)) {
+    return Result(JumpCode::Unresolved, "authoritative magnetic diagnostic cannot be encoded");
+  }
+  *magneticChangeJ = diagnostic;
+  return JumpStatus();
+}
 
 JumpStatus AuditOneBinMagneticTransfer(double beforeJ, double afterJ,
                                        long double representedEnergyChangeJ,
@@ -810,6 +1252,9 @@ JumpStatus CheckMultiBinState(const MultiBinContext& context, const MultiBinStat
       state.wavePitch < context.lowerWavePitch || state.wavePitch > context.upperWavePitch) {
     return Result(JumpCode::InvalidInput, "state is outside its prepared connected bin component");
   }
+  if (context.settings.sharedBudget && !PrecisionSupported()) {
+    return Result(JumpCode::InvalidInput, "shared budget requires nearest-even precision during preparation");
+  }
   if (!KnownInterfaceControl(context.settings.control) ||
       (!context.validationStudy && context.settings.control != InterfaceControl::None)) {
     return Result(JumpCode::InvalidInput, "interface controls require an explicit validation-study mode");
@@ -821,6 +1266,18 @@ JumpStatus CheckMultiBinState(const MultiBinContext& context, const MultiBinStat
   for (std::size_t bin = 0; bin < state.bins.size(); ++bin) {
     const auto& stored = state.bins[bin];
     if (!ValidAnchor(stored)) return Result(JumpCode::InvalidInput, "invalid bin energy or affine anchor");
+    if (context.settings.sharedBudget) {
+      // A4 reanchors at the reader's current pitch before each preparation.
+      // The budget is already shared and exact in this coordinate; a scalar
+      // affine evaluation here would discard its low term at a midpoint.
+      double projected = 0;
+      const auto projection = ProjectBudget(stored.sharedBudget, projected);
+      if (!projection.ok()) return projection;
+      if (stored.anchorWavePitch != state.wavePitch || stored.magneticEnergyJ != projected) {
+        return Result(JumpCode::InvalidInput, "shared bin disagrees with its rebased budget");
+      }
+      continue;
+    }
     if (!context.bins[bin].component) {
       if (!SameAnchor(stored, context.initialBins[bin])) {
         return Result(JumpCode::InvalidInput, "a bin outside the component was changed");
@@ -848,9 +1305,11 @@ JumpStatus CheckMultiBinState(const MultiBinContext& context, const MultiBinStat
 }
 
 JumpStatus ChooseMultiBinTarget(const OneBinContext& view, const OneBinState& source,
-                                long double h, bool plus, TargetGeometry* target) {
+                                long double h, bool plus, const SharedBinBudget* budget,
+                                TargetGeometry* target) {
   const long double energyJ = AnchoredMagneticEnergy(view, source, source.wavePitch);
-  const auto status = ChooseTarget(view, source, energyJ, h, plus, target);
+  const auto status = budget ? ChooseSharedTarget(view, source, *budget, h, plus, *target) :
+      ChooseTarget(view, source, energyJ, h, plus, target);
   if (!status.ok()) return status;
   if (std::fabs(target->pitch) == 1) {
     return Result(JumpCode::Unresolved, "field-aligned target requires a separate endpoint model");
@@ -872,7 +1331,7 @@ JumpStatus StageMultiBinTarget(const OneBinContext& view, const OneBinState& sou
   // The view clamps the anchor for arithmetic, but the actual public
   // anchor belongs to the multi-bin state. Retain it on an ordinary
   // jump and reset only the depleted bin on exact exhaustion.
-  if (!output->depletion) output->state.anchorWavePitch = originalAnchor;
+  if (!output->depletion && !target.useSharedBudget) output->state.anchorWavePitch = originalAnchor;
   return JumpStatus();
 }
 
@@ -948,9 +1407,9 @@ MultiBinState MakeMultiBinAnchoredState(const MultiBinContext& context,
   return state;
 }
 
-PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
-                                const RC::Particle& orbitSource,
-                                const MultiBinOptions& options, const MultiBinState& start) {
+static PreparedMultiBin PrepareSupportImpl(const RC::Spectrum& spectrum, RC::Branch branch,
+                                           const RC::Particle* orbitSource, const RC::Orbit* pinnedOrbit,
+                                           const MultiBinOptions& options, const MultiBinState& start) {
   PreparedMultiBin prepared;
   const auto reject = [&](JumpCode code, const char* message) {
     prepared.status = Result(code, message);
@@ -963,6 +1422,8 @@ PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
       !KnownInterfaceControl(options.control) ||
       (options.control != InterfaceControl::None &&
        spectrum.domain.authority != RC::DomainAuthority::ValidationStudy) ||
+      (options.sharedBudget && (spectrum.domain.authority != RC::DomainAuthority::ValidationStudy ||
+                               !PrecisionSupported())) ||
       (branch != RC::Branch::AlongB && branch != RC::Branch::AgainstB) ||
       (options.helicity != RC::Helicity::Left && options.helicity != RC::Helicity::Right)) {
     return reject(JumpCode::InvalidInput, "invalid connected-bin spectrum, declared state or options");
@@ -985,13 +1446,21 @@ PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
   for (std::size_t bin = 0; bin < start.bins.size(); ++bin) {
     currentSpectrum.magneticEnergyJ[polarization][bin] = start.bins[bin].magneticEnergyJ;
   }
-  const auto orbit = RC::PrepareOrbit(currentSpectrum, branch, orbitSource);
+  RC::OrbitResult orbit;
+  if (pinnedOrbit) {
+    orbit.orbit = *pinnedOrbit;
+  } else {
+    orbit = RC::PrepareOrbit(currentSpectrum, branch, *orbitSource);
+  }
   if (!orbit.status.ok()) {
     prepared.status = FromTransport(orbit.status);
     return prepared;
   }
   const long double a = (static_cast<long double>(options.particleWeight) / 2) *
       orbit.orbit.waveGamma * orbit.orbit.waveSpeedMPerS * orbit.orbit.momentumInWaveFrameKgMPerS;
+  if (options.sharedBudget && orbit.orbit.stationaryInWaveFrame) {
+    return reject(JumpCode::Inactive, "particle is stationary in this wave frame");
+  }
   if (!Positive(std::fabs(a))) {
     return reject(JumpCode::InvalidInput, "connected-bin orbit requires nonzero magnetic work per pitch step");
   }
@@ -1039,6 +1508,9 @@ PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
   }
   if (first == NoBin) {
     if (emptyFirst == NoBin) {
+      if (options.sharedBudget) {
+        return reject(JumpCode::Inactive, "declared start has no populated resonant bin on this branch");
+      }
       return reject(JumpCode::InvalidInput, "declared start is outside occupied bins or inside a zero-power interval");
     }
     // A declared edge with zero power on both sides still has a valid
@@ -1055,14 +1527,21 @@ PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
     context.lowerWavePitch = std::min(context.bins[first].lowerWavePitch, context.bins[last].lowerWavePitch);
     context.upperWavePitch = std::max(context.bins[first].upperWavePitch, context.bins[last].upperWavePitch);
   }
-  if ((options.lowerStops && (options.lowerWavePitch < context.lowerWavePitch ||
-                              options.lowerWavePitch > start.wavePitch)) ||
-      (options.upperStops && (options.upperWavePitch > context.upperWavePitch ||
-                              options.upperWavePitch < start.wavePitch))) {
+  const bool lowerOutside=options.lowerStops && options.lowerWavePitch<context.lowerWavePitch;
+  const bool upperOutside=options.upperStops && options.upperWavePitch>context.upperWavePitch;
+  if ((options.lowerStops && options.lowerWavePitch>start.wavePitch) ||
+      (options.upperStops && options.upperWavePitch<start.wavePitch) ||
+      (!options.sharedBudget && (lowerOutside || upperOutside))) {
     return reject(JumpCode::InvalidInput, "declared stop is outside the component or beyond the start");
   }
-  if (options.lowerStops) context.lowerWavePitch = options.lowerWavePitch;
-  if (options.upperStops) context.upperWavePitch = options.upperWavePitch;
+  // An A4 orbit rebuild can shift the connected resonant component away
+  // from a declared stop while leaving the particle inside the stop. In
+  // this context the component reflects before reaching that stop. The
+  // A4 particle still holds the declaration and checks it on every rebuild.
+  context.settings.lowerStops=options.lowerStops && !lowerOutside;
+  context.settings.upperStops=options.upperStops && !upperOutside;
+  if (context.settings.lowerStops) context.lowerWavePitch = options.lowerWavePitch;
+  if (context.settings.upperStops) context.upperWavePitch = options.upperWavePitch;
   const long double chargeC = context.orbit.chargeC;
   for (std::size_t bin = first; bin <= last; ++bin) {
     auto& geometry = context.bins[bin];
@@ -1097,6 +1576,22 @@ PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
   return prepared;
 }
 
+PreparedMultiBin PrepareSupport(const RC::Spectrum& spectrum, RC::Branch branch,
+                                const RC::Particle& orbitSource,
+                                const MultiBinOptions& options, const MultiBinState& start) {
+  return PrepareSupportImpl(spectrum, branch, &orbitSource, nullptr, options, start);
+}
+
+PreparedMultiBin PrepareSupportOnOrbit(const RC::Spectrum& spectrum, const RC::Orbit& orbit,
+                                       const MultiBinOptions& options, const MultiBinState& start) {
+  if (!options.sharedBudget) {
+    PreparedMultiBin result;
+    result.status = Result(JumpCode::InvalidInput, "explicit pinned orbit requires a shared validation budget");
+    return result;
+  }
+  return PrepareSupportImpl(spectrum, orbit.branch, nullptr, &orbit, options, start);
+}
+
 PreparedMultiBinStep PrepareMultiBinStep(const MultiBinContext& context,
                                          const MultiBinState& state) {
   PreparedMultiBinStep result;
@@ -1112,6 +1607,8 @@ PreparedMultiBinStep PrepareMultiBinStep(const MultiBinContext& context,
 
   const bool minusActive = !AbsentOrEmpty(state, sides.minus, nullptr);
   const bool plusActive = !AbsentOrEmpty(state, sides.plus, nullptr);
+  result.minusReadBin = minusActive ? sides.minus : NoBin;
+  result.plusReadBin = plusActive ? sides.plus : NoBin;
   OneBinContext minusView, plusView;
   OneBinState minusSource, plusSource;
   if (minusActive) {
@@ -1142,11 +1639,13 @@ PreparedMultiBinStep PrepareMultiBinStep(const MultiBinContext& context,
   long double h = context.settings.maximumPitchStep;
   for (unsigned halvings = 0; ; ++halvings) {
     if (minusActive) {
-      result.status = ChooseMultiBinTarget(minusView, minusSource, h, false, &minusGeometry);
+      const auto* budget = context.settings.sharedBudget ? &state.bins[sides.minus].sharedBudget : nullptr;
+      result.status = ChooseMultiBinTarget(minusView, minusSource, h, false, budget, &minusGeometry);
       if (!result.status.ok()) return rejected(result.status);
     }
     if (plusActive) {
-      result.status = ChooseMultiBinTarget(plusView, plusSource, h, true, &plusGeometry);
+      const auto* budget = context.settings.sharedBudget ? &state.bins[sides.plus].sharedBudget : nullptr;
+      result.status = ChooseMultiBinTarget(plusView, plusSource, h, true, budget, &plusGeometry);
       if (!result.status.ok()) return rejected(result.status);
     }
 

@@ -12,7 +12,10 @@ A4_SHARED_WAVES_PLAN.md (sections 2-5). It computes
   G3  two particles with both branches sharing both bins: the exact event tree
       and the controls K1 (stale shared-bin rates) and K2 (premature mark);
   F-gap  crossing the plus branch's 90-degree gap on the minus branch, with the
-      A3 truncation of the minus target at its own gap edge;
+      A3 truncation of the minus target at its own gap edge, and a forced
+      trajectory through both helicities;
+  F-edge  two plus-branch bins sharing an edge: transmission-stencil moments and
+      a weak mark created by another particle's debit;
   W1  weight convergence at fixed represented density: the mean-field
       (Kurtz) limit of the same discrete generator, the linear-noise
       covariance, and a small direct simulation of the N-particle chain.
@@ -223,9 +226,13 @@ def run_g1():
         print("      dense expm cross-check, max |difference| %.2e" % np.max(np.abs(pd - pc)))
 
 
-def g1_three_particles():
-    """G1 with three particles: every event re-rates the other two."""
-    quantum, kp, km = g1_setup()
+def g1_three_particle_generator(quantum, kp, km):
+    """Return the labelled three-particle generator and its ordered states.
+
+    The integer reservoir is m = 36 - (j1+j2+j3) and its energy is
+    W = m quantum [J]. Transitions at physical rate W kappa from a
+    nonabsorbing node move one particle by one pitch cell (plan section 5.1).
+    """
     m0 = 12                                     # W0 = 12 a h, so m = 36 - sum(j)
     start = (8, 8, 8)
     states, index, rows, cols, vals = [start], {start: 0}, [], [], []
@@ -246,6 +253,15 @@ def g1_three_particles():
         rows.append(index[s]); cols.append(index[s]); vals.append(-out)
     n = len(states)
     gen = csr_matrix((vals, (rows, cols)), shape=(n, n))
+    return states, gen
+
+
+def g1_three_particles():
+    """G1 with three particles: every event re-rates the other two."""
+    quantum, kp, km = g1_setup()
+    states, gen = g1_three_particle_generator(quantum, kp, km)
+    n = len(states)
+    m0 = 12
     p0 = np.zeros(n); p0[0] = 1.0
     q0 = quantum * m0 * 3 * (kp[8] + km[8])
     print("  N = 3, W0 = 12 a h: %d reachable states; initial total rate %.6e 1/s" % (n, q0))
@@ -580,6 +596,292 @@ def run_w1():
               "; depleted by t3: %d/%d" % (extinct, reps))
 
 
+def run_w1_depletion(n_part=8, reps=20000, seed=20261129):
+    """Planning estimate of the W1 depletion probability at t3 for small N, and the
+    exact one-sample Poisson critical counts that sizing FWE22's depletion test
+    needs (plan section 7, FWE22). Same discrete chain as run_w1."""
+    from scipy.stats import poisson
+    quantum, kp, km = g1_setup()
+    kp, km = np.array(kp), np.array(km)
+    interior = np.arange(1, 16)
+    rate0 = quantum * 4.0 * (kp[8] + km[8])
+    t_end = 80 / rate0
+    rng = np.random.default_rng(seed)
+    depleted = 0
+    for _ in range(reps):
+        counts = np.zeros(17, dtype=np.int64); counts[8] = n_part
+        quanta, t = 4 * n_part, 0.0
+        while quanta > 0:
+            tot_k = counts[interior] * (kp[interior] + km[interior])
+            s_k = tot_k.sum()
+            if s_k == 0:
+                break
+            t += rng.exponential(1 / (quantum * (quanta / n_part) * s_k))
+            if t > t_end:
+                break
+            cum = np.cumsum(tot_k)
+            j = interior[int(np.searchsorted(cum, rng.random() * cum[-1], side="right"))]
+            if rng.random() < kp[j] / (kp[j] + km[j]):
+                counts[j] -= 1; counts[j + 1] += 1; quanta -= 1
+            else:
+                counts[j] -= 1; counts[j - 1] += 1; quanta += 1
+        depleted += quanta == 0
+    p_hat = depleted / reps
+    print("\nW1 depletion by t3 = %.2f s, N = %d: %d of %d replicas, p = %.5f (SE %.5f)"
+          % (t_end, n_part, depleted, reps, p_hat, math.sqrt(p_hat * (1 - p_hat) / reps)))
+    for r_e in (1024, 4096):
+        lam = r_e * p_hat
+        lo = max(k for k in range(0, int(lam) + 1) if poisson.cdf(k, lam) <= 1e-9) if poisson.cdf(0, lam) <= 1e-9 else None
+        hi = min(k for k in range(int(lam), int(lam * 10) + 50) if poisson.sf(k - 1, lam) <= 1e-9)
+        print("  R_e = %d: expected %.1f depletions; rejected at 1e-9 per tail if <= %s or >= %d"
+              % (r_e, lam, "none (zero is not rejected)" if lo is None else lo, hi))
+    for r_e in (16384, 32768):
+        size_depletion_test(p_hat, r_e, 262144)
+    w1_depletion_bound()
+    w1_preflight_resolution()
+    w1_preflight_coverage()
+    w1_preflight_coverage(total_alpha=5e-10)      # first attempt of the error budget (plan section 7)
+    exact = w1_exact_master_equation(n_part)
+    for r_e in (16384, 32768, 65536):
+        size_one_sample_test(exact[-1][3], r_e)
+
+
+def size_depletion_test(p_dep, r_e, r_ref, factors=(0.19, 2.25), tail=1e-9):
+    """Exact conditional two-sample test (superseded design; plan section 11, R15).
+
+    Given the pooled count K, k_e is hypergeometric under H0 (Fisher's exact
+    test). The power at each factor averages over both binomial counts, so the
+    reference-count variability is included. The first sizing used a binomial
+    approximation and overstated the thresholds and the power."""
+    from scipy.stats import binom, hypergeom
+    m_tot = r_e + r_ref
+    cache = {}
+
+    def crit(k_tot):
+        if k_tot not in cache:
+            dist = hypergeom(m_tot, r_e, k_tot)
+            ks = np.arange(0, min(k_tot, r_e) + 1)
+            cdf, sf = dist.cdf(ks), dist.sf(ks - 1)
+            lo = ks[cdf <= tail].max() if (cdf <= tail).any() else -1
+            hi = ks[sf <= tail].min() if (sf <= tail).any() else k_tot + 1
+            cache[k_tot] = (int(lo), int(hi))
+        return cache[k_tot]
+
+    k_ref_exp = round(p_dep * r_ref)
+    lo, hi = crit(k_ref_exp + round(p_dep * r_e))
+    powers = []
+    for m in factors:
+        pe = m * p_dep
+        ke = np.arange(0, int(pe * r_e + 10 * math.sqrt(pe * r_e + 1)) + 10)
+        sd = math.sqrt(p_dep * r_ref)
+        kr = np.arange(max(0, int(p_dep * r_ref - 8 * sd)), int(p_dep * r_ref + 8 * sd) + 1)
+        pke, pkr = binom.pmf(ke, r_e, pe), binom.pmf(kr, r_ref, p_dep)
+        tot = 0.0
+        for b, wb in zip(kr, pkr):
+            for a, wa in zip(ke, pke):
+                l_, h_ = crit(int(a + b))
+                if a <= l_ or a >= h_:
+                    tot += wa * wb
+        powers.append(tot)
+    # Thresholds given the expected reference count (the fourth review's framing):
+    # an engine count k is rejected when the hypergeometric tail of k, with the
+    # pooled count k + k_ref, is at most `tail`.
+    fixed = [k for k in range(0, 4 * round(p_dep * r_e) + 50)
+             if hypergeom(m_tot, r_e, k + k_ref_exp).cdf(k) <= tail
+             or hypergeom(m_tot, r_e, k + k_ref_exp).sf(k - 1) <= tail]
+    centre = p_dep * r_e
+    f_lo = max([k for k in fixed if k < centre], default=-1)
+    f_hi = min(k for k in fixed if k > centre)
+    print("  two-sample exact test R_e = %d, R_ref = %d at p = %.5f: reference count %d, critical engine counts"
+          " <= %d or >= %d at the expected pooled count, <= %d or >= %d given the reference count;"
+          " unconditional power %s at factors %s"
+          % (r_e, r_ref, p_dep, k_ref_exp, lo, hi, f_lo, f_hi, ", ".join("%.4f" % x for x in powers),
+             ", ".join(str(m) for m in factors)))
+
+
+def size_one_sample_test(p_exact, r_e, tail=1e-9, power=0.999):
+    """Exact one-sample binomial test against an exactly computed depletion
+    probability (plan section 7, FWE22, preferred design at N = 8)."""
+    from scipy.stats import binom
+    lo = max([k for k in range(0, r_e + 1) if binom.cdf(k, r_e, p_exact) <= tail], default=-1)
+    hi = min(k for k in range(0, r_e + 1) if binom.sf(k - 1, r_e, p_exact) <= tail)
+
+    def detect(m):
+        pe = m * p_exact
+        return (binom.cdf(lo, r_e, pe) if lo >= 0 else 0.0) + binom.sf(hi - 1, r_e, pe)
+
+    down = max([m / 100 for m in range(1, 100) if detect(m / 100) >= power], default=None)
+    up = min(m / 100 for m in range(101, 1000) if detect(m / 100) >= power)
+    print("  one-sample exact test R_e = %d at p = %.6f (expected %.1f): reject counts <= %d or >= %d;"
+          " power >= %.3f against <= %s p or >= %.2f p; P(0 | correct engine) = %.1e"
+          % (r_e, p_exact, r_e * p_exact, lo, hi, power, down, up, binom.pmf(0, r_e, p_exact)))
+
+
+def w1_exact_master_equation(n_part=8, records=None):
+    """Exact finite-N law of W1 (plan sections 5.4 and 7): one shared bin, n_part
+    particles on the 17-node lattice. A state is the occupation vector; the bin
+    energy follows from it (W in quanta a_tot h/N: 4N - sum c_j (j - 8)), so the
+    reachable set is finite. Returns exact P(depleted), mean and variance of omega
+    at t1..t3, by sparse expm action. Optional records preserve all exact-law
+    moments, including the survivor law required for remainder calibration."""
+    quantum, kp, km = g1_setup()
+    rate0 = quantum * 4.0 * (kp[8] + km[8])
+    times = [5 / rate0, 20 / rate0, 80 / rate0]
+    start = tuple(n_part if j == 8 else 0 for j in range(17)) + (4 * n_part,)
+    index, states, rows, cols, vals = {start: 0}, [start], [], [], []
+    todo = [start]
+    while todo:
+        st = todo.pop()
+        k = index[st]
+        c, q = st[:17], st[17]
+        out = 0.0
+        if q > 0:
+            om = q / n_part
+            for j in range(1, 16):
+                if c[j] == 0:
+                    continue
+                for step, kk in ((+1, kp[j]), (-1, km[j])):
+                    cn = list(c); cn[j] -= 1; cn[j + step] += 1
+                    t = tuple(cn) + (q - step,)
+                    if t not in index:
+                        index[t] = len(states); states.append(t); todo.append(t)
+                    rate = c[j] * quantum * om * kk
+                    rows.append(k); cols.append(index[t]); vals.append(rate); out += rate
+        rows.append(k); cols.append(k); vals.append(-out)
+    n = len(states)
+    gen = csr_matrix((vals, (rows, cols)), shape=(n, n)).T.tocsr()
+    omega = np.array([st[17] / n_part for st in states])
+    p0 = np.zeros(n); p0[0] = 1.0
+    print("\nW1 exact master equation, N = %d: %d reachable occupation states" % (n_part, n))
+    out = []
+    prev_t, vec = 0.0, p0
+    for t in times:
+        vec = expm_multiply(gen * (t - prev_t), vec)
+        prev_t = t
+        mean = float(vec @ omega)
+        var = float(vec @ omega**2) - mean**2
+        mu4 = float(vec @ (omega - mean)**4)
+        dep = float(vec[omega == 0].sum())
+        surv = omega > 0
+        ps = float(vec[surv].sum())
+        mu_s = float(vec[surv] @ omega[surv]) / ps
+        v_s = float(vec[surv] @ (omega[surv] - mu_s)**2) / ps
+        out.append((t, mean, var, dep))
+        if records is not None:
+            records.append(dict(particles=n_part, states=n, time_s=t, mean=mean,
+                                variance=var, fourth_central=mu4, depletion=dep,
+                                survivor_mean=mu_s, survivor_variance=v_s,
+                                total_probability=float(vec.sum())))
+        print("  t = %.2f s: E[omega] = %.8f, N Var(omega) = %.6f, mu_4 = %.6f, P(depleted) = %.6e, total probability %.15f"
+              % (t, mean, n_part * var, mu4, dep, vec.sum()))
+        # Atom decomposition (fifth review): relative to the survivors' (mu_s, N v_s),
+        # the atom shifts the mean by -p mu_s and N Var by N p [(1-p) mu_s^2 - v_s].
+        print("    survivors: mu_s = %.8f, v_s = %.6f; atom shifts: mean %.6e, N Var %.6e"
+              % (mu_s, v_s, -dep * mu_s, n_part * dep * ((1 - dep) * mu_s**2 - v_s)))
+    return out
+
+
+def w1_depletion_bound(sizes=(8, 32, 128)):
+    """Rigorous, sample-free upper bound on the W1 depletion probability (plan
+    section 7, FWE22; fifth review). Every W1 jump rate is c_j quantum omega k_j,
+    with omega >= 0. If exp(theta) <= km_j/kp_j at every interior node, the
+    generator applied to V = exp(theta S) (S = sum of displacements; depletion
+    is S = 4N) is <= 0 for every omega, so V(X) is a supermartingale and, by
+    optional stopping, P(depletion at any time) <= exp(-4 N theta*)."""
+    quantum, kp, km = g1_setup()
+    theta = min(mp.log(km[j] / kp[j]) for j in range(1, 16))
+    print("\nW1 depletion bound: theta* = min_j ln(km_j/kp_j) = %s" % mp.nstr(theta, 8))
+    bounds = {}
+    for n in sizes:
+        bounds[n] = mp.e ** (-4 * n * theta)
+        print("  N = %3d: p_N(t) <= %s for every t; support allowances (omega_max = 12):"
+              " mean %s, N Var %s" % (n, mp.nstr(bounds[n], 6), mp.nstr(12 * bounds[n], 6),
+                                       mp.nstr(n * 144 * bounds[n], 6)))
+    return bounds
+
+
+def w1_preflight_resolution(r_ref=65536, factor=128, total_alpha=1e-9, n_bounds=12):
+    """FWE22 target-size preflight sizing (plan section 7; sixth and seventh reviews).
+
+    The scoring allowance is A = A_model + delta with delta = SE_ref, predeclared.
+    The preflight must show a simultaneous upper confidence bound on every
+    absolute discrepancy inside A: |D_hat| + z_s SE_pre <= A for the 12 bounds
+    (N = 32, 128; three times; mean and N Var), Bonferroni at total_alpha
+    two-sided. With |D_true| <= A_model the bound can fail only if the
+    preflight's noise exceeds delta - z_s SE_pre. Planning resolution at t3 uses
+    Sigma_ww = 58.448486 and the leading 1/N mean correction extrapolated from
+    the exact N = 8 law, c ~ 8 (E_8[omega] - omega_MF), for sizing only."""
+    from scipy.stats import norm
+    z_s = norm.isf(total_alpha / n_bounds / 2)
+    print("\nFWE22 preflight sizing under a normal approximation (seventh revision, superseded by"
+          " w1_preflight_coverage): z_s = %.4f (%d simultaneous bounds, total %.0e)" % (z_s, n_bounds, total_alpha))
+    for f_ in (64, 100, factor, 256):
+        ratio = 1 / math.sqrt(f_)                         # SE_pre / SE_ref
+        slack = 1 - z_s * ratio                           # (delta - z_s SE_pre) / SE_ref
+        p_fail = n_bounds * 2 * norm.sf(slack / ratio) if slack > 0 else 1.0
+        print("  R_pre = %3d R_ref: SE_pre = %.4f SE_ref; z_s SE_pre = %.3f SE_ref;"
+              " P(a correct remainder model fails the preflight) <= %.1e" % (f_, ratio, z_s * ratio, p_fail))
+    sigma_ww, omega_mf, mean8 = 58.448486, 6.96079373, 6.78928384
+    c = 8 * (mean8 - omega_mf)
+    print("  resolution at t3 (planning): c ~ %.4f" % c)
+    for n, f_now in ((32, 256), (128, 512)):
+        sd = math.sqrt(sigma_ww / n)
+        se_ref, se_pre = sd / math.sqrt(r_ref), sd / math.sqrt(f_now * r_ref)
+        print("  N = %3d: |c|/N = %.5f; 6 SE_ref (R = %d) = %.5f; 6 SE_pre at the current size"
+              " (R = %d R_ref = %d) = %.5f" % (n, abs(c) / n, r_ref, 6 * se_ref, f_now, f_now * r_ref, 6 * se_pre))
+
+
+def w1_preflight_coverage(r_ref=65536, total_alpha=1e-9, n_bounds=12, slack_se=4.0):
+    """FWE22 preflight coverage without a normal approximation (plan section 7;
+    eighth and ninth reviews). Empirical Bernstein (Maurer and Pontil 2009,
+    Theorem 4) on omega's almost-sure support [0, 12].
+
+    Tail allocation: each of the six checkpoints carries a mean event and a
+    squared-deviation event; each of the 12 events gets total_alpha/12, split
+    two-sided, so L = ln(2/delta) with delta = total_alpha/24, L = ln(48/alpha).
+      mean:      w_m = sqrt(2 s^2 L/R) + 7*12 L/(3(R-1));
+      variance:  target sigma^2, statistic s^2 = sum (omega_i - mean)^2/(R-1).
+                 With m2(c) = sum (omega_i - c)^2/R, m2(mu) = m2(mean) +
+                 (mean - mu)^2 and m2(mean) = (R-1) s^2/R. Empirical Bernstein on
+                 Z_i = (omega_i - mu)^2 in [0, b(mu)], b(c) = max(c, 12 - c)^2:
+                 w_v = sqrt(2 V_Z L/R) + 7 b L/(3(R-1)) + w_m^2 + s^2/R.
+                 At the gate V_Z and b are the maxima over the endpoints of the
+                 mean's confidence interval (both convex in c). For sizing only,
+                 V_Z is approximated by mu_4 - sigma^4 with planning moments
+                 (sigma^2 = Sigma_LNA/N, mu_4 = 3 sigma^4).
+    For each checkpoint, the smallest R_pre = F R_ref for which
+    w_j + slack_se SE_pre,j <= delta_j = SE_ref,j, against the normal estimate."""
+    from scipy.stats import norm
+    lna = {181.55: (4.28025267, 5.867880), 726.20: (5.18294270, 28.228221), 2904.80: (6.96079373, 58.448486)}
+    big_l = math.log(4 * n_bounds / total_alpha)
+    z_s = norm.isf(total_alpha / n_bounds / 2)
+    print("\nFWE22 preflight coverage (distribution-free), L = ln(48/alpha) = %.3f; normal z_s = %.4f" % (big_l, z_s))
+
+    def need(width_fn, se_ref_fn, se_unit_fn):
+        for f_ in [2**k for k in range(4, 16)]:
+            r = f_ * r_ref
+            if width_fn(r) + slack_se * se_unit_fn(r) <= se_ref_fn():
+                return f_
+        return None
+
+    for n in (32, 128):
+        for t, (mu, sig) in lna.items():
+            var = sig / n
+            var_y = 2 * var**2
+            b_y = max(mu, 12 - mu)**2
+            se_ref_m = math.sqrt(var / r_ref)
+            se_ref_v = math.sqrt(var_y / r_ref)
+            w_m = lambda r: math.sqrt(2 * var * big_l / r) + 7 * 12 * big_l / (3 * (r - 1))
+            w_v = lambda r: (math.sqrt(2 * var_y * big_l / r) + 7 * b_y * big_l / (3 * (r - 1))
+                             + w_m(r)**2 + var / r)               # + mean substitution + 1/R normalisation
+            f_m = need(w_m, lambda: se_ref_m, lambda r: math.sqrt(var / r))
+            f_v = need(w_v, lambda: se_ref_v, lambda r: math.sqrt(var_y / r))
+            f_m_norm = need(lambda r: z_s * math.sqrt(var / r), lambda: se_ref_m, lambda r: math.sqrt(var / r))
+            f_v_norm = need(lambda r: z_s * math.sqrt(var_y / r), lambda: se_ref_v, lambda r: math.sqrt(var_y / r))
+            print("  N = %3d, t = %7.2f s: mean needs F = %s (normal %s); N Var needs F = %s (normal %s)"
+                  % (n, t, f_m, f_m_norm, f_v if f_v else "> 2^15", f_v_norm))
+
+
 def run_fgap():
     """F-gap (plan section 5.3): cross the plus branch's 90-degree gap on the minus
     branch. k bin [min(k*)/2, 64 max(k*)]; the minus step toward its own gap is
@@ -596,7 +898,12 @@ def run_fgap():
 
     e_w, p_w, zm = x.orbit(-1)
     edge = gap(x, -1)
-    print("\nF-gap: at zeta_+ = 0, zeta_- = %s (minus gap edge %s; plus gap %s)"
+    # Why G2 cannot serve (plan section 5.3): with G2's cutoff 16 max(k*), where
+    # k* = |q| B Gamma/p' is the resonance at |zeta| = 1, the minus gap is wider.
+    g2_hi = 16 * max(k0.values())
+    print("\nF-gap: with G2's cutoff 16 max(k*), the minus gap half-width at zeta_+ = 0 is %s"
+          % mp.nstr(GAM * Q_P * B0 / x.orbit(-1)[1] / g2_hi, 6))
+    print("F-gap: at zeta_+ = 0, zeta_- = %s (minus gap edge %s; plus gap %s)"
           % (mp.nstr(zm, 12), mp.nstr(edge, 12), mp.nstr(gap(x, +1), 10)))
     print("  full -h minus step would reach %s (inside the minus gap: %s)" % (mp.nstr(zm - h, 10), zm - h < edge))
     w_m = 8 * abs(WEIGHT * GAM * (-V_A) * p_w / 2) * h
@@ -617,8 +924,326 @@ def run_fgap():
                  ("right-handed" if zp > 0 else "left-handed") if abs(zp) > gap(y, +1) else "inactive"))
 
 
+def run_fedge():
+    """F-edge (plan section 5.5): two plus-branch k bins sharing an edge at
+    zeta_+ = 1/4 of the source's plus orbit, one minus-branch bin. Checks the
+    transmission-stencil moments (FWE17) and the weak mark that another
+    particle's debit creates at the edge (FWE23)."""
+    h = mp.mpf(1) / 32
+    p0 = source_particle()
+    k0 = {s_: GAM * Q_P * B0 / p0.orbit(s_)[1] for s_ in (+1, -1)}
+    k_lo, k_e, k_hi = min(k0.values()) / 2, 4 * k0[+1], 64 * max(k0.values())
+    a0_up = mp.pi * MU0 * Q_P**2 / (VOL * (k_e - k_lo))     # bin [k_lo, k_e]: zeta_+ in [1/4, 1]
+    a0_low = mp.pi * MU0 * Q_P**2 / (VOL * (k_hi - k_e))    # bin [k_e, k_hi]: zeta_+ in [1/64, 1/4]
+    b_state = p0.after(+1, mp.mpf(1) / 4 - p0.orbit(+1)[2])  # B exactly at the plus edge
+    a_state = b_state.after(+1, -h)                          # A one step below, same plus orbit
+    e_w, p_w, z = b_state.orbit(+1)
+    a_p = WEIGHT * GAM * V_A * p_w / 2
+    jac = GAM**2 * p_w * (e_w + V_A * p_w * z) / C_L**2
+    w_up = 8 * a_p * h
+    w_low = 2 * a_p * h
+    beta = fprime(z) / f(z)
+    d_up, d_low = w_up * a0_up * f(z) / jac, w_low * a0_low * f(z) / jac
+    qp = d_up * (2 + beta * h) / (h * 2 * h)
+    qm = d_low * (2 - beta * h) / (h * 2 * h)
+    m1, m2 = qp * h - qm * h, qp * h**2 + qm * h**2
+    print("\nF-edge: plus edge at zeta_+ = %s (k_e = 4 k*_+); minus orbit edge at zeta_- = %s"
+          % (mp.nstr(z, 10), mp.nstr(GAM * Q_P * B0 / b_state.orbit(-1)[1] / k_e, 10)))
+    print("  B at the edge, W_up = 8 quanta, W_low = 2 quanta: D_+ = %s, D_- = %s, beta = %s"
+          % (mp.nstr(d_up, 10), mp.nstr(d_low, 10), mp.nstr(beta, 10)))
+    print("  edge rates q_+ = %s, q_- = %s 1/s; M1 = %s (b_+ = %s), M2 = %s; plasma-frame sum q dp_par = %s"
+          % (mp.nstr(qp, 10), mp.nstr(qm, 10), mp.nstr(m1, 10), mp.nstr(beta * d_up, 10), mp.nstr(m2, 10),
+             mp.nstr(GAM * p_w * m1, 10)))
+    rho = mp.mpf("1e-26")
+    # Fourth-review correction: A must not land on B's pitch (it would hit the weak
+    # mark itself, first). A starts two steps below the edge and lands on a
+    # validation-only plus-branch stop one step below the edge, so its plus branch
+    # is Absorbing and only its minus branch is re-prepared.
+    a_state = b_state.after(+1, -2 * h)
+    a_stop = b_state.after(+1, -h)
+    print("  weak mark: W_low = a h + rho, rho = 1e-26 J; A at zeta_+ = %s drains a h onto its plus stop at %s,"
+          " leaving rho" % (mp.nstr(a_state.orbit(+1)[2], 10), mp.nstr(a_stop.orbit(+1)[2], 10)))
+    # Shared minus bins, in units of B's minus quantum a_-(B) h: 8 quanta above the
+    # minus edge and 2 below (the fourth review's fixture completion: A's minus
+    # pitch lies below the minus edge before its event and above it after).
+    q_m = abs(WEIGHT * GAM * (-V_A) * b_state.orbit(-1)[1] / 2) * h
+    w_m = {"upper": 8 * q_m, "lower": 2 * q_m}
+
+    def minus_rates(st):
+        """A3 moment-matched minus rates with the actual step lengths (A3 plan 4.3):
+        q_+ = (2D + b h_-)/[h_+ (h_+ + h_-)], q_- = (2D - b h_+)/[h_- (h_+ + h_-)].
+        A step toward the minus edge closer than h lands exactly on it."""
+        e_m, p_m, z_m = st.orbit(-1)
+        edge = GAM * Q_P * B0 / p_m / k_e
+        side = "upper" if z_m > edge else "lower"
+        jac_m = GAM**2 * p_m * (e_m - V_A * p_m * z_m) / C_L**2
+        a0_m_ = a0_up if side == "upper" else a0_low
+        d_m = w_m[side] * a0_m_ * f(z_m) / jac_m
+        b_m = d_m * fprime(z_m) / f(z_m)
+        h_up = min(h, edge - z_m) if side == "lower" else h
+        h_dn = min(h, z_m - edge) if side == "upper" else h
+        qp_m = (2 * d_m + b_m * h_dn) / (h_up * (h_up + h_dn))
+        qm_m = (2 * d_m - b_m * h_up) / (h_dn * (h_up + h_dn))
+        return z_m, edge, side, h_up / h, h_dn / h, qp_m, qm_m
+
+    for label, st in (("A before its event", a_state), ("A after its event (plus branch stopped)", a_stop)):
+        z_m, edge, side, hu, hd, qp_m, qm_m = minus_rates(st)
+        print("  %s: zeta_- = %s, %s minus bin (minus edge %s), steps h_+ = %s h, h_- = %s h;"
+              " minus rates %s and %s 1/s" % (label, mp.nstr(z_m, 10), side, mp.nstr(edge, 10), mp.nstr(hu, 6),
+                                              mp.nstr(hd, 6), mp.nstr(qp_m, 6), mp.nstr(qm_m, 6)))
+    d_low_after = rho * a0_low * f(z) / jac
+    qm_after = d_low_after * (2 - beta * h) / (2 * h * h)
+    # The four arrays share the k edges, so the minus branch also has two bins; B's
+    # minus pitch lies above the minus edge, in the bin [k_lo, k_e] (8 quanta).
+    zm_b = b_state.orbit(-1)[2]
+    edge_m = GAM * Q_P * B0 / b_state.orbit(-1)[1] / k_e
+    qm_b_minus = sum(minus_rates(b_state)[5:7])
+    print("  B's minus pitch %s is %s the minus edge %s" % (mp.nstr(zm_b, 10), "above" if zm_b > edge_m else "below",
+                                                          mp.nstr(edge_m, 10)))
+    total = qp + qm_after + qm_b_minus
+    print("  B after A's event: plus-side minus mark q_- = %s 1/s of total %s 1/s -> probability %s (grid step 2^-53 = %s)"
+          % (mp.nstr(qm_after, 6), mp.nstr(total, 6), mp.nstr(qm_after / total, 6), mp.nstr(mp.mpf(2) ** -53, 6)))
+
+
+def run_fedge_commit():
+    """FWE21 committing variant of F-edge (plan section 5.5; sixth review).
+
+    Same geometry as run_fedge, but the lower plus bin holds two quanta, so A's
+    step onto its plus stop leaves one quantum and B's re-rating succeeds. The
+    frozen forced sequence is
+      E1  A, (+, +): A lands on its plus stop; the event commits;
+      E2  A fires with a drawn mark: its plus marks are zero, so it is a minus
+          event, either (-, +) or (-, -), and both outcomes are listed;
+      E3  B, (+, -): B steps into the lower plus bin; A, whose plus branch is
+          stopped, is not re-rated.
+    Every rate uses the A3 stencil with the actual step lengths."""
+    h = mp.mpf(1) / 32
+    p0 = source_particle()
+    k0 = {s_: GAM * Q_P * B0 / p0.orbit(s_)[1] for s_ in (+1, -1)}
+    k_lo, k_e, k_hi = min(k0.values()) / 2, 4 * k0[+1], 64 * max(k0.values())
+    a0 = {"upper": mp.pi * MU0 * Q_P**2 / (VOL * (k_e - k_lo)),
+          "lower": mp.pi * MU0 * Q_P**2 / (VOL * (k_hi - k_e))}
+    b0 = p0.after(+1, mp.mpf(1) / 4 - p0.orbit(+1)[2])
+    a_p = WEIGHT * GAM * V_A * b0.orbit(+1)[1] / 2                      # plus quantum / h
+    q_m = abs(WEIGHT * GAM * (-V_A) * b0.orbit(-1)[1] / 2) * h          # B's minus quantum
+    bins = {+1: {"upper": 8 * a_p * h, "lower": 2 * a_p * h},
+            -1: {"upper": 8 * q_m, "lower": 2 * q_m}}
+
+    def coeffs(st, sigma, side, z):
+        e_w, p_w, _ = st.orbit(sigma)
+        jac = GAM**2 * p_w * (e_w + sigma * V_A * p_w * z) / C_L**2
+        d = bins[sigma][side] * a0[side] * f(z) / jac
+        return d, d * fprime(z) / f(z)
+
+    def rates(st, sigma, stop=None):
+        """(q_up, q_down, h_up, h_down) for branch sigma, or None if stopped."""
+        _, p_w, z = st.orbit(sigma)
+        edge = GAM * Q_P * B0 / p_w / k_e                               # canonical edge on this orbit
+        if abs(z - edge) < mp.mpf(10) ** -25:                          # edge stencil (A3 rule 4.1)
+            hu = h if stop is None or stop - z > h else stop - z
+            hd = h
+            dp, bp = coeffs(st, sigma, "upper", z)
+            dm, bm = coeffs(st, sigma, "lower", z)
+            return ((2 * dp + bp * hd) / (hu * (hu + hd)), (2 * dm - bm * hu) / (hd * (hu + hd)), hu, hd)
+        side = "upper" if z > edge else "lower"
+        hu = min(h, edge - z) if side == "lower" else h
+        hd = min(h, z - edge) if side == "upper" else h
+        if stop is not None and stop > z:
+            hu = min(hu, stop - z)
+        d, b = coeffs(st, sigma, side, z)
+        return ((2 * d + b * hd) / (hu * (hu + hd)), (2 * d - b * hu) / (hd * (hu + hd)), hu, hd)
+
+    def report(label, st, stopped_plus=False, stop=None):
+        plus = None if stopped_plus else rates(st, +1, stop)
+        minus = rates(st, -1)
+        marks = ([plus[1], plus[0]] if plus else [mp.mpf(0), mp.mpf(0)]) + [minus[1], minus[0]]
+        total = sum(marks)
+        pos = [m for m in marks if m > 0]
+        print("  %s: zeta_+ = %s%s, zeta_- = %s; marks (+,-), (+,+), (-,-), (-,+) = %s 1/s;"
+              " Q = %s 1/s; smallest positive mark probability %s"
+              % (label, mp.nstr(st.orbit(+1)[2], 10), " (plus branch stopped)" if stopped_plus else "",
+                 mp.nstr(st.orbit(-1)[2], 10), ", ".join(mp.nstr(m, 6) for m in marks),
+                 mp.nstr(total, 7), mp.nstr(min(pos) / total, 6)))
+        return minus
+
+    a_start = b0.after(+1, -2 * h)
+    a_stop_z = b0.after(+1, -h).orbit(+1)[2]
+    print("\nF-edge committing variant (FWE21): lower plus bin 2 quanta, A's stop at zeta_+ = %s"
+          % mp.nstr(a_stop_z, 10))
+    report("A before E1", a_start, stop=a_stop_z)
+    b_minus = report("B before E1", b0)
+    # FWE20 full-mark identity: intervals where the D6 order and a within-branch
+    # swap select different directions (plan section 7, FWE20).
+    b_plus = rates(b0, +1)
+    q_b = [b_plus[1], b_plus[0], b_minus[1], b_minus[0]]          # D6 order (+,-), (+,+), (-,-), (-,+)
+    tot = sum(q_b)
+    c2 = (q_b[0] + q_b[1]) / tot
+    print("  FWE20 full-mark intervals: plus pair [0, %s), minus pair [%s, %s)"
+          % (mp.nstr(min(q_b[0], q_b[1]) / tot, 8), mp.nstr(c2, 8), mp.nstr(c2 + min(q_b[2], q_b[3]) / tot, 8)))
+    # E1: A (+, +) onto its stop; the lower plus bin loses one quantum.
+    a1 = b0.after(+1, -h)
+    bins[+1]["lower"] -= a_p * h
+    print("  E1: lower plus bin %s quanta after A's debit" % mp.nstr(bins[+1]["lower"] / (a_p * h), 6))
+    minus_a1 = report("A after E1", a1, stopped_plus=True)
+    report("B after E1 (re-rated)", b0)
+    # E2: A's minus event, both outcomes. The minus step debits the upper minus bin.
+    a_m = WEIGHT * GAM * (-V_A) * a1.orbit(-1)[1] / 2
+    for mark, dz in (("(-, +)", minus_a1[2]), ("(-, -)", -minus_a1[3])):
+        saved = dict(bins[-1])
+        bins[-1]["upper"] -= a_m * dz
+        a2 = a1.after(-1, dz)
+        print("  E2 %s: dzeta_- = %s h; upper minus bin %s minus quanta; A's rebuilt plus pitch %s"
+              % (mark, mp.nstr(dz / h, 6), mp.nstr(bins[-1]["upper"] / q_m, 8), mp.nstr(a2.orbit(+1)[2], 10)))
+        report("A after E2 %s" % mark, a2, stopped_plus=True)
+        report("B after E2 %s (re-rated: upper minus bin)" % mark, b0)
+        # E3: B (+, -) into the lower plus bin; A is not re-rated.
+        b3 = b0.after(+1, -h)
+        lower_before = bins[+1]["lower"]
+        bins[+1]["lower"] += a_p * h
+        print("  E3 after E2 %s: lower plus bin %s -> %s quanta; A not in the plus dependency sets"
+              % (mark, mp.nstr(lower_before / (a_p * h), 6), mp.nstr(bins[+1]["lower"] / (a_p * h), 6)))
+        report("B after E3", b3)
+        bins[+1]["lower"] = lower_before
+        bins[-1] = saved
+
+
+def run_fulp(scale=14):
+    """F-ulp (plan section 5.6; eighth review): a genuine re-rating whose total
+    rate is bitwise unchanged. The first F-ulp (a sub-ULP debit) is invalid: the
+    A3 magnetic audit rejects a transfer that leaves the stored binary64 energy
+    unchanged (sep_finite_wave_jump.cpp, AuditOneBinMagneticTransfer).
+
+    k = q B gamma / p_w(plus, source) and k_res = k/zeta on each orbit. Edges
+    {k, 1.96 k, 8 k}. Plus bin [1.96 k, 8 k] holds W_p = 2^-10 W0 (W0 = 8 a h of
+    G1), shared by A (zeta_+ = 0.375) and C (zeta_+ = 0.5). C's minus bin
+    [k, 1.96 k] holds 2^scale W_p; A's minus pitch lies in the empty minus bin,
+    so A's minus branch is inactive. A has weight 2^-56 w, so its debit is
+    2^-49 of W_p: visible in binary64. C's plus marks change by that fraction,
+    but they are about 2^-14 of Q_C, so Q_C changes far below half an ULP."""
+    h = mp.mpf(1) / 32
+    p0 = source_particle()
+    k = GAM * Q_P * B0 / p0.orbit(+1)[1]
+    edges = [k, mp.mpf("1.96") * k, 8 * k]
+    a_g1 = WEIGHT * GAM * V_A * p0.orbit(+1)[1] / 2
+    w0 = 8 * a_g1 * h
+    w_p = w0 / 2**10
+    energy = {+1: [0, w_p], -1: [2**scale * w_p, 0]}
+
+    def a0(i):
+        return mp.pi * MU0 * Q_P**2 / (VOL * (edges[i + 1] - edges[i]))
+
+    def rates(st, sigma):
+        e_w, p_w, z = st.orbit(sigma)
+        kr = GAM * Q_P * B0 / (p_w * z)
+        i = 0 if kr < edges[1] else 1
+        if energy[sigma][i] == 0:
+            return None                                    # inactive: empty band
+        z_hi = GAM * Q_P * B0 / (p_w * edges[i])           # zeta at the bin's lower k edge
+        z_lo = GAM * Q_P * B0 / (p_w * edges[i + 1])
+        z_hi, z_lo = min(z_hi, mp.mpf(3) / 4), max(z_lo, mp.mpf(1) / 4)   # lattice stops
+        hu, hd = min(h, z_hi - z), min(h, z - z_lo)
+        jac = GAM**2 * p_w * (e_w + sigma * V_A * p_w * z) / C_L**2
+        d = energy[sigma][i] * a0(i) * f(z) / jac
+        b = d * fprime(z) / f(z)
+        return ((2 * d + b * hd) / (hu * (hu + hd)), (2 * d - b * hu) / (hd * (hu + hd)), kr / k, hu / h, hd / h)
+
+    a_state = p0.after(+1, mp.mpf("0.375") - p0.orbit(+1)[2])
+    c_state = p0.after(+1, mp.mpf("0.5") - p0.orbit(+1)[2])
+    a_w = WEIGHT / mp.mpf(2) ** 56
+    a_after = a_state.after(+1, h)
+    debit = a_w * GAM * V_A * p0.orbit(+1)[1] / 2 * h
+    print("\nF-ulp (scale %d): W0 = %s J, W_p = %s J; A's debit %s J = 2^%s of W_p (binary64 visible: %s)"
+          % (scale, mp.nstr(w0, 10), mp.nstr(w_p, 10), mp.nstr(debit, 6), mp.nstr(mp.log(debit / w_p, 2), 6),
+             float(w_p - debit) != float(w_p)))
+    for lab, st in (("A before", a_state), ("A after its (+, +) step", a_after)):
+        pr, mr = rates(st, +1), rates(st, -1)
+        print("  %s: plus k/k = %s, minus %s" % (lab, mp.nstr(pr[2], 6),
+              "inactive (k/k = %s, empty band)" % mp.nstr(GAM * Q_P * B0 / (st.orbit(-1)[1] * st.orbit(-1)[2]) / k, 6)
+              if mr is None else "ACTIVE"))
+    before_plus = rates(c_state, +1)
+    minus = rates(c_state, -1)
+    energy[+1][1] = w_p - debit
+    after_plus = rates(c_state, +1)
+    q0 = float(before_plus[0]) + float(before_plus[1]) + float(minus[0]) + float(minus[1])
+    q1 = float(after_plus[0]) + float(after_plus[1]) + float(minus[0]) + float(minus[1])
+    marks = [after_plus[1], after_plus[0], minus[1], minus[0]]
+    total = sum(marks)
+    import numpy as _np
+    print("  C: plus k/k = %s (steps h_+ = %s h, h_- = %s h), minus k/k = %s (steps %s h, %s h)"
+          % (mp.nstr(before_plus[2], 6), mp.nstr(before_plus[3], 4), mp.nstr(before_plus[4], 4),
+             mp.nstr(minus[2], 6), mp.nstr(minus[3], 4), mp.nstr(minus[4], 4)))
+    print("  C's plus marks change by %s 1/s; Q_C = %s 1/s, half an ULP = %s; binary64 Q_C before == after: %s;"
+          " weakest mark probability %s"
+          % (mp.nstr(before_plus[0] + before_plus[1] - after_plus[0] - after_plus[1], 6), mp.nstr(total, 10),
+             mp.nstr(_np.spacing(q0) / 2, 4), q0 == q1, mp.nstr(min(marks) / total, 6)))
+
+
+def run_root_interval():
+    """Root-interval rule (plan section 2.5; tenth review). With e_B > 0 the true
+    budget lies in [B - e_B, B + e_B], so the root distance does too, divided by
+    abs(a). A certain ordering (R < -e_B) can still leave two stored binary64
+    pitches. The FWE18 cases: an ambiguous case (Unresolved), and two companions
+    inside one rounding cell that commit (eleventh review). In the first the
+    stored pitch rounds down, before the exact root; in the mirrored one it rounds
+    up, past the exact root, which A3's depletion contract allows. In both, the
+    interval's worst-case energy discrepancy is the depletion-roundoff term."""
+    import numpy as _np
+    a = mp.mpf("6.652924801991912e-9")                 # abs(a) of the A2/A3 source orbit [J]
+    z0, h = mp.mpf("0.5"), mp.mpf(1) / 32
+    e_b = a * mp.mpf(2) ** -60
+    print("\nRoot interval (FWE18): zeta = 0.5, step +h, abs(a) = %s J, e_B = %s J" % (mp.nstr(a, 16), mp.nstr(e_b, 6)))
+    for label, extra in (("ambiguous", mp.mpf(2) ** -54), ("companion", mp.mpf(2) ** -56),
+                         ("mirrored companion", -mp.mpf(2) ** -56)):
+        b = a * (mp.mpf(1) / 64 + extra)
+        r_res = b - a * h
+        ends = [float(mp.nstr(z0 + (b + sgn * e_b) / a, 40)) for sgn in (-1, +1)]
+        same = ends[0] == ends[1]
+        line = ("  %s: B = abs(a) (1/64 %s 2^%d); R = %s J (< -e_B: %s); ends round to %r and %r -> %s"
+                % (label, "+" if extra > 0 else "-", int(mp.log(abs(extra), 2)), mp.nstr(r_res, 6),
+                   r_res < -e_b, ends[0], ends[1],
+                   "commit" if same else "Unresolved (adjacent: %s)" % (_np.nextafter(ends[0], 1) == ends[1])))
+        if same:
+            stored = mp.mpf(ends[0])
+            worst = max(abs(a * (stored - z0) - (b + sgn * e_b)) for sgn in (-1, +1))
+            side = "past" if stored - z0 > b / a else "before"
+            line += ("; stored pitch lies %s the exact root; depletion-roundoff term (worst case) %s J"
+                     % (side, mp.nstr(worst, 6)))
+        print(line)
+
+
+def run_fgap_forced():
+    """F-gap forced trajectory through both helicities: S0 (right-handed) -> S1
+    (plus branch inactive) -> S2 (left-handed), two forced minus events."""
+    h = mp.mpf(1) / 32
+    p0 = source_particle()
+    k0 = {s_: GAM * Q_P * B0 / p0.orbit(s_)[1] for s_ in (+1, -1)}
+    k_hi = 64 * max(k0.values())
+
+    def gap(part, sig):
+        return GAM * Q_P * B0 / part.orbit(sig)[1] / k_hi
+
+    x = p0.after(+1, -p0.orbit(+1)[2])
+    s0 = x.after(-1, h)
+    s1 = s0.after(-1, -h)
+    e1 = gap(s1, -1)
+    z1 = s1.orbit(-1)[2]
+    s2 = s1.after(-1, max(-h, e1 - z1))
+    print("\nF-gap forced crossing (two minus events):")
+    for name, st in (("S0", s0), ("S1", s1), ("S2", s2)):
+        zp, zm = st.orbit(+1)[2], st.orbit(-1)[2]
+        act = ("right-handed" if zp > 0 else "left-handed") if abs(zp) > gap(st, +1) else "inactive"
+        print("  %s: zeta_+ = %s (plus %s), zeta_- = %s" % (name, mp.nstr(zp, 12), act, mp.nstr(zm, 12)))
+    print("  second step truncated at the minus gap edge: %s" % (e1 - z1 > -h))
+
+
 if __name__ == "__main__":
     run_fgap()
+    run_fgap_forced()
+    run_fedge()
+    run_fedge_commit()
+    run_fulp()
+    run_root_interval()
+    run_w1_depletion()
     run_g1()
     g1_three_particles()
     run_trees()

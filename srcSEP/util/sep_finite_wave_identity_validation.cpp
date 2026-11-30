@@ -417,6 +417,7 @@ const char* StatusName(FWE::JumpCode status) {
     case FWE::JumpCode::Absorbing: return "Absorbing";
     case FWE::JumpCode::Unresolved: return "Unresolved";
     case FWE::JumpCode::InvalidInput: return "InvalidInput";
+    case FWE::JumpCode::Inactive: return "Inactive";
   }
   return "Unknown";
 }

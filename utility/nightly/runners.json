@@ -80,8 +80,8 @@
       "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep", "--output-dir", "{out}/run"],
       "env": {"MAKEFLAGS": "-j{jobs}"},
       "jobs": 16,
-      "time_limit_min": 150,
-      "note": "150 min: the runner took 101-104 min on 2026-11-23..26 and reached 120 min on 2026-11-27, when other jobs loaded passion (material-checkpoint-native 3464 s instead of about 2400 s)",
+      "time_limit_min": 180,
+      "note": "180 min: the runner took 101-104 min on 2026-11-23..26 and reached 120 min on 2026-11-27, when other jobs loaded passion (material-checkpoint-native 3464 s instead of about 2400 s). Phase A4 adds about 23 min: its step finite-wave-energy (FWE01-FWE23, strict and ASan/UBSan) took 1626 s against 547 s for FWE01-FWE16, and its native routine cases FWE17-FWE21 and FWE23 about 320 s in run-tests. FWE22 (over an hour per layout) is excluded from run-tests and runs in the long routine (MakefileTest/Table, SEP--A4-FWE22--*)",
       "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
       "families": "app-sep",
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]

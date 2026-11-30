@@ -1,5 +1,16 @@
 # srcSEP field-line solar energetic particle transport
 
+## Finite-wave self-excited turbulence
+
+Track A verifies the four-spectrum model in stages. Phase A4 adds the
+private shared-cell event engine for two branches and multiple particles.
+Track B retains the legacy two-wave comparator for cross-validation. The
+[validation roadmap](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
+defines both tracks. The [test guide](test/README.md#phase-a4-shared-cells)
+lists the routine A4.8a and separate A4.8b W1 weight-convergence commands.
+[STATUS.md](STATUS.md) records which gates have passed. Material chronology
+and native publication have separate qualification gates.
+
 ## CME shock evolution regression
 
 `make test_SEP--CME-shock-evolution` checks the shared fitter using archival
