@@ -220,7 +220,11 @@ Each night the script
 
 1. takes a lock (one night at a time, of any routine: two routines never run at once on a machine). The
    nightly gives up when the lock is taken; another routine (`--routine long`) waits for it up to
-   `LOCK_WAIT_H` hours (default 6), then gives up; both say so in the log;
+   `LOCK_WAIT_H` hours (default 10), then gives up. Both log what happened.
+   On passion, the nightly starts at 20:00 with a 22-hour overall cutoff.
+   The Saturday 10:00 long routine can wait for Friday's nightly and then
+   gets its full 32-hour budget. A delayed long run can still hold the lock
+   when Sunday's nightly is due.
 2. clones AMPS with full history for all remote branches and tags into `$TESTDIR/AMPS`
    (usually `~/Tmp_AMPS_test/AMPS`) and checks out `BRANCH`. A successful download moves the
    preceding checkout to `AMPS.prev`. If the download fails, the nightly uses the existing checkout;

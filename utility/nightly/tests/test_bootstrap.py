@@ -180,7 +180,7 @@ class Bootstrap(unittest.TestCase):
         self.assertIn("is taken (another routine is running); waiting for it up to 0.0005 h", log)
         self.assertIn("was still taken after 0.0005 h (another routine is running); routine long not run", log)
         # the nightly holding the lock finishes while the long routine waits
-        self.conf(REPOSITORY="file://" + str(self.amps), LOCK_WAIT_H="0.05")         # 3 min
+        self.conf(REPOSITORY="file://" + str(self.amps))
         lock = open(str(self.root / "nightly.lock"), "a")
         fcntl.flock(lock, fcntl.LOCK_EX)
         release = threading.Timer(1.5, lock.close)                                   # closing releases the flock
@@ -191,7 +191,7 @@ class Bootstrap(unittest.TestCase):
             release.cancel()
             lock.close()
         self.assertEqual(code, 0, log)
-        self.assertIn("waiting for it up to 0.05 h", log)
+        self.assertIn("waiting for it up to 10 h", log)
         self.assertEqual(calls[0], "run --commit {} --routine long".format(self.sha1))
 
 
