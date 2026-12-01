@@ -744,7 +744,7 @@ the arithmetic for these radii before calling the core.
 MAT1D08 passes 8,786 assertions, including both polarities and both
 closed endpoints, outward-rounded Cartesian projections, and atomic
 rejections at the adjacent exterior radii. The largest scaled map error
-is `2.71e-16` against the existing `512 eps_64` bound. The maintained
+is `2.70e-16` against the existing `512 eps_64` bound. The maintained
 SWCME routine passes 14/14, and the material core passes 10/10 with
 ASan/UBSan and sandbox leak detection disabled. Both builds report identical
 case metrics. The nine untouched cases and the original MAT1D08 metric
@@ -758,6 +758,18 @@ used the finished source snapshot. See the
 A6 remains open. A5 closure precedes engine-dependent integration and
 isolated native admission. The scored deck, frame and clock bounds, and
 layout decisions remain in the [A6 plan](validation/physics/A6_NATIVE_TRANSACTION_PLAN.md#10-decisions-and-inputs-for-review).
+
+**A6.1 core review (2026-12-01).** MAT1D08 now passes 8,826 assertions.
+Subnormal and near-maximum rays produce the same sample and parcel map as
+the corresponding unit ray at both radius endpoints and both polarities.
+The prior fixture passes against the omitted-prescaling mutant. The extended
+fixture catches it through both sampling and mapping at each extreme. The
+mutation harness detects 16/16 compiled variants, including exterior-radius
+clamping, missing departure-radius coverage and missing event-time coverage.
+The SWCME routine passes 14/14 and the ASan/UBSan provider suite passes 10/10
+with leak detection disabled. The peak scaled map position error is
+`2.704360192560975182e-16`. See the
+[review runs and commands](../test_output/srcSEP/a6-provider-review.HA9aMj/).
 
 Test placement (2026-11-30). The A4 routine cases FWE01–FWE21 and FWE23 run
 every night in the srcSEP runner, in the source step `finite-wave-energy`

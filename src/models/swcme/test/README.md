@@ -3608,18 +3608,19 @@ MAT1D08 checks `Event::sample_at_radius` and `Profile::map_between_radii`
 with both polarities and a fixed lattice of rays at each closed endpoint.
 The fixture includes Cartesian projections whose norms round outside support.
 The independent oracle checks primitive fields and the radial deformation.
+Subnormal and near-maximum binary64 rays must reproduce the complete sample
+and map for the same unit direction.
 Outward `nextafter` radii, exterior event times and invalid rays require the
 declared status and preserve the caller's output.
 
 `run_material_upstream_mutations.py` makes evidence-owned header copies for
-twelve validly compiled regressions: r^-3 density, isothermal expansion, reversed
+sixteen regressions. They cover r^-3 density, isothermal expansion, reversed
 Parker winding, transposed magnetic tensor, omitted transverse Lorentz force,
 discarded mechanical work, rounded endpoint duration, false ambient/no-shock
-success, partial output publication, recomputing Cartesian norms for canonical
-sampling or motion, and skipping canonical motion's final radius check. Each
-control succeeds only when its specified C++ case returns **FAIL/exit1**.
-Compilation failure, a crash or
-missing output is not counted as successful detection. The actual production
-header/test sources are hash-checked unchanged. Mutation logs and process
-receipts live only in the explicitly requested fresh output directory; none
-of these altered headers is a production source or a reference solution.
+success, and partial output publication. Canonical query controls recompute
+Cartesian norms for sampling or motion, bypass either motion radius check
+or the sample epoch check, clamp exterior sample radii, or omit ray prescaling.
+Each control succeeds only when compilation succeeds and its specified C++
+case returns **FAIL/exit1**. The harness verifies the production header and
+test source hashes and writes mutation copies, logs, and process receipts to
+the requested fresh output directory.

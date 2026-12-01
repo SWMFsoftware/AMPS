@@ -441,6 +441,30 @@ void test08(Checks& q) {
       }
       q.require(outward_roundings>0,"ray fixture reaches an outward-rounded Cartesian boundary");
 
+      // (2/3, -2/3, 1/3) is the unit direction of (m, -m, m/2) for m > 0.
+      // At the chosen extremes a raw normalization overflows either the
+      // reciprocal of the subnormal norm or the norm of the near-max ray.
+      // Prescaling gives identical component ratios for all three rays.
+      const P::Vector unit_ray{{2.0/3.0,-2.0/3.0,1.0/3.0}};
+      P::Sample unit_sample;
+      const bool sampled_unit=q.status(bound.sample_at_radius(radius,unit_ray,epoch,unit_sample),
+          "canonical unit ray sample");
+      P::Motion unit_motion;
+      const bool mapped_unit=q.status(profile.map_between_radii(initial_radius,final_radius,unit_ray,unit_motion),
+          "canonical unit ray map");
+      using RayLimits=std::numeric_limits<double>;
+      for(double magnitude:{2.0*RayLimits::denorm_min(),RayLimits::max()}) {
+        const P::Vector scaled_ray{{magnitude,-magnitude,0.5*magnitude}};
+        const std::string scale_name=magnitude<1.0?"subnormal ray":"near-maximum ray";
+        P::Sample scaled_sample;
+        if(q.status(bound.sample_at_radius(radius,scaled_ray,epoch,scaled_sample),scale_name+" sample")&&sampled_unit)
+          q.require(image(scaled_sample)==image(unit_sample),scale_name+" sample matches the unit ray");
+        P::Motion scaled_motion;
+        if(q.status(profile.map_between_radii(initial_radius,final_radius,scaled_ray,scaled_motion),
+            scale_name+" map")&&mapped_unit)
+          q.require(image(scaled_motion)==image(unit_motion),scale_name+" map matches the unit ray");
+      }
+
       auto rejected_sample=sentinel();
       const auto old_sample=image(rejected_sample);
       auto rejected_motion=motion_sentinel();
