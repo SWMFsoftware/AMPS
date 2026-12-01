@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # ==== version-controlled copy: header added 2026-11-20, not part of the code that ran ====
 # Run copy: $COPS_OUTPUT_ROOT/figures_cluster/scripts/q002_all_fits_summary_docx.py (on Voyager: /data001/highresolu_vt/cops_output/figures_cluster/scripts/q002_all_fits_summary_docx.py)
-# SHA256 of the run copy = SHA256 of this file without these header lines: e610f02aabec5e384d0132424033ca0f4b44e69b47fdceaff0177673f4fdd213
+# SHA256 of the run copy = SHA256 of this file without these header lines: f7049f6bd4953a3edb741735df879778a9057893e357f2bd4008464025ec6421
 # Cluster paths, partition and account are as run (Voyager); change them to run elsewhere (README.md).
 # WHAT: ONE Word document summarizing all fits of the new-law round (H2O q_min 0.02 q_max): runs table, A18 summary, overview, per-run and full-set clusters, inspection, old-law appendix (2026-11-20)
 # RUN: separate venv cops_output/tools/docx_venv; check / build / validate in Slurm jobs (HOW-TO-RERUN.md of figures_cluster/12M/q002_all_fits_summary/)
-# CHANGED: 2026-11-21 user decisions 1b / 2b (FINDINGS A21)
+# CHANGED: 2026-11-21 user decisions 1b / 2b (FINDINGS A21); 2026-11-30 the all-held candidate as the 11th run, its starts and chain (A23), the cliff test (A24) and the ranking (A25) in Section 2 (user: "rebuild the summary word doc")
 # ==== end of header ====
 """ONE Word document summarizing all fits of the new-law round (H2O q_min = 0.02 q_max), 2026-11-20.
 
@@ -14,7 +14,15 @@ fixed surface source distribution; also prepare a single word doc summarizing al
 12M_stage2_q002_comparison.docx (2026-11-19). Derived from q002_comparison_docx.py and fullsets_comparison_docx.py (same
 rules: every printed number read from a file and listed in numbers_used.json; literal numbers of hand-written sentences
 checked against the source files; observations from the images labelled as such and kept in a data file).
-Runs (fixed order): D2 (D2_q002_warm), softplus, A, B, D, C f1/1e-4, C f10/1e-4, C f1/0.01, C f10/0.01, C f10/0.01 off.
+Runs (fixed order): D2 (D2_q002_warm), softplus, A, B, D, C f1/1e-4, C f10/1e-4, C f1/0.01, C f10/0.01, C f10/0.01 off,
+and since 2026-11-30 C f10 off held.
+2026-11-30 (user: "rebuild the summary word doc"): the all-held candidate (FINDINGS A23) is the eleventh run, "C f10 off
+held" (option C, f 10, templates off, all six slope multipliers held at 1). It is not in the comparison set (2026-11-19)
+and has no old-law counterpart: its summary.csv-type row and its decision-1b shares come from q002_allheld_doc_inputs.py
+(--extra-summary, --extra-active-area), its model table from publication_q002_C_f10_allheld/; it has no new-vs-old,
+convergence or inspection figure (placeholders with the reason). Section 2 adds the candidate's starts and chain (A23),
+the cliff test (A24) and the plausibility ranking of all new-law fits (A25), read from their report files. The narrative
+of the round (fit quality, source rates, multiplier shift, full-set facts) stays that of the ten runs (RK10).
 Inputs:
   figures_cluster/12M/model_vs_observations_nonneg_options_stage2_q002/   summary.csv/.txt, multi-run and per-run figures,
                                                                           tables/, *_residuals_check.json
@@ -23,9 +31,9 @@ Inputs:
   figures_cluster/12M/source_rate_q002/<run>/inspection/                  new- vs old-law source-rate inspection
   --observations <json>                                                   observations from the images, per cluster id
 
-    q002_all_fits_summary_docx.py check    [--sets-spec <json>]          inputs, discovered sets and plot types, gaps
+    q002_all_fits_summary_docx.py check    [--sets-spec <json>] [--extra-summary <csv> --extra-active-area <json>]
     q002_all_fits_summary_docx.py build    --out <new folder> --observations <json> [--sets-spec <json>] [--jobs 8]
-                                           [--min-px 800] [--quality 75]
+                                           [--min-px 800] [--quality 75] --extra-summary <csv> --extra-active-area <json>
     q002_all_fits_summary_docx.py validate --out <folder>
 Interpreter: the separate venv $COPS_OUTPUT_ROOT/tools/docx_venv (python-docx, Pillow), not the project .venv.
 Refuses to overwrite an existing document and to write it if a literal number of a hand-written sentence is not found.
@@ -56,7 +64,7 @@ PREV_DOCS = [ROOT + "/stage2_q002_comparison/12M_stage2_q002_comparison.docx",
              ROOT + "/full_sets_stage2_comparison/12M_stage2_full_sets_comparison.docx"]
 NUMTOK = re.compile(r"(?<![A-Za-z_\d.])\d+(?:[.,]\d+)*(?:e[+-]?\d+)?")
 DOC_NAME = "12M_q002_all_fits_summary.docx"
-DOC_DATE = "2026-11-22"
+DOC_DATE = "2026-11-30"
 NEW_LAW = "new law q_min = 0.02 q_max"
 OLD_LAW = "old law q_min = 0.2 q_max"
 NO_LAW = "fit-independent, independent of the H2O law"
@@ -73,9 +81,38 @@ RUNS = [
     dict(key="C f10/0.01", sr="C_f10_pm0p01_q002_reg", mv="C_f10_pm0p01", csv="C_f10_pm0p01_q002"),
     dict(key="C f10/0.01 off", sr="C_f10_pm0p01_tploff_q002_reg", mv="C_f10_pm0p01_tploff",
          csv="C_f10_pm0p01_tploff_q002"),
+    # 2026-11-30: the all-held candidate (FINDINGS A23); no old-law counterpart, not in the comparison set
+    dict(key="C f10 off held", sr="C_f10_allheld_q002", mv="C_f10_allheld", csv="C_f10_allheld_q002", old=False,
+         table=ROOT + "/publication_q002_C_f10_allheld/q002_C_f10_allheld_final.dat"),
 ]
 RK = [r["key"] for r in RUNS]
 RUN = {r["key"]: r for r in RUNS}
+RK10 = [r for r in RK if RUN[r].get("old", True)]      # the ten runs of the round (all have an old-law counterpart)
+CAND = "C f10 off held"
+
+
+def has_old(run):
+    return RUN[run].get("old", True)
+
+
+EXTRA = {"summary": None, "aa": None}      # --extra-summary, --extra-active-area (q002_allheld_doc_inputs.py)
+# 2026-11-30: the candidate (A23), the cliff test (A24) and the plausibility ranking (A25)
+LOC = "/data001/highresolu_vt/cops_output/runs/shap8_012m_lategrid_dz1.5/nonneg/localnn"
+C_DIR = LOC + "/slopetest_c_q002_f10_pm0.01_tploff_20261122T195607Z"
+C_REP = C_DIR + "/report_138047/followup.json"
+C_STA = C_DIR + "/stationarity_138047/stationarity.json"
+CL_DIR = LOC + "/clifftest_q002_f10_tploff_20261122T233834Z"
+CL_REP = CL_DIR + "/report_138074/cliff_test.json"
+CL_STA = CL_DIR + "/stationarity_138074/stationarity.json"
+PL_DIR = ROOT + "/q002_plausibility"
+PL_V2 = PL_DIR + "/v2_138119/plausibility_v2.json"
+PL_RANK = PL_DIR + "/v2_138119/ranking.json"
+PL_TABLE = PL_DIR + "/v2_138119/ranking_table.md"
+PL_README = PL_DIR + "/README.md"
+PLANS = [ROOT + "/q002_decisions_20261121/PLAN_ac.md", ROOT + "/q002_decisions_20261121/PLAN_cliff.md"]
+PV2_RUN = {"D2_q002_warm": "D2", "softplus_q002_reg": "softplus", "A_q002_reg": "A", "B_q002_reg": "B", "D_q002_reg": "D",
+           "C_f1_pm1em4_q002_reg": "C f1/1e-4", "C_f10_pm1em4_q002_reg": "C f10/1e-4", "C_f1_pm0p01_q002_reg": "C f1/0.01",
+           "C_f10_pm0p01_q002_reg": "C f10/0.01", "C_f10_pm0p01_tploff_q002_reg": "C f10/0.01 off", "C_allheld": CAND}
 BINS = ["[0,40)", "[40,50)", "[50,60)", "[60,70)", "[70,80)", "[80,90)", "[90,180]"]
 BIN_LABEL = ["0-40", "40-50", "50-60", "60-70", "70-80", "80-90", "90-180"]
 MULT = ["40_50", "50_60", "60_70", "70_80", "80_90", "90_180"]
@@ -101,6 +138,9 @@ WHY_MISSING = {
                     MV + "/README.txt"),
     "fs_set": ("no full figure set of this run was found at the build", None),
     "fs_plot": ("this plot is not in the run's full figure set", None),
+    "no_old": ("the candidate was fitted only with the new law (2026-11-22) and has no old-law counterpart, and it was "
+               "made after the comparison set (2026-11-19), so there is no new-vs-old, convergence or inspection figure "
+               "of it", ROOT + "/full_set_q002_C_f10_allheld/README.txt"),
 }
 
 SETS = {}      # run -> full-set folder (or None)
@@ -122,14 +162,23 @@ def aa_key(run):
     return "D2_q002_warm" if key == "D2" else key + "_q002_reg"
 
 
+def aa_src(run):
+    """active_area.json of the ten runs, or (2026-11-30) the candidate's allheld_active_area.json"""
+    k = aa_key(run)
+    if k in jload(AA)["runs"] or not EXTRA["aa"]:
+        return AA, k
+    return EXTRA["aa"], k
+
+
 def offv(run, field="off_T"):
-    return jload(AA)["runs"][aa_key(run)][field]
+    p, k = aa_src(run)
+    return jload(p)["runs"][k][field]
 
 
 def off(run, field="off_T"):
-    k = aa_key(run)
-    return N.add(run, "share of the seen area switched off (decision 1b): %s" % field, 100.0 * offv(run, field), AA,
-                 "active_area.json:runs/%s/%s" % (k, field), pct)
+    p, k = aa_src(run)
+    return N.add(run, "share of the seen area switched off (decision 1b): %s" % field, 100.0 * offv(run, field), p,
+                 "%s:runs/%s/%s" % (os.path.basename(p), k, field), pct)
 
 
 # ------------------------------------------------------------------------------------------------ numbers registry
@@ -259,16 +308,20 @@ def sha256(p):
 
 # ------------------------------------------------------------------------------------------------ summary.csv (MV)
 def srow(key):
-    p = MV + "/summary.csv"
-    if p not in _cache:
-        with open(p) as f:
-            _cache[p] = {r["key"]: r for r in csv.DictReader(f)}
-    return _cache[p][key], p
+    """a summary.csv row; 2026-11-30: rows not in the comparison set's summary.csv from --extra-summary (the candidate)"""
+    for p in [MV + "/summary.csv"] + ([EXTRA["summary"]] if EXTRA["summary"] else []):
+        ck = ("csvrows", p)       # 2026-11-30: own cache key (tload caches the same path's text for the number checks)
+        if ck not in _cache:
+            with open(p) as f:
+                _cache[ck] = {r["key"]: r for r in csv.DictReader(f)}
+        if key in _cache[ck]:
+            return _cache[ck][key], p
+    raise KeyError("no summary row %s" % key)
 
 
 def row_key(run, old=False):
     r, _ = srow(RUN[run]["csv"])
-    return r["old_key"] if old else RUN[run]["csv"]
+    return (r["old_key"] or None) if old else RUN[run]["csv"]
 
 
 def sval(run, col, old=False):
@@ -278,6 +331,8 @@ def sval(run, col, old=False):
 
 def sx(run, col, quantity, fmt="%s", conv=float, old=False, scale=1.0):
     key = row_key(run, old)
+    if key is None:          # 2026-11-30: no old-law counterpart (the candidate)
+        return None
     r, p = srow(key)
     raw = r[col]
     if raw == "":
@@ -295,6 +350,8 @@ def resid_json_for(run):
 
 
 def rms(run, gauge, late, old=False):
+    if old and not has_old(run):
+        return "-"
     col = "rms_%s_%s" % (gauge, "late" if late else "all")
     s = sx(run, col, "rms ln %s (%s)" % (gauge, "late window" if late else "all fitted rows"), "%.4f", old=old)
     if s is not None:
@@ -313,7 +370,7 @@ def rms(run, gauge, late, old=False):
 
 
 def table(run, old=False):
-    p = MV + "/tables/" + row_key(run, old) + ".dat"
+    p = (RUN[run].get("table") if not old else None) or (MV + "/tables/" + row_key(run, old) + ".dat")
     key = ("tab", p)
     if key not in _cache:
         cols, ng, rg = None, [], []
@@ -574,13 +631,15 @@ def catalogue():
             p = MV + "/12M_q002_vs_old_%s_%s.png" % (RUN[r]["mv"], suf)
             paths[r] = p if os.path.exists(p) else None
         add("mv", "mv:" + ("residuals" if fam == "vr" else "vo"), "%s, new vs old law, per run" % what, fam, paths,
-            "%s (solid) vs %s (dashed)" % (NEW_LAW, OLD_LAW), suf=suf, why="residuals" if fam == "vr" else None)
+            "%s (solid) vs %s (dashed)" % (NEW_LAW, OLD_LAW), suf=suf, why="residuals" if fam == "vr" else None,
+            whys={r: "no_old" for r in RK if not has_old(r)})
     paths = {}
     for r in RK:
         p = MV + "/12M_q002_convergence_%s.png" % RUN[r]["mv"]
         paths[r] = p if os.path.exists(p) else None
     add("mv", "mv:convergence", "Data cost per cycle (fit and fine tuning), new vs old law, per chain", "cv", paths,
-        "%s (solid black) vs %s (dashed grey)" % (NEW_LAW, OLD_LAW), why="convergence")
+        "%s (solid black) vs %s (dashed grey)" % (NEW_LAW, OLD_LAW), why="convergence",
+        whys={r: "no_old" for r in RK if not has_old(r)})
     rels = sorted(set(x for r in RK for x in fs_list(r)), key=fs_sort_key)
     for rel in rels:
         c = fs_classify(rel)
@@ -595,7 +654,7 @@ def catalogue():
         add("inspection", "sr:inspection", "Inspection at %s:%s:%s UTC: new-law vs old-law F_H2O on common classes, and "
             "the new q/q_max" % (t[:2], t[2:4], t[4:]), "insp", paths,
             "%s (a, b) vs %s (c, d), common colour classes; (e, f) the new law's q/q_max" % (NEW_LAW, OLD_LAW),
-            t=t, rel=rel, why="inspection")
+            t=t, rel=rel, why="inspection", whys={r: "no_old" for r in RK if not has_old(r)})
     return G
 
 
@@ -672,10 +731,15 @@ def readmes():
     return out
 
 
+def extra_sources():
+    """2026-11-30: the candidate's inputs and the report files of A23-A25"""
+    return [p for p in [EXTRA["summary"], EXTRA["aa"], C_REP, CL_REP, PL_V2, PL_TABLE, PL_README] + PLANS if p]
+
+
 def gsrc(g):
     caps = [caption_of(p) for p in g["paths"].values() if p]
     caps = [c for c in caps if c and os.path.exists(c)]
-    return caps + readmes() + [FINDINGS, OUTVIS, AA]
+    return caps + readmes() + [FINDINGS, OUTVIS, AA] + extra_sources()
 
 
 def fig_fallback(g):
@@ -685,7 +749,7 @@ def fig_fallback(g):
 
 
 def front_sources():
-    return readmes() + [MV + "/CAPTIONS.md", FINDINGS, OUTVIS, AA]
+    return readmes() + [MV + "/CAPTIONS.md", FINDINGS, OUTVIS, AA] + extra_sources()
 
 
 # ------------------------------------------------------------------------------------------------ document
@@ -853,7 +917,8 @@ def build_doc(out, groups, img, args):
     def add_footer(sec):
         p = sec.footer.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        r = p.add_run("12M, new H2O law (q_min = 0.02 q_max): all fits of the last round, %s   |   page " % DOC_DATE)
+        r = p.add_run("12M, new H2O law (q_min = 0.02 q_max): all fits of the last round and the all-held candidate, "
+                      "%s   |   page " % DOC_DATE)
         r.font.size = Pt(8)
         fld = OxmlElement("w:fldSimple")
         fld.set(qn("w:instr"), "PAGE")
@@ -879,20 +944,22 @@ def build_doc(out, groups, img, args):
     N.ctx = "1. title / purpose"
     SRC["src"], SRC["fb"] = FR, ("document date / build record (generator constants, build_manifest.json)",
                                  os.path.abspath(__file__))
-    doc.add_paragraph("12M, corrected H2O law: all fits of the last round", style="Title")
+    doc.add_paragraph("12M, corrected H2O law: all fits of the last round and the all-held candidate", style="Title")
     para(DOC_DATE + " (US Central). SHAP8 12M shape model, COPS NG / RG data of Rosetta's final descent (2016-09-30), "
          "collisionless (Liouville) forward model.", italic=True)
     para("One document for all fits of the last fitting round, the refitted D2 (D2_q002_warm) and the nine regularized "
-         "stage-2 chains refitted with the corrected H2O night-side law: the runs table and the summary of the round, "
-         "the multi-run figures, the per-run model/data, residual and convergence figures (new law vs old law), one "
-         "cluster per plot type of the runs' full figure sets, and the source-rate inspection figures. In every cluster "
-         "the runs appear in the order D2, softplus, A, B, D, C f1/1e-4, C f10/1e-4, C f1/0.01, C f10/0.01, C f10/0.01 "
-         "off, each image labelled, followed by a summary: what the plot shows (from its caption), a table of the "
-         "numbers of every run (read from the files; all listed with their source in numbers_used.json), how the runs "
-         "compare, and what is visible in the images (marked as observations). No new fits or figures and no physical "
-         "interpretation beyond the captions, READMEs and FINDINGS.md. For this round it supersedes "
-         "12M_stage2_q002_comparison.docx (2026-11-19); 12M_stage2_full_sets_comparison.docx (2026-11-17) describes the "
-         "old-law states.", bold_lead="Purpose.")
+         "stage-2 chains refitted with the corrected H2O night-side law, and for the candidate model found after it, "
+         "C f10 off held (option C, f 10, templates off, all six slope multipliers held at 1; FINDINGS A23): the runs "
+         "table and the summary of the round with the candidate's starts and chain, the cliff test (A24) and the "
+         "plausibility ranking of all new-law fits (A25); the multi-run figures, the per-run model/data, residual and "
+         "convergence figures (new law vs old law), one cluster per plot type of the runs' full figure sets, and the "
+         "source-rate inspection figures. In every cluster the runs appear in the order %s, each image labelled, "
+         "followed by a summary: what the plot shows (from its caption), a table of the numbers of every run (read "
+         "from the files; all listed with their source in numbers_used.json), how the runs compare, and what is "
+         "visible in the images (marked as observations). No new fits or figures and no physical interpretation beyond "
+         "the captions, READMEs and FINDINGS.md. For this round it supersedes 12M_stage2_q002_comparison.docx "
+         "(2026-11-19); 12M_stage2_full_sets_comparison.docx (2026-11-17) describes the old-law states." % ", ".join(RK),
+         bold_lead="Purpose.")
     para("Every fit, map and figure before 2026-11-18 used the H2O production q_H2O = q_min on night and cast-shadow "
          "facets and q_min + (q_max - q_min) cos SZA on day facets with q_min = 0.2 q_max (not intended); srcCG has "
          "0.02. User decision 2026-11-18: use 0.02 (FINDINGS A18). All runs here were refitted on base_q002 with the "
@@ -904,8 +971,8 @@ def build_doc(out, groups, img, args):
          "PNGs are byte-identical in every run (SHA-256) are shown once. Map colour classes are chosen per panel and per "
          "run, so equal colours do not mean equal values across runs (the inspection figures compare new and old law of "
          "one run on common classes); source-area occurrence classes, slope-bin and region shares use the same scale in "
-         "every run. Full figure sets found at the build: %d of 10 (%s). Images: downscaled copies (%s); originals "
-         "(300 dpi PNG and EPS) with SHA-256 in Appendix B." % (len(have_sets), ", ".join(have_sets) or "none",
+         "every run. Full figure sets found at the build: %d of %d (%s). Images: downscaled copies (%s); originals "
+         "(300 dpi PNG and EPS) with SHA-256 in Appendix B." % (len(have_sets), len(RK), ", ".join(have_sets) or "none",
                                                                args.img_note), bold_lead="How to read it.")
     para("The version of 2026-11-20 measured switched-off surface by activity exactly zero. That showed the option-C fits "
          "as active everywhere, which is wrong: their bounded solver leaves switched-off activity at tiny positive "
@@ -921,6 +988,15 @@ def build_doc(out, groups, img, args):
          "effect of the law, and the shift of the multipliers with the law is not established either (Section 2, "
          "'Several solutions'; FINDINGS A22). The other runs were not tested for other solutions.",
          bold_lead="Correction (2026-11-22).")
+    para("This version adds the candidate C f10 off held as the last run: a row in the run tables, its image in every "
+         "cluster of the full figure sets (its set of 2026-11-23), and in Section 2 its starts and chain (FINDINGS A23), "
+         "the cliff test (A24) and the plausibility ranking of all new-law fits (A25). It was not part of the round: it "
+         "has no old-law counterpart, so it has no new-vs-old, convergence or inspection figure (placeholders with the "
+         "reason), and it is not in the multi-run figures of the comparison set (made on 2026-11-19, before it). Its "
+         "summary row and decision-1b shares were written from its own files for this build (q002_allheld_doc_inputs.py; "
+         "Appendix C). The statements on the round in Section 2 still refer to the ten runs. The observations from the "
+         "figures were written on 2026-11-21 for the ten runs; the candidate's images are not described in them.",
+         bold_lead="Update (2026-11-30).")
 
     # ---------------- runs table
     N.ctx = "2. runs table"
@@ -931,7 +1007,9 @@ def build_doc(out, groups, img, args):
          "change = new / old - 1); rms ln(model/obs) all fitted rows (late window W10x5 in brackets; D2's late values "
          "from 12M_q002_vs_old_D2_residuals_check.json); Q_H2O at 10:33:10 UTC total and of the seen facets as listed in "
          "summary.csv (its Q_source column: the run's inspection file; for C f10/1e-4 the final maps' manifest and the "
-         "C report, c5 fit state). Reaching max_nfev is not convergence.", size=8.5)
+         "C report, c5 fit state). Reaching max_nfev is not convergence. C f10 off held: the same columns from its own "
+         "files (allheld_summary_row.csv of this build: chain c5 fine tuning, c5 fit manifest and report, Q_H2O from its "
+         "full set's facts.json); no old-law columns.", size=8.5)
     hdr = ["run", "model (summary.csv label)", "data cost new", "old law", "change", "last fit; fine tuning (nfev)",
            "rms ln NG all (late)", "rms ln RG all (late)", "multipliers 40-50 ... 90-180 deg", "kappa",
            "Q_H2O 10:33:10 total / seen [s^-1]", "flags"]
@@ -940,7 +1018,8 @@ def build_doc(out, groups, img, args):
         rr, _ = srow(RUN[r]["csv"])
         lab = sx(r, "label", "summary.csv label", "%s", conv=None)
         term = rr["fit_termination"]
-        ts = "max_nfev" if "maximum number" in term else ("ftol" if "ftol" in term else ("xtol" if "xtol" in term else term))
+        ts = "max_nfev" if "maximum number" in term else ("ftol" if "ftol" in term else ("xtol" if "xtol" in term else (
+            "gtol" if "gtol" in term else term)))
         sx(r, "fit_termination", "last fit termination", "%s", conv=None)
         nf = sx(r, "fit_nfev", "last fit nfev", "%d", conv=lambda s: int(float(s)))
         seg = rr["fit_segments"]
@@ -958,6 +1037,8 @@ def build_doc(out, groups, img, args):
             flags.append("multipliers not determined (A12)")
         if sval(r, "kappa_at_bound") == "True":
             flags.append("kappa at bound")
+        if not has_old(r):
+            flags.append("all six multipliers held at 1 (A23); no old-law counterpart")
         q = sx(r, "Q_H2O_1033", "Q_H2O at 10:33:10 [s^-1]", e2)
         qs = sx(r, "Q_H2O_seen_1033", "Q_H2O of the seen facets at 10:33:10 [s^-1]", e2)
         rows.append([r, lab, sx(r, "data_cost", "final data cost", e4), sx(r, "data_cost", "final data cost", e4, old=True),
@@ -1001,23 +1082,24 @@ def build_doc(out, groups, img, args):
     N.ctx = "3. summary"
     new_section("L")
     doc.add_paragraph("2. Summary of the round (FINDINGS A18 and the files)", style="Heading 1")
-    cost = {r: (float(sval(r, "data_cost")), sx(r, "data_cost", "final data cost", e4)) for r in RK}
+    # 2026-11-30: the statements on the round refer to its ten runs (RK10); the candidate has its own paragraphs below
+    cost = {r: (float(sval(r, "data_cost")), sx(r, "data_cost", "final data cost", e4)) for r in RK10}
     chg = {r: (float(sval(r, "data_cost_change")),
-               sx(r, "data_cost_change", "data cost change new/old - 1", sgn_pct, scale=100.0)) for r in RK}
+               sx(r, "data_cost_change", "data cost change new/old - 1", sgn_pct, scale=100.0)) for r in RK10}
     maxn = [r for r in RK if "maximum number" in sval(r, "fit_termination")]
-    better = [r for r in RK if chg[r][0] < 0]
-    least = sorted([r for r in RK if chg[r][0] >= 0], key=lambda r: chg[r][0])[:3]
+    better = [r for r in RK10 if chg[r][0] < 0]
+    least = sorted([r for r in RK10 if chg[r][0] >= 0], key=lambda r: chg[r][0])[:3]
     para("With the intended law and the activity held fixed every old-law final state misfit the data by a factor 3.3 "
          "to 53 in data cost (A18), so every run was refitted. After the refits the final data costs are: %s. "
          "Change against the old-law counterpart: %s. Lower data cost than with the old law: %s; the smallest increases: "
          "%s. The last fits of %s stopped at max_nfev (not converged)." %
          (order_text(cost), order_text(chg), ", ".join(better) if better else "none", ", ".join(
              "%s %s" % (r, chg[r][1]) for r in least), ", ".join(maxn)), bold_lead="Fit quality.")
-    q = {r: (float(sval(r, "Q_H2O_1033")), sx(r, "Q_H2O_1033", "Q_H2O at 10:33:10 [s^-1]", e2)) for r in RK}
+    q = {r: (float(sval(r, "Q_H2O_1033")), sx(r, "Q_H2O_1033", "Q_H2O at 10:33:10 [s^-1]", e2)) for r in RK10}
     qs = {r: (float(sval(r, "Q_H2O_seen_1033")), sx(r, "Q_H2O_seen_1033", "Q_H2O of the seen facets at 10:33:10 [s^-1]", e2))
-          for r in RK}
+          for r in RK10}
     ss, dk, dks = {}, {}, {}
-    for r in RK:
+    for r in RK10:
         v = ixv(r, "103310", ["new", "seen_share_of_Q"])
         if v is not None:
             ss[r] = (v, ix(r, "103310", ["new", "seen_share_of_Q"], "seen share of Q_H2O at 10:33:10", pct0, 100.0))
@@ -1038,7 +1120,7 @@ def build_doc(out, groups, img, args):
          "multipliers (A18). This is not evidence of an effect of the law: one model has several local minima that differ "
          "in exactly this (A22). Last fits, new law [old law]:", bold_lead="Multiplier shift.")
     rows = []
-    for r in RK:
+    for r in RK10:
         if sval(r, "mult_40_50") == "":
             continue
         rows.append([r] + ["%s [%s]" % (sx(r, "mult_" + b, "multiplier " + b, "%.3g"),
@@ -1046,7 +1128,7 @@ def build_doc(out, groups, img, args):
     data_table(["run"] + ["%s deg" % b.replace("_", "-") for b in MULT], rows, [1.2] + [1.35] * 6, size=7.5)
     if have_sets:
         big, sml, smr, p50, ovn, ovr = {}, {}, {}, {}, {}, {}
-        for r in have_sets:
+        for r in [x for x in have_sets if x in RK10]:
             try:
                 big[r] = (fxv(r, ["regions", "big_lobe_NG_median_pre"]),
                           fx(r, ["regions", "big_lobe_NG_median_pre"], "big lobe NG median share before the late window",
@@ -1075,7 +1157,9 @@ def build_doc(out, groups, img, args):
         para("A facet is active if its activity, not counting an imposed floor, exceeds T, the threshold of the project's "
              "reports: T = %s (a hundredth of the median srcCG activity of the seen facets). A fit fails if more than half "
              "of the seen area is switched off (user decision 1b, 2026-11-21; FINDINGS A21). The only imposed floor is "
-             "option B's background. Only A and D pass, and they have the two highest data costs of the round." % (
+             "option B's background. Of the ten runs of the round only A and D pass, and they have the two highest data "
+             "costs of the round. The candidate C f10 off held passes too (A23; its shares computed for this build with "
+             "the same definition)." % (
                  N.add("all", "switched-off threshold T", jload(AA)["T"], AA, "active_area.json:T", "%.4g")),
              bold_lead="Switched-off surface.")
         data_table(["run", "switched off (decision 1b)", "with the floor counted", "at T/10", "at 10 T", "result"],
@@ -1086,7 +1170,8 @@ def build_doc(out, groups, img, args):
              "No slope class can therefore be less active than flat terrain with the same underlying activity. A "
              "multiplier at or near that bound is not evidence that the class is as active as flat terrain, and a "
              "small production share of cliffs is not evidence that active cliffs are unnecessary: these fits did not "
-             "test either.", bold_lead="Slopes.")
+             "test either. The candidate has all six multipliers held at 1, so it has no slope dependence by "
+             "construction; the cliff test below holds classes of it at 0.01 instead.", bold_lead="Slopes.")
         msr = {r["variant"]: r for r in jload(MS_REP)["rows"]}
         mst = jload(MS_STA)
         para("Option C, f 10, P_m 0.01, templates off, was refitted from other starts (user decisions of 2026-11-21 and "
@@ -1094,8 +1179,8 @@ def build_doc(out, groups, img, args):
              "nearly all the seen production on a different slope class, so the slope class is not measured. The run of "
              "this document is the one with the highest objective and data cost of the five. All five switch off most "
              "of the seen surface; with every multiplier held at one the same model does not, at a data cost below A and "
-             "D. Whether cliffs are less active than flat terrain is still open: the fit with a lower bound below one "
-             "did not reach its minimum.", bold_lead="Several solutions (FINDINGS A22).")
+             "D. Whether cliffs are less active than flat terrain was then still open: the fit with a lower bound below one "
+             "did not reach its minimum (the cliff test below addresses it).", bold_lead="Several solutions (FINDINGS A22).")
         rows = []
         for key, sk, lab in (("reference", "reference", "40-50 deg (this document's run)"),
                              ("ms_only_50_60", "ms_50_60", "50-60 deg"), ("ms_only_60_70", "ms_60_70", "60-70 deg"),
@@ -1116,6 +1201,7 @@ def build_doc(out, groups, img, args):
         data_table(["slope class with the seen production", "objective", "data cost", "its share of seen production",
                     "seen area off (decision 1b)", "Q_H2O 10:33:10 [s^-1]", "seen share of Q", "Q above the energy limit",
                     "minimum test"], rows, [1.7, 0.85, 0.85, 0.9, 0.9, 0.9, 0.8, 0.9, 1.0], size=7)
+        candidate_cliff_ranking(para, data_table, mst)
     bullet("Not converged: the last fits of %s stopped at max_nfev; reaching max_nfev is not convergence." % ", ".join(maxn),
            lead="Caveats.")
     bullet("kappa at its lower bound in every run (summary.csv kappa_at_bound): the fits prefer the H2O law for the whole "
@@ -1130,6 +1216,9 @@ def build_doc(out, groups, img, args):
     bullet("C f10/1e-4: no old-law maps exist, so no inspection figure and no old-law Q_H2O; its seen Q_H2O in summary.csv "
            "is from the C report (c5 fit state). D2: one fit, no cycles, no fine tuning; its fine-tuning templates come "
            "from old-law fits (A18).")
+    bullet("C f10 off held (the candidate): one model setting (f 10, templates off, the temperature law held), no slope "
+           "dependence by construction, no old-law counterpart and no inspection figure; seven starts do not prove that its "
+           "minimum is global; its late NG misfit is the largest of the ranked fits (A25).")
 
     # ---------------- sections
     fig_no = 0
@@ -1205,8 +1294,8 @@ def build_doc(out, groups, img, args):
             miss = [w for w in g["show"] if w != "all" and not g["paths"].get(w)]
             who_txt = ("one multi-run figure" if g["section"] == "overview" else
                        "identical in all runs (one image shown)" if g["identical"] else
-                       "all ten runs (D2, softplus, A, B, D, C f1/1e-4, C f10/1e-4, C f1/0.01, C f10/0.01, C f10/0.01 off)"
-                       if not miss else "the ten runs in their fixed order, not produced for %s" % ", ".join(miss))
+                       "all %d runs (%s)" % (len(RK), ", ".join(RK))
+                       if not miss else "the %d runs in their fixed order, not produced for %s" % (len(RK), ", ".join(miss)))
             rcap = cp.add_run(T("Figure %d: %s — %s; %s." % (fig_no, g["title"], who_txt, g["law"]), SRC["src"],
                                 ("figure number / title", os.path.abspath(__file__))))
             rcap.font.size = Pt(9)
@@ -1220,11 +1309,12 @@ def build_doc(out, groups, img, args):
     doc.add_paragraph("Appendix A. The old-law (q_min = 0.2 q_max) results, for context", style="Heading 1")
     para("The old-law counterparts of the ten runs (summary.csv old_* rows; Q_H2O old law from the new rows' old_Q_H2O "
          "columns, i.e. the old-law blocks of the inspection files; D2's late rms from its residual-check json). These "
-         "states used the unintended night-side law and are superseded (A18).", size=8.5)
+         "states used the unintended night-side law and are superseded (A18). The candidate C f10 off held has no "
+         "old-law counterpart.", size=8.5)
     hdr = ["run", "old-law row (summary.csv label)", "data cost", "last fit; fine tuning (nfev)", "rms ln NG all (late)",
            "rms ln RG all (late)", "multipliers 40-50 ... 90-180 deg", "kappa", "Q_H2O 10:33:10 total / seen [s^-1]"]
     rows = []
-    for r in RK:
+    for r in RK10:
         ro, _ = srow(row_key(r, True))
         term = ro["fit_termination"]
         ts = "max_nfev" if "maximum number" in term else ("ftol" if "ftol" in term else term)
@@ -1276,6 +1366,178 @@ def build_doc(out, groups, img, args):
     os.replace(os.path.join(out, DOC_NAME + ".part"), os.path.join(out, DOC_NAME))
 
 
+def term_short(t):
+    return ("max_nfev" if "maximum number" in t else "ftol" if "ftol" in t else "gtol" if "gtol" in t else
+            "xtol" if "xtol" in t else t)
+
+
+def candidate_cliff_ranking(para, data_table, mst):
+    """2026-11-30: Section 2 parts on the candidate (FINDINGS A23), the cliff test (A24) and the ranking (A25); every
+    number from their report files (followup.json, cliff_test.json, the stationarity files, plausibility_v2.json,
+    ranking.json)"""
+    # ---- the candidate: seven starts and the chain
+    crep, csta = jload(C_REP), jload(C_STA)
+    crow = {x["variant"]: x for x in crep["rows"]}
+    starts = [("c_from_d2", "D2 (the existing fit; cycle 1 of the chain)"),
+              ("c_from_40_50", "the 40-50 deg solution, multipliers set to 1"),
+              ("c_from_50_60", "the 50-60 deg solution, multipliers set to 1"),
+              ("c_from_60_70", "the 60-70 deg solution, multipliers set to 1"),
+              ("c_from_70_80", "the 70-80 deg solution, multipliers set to 1"),
+              ("c_from_80_90", "the 80-90 deg solution, multipliers set to 1"),
+              ("c_from_uniform", "a uniform activity map")]
+    run = CAND + ": starts"
+    objs = [crow[s]["objective"] for s, _ in starts]
+    dcs = [crow[s]["data_cost"] for s, _ in starts]
+    sp_o = N.add(run, "relative spread of the objective over the seven starts", (max(objs) - min(objs)) / min(objs), C_REP,
+                 "followup.json rows[c_from_*]: (max - min) / min of objective", "%.1e")
+    sp_d = N.add(run, "relative spread of the data cost over the seven starts", (max(dcs) - min(dcs)) / min(dcs), C_REP,
+                 "followup.json rows[c_from_*]: (max - min) / min of data_cost", "%.1e")
+    para("Option C, f 10, templates off, with all six slope multipliers held at 1 (no slope dependence by construction; "
+         "the multiplier penalty is then a constant and was set to 0) was fitted from six more starts (user 2026-11-22, "
+         "follow-up c; PLAN_ac.md): the activity maps of the five solutions above with the multipliers set to 1, and a "
+         "uniform map, each scaled to the seen production of the existing fit from D2, the seventh start. All seven end "
+         "at the same solution: relative spread %s in objective and %s in data cost; each is a local minimum by the "
+         "second-order test. Five cycles of fit and late-facet fine tuning leave it unchanged. By the rules of the plan "
+         "(stable: all converged starts within 0.1 %% in objective and 1 percentage point in switched-off area; candidate: "
+         "stable, passes 1b, no flux above the energy limit) it is stable and a candidate model. Seven starts do not prove "
+         "that the minimum is global. Its weak point is the late NG fit. Its full figure set is in the clusters below "
+         "(run C f10 off held)." % (sp_o, sp_d), bold_lead="The candidate C f10 off held (FINDINGS A23).")
+
+    def cv(key, field, fmt, scale=1.0, src=C_REP, tab="rows", rr=None):
+        v = (rr if rr is not None else crow[key])[field] * scale
+        return N.add(CAND + ": " + key, "follow-up c: " + field, v, src,
+                     "%s:%s[variant=%s]/%s%s" % (os.path.basename(src), tab, key, field,
+                                                 " x %g" % scale if scale != 1.0 else ""), fmt)
+
+    rows = []
+    for key, lab in starts:
+        r_ = crow[key]
+        mt = (mst["none"]["local_minimum"] if key == "c_from_d2" else csta[key]["local_minimum"])
+        rows.append([lab, cv(key, "objective", "%.8e"), cv(key, "data_cost", e4),
+                     "%s (%s)" % (term_short(r_["termination"]), cv(key, "nfev", "%d")),
+                     "%s / %s" % (cv(key, "late_rms_NG", "%.4f"), cv(key, "late_rms_RG", "%.4f")),
+                     "%s (%s at 10 T)" % (cv(key, "off_seen_1b", pct, 100.0), cv(key, "off_seen_T10", pct, 100.0)),
+                     "%s, %s" % (cv(key, "Q_103310", e3), cv(key, "Q_seen_share", pct, 100.0)),
+                     cv(key, "F_max_over_F_E", "%.3g"),
+                     "local minimum" if mt else "not a minimum by the test"])
+    data_table(["start", "objective", "data cost", "termination (nfev)", "late rms ln NG / RG", "seen area off (1b)",
+                "Q_H2O 10:33:10 [s^-1], seen share", "max F / F_E", "minimum test"], rows,
+               [1.9, 0.95, 0.8, 0.8, 0.9, 1.1, 1.3, 0.6, 0.9], size=7)
+    rows = []
+    for c in crep["chain"]:
+        k = "cycle %d" % c["cycle"]
+        rows.append([k] + [N.add(CAND + ": chain", "chain %s: %s" % (k, f), c[f] * sc, C_REP,
+                                 "followup.json:chain[cycle=%d]/%s%s" % (c["cycle"], f, " x 100" if sc != 1.0 else ""), fm)
+                           for f, fm, sc in (("fit_objective", "%.8e", 1.0), ("data_cost", "%.8e", 1.0),
+                                             ("late_rms_NG", "%.4f", 1.0), ("late_rms_RG", "%.4f", 1.0),
+                                             ("max_abs_h", "%.2e", 1.0), ("off_seen_1b", pct, 100.0))])
+    data_table(["chain (fit + fine tuning, all multipliers held at 1)", "fit objective", "data cost after the fine tuning",
+                "late rms ln NG", "late rms ln RG", "max |h| (held fine-tuning term)", "seen area off (1b)"], rows,
+               [2.2, 1.2, 1.4, 0.9, 0.9, 1.3, 1.0], size=7)
+
+    # ---- the cliff test
+    cl, clst = jload(CL_REP), jload(CL_STA)
+    clr, vd = cl["rows"], cl["verdict"]
+    base = clr["baseline"]["data_cost"]
+    dl_c = N.add("cliff test", "Delta(cliffs): data cost change against the baseline", 100.0 * vd["delta_cliffs"], CL_REP,
+                 "cliff_test.json:verdict/delta_cliffs x 100", "%+.2f %%")
+    dl_m = N.add("cliff test", "Delta(control): data cost change against the baseline", 100.0 * vd["delta_control"], CL_REP,
+                 "cliff_test.json:verdict/delta_control x 100", "%+.2f %%")
+    held = N.add("cliff test", "held cliffs' share of the seen production (cliffs off, start from the baseline)",
+                 100.0 * clr["cliffs_off_from_held"]["cliff_share_of_seen_production"], CL_REP,
+                 "cliff_test.json:rows/cliffs_off_from_held/cliff_share_of_seen_production x 100", "%.2f %%")
+    para("The candidate refitted with the cliff classes (60-70, 70-80, 80-90, 90-180 deg) held at 0.01 and, as the "
+         "control, with the moderate slopes (40-50, 50-60 deg) held at 0.01 instead, each from two starts (the "
+         "candidate's cycle-1 fit, which is the baseline, and D2); everything else as the candidate (user 2026-11-22, "
+         "'submit cliff test'; PLAN_cliff.md). Reading rules fixed before any evaluation: Delta = relative change of the "
+         "data cost against the baseline; Delta(cliffs) <= 1 %%: the data do not need active cliffs; >= 5 %% and larger "
+         "than Delta(control): they need gas from cliffs specifically; >= 5 %% and not larger: they need that much active "
+         "area; between 1 and 5 %%: undecided; valid only if the held cliffs give < 1 %% of the seen production. Result: "
+         "Delta(cliffs) %s, Delta(control) %s; the held cliffs give %s of the seen production (%s); the two starts of "
+         "each set agree (%s). By the rules: %s. The control removes the larger part of the production, so nothing in "
+         "this test shows that cliffs matter more than other terrain, and the late NG misfit hardly changes. One model; "
+         "no noise model, so 1 %% and 5 %% are conventions, not significance levels." % (
+             dl_c, dl_m, held, "valid" if vd["valid"] else "NOT valid",
+             "yes" if vd["cliffs_off_starts_agree"] and vd["moderate_off_starts_agree"] else "NO",
+             vd["statement"].upper()), bold_lead="Cliff test (FINDINGS A24).")
+
+    def clv(key, field, fmt, scale=1.0):
+        return N.add("cliff test: " + key, field, clr[key][field] * scale, CL_REP,
+                     "cliff_test.json:rows/%s/%s%s" % (key, field, " x %g" % scale if scale != 1.0 else ""), fmt)
+
+    rows = []
+    for key, lab in (("baseline", "baseline: the candidate's cycle-1 fit (all at 1)"),
+                     ("cliffs_off_from_held", "cliffs (>= 60 deg) at 0.01, start: baseline"),
+                     ("cliffs_off_from_d2", "cliffs (>= 60 deg) at 0.01, start: D2"),
+                     ("moderate_off_from_held", "control: 40-60 deg at 0.01, start: baseline"),
+                     ("moderate_off_from_d2", "control: 40-60 deg at 0.01, start: D2")):
+        chg_ = ("-" if key == "baseline" else
+                N.add("cliff test: " + key, "data cost change against the baseline", 100.0 * (clr[key]["data_cost"] / base - 1.0),
+                      CL_REP, "cliff_test.json:rows/%s/data_cost / rows/baseline/data_cost - 1" % key, "%+.2f %%"))
+        mt = mst["none"]["local_minimum"] if key == "baseline" else clst[key]["local_minimum"]
+        rows.append([lab, clv(key, "objective", "%.6e"), clv(key, "data_cost", e4), chg_,
+                     "%s / %s" % (clv(key, "late_rms_NG", "%.4f"), clv(key, "late_rms_RG", "%.4f")),
+                     clv(key, "off_seen_1b", pct, 100.0),
+                     "%s, %s" % (clv(key, "Q_103310", e2), clv(key, "Q_seen_share", pct, 100.0)),
+                     "%s; %s / %s" % (clv(key, "cliff_share_of_seen_production", pct, 100.0),
+                                      clv(key, "cliff_share_of_NG_signal", pct, 100.0),
+                                      clv(key, "cliff_share_of_RG_signal", pct, 100.0)),
+                     clv(key, "moderate_share_of_seen_production", pct, 100.0),
+                     "local minimum" if mt else "not a minimum by the test"])
+    data_table(["fit", "objective", "data cost", "change", "late rms ln NG / RG", "seen area off (1b)",
+                "Q_H2O 10:33:10 [s^-1], seen share", ">= 60 deg: share of seen production; of NG / RG signal",
+                "40-60 deg: share of seen production", "minimum test"], rows,
+               [1.9, 0.85, 0.75, 0.6, 0.9, 0.7, 1.2, 1.3, 0.8, 0.8], size=7)
+
+    # ---- the ranking
+    pv, rk = jload(PL_V2), jload(PL_RANK)
+    prow = {x["key"]: x for x in pv["rows"]}
+    para("All new-law fits, ranked with one method (user 2026-11-23: 'update the analysys physical plasuability of each "
+         "of the fit and range it'; job 138119, plausibility_q002_v2.py): from each fit's final per-facet activity and "
+         "the illumination law at the 13 map times of 2016-09-30, Q_H2O, its seen share and its change over the day, the "
+         "share of Q_H2O at 10:33:10 from facets above the energy limit F_E = S0 / (r_h^2 dH), the largest flux over F_E "
+         "at the 13 times, and the switched-off share by decision 1b; the data cost and the late misfit from the run "
+         "files (the ten runs agree with the map-based numbers to 4e-16). The rule is a proposal, not a user decision "
+         "(FINDINGS A25): tiers by decision 1b and the energy limit, where within the limit means at most 1 % of Q_H2O "
+         "from facets above F_E (the 1 % is part of the proposal); tier 1 passes 1b and is within the limit, 2 passes "
+         "1b and is over it, 3 fails 1b and is within, 4 fails 1b and is over; within a tier by the data cost. "
+         "Convergence, old-law templates, the unseen share of Q_H2O, its change over the day and uniqueness are listed, "
+         "not ranked. No significance (no noise model); only the candidate and the templates-off model were tested for "
+         "other solutions. The cliff-test fits are test fits, listed apart.",
+         bold_lead="Plausibility ranking of all new-law fits (FINDINGS A25).")
+    tier_txt = {1: "1: passes 1b, within the limit", 2: "2: passes 1b, over the limit", 3: "3: fails 1b, within the limit",
+                4: "4: fails 1b, over the limit"}
+
+    def pvv(key, field, fmt, scale=1.0):
+        return N.add("ranking: " + key, field, prow[key][field] * scale, PL_V2,
+                     "plausibility_v2.json:rows[key=%s]/%s%s" % (key, field, " x %g" % scale if scale != 1.0 else ""), fmt)
+
+    def prow_cells(key):
+        p = prow[key]
+        late = ("-" if p["late_NG"] is None else "%s / %s" % (pvv(key, "late_NG", "%.3f"), pvv(key, "late_RG", "%.3f")))
+        return [pvv(key, "data_cost", e4), late,
+                "%s (%s at 10 T)" % (pvv(key, "off", pct, 100.0), pvv(key, "off_T10", pct, 100.0)),
+                pvv(key, "Q_share_over_F_E", "%.2f %%", 100.0), pvv(key, "max_F_over_F_E", "%.3g"),
+                "%s, %s" % (pvv(key, "Q_103310", e2), pvv(key, "Q_seen_share", pct0, 100.0)),
+                pvv(key, "Q_max_over_min", "%.1f"), term_short(p["termination"])]
+
+    rows = []
+    for x in rk:
+        key = x["key"]
+        rows.append([N.add("ranking: " + key, "rank", x["rank"], PL_RANK, "ranking.json[key=%s]/rank" % key, "%d"),
+                     prow[key]["label"], PV2_RUN.get(key, "-"),
+                     N.add("ranking: " + key, "tier", x["tier"], PL_RANK, "ranking.json[key=%s]/tier" % key,
+                           lambda v: tier_txt[v])] + prow_cells(key))
+    hdr = ["data cost", "late rms ln NG / RG", "seen area off (1b)", "share of Q above F_E", "max F / F_E (13 times)",
+           "Q_H2O 10:33:10 [s^-1], seen share", "Q max / min over the day", "last fit"]
+    data_table(["rank", "fit", "run in this document", "tier"] + hdr, rows,
+               [0.4, 1.7, 0.8, 1.0, 0.7, 0.75, 0.95, 0.6, 0.65, 0.95, 0.55, 0.6], size=6.5)
+    ranked = set(x["key"] for x in rk)
+    rows = [[prow[k]["label"]] + prow_cells(k) for k in [x["key"] for x in pv["rows"]] if k not in ranked]
+    data_table(["test fit (FINDINGS A24; not ranked)"] + hdr, rows, [2.2, 0.75, 0.75, 1.0, 0.7, 0.75, 1.0, 0.65, 0.6],
+               size=6.5)
+
+
 def readme_folder_text(readme, sec):
     try:
         lines = tload(readme).splitlines()
@@ -1299,11 +1561,12 @@ SECTION_INTRO = {
     "overview": "The multi-run figures of the comparison set model_vs_observations_nonneg_options_stage2_q002/: the "
                 "new-law best of each option (softplus reference, refitted D2, A, B, best C, D) and the five option-C "
                 "chains with the softplus reference, each against the COPS data and as log residuals, and the data cost "
-                "per cycle of all chains. One image per figure.",
+                "per cycle of all chains. One image per figure. The candidate C f10 off held is not in these figures "
+                "(made on 2026-11-19, before it); its model/data figures are in its full set (the full-set sections).",
     "mv": "Per run: the final state of the new-law run (solid) and of its old-law counterpart (dashed) against the COPS "
           "observations (934 NG, 1150 RG; the 95 late-window observations as the gauges' 10-s / 5-readout response "
           "average W10x5), the log residuals of both, and the data cost after every cycle's fit and fine tuning for both "
-          "laws.",
+          "laws. The candidate C f10 off held has no old-law counterpart, so none of these figures exists for it.",
     "model_data": "The model/data figures of each run's full set: the run's final state (new law) against COPS, with the "
                   "refitted D2 with the same law as the reference curve (README Notes of each set; in D2's own set both "
                   "curves are the same state).",
@@ -1326,7 +1589,7 @@ SECTION_INTRO = {
     "cliffs": "How each state uses the effective-gravitational-slope bins of its multipliers (area, multipliers, "
               "production shares) and the share of the modelled surface pressure from each bin along the descent. The "
               "multipliers are bounded below by one, so these fits cannot show a class to be less active than flat "
-              "terrain (Section 2, Slopes).",
+              "terrain (Section 2, Slopes). The candidate C f10 off held has all multipliers held at 1 (panel b).",
     "regions": "Share of the modelled surface pressure from the small lobe (head, with the touchdown point) and the big "
                "lobe (body), and from distance shells around the touchdown point, along the descent.",
     "visibility": "Fit-independent figures (late-visibility templates, effective slope, cliff templates, ground track and "
@@ -1335,7 +1598,8 @@ SECTION_INTRO = {
                   "facets each gauge saw in these fits (FINDINGS A20).",
     "inspection": "Per run and time: (a, b) the new-law F_H2O and (c, d) the old-law counterpart's F_H2O on ONE set of "
                   "colour classes (so the colours compare directly), (e, f) the new law's illumination factor q/q_max on "
-                  "the whole surface. Not for C f10/1e-4 (no old-law maps). The full sets' inspection/ folders are "
+                  "the whole surface. Not for C f10/1e-4 (no old-law maps) and not for the candidate C f10 off held (no "
+                  "old-law counterpart). The full sets' inspection/ folders are "
                   "SHA-256-identical copies of these figures (COPIED_FROM_source_rate_q002.txt); shown once here.",
 }
 
@@ -1360,6 +1624,12 @@ def build_notes(args):
         "summary.txt, FINDINGS.md and OUTPUT_VISUALIZATION.md (the build refuses to write the document otherwise); numbers "
         "in 'Observation from the figures' paragraphs are recorded as figure readings; inputs an extractor could not find "
         "print 'n/a' and are listed in missing_inputs.json.",
+        "Candidate C f10 off held (added 2026-11-30): its summary row %s and its decision-1b shares %s were written in "
+        "the same job by q002_allheld_doc_inputs.py from its own files (chain c5 fine tuning and fit, the c5 report, its "
+        "full set's facts.json; the 12M element file for the 1b shares), with checks against plausibility_v2.json, the "
+        "set's switched_off_1b.txt and the follow-up report; its model table: publication_q002_C_f10_allheld/. Section 2's "
+        "candidate, cliff-test and ranking tables read %s, %s, %s, %s, %s and %s." % (
+            EXTRA["summary"], EXTRA["aa"], C_REP, C_STA, CL_REP, CL_STA, PL_V2, PL_RANK),
         "Validation (validate step): the document reopened with python-docx (captions numbered and stating the law, images, "
         "placeholders, sections, tables, image and table widths against the pages, zip entries) and the OOXML schema check "
         "of the docx skill's validate.py; LibreOffice is not installed on the cluster, so no PDF; validation/ has layout "
@@ -1394,7 +1664,10 @@ def summarize(g, para, data_table):
         para(comp, bold_lead="How the runs compare.")
     o = OBS.get(g["cid"])
     if o:
-        para(o, bold_lead="Observation from the figures:", force=True, fb=fig_fallback(g), src=[])
+        # 2026-11-30: the observations were written on 2026-11-21 for the ten runs; say so where the candidate is shown
+        lead = ("Observation from the figures (written 2026-11-21 for the ten runs; the image of %s is not described):"
+                % CAND if g["paths"].get(CAND) and CAND in g["show"] else "Observation from the figures:")
+        para(o, bold_lead=lead, force=True, fb=fig_fallback(g), src=[])
 
 
 def first_path(g):
@@ -1467,7 +1740,7 @@ def ovc_about(g):
 def ovc_numbers(g):
     hdr = ["run", "data cost after each fit (c1 ... c5)", "after each fine tuning", "final", "last fit"]
     rows = []
-    for r in RK:
+    for r in RK10:           # the runs of the figure (2026-11-30: the candidate is not in it)
         rr, _ = srow(RUN[r]["csv"])
         nf = sx(r, "fit_nfev", "last fit nfev", "%d", conv=lambda s: int(float(s)))
         if rr["history_fit_data"]:
@@ -1481,7 +1754,7 @@ def ovc_numbers(g):
 
 
 def ovc_compare(g):
-    c = {r: (float(sval(r, "data_cost")), sx(r, "data_cost", "final data cost", e4)) for r in RK}
+    c = {r: (float(sval(r, "data_cost")), sx(r, "data_cost", "final data cost", e4)) for r in RK10}
     return "Final data cost: %s (the dotted line of the figure is the refitted D2)." % order_text(c)
 
 
@@ -1501,6 +1774,9 @@ def vo_numbers(g):
         hdr += ["lowest ln NG 10-100 m new (old)", "highest ln RG < 20 m new (old)"]
     rows = []
     for r in RK:
+        if not has_old(r):   # 2026-11-30: the candidate, no figure
+            rows.append([r, "no figure (no old-law counterpart)"] + [""] * (len(hdr) - 2))
+            continue
         row = [r, "%s (%s; %s)" % (sx(r, "data_cost", "final data cost", e4),
                                    sx(r, "data_cost", "final data cost", e4, old=True),
                                    sx(r, "data_cost_change", "data cost change new/old - 1", sgn_pct, scale=100.0))]
@@ -1522,20 +1798,21 @@ def vo_numbers(g):
 
 def vo_compare(g):
     fam = g["fam"]
+    rs = [r for r in RK if has_old(r)]      # 2026-11-30: the runs with an old-law counterpart (the ten of the round)
     chg = {r: (float(sval(r, "data_cost_change")),
-               sx(r, "data_cost_change", "data cost change new/old - 1", sgn_pct, scale=100.0)) for r in RK}
-    worse = [r for r in RK if chg[r][0] > 0]
-    better = [r for r in RK if chg[r][0] < 0]
+               sx(r, "data_cost_change", "data cost change new/old - 1", sgn_pct, scale=100.0)) for r in rs}
+    worse = [r for r in rs if chg[r][0] > 0]
+    better = [r for r in rs if chg[r][0] < 0]
     out = ["Data cost change new law vs old law: %s (worse in %d runs%s)." % (
         order_text(chg), len(worse), ", better in " + ", ".join(better) if better else "")]
     if fam in ("vo", "vo_ng", "vo_ngrg"):
-        out.append("ln(model/obs) NG at the last observation, new law: %s." % order_text({r: t_last(r, "NG") for r in RK}))
+        out.append("ln(model/obs) NG at the last observation, new law: %s." % order_text({r: t_last(r, "NG") for r in rs}))
     if fam in ("vo", "vo_rg", "vo_ngrg"):
-        v = {r: t_last(r, "RG") for r in RK}
-        vo_ = {r: t_last(r, "RG", True) for r in RK}
-        lower = [r for r in RK if v[r][0] < vo_[r][0]]
+        v = {r: t_last(r, "RG") for r in rs}
+        vo_ = {r: t_last(r, "RG", True) for r in rs}
+        lower = [r for r in rs if v[r][0] < vo_[r][0]]
         out.append("ln(model/obs) RG at the last observation, new law: %s; lower than with the old law in %s." % (
-            order_text(v), "all ten runs" if len(lower) == len(RK) else (", ".join(lower) if lower else "no run")))
+            order_text(v), "all ten runs" if len(lower) == len(rs) else (", ".join(lower) if lower else "no run")))
     return " ".join(out)
 
 
@@ -1584,6 +1861,9 @@ def cv_numbers(g):
     hdr = ["run", "fits c1 ... c5, new law", "fine tunings c1 ... c5, new law", "final new", "final old", "last fit new"]
     rows = []
     for r in RK:
+        if not has_old(r):   # 2026-11-30: the candidate, no figure
+            rows.append([r, "no figure (no old-law counterpart)", "", "", "", ""])
+            continue
         if not g["paths"][r]:
             rows.append([r, "no chain (one fit)", "", sx(r, "data_cost", "final data cost", e4),
                          sx(r, "data_cost", "final data cost", e4, old=True), ""])
@@ -2052,7 +2332,8 @@ def cliff_bins_compare(g):
                                                                 100.0 * bins[i]["production_share_seen"], p,
                                                                 "bins[%d].production_share_seen (max)" % i, pct0)))
     return ("Seen production from >= 60 deg at 10:33:10 (solid bars of panel c): %s; whole surface (hatched): %s. Largest "
-            "bin of the seen production: %s. Panel (b) of D2 has no multipliers (all 1)." %
+            "bin of the seen production: %s. Panel (b) of D2 has no multipliers (all 1); in C f10 off held all are held "
+            "at 1." %
             (order_text(st, reverse=True), order_text(al, reverse=True), "; ".join(parts)))
 
 
@@ -2239,6 +2520,11 @@ LINE_FAMS = ("ov", "ov_conv", "vo", "vo_ng", "vo_rg", "vo_ngrg", "vr", "cv", "md
 
 
 def setup(args):
+    EXTRA["summary"] = getattr(args, "extra_summary", None)
+    EXTRA["aa"] = getattr(args, "extra_active_area", None)
+    for k, p in EXTRA.items():
+        if p and not os.path.exists(p):
+            sys.exit("--extra input %s not found: %s" % (k, p))
     SETS.clear()
     SETS.update(discover_sets(getattr(args, "sets_spec", None)))
     STEMS.clear()
@@ -2346,6 +2632,7 @@ def cmd_build(args):
                slurm_job=os.environ.get("SLURM_JOB_ID"), host=os.uname().nodename, amps_head=amps_head(),
                generator_sha256=sha256(os.path.abspath(__file__)), observations=args.observations,
                observations_sha256=sha256(args.observations), sets=SETS, stems=STEMS,
+               extra_inputs={k: dict(path=p, sha256=sha256(p)) for k, p in EXTRA.items() if p},
                document=os.path.join(out, DOC_NAME), document_bytes=os.path.getsize(os.path.join(out, DOC_NAME)),
                images_bytes=tot,
                groups=[dict(fig=g["fig"], id=g["id"], cid=g["cid"], section=g["section"], title=g["title"], fam=g["fam"],
@@ -2485,10 +2772,14 @@ def main():
     c = sp.add_parser("check")
     c.add_argument("--sets-spec")
     c.add_argument("--observations")
+    c.add_argument("--extra-summary")
+    c.add_argument("--extra-active-area")
     b = sp.add_parser("build")
     b.add_argument("--out", required=True)
     b.add_argument("--observations", required=True)
     b.add_argument("--sets-spec")
+    b.add_argument("--extra-summary", required=True, help="allheld_summary_row.csv (q002_allheld_doc_inputs.py)")
+    b.add_argument("--extra-active-area", required=True, help="allheld_active_area.json (q002_allheld_doc_inputs.py)")
     b.add_argument("--jobs", type=int, default=8)
     b.add_argument("--min-px", type=int, default=800)
     b.add_argument("--quality", type=int, default=75)

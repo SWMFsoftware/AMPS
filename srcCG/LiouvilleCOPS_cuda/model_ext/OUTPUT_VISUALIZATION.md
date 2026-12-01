@@ -737,6 +737,15 @@ srun -p normal128cores -c 4 --mem=16G -t 00:10:00 $P -I $S check --observations 
 srun -p normal128cores -c 8 --mem=32G -t 00:30:00 bash -c "$P -I $S build --out $OUT --observations $OBS --jobs 8 && $P -I $S validate --out $OUT"
 ```
 
+**Rebuild of 2026-11-30** (user: "rebuild the summary word doc"; job 142654): eleven runs, the all-held candidate
+`C f10 off held` added (its full set `full_set_q002_C_f10_allheld/`; its summary row and decision-1b shares by
+`q002_allheld_doc_inputs.py` in the same job, `--extra-summary`, `--extra-active-area`), Section 2 adds A23-A25 from their
+report files. Observations stay those of 2026-11-21 (ten runs), labelled so where the candidate is shown. To redo it:
+```bash
+mv figures_cluster/12M/q002_all_fits_summary figures_cluster/12M/q002_all_fits_summary.superseded_$(date -u +%Y%m%dT%H%M%SZ)
+sbatch -A general jobs/q002_all_fits_summary_docx.sbatch     # inputs + build + validate + schema check (~1.5 min)
+```
+
 ### 3.20 Plausibility metrics and the Word document on the five most plausible fits (2026-11-21)
 
 * `figures_cluster/12M/q002_plausibility/` (user: "analyze of the fitting cases and range them by physicall plasuablity
