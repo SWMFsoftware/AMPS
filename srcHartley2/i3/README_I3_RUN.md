@@ -9,7 +9,8 @@ Keep this file current: any change to the comet model that affects how I3 is bui
 update this guide in the same change (rule in [../README.md](../README.md)).
 
 Written 2026-11-21 for the working tree on top of commit `7c05480`, which includes the (not yet committed)
-chemistry-variant implementation `OH_LOSS` (`CometChemistryVariants.*`).
+chemistry-variant implementation `OH_LOSS` (`CometChemistryVariants.*`). Section 11 (the Ni + Fe model
+`i3_nife`) was added on 2026-12-01.
 
 ## 1. The two input files
 
@@ -291,4 +292,218 @@ $C/scripts/compile_amps.sh --dest /path/to/build_qfit --jobs 32
 $C/scripts/validate_inputs.sh --amps /path/to/build_qfit/amps --work /path/to/validate
 $C/scripts/run_case.sh --amps /path/to/build_qfit/amps --case N --out /path/to/qfit_rerun   # 128 ranks
 $C/scripts/run_case.sh --amps /path/to/build_qfit/amps --case N --out /path/to/qfit_rerun --chemistry state_resolved
+```
+
+## 11. The Ni + Fe model (`i3_nife`, case 2 only)
+
+Added 2026-12-01. `i3_nife` follows the Fe and Ni atoms of case 2:
+
+- parents Fe(CO)5 and Ni(CO)4, which photolyse into the atoms;
+- H2O as the only background gas;
+- domain out to 3e5 km.
+
+It predicts the MAVEN/IUVS radiances in the windows 227.0–237.0 nm ("Ni") and 245.0–255.5 nm ("Fe"). It is a
+separate application with its own build input and deck; the I3 build and decks above are unchanged. Physics,
+g-factors, the continuation beyond 3e5 km and the pixel average are in [README.md](README.md), section "Ni and Fe
+atoms: the model `i3_nife` in detail". The run record and results are in [nife/README.md](nife/README.md).
+
+### 11.1 Input files
+
+| File | Read | Owns |
+|---|---|---|
+| `input/i3_nife.conf` | at configuration/build time | species `H2O,CO,FECO5,NICO4,FE,NI`, the four reactions (`FECO5_FE_5CO`, `NICO4_NI_4CO`, `FE_ION`, `NI_ION`) and their excess energies, the 21 collision laws, DIM1 layout and buffers |
+| `input/i3_nife.in` | at start-up (`-i`) | sources (Q(H2O) = 3.775e28, Q(Fe(CO)5) = 3.536e24, Q(Ni(CO)4) = 4.580e24 s^-1), 1-AU rates, mesh (outer radius 3e8 m), run controls, the four window brightness records, case-2 geometry; one case block, `case: 2` |
+
+Both files are generated; do not edit them by hand. The generator reads the reviewed tables in
+`srcHartley2/i3/nife/reference/`:
+
+```sh
+python3 srcHartley2/i3/nife/tools/make_collision_table.py      # reference/nife_collisions.csv (diameters in the script)
+python3 srcHartley2/i3/nife/prepare_i3_nife.py                 # input/i3_nife.conf and input/i3_nife.in
+python3 srcHartley2/i3/nife/prepare_i3_nife.py --check         # exit 0: the checked-in files are current
+```
+
+| Change | Edit | Then |
+|---|---|---|
+| a rate or excess energy | `reference/nife_reactions.csv` | regenerate |
+| a source rate | `reference/nife_case2_sources.csv` | regenerate |
+| a collision diameter | `tools/make_collision_table.py` | regenerate both files |
+
+A changed `.conf` needs a clean rebuild (11.2); a changed `.in` does not.
+
+### 11.2 Build
+
+`./Config.pl -application=...` reconfigures the whole source tree. Build `i3_nife` in its own checkout or copy of
+the tree if the same tree also builds I3. This is how the case-2 executable was built:
+
+```sh
+cd /path/to/AMPS_copy                       # contains input/i3_nife.conf
+./Config.pl -install -compiler=gfortran,gcc_mpicc
+./Config.pl -application=i3_nife -spice-path=nospice -spice-kernels=nospice -amps-test=off
+rm -rf -- build                             # always before a rebuild
+make -j32 EXTRACOMPILEROPTIONS=-O3
+sha256sum amps                              # record it with the run
+```
+
+- On Voyager, run `make` in a Slurm job on a compute node, as in section 2.
+- `validation_runs/i3_nife_20261130/scripts/nife_build.sh TREE OUT off` (outside git) does the same and records
+  the provenance.
+- The application name is `i3_nife`, not `i3.NiFe`. `Config.pl` lower-cases application names. For the
+  application `i3` it copies `input/i3.*` into the tree root, which would also pick up `i3.NiFe.*` files.
+- **Back to I3:** `./Config.pl -application=i3 -amps-test=off && rm -rf -- build && make -j8 EXTRACOMPILEROPTIONS=-O3`.
+
+### 11.3 Check the deck
+
+```sh
+mpiexec -n 2 ./amps -i input/i3_nife.in -case 2 --validate-runtime-input
+# PASS comet runtime input validation file=i3_nife.in case=2
+```
+
+This passed on 2026-12-01 with the executable of the case-2 run. `-case 2` is required; the deck has no other
+case.
+
+### 11.4 Run
+
+Freeze the executable and the inputs in a new run directory. Output goes to `PT/plots` under the launch
+directory. A Slurm job for one whole node:
+
+```sh
+#!/bin/bash
+#SBATCH --job-name=i3-nife-case2
+#SBATCH --partition=superlong128cores
+#SBATCH --nodes=1 --ntasks=128 --exclusive --mem=0
+#SBATCH --time=2-00:00:00
+set -euo pipefail
+AMPS=/path/to/AMPS                 # tree with input/i3_nife.in and input/i3_nife.conf
+EXE=/path/to/AMPS_copy/amps        # built from that i3_nife.conf (11.2)
+RUN=/path/to/runs/i3_nife_case2
+if [ -e "$RUN" ]; then echo "refusing: $RUN exists" >&2; exit 1; fi
+mkdir -p "$RUN"
+cp -p "$EXE" "$AMPS/input/i3_nife.in" "$AMPS/input/i3_nife.conf" "$RUN/"
+cd "$RUN"
+sha256sum amps i3_nife.in i3_nife.conf > SHA256SUMS
+mpiexec --bind-to none -n "$SLURM_NTASKS" ./amps -i i3_nife.in -case 2 > amps.log 2>&1
+```
+
+Submit it with `sbatch job.sh`. On Voyager add `--account=general`.
+
+**Run controls** (from the deck):
+
+- sampling and weight adaptation every 10,000 iterations;
+- at most 150,000 iterations;
+- the run stops itself once the relative L1 change of every species' radial profile stays below 0.05 for 3
+  consecutive windows.
+
+**The documented run.** The case-2 result (`validation_runs/i3_nife_20261130/pubq_nominal`) converged after
+70,000 iterations, in 9.5 h on 128 ranks. The log `amps.log` shows the progress:
+
+- `radial initial carrier W/dt (daughter initialization=REACTION_ANCESTORS): ...` at start-up;
+- `radial convergence window=N iteration=... max-relative-L1=...` once per window;
+- `radial simulation converged after N iterations` at the end.
+
+**Which source rates.** `input/i3_nife.in` has the eq. 4 carbonyl rates Q_AMPS.
+
+- The documented run used the published rates (2.850e24 and 3.622e24 s^-1). The eq. 4 factors were applied
+  afterwards, because the metals are trace species (README.md, "Chemical reactions and rates").
+- Its frozen deck is `validation_runs/i3_nife_20261130/pubq_nominal/i3_nife.in`, outside git. It differs from
+  `input/i3_nife.in` only in the two carbonyl rates and in `mesh.surface_resolution_m` (−0.027%).
+- Both decks use the same `i3_nife.conf` and executable.
+- Running `input/i3_nife.in` gives the same model. `compare --eq4-scale` then applies the factor 1.
+- **`--provisional-published-q`** acts only while `nife_case2_sources.csv` says `PENDING_EQ4`. To write a
+  published-rate deck again, set `amps_rate_s-1` of both carbonyls back to `PENDING_EQ4` in a copy of the tree.
+
+### 11.5 Output
+
+All under `$RUN/PT/plots`. `K` = 0, 1, ... numbers the complete sampling windows; the converged run wrote
+`out=0` to `out=6`, and output 6 (iterations 60,000–70,000) is the result.
+
+- Radial profiles: `pic.H2O.s=0.out=K.dat`, `pic.CO.s=1...`, `pic.FECO5.s=2...`, `pic.NICO4.s=3...`,
+  `pic.FE.s=4...`, `pic.NI.s=5...`.
+- Brightness against impact parameter (200 rays, 2.5 km to 3e5 km):
+  - `pic.FE.brightness.s=4.out=K.dat` has the column sets `FE_I_227.0-237.0NM_IUVS` and `FE_I_245.0-255.5NM_IUVS`;
+  - `pic.NI.brightness.s=5.out=K.dat` has `NI_I_227.0-237.0NM_IUVS` and `NI_I_245.0-255.5NM_IUVS`.
+  - Each set has the column, the applied ("effective") g, the brightness in R and kR, the line-centre τ and its
+    flag, and the excluded fraction.
+- These tables cover the inside of the domain only, and each atom separately. The IUVS comparison needs the
+  window sums, the continuation, the eq. 4 factors and the pixel average, all done by 11.6.
+
+### 11.6 Post-processing and the comparison with IUVS
+
+```sh
+T=srcHartley2/i3/nife/tools/nife_postprocess.py
+python3 $T speed   RUN --out K [--json speed.json] [--update-sources]
+python3 $T budget  RUN --out K [--json budget.json]
+python3 $T compare RUN --out K --eq4-scale --plot P.png --csv C.csv --json J.json [--note TEXT]
+python3 $T overlay --table nominal=C.csv --table x0.7=C07.csv --table x1.3=C13.csv \
+                   --reference nominal=C.csv --plot D.png
+```
+
+- **`speed`**: v_AMPS, the density-weighted mean radial speed of Fe and Ni at 1e3–1e4 km, and
+  Q_AMPS = Q_pub v_AMPS / v_pub (proposal eq. 4).
+  - `--update-sources` writes Q_AMPS into `reference/nife_case2_sources.csv`; then rerun `prepare_i3_nife.py`.
+  - `--sources` names another copy of the table.
+- **`budget`**: steady-state particle balance at output K.
+  - Parents: (photolysis + outflow)/Q.
+  - Atoms: (outflow + ionization)/production, and the share ionized inside the domain.
+  - Output 6 of the documented run: 0.9995 / 1.0001 for the parents and 1.004 / 1.000 for the atoms (Fe / Ni).
+- **`compare`**: the IUVS comparison. It adds the two atoms of each window, continues every atom beyond
+  3e5 km, applies the eq. 4 factors (`--eq4-scale`), averages over the 27,842-km square pixel and computes χ².
+  It writes:
+  - `P.png` (linear axes) and `P_loglog.png`;
+  - `P_residuals.png` and `P_residuals_logx.png`: (IUVS − model)/σ against linear and log distance;
+  - the table `C.csv`, one row per IUVS element. The column `model_pixel_kR` is the model with the continuation,
+    `model_pixel_truncated_kR` the model without it, and `model_pixel_named_atom_kR` the window's own atom only;
+  - the summary `J.json`: continuation parameters, eq. 4 factors, χ², and the optical-depth diagnostic.
+- **`overlay`**: the model pixel radiance of up to three `compare` tables over the IUVS points, with their
+  difference from the reference table in %. It is used for the collision-diameter runs and writes `D.png` and
+  `D_loglog.png`.
+- **IUVS points.** The observations are `srcHartley2/i3/nife/reference/iuvs_case2_ni_fe_profiles_digitized.csv`,
+  digitized from the figure supplied on 2026-11-30:
+
+  ```sh
+  python3 srcHartley2/i3/nife/tools/digitize_iuvs_profiles.py /path/to/Picture1.png --out CSV
+  ```
+
+  The PNG is not in git. The tool warns if the figure's SHA-256 differs from the one digitized on 2026-11-30.
+
+The case-2 result is in `validation_runs/i3_nife_20261130/final_out6/`, outside git:
+
+- six figures and a PDF with all of them;
+- the table and the summary;
+- `speed_out6.json` and `budget_out6.json`.
+
+### 11.7 Collision-diameter sensitivity
+
+The diameters are compiled into `i3_nife.conf`, so each variant needs its own build:
+
+```sh
+python3 srcHartley2/i3/nife/tools/make_collision_table.py --scale 0.7 --out /path/to/collisions_d07.csv
+python3 srcHartley2/i3/nife/prepare_i3_nife.py --collisions /path/to/collisions_d07.csv --out-dir /path/to/d07
+# copy /path/to/d07/i3_nife.conf to input/ of a separate tree, build (11.2), run with /path/to/d07/i3_nife.in
+```
+
+The ×0.7 and ×1.3 runs of 2026-11-30 (64 ranks, 40,000 iterations) changed the pixel radiances by ≤ 0.15% at the
+centre and ≤ 1.9% anywhere.
+
+### 11.8 Tests
+
+```sh
+python3 -B -m unittest srcHartley2/i3/nife/tests/test_prepare_i3_nife.py \
+                       srcHartley2/i3/nife/tests/test_nife_postprocess.py      # 18 tests
+(cd src/models/resonance_fluorescence && make test)    # includes generate_fe_ni_window_tables.py --check
+```
+
+I3 is unaffected. A test-mode I3 build gave byte-identical outputs before and after the `i3_nife` changes, and
+the I3 unit tests pass ([nife/README.md](nife/README.md), section 5).
+
+### 11.9 Quick reference
+
+```sh
+python3 srcHartley2/i3/nife/prepare_i3_nife.py --check                                  # inputs current?
+./Config.pl -application=i3_nife -spice-path=nospice -spice-kernels=nospice -amps-test=off \
+  && rm -rf -- build && make -j32 EXTRACOMPILEROPTIONS=-O3                              # build (own tree)
+mpiexec -n 2 ./amps -i input/i3_nife.in -case 2 --validate-runtime-input                # check
+mpiexec -n 128 ./amps -i i3_nife.in -case 2                                             # run (frozen run dir)
+python3 srcHartley2/i3/nife/tools/nife_postprocess.py compare RUN --out K --eq4-scale \
+  --plot P.png --csv C.csv --json J.json                                                # compare with IUVS
 ```

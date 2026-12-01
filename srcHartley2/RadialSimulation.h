@@ -57,6 +57,23 @@ extern int PopulationClass[];
 namespace PolicySource {
 enum Type {Global=0,DirectSource=1,ChemicalOnly=2,ExplicitSpecies=3};
 }
+// Initial carrier rate W/dt of every species without a direct source (set
+// once, before the first iteration; regular adaptation changes it later).
+//   MaximumDirectSource (default, all runs before 2026-11-30): the largest
+//     W/dt of all direct sources.
+//   ReactionAncestors: the largest W/dt of the direct sources from which the
+//     species is produced through positive-rate reactions (transitively).
+//     A product of a trace parent (e.g. Fe from Fe(CO)5 at 1e-4 of Q(H2O))
+//     then starts with its parent's carrier: one product carrier per event,
+//     instead of a roulette survival probability of Q_parent/Q_max, which
+//     leaves such a product practically unrepresented because the regular
+//     adaptation never lowers the carrier of an empty block.
+// Both are unbiased (CometChemistry converts rates by the W/dt ratio); they
+// differ in variance.  Runtime key simulation.daughter_carrier_initialization.
+namespace DaughterCarrierInitialization {
+enum Type {MaximumDirectSource=0,ReactionAncestors=1};
+}
+extern int DaughterCarrierInitializationMode;
 namespace PolicyClass {
 enum Type {Other=0,DirectSource=1,ChemicalOnly=2};
 }

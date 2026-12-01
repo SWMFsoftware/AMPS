@@ -21,7 +21,11 @@ enum Type {Fixed=0,HydrogenLymanAlphaIKL2020=1,
     HydroxylAX00SchleicherAhearn1988Unquenched=2,
     OxygenI1304DirectKVB2022GroundJ2=3,
     OxygenI1304DirectSUMER2001GroundJ2=4,
-    OxygenI1304LymanBetaBowenSUMER2001GroundJ2=5};
+    OxygenI1304LymanBetaBowenSUMER2001GroundJ2=5,
+    // Fe I / Ni I photons in the MAVEN/IUVS windows of the I3 case-2 Ni/Fe
+    // profiles (i3_nife model; valid at the case-2 r_h only).
+    NickelI227To237NmIUVSAt1p66AU=6,IronI227To237NmIUVSAt1p66AU=7,
+    IronI245To2555NmIUVSAt1p66AU=8,NickelI245To2555NmIUVSAt1p66AU=9};
 }
 namespace VelocityDomainPolicy {
 enum Type {Abort=0,ExcludeAndReport=1};

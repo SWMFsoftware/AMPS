@@ -62,10 +62,43 @@ extrapolated.
   photodissociative excitation of H2O, CO, or CO2, and optical depth are
   outside these models.
 
+- Fe I and Ni I IUVS window models (added 2026-11-30 for the I3 Ni/Fe model
+  `i3_nife`, `srcHartley2/i3/nife/README.md`).  Each returns the photons per
+  atom that one atom emits into a MAVEN/IUVS MUV spectral window, summed over
+  all its lines:
+  - `NI_I_227_237NM_IUVS_1P66AU`: Ni I in 227.0--237.0 nm;
+  - `FE_I_227_237NM_IUVS_1P66AU`: Fe I in 227.0--237.0 nm;
+  - `FE_I_245_2555NM_IUVS_1P66AU`: Fe I in 245.0--255.5 nm;
+  - `NI_I_245_2555NM_IUVS_1P66AU`: Ni I in 245.0--255.5 nm.
+
+  The tables come from the multilevel fluorescence equilibrium of the Ni/Fe
+  proposal (`validation_runs/i3_ni_fe_proposal_20261127`, section 5):
+  - all NIST ASD Fe I (2542 lines, 435 levels) and Ni I (522 lines, 133
+    levels) lines above 100 nm, including the infrared M1/E2 lines that set
+    the metastable populations;
+  - a solar spectrum that resolves the Fe/Ni Fraunhofer line cores
+    (disk-integrated Kohl, Parkinson & Kurucz 1978 flux at 225.6--299.2 nm,
+    Kurucz 2005 above, TSIS-1 HSRS absolute scale in 1-nm bins, FISM2 below
+    190 nm for the case-2 Earth-equivalent interval);
+  - the window edges convolved with the 1.2-nm IUVS line spread.
+
+  Unlike the H, OH and O models, these tables are computed at one
+  heliocentric distance (r_h = 1.66 AU, I3 case 2) and are valid only there:
+  the multilevel band and window g-factors do not scale exactly as r_h^-2
+  (single lines deviate by up to 40%).  `Evaluate()` therefore returns
+  `HeliocentricDistanceNotTabulated` for any other distance
+  (`ModelMetadata::fixedHeliocentricDistance`).  Domain -60..+60 km/s in
+  0.1-km/s steps (linear interpolation error < 0.1% near the case velocity).
+  The emitted power is not defined (several lines); photon rates only.
+  Source table and provenance (generator, physics module and every raw input
+  with SHA-256): `reference/g_factors/fe_ni_i_iuvs_windows_1p66au/`; compiled
+  form: `generated/fe_ni_window_tables.inc`, written by
+  `tools/generate_fe_ni_window_tables.py` (`--check` in `make test`).
+
 The source files, retrieval snapshot, hashes, domains, units, and citations are
 recorded in `reference/g_factors/manifest.json`.  `generated/reference_tables.inc`
-is the immutable production representation; runtime evaluation performs no
-file I/O.
+and `generated/fe_ni_window_tables.inc` are the immutable production
+representation; runtime evaluation performs no file I/O.
 
 ## Regeneration and tests
 

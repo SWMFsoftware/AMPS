@@ -104,6 +104,90 @@
       "extrapolation": false,
       "lower_level_population": "all absorbers in 2p4 3P2",
       "atomic_data": "NIST_ASD_O_I"
+    },
+    "NI_I_227_237NM_IUVS_1P66AU": {
+      "citation": "Ni/Fe proposal (2026-11-27), section 5: multilevel fluorescence equilibrium; NIST ASD Fe I/Ni I (Kramida et al., ver. 5.12); solar spectrum: Kohl, Parkinson & Kurucz 1978 (225.6-299.2 nm, disk-integrated), Kurucz 2005 (299.2-1000 nm), TSIS-1 HSRS absolute scale (Coddington et al. 2021), FISM2 below 190 nm (Chamberlin et al. 2020)",
+      "generator": "validation_runs/i3_ni_fe_proposal_20261127/scripts/make_window_gfactor_tables.py (outside git; its SHA-256, the physics module's and every raw input's are in the provenance file)",
+      "source_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au.csv",
+      "source_sha256": "13f7a72f337af6b516df923dfec6126fbb1c1fa119035ac4d91297ca4e5c8e35",
+      "provenance_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au_provenance.json",
+      "provenance_sha256": "e65bbe0443a0555b50846f1697f083d9bdd2e3f5738cd547f4770535ca02adbd",
+      "units": "photons s^-1 atom^-1 at r_h = 1.66 AU (no distance scaling; other distances are rejected)",
+      "heliocentric_distance_au": 1.66,
+      "solar_interval": "FISM2 mean over the I3 case-2 Earth-equivalent interval 2025-10-13T09:37:03Z..23:29:50Z",
+      "radial_velocity_range_km_s": [
+        -60.0,
+        60.0
+      ],
+      "radial_velocity_step_km_s": 0.1,
+      "extrapolation": false,
+      "instrument_line_spread": "Gaussian, 1.2 nm FWHM (MAVEN/IUVS MUV, McClintock et al. 2015); window edges convolved",
+      "wavelengths": "vacuum",
+      "quantity": "Ni I photons of all lines in the MAVEN/IUVS window 227.0-237.0 nm per atom",
+      "source_column": "g_NI_227_photons_s-1"
+    },
+    "FE_I_227_237NM_IUVS_1P66AU": {
+      "citation": "Ni/Fe proposal (2026-11-27), section 5: multilevel fluorescence equilibrium; NIST ASD Fe I/Ni I (Kramida et al., ver. 5.12); solar spectrum: Kohl, Parkinson & Kurucz 1978 (225.6-299.2 nm, disk-integrated), Kurucz 2005 (299.2-1000 nm), TSIS-1 HSRS absolute scale (Coddington et al. 2021), FISM2 below 190 nm (Chamberlin et al. 2020)",
+      "generator": "validation_runs/i3_ni_fe_proposal_20261127/scripts/make_window_gfactor_tables.py (outside git; its SHA-256, the physics module's and every raw input's are in the provenance file)",
+      "source_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au.csv",
+      "source_sha256": "13f7a72f337af6b516df923dfec6126fbb1c1fa119035ac4d91297ca4e5c8e35",
+      "provenance_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au_provenance.json",
+      "provenance_sha256": "e65bbe0443a0555b50846f1697f083d9bdd2e3f5738cd547f4770535ca02adbd",
+      "units": "photons s^-1 atom^-1 at r_h = 1.66 AU (no distance scaling; other distances are rejected)",
+      "heliocentric_distance_au": 1.66,
+      "solar_interval": "FISM2 mean over the I3 case-2 Earth-equivalent interval 2025-10-13T09:37:03Z..23:29:50Z",
+      "radial_velocity_range_km_s": [
+        -60.0,
+        60.0
+      ],
+      "radial_velocity_step_km_s": 0.1,
+      "extrapolation": false,
+      "instrument_line_spread": "Gaussian, 1.2 nm FWHM (MAVEN/IUVS MUV, McClintock et al. 2015); window edges convolved",
+      "wavelengths": "vacuum",
+      "quantity": "Fe I photons of all lines in the MAVEN/IUVS window 227.0-237.0 nm per atom",
+      "source_column": "g_FE_227_photons_s-1"
+    },
+    "FE_I_245_2555NM_IUVS_1P66AU": {
+      "citation": "Ni/Fe proposal (2026-11-27), section 5: multilevel fluorescence equilibrium; NIST ASD Fe I/Ni I (Kramida et al., ver. 5.12); solar spectrum: Kohl, Parkinson & Kurucz 1978 (225.6-299.2 nm, disk-integrated), Kurucz 2005 (299.2-1000 nm), TSIS-1 HSRS absolute scale (Coddington et al. 2021), FISM2 below 190 nm (Chamberlin et al. 2020)",
+      "generator": "validation_runs/i3_ni_fe_proposal_20261127/scripts/make_window_gfactor_tables.py (outside git; its SHA-256, the physics module's and every raw input's are in the provenance file)",
+      "source_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au.csv",
+      "source_sha256": "13f7a72f337af6b516df923dfec6126fbb1c1fa119035ac4d91297ca4e5c8e35",
+      "provenance_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au_provenance.json",
+      "provenance_sha256": "e65bbe0443a0555b50846f1697f083d9bdd2e3f5738cd547f4770535ca02adbd",
+      "units": "photons s^-1 atom^-1 at r_h = 1.66 AU (no distance scaling; other distances are rejected)",
+      "heliocentric_distance_au": 1.66,
+      "solar_interval": "FISM2 mean over the I3 case-2 Earth-equivalent interval 2025-10-13T09:37:03Z..23:29:50Z",
+      "radial_velocity_range_km_s": [
+        -60.0,
+        60.0
+      ],
+      "radial_velocity_step_km_s": 0.1,
+      "extrapolation": false,
+      "instrument_line_spread": "Gaussian, 1.2 nm FWHM (MAVEN/IUVS MUV, McClintock et al. 2015); window edges convolved",
+      "wavelengths": "vacuum",
+      "quantity": "Fe I photons of all lines in the MAVEN/IUVS window 245.0-255.5 nm per atom",
+      "source_column": "g_FE_245_photons_s-1"
+    },
+    "NI_I_245_2555NM_IUVS_1P66AU": {
+      "citation": "Ni/Fe proposal (2026-11-27), section 5: multilevel fluorescence equilibrium; NIST ASD Fe I/Ni I (Kramida et al., ver. 5.12); solar spectrum: Kohl, Parkinson & Kurucz 1978 (225.6-299.2 nm, disk-integrated), Kurucz 2005 (299.2-1000 nm), TSIS-1 HSRS absolute scale (Coddington et al. 2021), FISM2 below 190 nm (Chamberlin et al. 2020)",
+      "generator": "validation_runs/i3_ni_fe_proposal_20261127/scripts/make_window_gfactor_tables.py (outside git; its SHA-256, the physics module's and every raw input's are in the provenance file)",
+      "source_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au.csv",
+      "source_sha256": "13f7a72f337af6b516df923dfec6126fbb1c1fa119035ac4d91297ca4e5c8e35",
+      "provenance_file": "fe_ni_i_iuvs_windows_1p66au/window_gfactors_1p66au_provenance.json",
+      "provenance_sha256": "e65bbe0443a0555b50846f1697f083d9bdd2e3f5738cd547f4770535ca02adbd",
+      "units": "photons s^-1 atom^-1 at r_h = 1.66 AU (no distance scaling; other distances are rejected)",
+      "heliocentric_distance_au": 1.66,
+      "solar_interval": "FISM2 mean over the I3 case-2 Earth-equivalent interval 2025-10-13T09:37:03Z..23:29:50Z",
+      "radial_velocity_range_km_s": [
+        -60.0,
+        60.0
+      ],
+      "radial_velocity_step_km_s": 0.1,
+      "extrapolation": false,
+      "instrument_line_spread": "Gaussian, 1.2 nm FWHM (MAVEN/IUVS MUV, McClintock et al. 2015); window edges convolved",
+      "wavelengths": "vacuum",
+      "quantity": "Ni I photons of all lines in the MAVEN/IUVS window 245.0-255.5 nm per atom",
+      "source_column": "g_NI_245_photons_s-1"
     }
   },
   "generated": {
@@ -123,5 +207,10 @@
       "infrared_query_url": "https://physics.nist.gov/cgi-bin/ASD/lines1.pl?spectra=O+I&limits_type=0&low_w=11270&upp_w=11310&unit=0&format=2&line_out=0&remove_js=on&en_unit=0&output=0&show_obs_wl=1&show_calc_wl=1&order_out=0&show_av=2&A_out=0&f_out=on&S_out=on&loggf_out=on&intens_out=on&allowed_out=1&forbid_out=1&conf_out=on&term_out=on&enrg_out=on&J_out=on&g_out=on",
       "used": "Ritz vacuum wavelengths and f of 2p4 3P_J - 3s 3S1 (130.2/130.5/130.6 nm) and 2p4 3P2 - 3d 3D_J' (102.576 nm); A values of every 3d 3D_J' decay to 2p4 3P and 3p 3P"
     }
+  },
+  "generated_fe_ni_windows": {
+    "file": "../../generated/fe_ni_window_tables.inc",
+    "generator": "../../tools/generate_fe_ni_window_tables.py",
+    "sha256": "074617d5ae1ad8110409f6fc6b597c07f191e2ef43dd78ee57c606da9899e66a"
   }
 }

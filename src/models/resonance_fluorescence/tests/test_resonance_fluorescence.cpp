@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 
 namespace RF=AMPS::ResonanceFluorescence;
@@ -184,6 +185,85 @@ int main() {
   pass=Check(RF::Evaluate(RF::Model::OxygenI1304LymanBetaBowenSUMER2001GroundJ2,
       bowenOnly).status==RF::Status::MissingSolarLymanBetaFlux,
       "missing Lyman-beta irradiance rejection") && pass;
+
+  // Fe I / Ni I MAVEN/IUVS window tables (I3 case 2, r_h = 1.66 AU).  The
+  // expected values are rows of reference/g_factors/fe_ni_i_iuvs_windows_1p66au/
+  // window_gfactors_1p66au.csv, typed in independently of the generator:
+  // v = -36.2 km/s (the case-2 bulk rdot), -60 and +60 km/s.
+  struct FeNiCase {
+    RF::Model model;
+    const char *name;
+    double atRdot,atMinus60,atPlus60;
+  };
+  const FeNiCase feNi[]={
+    {RF::Model::NickelI227To237NmIUVSAt1p66AU,"NI_I_227_237NM_IUVS_1P66AU",
+        3.582756e-03,4.766744e-03,4.086565e-03},
+    {RF::Model::IronI227To237NmIUVSAt1p66AU,"FE_I_227_237NM_IUVS_1P66AU",
+        3.036575e-04,3.656269e-04,2.979334e-04},
+    {RF::Model::IronI245To2555NmIUVSAt1p66AU,"FE_I_245_2555NM_IUVS_1P66AU",
+        7.515518e-03,9.061866e-03,9.013255e-03},
+    {RF::Model::NickelI245To2555NmIUVSAt1p66AU,"NI_I_245_2555NM_IUVS_1P66AU",
+        1.928044e-05,1.146288e-05,9.908064e-06}};
+  for (const FeNiCase &entry:feNi) {
+    RF::Model parsed=RF::Model::HydrogenLymanAlphaIKL2020;
+    const RF::ModelMetadata *metadata=RF::GetMetadata(entry.model);
+    pass=Check(RF::ModelFromName(entry.name,&parsed) && parsed==entry.model &&
+        metadata!=nullptr && std::strcmp(RF::ModelName(entry.model),entry.name)==0 &&
+        metadata->photonRateAvailable && !metadata->emittedPowerAvailable &&
+        metadata->fixedHeliocentricDistance &&
+        Relative(metadata->referenceDistanceM,1.66*AU,1.0e-15) &&
+        metadata->minimumRadialVelocityMPS==-60.0e3 &&
+        metadata->maximumRadialVelocityMPS==60.0e3,
+        "Fe/Ni window model name and metadata") && pass;
+    RF::Conditions c={-36.2e3,1.66*AU,0.0,0.0,0.0};
+    RF::Result r=RF::Evaluate(entry.model,c);
+    pass=Check(r.status==RF::Status::Ok &&
+        Relative(r.photonRateS1,entry.atRdot,1.0e-12) &&
+        std::isnan(r.emittedPowerW),
+        "Fe/Ni window table value at the case-2 rdot") && pass;
+    c.radialVelocityMPS=-60.0e3;
+    r=RF::Evaluate(entry.model,c);
+    pass=Check(r.status==RF::Status::Ok &&
+        Relative(r.photonRateS1,entry.atMinus60,1.0e-12),
+        "Fe/Ni window lower table endpoint") && pass;
+    // Linear interpolation midway between two rows.
+    c.radialVelocityMPS=-36.25e3;
+    const RF::Result mid=RF::Evaluate(entry.model,c);
+    c.radialVelocityMPS=-36.3e3;
+    const RF::Result lower=RF::Evaluate(entry.model,c);
+    c.radialVelocityMPS=-36.2e3;
+    const RF::Result upper=RF::Evaluate(entry.model,c);
+    pass=Check(mid.status==RF::Status::Ok &&
+        Relative(mid.photonRateS1,0.5*(lower.photonRateS1+upper.photonRateS1),
+            1.0e-12),
+        "Fe/Ni window linear interpolation") && pass;
+    c.radialVelocityMPS=60.0e3;
+    r=RF::Evaluate(entry.model,c);
+    pass=Check(r.status==RF::Status::Ok &&
+        Relative(r.photonRateS1,entry.atPlus60,1.0e-12),
+        "Fe/Ni window exact upper endpoint") && pass;
+    c.radialVelocityMPS=60.001e3;
+    pass=Check(RF::Evaluate(entry.model,c).status==
+        RF::Status::RadialVelocityOutOfRange,
+        "Fe/Ni window velocity-domain rejection") && pass;
+    c.radialVelocityMPS=-36.2e3;
+    c.heliocentricDistanceM=1.75*AU;
+    pass=Check(RF::Evaluate(entry.model,c).status==
+        RF::Status::HeliocentricDistanceNotTabulated,
+        "Fe/Ni window rejects another heliocentric distance") && pass;
+    c.heliocentricDistanceM=1.66*AU*(1.0+1.0e-6);
+    pass=Check(RF::Evaluate(entry.model,c).status==
+        RF::Status::HeliocentricDistanceNotTabulated,
+        "Fe/Ni window rejects a 1e-6 distance mismatch") && pass;
+  }
+  // The earlier models keep inverse-square scaling.
+  for (RF::Model m:{RF::Model::HydrogenLymanAlphaIKL2020,
+      RF::Model::HydroxylAX00SchleicherAhearn1988Unquenched,
+      RF::Model::OxygenI1304DirectKVB2022GroundJ2,
+      RF::Model::OxygenI1304DirectSUMER2001GroundJ2,
+      RF::Model::OxygenI1304LymanBetaBowenSUMER2001GroundJ2})
+    pass=Check(!RF::GetMetadata(m)->fixedHeliocentricDistance,
+        "H/OH/O models are not fixed-distance models") && pass;
 
   if (!pass) return 1;
   std::puts("PASS resonance-fluorescence core evaluator");

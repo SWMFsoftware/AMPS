@@ -180,5 +180,64 @@ class ReferenceDataTest(unittest.TestCase):
             )
 
 
+class FeNiWindowDataTest(unittest.TestCase):
+    """Fe I / Ni I MAVEN/IUVS window tables of the i3_nife model (I3 case 2)."""
+
+    NAMES = (
+        "NI_I_227_237NM_IUVS_1P66AU",
+        "FE_I_227_237NM_IUVS_1P66AU",
+        "FE_I_245_2555NM_IUVS_1P66AU",
+        "NI_I_245_2555NM_IUVS_1P66AU",
+    )
+
+    def setUp(self) -> None:
+        self.manifest = json.loads((REFERENCE / "manifest.json").read_text())
+
+    def test_hashes_and_provenance(self) -> None:
+        for name in self.NAMES:
+            model = self.manifest["models"][name]
+            self.assertEqual(sha256(REFERENCE / model["source_file"]), model["source_sha256"], name)
+            self.assertEqual(
+                sha256(REFERENCE / model["provenance_file"]), model["provenance_sha256"], name
+            )
+        model = self.manifest["models"][self.NAMES[0]]
+        provenance = json.loads((REFERENCE / model["provenance_file"]).read_text())
+        # The provenance record was written by the generator together with the table.
+        self.assertEqual(provenance["output_csv_sha256"], sha256(REFERENCE / model["source_file"]))
+        self.assertEqual(provenance["case"], "2")
+        self.assertEqual(provenance["r_h_au"], 1.66)
+        self.assertEqual(provenance["windows_nm_vacuum"], {"227": [227.0, 237.0], "245": [245.0, 255.5]})
+        generated = self.manifest["generated_fe_ni_windows"]
+        self.assertEqual(sha256((REFERENCE / generated["file"]).resolve()), generated["sha256"])
+
+    def test_table_grid_and_values(self) -> None:
+        model = self.manifest["models"][self.NAMES[0]]
+        with (REFERENCE / model["source_file"]).open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 1201)
+        velocity = [float(row["v_km_s"]) for row in rows]
+        self.assertEqual((velocity[0], velocity[-1]), (-60.0, 60.0))
+        self.assertTrue(
+            all(abs(right - left - 0.1) < 1.0e-9 for left, right in zip(velocity, velocity[1:]))
+        )
+        for name in self.NAMES:
+            column = self.manifest["models"][name]["source_column"]
+            self.assertTrue(all(float(row[column]) > 0.0 for row in rows), name)
+        # Bulk-rdot values of the provenance record equal the table row at -36.2 km/s.
+        provenance = json.loads((REFERENCE / model["provenance_file"]).read_text())
+        row = rows[238]
+        self.assertEqual(float(row["v_km_s"]), -36.2)
+        for key, column in (("NI_227", "g_NI_227_photons_s-1"), ("FE_227", "g_FE_227_photons_s-1"),
+                            ("FE_245", "g_FE_245_photons_s-1"), ("NI_245", "g_NI_245_photons_s-1")):
+            expected = provenance["bulk_and_sensitivity"][key]["g_bulk_rdot"]
+            self.assertAlmostEqual(float(row[column]) / expected, 1.0, delta=1.0e-6)
+
+    def test_generated_include_is_current(self) -> None:
+        subprocess.run(
+            [sys.executable, str(MODULE / "tools/generate_fe_ni_window_tables.py"), "--check"],
+            check=True,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

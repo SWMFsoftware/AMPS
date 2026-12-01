@@ -96,6 +96,18 @@ The default deck `input/i3.in` keeps the earlier `STATE_RESOLVED` OH loss with t
 Both variants remain runnable for every case, with either deck: select one with
 `--chemistry-variant OH_LOSS=...` (section "OH loss variants").
 
+## Ni and Fe: the separate model `i3_nife`
+
+Added 2026-11-30. The Fe and Ni atoms of case 2 (parents Fe(CO)5 and Ni(CO)4, H2O as the only background gas)
+are a separate application, `i3_nife` (`input/i3_nife.conf`, `input/i3_nife.in`). It shares the executable
+source with I3; the shared changes are additive and leave the I3 outputs byte-identical (receipt in
+[nife/README.md](nife/README.md), section 5).
+
+- Physics, g-factors, the Ni/Fe mixing in the two windows, the continuation beyond the domain and the pixel
+  average: section "Ni and Fe atoms: the model `i3_nife` in detail" below.
+- Build and run: [README_I3_RUN.md](README_I3_RUN.md), section 11.
+- Run record, checks, results and files: [nife/README.md](nife/README.md).
+
 ## Nightly regression test
 
 The nightly test `i3` (block `Name=i3` in `MakefileTest/Table`, family
@@ -1078,6 +1090,550 @@ Tabulate C(b):
 python3 srcHartley2/visualization/comet_edge_correction.py \
   RUN/PT/plots/pic.H.brightness.s=0.out=K.dat --case N --csv OUT.csv
 ```
+
+## Ni and Fe atoms: the model `i3_nife` in detail
+
+Added 2026-12-01. This section describes the Ni + Fe model of case 2 as implemented and run:
+
+- the chemistry and its rates;
+- how the window g-factors were computed;
+- how the Fe I photons in the Ni window and the Ni I photons in the Fe window are counted;
+- the continuation of the coma beyond the 3e5-km domain;
+- the average over an IUVS pixel.
+
+How to build and run it: [README_I3_RUN.md](README_I3_RUN.md), section 11. The run record, all checks and the
+file list: [nife/README.md](nife/README.md). The physics follows the Ni/Fe proposal of 2026-11-27
+(`validation_runs/i3_ni_fe_proposal_20261127/PROPOSAL.md`, outside git); "proposal" below means that document.
+
+### What the model is
+
+`i3_nife` was requested on 2026-11-30. It follows only the Fe and Ni atoms of case 2 (2025-10-03,
+r_h = 1.66 AU, ṙ = −36.2 km/s). It compares their brightness with the MAVEN/IUVS radiance profiles of
+2025-10-03 07:25 in two windows: "Ni", 227.0–237.0 nm, and "Fe", 245.0–255.5 nm. It is a separate application
+built from the same source; I3 itself is unchanged.
+
+| | I3 (`input/i3.conf`, `input/i3.in`) | i3_nife (`input/i3_nife.conf`, `input/i3_nife.in`) |
+|---|---|---|
+| Cases | 1–6 | 2 only |
+| Species | H, H2, O, OH, H2O, CO, CO2 | H2O, CO, FECO5, NICO4, FE, NI |
+| Direct sources (175 K, uniform) | H2O, CO, CO2 | H2O, Fe(CO)5, Ni(CO)4 |
+| Background gas | H2O, CO, CO2 | H2O only, no photochemistry |
+| Chemistry | H2O/OH/H/O network | the four reactions below |
+| Outer radius | 3e9 m (4e9 m in campaign `qfit_20261123`) | 3e8 m = 3e5 km (user specification) |
+| Emission records | OH 308.5 nm, H Lyman-α, O I 130.4 nm | Ni I and Fe I photons in the two IUVS windows (4 records) |
+| g-factor tables | at 1 AU, scaled by (1 AU/r_h)^2 | computed at 1.66 AU and usable only there |
+| Initial carriers of the products | `MAXIMUM_DIRECT_SOURCE` (default) | `REACTION_ANCESTORS` (below) |
+
+Common to both:
+
+- H2O–H2O collisions and Gombosi rotational cooling as in I3;
+- 2000 radial cells from the surface mean free path;
+- 10,000-iteration sampling windows;
+- the same convergence test.
+
+With H2O as the only background gas, the coma expands at 741 m/s at 1e3–1e4 km. The I3 case-2 coma, with CO and
+CO2, expands at about 600 m/s.
+
+### Chemical reactions and rates
+
+Four reactions. The table `nife/reference/nife_reactions.csv` gives each reaction's rate and its source. The
+build records are in `input/i3_nife.conf` and the 1-AU rates in `input/i3_nife.in`. All four use the
+`HELIOCENTRIC` law k(r_h) = k(1 AU) (1 AU/r_h)^2 without a solar-activity term (α = 0).
+
+| ID | Reaction | k(1 AU) (s^-1) | k at 1.66 AU (s^-1) | Lifetime at 1.66 AU | Excess energy (eV) |
+|---|---|---|---|---|---|
+| `FECO5_FE_5CO` | Fe(CO)5 + hν → Fe + 5 CO | 2.941e-3 (= 1/340 s) | 1.067e-3 | 937 s | 1.05 |
+| `NICO4_NI_4CO` | Ni(CO)4 + hν → Ni + 4 CO | 2.941e-3 (= 1/340 s) | 1.067e-3 | 937 s | 1.16 |
+| `FE_ION` | Fe + hν → Fe⁺ + e⁻ (Fe removed) | 3.790e-6 | 1.375e-6 | 7.27e5 s (8.4 d) | — |
+| `NI_ION` | Ni + hν → Ni⁺ + e⁻ (Ni removed) | 8.657e-7 | 3.142e-7 | 3.18e6 s (36.8 d) | — |
+
+**Carbonyl photolysis.** One lumped step replaces the whole CO-stripping chain. The proposal calls this option B:
+the seven intermediates of the sequential chain have no known cross sections, and the parent scale length is far
+below the IUVS pixel.
+
+- **Rate.** k(1 AU) = 1/(340 s), used for both carbonyls. It is the only measured carbonyl-parent lifetime: the Ni
+  parent of 2I/Borisov, 340 (+260/−200) s (Guzik & Drahus 2021).
+- **No solar-activity scaling.** The carbonyls absorb in the near UV.
+- **Where the atoms are born.** The parent scale length in case 2 is about 0.74 km/s × 937 s ≈ 700 km. The atoms
+  are therefore born deep inside the first IUVS pixel and inside the collision zone.
+
+**Excess energy.** Each CO lost in the sequential chain carries ~0.3 eV (Fe) or 0.4 eV (Ni) of translation
+(Waller & Hepburn 1988; Schlenker et al. 1990). The bare atom then recoils with an rms speed of 861 m/s (Fe) or
+929 m/s (Ni) (proposal Table 5).
+
+- The AMPS K-body generator (`GenerateProductVelocities`) gives the metal atom 20.4% (Fe + 5 CO) or 22.7%
+  (Ni + 4 CO) of the channel energy. That is why 1.05 eV and 1.16 eV reproduce those recoils.
+- Both are upper bounds.
+- Collisions damp the recoil anyway: in case 2 the collision zone of the atoms reaches 3,300–5,600 km (proposal
+  Table 9).
+
+**Photoionization.** Cross sections from the Leiden database (Heays et al. 2017, with the Fe resonances of Reed et
+al. 2009 and Bautista 1995, and the Verner fits at short wavelengths). They are multiplied by the FISM2 spectrum
+averaged over the case-2 Earth-equivalent interval, 2025-10-13T09:37:03Z to 23:29:50Z (proposal eq. 9, Table 6).
+
+- 64% of the Fe rate comes from Lyman-α, where the cross section has an autoionization resonance. The smooth
+  Verner cross sections give a 1.7 times lower Fe rate.
+- The ions are not followed (product `NONE`).
+
+**CO** from the photolysis is followed as a species and collides, but has no chemistry (user decision).
+
+**Masses** (`input/species.input`): Fe 55.845 and Ni 58.6934 amu. Fe(CO)5 = 195.845 and Ni(CO)4 = 170.6934 amu are
+the sums of their products with CO = 28 amu, so every reaction conserves the compiled masses exactly. The chemistry
+checks mass conservation of every channel at start-up (0.1% tolerance).
+
+**Scale lengths and losses inside the domain.** Fe is ionized 4.4 times faster than Ni.
+
+- Ionization scale length L = u τ: 6.27e5 km for Fe, 2.73e6 km for Ni. Here u ≈ 860 m/s is the mean radial speed
+  of the atoms at 1.5–2.85e5 km.
+- Ionized inside 3e5 km: 38% of the Fe and 10% of the Ni atoms (particle budget of the converged run).
+- The rest leave the domain. This is why the continuation (below) is needed.
+
+**Source rates.** Q(H2O) = 3.775e28 s^-1, from I3 campaign `qfit_20261123`, case 2. The carbonyl rates come from
+the carbonyl-sublimation fit of Hutsemékers et al. (2026b) at 1.66 AU: Q(Fe) = 2.850e24 s^-1 and
+Q(Ni) = 3.622e24 s^-1 (proposal Table 3). That fit assumed the outflow speed
+v_pub = 0.85 r_h^-1/2 km/s = 659.7 m/s. To keep the measured columns, AMPS uses (proposal eq. 4):
+
+```text
+Q_AMPS = Q_pub v_AMPS / v_pub
+```
+
+Here v_AMPS is the density-weighted mean radial speed of the atoms at 1e3–1e4 km in the converged AMPS run:
+
+| Parent → atom | v_AMPS (m/s) | v_AMPS / v_pub | Q_pub (s^-1) | Q_AMPS (s^-1) |
+|---|---|---|---|---|
+| Fe(CO)5 → Fe | 818.6 | 1.2407 | 2.850e24 | 3.536e24 |
+| Ni(CO)4 → Ni | 834.3 | 1.2645 | 3.622e24 | 4.580e24 |
+
+**One run, scaled afterwards.** The carbonyls and their products are trace species:
+
+- the carbonyl rates are below 1e-4 of Q(H2O), and the product CO below 1e-3;
+- metal–metal collisions are about 1e-4 as frequent as metal–H2O collisions.
+
+They therefore do not change the H2O flow, and every metal density, column and brightness is proportional to its
+parent's source rate. The documented result is one run made with Q_pub, multiplied by the two factors above in
+post-processing (`compare --eq4-scale`). `input/i3_nife.in` carries Q_AMPS.
+
+**Collision diameters.** Runs with the metal collision diameters ×0.7 and ×1.3 change v_AMPS by ±0.7% (Fe) and
+±1.0% (Ni). They change the pixel radiances by ≤ 0.15% at the centre, because eq. 4 keeps the inner column
+proportional to Q_AMPS/v_AMPS = Q_pub/v_pub.
+
+**Initial carriers of the products.** I3 starts every product species with the largest carrier rate W/dt of all
+direct sources. Here that is H2O, whose carrier rate is 1e4 times the carbonyls'. A photolysis then creates an Fe
+carrier only with probability ~1e-4: the first test gave 3–7 Fe carriers from 80,000 photolyses. The new optional
+key `simulation.daughter_carrier_initialization = REACTION_ANCESTORS` starts Fe, Ni and CO with the W/dt of
+their own parents, so every photolysis makes a carrier. Without the key, I3's rule applies.
+
+**Collisions.** Every pair is listed explicitly (`nife/reference/nife_collisions.csv`, 21 laws).
+
+- H2O–H2O, H2O–CO and CO–CO: as in I3.
+- Every pair with a metal species: a hard sphere with d_ij = (d_i + d_j)/2.
+  - d(H2O) = 2.605 Å and d(CO) = 3.65 Å.
+  - d(Fe(CO)5) = 6.0 Å and d(Fe) = 4.3 Å: the Lennard-Jones σ estimated by Rumminger et al. (1999).
+  - Ni(CO)4 and Ni are set equal to Fe(CO)5 and Fe by analogy.
+- No measured value exists for any of the four metal species. The ×0.7 and ×1.3 runs above give the
+  sensitivity.
+
+### Window g-factors: how they were computed
+
+An IUVS window radiance counts every photon that falls in the window, from every line of the atom. The model
+therefore needs, for each atom and window, the photons per second that one atom emits into that window. These are
+the four "window g-factors":
+
+| Deck record | Core model (`src/models/resonance_fluorescence`) | Photons counted | g at ṙ = −36.2 km/s (s^-1) |
+|---|---|---|---|
+| `NI_227` | `NI_I_227_237NM_IUVS_1P66AU` | Ni I in 227.0–237.0 nm | 3.583e-3 |
+| `FE_227` | `FE_I_227_237NM_IUVS_1P66AU` | Fe I in 227.0–237.0 nm | 3.037e-4 |
+| `FE_245` | `FE_I_245_2555NM_IUVS_1P66AU` | Fe I in 245.0–255.5 nm | 7.516e-3 |
+| `NI_245` | `NI_I_245_2555NM_IUVS_1P66AU` | Ni I in 245.0–255.5 nm | 1.928e-5 |
+
+They come from the multilevel fluorescence model of proposal section 5. The model is
+`validation_runs/i3_ni_fe_proposal_20261127/scripts/fluorescence.py`, and the table was written by
+`scripts/make_window_gfactor_tables.py` in the same directory. Both are outside git; their SHA-256 are in the
+provenance file listed under "Files and checks" below. The calculation has seven steps.
+
+1. **Atomic data.** Every NIST ASD line above 100 nm that has a transition probability: Fe I, 2,542 lines and
+   435 levels; Ni I, 522 lines and 133 levels.
+   - This includes the M1/E2 lines at 2–110 µm between the levels of the ground configuration. They set the
+     populations of the metastable levels: Fe I a5F and a3F at 0.86–1.6 eV, Ni I 3d9 4s 3D and 1D.
+   - Without them, Ni I 1D2 would hold 3.4 times too many atoms (the JWST check in step 7).
+2. **Pumping.** For a line l → u with vacuum wavelength λ, Einstein coefficient A_ul and statistical weights
+   g_l, g_u:
+
+   ```text
+   f_lu = (m_e c / (8 pi^2 e^2)) lambda^2 (g_u / g_l) A_ul
+   P_lu = (pi e^2 / (m_e c^2)) f_lu lambda^2 Phi_lambda(lambda (1 - v/c)) (1 AU / r_h)^2
+   ```
+
+   - Φ_λ is the solar photon flux per unit wavelength at 1 AU.
+   - v is the atom's heliocentric radial velocity, positive away from the Sun.
+   - The atom absorbs, at its rest wavelength λ, the solar light emitted at λ(1 − v/c). This is the Swings
+     effect.
+3. **Statistical equilibrium** of all levels. The emission is optically thin, there are no collisions, and
+   stimulated emission is negligible:
+
+   ```text
+   dn_i/dt = sum_j (A_ji + P_ji) n_j - n_i sum_j (A_ij + P_ij) = 0,      sum_i n_i = 1
+   g_ul = n_u A_ul                       (photons s^-1 atom^-1 in line u -> l)
+   ```
+
+   At case 2 the equilibrium is reached within 48 s (Fe) and 25 s (Ni). That is much less than the age of the
+   atoms beyond ~200 km.
+4. **Solar spectrum.** Fe I and Ni I absorb inside the cores of the solar Fe and Ni Fraunhofer lines, so the
+   spectrum must resolve those cores.
+   - TSIS-1 HSRS alone has cores 3–8 times too shallow and up to 6 km/s off. With it, the case-5 g came out 2.4
+     (Fe I) and 4.8 (Ni I) times too high.
+   - The model therefore uses, from long to short wavelengths:
+
+     | Wavelength (nm) | Source |
+     |---|---|
+     | 299.2–1000 | Kurucz (2005) irradiance from the Kitt Peak FTS atlas |
+     | 225.6–299.2 | disk-integrated flux built from the Kohl, Parkinson & Kurucz (1978) disk-centre and limb atlas (air → vacuum, solar rotation, F = 0.567 I(μ=1) + 0.433 I(μ=0.23)) |
+     | 202–225.6 | TSIS-1 HSRS |
+     | below 202 | FISM2 of the case-2 Earth-equivalent interval, and WHI 2008 (< 0.06% of the absorbed photons) |
+
+   - The Kurucz and KPK spectra are put on the TSIS-1 HSRS absolute scale in 1-nm bins.
+5. **Window.** Each line contributes the fraction of its photons that falls in the window after the 1.2-nm
+   (FWHM) Gaussian IUVS line spread (McClintock et al. 2015), s = 1.2 nm / 2.3548:
+
+   ```text
+   g_window(v) = sum_lines g_ul(v) [ Phi_N((b - lambda_ul) / s) - Phi_N((a - lambda_ul) / s) ]
+   ```
+
+   - [a, b] = [227.0, 237.0] or [245.0, 255.5] nm, vacuum wavelengths.
+   - Φ_N is the cumulative normal distribution.
+   - A line well inside the window counts fully; a line on an edge counts about half.
+   - Air instead of vacuum wavelengths changes the four g by ≤ 0.8%.
+   - Sharp window edges (no line spread) change three of them by ≤ 0.4% and `NI_245` by +3.1%: its Ni I
+     255.41-nm line sits on the window edge.
+6. **Tabulation.** g_window is tabulated for v = −60 … +60 km/s in 0.1-km/s steps (1201 points).
+   - **Fixed distance.** The table is computed directly at r_h = 1.66 AU. The window g does not scale exactly as
+     r_h^-2: up to 9% between 1 and 1.66 AU, and up to 40% for single lines from metastable levels. The
+     forbidden decays that set the metastable populations do not depend on r_h.
+   - **No other distance.** The models are therefore valid only at 1.66 AU. `Evaluate()` returns
+     `HeliocentricDistanceNotTabulated` when r_h differs from 1.66 AU by more than 1e-9 (relative).
+   - **Interpolation.** Linear in v; the error is < 0.1% near ṙ.
+7. **Checks** (proposal section 5.3):
+   - **JWST.** For [Ni I] 3.119 and 3.952 µm the model gives 1.01–1.05 times the g of Roth et al. (2026c).
+   - **Optical Ni I lines.** For the nine lines of Guzik & Drahus (2021), model/published = 0.83 (geometric
+     mean).
+   - **Atomic data.** Kurucz line lists instead of NIST raise the MUV-band g by 6–9% (Fe I) and 7–56% (Ni I).
+
+**Strongest lines in each window** (case 2, bulk ṙ, from `data/lines_Fe.csv` and `data/lines_Ni.csv` of the
+proposal). These lines reproduce the table g above.
+
+- **`NI_227`.** 21 Ni I lines lie inside the window; 29 contribute through the line spread.
+
+  | Line (nm) | Lower level | Share of the window g |
+  |---|---|---|
+  | 232.075 | 3F4 (ground) | 36.5% |
+  | 229.069 | 3F4 | 16.1% |
+  | 234.626 | 3F4 | 11.7% |
+  | 230.149 | 3D3 | 5.7% |
+  | 231.306 | 3F3 | 4.9% |
+
+- **`FE_227`.** 25 Fe I lines lie inside the window; 36 contribute through the line spread. All the strong
+  ones go from the a5D ground term to w5D°:
+
+  | Line (nm) | Lower level | Share of the window g |
+  |---|---|---|
+  | 229.888 | a5D4 | 24.0% |
+  | 232.107 | a5D3 | 10.9% |
+  | 229.850 | a5D3 | 10.9% |
+  | 231.382 | a5D2 | 8.9% |
+  | 227.673 | a5D4 | 8.6% (window edge, weight 0.91) |
+
+- **`FE_245`.** 85 Fe I lines lie inside the window; 102 contribute through the line spread.
+
+  | Line (nm) | Lower level | Share of the window g |
+  |---|---|---|
+  | 248.402 | a5D4 | 19.1% |
+  | 248.889 | a5D3 | 13.7% |
+  | 252.361 | a5D4 | 8.6% |
+  | 252.819 | a5D3 | 7.9% |
+  | 249.140 | a5D2 | 6.8% |
+
+- **`NI_245`.** 3 Ni I lines lie inside the window; 4 contribute through the line spread.
+
+  | Line (nm) | Lower level | Share of the window g |
+  |---|---|---|
+  | 247.762 | 3F4 (ground); intercombination line, A = 2.6e6 s^-1 | 64.0% |
+  | 254.079 | 1D2 (metastable, 3410 cm^-1) | 30.4% |
+  | 255.415 | 3F3 | 4.9% (window edge, weight 0.57) |
+
+**How AMPS uses them.** `srcHartley2/CometBrightness.cpp` treats these records like the OH, H and O records
+(section "g-factors: what AMPS evaluates"):
+
+- each particle's g is evaluated at its own v_r = ṙ + v_particle · e_r, so the Swings effect is included particle
+  by particle;
+- column × g / 1e10 is added to the brightness in rayleigh;
+- the applied g is written as "Effective Photon g Factor".
+
+The atoms' velocity spread around ṙ moves them along g(v). In the converged run the column-weighted applied g
+differs from the bulk value of the table by a few per cent:
+
+| Record | Bulk g at ṙ (s^-1) | Over 0.5–0.9 R (s^-1) | Over the centre pixel (s^-1) |
+|---|---|---|---|
+| `NI_227` | 3.583e-3 | 3.672e-3 (+2.5%) | 3.645e-3 (+1.7%) |
+| `FE_227` | 3.037e-4 | 3.025e-4 (−0.4%) | 3.028e-4 (−0.3%) |
+| `FE_245` | 7.516e-3 | 7.354e-3 (−2.2%) | 7.399e-3 (−1.6%) |
+| `NI_245` | 1.928e-5 | 1.996e-5 (+3.5%) | 1.976e-5 (+2.5%) |
+
+**Optical-depth flag** (diagnostic only; the brightness is never attenuated). Each record carries the
+line-centre cross section of the strongest ground-level line in its window, for a Doppler parameter
+b = 1 km/s:
+
+```text
+sigma_0 = (e^2 / (4 eps_0 m_e c)) f lambda / (sqrt(pi) b),        tau_0(rho) = sigma_0 N(rho)
+```
+
+| Record | Line | f | σ_0 (m^2) |
+|---|---|---|---|
+| `NI_227` | Ni I 232.075 nm | 0.681 | 2.366e-16 |
+| `FE_227` | Fe I 229.888 nm | 0.0245 | 8.427e-18 |
+| `FE_245` | Fe I 248.402 nm | 0.543 | 2.019e-16 |
+| `NI_245` | Ni I 247.762 nm | 0.00186 | 6.904e-19 |
+
+N is the total column of the atom, not the population of the lower level, so τ_0 is an upper estimate. AMPS
+flags τ_0 > 0.1 ("Tau Threshold Exceeded").
+
+**Files and checks.**
+
+- The source table and its provenance are in
+  `src/models/resonance_fluorescence/reference/g_factors/fe_ni_i_iuvs_windows_1p66au/`. The provenance file records
+  the bulk values, the edge sensitivities and the SHA-256 of the generator, the physics module and every raw input.
+- `tools/generate_fe_ni_window_tables.py` compiles the table into `generated/fe_ni_window_tables.inc`.
+  `make test` runs its `--check`.
+
+### Ni I photons in the Fe window and Fe I photons in the Ni window
+
+The IUVS radiance of a window is all emission in that window (user decision, 2026-11-30). Both atoms have lines in
+both windows, so each modelled window radiance is the sum of the two atoms:
+
+```text
+B_Ni window(rho) = B[NI_227](rho) + B[FE_227](rho)        Ni I + Fe I photons in 227.0-237.0 nm
+B_Fe window(rho) = B[FE_245](rho) + B[NI_245](rho)        Fe I + Ni I photons in 245.0-255.5 nm
+```
+
+- **In the AMPS output.** Each atom's brightness table holds both of its window records:
+  - `pic.NI.brightness.s=5.out=K.dat` has the column sets `NI_I_227.0-237.0NM_IUVS` and `NI_I_245.0-255.5NM_IUVS`;
+  - `pic.FE.brightness.s=4.out=K.dat` has `FE_I_227.0-237.0NM_IUVS` and `FE_I_245.0-255.5NM_IUVS`.
+- **In post-processing.** `nife/tools/nife_postprocess.py` adds the two atoms of a window (table `WINDOWS`). Each
+  atom first gets its own continuation and eq. 4 factor; the sum is then averaged over the pixel.
+- **Why the other atom contributes little.** Per atom, Fe I puts 0.085 of Ni I's photon rate into the Ni window
+  (3.04e-4 vs 3.58e-3 s^-1). Ni I puts 0.0026 of Fe I's rate into the Fe window (1.93e-5 vs 7.52e-3 s^-1).
+  - The Fe I lines in 227–237 nm are weak ground-term lines (a5D → w5D°, A ≈ 1–3e7 s^-1).
+  - The only Ni I lines in 245–255.5 nm are a weak intercombination line from the ground level (247.76 nm) and a
+    line from the metastable 1D2 level (254.08 nm).
+- **Contribution** in the final model (with the continuation and the eq. 4 rates):
+
+  | Pixel | Fe I share of the Ni-window model | Ni I share of the Fe-window model |
+  |---|---|---|
+  | comet (centre) | 5.95% (0.0038 of 0.0640 kR) | 0.35% (0.00033 of 0.0933 kR) |
+  | 1.1e5 km | 4.6% | 0.46% |
+  | 2.2e5 km | 3.8% | 0.57% |
+  | 4.7e5 km | 2.6% | 0.83% |
+
+  The Fe I share falls with distance and the Ni I share rises, because Fe is ionized 4.4 times faster than Ni.
+- **The window's own atom alone.** The comparison table keeps it in the column `model_pixel_named_atom_kR`, and
+  each comparison panel prints the shares at the centre pixel. Counting only the own atom would lower the model
+  at the centre by 5.9% (Ni window) and 0.35% (Fe window).
+
+### Continuation beyond the 3e5-km domain
+
+**Why.** The domain ends at R = 3e5 km (user specification), but the atoms travel much farther before they are
+ionized. With L = 6.3e5 km (Fe) and 2.7e6 km (Ni), 62% of the Fe and 90% of the Ni atoms leave the domain
+un-ionized. AMPS integrates each line of sight only inside R, which has two consequences:
+
+- every line of sight misses the atoms at r > R in front of and behind the comet;
+- pixels centred beyond R get no model radiance at all.
+
+The continuation adds these atoms in post-processing (user decision 2026-11-30). The figures show both the
+continued and the truncated (AMPS-only) result.
+
+**Model.** Beyond R the atoms are far outside the collision zone (< 1e4 km), so they move on straight lines at
+constant speed and are lost at the rate 1/τ. For radial motion at one speed u, the flux through a sphere obeys
+d(4π r^2 n u)/dr = −4π r^2 n/τ, so:
+
+```text
+n(r) = A exp(-r/L) / r^2,        L = u tau,        r > R
+```
+
+**Parameters.** All three come from the converged run (output 6) and its deck, separately for Fe and Ni:
+
+- **τ** = r_h^2 / k_ion(1 AU), the deck's ionization rate.
+- **u** is the density-weighted mean radial bulk speed of the atom on the AMPS radial output grid over 0.5–0.95 R
+  (1.5e5–2.85e5 km):
+
+  ```text
+  u = int n v_r r^2 dr / int n r^2 dr
+  ```
+
+- **A** is the mean of n(r) r^2 exp(r/L) over the grid points in 0.5–0.95 R, where the profile already follows the
+  collisionless law. The relative scatter of n r^2 exp(r/L) about A measures how well it does.
+- **Fit range.** It starts far outside the collision zone and stops at 0.95 R, away from the outer boundary cell.
+
+| Atom | u (m/s) | τ (s) | L (km) | A at Q_pub (m^-1) | Scatter of A | Free slope / (−1/L) |
+|---|---|---|---|---|---|---|
+| Fe | 861.8 | 7.271e5 | 6.266e5 | 2.619e20 | 0.63% | 1.096 |
+| Ni | 857.9 | 3.183e6 | 2.731e6 | 3.357e20 | 0.13% | 1.084 |
+
+A is multiplied by the eq. 4 factor (Fe 1.2407, Ni 1.2645), like everything else.
+
+The last column compares the law with the data. A free straight-line fit of ln(n r^2) against r over the same
+range is 9.6% (Fe) and 8.4% (Ni) steeper than −1/L. This is expected: the atoms have a spread of speeds, the slow
+ones are lost over shorter distances, and ⟨1/v⟩ ≥ 1/⟨v⟩. Using the free slope instead lowers the outermost pixels
+(4.7e5 km) by up to 6.1% (Fe) and 2.0% (Ni).
+
+**Added column and photons.** For a line of sight at impact parameter ρ:
+
+```text
+N_out(rho) = 2 int_{z0}^{inf} A exp(-sqrt(rho^2 + z^2) / L) / (rho^2 + z^2) dz
+z0 = sqrt(R^2 - rho^2)  for rho < R,        z0 = 0  for rho >= R
+B_out(rho) = N_out(rho) g_edge / 1e10                       (rayleigh)
+B(rho)     = B_AMPS(rho) + B_out(rho)
+```
+
+- **The integral** is evaluated with the trapezoid rule on 4000 logarithmically spaced points from z0 to
+  z0 + R + 40 L.
+- **g_edge** is the column-weighted g that AMPS applied at 0.5–0.9 R, Swings effect included, for each of the
+  four records: NI_227 3.672e-3, FE_227 3.025e-4, FE_245 7.354e-3, NI_245 1.996e-5 s^-1. The I3 edge correction
+  uses the same idea.
+- **Each atom** is continued with its own A and L, in both of its window records.
+- **B_AMPS between impact parameters.** B_AMPS is interpolated between the 200 AMPS impact parameters as
+  B / sqrt(1 − (ρ/R)^2) in log-log, and the chord factor is then restored. Near R the inside chord
+  2 sqrt(R^2 − ρ^2) goes to zero with an infinite slope, and a plain log-log interpolation of B was up to 100%
+  low at 0.95–1.0 R.
+
+**Share of the continuation in the model pixel radiance:**
+
+| Pixel centre | comet | 5.6e4 km | 1.1e5 km | 1.7e5 km | 2.2e5 km | 2.8e5 km | 3.06e5 km | ≥ 3.3e5 km |
+|---|---|---|---|---|---|---|---|---|
+| Ni window | 1.2% | 8.7% | 19% | 31% | 47% | 72% | 97% | 100% |
+| Fe window | 0.6% | 4.9% | 12% | 22% | 38% | no IUVS point | 96% | 100% |
+
+**Sensitivity of the pixel radiances.**
+
+- Fit range 0.3–0.9 R: ≤ 0.15% (Ni) and ≤ 0.46% (Fe).
+- Fit range 0.7–0.95 R: ≤ 0.10% and ≤ 0.37%.
+- Free slope: see above.
+
+**Not included: radiation pressure** (the model is 1-D). The test-particle test of proposal Table 11 shows how far
+the spherical model holds in case 2:
+
+| Agreement | Direction | Ni | Fe |
+|---|---|---|---|
+| within 10% | in every direction | to 8.7e4 km | to 1.2e5 km |
+| within 10% | azimuthally averaged | to 1.2e5 km | to 1.5e5 km |
+| within 30% | azimuthally averaged | to 1.5e5 km | to 2.0e5 km |
+
+Farther out, radiation pressure cuts off the sunward side and enhances the anti-sunward side. Neither the outer
+AMPS profile nor the continuation includes this.
+
+### Averaging over an IUVS pixel
+
+**Where 27,842 km comes from.** The IUVS figure (`~/Picture1.png`, supplied 2026-11-30, SHA-256
+`1b22329a…7889878`) has two horizontal axes:
+
+- spatial element 0–31 at the bottom;
+- distance from the comet in units of 1e5 km at the top, with ticks at −2, 0, 2 and 4.
+
+`nife/tools/digitize_iuvs_profiles.py` finds the tick marks in the image and fits a straight line to each axis:
+x = a_x e + b_x over the 32 element ticks, and x = a_d d + b_d over the 4 distance ticks. One element is then
+a_x/a_d × 1e5 km, and the comet sits at element (b_d − b_x)/a_x:
+
+| Panel | km per element | Comet at element | Largest tick misfit |
+|---|---|---|---|
+| Ni (left) | 27,842 | 12.998 | 0.42 px |
+| Fe (right) | 27,844 | 12.996 | 0.39 px |
+
+- The post-processing uses 27,842 km for both panels; they differ by 0.007%.
+- Each element's distance from the comet is (a_x e + b_x − b_d)/a_d × 1e5 km (column `distance_km` of
+  `nife/reference/iuvs_case2_ni_fe_profiles_digitized.csv`).
+- Rerun on 2026-12-01, the digitizer reproduced the reference table.
+- This is the size of an element **along the slit**. The figure does not give its size across the slit.
+
+**The observation operator.** The radiance of an element is the mean over the patch of sky that the element sees.
+The model is spherically symmetric, B = B(ρ). For a square patch of side Δ centred at the distance d along the slit:
+
+```text
+B_pix(d) = Delta^-2 int int_square B(sqrt(x^2 + y^2)) dx dy = Delta^-2 int_0^inf B(rho) l(rho; d, Delta) d rho
+```
+
+- l(ρ) is the length of the arc of the circle of radius ρ (centred on the comet) that lies inside the square. It
+  is computed from 7200 points on the circle.
+- The ρ integral uses 3000 logarithmically spaced points from the nearest to the farthest point of the square.
+- In the centre pixel l = 2πρ for ρ < Δ/2, so the 1/ρ peak at the comet is integrated exactly.
+- **Checks.**
+  - A brute-force 2-D integration agrees to 1e-4.
+  - For B = 1/ρ, the centre-pixel mean is 4 ln(1 + √2)/Δ and the share inside radius r is
+    2πr / (4Δ ln(1 + √2)) (test in `nife/tests/test_nife_postprocess.py`).
+
+**Why average rather than take a point value.** Near the comet the model changes steeply across one element. The
+value B(|d|) at the element centre would be:
+
+- infinite for the comet pixel;
+- 4% low for the first neighbours (0.962 Ni, 0.958 Fe);
+- within 1% from the second element outward (0.989 → 0.999).
+
+**Assumption: a square pixel** (user decision 2026-11-30): across-slit size = along-slit size. The across-slit size
+depends on three things the figure does not give: the IUVS slit width, the MAVEN–comet distance, and the
+observing mode (fixed slit or mirror scan, and any binning across the slit). Model pixel radiance relative to the
+square, Ni / Fe:
+
+| Across-slit size | Comet pixel | First neighbours | Second neighbours | 4th element and beyond |
+|---|---|---|---|---|
+| 0.25 Δ | ×1.72 / ×1.74 | ×1.06 | ×1.01 | ≤ 0.3% |
+| 0.5 Δ | ×1.36 / ×1.37 | ×1.04 / ×1.05 | ×1.01 | ≤ 0.3% |
+| 2 Δ | ×0.68 / ×0.67 | ×0.89 / ×0.88 | ×0.97 | ≤ 1% |
+
+- **Comet pixel.** The comparison there depends on this assumption.
+- **Wings.** From the second element outward the width hardly matters.
+- **Flatter observed core.** The width alone does not explain it. For every width in the table, the model's
+  neighbour/centre ratio stays at 0.17–0.38; the observed ratio is 0.50–0.60.
+- **Not included.** The IUVS spatial response and any pointing drift during the exposure.
+
+**Folding and plotting.** Negative distances are folded onto positive ones (spherical symmetry, user
+specification). Both sides are compared with the same model at |d|. On log-log axes each pixel is drawn at its
+area-mean distance ⟨ρ⟩: for the comet pixel that is 0.383 Δ = 10,650 km.
+
+### Optical depth
+
+The model is optically thin. The line-centre τ_0 of the window's own atom exceeds 0.1 out to:
+
+- ρ = 3,064 km for Ni I 232.07 nm (τ_max = 2.2);
+- ρ = 2,031 km for Fe I 248.40 nm (τ_max = 1.5).
+
+Lines of sight inside these radii give 18% (Ni) and 12% (Fe) of the modelled comet-pixel radiance. That part is an
+upper limit, because self-absorption is not modelled. `compare` reports these numbers (`optical_depth` in its JSON).
+
+### Result in brief (2026-12-01)
+
+Converged run `validation_runs/i3_nife_20261130/pubq_nominal` (70,000 iterations; output 6 used), scaled to the
+eq. 4 rates. Pixel means in kR, model with the continuation:
+
+| Window | Comet pixel, IUVS / model | First neighbours / comet pixel, IUVS / model | χ² per point |
+|---|---|---|---|
+| Ni 227.0–237.0 nm | 0.0654 / 0.0640 | 0.60 / 0.29 | 3.27 (31 pixels) |
+| Fe 245.0–255.5 nm | 0.0649 / 0.0933 | 0.50 / 0.28 | 4.00 (30 pixels) |
+
+- Both observed profiles are flatter at the centre than the model.
+- Beyond 4e4 km the observed Ni is 1.5–2.4 times the model, and the observed Fe lies below it.
+- The full tables, figures and limitations are in [nife/README.md](nife/README.md), section 4.
+
+### Effect on I3
+
+- **Shared code.** The changes are additive:
+  - direct sources taken from the deck;
+  - optional OH and H emission records;
+  - the optional carrier initialization;
+  - the four Fe/Ni g-factor models;
+  - four new entries in `input/species.input`.
+- **Receipt (2026-11-30).** All 28 I3 output tables of a test-mode build were byte-identical before and after
+  the changes (input/i3-test.in case 1, both OH-loss variants; input/i3.in case 5). `--validate-runtime-input`
+  passes for all six cases and both OH-loss variants. Details: [nife/README.md](nife/README.md), section 5.
+- **Switching applications.** `./Config.pl -application=i3_nife` reconfigures the whole source tree. To go back
+  to I3, reconfigure with `-application=i3` and rebuild from clean ([README_I3_RUN.md](README_I3_RUN.md),
+  section 11).
 
 ## Validation boundary
 

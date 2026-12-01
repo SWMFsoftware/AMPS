@@ -24,6 +24,8 @@ struct IKLCoefficient {
 };
 
 #include "generated/reference_tables.inc"
+// Fe I / Ni I MAVEN/IUVS window tables (tools/generate_fe_ni_window_tables.py).
+#include "generated/fe_ni_window_tables.inc"
 
 constexpr std::size_t HCoefficientCount=
     sizeof(HIKL2020Coefficients)/sizeof(HIKL2020Coefficients[0]);
@@ -46,6 +48,16 @@ constexpr std::size_t OSUMER2001BowenCompiledLength=
 constexpr double OSUMER2001VelocityMaximumMPS=
     OSUMER2001VelocityMinimumMPS+(OSUMER2001TableLength-1)*
     OSUMER2001VelocityStepMPS;
+constexpr double FeNiWindowVelocityMaximumMPS=
+    FeNiWindowVelocityMinimumMPS+(FeNiWindowTableLength-1)*
+    FeNiWindowVelocityStepMPS;
+constexpr double FeNiWindowReferenceDistanceM=
+    FeNiWindowReferenceDistanceAU*AstronomicalUnitM;
+// A fixed-distance table is used only at its own heliocentric distance; the
+// tolerance admits the round-off of AU*r_h computed by a caller.
+constexpr double FixedDistanceRelativeTolerance=1.0e-9;
+template <std::size_t N>
+constexpr std::size_t CompiledLength(const double (&)[N]) {return N;}
 
 const ModelMetadata HMetadata={
   Model::HydrogenLymanAlphaIKL2020,
@@ -55,7 +67,7 @@ const ModelMetadata HMetadata={
   "Kowalska-Leszczynska et al. 2020, ApJS 247:62",
   "https://users.cbk.waw.pl/~ikowalska/LyaModel/files/table1v4.txt",
   HReferenceSha256,
-  AstronomicalUnitM,-200.0e3,200.0e3,true,false,false,true,true,true
+  AstronomicalUnitM,-200.0e3,200.0e3,true,false,false,true,true,true,false
 };
 
 const ModelMetadata OHMetadata={
@@ -67,7 +79,7 @@ const ModelMetadata OHMetadata={
   "https://asteroid.lowell.edu/api/comet/calc/gfactor",
   OHReferenceSha256,
   AstronomicalUnitM,OHVelocityMinimumMPS,OHVelocityMaximumMPS,
-  false,false,false,false,true,false
+  false,false,false,false,true,false,false
 };
 
 // The three O I models share one transition label: every one of them counts
@@ -83,7 +95,7 @@ const ModelMetadata OKVB2022DirectMetadata={
   "apjsac9eabf14.tar.gz",
   OKVB2022ReferenceSha256,
   AstronomicalUnitM,OKVB2022VelocityMinimumMPS,OKVB2022VelocityMaximumMPS,
-  false,true,false,true,true,false
+  false,true,false,true,true,false,false
 };
 
 const ModelMetadata OSUMER2001DirectMetadata={
@@ -97,7 +109,7 @@ const ModelMetadata OSUMER2001DirectMetadata={
   "WL=1297&DW=14&resol=0.001&fmt=txt",
   OSUMER2001TripletReferenceSha256,
   AstronomicalUnitM,OSUMER2001VelocityMinimumMPS,OSUMER2001VelocityMaximumMPS,
-  false,true,false,true,true,false
+  false,true,false,true,true,false,false
 };
 
 const ModelMetadata OSUMER2001BowenMetadata={
@@ -111,12 +123,74 @@ const ModelMetadata OSUMER2001BowenMetadata={
   "WL=1019&DW=13&resol=0.001&fmt=txt",
   OSUMER2001LymanBetaReferenceSha256,
   AstronomicalUnitM,OSUMER2001VelocityMinimumMPS,OSUMER2001VelocityMaximumMPS,
-  false,false,true,true,true,false
+  false,false,true,true,true,false,false
+};
+
+// Fe I / Ni I photons in the MAVEN/IUVS MUV windows of the I3 case-2 Ni and
+// Fe profiles (2025-10-03).  Multilevel statistical equilibrium of all NIST
+// ASD Fe I and Ni I lines above 100 nm, solar composite spectrum with
+// resolved Fraunhofer line cores (Kohl, Parkinson & Kurucz 1978 flux below
+// 299.2 nm, Kurucz 2005 above, TSIS-1 absolute scale, FISM2 below 190 nm for
+// the case interval), evaluated at r_h = 1.66 AU; the window edges are
+// convolved with the 1.2-nm IUVS line spread.  Photon rates per atom; the
+// emitted power is not defined for a multi-line window.
+constexpr const char *FeNiWindowCitation=
+    "Ni/Fe proposal 2026-11-27, sec. 5 (validation_runs/"
+    "i3_ni_fe_proposal_20261127); NIST ASD; Kohl, Parkinson & Kurucz 1978; "
+    "Kurucz 2005; Coddington et al. 2021 (TSIS-1 HSRS); Chamberlin et al. "
+    "2020 (FISM2)";
+constexpr const char *FeNiWindowSource=
+    "reference/g_factors/fe_ni_i_iuvs_windows_1p66au/"
+    "window_gfactors_1p66au.csv";
+
+const ModelMetadata NiI227Metadata={
+  Model::NickelI227To237NmIUVSAt1p66AU,
+  "NI_I_227_237NM_IUVS_1P66AU",
+  "Ni",
+  "NI_I_ALL_LINES_IN_227.0-237.0_NM_IUVS_LSF_1.2_NM",
+  FeNiWindowCitation,FeNiWindowSource,FeNiWindowReferenceSha256,
+  FeNiWindowReferenceDistanceM,FeNiWindowVelocityMinimumMPS,
+  FeNiWindowVelocityMaximumMPS,
+  false,false,false,true,false,false,true
+};
+
+const ModelMetadata FeI227Metadata={
+  Model::IronI227To237NmIUVSAt1p66AU,
+  "FE_I_227_237NM_IUVS_1P66AU",
+  "Fe",
+  "FE_I_ALL_LINES_IN_227.0-237.0_NM_IUVS_LSF_1.2_NM",
+  FeNiWindowCitation,FeNiWindowSource,FeNiWindowReferenceSha256,
+  FeNiWindowReferenceDistanceM,FeNiWindowVelocityMinimumMPS,
+  FeNiWindowVelocityMaximumMPS,
+  false,false,false,true,false,false,true
+};
+
+const ModelMetadata FeI245Metadata={
+  Model::IronI245To2555NmIUVSAt1p66AU,
+  "FE_I_245_2555NM_IUVS_1P66AU",
+  "Fe",
+  "FE_I_ALL_LINES_IN_245.0-255.5_NM_IUVS_LSF_1.2_NM",
+  FeNiWindowCitation,FeNiWindowSource,FeNiWindowReferenceSha256,
+  FeNiWindowReferenceDistanceM,FeNiWindowVelocityMinimumMPS,
+  FeNiWindowVelocityMaximumMPS,
+  false,false,false,true,false,false,true
+};
+
+const ModelMetadata NiI245Metadata={
+  Model::NickelI245To2555NmIUVSAt1p66AU,
+  "NI_I_245_2555NM_IUVS_1P66AU",
+  "Ni",
+  "NI_I_ALL_LINES_IN_245.0-255.5_NM_IUVS_LSF_1.2_NM",
+  FeNiWindowCitation,FeNiWindowSource,FeNiWindowReferenceSha256,
+  FeNiWindowReferenceDistanceM,FeNiWindowVelocityMinimumMPS,
+  FeNiWindowVelocityMaximumMPS,
+  false,false,false,true,false,false,true
 };
 
 const ModelMetadata *const AllMetadata[]={
   &HMetadata,&OHMetadata,&OKVB2022DirectMetadata,&OSUMER2001DirectMetadata,
-  &OSUMER2001BowenMetadata
+  &OSUMER2001BowenMetadata,&NiI227Metadata,&FeI227Metadata,&FeI245Metadata,
+  &NiI245Metadata
 };
 
 double MissingValue() {
@@ -271,6 +345,21 @@ Result EvaluateOxygenSUMER2001Bowen(const Conditions &conditions) {
   return OxygenTripletResult(ratePerFlux*flux,conditions);
 }
 
+// Fe I / Ni I window table: the rate at the tabulated distance itself.
+// Evaluate() has already required the requested distance to equal it, so the
+// inverse-square factor below is 1 to within FixedDistanceRelativeTolerance;
+// it is kept so that the "scale exactly once" contract stays explicit.
+Result EvaluateFeNiWindow(const double *table,const Conditions &conditions) {
+  const double rate=InterpolateUniform(table,FeNiWindowTableLength,
+      FeNiWindowVelocityMinimumMPS,FeNiWindowVelocityStepMPS,
+      conditions.radialVelocityMPS);
+  const double ratio=FeNiWindowReferenceDistanceM/
+      conditions.heliocentricDistanceM;
+  const double photonRate=rate*ratio*ratio;
+  if (!PositiveFinite(photonRate)) return Failure(Status::InvalidModelResult);
+  return Result{Status::Ok,photonRate,MissingValue(),MissingValue()};
+}
+
 bool ValidTable(const double *table,std::size_t length) {
   for (std::size_t i=0;i<length;i++)
     if (!PositiveFinite(table[i])) return false;
@@ -312,6 +401,9 @@ const char *StatusMessage(Status status) {
   case Status::MissingSolarLymanBetaFlux:
     return "positive finite 1-AU solar Lyman-beta flux is required";
   case Status::InvalidModelResult: return "model produced an invalid result";
+  case Status::HeliocentricDistanceNotTabulated:
+    return "this model is tabulated at one heliocentric distance only and "
+        "another distance was requested";
   }
   return "invalid status";
 }
@@ -327,6 +419,10 @@ const ModelMetadata *GetMetadata(Model model) {
     return &OSUMER2001DirectMetadata;
   case Model::OxygenI1304LymanBetaBowenSUMER2001GroundJ2:
     return &OSUMER2001BowenMetadata;
+  case Model::NickelI227To237NmIUVSAt1p66AU: return &NiI227Metadata;
+  case Model::IronI227To237NmIUVSAt1p66AU: return &FeI227Metadata;
+  case Model::IronI245To2555NmIUVSAt1p66AU: return &FeI245Metadata;
+  case Model::NickelI245To2555NmIUVSAt1p66AU: return &NiI245Metadata;
   }
   return NULL;
 }
@@ -342,6 +438,10 @@ Result Evaluate(Model model,const Conditions &conditions) {
   if (conditions.radialVelocityMPS<metadata->minimumRadialVelocityMPS ||
       conditions.radialVelocityMPS>metadata->maximumRadialVelocityMPS)
     return Failure(Status::RadialVelocityOutOfRange);
+  if (metadata->fixedHeliocentricDistance &&
+      std::fabs(conditions.heliocentricDistanceM/metadata->referenceDistanceM-
+          1.0)>FixedDistanceRelativeTolerance)
+    return Failure(Status::HeliocentricDistanceNotTabulated);
 
   switch (model) {
   case Model::HydrogenLymanAlphaIKL2020: return EvaluateH(conditions);
@@ -353,6 +453,14 @@ Result Evaluate(Model model,const Conditions &conditions) {
     return EvaluateOxygenSUMER2001Direct(conditions);
   case Model::OxygenI1304LymanBetaBowenSUMER2001GroundJ2:
     return EvaluateOxygenSUMER2001Bowen(conditions);
+  case Model::NickelI227To237NmIUVSAt1p66AU:
+    return EvaluateFeNiWindow(NiI227To237NmPhotonRateS1,conditions);
+  case Model::IronI227To237NmIUVSAt1p66AU:
+    return EvaluateFeNiWindow(FeI227To237NmPhotonRateS1,conditions);
+  case Model::IronI245To2555NmIUVSAt1p66AU:
+    return EvaluateFeNiWindow(FeI245To2555NmPhotonRateS1,conditions);
+  case Model::NickelI245To2555NmIUVSAt1p66AU:
+    return EvaluateFeNiWindow(NiI245To2555NmPhotonRateS1,conditions);
   }
   return Failure(Status::UnknownModel);
 }
@@ -395,7 +503,26 @@ bool ValidateReferenceData(const char **error) {
     if (error!=NULL) *error="O I 130.4-nm table contains an invalid value";
     return false;
   }
-  if (std::strlen(HReferenceSha256)!=64 ||
+  if (CompiledLength(NiI227To237NmPhotonRateS1)!=FeNiWindowTableLength ||
+      CompiledLength(FeI227To237NmPhotonRateS1)!=FeNiWindowTableLength ||
+      CompiledLength(FeI245To2555NmPhotonRateS1)!=FeNiWindowTableLength ||
+      CompiledLength(NiI245To2555NmPhotonRateS1)!=FeNiWindowTableLength ||
+      FeNiWindowTableLength!=1201 || FeNiWindowVelocityMinimumMPS!=-60.0e3 ||
+      FeNiWindowVelocityMaximumMPS!=60.0e3 ||
+      FeNiWindowVelocityStepMPS!=100.0 ||
+      !PositiveFinite(FeNiWindowReferenceDistanceAU)) {
+    if (error!=NULL) *error="Fe I / Ni I window table geometry is invalid";
+    return false;
+  }
+  if (!ValidTable(NiI227To237NmPhotonRateS1,FeNiWindowTableLength) ||
+      !ValidTable(FeI227To237NmPhotonRateS1,FeNiWindowTableLength) ||
+      !ValidTable(FeI245To2555NmPhotonRateS1,FeNiWindowTableLength) ||
+      !ValidTable(NiI245To2555NmPhotonRateS1,FeNiWindowTableLength)) {
+    if (error!=NULL) *error="Fe I / Ni I window table contains an invalid value";
+    return false;
+  }
+  if (std::strlen(FeNiWindowReferenceSha256)!=64 ||
+      std::strlen(HReferenceSha256)!=64 ||
       std::strlen(OHReferenceSha256)!=64 ||
       std::strlen(OKVB2022ReferenceSha256)!=64 ||
       std::strlen(OSUMER2001TripletReferenceSha256)!=64 ||

@@ -1,0 +1,22 @@
+species0,species1,law,sigma_ref_m2,tref_k,exponent,tmin_k,tmax_k,source
+H2O,H2O,TEMPERATURE_POWER,1.66e-19,300,-0.6,50,300,Crifo (1989) reproduced in Combi (1996) hard-sphere table; as I3
+H2O,CO,CONSTANT,3.2e-19,,,,,Combi (1996) reproduced in Fougere (2014) Table 2.1; as I3
+H2O,FECO5,CONSTANT,5.8156e-19,,,,,"hard sphere, Lorentz mixing d=(2.605+6)/2 A: H2O CHEMKIN Table 5.1; FECO5 Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+H2O,NICO4,CONSTANT,5.8156e-19,,,,,"hard sphere, Lorentz mixing d=(2.605+6)/2 A: H2O CHEMKIN Table 5.1; NICO4 set equal to the Fe species by analogy (no published value)"
+H2O,FE,CONSTANT,3.7447e-19,,,,,"hard sphere, Lorentz mixing d=(2.605+4.3)/2 A: H2O CHEMKIN Table 5.1; FE Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+H2O,NI,CONSTANT,3.7447e-19,,,,,"hard sphere, Lorentz mixing d=(2.605+4.3)/2 A: H2O CHEMKIN Table 5.1; NI set equal to the Fe species by analogy (no published value)"
+CO,CO,CONSTANT,3.2e-19,,,,,Combi (1996) reproduced in Fougere (2014) Table 2.1; as I3
+CO,FECO5,CONSTANT,7.3138e-19,,,,,"hard sphere, Lorentz mixing d=(3.65+6)/2 A: CO CHEMKIN Table 5.1; FECO5 Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+CO,NICO4,CONSTANT,7.3138e-19,,,,,"hard sphere, Lorentz mixing d=(3.65+6)/2 A: CO CHEMKIN Table 5.1; NICO4 set equal to the Fe species by analogy (no published value)"
+CO,FE,CONSTANT,4.9639e-19,,,,,"hard sphere, Lorentz mixing d=(3.65+4.3)/2 A: CO CHEMKIN Table 5.1; FE Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+CO,NI,CONSTANT,4.9639e-19,,,,,"hard sphere, Lorentz mixing d=(3.65+4.3)/2 A: CO CHEMKIN Table 5.1; NI set equal to the Fe species by analogy (no published value)"
+FECO5,FECO5,CONSTANT,1.1310e-18,,,,,"hard sphere, Lorentz mixing d=(6+6)/2 A: FECO5 Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate); FECO5 Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+FECO5,NICO4,CONSTANT,1.1310e-18,,,,,"hard sphere, Lorentz mixing d=(6+6)/2 A: FECO5 Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate); NICO4 set equal to the Fe species by analogy (no published value)"
+FECO5,FE,CONSTANT,8.3323e-19,,,,,"hard sphere, Lorentz mixing d=(6+4.3)/2 A: FECO5 Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate); FE Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+FECO5,NI,CONSTANT,8.3323e-19,,,,,"hard sphere, Lorentz mixing d=(6+4.3)/2 A: FECO5 Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate); NI set equal to the Fe species by analogy (no published value)"
+NICO4,NICO4,CONSTANT,1.1310e-18,,,,,"hard sphere, Lorentz mixing d=(6+6)/2 A: NICO4 set equal to the Fe species by analogy (no published value); NICO4 set equal to the Fe species by analogy (no published value)"
+NICO4,FE,CONSTANT,8.3323e-19,,,,,"hard sphere, Lorentz mixing d=(6+4.3)/2 A: NICO4 set equal to the Fe species by analogy (no published value); FE Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+NICO4,NI,CONSTANT,8.3323e-19,,,,,"hard sphere, Lorentz mixing d=(6+4.3)/2 A: NICO4 set equal to the Fe species by analogy (no published value); NI set equal to the Fe species by analogy (no published value)"
+FE,FE,CONSTANT,5.8088e-19,,,,,"hard sphere, Lorentz mixing d=(4.3+4.3)/2 A: FE Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate); FE Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate)"
+FE,NI,CONSTANT,5.8088e-19,,,,,"hard sphere, Lorentz mixing d=(4.3+4.3)/2 A: FE Rumminger et al. 1999 Combust. Flame 116:207 Table 2 (estimate); NI set equal to the Fe species by analogy (no published value)"
+NI,NI,CONSTANT,5.8088e-19,,,,,"hard sphere, Lorentz mixing d=(4.3+4.3)/2 A: NI set equal to the Fe species by analogy (no published value); NI set equal to the Fe species by analogy (no published value)"

@@ -291,4 +291,26 @@
   mass=20.18*_AMU_
   charge=1.0
 
+! Metal atoms and metal carbonyls of the 3I/ATLAS Ni/Fe model (i3_nife).
+! Fe and Ni use the standard atomic weights (IUPAC/CIAAW: 55.845 and 58.6934).
+! The carbonyl masses are the sum of their photolysis products in this catalog
+! (Fe + 5 CO and Ni + 4 CO with the nominal CO mass of 28 amu used by the comet
+! chemistry), so the reactions conserve the compiled masses exactly; they are
+! within 0.03% of the molecular weights 195.90 and 170.73.
+#component=Fe
+  mass=55.845*_AMU_
+  charge=0
+
+#component=Ni
+  mass=58.6934*_AMU_
+  charge=0
+
+#component=FeCO5
+  mass=195.845*_AMU_
+  charge=0
+
+#component=NiCO4
+  mass=170.6934*_AMU_
+  charge=0
+
 #endspecies
