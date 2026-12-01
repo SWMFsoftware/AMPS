@@ -37,6 +37,16 @@ MUTATIONS=(
      'value.external_work_w_m3=0.0;'),
     ('rounded-endpoint-duration','MAT1D08','return profile_.move(position,fixed_dt_s,out);',
      'return profile_.move(position,end-begin,out);'),
+    ('canonical-sample-uses-cartesian-norm','MAT1D08',
+     'return sample_on_ray(detail::scale(er,radius_m),radius_m,er,out);',
+     'return sample(detail::scale(er,radius_m),out);'),
+    ('canonical-map-rechecks-cartesian-norm','MAT1D08',
+     'return map_on_ray(detail::scale(er,final_radius_m),initial_radius_m,final_radius_m,er,out);',
+     'const auto rounded=check_radius(detail::norm(detail::scale(er,final_radius_m)));\n'
+     '    if(!rounded.ok()) return rounded;\n'
+     '    return map_on_ray(detail::scale(er,final_radius_m),initial_radius_m,final_radius_m,er,out);'),
+    ('canonical-map-skips-final-coverage','MAT1D08','if(!final_status.ok()) return final_status;\n    Vector er;',
+     'static_cast<void>(final_status);\n    Vector er;'),
     ('false-ambient-shock-success','MAT1D09','if(!candidate.jump.solver_converged)',
      'candidate.jump=shock::JumpResult{};candidate.jump.upstream=upstream;candidate.jump.downstream=upstream;\n    if(!candidate.jump.solver_converged)'),
     ('partial-sample-write','MAT1D10','ModelStatus sample(const Vector& position,Sample& out) const {',

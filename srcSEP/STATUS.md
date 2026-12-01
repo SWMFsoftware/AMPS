@@ -709,6 +709,56 @@ The Python tree source is a required test dependency for the eventual
 A5 commit. The engine-side FWE27/FWE31 comparisons and the A5.9
 high-precision and tolerance freezes remain open.
 
+**A6 planning (2026-11-30).** The
+[native transaction draft](validation/physics/A6_NATIVE_TRANSACTION_PLAN.md)
+records the user's selection of FTE-Dmumu and the smooth Stage 12 upstream
+with explicit starting particles. It specifies native provider admission,
+rotating-field WKB, one atomic host publication, and live four-spectrum
+restart. A5 closure and isolated Stage 12 native admission are prerequisite
+gates. The draft records the remaining fixture, frame and layout decisions.
+The review revision specifies midpoint material coefficients and geometry,
+cooling-on, one particle clock convention and a certified cap window.
+Independent quadrature checks cover the closed-form WKB parcel and cap
+integrals and the gyrophase/time averages. The frame and cap proposals
+remain open for deck review.
+
+**A6 review follow-up (2026-12-01).** The draft now documents the
+native departure-sampling and chord-focusing limitations. It specifies a
+private midpoint view for each FTE-Dmumu material half-step, smooth
+provider focusing, and independent time and geometry budgets. The
+closed ray formulas and a cap reach bound in the radial material label
+were checked independently. Details are in the
+[A6 review record](validation/physics/A6_NATIVE_TRANSACTION_PLAN.md#11-review-record).
+The subsequent review added a pre-fold pitch check and staged substep
+limits, selected canonical-radius provider and trajectory queries, and
+specified native label encoding and chord error. The current Cartesian
+sampler's endpoint roundoff rejection was reproduced with the Stage 12
+profile. Native acceptance tests for these changes belong to A6.
+
+**A6.1 provider development (2026-12-01).** The shared SWCME core now
+accepts an authoritative radius and ray for Stage 12 sampling and
+radial deformation. `Event::sample_at_radius` checks the event epoch.
+`Profile::map_between_radii` checks both supplied radii and returns the
+deformation and Jacobian. The native label/time history must certify
+the arithmetic for these radii before calling the core.
+MAT1D08 passes 8,786 assertions, including both polarities and both
+closed endpoints, outward-rounded Cartesian projections, and atomic
+rejections at the adjacent exterior radii. The largest scaled map error
+is `2.71e-16` against the existing `512 eps_64` bound. The maintained
+SWCME routine passes 14/14, and the material core passes 10/10 with
+ASan/UBSan and sandbox leak detection disabled. Both builds report identical
+case metrics. The nine untouched cases and the original MAT1D08 metric
+reproduce the `1c8ba65` results. The mutation harness detects 12/12 compiled
+defects, including three endpoint regressions. The shared SEP material
+adapter passes 20/20 in each build. The first strict adapter attempt
+reported a source hash error after a concurrent README edit. The replay
+used the finished source snapshot. See the
+[provider evidence](../test_output/srcSEP/a6-provider.d25DW7/) and
+[commands](../test_output/srcSEP/a6-provider.d25DW7/commands.txt).
+A6 remains open. A5 closure precedes engine-dependent integration and
+isolated native admission. The scored deck, frame and clock bounds, and
+layout decisions remain in the [A6 plan](validation/physics/A6_NATIVE_TRANSACTION_PLAN.md#10-decisions-and-inputs-for-review).
+
 Test placement (2026-11-30). The A4 routine cases FWE01–FWE21 and FWE23 run
 every night in the srcSEP runner, in the source step `finite-wave-energy`
 and in the native `run-tests` step. FWE22 takes over an hour in each layout,

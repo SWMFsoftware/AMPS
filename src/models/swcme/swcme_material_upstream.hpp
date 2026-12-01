@@ -5,6 +5,7 @@
 #include "swcme_shock.hpp"
 #include "swcme_status.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -113,8 +114,33 @@ class Profile {
     return sample_on_ray(position,r,detail::scale(position,1.0/r),out);
   }
 
+  // Material labels supply the authoritative SI radius r = a + U0*tau.
+  // Construct X = r*e_r from that radius and the ray. A rounded Cartesian
+  // projection can have a different norm at the closed coverage boundary.
+  ModelStatus sample_at_radius(double radius_m,const Vector& ray,Sample& out) const {
+    const auto coverage=check_radius(radius_m);
+    if(!coverage.ok()) return coverage;
+    Vector er;
+    const auto direction=unit_ray(ray,er);
+    if(!direction.ok()) return direction;
+    return sample_on_ray(detail::scale(er,radius_m),radius_m,er,out);
+  }
+
  private:
   friend class Event;
+  static ModelStatus unit_ray(const Vector& ray,Vector& er) {
+    if(!detail::finite(ray))
+      return ModelStatus::make(StatusCode::NonFiniteInput,"material upstream ray");
+    const double scale=std::max({std::abs(ray[0]),std::abs(ray[1]),std::abs(ray[2])});
+    if(scale==0.0)
+      return ModelStatus::make(StatusCode::DegenerateVector,"material upstream ray has zero length");
+    // A direction can be represented at any scale. The scaled norm lies
+    // in [1,sqrt(3)], including for finite subnormal or very large input.
+    const Vector scaled{{ray[0]/scale,ray[1]/scale,ray[2]/scale}};
+    er=detail::scale(scaled,1.0/detail::norm(scaled));
+    return ModelStatus::success();
+  }
+
   // A spherical front has an authoritative kinematic radius. Its Cartesian
   // projection can change the recomputed norm by a rounding unit. Surface
   // queries use the checked canonical radius rather than enlarging coverage.
@@ -204,10 +230,44 @@ class Profile {
     // in both directions. Both endpoints bound the whole path. There is no
     // clipped endpoint or fractional sampling step when coverage is missing.
     const Vector er=detail::scale(initial,1.0/a);
+    Motion value;
+    const auto mapped=map_on_ray(elapsed_s==0.0?initial:detail::scale(initial,r/a),a,r,er,value);
+    if(!mapped.ok()) return mapped;
+    const auto rounded_status=check_radius(detail::norm(value.position_m));
+    if(!rounded_status.ok()) return rounded_status;
+    out=value;
+    return ModelStatus::success();
+  }
+
+  // Geometric map between two authoritative radii on one radial parcel.
+  // The caller owns r0 = a + U0*tau0 and r1 = a + U0*tau1 and certifies
+  // the time arithmetic before passing either radius. The constant radial
+  // wind makes r(tau) monotone, so the endpoints bound spatial coverage.
+  ModelStatus map_between_radii(double initial_radius_m,double final_radius_m,
+      const Vector& ray,Motion& out) const {
+    const auto initial_status=check_radius(initial_radius_m);
+    if(!initial_status.ok()) return initial_status;
+    const auto final_status=check_radius(final_radius_m);
+    if(!final_status.ok()) return final_status;
+    Vector er;
+    const auto direction=unit_ray(ray,er);
+    if(!direction.ok()) return direction;
+    return map_on_ray(detail::scale(er,final_radius_m),initial_radius_m,final_radius_m,er,out);
+  }
+
+  bool covers_radius(double r) const {
+    return std::isfinite(r)&&r>=config_.inner_radius_m&&r<=config_.outer_radius_m;
+  }
+
+ private:
+  ModelStatus map_on_ray(const Vector& position,double a,double r,const Vector& er,Motion& out) const {
     const double stretch=r/a;
     Motion value;
-    value.position_m=elapsed_s==0.0?initial:detail::scale(initial,stretch);
+    value.position_m=position;
     value.velocity_m_s=detail::scale(er,config_.wind_m_s);
+    // Derivative of the fixed-duration radial map X = (r/a)*X0.
+    // The radial stretch is 1 and both transverse stretches are r/a,
+    // so F = e_r e_r^T + (r/a)(I - e_r e_r^T) and det(F) = (r/a)^2.
     value.jacobian=stretch*stretch;
     for(std::size_t i=0;i<3;++i) for(std::size_t j=0;j<3;++j) {
       const double radial=er[i]*er[j];
@@ -216,17 +276,10 @@ class Profile {
     if(!detail::finite(value.position_m)||!detail::finite(value.velocity_m_s)||
        !detail::finite(value.deformation)||!std::isfinite(value.jacobian)||value.jacobian<=0.0)
       return ModelStatus::make(StatusCode::NonFiniteResult,"material trajectory deformation");
-    const auto rounded_status=check_radius(detail::norm(value.position_m));
-    if(!rounded_status.ok()) return rounded_status;
     out=value;
     return ModelStatus::success();
   }
 
-  bool covers_radius(double r) const {
-    return std::isfinite(r)&&r>=config_.inner_radius_m&&r<=config_.outer_radius_m;
-  }
-
- private:
   ModelStatus check_radius(double radius) const {
     if(!std::isfinite(radius))
       return ModelStatus::make(StatusCode::NonFiniteInput,"material upstream radius");
@@ -280,6 +333,11 @@ class Event {
   ModelStatus sample(const Vector& position,double epoch,Sample& out) const {
     if(!covers_time(epoch)) return outside_time();
     return profile_.sample(position,out);
+  }
+  // The elapsed epoch is checked independently of the canonical SI radius.
+  ModelStatus sample_at_radius(double radius_m,const Vector& ray,double epoch,Sample& out) const {
+    if(!covers_time(epoch)) return outside_time();
+    return profile_.sample_at_radius(radius_m,ray,out);
   }
   ModelStatus move(const Vector& position,double begin,double end,Motion& out) const {
     if(!covers_time(begin)||!covers_time(end)) return outside_time();
