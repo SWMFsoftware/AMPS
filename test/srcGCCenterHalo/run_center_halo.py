@@ -29,20 +29,32 @@ def main():
     test.add_argument("--faraday", action="store_true")
     test.add_argument("--quiet", action="store_true")
     test.add_argument("--field-refresh", action="store_true")
+    test.add_argument("--case-l", action="store_true")
     parser.add_argument("--physical-unit", choices=("norm", "si"))
     test.add_argument("--amr-probe", action="store_true")
     test.add_argument("--amr-rebuild-probe", action="store_true")
-    parser.add_argument("--baseline", type=Path, help="matching unscaled --faraday run for bitwise weight doubling")
+    test.add_argument("--amr-direct-probe", action="store_true")
+    test.add_argument("--wall-probe", choices=("decimal", "translated"))
+    parser.add_argument("--baseline", type=Path, help="matching unscaled --faraday or --case-l run")
+    parser.add_argument("--compare-np1", type=Path, help="matching one-rank --case-l run")
     parser.add_argument("--build-source-tree", type=Path,
                         help="AMPS source checkout used to build the supplied executable")
     args = parser.parse_args()
-    amr = args.amr_probe or args.amr_rebuild_probe
+    amr = args.amr_probe or args.amr_rebuild_probe or args.amr_direct_probe
     if args.physical_unit and (amr or args.production):
         parser.error("--physical-unit selects the equivalent smoke or accompanies --faraday/--quiet")
-    if args.baseline is not None and not args.faraday:
-        parser.error("--baseline requires --faraday")
+    if args.baseline is not None and not (args.faraday or args.case_l):
+        parser.error("--baseline requires --faraday or --case-l")
+    if args.case_l and (args.boundary != "periodic" or args.ranks not in (1, 2) or not args.physical_unit):
+        parser.error("--case-l requires periodic NORM or SI, one or two ranks, and --physical-unit")
+    if args.case_l and args.ranks == 2 and args.compare_np1 is None:
+        parser.error("two-rank --case-l requires --compare-np1")
+    if args.compare_np1 is not None and not (args.case_l and args.ranks == 2):
+        parser.error("--compare-np1 requires two-rank --case-l")
     if args.field_refresh and (args.boundary != "periodic" or args.physical_unit):
         parser.error("--field-refresh requires the periodic NORM executable")
+    if args.wall_probe and args.boundary != "bounded":
+        parser.error("--wall-probe requires a bounded executable")
 
     exe = args.executable.resolve(strict=True)
     config = args.compile_input.resolve(strict=True)
@@ -55,10 +67,18 @@ def main():
     root = app.parents[1]
     build_root = args.build_source_tree or root
     command = [args.mpiexec, "-n", str(args.ranks), str(exe)]
-    if args.field_refresh:
+    if args.wall_probe:
+        command.append(f"--{args.wall_probe}-wall-probe")
+        scorer = None
+        scope = "GCV-02 decimal wall topology and affine gather witness"
+    elif args.field_refresh:
         command.append("--field-refresh")
         scorer = app / "check_field_refresh.py"
         scope = "GCV-02 periodic field-only refresh witness"
+    elif args.case_l:
+        command.append("--case-l-double" if args.baseline else "--case-l")
+        scorer = app / "check_case_l.py"
+        scope = "GCV-02 case L periodic LAGGED deposit and current"
     elif args.faraday or args.quiet:
         command.append("--quiet" if args.quiet else "--faraday-double" if args.baseline else "--faraday")
         scorer = app / "check_faraday.py"
@@ -68,7 +88,10 @@ def main():
         scorer = app / "check_production.py"
         scope = "GCV-02 physically equivalent unit smoke" if args.physical_unit else "GCV-02 production S2 smoke"
     elif amr:
-        command.append("--amr-rebuild-probe" if args.amr_rebuild_probe else "--amr-probe")
+        if args.amr_direct_probe:
+            command.append("--amr-direct-probe")
+        else:
+            command.append("--amr-rebuild-probe" if args.amr_rebuild_probe else "--amr-probe")
         scorer = None
         scope = "GCV-02 N-AMR topology guard"
     else:
@@ -91,7 +114,7 @@ def main():
         "particle_source": "none (vacuum field fixture)" if args.field_refresh else "deterministic dyadic vectors",
         "started_utc": datetime.now(timezone.utc).isoformat(),
     }
-    if args.production or args.quiet or args.faraday or args.field_refresh or args.physical_unit or amr:
+    if args.production or args.quiet or args.faraday or args.field_refresh or args.physical_unit or amr or args.wall_probe:
         manifest["production_driver_sha256"] = sha256(build_root / "test/srcGCCenterHalo/production_smoke.h")
         manifest["magnetization_source_sha256"] = sha256(build_root / "src/pic/ecsim/gc_magnetization.h")
         manifest["ecsim_solver_sha256"] = sha256(build_root / "src/pic/pic_field_solver_ecsim.cpp")
@@ -99,6 +122,10 @@ def main():
         manifest["additional_driver_sha256"] = sha256(build_root / "test/srcGCCenterHalo/production_faraday.h")
     if args.field_refresh:
         manifest["additional_driver_sha256"] = sha256(build_root / "test/srcGCCenterHalo/field_refresh.h")
+    if args.case_l:
+        manifest["additional_driver_sha256"] = sha256(build_root / "test/srcGCCenterHalo/case_l.h")
+        manifest["particle_source"] = "one electron per cell centre with deterministic parallel sine profile"
+        manifest["magnetic_history_source"] = "prescribed identical old and current B buffers"
     if args.faraday:
         manifest["random_seed"] = hex(0x8b972c40d63f2985)
     if args.physical_unit:
@@ -112,6 +139,8 @@ def main():
             code = 127
     manifest.update(exit_code=code, finished_utc=datetime.now(timezone.utc).isoformat())
     (directory / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if args.case_l:
+        (directory / "exit_code").write_text(f"{code}\n")
     if amr:
         log = (directory / "stdout.log").read_text() + (directory / "stderr.log").read_text()
         ranks = list(directory.glob("center-production-rank-*.txt"))
@@ -120,11 +149,17 @@ def main():
         layouts = set(mesh_records)
         count = sum(record[0] == "P" for record in records)
         geometry = len(layouts) == 1 and len(ranks) == len(mesh_records) == args.ranks and count == 1
+        if args.amr_direct_probe:
+            controls = [record for record in records if record[0] == "C"]
+            geometry = geometry and controls == [["C", "2"]] * args.ranks
         typed = (code != 0 and "NonUniformResolution" in log and "sigsegv" not in log.lower()
                  and "segmentation fault" not in log.lower())
         status = "PASS" if typed and geometry else "FAIL" if geometry else "ERROR"
+        entry = "UpdateBlockTable" if args.amr_rebuild_probe else "ECSIM::BuildMatrix"
+        if args.amr_direct_probe:
+            entry = "ECSIM::GetGCMagneticFieldAndGradient"
         result = {"scope": scope, "status": status, "exit_code": code, "typed_guard": typed,
-                  "entry_point": "UpdateBlockTable" if args.amr_rebuild_probe else "ECSIM::BuildMatrix",
+                  "entry_point": entry,
                   "recorded_marker_count": count, "level_pairs_and_marker_position": sorted(layouts)}
         (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         print(f"N-AMR np{args.ranks}: {status}")
@@ -135,7 +170,28 @@ def main():
         print(f"{args.boundary} np{args.ranks}: ERROR (see {directory / 'stderr.log'})", file=sys.stderr)
         return 2
 
+    if args.wall_probe:
+        traces = sorted(directory.glob("center-production-rank-*.txt"))
+        records = [line.split() for trace in traces for line in trace.read_text().splitlines()]
+        metrics = [tuple(map(float, row[1:])) for row in records if row[0] == "T"]
+        gathers = sum(row[0] == "F" for row in records)
+        complete = len(traces) == len(metrics) == args.ranks and gathers == 360
+        complete = complete and all(len(row) == 4 and row[:2] == (4, 4) for row in metrics)
+        result = {"scope": scope, "status": "PASS" if complete else "ERROR", "gathers": gathers}
+        if complete:
+            result.update(max_field_error=max(row[2] for row in metrics),
+                          max_derivative_error=max(row[3] for row in metrics))
+        (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        return 0 if complete else 2
+
     verify = [sys.executable, "-B", scorer, directory]
+    if args.case_l:
+        verify += ["--physical-unit", args.physical_unit, "--out", directory / "result.json"]
+        if args.baseline:
+            verify += ["--baseline", args.baseline.resolve(strict=True)]
+        if args.compare_np1:
+            verify += ["--layout", args.compare_np1.resolve(strict=True)]
+        return subprocess.run(verify).returncode
     if not args.field_refresh:
         verify.append(args.boundary)
     verify.append(str(args.ranks))

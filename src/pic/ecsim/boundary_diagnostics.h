@@ -58,9 +58,12 @@ struct CallbackChange {
   double maxField=0.0;
   bool called=false;
   bool finite=true;
+  // A callback can be registered and invoked even when that field storage
+  // is absent, for example a corner-B callback in a centre-B build.
+  bool storageAvailable=false;
 
   double RelativeChange() const {
-    if (!finite) return std::numeric_limits<double>::quiet_NaN();
+    if (!storageAvailable || !finite) return std::numeric_limits<double>::quiet_NaN();
     return maxField>0.0 ? maxChange/maxField : 0.0;
   }
 };

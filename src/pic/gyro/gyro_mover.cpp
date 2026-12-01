@@ -177,6 +177,7 @@ constexpr std::size_t StateBytes=FlagsOffset+1;
 constexpr unsigned char VelocityCommitted=1,DirectionPrepared=2;
 long int Offset=-1;
 double PreviousDt=0.0;
+bool ParticleOnlyRestart=false;
 
 [[noreturn]] void Invalid(const char* message) {
   exit(__LINE__,__FILE__,message);
@@ -186,6 +187,17 @@ double PreviousDt=0.0;
 void RequireStorage(const ParticleBuffer::byte* particle) {
   if (!particle || Offset<0)
     Invalid("Error: ECSIM GC DBDT UnregisteredParticleStorage");
+}
+
+void RequireFieldHistorySource() {
+  if (ParticleOnlyRestart)
+    Invalid("Error: ECSIM GC DBDT ParticleOnlyRestartMissingPrescribedHistory");
+}
+
+void SetMagneticHistoryInterval(double previousDt) {
+  if (!std::isfinite(previousDt) || !(previousDt>0.0))
+    Invalid("Error: ECSIM GC DBDT InvalidPreviousTimeStep");
+  PreviousDt=previousDt;
 }
 }
 
@@ -201,16 +213,32 @@ std::uint64_t ParticleLayoutTag() {
 }
 
 void DeclareMagneticHistory(double previousDt) {
-  if (!std::isfinite(previousDt) || !(previousDt>0.0))
-    Invalid("Error: ECSIM GC DBDT InvalidPreviousTimeStep");
-  PreviousDt=previousDt;
+  RequireFieldHistorySource();
+  SetMagneticHistoryInterval(previousDt);
 }
 
 void InvalidateMagneticHistory() {
+  // Generic field initialization cannot certify the provenance of the
+  // two levels used by a resumed particle population.
   PreviousDt=0.0;
 }
 
+void MarkParticleOnlyRestart() {
+  InvalidateMagneticHistory();
+  ParticleOnlyRestart=true;
+}
+
+void RestorePrescribedMagneticHistory(double previousDt) {
+  if (!ParticleOnlyRestart)
+    Invalid("Error: ECSIM GC DBDT PrescribedRestoreRequiresParticleRestart");
+  // This entry point trusts the prescribed-field provider to verify time
+  // labels and install both levels independently of the particle file.
+  SetMagneticHistoryInterval(previousDt);
+  ParticleOnlyRestart=false;
+}
+
 double CheckMagneticHistory(double dt) {
+  RequireFieldHistorySource();
   if (!(PreviousDt>0.0)) Invalid("Error: ECSIM GC DBDT MissingMagneticHistory");
   // The discrete work and lag have the fixed step qualified by G-2b.
   // Never divide an old magnetic increment by a different time interval.
@@ -258,6 +286,8 @@ void RegisterParticleData() {}
 std::uint64_t ParticleLayoutTag() {return 0;}
 void DeclareMagneticHistory(double) {}
 void InvalidateMagneticHistory() {}
+void MarkParticleOnlyRestart() {}
+void RestorePrescribedMagneticHistory(double) {}
 double CheckMagneticHistory(double dt) {return dt;}
 void CommitGCVelocity(ParticleBuffer::byte*,const double[3]) {}
 #endif
@@ -965,6 +995,7 @@ namespace {
     case Status::NonPositiveBstarPar: return "NonPositiveBstarPar";
     case Status::NonFiniteInput:      return "NonFiniteInput";
     case Status::NonFiniteOutput:     return "NonFiniteOutput";
+    case Status::ReversedMagneticDirectionHistory: return "ReversedMagneticDirectionHistory";
     }
 
     return "Unknown";
@@ -1118,6 +1149,9 @@ int PIC::GYROKINETIC::Mover_ECSIM_ImplicitWithStencilCache(long int ptr,double d
   const double theta=FS::theta;
   const bool polarization=GCI::PolarizationEnabled;
   FS::CheckGuidingCenterTheta();
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  Dbdt::CheckMagneticHistory(dt);
+#endif
 
   if (!(fabs(dtTotal-dt)<=1.0e-12*fabs(dt))) {
     snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): species %d at x=(%.17e,%.17e,%.17e): the requested interval dtTotal=%.17e "

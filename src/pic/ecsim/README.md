@@ -633,3 +633,36 @@ nightly regression.
   order of `MultiplyVector`, reproduces ρ exactly at np 1. An
   extended-precision recomputation differs by up to 1e-2 at ρ ≈ 1e-14 (see the
   rounding floor in §5.4).
+
+## Bounded electric-field publication with guiding-centre species
+
+The standalone bounded ECSIM GC path follows the matrix's corner ownership
+on the supported uniform mesh. In an interior direction a block supplies its
+indices `[0,N)` so the block across the positive face supplies the shared
+corner. At a physical high face the last block also supplies index `N`.
+Apply the rule on each axis to select the sender for every high face, edge
+and vertex. The application supplies physical boundary values on adjacent
+owned blocks in its E callbacks. When multiple boundary faces meet, the
+application uses its boundary precedence to set one value at the shared corner.
+
+The MPI block exchange sends exactly the two electric vectors for each
+selected corner. The solver publishes \(E^{n+\theta}\) on its authoritative
+corners, publishes the imposed half-step value after the callback before
+Faraday, and republishes the half-step after its second callback before the
+E advance. The advance applies
+\(E^{n+1}=[E^{n+\theta}-(1-\theta)E^n]/\theta\) on the lower corners of real
+cells. The physical callback supplies the final boundary values and the
+exchange publishes them before particle consumers and the next deposit
+snapshot. The initial and topology-change publication precedes the first
+deposit snapshot on that mesh. The saved \(E^n\) in that snapshot has its
+own generation. Current, mass and other associated data have separate
+exchange paths. Each publication is a collective in the active bounded GC
+step, including ranks without a local physical boundary callback.
+
+In the D23-c callback report, invocation and field storage availability
+are separate properties. A centre-B run can invoke a corner-B callback
+with no allocated corner magnetic vector. That invocation has
+`storage_available=0` and no relative field change. The centre-B report
+reads the magnetic allocation at `CurrentBOffset` as selected by the
+caller. Electric reports use `CurrentEOffset` or `OffsetE_HalfTimeStep`
+according to the callback stage.

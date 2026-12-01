@@ -53,11 +53,15 @@ namespace GYROKINETIC {
     void RegisterParticleData();
     std::uint64_t ParticleLayoutTag();
 
-    // A direct or restarted application must install both magnetic time
-    // levels before declaring the interval separating them, in code time
-    // units. The solver declares subsequent intervals after UpdateB.
+    // A fresh application installs both magnetic levels before declaring
+    // their separating interval in code time units. UpdateB declares later
+    // intervals. A native particle-only load lacks both field levels. Only
+    // a prescribed-field driver with independently established B^n and
+    // B^{n-1} can explicitly rearm that history after the load.
     void DeclareMagneticHistory(double previousDt);
     void InvalidateMagneticHistory();
+    void MarkParticleOnlyRestart();
+    void RestorePrescribedMagneticHistory(double previousDt);
     double CheckMagneticHistory(double dt);
 
     // D34 velocity from the actual transport geometry, excluding linear

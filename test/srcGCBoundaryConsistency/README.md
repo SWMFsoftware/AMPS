@@ -48,7 +48,31 @@ or centre buffers on the current rank. The relative change is
 \(\max \lVert F_{\mathrm{after}}-F_{\mathrm{before}}\rVert_2 /
 \max \lVert F\rVert_2\), where the denominator spans both levels. The
 fixture reduces the two maxima independently and verifies them against
-the full trace. The compact collector adds no MPI exchange.
+the full trace. The compact collector adds no MPI exchange. The trailing
+availability flag in a `W` record identifies allocated field storage. The
+test invokes the corner-B callback in a centre-B run with `called=1` and
+`available=0`. Its three data placeholders must be zero, and its relative
+change is undefined. Old archived compact records remain readable.
+
+The optional B1 `--owned-e-callbacks` run writes the prescribed drive on
+owned blocks. For each of the four E callbacks it captures the raw upper
+x-face field independently from each allocated block, including ghost
+blocks. The checker reconstructs the unique owner from the 2-by-2-by-2
+block grid, requires all physical coordinates from that owner, and compares
+all copied vectors bitwise. At four ranks the trace must contain routed
+face, edge and vertex coordinates. The normal GCV-19 numerical criteria
+also run. `U` records carry the stage, time step, origin block, its owner,
+coordinate and actual field value.
+
+The NORM FN/B1 runs at one and four ranks passed with 8,000 and 32,000
+matching views across 20 steps. Restoring the previous bounded exchange
+in a separate executable produced a stale copy on rank zero at the first
+solved half-step callback. [Linked comparison](../../test_output/gc_pic/phase2-gap-corrections.sKwCyQ/boundary-FN-B1-owner-np4/result.json) · [Planted fault](../../test_output/gc_pic/phase2-gap-corrections.sKwCyQ/bounded-e-publication-negative/np4-control/result.json)
+
+The runner retains its launcher and checker logs, the supplied build
+identity, executable and input hashes, and the checker hash. It writes
+`ERROR` for missing prerequisites, MPI failure or an unusable checker
+result. A complete scored comparison keeps the checker's verdict.
 
 `check.py` implements the following in code and solver units with the
 proper conversions. It obtains the magnetic field by centre CIC with
@@ -252,5 +276,7 @@ inlet, particle exchange, owner validation and deposit. The hit starts at
 the low x face and intersects a sphere at the first point on the chord.
 It requires one absorbing callback, the inlet-stage charge, energy and
 momentum, and zero deposited markers. The displaced miss requires one
-accepted deposit and no surface loss. Prescribed `B^n=1/2` and
-`B^{n+1}=1` along x distinguish the contact's magnetic time level.
+accepted deposit and no surface loss. The prescribed levels match at
+static admission. The instrumented hit sets the unused `B^n=1/2` after
+the crossing record, and the miss does so after the accepted verdict.
+The contact and deposit must still use `B^{n+1}=1` along x.

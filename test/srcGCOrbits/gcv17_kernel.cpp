@@ -32,6 +32,28 @@ Vector Cross(const Vector& a,const Vector& b) {
   return {a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]};
 }
 
+void CheckHistory() {
+  constexpr double dt=0.25,angle=0.25;
+  const double field[3]={2,0,0};
+  const double rotated[3]={3*std::cos(angle),-3*std::sin(angle),0};
+  const double zero[3]={0,0,0};
+  const double invalid[3]={std::numeric_limits<double>::quiet_NaN(),0,0};
+  const double oblique[3]={2,-3,7},reversed[3]={-10,15,-35};
+  const double resolvable[3]={-2,0x1p-42,0};
+  double rate[3];
+  Require(ComputeTangentDirectionRate(field,field,dt,rate)==Status::Success &&
+      rate[0]==0 && rate[1]==0 && rate[2]==0,"constant direction must have zero rate");
+  Require(ComputeTangentDirectionRate(field,rotated,dt,rate)==Status::Success &&
+      std::abs(rate[1]-std::sin(angle)/dt)<1.0e-15,"resolved regular planar turn");
+  Require(ComputeTangentDirectionRate(oblique,reversed,dt,rate)==Status::ReversedMagneticDirectionHistory,
+      "oblique reversal with unequal magnitudes");
+  Require(ComputeTangentDirectionRate(field,zero,dt,rate)==Status::ZeroMagneticField,"zero previous field");
+  Require(ComputeTangentDirectionRate(field,invalid,dt,rate)==Status::NonFiniteInput,"nonfinite previous field");
+  Require(ComputeTangentDirectionRate(field,resolvable,dt,rate)==Status::Success && rate[1]!=0.0,
+      "distinguish a resolvable near-antiparallel pair from the arithmetic reversal guard");
+  std::puts("GCV-17 kernel magnetic history PASS");
+}
+
 void CheckResponse(bool polarization) {
   constexpr double dt=0.17,theta=0.5,q=-1.3,m=0.8,v=0.65,mu=0.23;
   const double B[3]={0,0,2}, previousB[3]={-3,0,4};
@@ -88,6 +110,7 @@ void CheckResponse(bool polarization) {
 }
 
 int main() {
+  CheckHistory();
   CheckResponse(false);
   CheckResponse(true);
 }

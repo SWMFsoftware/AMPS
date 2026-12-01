@@ -239,6 +239,9 @@ namespace GCV04 {
   double X0CliValue[3]={0.0,0.0,0.0};
   bool OmitMagneticHistory=false,OmitCommittedVelocity=false;
   bool RestartRotatingMarker=false,OmitRestartHistory=false;
+  bool UnprovenRestartHistory=false;
+  enum class HistoryFault {None,Reversed,Zero,Swapped,WrongInterval};
+  HistoryFault RotatingHistoryFault=HistoryFault::None;
   FILE* RotatingTrace=nullptr;
 
   // case s (addendum A2): the registered sphere and the records of its interaction callback on this process
@@ -524,6 +527,12 @@ void WriteFields(FieldWrite mode=FieldWrite::All) {
           Bprev[BxOffsetIndex]=fx.B0*std::cos(fx.rotationPhase-phaseStep);
           Bprev[ByOffsetIndex]=fx.B0*std::sin(fx.rotationPhase-phaseStep);
           Bprev[BzOffsetIndex]=0.0;
+          if (RotatingHistoryFault==HistoryFault::Reversed || RotatingHistoryFault==HistoryFault::Zero) {
+            const double factor=RotatingHistoryFault==HistoryFault::Reversed ? -1.0 : 0.0;
+            for (int d=0;d<3;++d) Bprev[d]=factor*Bcur[d];
+          }
+          if (RotatingHistoryFault==HistoryFault::Swapped)
+            for (int d=0;d<3;++d) std::swap(Bcur[d],Bprev[d]);
         }
         else Bprev[BxOffsetIndex]=B[0],Bprev[ByOffsetIndex]=B[1],Bprev[BzOffsetIndex]=B[2];
       }
@@ -561,7 +570,7 @@ void WriteFields(FieldWrite mode=FieldWrite::All) {
 // ECSIM SetIC callback used by the production Init_IC()
 void SetIC() {WriteFields();}
 
-void CheckRotatingMagneticBuffers() {
+void CheckRotatingMagneticBuffers(bool record=true) {
   using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
   using namespace GCV04;
   const double phases[2]={fx.rotationPhase,fx.rotationPhase-fx.rotationRate*fx.dt};
@@ -585,7 +594,7 @@ void CheckRotatingMagneticBuffers() {
         }
   }
   if (error>1.0e-12) exit(__LINE__,__FILE__,"GCV-17 magnetic buffers differ from the prescribed Faraday history");
-  fprintf(RotatingTrace,"B %d %.17e\n",CurrentStep,error);
+  if (record) fprintf(RotatingTrace,"B %d %.17e\n",CurrentStep,error);
 }
 
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
@@ -908,10 +917,17 @@ void RoundTripRotatingMarker() {
   Dbdt::ReadCommittedGCVelocity(PB::GetParticleDataPointer(markerCell()),after);
   if (std::memcmp(before,after,sizeof(before))!=0)
     exit(__LINE__,__FILE__,"GCV-17 restart changed the committed GC velocity");
-  // This is a particle-only checkpoint. The fixture retains both
-  // independently verified magnetic levels and redeclares their interval.
-  // The negative control leaves the restart invalidation in force.
-  if (!GCV04::OmitRestartHistory) Dbdt::DeclareMagneticHistory(GCV04::fx.dt);
+  // A particle checkpoint does not restore field history. This prescribed
+  // fixture retains the analytic buffers and verifies their ordered time
+  // levels independently of the particle file before explicitly rearming.
+  if (GCV04::UnprovenRestartHistory) {
+    Dbdt::InvalidateMagneticHistory();  // same history reset as field initialization
+    Dbdt::DeclareMagneticHistory(GCV04::fx.dt);
+  }
+  if (!GCV04::OmitRestartHistory) {
+    CheckRotatingMagneticBuffers(false);
+    Dbdt::RestorePrescribedMagneticHistory(GCV04::fx.dt);
+  }
   printf("GCV-17: native particle restart retained the committed GC velocity at step %d\n",GCV04::CurrentStep);
 }
 #endif
@@ -1111,6 +1127,12 @@ int main(int argc,char **argv) {
     else if (strcmp(argv[i],"-gcv17-restart")==0) GCV04::RestartRotatingMarker=true;
     else if (strcmp(argv[i],"-gcv17-omit-restart-history")==0)
       GCV04::RestartRotatingMarker=GCV04::OmitRestartHistory=true;
+    else if (strcmp(argv[i],"-gcv17-unproven-restart-history")==0)
+      GCV04::RestartRotatingMarker=GCV04::UnprovenRestartHistory=true;
+    else if (strcmp(argv[i],"-gcv17-reverse-history")==0) GCV04::RotatingHistoryFault=GCV04::HistoryFault::Reversed;
+    else if (strcmp(argv[i],"-gcv17-zero-history")==0) GCV04::RotatingHistoryFault=GCV04::HistoryFault::Zero;
+    else if (strcmp(argv[i],"-gcv17-swap-history")==0) GCV04::RotatingHistoryFault=GCV04::HistoryFault::Swapped;
+    else if (strcmp(argv[i],"-gcv17-wrong-history-dt")==0) GCV04::RotatingHistoryFault=GCV04::HistoryFault::WrongInterval;
     else exit(__LINE__,__FILE__,"GCV-04 ERROR: unknown command-line argument");
   }
   if (GCV04::CaseName==NULL) exit(__LINE__,__FILE__,"GCV-04 ERROR: -case is required");
@@ -1133,10 +1155,13 @@ int main(int argc,char **argv) {
   if ((GCV04::eSpec<0)||(GCV04::eSpec>=PIC::nTotalSpecies)) exit(__LINE__,__FILE__,"GCV-04 ERROR: no electron species");
   BuildFixture();
   const bool rotating=GCV04::fx.c->field==GCV04::FieldRotating;
-  if (!rotating && (GCV04::OmitMagneticHistory || GCV04::OmitCommittedVelocity || GCV04::RestartRotatingMarker))
+  const auto historyFault=GCV04::RotatingHistoryFault;
+  const bool historyControl=GCV04::OmitMagneticHistory || GCV04::OmitCommittedVelocity ||
+      GCV04::RestartRotatingMarker || historyFault!=GCV04::HistoryFault::None;
+  if (!rotating && historyControl)
     exit(__LINE__,__FILE__,"GCV-17 controls require case e17");
 #if _PIC_GC_DBDT_MODE_ != _PIC_GC_DBDT_MODE__LAGGED_
-  if (GCV04::OmitMagneticHistory || GCV04::OmitCommittedVelocity || GCV04::RestartRotatingMarker)
+  if (historyControl)
     exit(__LINE__,__FILE__,"GCV-17 history controls require a LAGGED build");
 #endif
 
@@ -1206,8 +1231,13 @@ int main(int argc,char **argv) {
     fprintf(GCV04::RotatingTrace,"# GCV-17 %s %d %.17e %.17e %.17e\n",
         GCV04::UnitMode,GCV04::fx.nsteps,GCV04::fx.dt*GCV04::fx.rotationRate,
         GCV04::fx.vperp0,GCV04::fx.vperp0/GCV04::fx.rotationRate);
-    CheckRotatingMagneticBuffers();
-    if (!GCV04::OmitMagneticHistory) PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(GCV04::fx.dt);
+    // These two controls exercise the production deposit before it can
+    // prepare a lag. The independent labelled-buffer check handles the
+    // swapped pair, which is finite and cannot be identified by angle alone.
+    if (historyFault!=GCV04::HistoryFault::Reversed && historyFault!=GCV04::HistoryFault::Zero)
+      CheckRotatingMagneticBuffers();
+    if (!GCV04::OmitMagneticHistory) PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(
+        historyFault==GCV04::HistoryFault::WrongInterval ? 2.0*GCV04::fx.dt : GCV04::fx.dt);
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
     PIC::GYROKINETIC::Dbdt::ObserveTransport=ObserveRotatingTransport;
 #endif

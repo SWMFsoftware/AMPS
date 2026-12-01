@@ -306,6 +306,7 @@ class Trace:
         self.pushes = {}
         self.events = {}
         self.compact = {}
+        self.upper = {}
         self.shared_seen = set()
 
     def field(self, kind, stage, size):
@@ -355,7 +356,9 @@ def records(paths):
     with ExitStack() as stack:
         streams = [stack.enter_context(path.open()) for path in paths]
         groups = zip_longest(*(trace_groups(stream) for stream in streams))
-        headers = next(groups)
+        headers = next(groups, None)
+        if headers is None or any(not header for header in headers):
+            raise ValueError("missing trace header on one or more ranks")
         metadata = None
         has_compact = None
         for rank, header in enumerate(headers):
@@ -632,12 +635,25 @@ def check_transition(frame, header, constants, generation, newest, wrong_pair):
         callback[name] = max_norm(last[boundary] - first[boundary])
         if header["compact"]:
             compact = [frame.compact[rank, slot] for rank in range(header["ranks"])]
+            available = compact[0][5]
+            if any(entry[5] != available for entry in compact):
+                raise ValueError(f"{name} ranks disagree on field storage")
+            if not available:
+                # A centre-B build still calls the optional corner callback.
+                # Its unallocated corner-B slot cannot be scored as an E
+                # change. Require a call record with no aliased field data.
+                if "corner_B" not in name or np.any(first) or np.any(last) or any(
+                        (called, finite, change, scale) != (1, 1, 0.0, 0.0) or not math.isnan(relative)
+                        for called, finite, change, scale, relative, _ in compact):
+                    raise ValueError(f"{name} invalid unavailable-field report")
+                callback_relative[name] = None
+                continue
             max_change, max_field = (max(entry[i] for entry in compact) for i in (2, 3))
             expected_scale = max(max_norm(first[boundary]), max_norm(last[boundary]))
             if not math.isclose(max_change, callback[name], rel_tol=16*U) or not math.isclose(
                     max_field, expected_scale, rel_tol=16*U):
                 raise ValueError(f"{name} compact maxima disagree with recorded fields")
-            for called, finite, change, scale, relative in compact:
+            for called, finite, change, scale, relative, _ in compact:
                 if (called, finite) != (1, 1) or relative != (change / scale if scale else 0.0):
                     raise ValueError(f"{name} invalid per-rank compact sample")
             callback_relative[name] = max_change / max_field if max_field else 0.0
@@ -733,13 +749,48 @@ def check_transition(frame, header, constants, generation, newest, wrong_pair):
     }
 
 
-def evaluate(paths, wrong_pair, magnetic_pair="l1"):
+def check_upper_face(frame, header):
+    """Compare independent per-block views after the four E callback stages."""
+    n = header["cells"]
+    b = n // 2  # the linked boundary fixture has two blocks per direction
+    width = n + 1
+    stages = (6, 10, 16, 18)
+    authoritative = {}
+    replica_classes = set()
+    nonzero = False
+    for (stage, step, observer, origin, owner, key), value in frame.upper.items():
+        if stage not in stages or step != frame.events[stage] or key % width != n:
+            raise ValueError("malformed upper-face field observation")
+        y, z = key // width % width, key // width**2
+        # For transverse indices keep the positive-side lower corner except
+        # at the domain maximum, where the last block owns index N.
+        canonical = b + width*(min(y//b*b, n-b) + width*min(z//b*b, n-b))
+        if observer == owner and origin == canonical:
+            record_once(authoritative, (stage, key), value)
+            nonzero |= any(value)
+        if observer != owner:
+            replica_classes.add(int(y in (0, n))+int(z in (0, n)))
+    face = [n+width*(y+width*z) for y, z in product(range(width), repeat=2)]
+    if set(authoritative) != set(product(stages, face)):
+        raise ValueError("incomplete upper-face owner coverage")
+    if header["ranks"] > 1 and replica_classes != {0, 1, 2}:
+        raise ValueError("upper-face witness lacks routed face, edge or vertex copies")
+    if not nonzero:
+        raise ValueError("upper-face drive did not produce a nonzero value")
+    for (stage, step, observer, origin, owner, key), value in frame.upper.items():
+        if tuple(map(bits, value)) != tuple(map(bits, authoritative[stage, key])):
+            raise NumericFailure(f"step {step} stage {stage}: stale upper-face E at {key} on rank {observer}")
+    return len(frame.upper)
+
+
+def evaluate(paths, wrong_pair, magnetic_pair="l1", owned_e=False):
     pending = {}
     constants = {}
     results = []
     header = None
     complete = None
     changed_deposits = 0
+    upper_observations = 0
     previous_production_e = None
     for rank, (tag, *data) in records(paths):
         if tag == "A":
@@ -775,6 +826,8 @@ def evaluate(paths, wrong_pair, magnetic_pair="l1"):
                 for g in previous:
                     old = pending.pop(g)
                     if 9 in old.events:
+                        if owned_e:
+                            upper_observations += check_upper_face(old, header)
                         results.append(check_transition(old, header, constants,
                                                         g, generation, wrong_pair))
             if stage == 1:
@@ -811,7 +864,21 @@ def evaluate(paths, wrong_pair, magnetic_pair="l1"):
             record_once(f.corners, (rank, int(data[1])), floats(data[2:]))
         elif tag == "W":
             slot, called, finite = map(int, data[1:4])
-            record_once(f.compact, (rank, slot), (called, finite, *floats(data[4:])))
+            # Older captures omit the availability bit and retain their
+            # original compact-comparison semantics on replay.
+            if len(data) not in (7, 8):
+                raise ValueError("malformed compact boundary callback record")
+            available = int(data[7]) if len(data) == 8 else 1
+            if available not in (0, 1):
+                raise ValueError("invalid callback storage flag")
+            change, scale = floats(data[4:6])
+            relative = number(data[6]) if available else float.fromhex(data[6])
+            record_once(f.compact, (rank, slot), (called, finite, change, scale, relative, available))
+        elif tag == "U":
+            if len(data) != 9:
+                raise ValueError("malformed upper-face field observation")
+            stage, step, origin, owner, key = map(int, data[1:6])
+            record_once(f.upper, (stage, step, rank, origin, owner, key), floats(data[6:]))
         else:
             k = tuple(map(int, data[1:3]))
             if tag == "R":
@@ -865,6 +932,8 @@ def evaluate(paths, wrong_pair, magnetic_pair="l1"):
                 ranks=header["ranks"], compact_callbacks=bool(header["compact"]))
     if magnetic_pair == "s2":
         case["magnetic_pair"] = magnetic_pair
+    if owned_e:
+        case["upper_face_observations"] = upper_observations
     return dict(status="FAIL" if failures else "PASS", failures=failures,
                 scores=scores, tolerance=LIMIT, gated=gated, case=case,
                 transitions=results, changed_deposit_fields=changed_deposits)
@@ -880,10 +949,12 @@ def main():
                         help="negative control selecting the end-of-step deposit")
     parser.add_argument("--electric-advance-only", action="store_true",
                         help="check the UpdateE time-level equation on all saved rank replicas")
+    parser.add_argument("--owned-e-callbacks", action="store_true",
+                        help="require the upper-face owner/replica observations")
     args = parser.parse_args()
     try:
         result = (verify_electric_advance(args.trace, args.magnetic_pair) if args.electric_advance_only
-                  else evaluate(args.trace, args.shift_deposit, args.magnetic_pair))
+                  else evaluate(args.trace, args.shift_deposit, args.magnetic_pair, args.owned_e_callbacks))
     except NumericFailure as exc:
         result = {"status": "FAIL", "reason": str(exc)}
     except (ValueError, KeyError, IndexError, OSError) as exc:

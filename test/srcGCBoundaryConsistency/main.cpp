@@ -249,7 +249,7 @@ void SetBoundaryE(int offset,double timeInSteps) {
     if ((Run.bc=="FM" || Run.bc=="FN") && !xFace) return;
     auto *E=Electric(node,offset);
     E[0]=0; E[1]=xFace ? applied : 0.0; E[2]=0;
-  },true);
+  },std::getenv("AMPS_GCV19_OWNED_E_CALLBACKS")==nullptr);
 }
 
 void BoundaryCurrentE() {
@@ -327,7 +327,14 @@ void WriteFields(std::uint64_t generation,Observe::Stage stage) {
     const int offset=(stage==Observe::Stage::DepositSnapshot) ? FS::OffsetE_DepositSnapshot : FS::CurrentEOffset;
     const auto *e=Electric(node,offset);
     const auto *half=Electric(node,FS::OffsetE_HalfTimeStep);
+#if _PIC_FIELD_SOLVER_B_MODE_ == _PIC_FIELD_SOLVER_B_CORNER_BASED_
     const auto *Bc=Electric(node,FS::OffsetB_corner+FS::CurrentBOffset);
+#else
+    // The trace keeps three placeholder columns for the archived format.
+    // The W record marks this field unavailable and the scorer checks that
+    // these columns cannot contain the current or half-step electric field.
+    const double Bc[3]={0.0,0.0,0.0};
+#endif
     std::fprintf(trace,"E %llu %d %d %a %a %a %a %a %a %a %a %a\n",
         static_cast<unsigned long long>(generation),stageId,entry.first,e[0],e[1],e[2],half[0],half[1],half[2],Bc[0],Bc[1],Bc[2]);
     if (stage==Observe::Stage::AfterAssembly) {
@@ -400,6 +407,29 @@ void FieldEvent(Observe::Stage stage,std::uint64_t generation) {
     });
   }
   WriteFields(generation,stage);
+  if (std::getenv("AMPS_GCV19_OWNED_E_CALLBACKS") &&
+      (stage==Stage::AfterStartE || stage==Stage::AfterSolveHalfE ||
+       stage==Stage::AfterAdvanceHalfE || stage==Stage::AfterNewE)) {
+    const bool half=stage==Stage::AfterSolveHalfE || stage==Stage::AfterAdvanceHalfE;
+    const int offset=half ? FS::OffsetE_HalfTimeStep : FS::CurrentEOffset;
+    // Keep the raw per-block views, including physical upper corners on
+    // ghosts. A normal GCV-19 E row deduplicates the selected corner view
+    // and cannot detect a stale separate replica of that same coordinate.
+    const auto writeUpperFace=[&](Block* leaf) {
+      if (leaf->xmax[0]!=PIC::Mesh::mesh->rootTree->xmax[0]) return;
+      const int origin=GridId(leaf,0,0,0,nx+1);
+      for (int k=0;k<=patchSize;++k) for (int j=0;j<=patchSize;++j) {
+        auto* corner=leaf->block->GetCornerNode(_getCornerNodeLocalNumber(patchSize,j,k));
+        if (!corner) Stop("GCV-19: missing allocated upper-face corner");
+        const auto* E=Electric(corner,offset);
+        std::fprintf(trace,"U %llu %d %d %d %d %d %a %a %a\n",
+            static_cast<unsigned long long>(generation),static_cast<int>(stage),step,origin,leaf->Thread,
+            GridId(leaf,patchSize,j,k,nx+1),E[0],E[1],E[2]);
+      }
+    };
+    ForBlocks(writeUpperFace);
+    ForHaloBlocks(writeUpperFace);
+  }
   if (stage==Stage::AfterAssembly) WriteAssembly(generation);
   if (stage==Stage::AfterSolve) {
     const auto &residual=FS::Solver->ControlResidual;
@@ -413,8 +443,9 @@ void FieldEvent(Observe::Stage stage,std::uint64_t generation) {
     const auto &changes=Observe::GetBoundaryCallbackReport().changes;
     for (unsigned i=0;i<changes.size();++i) {
       const auto &change=changes[i];
-      std::fprintf(trace,"W %llu %u %d %d %a %a %a\n",static_cast<unsigned long long>(generation),i,
-          change.called,change.finite,change.maxChange,change.maxField,change.RelativeChange());
+      std::fprintf(trace,"W %llu %u %d %d %a %a %a %d\n",static_cast<unsigned long long>(generation),i,
+          change.called,change.finite,change.maxChange,change.maxField,change.RelativeChange(),
+          change.storageAvailable);
     }
   }
 }

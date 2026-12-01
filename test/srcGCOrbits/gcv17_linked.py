@@ -16,9 +16,13 @@ POSITION_TOL = 1.0e-13
 ROUND_OFF_V = 1.0e-13
 
 
-def require(condition, reason):
+class NumericFailure(Exception):
+    """A complete, interpretable fixture missed a numerical gate."""
+
+
+def require(condition, reason, error=NumericFailure):
     if not condition:
-        raise ValueError(reason)
+        raise error(reason)
 
 
 def vector_rows(path):
@@ -30,7 +34,7 @@ def read_trace(path):
     buffers, records, moments = {}, {}, {}
     with path.open() as stream:
         _, test, unit, count, h, vel, length = next(stream).split()
-        require(test == "GCV-17", "unexpected trace header")
+        require(test == "GCV-17", "unexpected trace header", ValueError)
         for line in stream:
             kind, step, *values = line.split()
             index, values = int(step), list(map(float, values))
@@ -43,7 +47,8 @@ def read_trace(path):
                 values = values[1:]
             else:
                 raise ValueError(f"malformed trace row {line.strip()}")
-            require(key not in container and all(map(math.isfinite, values)), "repeated or nonfinite trace row")
+            require(key not in container and all(map(math.isfinite, values)),
+                    "repeated or nonfinite trace row", ValueError)
             container[key] = values
     return unit, int(count), float(h), float(vel), float(length), buffers, records, moments
 
@@ -103,11 +108,16 @@ def audit_stage(row, b_ref, half_b, rate_ref, vinput, vstream, h):
 def score_case(directory, expected_steps, enabled):
     unit, steps, h, vunit, xunit, buffers, records, moments = read_trace(directory / "gcv17.dat")
     trajectory = vector_rows(directory / "traj.dat")
-    require(steps == expected_steps and abs(steps * h - T) <= 1.0e-15, "incorrect phase extent")
-    require(len(trajectory) == steps + 1 and set(buffers) == set(range(steps + 1)), "incomplete linked trajectory")
+    require(steps == expected_steps and abs(steps * h - T) <= 1.0e-15, "incorrect phase extent", ValueError)
+    require(len(trajectory) == steps + 1 and set(buffers) == set(range(steps + 1)),
+            "incomplete linked trajectory", ValueError)
+    # A complete row reporting a lost marker is a failed trajectory. A short,
+    # non-finite or misnumbered row does not provide a trajectory to score.
+    require(all(len(row) == 17 and row[0] == i and all(map(math.isfinite, row))
+                for i, row in enumerate(trajectory)), "invalid trajectory row", ValueError)
     require(all(len(row) == 17 and row[0] == i and row[16] == 1 and all(map(math.isfinite, row))
                 for i, row in enumerate(trajectory)), "invalid trajectory row or lost marker")
-    require(vunit > 0.0 and xunit > 0.0, "invalid trajectory scaling")
+    require(vunit > 0.0 and xunit > 0.0, "invalid trajectory scaling", ValueError)
     require(max(row[0] for row in buffers.values()) <= 1.0e-12, "magnetic buffer integrity failed")
     positions = [scl(1.0 / xunit, row[2:5]) for row in trajectory]
     parallel = [row[5] / vunit for row in trajectory]
@@ -121,7 +131,8 @@ def score_case(directory, expected_steps, enabled):
         return result
 
     require(e_db <= 2.0 * h and e_v <= 1.0e-10, "absolute or parallel trajectory gate failed")
-    require(len(records) == 2 * steps and len(moments) == steps, "incomplete lagged stage or magnetization trace")
+    require(len(records) == 2 * steps and len(moments) == steps,
+            "incomplete lagged stage or magnetization trace", ValueError)
     lagged = [U0, positions[0][0], U0 / SIGMA]
     sum_kick_error = 0.0
     max_velocity_error, max_moment_error, max_adjoint_error = 0.0, 0.0, 0.0
@@ -178,15 +189,17 @@ def main():
     try:
         rows = [score_case(args.runs/f"{args.unit}-{args.mode}-L{level}", steps, args.mode == "lagged")
                 for level, steps in enumerate(STEP_COUNTS)]
-        require(all(row["unit"] == args.unit.upper() for row in rows), "unexpected unit system")
+        require(all(row["unit"] == args.unit.upper() for row in rows), "unexpected unit system", ValueError)
         orders = [math.log2(a["e_db"] / b["e_db"]) for a, b in zip(rows, rows[1:])]
         if args.mode == "lagged":
             require(min(orders) >= 0.9, "linked GCV-17 convergence order")
         result = {"status": "PASS", "rows": rows, "orders": orders}
-    except (ValueError, ArithmeticError, OSError, IndexError, KeyError) as exc:
+    except NumericFailure as exc:
         result = {"status": "FAIL", "reason": str(exc)}
+    except (ValueError, ArithmeticError, OSError, IndexError, KeyError, StopIteration) as exc:
+        result = {"status": "ERROR", "reason": str(exc) or type(exc).__name__}
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
-    raise SystemExit(0 if result["status"] == "PASS" else 1)
+    raise SystemExit({"PASS": 0, "FAIL": 1, "ERROR": 2}[result["status"]])
 
 
 if __name__ == "__main__":

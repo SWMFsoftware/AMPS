@@ -5,6 +5,7 @@
 
 #include "pic.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -87,6 +88,47 @@ Index Coordinates(Block* block, Index local) {
     if (periodic) local[d] = (local[d] + nCells) % nCells;
   }
   return local;
+}
+
+std::array<double,3> AdvanceProbeField(const Index& x,bool half) {
+  // Dyadic values keep the arithmetic exact. The old field and half-step
+  // field vary across the mesh, so a stale copy leaves a known signal.
+  return half ? std::array<double,3>{(3+x[0]+2*x[1]+4*x[2])/128.0,2.0/128,7.0/128}
+              : std::array<double,3>{(1+x[0]+2*x[1]+4*x[2])/64.0,2.0/64,3.0/64};
+}
+
+void ProbeBoundedEAdvance(FILE* output) {
+  if (periodic) Fail("bounded E advance witness requires physical walls");
+  const int base=PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+  const auto visit=[&](auto record) {
+    for (auto* leaf=PIC::Mesh::mesh->BranchBottomNodeList;leaf;leaf=leaf->nextBranchBottomNode) {
+      if (!leaf->block || !leaf->IsUsedInCalculationFlag) continue;
+      for (int k=0;k<=cellsPerBlock;++k) for (int j=0;j<=cellsPerBlock;++j) for (int i=0;i<=cellsPerBlock;++i) {
+        auto* corner=leaf->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k));
+        if (!corner) Fail("bounded E advance witness could not locate a real corner");
+        char* data=corner->GetAssociatedDataBufferPointer()+base;
+        const auto x=Coordinates(leaf,{i,j,k});
+        record(leaf,x,i<cellsPerBlock && j<cellsPerBlock && k<cellsPerBlock,
+               reinterpret_cast<double*>(data+Solver::CurrentEOffset),
+               reinterpret_cast<double*>(data+Solver::OffsetE_HalfTimeStep));
+      }
+    }
+  };
+  visit([](Block*,const Index& x,bool,double* E,double* H) {
+    const auto current=AdvanceProbeField(x,false), half=AdvanceProbeField(x,true);
+    std::copy_n(current.begin(),3,E);
+    std::copy_n(half.begin(),3,H);
+  });
+  // This is the production E advance and the production bounded exchange.
+  // The declared theta is 1/2, so E^{n+1}=2 E^{n+theta}-E^n at a cell's
+  // lower corner. Upper-domain corners have no cell update in this routine.
+  Solver::UpdateE();
+  visit([output](Block* leaf,const Index& x,bool active,const double* E,const double* H) {
+    const auto owner=Coordinates(leaf,{0,0,0});
+    std::fprintf(output,"E %d %d %d %d %d %d %d %d %a %a %a %a %a %a\n",
+        x[0],x[1],x[2],owner[0],owner[1],owner[2],leaf->Thread,active,
+        E[0],E[1],E[2],H[0],H[1],H[2]);
+  });
 }
 
 Index ColumnCoordinates(Block* block, int localNumber) {
@@ -198,8 +240,18 @@ void DumpAssembly(FILE* file) {
 
 int main() {
   PIC::InitMPI();
+#ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+  const bool unitAudit=std::getenv("AMPS_ECSIM_UNIT_USES")!=nullptr;
+  if (unitAudit && std::getenv("AMPS_GCV24_ALTERNATE_UNIT_BASIS")) {
+    // This basis intentionally separates q and m from the legacy e and amu
+    // factors. The audit compares the operands and performs no time step.
+    PIC::Units::Factors=picunits::build({2.0,299792458.0,2e-25});
+  }
+#else
+  constexpr bool unitAudit=false;
+#endif
   PIC::Init_BeforeParser();
-  if (_PIC_FIELD_SOLVER_INPUT_UNIT_ != _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+  if ((!unitAudit && _PIC_FIELD_SOLVER_INPUT_UNIT_ != _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_)
       || _PIC_ECSIM_MODE_ != _PIC_ECSIM_MODE_NEW_
       || _PIC_FIELD_SOLVER_SAMPLE_SPECIES_ON_CORNER_ != _PIC_MODE_OFF_
       || _BLOCK_CELLS_X_ != cellsPerBlock || _BLOCK_CELLS_Y_ != cellsPerBlock
@@ -255,6 +307,12 @@ int main() {
   std::snprintf(path, sizeof(path), "gcv24-rank-%03d.txt", PIC::ThisThread);
   FILE* const output = std::fopen(path, "w");
   if (!output) Fail("GCV-24 could not open rank record");
+  if (std::getenv("AMPS_GCV24_BOUNDED_E_ADVANCE_PROBE")) {
+    ProbeBoundedEAdvance(output);
+    if (std::fclose(output)!=0) Fail("could not close bounded E advance record");
+    MPI_Finalize();
+    return 0;
+  }
 
   // Per physical particle, normalized solver units. No statistical factors
   // are folded into q or m, since the deposition sums use a single factor w.
@@ -267,6 +325,20 @@ int main() {
                backgroundE[0], backgroundE[1], backgroundE[2]);
   Seed(output, ion);
   Solver::UpdateJMassMatrix();
+#ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+  if (unitAudit) {
+    const auto& f=PIC::Units::Factors;
+    std::printf("GCV-24 unit basis rank=%d mode=%s length_m=%a speed_mps=%a mass_kg=%a\n",PIC::ThisThread,
+        _PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_SI_ ? "SI" : "NORM",
+        f.L0_cm/100.0,f.U0_cms/100.0,f.M0_g/1000.0);
+    for (int s=0;s<PIC::nTotalSpecies;++s) std::printf("GCV-24 unit species rank=%d species=%d q_SI=%a m_SI=%a\n",
+        PIC::ThisThread,s,PIC::MolecularData::GetElectricCharge(s),PIC::MolecularData::GetMass(s));
+    Solver::ComputeNetCharge(false);
+    if (std::fclose(output)!=0) Fail("could not close unit audit record");
+    MPI_Finalize();
+    return 0;
+  }
+#endif
   Solver::BuildMatrix();
   DumpAssembly(output);
   if (std::fclose(output) != 0) Fail("GCV-24 could not close rank record");

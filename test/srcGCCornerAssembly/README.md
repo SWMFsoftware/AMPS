@@ -84,9 +84,42 @@ python3 test/srcGCCornerAssembly/run_gcv24.py bounded 4 /path/to/bounded/amps \
   input/test/gc-corner-assembly-bounded.input test_output/gc_pic/GCV-24/<UTC>/bounded-np4
 ```
 
-The runner records the executable and input hashes, repository revision,
-launcher command, exit code and stdout/stderr. To independently rescore an
-existing directory, run `check_gcv24.py <directory> <boundary> <ranks>`.
+The runner records executable, input, driver and oracle hashes, repository
+revision, launcher command, exit code, application logs and checker output.
+A failed prerequisite, launcher or unusable checker result produces
+`ERROR` in the new run directory. To independently rescore an existing
+directory, run `check_gcv24.py <directory> <boundary> <ranks>`.
+
+An independent electric-advance witness is available by setting
+`AMPS_GCV24_BOUNDED_E_ADVANCE_PROBE=1` when launching the bounded binary
+directly under `mpiexec`. It fills \(E^n\) and \(E^{n+1/2}\) on the
+allocated blocks with exactly representable dyadic values, calls the
+production `UpdateE` and records every rank's corner view. The reference
+at lower cell corners is \(E^{n+1}=2E^{n+1/2}-E^n\). A corner on a physical
+upper plane keeps its initial current field in this witness with no
+application boundary callback. Compare the results using the global
+coordinate in the rank records. The normal launcher selects the GCV-24
+deposition and assembly fixture by default.
+
+The stock full-orbit NORM witness matched the exact advance on one rank.
+On four ranks the legacy exchange restored the initial field at 288
+recorded views, including 120 views on the rank that computed the update.
+The largest component difference was `0.65625`. The raw trace records
+which block supplies each view, allowing the advance and stale replica
+checks to run independently of the GCV-24 assembly test. [Witness results](../../test_output/gc_pic/phase2-gap-corrections.sKwCyQ/fo-electric-advance-np4/result.json)
+
+An audit build with `-DAMPS_ECSIM_P15_DIAGNOSTICS` can be launched directly
+with `AMPS_ECSIM_UNIT_USES=1`. This mode reports the actual scalar or AVX
+deposition operands and calls the regular net-charge deposit. The normal
+assembly fixture uses the original command and scorer. The test audit
+prints the input SI species masses and charges and the configured SI
+normalization bases. `AMPS_GCV24_ALTERNATE_UNIT_BASIS=1` selects a second
+NORM basis that separates the actual factors from the old fixed constants.
+For the declared SI-form Lorentz normalization the independent relations
+are \(m_{\rm NORM}=m_{\rm SI}/M_0\) and
+\(q_{\rm NORM}=q_{\rm SI}\sqrt{10^{-7}/(M_0 L_0)}\), with \(M_0\) in kg
+and \(L_0\) in m. The SI field solver uses \(m_G=10^3m_{\rm SI}\) and
+\(q_G=q_{\rm SI}c_G/10\), with \(c_G\) in cm/s. [Linked unit audit](../../test_output/gc_pic/B-13-20261201T073845Z-si-avx-unit-use.e4IRhV/README.md)
 
 ## Linked D28 evidence
 

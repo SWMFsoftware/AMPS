@@ -107,3 +107,9 @@ diagnostic allocation set after ECSIM initialization. The final
 fixture asserts the actual block size and requires diagnostic
 storage before the run. Earlier outputs remain in the GCV-18 output
 directory.
+
+The B-10 FD/B0 preflight uses the fixture's declared magnetic vector
+and raw marked boundary data. The existing routing suite supplies that
+vector to `Inlet::Configure`. Additional boundary-policy and
+boundary-field rejection tests, plus the four-rank adjacent-wall route,
+run through the [inlet guard runner](../srcGCInletStatistics/README.md#b-9-endpoint-geometry-and-b-10-scope-controls).

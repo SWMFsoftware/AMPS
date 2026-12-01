@@ -60,12 +60,29 @@ inline void Prepare() {
   sphere->localResolution=nullptr;
 }
 
+inline void PoisonPreviousMagneticLevel() {
+  // The static inlet validates its prescribed buffers at startup and
+  // before the event. After that admission, this targeted ledger fault
+  // makes the unused B^n=1/2 differ from the B^{n+1}=1 of the following
+  // contact calculation (hit) or completed deposit (miss).
+  ForBlocks([](Block* node) {
+    for (int k=-1;k<=patchSize;++k) for (int j=-1;j<=patchSize;++j) for (int i=-1;i<=patchSize;++i) {
+      auto* centerNode=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+      if (!centerNode) continue;
+      auto* b=reinterpret_cast<double*>(centerNode->GetAssociatedDataBufferPointer()+
+          PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+FS::PrevBOffset);
+      b[FS::BxOffsetIndex]=0.5;
+    }
+  });
+}
+
 inline void ObserveEvent(const Inlet::Event& event) {
   Require(event.key.element==1 && event.key.step==0 && event.key.ordinal==0,
       "GC inlet contact probe: attempt key changed");
   if (event.outcome==Inlet::Outcome::Crossing) {
     ++crossings;
     crossingEnergy=event.energy;
+    if (hit) PoisonPreviousMagneticLevel();
   }
   if (event.outcome==Inlet::Outcome::BodyContact) {
     ++contacts;
@@ -74,6 +91,7 @@ inline void ObserveEvent(const Inlet::Event& event) {
   if (event.outcome==Inlet::Outcome::Accepted) {
     ++accepts;
     endpointEnergy=event.energy;
+    if (!hit) PoisonPreviousMagneticLevel();
   }
 }
 
@@ -89,17 +107,6 @@ inline bool RunProbe() {
   CodeChargeMass(Run.electron,q,m);
   mu=0.5*m*parallel*parallel;
   weight=4.0;
-  // Keep B^{n+1}=1 and set B^n=1/2. The deliberately different levels
-  // detect an inlet ledger that reads the ordinary mover's PrevB buffer.
-  ForBlocks([](Block* node) {
-    for (int k=-1;k<=patchSize;++k) for (int j=-1;j<=patchSize;++j) for (int i=-1;i<=patchSize;++i) {
-      auto* centerNode=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
-      if (!centerNode) continue;
-      auto* b=reinterpret_cast<double*>(centerNode->GetAssociatedDataBufferPointer()+
-          PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+FS::PrevBOffset);
-      b[FS::BxOffsetIndex]=0.5;
-    }
-  });
   Loss::BeginStep();
   Inlet::Observe=ObserveEvent;
   Inlet::Configure(Inlet::Scope::StaticMatchingFields,Cross);

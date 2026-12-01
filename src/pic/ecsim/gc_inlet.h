@@ -40,9 +40,12 @@ using Face=GYROKINETIC::Inlet::Face;
 // time levels, or the bounded homogeneous FD/B0 coupled fixture.
 enum class Scope { StaticMatchingFields, HomogeneousFdB0 };
 using BeforeDeposit=void (*)();
-// Configure the same scope on each rank. An owner-only rank may use a
-// null callback and still resolves incoming pending records.
-void Configure(Scope scope,BeforeDeposit callback);
+// Configure after initializing the prescribed levels and physical boundary
+// types. An owner-only rank may use a null callback. Static matching fields
+// are checked against the initial owned field data on a fixed topology.
+// The homogeneous FD/B0 fixture supplies its nonzero boundary B vector in
+// code units. The inlet and owner stages use the declared scope on every rank.
+void Configure(Scope scope,BeforeDeposit callback,const double* homogeneousB0=nullptr);
 void RunBeforeParticleExchange();
 void ResolveAfterParticleExchange();
 

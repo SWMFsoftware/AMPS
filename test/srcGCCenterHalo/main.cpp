@@ -2,6 +2,9 @@
 #include "ecsim/gc_center_halo.h"
 #include "ecsim/gc_magnetization.h"
 #include "gyro/gc_implicit_response.h"
+#ifdef AMPS_GC_PERIODIC_MARKER_WITNESS
+#include "ecsim/boundary_diagnostics.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -34,6 +37,7 @@ int AllocateCornerSentinel(int offset) {
 }
 
 bool amr_probe = false;
+bool wall_probe = false;
 bool physical_smoke = false;
 
 constexpr bool si = _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_SI_;
@@ -56,6 +60,7 @@ void SetPhysicalNormalization() {
 }
 
 double Resolution(double* point) {
+  if (wall_probe) return 1.05 * std::sqrt(3.0) * (xmax[1]-xmin[1])/side;
   if (amr_probe && std::max({point[0], point[1], point[2]}) < 2.0) return 0.525 * std::sqrt(3.0);
   return 1.05 * std::sqrt(3.0);
 }
@@ -177,11 +182,19 @@ void Dump(FILE* file, int cycle, int components) {
 int main(int argc, char** argv) {
   PIC::InitMPI();
   const std::string_view mode = argc == 2 ? argv[1] : "";
-  amr_probe = mode == "--amr-probe" || mode == "--amr-rebuild-probe";
+  amr_probe = mode == "--amr-probe" || mode == "--amr-rebuild-probe" || mode == "--amr-direct-probe";
+  wall_probe = mode == "--decimal-wall-probe" || mode == "--translated-wall-probe";
+  if (wall_probe) {
+    if (periodic) Fail("physical wall probe requires bounded topology");
+    const bool translated=mode=="--translated-wall-probe";
+    std::fill_n(xmin,3,translated ? 1.13 : -0.1);
+    std::fill_n(xmax,3,translated ? 1.43 : 0.2);
+  }
   const bool field_fixture = mode == "--faraday" || mode == "--faraday-double" || mode == "--quiet";
-  physical_smoke = mode == "--physical-production" || (si && field_fixture);
+  const bool case_l = mode == "--case-l" || mode == "--case-l-double";
+  physical_smoke = mode == "--physical-production" || case_l || (si && (field_fixture || wall_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
-                          || mode == "--quiet" || mode == "--field-refresh" || amr_probe || physical_smoke;
+                          || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
   if (argc != 1 && !production) Fail("unknown centre halo witness mode");
   if (si && production && !physical_smoke) Fail("SI build requires a physically scaled field fixture");
   if (physical_smoke) SetPhysicalNormalization();
@@ -205,7 +218,7 @@ int main(int argc, char** argv) {
     PIC::Mesh::mesh->saveMeshFile("center-halo.msh");
   }
   MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
-  if (PIC::ThisThread != 0) PIC::Mesh::mesh->readMeshFile("center-halo.msh");
+  if (PIC::ThisThread != 0 || wall_probe) PIC::Mesh::mesh->readMeshFile("center-halo.msh");
   MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
 
   PIC::Mesh::initCellSamplingDataBuffer();

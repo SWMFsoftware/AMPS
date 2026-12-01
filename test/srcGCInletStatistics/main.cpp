@@ -51,8 +51,9 @@ struct Parameters {
 
 struct State { Vec x; double v,mu; };
 FILE* trace=nullptr;
+std::string guardCase;
 int electron=-1,step=-1;
-Vec box{};
+Vec box{}, boxMin{};
 std::mt19937_64 generator;
 std::map<Id,State> beforePush;
 std::set<Id> exitsThisStep,firstDeposits,planeRecords;
@@ -246,7 +247,75 @@ void RecordInlet(const Inlet::Event& event) {
       static_cast<unsigned>(event.outcome),end[0],end[1],end[2],event.energy);
 }
 
+void InjectGuard() {
+  Vec x{0,2.5,7.5};
+  double age=cfg.dt,v=1/cfg.dt;
+  if (guardCase=="upper-in") x[2]=std::nextafter(7.5,0.0);
+  if (guardCase=="upper-out") x[2]=std::nextafter(7.5,8.0);
+  if (guardCase=="upper-rounded-in") age=std::nextafter(cfg.dt,0.0);
+  if (guardCase=="lower-face" || guardCase=="lower-in" || guardCase=="lower-out") x[2]=0.5;
+  if (guardCase=="lower-in") x[2]=std::nextafter(0.5,1.0);
+  if (guardCase=="lower-out") x[2]=std::nextafter(0.5,0.0);
+  if (guardCase=="upper-tangent") x[2]=8;
+  if (guardCase=="lower-tangent") x[2]=0;
+  if (guardCase=="edge-out") v=16/cfg.dt;
+  if (guardCase=="lookup-roundoff") {
+    x[2]=std::nextafter(3.5,0.0);
+    double endpoint[3]={1,2.5,std::nextafter(4.0,0.0)};
+    Check(!PIC::Mesh::mesh->findTreeNode(endpoint),"GCV-18 static guard: ordinary lookup did not round beyond the physical wall");
+  }
+  Vec inside=x;
+  inside[0]=0.5;
+  inside[2]=std::min(x[2],std::nextafter(box[2],0.0));
+  auto* block=Locate(inside);
+  Inlet::Crossing event{{0,0,0},{x[0],x[1],x[2]},{-1,0,0},electron,v,0,age,cfg.weight};
+  submitting=&event;
+  crossingRecords=verdictRecords=0;
+  Inlet::Submit(event,block);
+  submitting=nullptr;
+  Check(crossingRecords==1 && verdictRecords==1,"GCV-18 static guard: invalid crossing ledger");
+}
+
+void SetGuardFixture() {
+  const std::set<std::string> cases{"upper-face","upper-in","upper-out","upper-rounded-in","lower-face","lower-in",
+      "lower-out","upper-tangent","lower-tangent","edge-out","lookup-roundoff","static-start","static-level-step","static-driven-step","static-b-step"};
+  Check(cases.count(guardCase)==1,"GCV-18 static guard: unknown case");
+  cfg.h=1;
+  cfg.dt=256;
+  cfg.nSteps=1;
+  cfg.B0=cfg.Bx=1;
+  cfg.Bz0=cfg.derivative=0;
+  cfg.midplane=8;
+  // B=(1,0,0) gives V_x=v_parallel and V_z=-E_y. Both half-cell
+  // tangent displacements use exact binary fractions in this fixture.
+  cfg.Ey=-0.5/cfg.dt;
+  if (guardCase=="lower-face" || guardCase=="lower-in" || guardCase=="lower-out") cfg.Ey=-cfg.Ey;
+  if (guardCase=="upper-tangent" || guardCase=="lower-tangent") cfg.Ey=0;
+  box={16,8,8};
+  if (guardCase=="lookup-roundoff") {
+    boxMin[2]=-4;
+    box[2]=4;
+  }
+}
+
+void BreakStaticLevel() {
+  if (guardCase=="static-b-step") {
+    auto* block=Locate({0.5,0.5,0.5});
+    Magnetic(block,0,0,0,FS::PrevBOffset)[0]=0.5;
+    return;
+  }
+  auto* block=Locate({0.5,0.5,0.5});
+  auto* corner=block->block->GetCornerNode(_getCornerNodeLocalNumber(1,1,1));
+  auto* e=corner->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+  reinterpret_cast<double*>(e+FS::OffsetE_HalfTimeStep)[1]=2*cfg.Ey;
+  if (guardCase=="static-driven-step") reinterpret_cast<double*>(e+FS::CurrentEOffset)[1]=2*cfg.Ey;
+}
+
 void Inject() {
+  if (!guardCase.empty()) {
+    InjectGuard();
+    return;
+  }
   Kin::Reservoir reservoir{cfg.density,{cfg.bulk[0],cfg.bulk[1],cfg.bulk[2]},cfg.Tpar,cfg.Tperp,cfg.q,cfg.m,cfg.dt,FS::theta};
   const Kin::Window window{-cfg.vmax,cfg.vmax,cfg.muMax};
   // Independent Poisson processes on the face cells. A uniform point
@@ -348,7 +417,8 @@ int main(int argc,char** argv) {
   PIC::InitMPI();
   PIC::Init_BeforeParser();
   const bool geometryOnly=argc==3 && std::string(argv[1])=="--gather";
-  Check(PIC::nTotalThreads==1 && (argc==2 || geometryOnly),"GCV-18 static: use one MPI rank and a runtime file");
+  const bool guardOnly=argc==4 && std::string(argv[1])=="--guard";
+  Check(PIC::nTotalThreads==1 && (argc==2 || geometryOnly || guardOnly),"GCV-18 static: use one MPI rank and a runtime file");
   Check(_PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_ &&
       _PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE_==_PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE__USER_FUNCTION_ &&
       _BLOCK_CELLS_X_==PatchX && _BLOCK_CELLS_Y_==PatchY && _BLOCK_CELLS_Z_==PatchZ,
@@ -361,7 +431,11 @@ int main(int argc,char** argv) {
     MPI_Finalize();
     return EXIT_SUCCESS;
   }
-  ReadInput(argv[geometryOnly ? 2 : 1]);
+  ReadInput(argv[geometryOnly || guardOnly ? 2 : 1]);
+  if (guardOnly) {
+    guardCase=argv[3];
+    SetGuardFixture();
+  }
   Check(cfg.m==units.mCode && cfg.q==units.qCode,"GCV-18 static: run input units differ from compiled species");
   CheckD3AndEnvelope();
   trace=std::fopen("gcv18-static.trace","w");
@@ -370,10 +444,9 @@ int main(int argc,char** argv) {
   generator.seed(cfg.seed);
   rnd_seed(100);
 
-  double lo[3]={0,0,0};
   PIC::Mover::ProcessOutsideDomainParticles=RecordExit;
   PIC::Mesh::mesh->AllowBlockAllocation=false;
-  PIC::Mesh::mesh->init(lo,box.data(),Resolution);
+  PIC::Mesh::mesh->init(boxMin.data(),box.data(),Resolution);
   PIC::Mesh::mesh->buildMesh();
   PIC::Mesh::initCellSamplingDataBuffer();
   PIC::Mesh::mesh->CreateNewParallelDistributionLists();
@@ -408,6 +481,7 @@ int main(int argc,char** argv) {
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
   PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(cfg.dt);
 #endif
+  if (guardCase=="static-start") BreakStaticLevel();
   Inlet::Configure(Inlet::Scope::StaticMatchingFields,Inject);
   Inlet::Observe=RecordInlet;
   Diagnostics::ObserveField=RecordDeposit;
@@ -423,6 +497,7 @@ int main(int argc,char** argv) {
   FS::UpdateJMassMatrix();
   for (step=0;step<cfg.nSteps;++step) {
     Push();
+    if (guardCase=="static-level-step" || guardCase=="static-driven-step" || guardCase=="static-b-step") BreakStaticLevel();
     Inlet::RunBeforeParticleExchange();
     PIC::Parallel::ExchangeParticleData();
     Inlet::ResolveAfterParticleExchange();

@@ -39,7 +39,8 @@ constexpr Inlet::Key key{17,0,3};
 
 enum class CopyFault { None, Torsion, BadElectric };
 
-std::string scenario;
+std::string scenario,scopeFault;
+bool adjacentEndpoint=false;
 FILE* trace=nullptr;
 int electron=-1, step=0, sendRank=-1, ownerRank=-1, across=-1, other=-1;
 Block* inletBlock=nullptr;
@@ -136,6 +137,14 @@ void InitialFields() {
   });
 }
 
+void ChangeBoundaryB0() {
+  ForAllocated([](Block* b) {
+    if (b->Thread!=PIC::ThisThread || b->xmin[0]!=0) return;
+    auto* centre=b->block->GetCenterNode(_getCenterNodeLocalNumber(0,1,1));
+    Magnetic(centre,FS::CurrentBOffset)[0]=2*B0[0];
+  });
+}
+
 Block* Locate(Vec x) {return PIC::Mesh::mesh->findTreeNode(x.data());}
 
 void SelectRoute() {
@@ -146,7 +155,7 @@ void SelectRoute() {
       Vec source{0.5,0,0}, target{1.5,0,0};
       source[axis]=3.25;
       target[axis]=5.25;
-      source[3-axis]=target[3-axis]=4.0*slab+2.5;
+      source[3-axis]=target[3-axis]=adjacentEndpoint ? std::nextafter(boxLength,0.0) : 4.0*slab+2.5;
       Block* a=Locate(source);
       Block* b=Locate(target);
       if (!a || !b) Stop("GCV-18 failed to locate inlet pair");
@@ -435,6 +444,11 @@ int main() {
     Stop("GCV-18 requires the S2 magnetization current diagnostic");
   const char* mode=std::getenv("GCV18_CASE");
   scenario=mode ? mode : "synchronized";
+  if (const char* supplied=std::getenv("GCV18_SCOPE_FAULT")) scopeFault=supplied;
+  if (!scopeFault.empty() && scopeFault!="fd-policy" && scopeFault!="fd-field-start" && scopeFault!="fd-field-step")
+    Stop("GCV-18 unknown scope guard fixture");
+  adjacentEndpoint=std::getenv("GCV18_ADJACENT_ENDPOINT")!=nullptr;
+  if (adjacentEndpoint && scenario!="synchronized") Stop("GCV-18 adjacent endpoint requires the synchronized route");
   const bool restart=std::getenv("GCV18_RESTART")!=nullptr;
   if (restart && (_PIC_GC_MARKER_ID_MODE_!=_PIC_MODE_ON_ || scenario!="synchronized"))
     Stop("GCV-18 restart requires the marker-ID build and synchronized route");
@@ -526,7 +540,10 @@ int main() {
   FS::setE_curr_BC=SetBoundaryCurrentElectric;
   FS::setE_half_BC=SetBoundaryHalfElectric;
   FS::setParticle_BC=AfterExchange;
-  Inlet::Configure(Inlet::Scope::HomogeneousFdB0,BeforeDeposit);
+  if (scopeFault=="fd-policy") bc.SetFace(0,PIC::Mesh::BCTypeNeumann);
+  if (scopeFault=="fd-field-start") ChangeBoundaryB0();
+  Inlet::Configure(Inlet::Scope::HomogeneousFdB0,BeforeDeposit,B0.data());
+  if (scopeFault=="fd-field-step") FS::setB_center_BC=ChangeBoundaryB0;
   Inlet::Observe=RecordEvent;
   Observe::ObserveField=RecordDeposit;
   Observe::ObservePush=RecordPush;

@@ -44,6 +44,7 @@
  */
 
 #include <cmath>
+#include <limits>
 
 #if defined(__CUDACC__)
 #define AMPS_GC_IMPLICIT_HD __host__ __device__
@@ -64,7 +65,8 @@ enum class Status {
   ZeroMagneticField,    // |B| == 0: b and mu are undefined
   NonPositiveBstarPar,  // B*par <= 0: the GC phase-space Jacobian is singular or negative
   NonFiniteInput,
-  NonFiniteOutput
+  NonFiniteOutput,
+  ReversedMagneticDirectionHistory  // two valid magnetic samples are antiparallel to binary64 resolution
 };
 
 // Local magnetic geometry at the marker.  gradB[i][j] = d B_j / d x_i.
@@ -99,10 +101,37 @@ AMPS_GC_IMPLICIT_HD inline Status ComputeTangentDirectionRate(const double B[3],
   if (!std::isfinite(magnitude) || !std::isfinite(previousMagnitude)) return Status::NonFiniteOutput;
   if (!(magnitude>0.0) || !(previousMagnitude>0.0)) return Status::ZeroMagneticField;
 
-  double b[3],chord[3];
+  double b[3],previous[3],chord[3];
   for (int d=0;d<3;++d) {
     b[d]=B[d]/magnitude;
-    chord[d]=b[d]-previousB[d]/previousMagnitude;
+    previous[d]=previousB[d]/previousMagnitude;
+    chord[d]=b[d]-previous[d];
+  }
+
+  // For antiparallel directions the chord is radial, so its tangent
+  // projection returns an apparent zero rate. This cannot distinguish a
+  // half-turn from a field null between samples. Detect an unresolved
+  // antiparallel pair before taking the projection. Rescale by the largest
+  // absolute component before testing the cross product so tiny but finite
+  // inputs do not lose the angle through the squared-magnitude calculation.
+  if (b[0]*previous[0]+b[1]*previous[1]+b[2]*previous[2]<0.0) {
+    const double maxB=std::fmax(std::fmax(std::fabs(B[0]),std::fabs(B[1])),std::fabs(B[2]));
+    const double maxPrevious=std::fmax(std::fmax(std::fabs(previousB[0]),std::fabs(previousB[1])),std::fabs(previousB[2]));
+    double scaled[3],scaledPrevious[3];
+    for (int d=0;d<3;++d) {
+      scaled[d]=B[d]/maxB;
+      scaledPrevious[d]=previousB[d]/maxPrevious;
+    }
+    // Each product has two divisions and one multiplication. Their
+    // magnitudes are at most one, so subtraction of an exact zero cross
+    // component is bounded by 8 binary64 roundoff units, including the
+    // final subtraction. This threshold does not impose a physical angle cap.
+    constexpr double crossResolution=4.0*std::numeric_limits<double>::epsilon();
+    const double cross[3]={scaled[1]*scaledPrevious[2]-scaled[2]*scaledPrevious[1],
+        scaled[2]*scaledPrevious[0]-scaled[0]*scaledPrevious[2],
+        scaled[0]*scaledPrevious[1]-scaled[1]*scaledPrevious[0]};
+    if (std::fabs(cross[0])<=crossResolution && std::fabs(cross[1])<=crossResolution &&
+        std::fabs(cross[2])<=crossResolution) return Status::ReversedMagneticDirectionHistory;
   }
   const double parallel=b[0]*chord[0]+b[1]*chord[1]+b[2]*chord[2];
   for (int d=0;d<3;++d) rate[d]=(chord[d]-parallel*b[d])/dt;

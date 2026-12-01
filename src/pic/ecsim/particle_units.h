@@ -33,6 +33,14 @@ struct cParticleChargeMass {
   double mGaussian;
 };
 
+#ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+enum class UnitUse { ScalarDeposit, AvxDeposit, MassMatrixQom, NetCharge, LegacyMoment, CentreMoment };
+// Capture the operands actually consumed by the caller. For a charge-to-mass
+// or net-charge row, before/after holds the consumed coefficient twice. For
+// a moment row it holds the marker moment before and after conversion.
+void ReportUnitUse(UnitUse site,int species,const cParticleChargeMass& units,double before,double after);
+#endif
+
 inline cParticleUnitFactors NormalizedParticleUnits(const picunits::Factors& factors) {
   // The same normalized variables enter the mover and the field solver.
   // These are precisely the multipliers used by si2no_q and si2no_m.

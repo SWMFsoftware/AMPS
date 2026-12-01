@@ -84,6 +84,7 @@ const char* StatusName(Status status) {
     case Status::NonPositiveBstarPar: return "NonPositiveBstarPar";
     case Status::NonFiniteInput: return "NonFiniteInput";
     case Status::NonFiniteOutput: return "NonFiniteOutput";
+    case Status::ReversedMagneticDirectionHistory: return "ReversedMagneticDirectionHistory";
   }
   return "unknown";
 }

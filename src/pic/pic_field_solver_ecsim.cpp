@@ -23,6 +23,9 @@ The Maple script used for calculating the lookup tables for the previous impleme
 #include "pic_deposition_kernels.h"
 #include "array_3d.h"
 #include <array>
+#ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+#include <mutex>
+#endif
 
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_ && _PIC_GYROKINETIC_MODEL_MODE_ != _PIC_MODE_ON_
 #error "GC S2_CENTRE requires _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_"
@@ -141,8 +144,8 @@ _TARGET_DEVICE_ _CUDA_MANAGED_ int PIC::FieldSolver::Electromagnetic::ECSIM::Off
 int PIC::FieldSolver::Electromagnetic::ECSIM::OffsetE_DepositSnapshot=-1;
 namespace {
   bool gcDepositElectricFieldCaptured=false;
-  bool gcPeriodicTransportFieldsReady=false;
-  unsigned long gcPeriodicTransportMeshGeneration=0;
+  bool gcTransportFieldsReady=false;
+  unsigned long gcTransportMeshGeneration=0;
 }
 #endif
 int PIC::FieldSolver::Electromagnetic::ECSIM::CurrentBOffset=-1;
@@ -241,6 +244,29 @@ _TARGET_DEVICE_ _CUDA_MANAGED_ double PIC::FieldSolver::Electromagnetic::ECSIM::
 #endif
 
 #ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+void PIC::FieldSolver::Electromagnetic::ECSIM::Units::ReportUnitUse(UnitUse site,int species,
+    const cParticleChargeMass& units,double before,double after) {
+  static const bool enabled=[] {
+    const char* value=std::getenv("AMPS_ECSIM_UNIT_USES");
+    return value && std::strcmp(value,"1")==0;
+  }();
+  if (!enabled) return;
+  static constexpr const char* names[]={"scalar_deposit","avx_deposit","mass_matrix_qom","net_charge",
+      "legacy_moment","centre_moment"};
+  static const auto sites=sizeof(names)/sizeof(names[0]);
+  static std::mutex lock;
+  const std::lock_guard<std::mutex> once(lock);
+  // A parallel cell loop can reach a species on several worker threads.
+  // Keep one record per site/species/rank. Hexadecimal preserves all bits.
+  static std::vector<bool> emitted(sites*PIC::nTotalSpecies,false);
+  const auto index=static_cast<unsigned>(site);
+  const auto key=index*PIC::nTotalSpecies+species;
+  if (emitted[key]) return;
+  emitted[key]=true;
+  std::printf("ECSIM unit use site=%s rank=%d species=%d q_code=%a m_code=%a q_solver=%a m_solver=%a input=%a consumed=%a\n",
+      names[index],PIC::ThisThread,species,units.qCode,units.mCode,units.qGaussian,units.mGaussian,before,after);
+}
+
 namespace {
 // P-15 records the two conversion paths with the actual species table and
 // initialized unit factors. The diagnostic runs before the first deposit, on
@@ -357,11 +383,11 @@ static_assert(transportBlockBytes<=std::numeric_limits<int>::max());
 // An absent centre still occupies one zero-filled slot. An absent receiving
 // centre consumes its slot without touching data.
 template<bool magnetic,bool receive>
-void TransferGCTransportBlock(TransportBlock* node,char* buffer) {
+void TransferGCTransportRange(TransportBlock* node,char* buffer,int nx,int ny,int nz) {
   if (!node->block) exit(__LINE__,__FILE__,"GC transport field exchange requires an allocated block");
   const int offset=magnetic ? PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset
                             : PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
-  for (int k=0;k<transportNz;++k) for (int j=0;j<transportNy;++j) for (int i=0;i<_BLOCK_CELLS_X_;++i) {
+  for (int k=0;k<nz;++k) for (int j=0;j<ny;++j) for (int i=0;i<nx;++i) {
     char* data=nullptr;
     if constexpr (magnetic) {
       auto* center=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
@@ -379,6 +405,11 @@ void TransferGCTransportBlock(TransportBlock* node,char* buffer) {
     else if constexpr (!receive) std::memset(buffer,0,transportFieldBytes);
     buffer+=transportFieldBytes;
   }
+}
+
+template<bool magnetic,bool receive>
+void TransferGCTransportBlock(TransportBlock* node,char* buffer) {
+  TransferGCTransportRange<magnetic,receive>(node,buffer,_BLOCK_CELLS_X_,transportNy,transportNz);
 }
 
 template<bool magnetic,bool receive>
@@ -413,6 +444,53 @@ void SynchronizeGCTransportFields() {
     PIC::BC::ExternalBoundary::Periodic::ExchangeFixedBlockRecords(transportBlockBytes,
         TransferGCTransportBlock<magnetic,false>,TransferGCTransportBlock<magnetic,true>);
   PIC::Mesh::mesh->ParallelBlockDataExchange(PackGCTransport<magnetic>,UnpackGCTransport<magnetic>);
+}
+
+bool UsesStandaloneBoundedGCElectricExchange() {
+  return _PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_
+      && _PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__OFF_;
+}
+
+// Match the bounded standalone matrix's corner ownership. In an interior
+// direction the block supplies [0,N); index N belongs to the block across
+// that face. Only at the physical high wall is there no such block. Include
+// N there, independently on each axis, including high edges and vertices.
+// This gives exactly one sender for a physical corner on the supported
+// uniform mesh. The BC callback writes the values at its declared stage
+// on the adjacent owned blocks. Here we only publish the corner values.
+// The payload contains only E^n or E^{n+1} and E^{n+theta}. J and M have
+// their own assembly reduction. CaptureDepositElectricField sets the
+// snapshot generation independently.
+template<bool receive>
+int TransferBoundedGCElectric(TransportBlock** nodes,int count,unsigned long* lengths,char* buffer) {
+  const auto* root=PIC::Mesh::mesh->rootTree;
+  int total=0;
+  for (int b=0;b<count;++b) {
+    auto* leaf=nodes[b];
+    const int nx=_BLOCK_CELLS_X_+(leaf->xmax[0]==root->xmax[0]);
+    int ny=transportNy,nz=transportNz;
+    if constexpr (DIM>=2) ny+=leaf->xmax[1]==root->xmax[1];
+    if constexpr (DIM>=3) nz+=leaf->xmax[2]==root->xmax[2];
+    const std::size_t bytes=transportFieldBytes*nx*ny*nz;
+    if (bytes>static_cast<std::size_t>(std::numeric_limits<int>::max()-total))
+      exit(__LINE__,__FILE__,"GC bounded electric field payload exceeds the MPI block exchange limit");
+    if (lengths) lengths[b]=bytes;
+    if (buffer) TransferGCTransportRange<false,receive>(leaf,buffer+total,nx,ny,nz);
+    total+=static_cast<int>(bytes);
+  }
+  return total;
+}
+
+int PackBoundedGCElectric(TransportBlock** nodes,int count,unsigned long* lengths,unsigned char*,unsigned char*,char* buffer) {
+  return TransferBoundedGCElectric<false>(nodes,count,lengths,buffer);
+}
+
+int UnpackBoundedGCElectric(TransportBlock** nodes,int count,unsigned char*,unsigned char*,char* buffer) {
+  return TransferBoundedGCElectric<true>(nodes,count,nullptr,buffer);
+}
+
+void SynchronizeBoundedGCElectric() {
+  PIC::Mesh::mesh->ParallelBlockDataExchange(PackBoundedGCElectric,UnpackBoundedGCElectric);
 }
 }
 
@@ -760,7 +838,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::Init() {
 //set the initial conditions
 void PIC::FieldSolver::Electromagnetic::ECSIM::Init_IC() {
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
-  gcPeriodicTransportFieldsReady=false;
+  gcTransportFieldsReady=false;
 #endif
   if (_PIC_COUPLER_MODE_ == _PIC_COUPLER_MODE__FLUID_)
     dtTotal=PIC::CPLR::FLUID::dt; 
@@ -2178,6 +2256,7 @@ static const char* ECSIM_GC_ImplicitStatusName(PIC::GYROKINETIC::Implicit::Statu
   case PIC::GYROKINETIC::Implicit::Status::NonPositiveBstarPar: return "NonPositiveBstarPar";
   case PIC::GYROKINETIC::Implicit::Status::NonFiniteInput:      return "NonFiniteInput";
   case PIC::GYROKINETIC::Implicit::Status::NonFiniteOutput:     return "NonFiniteOutput";
+  case PIC::GYROKINETIC::Implicit::Status::ReversedMagneticDirectionHistory: return "ReversedMagneticDirectionHistory";
   }
 
   return "unknown";
@@ -2489,6 +2568,9 @@ double Braw[3] = {B[0], B[1], B[2]};
         const auto units=Units::ParticleChargeMass(ChargeTable[spec],MassTable[spec],particleUnits);
         chargeQ=units.qGaussian;
         mass=units.mGaussian;
+#if defined(AMPS_ECSIM_P15_DIAGNOSTICS) && !defined(__CUDA_ARCH__)
+        Units::ReportUnitUse(Units::UnitUse::ScalarDeposit,spec,units,chargeQ,chargeQ);
+#endif
 
         //effect of particle weight
         chargeQ *= LocalParticleWeight;
@@ -2575,7 +2657,11 @@ double Braw[3] = {B[0], B[1], B[2]};
           const double mu = PIC::ParticleBuffer::GetMagneticMoment(ParticleData);
 
           const double mu_conv=Units::MuToGaussian(particleUnits);
-          const double mu_tot = mu*mu_conv*LocalParticleWeight; // macro-particle represents w particles
+          const double mu_G=mu*mu_conv;
+#if defined(AMPS_ECSIM_P15_DIAGNOSTICS) && !defined(__CUDA_ARCH__)
+          Units::ReportUnitUse(Units::UnitUse::LegacyMoment,spec,units,mu,mu_G);
+#endif
+          const double mu_tot = mu_G*LocalParticleWeight; // macro-particle represents w particles
 
           const double absB = sqrt(Braw[0]*Braw[0] + Braw[1]*Braw[1] + Braw[2]*Braw[2]);
 
@@ -3341,6 +3427,9 @@ bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCell
         const auto units=Units::ParticleChargeMass(ChargeTable[spec],MassTable[spec],particleUnits);
         chargeQ=units.qGaussian;
         mass=units.mGaussian;
+#if defined(AMPS_ECSIM_P15_DIAGNOSTICS) && !defined(__CUDA_ARCH__)
+        Units::ReportUnitUse(Units::UnitUse::AvxDeposit,spec,units,chargeQ,chargeQ);
+#endif
         //effect of particle weight
 
         chargeQ *= LocalParticleWeight;
@@ -4028,22 +4117,26 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
     PIC::GYROKINETIC::Dbdt::CheckMagneticHistory(dtTotal);
 #endif
-    // Refresh the full periodic stencil before its first deposit after
-    // startup, restart or topology change. Subsequent steps receive
-    // CurrentE at the end of UpdateE. Capturing after the initial refresh
-    // supplies the local E^n snapshot for polarization on every replica.
-    if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
+    // On startup and after mesh changes, publish the initial E levels
+    // before capturing E^n for the implicit polarization term. Periodic
+    // images require both initial B levels as well. Later standalone
+    // bounded steps publish E again after the final physical callback.
+    const bool periodicTransport=_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_;
+    if (periodicTransport || UsesStandaloneBoundedGCElectricExchange()) {
       const auto meshGeneration=PIC::Mesh::mesh->nMeshModificationCounter;
-      int localRefresh=!gcPeriodicTransportFieldsReady || gcPeriodicTransportMeshGeneration!=meshGeneration;
+      int localRefresh=!gcTransportFieldsReady || gcTransportMeshGeneration!=meshGeneration;
       int refresh=0;
       // Mesh-change flags can be local to a rank. The block exchange is
       // collective, so every rank must make the same refresh decision.
       MPI_Allreduce(&localRefresh,&refresh,1,MPI_INT,MPI_LOR,MPI_GLOBAL_COMMUNICATOR);
       if (refresh) {
-        SynchronizeGCTransportFields<true>();
-        SynchronizeGCTransportFields<false>();
-        gcPeriodicTransportMeshGeneration=meshGeneration;
-        gcPeriodicTransportFieldsReady=true;
+        if (periodicTransport) {
+          SynchronizeGCTransportFields<true>();
+          SynchronizeGCTransportFields<false>();
+        }
+        else SynchronizeBoundedGCElectric();
+        gcTransportMeshGeneration=meshGeneration;
+        gcTransportFieldsReady=true;
       }
     }
     CaptureDepositElectricField();
@@ -4090,6 +4183,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
   for (int iSp=0;iSp<PIC::nTotalSpecies;iSp++) {
     const auto units=Units::ParticleChargeMass(iSp);
     qom[iSp]=units.qGaussian/units.mGaussian;
+#ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+    Units::ReportUnitUse(Units::UnitUse::MassMatrixQom,iSp,units,qom[iSp],qom[iSp]);
+#endif
   }
 
 
@@ -5837,8 +5933,13 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeNetCharge(bool doUpdateOld
     UpdateOldNetCharge();
   PIC::Mesh::SetCenterNodeAssociatedDataValue(0.0,1,netChargeNewIndex*sizeof(double)+PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset);
 
-  for (int iSp=0;iSp<PIC::nTotalSpecies;iSp++) 
-    q_I[iSp]=Units::ParticleChargeMass(iSp).qGaussian;
+  for (int iSp=0;iSp<PIC::nTotalSpecies;iSp++) {
+    const auto units=Units::ParticleChargeMass(iSp);
+    q_I[iSp]=units.qGaussian;
+#ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+    Units::ReportUnitUse(Units::UnitUse::NetCharge,iSp,units,q_I[iSp],q_I[iSp]);
+#endif
+  }
    
   
   for (int nLocalNode=0;nLocalNode<PIC::DomainBlockDecomposition::nLocalBlocks;nLocalNode++) {
@@ -7173,7 +7274,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateE() {
     // from every block would allow stale positive-face copies to replace
     // that value before the next GC deposit snapshots E^{n+1}.
     if (gcDepositElectricFieldCaptured) {
-      SyncEFromAdvancedCells();
+      if (UsesStandaloneBoundedGCElectricExchange()) SynchronizeBoundedGCElectric();
+      else SyncEFromAdvancedCells();
       break;
     }
 #endif
@@ -7452,12 +7554,30 @@ struct BoundaryFieldSample {
 // unchanged and avoid constructing a boundary-wide ownership map here.
 std::vector<BoundaryFieldSample> BoundarySamples;
 
-void CaptureBoundaryFields(FieldStorage storage,int offset) {
+bool CaptureBoundaryFields(FieldStorage storage,int offset) {
   auto *mesh=PIC::Mesh::mesh;
   const bool centers=(storage==FieldStorage::CenterMagnetic);
-  const int associated=centers ? PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset
-      : PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
-  if (storage==FieldStorage::CornerMagnetic) offset+=OffsetB_corner;
+  const auto& field=centers ? PIC::CPLR::DATAFILE::Offset::MagneticField
+      : PIC::CPLR::DATAFILE::Offset::ElectricField;
+  // CurrentBOffset/PrevBOffset are offsets within a six-double magnetic
+  // allocation. In a corner-B build its base is ElectricField.RelativeOffset
+  // + OffsetB_corner. In a centre-B build OffsetB_corner is never registered
+  // and zero would instead alias E^n or E^{n+theta}. A missing allocation is
+  // reported independently of whether the application callback was called.
+  constexpr int vectorBytes=3*sizeof(double);
+  if (!field.active || field.RelativeOffset<0 || (offset!=0 && offset!=vectorBytes)) return false;
+  if (storage==FieldStorage::CornerMagnetic) {
+#if _PIC_FIELD_SOLVER_B_MODE_ == _PIC_FIELD_SOLVER_B_CORNER_BASED_
+    if (OffsetB_corner<2*vectorBytes) return false;
+    offset+=OffsetB_corner;
+#else
+    return false;
+#endif
+  }
+  const int associated=field.RelativeOffset;
+  const int capacity=centers ? PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength
+      : PIC::Mesh::cDataCornerNode_static_data::totalAssociatedDataLength;
+  if (associated>capacity || offset>capacity-associated-vectorBytes) return false;
   const int nc[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
   int count[3]={1,1,1};
   for (int axis=0;axis<_MESH_DIMENSION_;++axis) count[axis]=nc[axis]+(centers ? 0 : 1);
@@ -7490,12 +7610,13 @@ void CaptureBoundaryFields(FieldStorage storage,int offset) {
       }
     }
   }
+  return true;
 }
 
 void ApplyFieldCallback(void (*callback)(),Callback slot,FieldStorage storage,int offset) {
-  CaptureBoundaryFields(storage,offset);
-  callback();
   auto &report=CallbackReport.changes[static_cast<unsigned>(slot)];
+  report.storageAvailable=CaptureBoundaryFields(storage,offset);
+  callback();
   report.called=true;
   for (const auto &sample: BoundarySamples) {
     const auto &before=sample.before;
@@ -7527,8 +7648,8 @@ void PrintStepIfRequested() {
     if (!change.called) continue;
     // Report raw maxima in the field buffer's units. A global ratio
     // requires two separate max reductions before division.
-    std::printf("ECSIM GC boundary callback rank=%d stage=%s finite=%d max_delta=%.17g max_field=%.17g relative=%.17g\n",
-        PIC::ThisThread,names[i],change.finite,change.maxChange,change.maxField,change.RelativeChange());
+    std::printf("ECSIM GC boundary callback rank=%d stage=%s storage_available=%d finite=%d max_delta=%.17g max_field=%.17g relative=%.17g\n",
+        PIC::ThisThread,names[i],change.storageAvailable,change.finite,change.maxChange,change.maxField,change.RelativeChange());
   }
 }
 }
@@ -7604,7 +7725,10 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
       nMeshCounter=PIC::Mesh::mesh->nMeshModificationCounter;
     }    
   }
-  
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  const bool publishBoundaryE=gcDepositElectricFieldCaptured && UsesStandaloneBoundedGCElectricExchange();
+#endif
   
   if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ ){
     ECSIM_OBSERVE_BOUNDARY(BeforeStartBC);
@@ -7613,6 +7737,12 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
     if (setB_corner_BC!=NULL) ECSIM_APPLY_BOUNDARY(setB_corner_BC,StartCornerB,CornerMagnetic,CurrentBOffset);
     ECSIM_OBSERVE_BOUNDARY(AfterStartCornerB);
     if (setE_curr_BC!=NULL) ECSIM_APPLY_BOUNDARY(setE_curr_BC,StartE,Electric,CurrentEOffset);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+    // Keep the collective independent of the rank-local callback pointer.
+    // A rank with no boundary work still exchanges E^n with its peers
+    // before assembling the RHS. The deposit snapshot keeps its generation.
+    if (publishBoundaryE) SynchronizeBoundedGCElectric();
+#endif
     ECSIM_OBSERVE_BOUNDARY(AfterStartE);
   }
   
@@ -7664,6 +7794,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   if ((_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ )&&(setE_half_BC!=NULL)) {
      ECSIM_APPLY_BOUNDARY(setE_half_BC,SolveHalfE,Electric,OffsetE_HalfTimeStep);
   }
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  if (publishBoundaryE) SynchronizeBoundedGCElectric(); // Faraday consumes this E^{n+theta}.
+#endif
   ECSIM_OBSERVE_BOUNDARY(AfterSolveHalfE);
 
   UpdateB();
@@ -7701,6 +7834,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   if ((_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ )&&(setE_half_BC!=NULL)) {
     ECSIM_APPLY_BOUNDARY(setE_half_BC,AdvanceHalfE,Electric,OffsetE_HalfTimeStep);
   }
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  if (publishBoundaryE) SynchronizeBoundedGCElectric(); // UpdateE and the push consume this half-step field.
+#endif
   ECSIM_OBSERVE_BOUNDARY(AfterAdvanceHalfE);
 
   UpdateE();
@@ -7709,6 +7845,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   if ((_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ )&&(setE_curr_BC!=NULL)) {
     ECSIM_APPLY_BOUNDARY(setE_curr_BC,NewE,Electric,CurrentEOffset);
   }
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  if (publishBoundaryE) SynchronizeBoundedGCElectric(); // Next deposit snapshots this E^{n+1}.
+#endif
   ECSIM_OBSERVE_BOUNDARY(AfterNewE);
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   BoundaryDiagnostics::PrintStepIfRequested();
@@ -7854,6 +7993,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
   // electric corners in UpdateB. This uses the same field-only wire record.
   if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_ && gcDepositElectricFieldCaptured)
     exchangeSolution=SynchronizeGCTransportFields<false>;
+  else if (gcDepositElectricFieldCaptured && UsesStandaloneBoundedGCElectricExchange())
+    exchangeSolution=SynchronizeBoundedGCElectric;
 #endif
   Solver->SolveControlled(SetInitialGuess,ProcessFinalSolution,Control,Result,PackBlockData_E,UnpackBlockData_E,
       exchangeSolution);

@@ -115,7 +115,17 @@ void CheckSentinels(bool initialize) {
   });
 }
 
+#ifdef AMPS_GC_PERIODIC_MARKER_WITNESS
+#include "periodic_marker_witness.h"
+#endif
+
 void RunRefreshFixture(FILE* output) {
+#ifdef AMPS_GC_PERIODIC_MARKER_WITNESS
+  if (const char* scenario=std::getenv("AMPS_GC_PERIODIC_MARKER_WITNESS")) {
+    PeriodicMarkerWitness::Run(output,scenario);
+    return;
+  }
+#endif
   if (!periodic || si) Fail("field refresh witness requires the periodic NORM build");
   InitializeRefreshFixture();
   CheckSentinels(true);

@@ -762,9 +762,10 @@ void PIC::Restart::ReadParticleData(const char* fname) {
 
   //call the user function for recovering the additional user information
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
-  // The particle payload alone carries no B^n/B^{n-1} history. An
-  // application restore callback can declare it after loading both.
-  PIC::GYROKINETIC::Dbdt::InvalidateMagneticHistory();
+  // The particle payload alone carries no B^n/B^{n-1} history. Mark this
+  // provenance before calling any application restore callback. A regular
+  // startup declaration cannot certify a particle-only continuation.
+  PIC::GYROKINETIC::Dbdt::MarkParticleOnlyRestart();
 #endif
   if (UserAdditionalRestartDataRead!=NULL) UserAdditionalRestartDataRead(fRestart);
   const long userDataEnd=ftell(fRestart);

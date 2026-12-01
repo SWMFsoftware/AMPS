@@ -18,7 +18,14 @@ constexpr WitnessParticle production_particles[] = {
     {{7.75, 7.75, 7.75}, 0.3125, 1.25},
 };
 
+#ifdef AMPS_GC_PERIODIC_MARKER_WITNESS
+constexpr double periodic_marker_interval=64.0; // h/c in the NORM fixture
+#endif
+
 double ParticleInterval(int, Block*) {
+#ifdef AMPS_GC_PERIODIC_MARKER_WITNESS
+  if (periodic && std::getenv("AMPS_GC_PERIODIC_MARKER_WITNESS")) return periodic_marker_interval;
+#endif
   return physical_smoke && si ? 0.125 * reference_length_m / light_si : 0.125;
 }
 
@@ -154,6 +161,128 @@ void DumpCurrentRhs(FILE* output) {
 
 #include "production_faraday.h"
 
+void RunWallProbe(FILE* output) {
+  auto* mesh=PIC::Mesh::mesh;
+  const auto* root=mesh->rootTree;
+  for (int d=0;d<3;++d) {
+    if (root->xmin[d]!=xmin[d] || root->xmax[d]!=xmax[d]) Fail("wall probe changed a root endpoint");
+  }
+  const double width=xmax[1]-xmin[1];
+  const double field=FieldReference();
+  const double slope=field/width;
+  const int magnetic=PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+Solver::CurrentBOffset;
+  // Prescribe B_z = B_ref (y-y_min)/L on the real centres and their
+  // copies. The boundary stencil folds indices, so it never reads the
+  // analytic continuation in an exterior centre past a physical wall.
+  for (auto* leaf=mesh->BranchBottomNodeList;leaf;leaf=leaf->nextBranchBottomNode) {
+    if (!leaf->block) continue;
+    const double h=(leaf->xmax[1]-leaf->xmin[1])/block_side;
+    for (int k=-1;k<=block_side;++k) for (int j=-1;j<=block_side;++j) for (int i=-1;i<=block_side;++i) {
+      auto* center=leaf->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+      if (!center) continue;
+      auto* B=reinterpret_cast<double*>(center->GetAssociatedDataBufferPointer()+magnetic);
+      B[0]=B[1]=0.0;
+      B[2]=slope*(leaf->xmin[1]+(j+0.5)*h-xmin[1]);
+    }
+  }
+  double worstValue=0.0,worstDerivative=0.0;
+  int wallCount[2]={};
+  for (auto* leaf=mesh->ParallelNodesDistributionList[PIC::ThisThread];leaf;leaf=leaf->nextNodeThisThread) {
+    const double h=(leaf->xmax[1]-leaf->xmin[1])/block_side;
+    if (!leaf->block || std::abs(h/width-1.0/side)>16*std::numeric_limits<double>::epsilon())
+      Fail("wall probe needs a uniform eight-cell mesh");
+    for (int upper=0;upper<2;++upper) {
+      const double edge=upper ? xmax[1] : xmin[1];
+      if ((upper ? leaf->xmax[1] : leaf->xmin[1])!=edge) continue;
+      ++wallCount[upper];
+      // The tangential low/middle/high choices cover boundary interiors,
+      // edges, corners and same-resolution MPI seams. Pass the known leaf
+      // at an exact upper face, as the gather can have an interior trace
+      // there even though the particle tree lookup uses a half-open box.
+      for (const double u:{0.0,0.5,1.0}) for (const double v:{0.0,0.5,1.0})
+        for (const double s:{0.0,0.25,0.5,0.75,1.0}) {
+          double point[3]{u==1.0 ? leaf->xmax[0] : leaf->xmin[0]+u*(leaf->xmax[0]-leaf->xmin[0]),
+              edge+(upper ? -s : s)*h,
+              v==1.0 ? leaf->xmax[2] : leaf->xmin[2]+v*(leaf->xmax[2]-leaf->xmin[2])};
+          double value[3]{},gradient[3][3]{};
+          Solver::GetGCMagneticFieldAndGradient(value,gradient,point,leaf,Solver::CurrentBOffset);
+          if (!std::isfinite(value[2]) || !std::isfinite(gradient[0][2]) ||
+              !std::isfinite(gradient[1][2]) || !std::isfinite(gradient[2][2])) Fail("non-finite affine wall gather");
+          // Folding the exterior S2 weight into the inside centre adds
+          // +/- g h (1-s)^2/2 to the affine field (s is in cells) and
+          // gives dB_z/dy = g s at either wall. Transverse derivatives
+          // vanish, including where the tensor stencil folds twice.
+          const double expect=slope*(point[1]-xmin[1])+(upper ? -1 : 1)*slope*h*(1-s)*(1-s)/2;
+          worstValue=std::max(worstValue,std::abs(value[2]-expect)/field);
+          worstDerivative=std::max({worstDerivative,std::abs(gradient[0][2])/slope,
+              std::abs(gradient[1][2]/slope-s),std::abs(gradient[2][2])/slope});
+          std::fprintf(output,"F %d %a %a %a %a %a %a %a %a %a %a\n",upper,s,
+              point[0],point[1],point[2],edge,h,value[2],gradient[0][2],gradient[1][2],gradient[2][2]);
+        }
+    }
+  }
+  int globalWallCount[2];
+  MPI_Allreduce(wallCount,globalWallCount,2,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if (globalWallCount[0]!=4 || globalWallCount[1]!=4) Fail("missing exact wall leaves after mesh reload");
+  std::fprintf(output,"T %d %d %.17g %.17g\n",globalWallCount[0],globalWallCount[1],worstValue,worstDerivative);
+  if (worstValue>1e-12 || worstDerivative>1e-12) Fail("folded affine wall probe differed from reference");
+}
+
+void RunAmrDirectProbe(FILE* output, int electron) {
+  // The marker is on the coarse side of x=4. Its S2 support still contains
+  // the virtual coarse centre at (3.5,0.5,0.5). The actual leaf containing
+  // that point is fine. No ECSIM matrix is built in this direct-gather test.
+  double x[3]{4.25,0.75,0.75}, support[3]{3.5,0.5,0.5};
+  auto* mesh=PIC::Mesh::mesh;
+  auto* leaf=mesh->findTreeNode(x);
+  const auto* fine=mesh->findTreeNode(support);
+  if (periodic || !leaf || !fine || fine->RefinmentLevel!=leaf->RefinmentLevel+1)
+    Fail("direct AMR probe lacks the intended coarse-to-fine support");
+  if (leaf->Thread==PIC::ThisThread) {
+    // The probe prescribes the uniform field for the initial record. The
+    // Faraday helper gathers at birth and would trigger the guard before
+    // the two valid controls and the test metadata could be recorded.
+    double velocity[3]{},correction=1.0;
+    const double mu=0.125*MomentReference();
+    const auto ptr=Particle::InitiateParticle(x,velocity,&correction,&electron,nullptr,
+        _PIC_INIT_PARTICLE_MODE__ADD2LIST_,leaf);
+    auto* data=Particle::GetParticleDataPointer(ptr);
+    Particle::SetVParallel(0.0,data);
+    Particle::SetVNormal(std::sqrt(2*mu*FieldReference()/Solver::Units::ParticleChargeMass(electron).mCode),data);
+    Particle::SetMagneticMoment(mu,data);
+    std::fprintf(output,"P 0 %.17g %.17g %.17g %.17g %.17g\n",x[0],x[1],x[2],mu,
+        leaf->block->GetLocalParticleWeight(electron)*correction);
+  }
+
+  // First exercise two valid stencils on exactly the same AMR mesh. The
+  // first stays inside one coarse block. The second folds on the physical
+  // upper wall, removing the would-be exterior centre prior to the check.
+  int checks=0;
+  for (const double x0 : {6.25,8.0}) {
+    double point[3]{x0,6.25,6.25}, B[3]{}, gradient[3][3]{};
+    double seed[3]{6.25,6.25,6.25};
+    auto* owner=mesh->findTreeNode(seed);
+    if (owner->Thread!=PIC::ThisThread) continue;
+    Solver::GetGCMagneticFieldAndGradient(B,gradient,point,owner,Solver::CurrentBOffset);
+    if (std::abs(B[2]-FieldReference())>16*std::numeric_limits<double>::epsilon()*FieldReference())
+      Fail("valid AMR probe control did not gather the initialized field");
+    ++checks;
+  }
+  int totalChecks=0;
+  MPI_Allreduce(&checks,&totalChecks,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if (totalChecks!=2) Fail("direct AMR probe missed a valid gather control");
+  std::fprintf(output,"A %d %d %.17g %.17g %.17g\n",leaf->RefinmentLevel,fine->RefinmentLevel,x[0],x[1],x[2]);
+  std::fprintf(output,"C %d\n",totalChecks);
+  if (std::fflush(output)!=0) Fail("could not flush direct AMR fixture metadata");
+  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
+  if (leaf->Thread==PIC::ThisThread) {
+    double B[3]{}, gradient[3][3]{};
+    Solver::GetGCMagneticFieldAndGradient(B,gradient,x,leaf,Solver::CurrentBOffset);
+    Fail("direct GC gather allowed a stencil across a refinement transition");
+  }
+  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
+}
+
 void RunAmrProbe(FILE* output, int electron, bool rebuild) {
   int level_min = std::numeric_limits<int>::max(), level_max = -1;
   for (auto* node = PIC::Mesh::mesh->BranchBottomNodeList; node; node = node->nextBranchBottomNode) {
@@ -187,8 +316,10 @@ void RunAmrProbe(FILE* output, int electron, bool rebuild) {
 }
 
 #include "field_refresh.h"
+#include "case_l.h"
 
 void RunProductionSmoke(std::string_view mode) {
+  const bool case_l = mode == "--case-l" || mode == "--case-l-double";
   if (Magnetization::CenterMomentOffset < 0 || Magnetization::CornerCurrentOffset < 0) {
     Fail("production magnetization slots are not allocated");
   }
@@ -201,14 +332,14 @@ void RunProductionSmoke(std::string_view mode) {
   PIC::GYROKINETIC::Implicit::PolarizationEnabled = false;
   PIC::ParticleWeightTimeStep::LocalTimeStep = ParticleInterval;
   PIC::ParticleWeightTimeStep::initTimeStep();
-  const double base_weight = physical_smoke ? std::ldexp(2.0, 60) : 2.0;
+  const double base_weight = physical_smoke && !case_l ? std::ldexp(2.0, 60) : 2.0;
   for (int spec = 0; spec < PIC::nTotalSpecies; ++spec) PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(spec, base_weight);
   PIC::FieldSolver::Electromagnetic::DomainBC.SetAll(PIC::Mesh::BCTypeDirichlet);
   PIC::FieldSolver::Electromagnetic::DomainBC.RecomputeBCType();
   Solver::AllowExperimentalGuidingCenterCoupling = true;
   Solver::DoDivECorrection = false;
   Solver::theta = 0.5;
-  Solver::SetIC = SetSmokeFields;
+  Solver::SetIC = case_l ? CaseL::Prescribe : SetSmokeFields;
   Solver::Init_IC();
 
   char path[64];
@@ -219,8 +350,14 @@ void RunProductionSmoke(std::string_view mode) {
   std::fprintf(output, "I %d %d %d %.17g %.17g %.17g\n", PIC::ThisThread, PIC::nTotalThreads, periodic,
                mu_conversion, Solver::length_conv, Solver::LightSpeed);
   if (physical_smoke) std::fprintf(output, "U %.17g %.17g\n", Solver::dtTotal, FieldReference());
-  if (mode == "--field-refresh") {
+  if (case_l) {
+    CaseL::Run(output, electron, mode == "--case-l-double");
+  } else if (mode == "--field-refresh") {
     RunRefreshFixture(output);
+  } else if (wall_probe) {
+    RunWallProbe(output);
+  } else if (mode == "--amr-direct-probe") {
+    RunAmrDirectProbe(output,electron);
   } else if (amr_probe) {
     RunAmrProbe(output, electron, mode == "--amr-rebuild-probe");
   } else if (mode == "--faraday" || mode == "--faraday-double") {

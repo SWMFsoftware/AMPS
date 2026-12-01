@@ -43,6 +43,72 @@ python3 test/srcGCCenterHalo/run_center_halo.py periodic 4 /path/to/periodic/amp
   input/test/gc-center-halo-periodic.input /path/to/campaign/field-refresh-np4 --field-refresh
 ```
 
+### Supporting B‑1 periodic marker witness
+
+The opt-in marker build uses the periodic NORM input with
+`_PIC_GC_DBDT_MODE__LAGGED_` and the test-only compiler flag
+`-DAMPS_GC_PERIODIC_MARKER_WITNESS`. Run `--field-refresh` with
+`AMPS_GC_PERIODIC_MARKER_WITNESS=face` or `edge`. Set
+`AMPS_GC_MARKER_POLARIZATION=1` for the ON run and leave the variable
+unset for the OFF run. Run each case at one and four ranks from a
+fresh output directory containing `PT/plots`.
+
+```sh
+AMPS_GC_PERIODIC_MARKER_WITNESS=face AMPS_GC_MARKER_POLARIZATION=1 \
+  OMP_NUM_THREADS=1 mpiexec -n 4 /path/to/amps --field-refresh
+python3 /path/to/AMPS/test/srcGCCenterHalo/check_periodic_marker.py .
+```
+
+One GC electron in each run uses (c\Delta t/h=64), weight
+\(2^{-40}\), and magnetic moment \(2^{-25}\) in NORM. The starts are
+`(1.25, 3.5, 0.5)` and `(1.25, 3.5, 7.5)`, with initial parallel
+displacements of (5h) and (6h). The initial (B_y(z)) and
+(B_z(y)) consist of a uniform guide field and a periodic triangular
+profile. (E_x(y,z)) drives the Faraday increments. Both initial B
+levels are equal, which gives zero initial tangent direction rate.
+The weak particle load keeps the preflight close to the separable
+vacuum Maxwell solution. The linked comparison uses the actual
+coupled physical-owner fields as its reference data.
+
+The existing mover observer records both actual R1 samples and the
+transport velocity. The test records the local predictor leaf and
+S₂ stencil, canonical field owners, field generation, and post-exchange
+particle at the next deposit. It requires an interior face and a later
+periodic face in the first case and a two-axis periodic wrap in the
+second. The four-rank case exercises a predictor whose support reaches
+at least two cells beyond the nearest leaf owned by the pushing rank.
+The checker evaluates (B^n), its gradient, (E^{n+\theta}) and the
+polarization-on (E^n) from the canonical owner records. It also
+checks the independent Faraday increment and the committed periodic
+endpoint reconstructed from the observed transport segment. The
+independent R1 velocity and trajectory errors are reported. Formal
+B‑1 qualification requires the wider build and unit matrix, propagation
+bounds and linked negative controls from the gap-closure proposal.
+
+The linked `b54dd9a` campaign passed all eight runs. The four-rank face
+marker migrated 0→1 through an interior face and 1→2 at the later
+periodic face. In the second push its depth-three predictor stencil used
+the image of rank 2's physical leaf owned by rank 3. The edge marker
+wrapped along y and z in its first push and migrated 2→0. Its predictor
+also used a depth-three periodic replica. The next deposit used the
+expected owner and generation in every case. The later face predictor
+had a stale-B signal of (2.72\times10^{-5}) in NORM, and the ON run
+had a polarization speed of (3.89\times10^{-7}c).
+[Linked results and build receipts](../../test_output/gc_pic/B-1-20261201T072422Z-marker-linked.urWNYS/summary.json)
+
+The maximum absolute gather and Faraday differences were
+(2.91\times10^{-18}) and (4.39\times10^{-19}) in their code units.
+The independent R1 predictor difference was at most
+(1.31\times10^{-15}h). The largest one-versus-four-rank final
+endpoint difference was (2.01\times10^{-11}h). This difference is
+reported pending a propagation bound. Two scorer-only trace mutations
+rejected a previous B value and a stale saved E sample in the later
+predictor. The first linked attempt stopped during fixture setup
+because the driver tried to increase the single global timestep after
+its first initialization. The correction sets the test interval before
+that initialization.
+[Decomposition report](../../test_output/gc_pic/B-1-20261201T072422Z-marker-linked.urWNYS/cross-layout-report.json) · [Scorer-only controls](../../test_output/gc_pic/B-1-20261201T072422Z-marker-linked.urWNYS/scorer-only-mutations/summary.json) · [Earlier setup error](../../test_output/gc_pic/B-1-20261201T071406Z-periodic-marker.TCpP0V/summary.json)
+
 For SI Faraday and quiet-lattice runs, use `gc-center-halo-<boundary>-si`
 and add `--physical-unit si` to `--faraday` or `--quiet`. These runs record
 SI particle/field inputs and Gaussian solver moments and currents. The
@@ -58,6 +124,8 @@ against the same exact spline and opposing-face operators as the NORM case.
 - `--quiet` seeds 4096 equally weighted markers on a face-symmetric K=2 lattice in the bounded box. Then `−μ n = −1`, so the oracle requires uniform `M_z = −1` and vanishing interior curl to an absolute limit of `1e-12`. It checks the diagnostic curl and total stored current. The physical face constraint corners use the declared real-centre curl and are excluded from the zero-interior test.
 - `--physical-unit norm|si` tests the four-marker fixture as the same physical problem in both unit modes. This fixture explicitly sets the reference speed to the exact SI light speed, `299792458 m/s`, with `L₀=1 m` and `B₀=1 G`. A normalized moment μ corresponds to `μ B₀[G] L₀[cm]³/1000` J/T. The driver reduces each particle's μ by `2^-60` and increases its statistical weight by `2^60`, preserving μw and keeping the gyroradius small compared with h. The physical time step is `0.125 L₀/c`, and the trial field is `10^-4 T` in SI. The checker verifies the declared conversion values and compares the SI moment in gauss and current in statA/cm² after division by `B₀` and `c_G B₀/L₀`. The Ampère RHS taps and both diagnostic and total stored current use the same current normalization. `--compare-norm` on the checker compares directly to a paired normalized run.
 - `--amr-probe` uses `gc-center-halo-amr-norm.input` to build a bounded 2:1 mesh. The single marker is in a coarse cell whose entire 27-centre stencil fits within its block. The driver verifies the two mesh levels before calling `ECSIM::BuildMatrix`. `--amr-rebuild-probe` supplies the production row callback saved by a first matrix build and calls the registered rebuild through `UpdateBlockTable` on the same prescribed AMR mesh. Both variants require the typed `NonUniformResolution` error and a verified one-marker fixture. The registered-path control verifies the rebuild dispatch and guard on the prescribed topology.
+- `--amr-direct-probe` uses the same mesh and calls `GetGCMagneticFieldAndGradient` without building a matrix. It first gathers the uniform field at an interior point and at a folded physical upper wall, both supported on this mesh. Its marker at `(4.25,0.75,0.75)` has an active S₂ entry at `(3.5,0.5,0.5)`, where the geometric leaf is one level finer than the marker's. A ghost-centre pointer cannot supply that continuation of the marker's uniform stencil. The expected typed result is `NonUniformResolution` before field evaluation or trajectory commitment.
+- `--wall-probe decimal` and `--wall-probe translated` exercise a bounded, uniform eight-cell cube using `[-0.1,0.2]` or `[1.13,1.43]` on each axis. Every rank reloads the saved production mesh, including rank zero. The driver counts four leaves on each exact y wall and takes 360 production gathers at 0, 1/4, 1/2, 3/4 and one cell inward, including edge and corner points. For \(B_z=g(y-y_{\min})\), the lower/upper offsets are \(\pm gh(1-s)^2/2\) and the normal derivative is \(gs\), with \(s\) the distance inward in cells. The separate gather witness exercises the physical endpoints that are closed to prescribed field sampling and half-open to particle routing.
 
 ```text
 I1   Σ_c V_c M_c · (C₁ E)_c  =  Σ_n V_n E_n · (J_M)_n / c
@@ -75,6 +143,80 @@ python3 test/srcGCCenterHalo/check_faraday.py /path/to/campaign/faraday-np4 peri
   --compare-np1 /path/to/campaign/faraday-np1
 ```
 
+### GCV-02 case L
+
+Build the periodic NORM and SI decks with
+`DEFINE _PIC_GC_DBDT_MODE_ _PIC_GC_DBDT_MODE__LAGGED_` in the
+`#General` section. Use one OpenMP thread and one or two MPI ranks.
+The box has eight cells per axis with `h = 1 m`. The two-rank split is
+at `z = 4h`. One GC electron sits at each cell centre with physical
+weight 2, or 4 in the doubling control. Both initial magnetic buffers
+hold `B = (4 G) zhat`. Both electric levels hold `E = E0 xhat` with
+`E0/B0 = c/32` in SI. The committed spatial transport drift is
+`Vlag = -(c/32) yhat`. The parallel speed is
+`(c/4096) sin(2πx/Lx)`, and the uniform magnetic moment is set by
+`v_perp = c/4096`. Polarization is off and `c Δt/h = 1/8`.
+The ordered pair of equal magnetic buffers gives zero tangent time lag.
+This is a one-deposit discrete operator check in the box frame.
+
+Each centre receives the tensor product of `(1,6,1)/8`. The independent
+reference sums the uniform transverse weights to one and applies the
+remaining convolution in x. In Gaussian solver units its complete
+values are
+
+```text
+M_mu,z = -w mu_G / h_G³
+M_v,y(x) = -(w m_G |Vlag_G| / (B0_G h_G³)) [(1,6,1)/8 * v_parallel_G](x)
+J_M,v,z(x) = (c_G/h_G) [M_v,y(x) - M_v,y(x-h)]
+J_hat,z(x) = (q_G w / h_G³) [v_parallel_G(x) + v_parallel_G(x-h)]/2
+CornerJ = J_hat + J_M,mu + J_M,v
+```
+
+The velocity current comes from the explicit affine response. For
+constant B, its parallel contribution is exactly the supplied
+`v_parallel`. The gradient-B and tangent-lag contributions vanish,
+and the uniform E×B drift enters the field-dependent part of the
+response. For SI inputs the explicit response velocity is converted
+from m/s to cm/s before division by the Gaussian cell volume. Each
+incident marker supplies a corner CIC weight of `1/8`. The test also
+compares the current tap from the production Ampère RHS row at every
+canonical corner.
+
+The checker uses rational arithmetic with independently evaluated sine
+values and SI-to-Gaussian conversions. Its preflight checks that
+`max|J_M,v|` normalizes a resolvable `1e-12` total-current comparison.
+For B held equal at both time levels, the only explicit response
+remainder is the round-off gradient of the interpolated constant field.
+The absolute error budget adds its parallel force and transverse
+grad-B drift bounds to the CIC summation and C₂ curl bounds.
+Each centre receives 27 terms and each corner receives eight velocity
+and eight curl contributions. The independent round-off limits for
+this mesh are `2.58e-14` for the moving curl and `6.50e-14` for the
+total stored current, both relative to `max|J_M,v|`. The zero
+intrinsic curl has an absolute round-off bound. At `x/h = 0,4` on
+the shared face the moving curl is maximal. All 16 selected canonical
+corners must appear on both ranks. The frozen round-off bounds are
+checked before scoring the linked records. The replacement control
+removes only that moving curl from the observed total current and must
+fail with both recorded diagnostic curls intact.
+
+The linked runner saves the configuration, provenance and score. Pass
+the corresponding one-rank run as `--compare-np1` for each two-rank
+comparison. Add `--baseline` with the same-rank unscaled directory to
+double the weights. For a manual launch, use `--case-l` or
+`--case-l-double` in a fresh directory containing `PT/plots`, save the
+exit code as `exit_code`, and use `--layout` for the checker comparison
+to a one-rank run.
+
+```sh
+python3 test/srcGCCenterHalo/check_case_l.py --out frozen-preflight.json
+python3 test/srcGCCenterHalo/run_center_halo.py periodic 2 /path/to/lagged/amps \
+  /path/to/modified-periodic.input /path/to/np2 --case-l --physical-unit norm \
+  --compare-np1 /path/to/np1 --build-source-tree /path/to/build-checkout
+python3 test/srcGCCenterHalo/check_case_l.py /path/to/np2 --omit-moving-current-control \
+  --out /path/to/np2/omitted-moving-current.json
+```
+
 ## Linked evidence
 
 The eight halo layouts on bounded and periodic boxes passed at one, two, four and eight ranks. Both three- and six-double exchanges gave exactly the reference values at every owner and one-cell stencil replica. The owner sums conserved every component exactly. The eight-rank periodic layout included 768 remote face, 384 remote edge and 64 remote corner views. [Halo campaign](../../test_output/gc_pic/GCV-02/20261130T095023Z-center-halo-and-production-s2/)
@@ -89,3 +231,15 @@ rank comparisons. The maximum normalized Faraday-increment error was
 maximum marker/grid work residual was `1.18e-16`. The doubled magnetic
 moment and diagnostic current matched bitwise at both rank counts.
 [SI campaign](../../test_output/gc_pic/GCV-02/si-faraday-and-quiet.GjRhX1/)
+
+Case L passed all eight NORM and SI runs at one and two ranks with
+both marker weights. The maximum relative errors in the moving curl,
+stored total current and Ampère current tap were `1.10e-15`,
+`2.79e-15` and `2.79e-15` across the two unit systems. The
+one-versus-two-rank stored-current difference was at most
+`3.75e-15`. All 16 selected rank-face corners held both replicas.
+Each doubled run matched all 23,904 tested components bitwise.
+Both scorer controls returned `FAIL` with a stored-current residual
+of 1 and correct diagnostic curls. The legacy one-rank NORM
+centre-halo trace also matched byte for byte.
+[Case-L campaign](../../test_output/gc_pic/GCV-02/case-l.RjgS4Q/campaign-summary.json)

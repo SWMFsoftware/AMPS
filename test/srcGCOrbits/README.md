@@ -851,9 +851,35 @@ modes.
 Use `-gcv17-omit-history` and `-gcv17-omit-commit` in separate LAGGED runs
 to exercise the typed initialization errors. `-gcv17-restart` uses the
 native particle checkpoint in the middle of the run, checks the committed
-velocity bitwise after reloading, and redeclares the still-present field
-history. `-gcv17-omit-restart-history` proves native particle-only restart
-invalidates the magnetic history before the next deposit.
+velocity bitwise after reloading, and verifies that both retained analytic
+field buffers match their labelled time levels. It then calls
+`Dbdt::RestorePrescribedMagneticHistory`. The ordinary field update and
+startup declaration cannot rearm a particle-only restart. The
+`-gcv17-omit-restart-history` control reaches the production deposit guard.
+`-gcv17-unproven-restart-history` attempts a normal declaration after the
+field-history invalidation used by initialization. Both must stop with
+`ParticleOnlyRestartMissingPrescribedHistory`.
+
+The direction projection is zero for an exact reversal because the chord
+is parallel to the new direction. `-gcv17-reverse-history` requires
+`ReversedMagneticDirectionHistory` from the production deposit before a
+push. `-gcv17-zero-history` requires `ZeroMagneticField` at the same entry
+point. `-gcv17-wrong-history-dt` requires
+`MismatchedMagneticHistoryTimeStep`. `-gcv17-swap-history` exercises the
+fixture's independent analytic time labels. The observed directions and
+interval alone cannot distinguish a swapped pair or reveal an unresolved
+turn that returns to its initial direction. A prescribed source must
+validate provenance and time resolution before declaring the buffers.
+The local kernel test checks constant direction, an oblique reversal with
+unequal field strengths, a regular 0.25-rad turn and a numerically
+resolvable near-antiparallel pair. The machine-roundoff reversal guard
+does not set a physical timestep or turn limit.
+
+The B-7 and B-8 campaign passed all 26 NORM and SI launches. Both
+prescribed restarts reproduced the uninterrupted trajectory and operator
+trace byte for byte. All eight normal trajectory and trace pairs also
+matched the prior linked archive byte for byte.
+[History guard controls and linked scores](../../test_output/gc_pic/GCV-17/history-guards.9X3vk2/current/history-controls.json)
 
 NORM and SI LAGGED linked runs pass all four levels. The minimum observed
 absolute endpoint order is 1.878, $e_v\le2.33\times10^{-14}$, and the centre
@@ -866,3 +892,69 @@ missing drift, and all 16 archived GCV-04 trajectories in each unit system
 match byte for byte with the same starting states. The self-consistent
 work gate uses the separate GCV-10 W-db test.
 [Linked build inputs, traces and results](../../test_output/gc_pic/GCV-17/linked.5C8JHo)
+
+### Nonuniform complementary preflight
+
+The candidate planner `gcv17_complement.py` uses the dimensionless units
+of the quarter-turn case. Its vector potential is
+$A_y=gx$ and $A_z=y\cos s-x\sin s+\eta(x^2+y^2)/2$ with $s=\omega t$,
+$\eta=0.1$, $g=7\times10^{-6}$ and zero scalar potential. Thus
+$B/B_0=(\cos s+\eta y,\sin s-\eta x,g)$ and
+$E/(B_0v_{\perp0})=(x\cos s+y\sin s)\hat z$. These satisfy Faraday's law
+and $\nabla\cdot B=0$. Interior S₂ B and CIC E can represent both affine
+fields. The candidate uses the same $\Omega_e/\omega=-672$,
+$v_{\perp0}=10^6$ m/s, unit angular frequency, $0.02$ domain half-width,
+quarter-turn duration and $N=128,256,512,1024$ ladder as the planar run.
+The integer-time initial state is $(X,u)=(u_0\pi/4,-2u_0,0,u_0)$.
+
+```bash
+python3 -B test/srcGCOrbits/gcv17_complement.py --out RUN_ROOT/complement.json
+```
+
+For an analytic source at a fixed point, the turn over a step is at most
+$h\sup\|\dot b\|$. Here $\sup\|\dot b\|\le1/(1-\sqrt2\eta\,0.02)$,
+giving less than $0.01231$ rad at the coarsest level. The tangent-lag error
+relative to the endpoint derivative is bounded by
+$h\sup\|\ddot b\|/2$ by applying $P_b$ to the average derivative on the
+interval. These bounds use the declared analytic variation between samples.
+
+O1 integrates the continuous equations with and without the directional
+term and compares the staggered R1 trajectory with the ON reference.
+An independent long-double RK4 replay resolves the finest GC step by
+1024 substeps, then halves the reference step. The two references differ
+by at most $1.91\times10^{-13}$ of the direction signal
+$4.56439\times10^{-6}$. The nominal R1 replay
+has $e_{\rm db}/h=0.770,0.798,0.810,0.816$ and endpoint orders
+$0.949,0.977,0.989$. OFF gives $e_{\rm db}\simeq1$. The parallel error
+decreases from $3.79\times10^{-8}$ to $4.74\times10^{-9}$ with order one.
+A separate exact-rate replay keeps the same R1 scheme and replaces the
+stored chord with the analytic derivative at the old point. The signed
+difference divided by $h$ approaches a nonzero value in the horizontal
+components. The wrong-point replay changes the stored direction rate by
+$1.53\times10^{-6}$ to $1.91\times10^{-7}$ at the predictor. The linked
+test needs a stage-specific arithmetic budget for this comparison because
+the endpoint metric alone does not discriminate the wrong point.
+
+O2 uses a time-centred Boris update of the full orbit and averages the
+phase-corrected endpoint position $x+(v\times b)/(\sigma|B/B_0|)$ over
+equally spaced initial gyrophases. The initial map includes the O1 drift
+and uses the same magnetic moment for the gyromotion. The finest O2 run
+uses 16 phases and the largest encountered $|\Omega_e|\Delta t_{\rm FO}$
+decreases from $0.04985$ to $0.01246$ over two halvings. The position
+changes by $2.63\times10^{-10}$ and $6.77\times10^{-11}$ under successive
+time refinements at fixed phase count. Its final mean differs from O1
+by $8.85645\times10^{-4}$, which is much larger than the direction signal.
+
+The uniform planar control explains this discrepancy. In the rotating
+frame, let $(r,q)$ be horizontal position and $(u,w)$ horizontal velocity,
+with $v_z$ the axial velocity. The exact Lorentz equations give
+$r'=u+q$, $q'=w-r$, $u'=w$ and $v_z'=\sigma(r-w)$. Hence
+$v_z+\sigma q$ is conserved and the slow phase-mean radial response
+approaches $r''=r$ as $|\sigma|$ increases in this fixed field scaling.
+The reduced O1 has $u'=0$ and $r''=0$ in that control. This predicts the
+finite-time uniform-control difference $8.88288\times10^{-4}$ as
+$|\sigma|\to\infty$. The uniform Boris means at $\sigma=-672,-1344$
+agree with that limiting mechanism. O2 remains a model diagnostic under
+the reviewed card. The nonuniform fixture still needs review and the
+linked forward-error budget before running the production trajectory.
+[Complementary replay and full-orbit results](../../test_output/gc_pic/GCV-17/history-guards.9X3vk2/complement-preflight-with-lag.json) · [Fine-step O1 evidence](../../test_output/gc_pic/GCV-17/history-guards.9X3vk2/o1-strict.json)

@@ -7,6 +7,9 @@
 #include <cstring>
 #include "Exosphere.dfn"
 #include "gc_magnetization.h"
+#include "gc_inlet_geometry.h"
+#include "domain_bc.h"
+#include <vector>
 #include "gc_surface_loss.h"
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::Inlet {
@@ -49,6 +52,9 @@ long pendingOffset=-1;
 BeforeDeposit injectionCallback=nullptr;
 bool configured=false;
 Scope inletScope=Scope::StaticMatchingFields;
+std::array<double,3> homogeneousB{};
+std::vector<double> staticReference;
+long staticMeshGeneration=-1;
 enum class Phase { Idle, Sampling, OwnerValidation };
 Phase phase=Phase::Idle;
 std::array<Tally,static_cast<unsigned>(Outcome::Count)> tallies;
@@ -79,10 +85,118 @@ void Record(const Key& key,Outcome outcome,int species,double weight,double ener
   Stop(message);
 }
 
-bool ReadFields(Face& field,double* x,Block* block,double* previousB=nullptr) {
+const double* FieldAt(const char* store,int relative,int level) {
+  return reinterpret_cast<const double*>(store+relative+level);
+}
+
+bool EqualField(const double* a,const double* b) {
+  return GCI::finite3(a) && GCI::finite3(b) && std::equal(a,a+3,b);
+}
+
+template<class Node> const char* Store(Node* node) {
+  const char* store=node ? node->GetAssociatedDataBufferPointer() : nullptr;
+  if (!store) Stop("ReservoirFieldStorageUnavailable");
+  return store;
+}
+
+void ValidateScope(bool startup) {
+  if (_PIC_COUPLER_MODE_!=_PIC_COUPLER_MODE__OFF_) Stop("UnsupportedReservoirCoupler");
+  if (!CPLR::DATAFILE::Offset::MagneticField.active || !CPLR::DATAFILE::Offset::ElectricField.active ||
+      CurrentBOffset<0 || PrevBOffset<0 || CurrentBOffset==PrevBOffset ||
+      CurrentEOffset<0 || OffsetE_HalfTimeStep<0 || CurrentEOffset==OffsetE_HalfTimeStep)
+    Stop("ReservoirFieldLevelsUnavailable");
+  auto* mesh=Mesh::mesh;
+  const auto magnetic=CPLR::DATAFILE::Offset::MagneticField.RelativeOffset;
+  const auto electric=CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+  const bool isStatic=inletScope==Scope::StaticMatchingFields;
+  if (isStatic) {
+    if (startup) {
+      staticMeshGeneration=mesh->nMeshModificationCounter;
+      staticReference.clear();
+    }
+    else if (staticMeshGeneration!=mesh->nMeshModificationCounter) Stop("StaticReservoirMeshChanged");
+  }
+  else {
+    const auto& policy=FieldSolver::Electromagnetic::DomainBC;
+    for (int type:policy.face)
+      if (type!=Mesh::BCTypeDirichlet) Stop("HomogeneousReservoirRequiresFD");
+    if (!setE_curr_BC || !setE_half_BC) Stop("HomogeneousReservoirMissingBoundaryCallback");
+  }
+
+  // Compare coefficients, rather than gathered values: a level error
+  // in two corners can cancel in the interpolation at one face point.
+  // In the supported static prescribed case B_cur=B_prev=B_ref and
+  // E_cur=E_half=E_ref throughout the owned mesh. A fixed topology
+  // makes the same serialized scan valid at each configured step.
+  // FD/B0 makes only the physical boundary layer constant. The coupled
+  // interior, including the actual endpoint, remains free to evolve.
+  std::size_t cursor=0;
+  const auto staticLevel=[&](const double* current,const double* matching) {
+    if (!EqualField(current,matching)) Stop("StaticReservoirLevelMismatch");
+    if (startup) staticReference.insert(staticReference.end(),current,current+3);
+    else if (cursor+3>staticReference.size() || !EqualField(current,staticReference.data()+cursor))
+      Stop("StaticReservoirFieldChanged");
+    cursor+=3;
+  };
+  const int* n=Magnetization::BlockCells;
+  for (auto* block=mesh->ParallelNodesDistributionList[ThisThread];block;block=block->nextNodeThisThread) {
+    if (!block->block || !block->IsUsedInCalculationFlag) continue;
+    if (!isStatic) {
+      bool outer=false;
+      for (int d=0;d<3;++d) outer|=block->xmin[d]==mesh->xGlobalMin[d] || block->xmax[d]==mesh->xGlobalMax[d];
+      if (!outer) continue;
+    }
+    const auto onBoundary=[&](int i,int j,int k,bool corner) {
+      const int ijk[3]={i,j,k};
+      for (int d=0;d<3;++d) {
+        if (ijk[d]==0 && block->xmin[d]==mesh->xGlobalMin[d]) return true;
+        if (ijk[d]==n[d]-(corner ? 0 : 1) && block->xmax[d]==mesh->xGlobalMax[d]) return true;
+      }
+      return false;
+    };
+    for (int k=0;k<n[2];++k) for (int j=0;j<n[1];++j) for (int i=0;i<n[0];++i) {
+      if (!isStatic && !onBoundary(i,j,k,false)) continue;
+      auto* cell=block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+      if (!cell && isStatic) continue;  // Cut-out cells have no prescribed coefficients.
+      const auto* store=Store(cell);
+      const auto* now=FieldAt(store,magnetic,CurrentBOffset);
+      const auto* previous=FieldAt(store,magnetic,PrevBOffset);
+      if (isStatic) staticLevel(now,previous);
+      else if (cell->bc_type.type!=Mesh::BCTypeDirichlet || !EqualField(now,homogeneousB.data()) ||
+          !EqualField(previous,homogeneousB.data())) Stop("HomogeneousReservoirMagneticMismatch");
+    }
+    for (int k=0;k<=n[2];++k) for (int j=0;j<=n[1];++j) for (int i=0;i<=n[0];++i) {
+      if (!isStatic && !onBoundary(i,j,k,true)) continue;
+      auto* corner=block->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k));
+      if (!corner && isStatic) continue;
+      const auto* store=Store(corner);
+      const auto* now=FieldAt(store,electric,CurrentEOffset);
+      const auto* half=FieldAt(store,electric,OffsetE_HalfTimeStep);
+      constexpr double zero[3]={};
+      if (isStatic) staticLevel(now,half);
+      else if (corner->bc_type.type!=Mesh::BCTypeDirichlet || !EqualField(now,zero) || !EqualField(half,zero))
+        Stop("HomogeneousReservoirElectricMismatch");
+    }
+  }
+  if (isStatic && cursor!=staticReference.size()) Stop("StaticReservoirMeshChanged");
+}
+
+bool ReadFields(Face& field,double* x,Block* block,double* previousB=nullptr,
+    bool checkStatic=false,bool checkHomogeneousFace=false) {
   for (int d=0;d<3;++d) if (!(block->xmin[d]<=x[d] && x[d]<=block->xmax[d])) return false;
   Magnetization::Stencil magnetic;
   if (Magnetization::TryBuildStencil(x,block,magnetic)) return false;
+  if (checkStatic || checkHomogeneousFace) {
+    const auto relative=CPLR::DATAFILE::Offset::MagneticField.RelativeOffset;
+    for (int n=0;n<magnetic.size;++n) {
+      const auto* store=Store(magnetic.center[n]);
+      const auto* now=FieldAt(store,relative,CurrentBOffset);
+      const auto* previous=FieldAt(store,relative,PrevBOffset);
+      if (checkStatic && !EqualField(now,previous)) return false;
+      if (checkHomogeneousFace && (!EqualField(now,homogeneousB.data()) ||
+          !EqualField(previous,homogeneousB.data()))) Stop("HomogeneousReservoirFaceMagneticMismatch");
+    }
+  }
   Magnetization::Gather(magnetic,CurrentBOffset,field.B,field.gradB);
   if (previousB) Magnetization::Gather(magnetic,PrevBOffset,previousB,nullptr);
 
@@ -91,6 +205,13 @@ bool ReadFields(Face& field,double* x,Block* block,double* previousB=nullptr) {
   InterpolationRoutines::CornerBased::cStencil electric;
   InterpolationRoutines::CornerBased::InitStencil(x,block,electric);
   if (electric.Length<=0) return false;
+  if (checkStatic) {
+    const auto relative=CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+    for (int n=0;n<electric.Length;++n) {
+      const auto* store=Store(electric.cell[n]);
+      if (!EqualField(FieldAt(store,relative,CurrentEOffset),FieldAt(store,relative,OffsetE_HalfTimeStep))) return false;
+    }
+  }
   GetGCElectricField(field.E,x,block,CurrentEOffset);
   return true;
 }
@@ -102,7 +223,11 @@ Kin::Result CheckEndpoint(Face& field,double* x,Block* node,const Kin::Reservoir
   double previousB[3];
   if (evaluateKernel) previous=previousB;
 #endif
-  if (!ReadFields(field,x,node,previous) || (previous && !GCI::finite3(previous))) return {Kin::Status::InvalidField};
+  // Only the authoritative owner decides whether the endpoint's two
+  // samples support the static contract. A stale routable sender copy
+  // still cannot veto forwarding (D36).
+  if (!ReadFields(field,x,node,previous,evaluateKernel && inletScope==Scope::StaticMatchingFields) ||
+      (previous && !GCI::finite3(previous))) return {Kin::Status::InvalidField};
   double torsion;
   const auto support=Kin::CheckTorsion(field,plasma.q,plasma.m,vParallel,torsion);
   if (!support || !evaluateKernel) return support;
@@ -164,6 +289,34 @@ bool Routable(Block* block) {
     if (peer==block) return true;
   }
   return false;
+}
+
+Block* FindEndpoint(double* end,Block* hint) {
+  auto* mesh=Mesh::mesh;
+  auto* node=mesh->findTreeNode(end,hint);
+  if (node && Geometry::Contains(end,node->xmin,node->xmax)) return node;
+
+  // Repair only rounding at the outside integer index of the mesh.
+  // Keep the exact stored position for the subsequent owner and cell
+  // tests. No leaf allocation or exchange-mask condition is relaxed.
+  const auto* root=mesh->rootTree;
+  int index[3];
+  bool repaired=false;
+  for (int d=0;d<3;++d) {
+    index[d]=static_cast<int>(std::floor((end[d]-mesh->xGlobalMin[d])/mesh->dx_max_refinment[d]));
+    const int lower=root->xMinGlobalIndex[d],upper=lower+root->NodeGeometricSizeIndex;
+    if (index[d]==upper && Geometry::WithinIndexRoundoff(end[d],mesh->xGlobalMax[d],mesh->xGlobalMin[d])) {
+      --index[d];
+      repaired=true;
+    }
+    else if (index[d]==lower-1 && Geometry::WithinIndexRoundoff(end[d],mesh->xGlobalMin[d],mesh->xGlobalMax[d])) {
+      ++index[d];
+      repaired=true;
+    }
+  }
+  if (!repaired) return nullptr;
+  node=mesh->findTreeNode(index,hint);
+  return node && Geometry::Contains(end,node->xmin,node->xmax) ? node : nullptr;
 }
 
 void Populate(PB::byte* data,const Crossing& event,const Face& face,const Kin::Reservoir& plasma,
@@ -361,10 +514,19 @@ Observer Observe=nullptr;
 
 const std::array<Tally,static_cast<unsigned>(Outcome::Count)>& StepTallies() {return tallies;}
 
-void Configure(Scope scope,BeforeDeposit callback) {
+void Configure(Scope scope,BeforeDeposit callback,const double* homogeneousB0) {
   if (phase!=Phase::Idle) Stop("ReconfiguredDuringInjection");
   if (scope!=Scope::StaticMatchingFields && scope!=Scope::HomogeneousFdB0) Stop("InvalidReservoirScope");
+  if (scope==Scope::HomogeneousFdB0) {
+    if (!homogeneousB0 || !GCI::finite3(homogeneousB0) ||
+        !(std::hypot(homogeneousB0[0],homogeneousB0[1],homogeneousB0[2])>0)) Stop("InvalidHomogeneousReservoirField");
+    if (configured && !EqualField(homogeneousB0,homogeneousB.data())) Stop("HomogeneousReservoirFieldChanged");
+    std::copy_n(homogeneousB0,3,homogeneousB.begin());
+  }
+  else if (homogeneousB0) Stop("InvalidStaticReservoirField");
+  if (configured && scope!=inletScope) Stop("ReservoirScopeChanged");
   inletScope=scope;
+  ValidateScope(!configured);
   injectionCallback=callback;
   configured=true;
 }
@@ -372,6 +534,7 @@ void Configure(Scope scope,BeforeDeposit callback) {
 void RunBeforeParticleExchange() {
   if (!configured) return;
   if (phase!=Phase::Idle || pendingOffset<0 || DoDivECorrection) Stop("InvalidInjectionPhase");
+  ValidateScope(false);
   tallies={};
   phase=Phase::Sampling;
   if (injectionCallback) injectionCallback();
@@ -379,8 +542,9 @@ void RunBeforeParticleExchange() {
 }
 
 Face GatherFace(double x[3],const double outward[3],Block* block) {
+  if (!configured) Stop("ReservoirScopeNotConfigured");
   if (!block || block->Thread!=ThisThread || !Routable(block)) Stop("InletFaceNotOwned");
-  auto* domain=Mesh::mesh->rootTree;
+  auto* mesh=Mesh::mesh;
   int normalAxis=-1;
   for (int d=0;d<3;++d) {
     if (!(std::isfinite(x[d]) && block->xmin[d]<=x[d] && x[d]<=block->xmax[d])) Stop("InvalidInletFacePoint");
@@ -389,11 +553,12 @@ Face GatherFace(double x[3],const double outward[3],Block* block) {
     normalAxis=d;
   }
   if (normalAxis==-1) Stop("InvalidInletNormal");
-  const double boundary=outward[normalAxis]<0 ? domain->xmin[normalAxis] : domain->xmax[normalAxis];
+  const double boundary=outward[normalAxis]<0 ? mesh->xGlobalMin[normalAxis] : mesh->xGlobalMax[normalAxis];
   if (x[normalAxis]!=boundary) Stop("InletPointNotOnDomainFace");
   Face field{};
   std::copy_n(outward,3,field.outward);
-  if (!ReadFields(field,x,block)) Stop("InletFaceFieldsUnavailable");
+  if (!ReadFields(field,x,block,nullptr,inletScope==Scope::StaticMatchingFields,inletScope==Scope::HomogeneousFdB0))
+    Stop("InletFaceFieldsUnavailable");
   if (inletScope==Scope::HomogeneousFdB0 &&
       (field.E[0]!=0 || field.E[1]!=0 || field.E[2]!=0)) Stop("NonzeroHomogeneousInletElectricField");
   return field;
@@ -415,18 +580,18 @@ void Submit(const Crossing& event,Block* faceBlock) {
   if (!std::isfinite(energy)) StopEvent("InvalidCrossingEnergy",event.key);
   Record(event.key,Outcome::Crossing,event.species,event.representedWeight,energy,xFace);
 
-  // Euler pre-step using the face's D33 transport, with unchanged
-  // v_parallel and mu. The owner checks at the actual first-deposit point.
+  // Euler pre-step, X_p = X_f + age*V_D33. Classify the segment
+  // against the physical domain before attempting a mesh lookup.
+  auto* mesh=Mesh::mesh;
   double end[3];
-  for (int d=0;d<3;++d) end[d]=xFace[d]+event.age*velocity[d];
-  if (!GCI::finite3(end)) StopEvent("NonFiniteEndpoint",event.key);
+  const auto where=Geometry::Advance(xFace,velocity,event.age,mesh->xGlobalMin,mesh->xGlobalMax,end);
+  if (where==Geometry::Result::NonFinite) StopEvent("NonFiniteEndpoint",event.key);
   if (HandleSurfaceContact(event,faceBlock,face,plasma,xFace,end,velocity)) return;
-  const auto* domain=Mesh::mesh->rootTree;
-  for (int d=0;d<3;++d) if (end[d]<domain->xmin[d] || end[d]>domain->xmax[d]) {
+  if (where==Geometry::Result::Exit) {
     Record(event.key,Outcome::DomainExit,event.species,event.representedWeight,energy,end);
     return;
   }
-  auto* node=Mesh::mesh->findTreeNode(end,faceBlock);
+  auto* node=FindEndpoint(end,faceBlock);
   if (!Routable(node)) StopEvent("OutsideParticleExchangeLayer",event.key);
   int i,j,k;
   if (Mesh::mesh->FindCellIndex(end,i,j,k,node,false)==-1) StopEvent("MissingEndpointCell",event.key);
@@ -468,6 +633,8 @@ void ResolveAfterParticleExchange() {
         const int species=PB::GetI(data);
         const auto plasma=SpeciesState(species);
         auto* x=PB::GetX(data);
+        if (!Geometry::Contains(x,Mesh::mesh->xGlobalMin,Mesh::mesh->xGlobalMax) ||
+            !Geometry::Contains(x,node->xmin,node->xmax)) StopEvent("InvalidOwnerEndpointGeometry",pending.key);
         Face endpoint{};
         const auto status=CheckEndpoint(endpoint,x,node,plasma,PB::GetVParallel(data),PB::GetMagneticMoment(data),true);
         if (status) Accept(pending.key,data,node,endpoint,plasma,pending.weight);

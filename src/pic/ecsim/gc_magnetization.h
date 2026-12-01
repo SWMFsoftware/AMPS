@@ -119,7 +119,8 @@ struct Stencil {
 inline const char* TryBuildStencil(const double* x,BlockNode* node,Stencil& stencil,
     GCFieldStencilCache* cache=nullptr) {
   if (!node || !node->block) return "MissingBlock";
-  const auto* root=Mesh::mesh->rootTree;
+  auto* mesh=Mesh::mesh;
+  const auto* root=mesh->rootTree;
   S2::Axis axis[3];
   for (int d=0;d<3;++d) {
     const bool bounded=_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_;
@@ -138,23 +139,40 @@ inline const char* TryBuildStencil(const double* x,BlockNode* node,Stencil& sten
   stencil.size=S2::Build(axis,stencil.entry);
   for (int n=0;n<stencil.size;++n) {
     const auto& w=stencil.entry[n];
-    const auto readCenter=[&]() {
-      return node->block->GetCenterNode(_getCenterNodeLocalNumber(w.center[0],w.center[1],w.center[2]));
-    };
-    if (cache) {
-      // The centred support is cell +/- 1 in each direction. Folding
-      // keeps its indices in this support. Populate lazily because a
-      // previous marker on a knot can have fewer active entries.
-      const int slot=13+(w.center[0]-cell[0])+3*(w.center[1]-cell[1])+9*(w.center[2]-cell[2]);
-      auto*& center=cache->center[slot];
-      if (!center) center=readCenter();
-      stencil.center[n]=center;
-    }
-    else stencil.center[n]=readCenter();
-    if (!stencil.center[n]) return "MissingStencilCenter";
+    // Weights belong to this marker even when the pointer was cached.
     if (!std::isfinite(w.weight) || !std::isfinite(w.derivative[0]) ||
         !std::isfinite(w.derivative[1]) || !std::isfinite(w.derivative[2]))
       return "NonFiniteStencil";
+    const int slot=13+(w.center[0]-cell[0])+3*(w.center[1]-cell[1])+9*(w.center[2]-cell[2]);
+    if (cache && cache->center[slot]) {
+      stencil.center[n]=cache->center[slot];
+      continue;
+    }
+    // A spline entry outside the leaf's real cells has the continuation
+    // coordinate X_c = xmin + (i + 1/2) h on each axis, where i is the
+    // stencil's centre index and h is this leaf's cell width. The S2
+    // polynomial and its transpose both require those samples on one
+    // lattice. A ghost pointer can exist at a refinement transition even
+    // when a neighbouring leaf cannot supply that lattice's field values.
+    // Resolve the geometric leaf before trusting the pointer. Bounded
+    // exterior entries have already been folded, so they need no lookup.
+    // Interior entries need no additional topology work, and a cell-loop
+    // cache reuses only the entries confirmed in this topology.
+    bool exterior=false;
+    for (int d=0;d<3;++d) exterior|=w.center[d]<0 || w.center[d]>=BlockCells[d];
+    if (exterior) {
+      double centerPoint[3];
+      for (int d=0;d<3;++d) {
+        const double h=(node->xmax[d]-node->xmin[d])/BlockCells[d];
+        centerPoint[d]=node->xmin[d]+(w.center[d]+0.5)*h;
+      }
+      const auto* support=mesh->findTreeNode(centerPoint,node);
+      if (!support) return "MissingStencilCenter";
+      if (support->RefinmentLevel!=node->RefinmentLevel) return "NonUniformResolution";
+    }
+    stencil.center[n]=node->block->GetCenterNode(_getCenterNodeLocalNumber(w.center[0],w.center[1],w.center[2]));
+    if (!stencil.center[n]) return "MissingStencilCenter";
+    if (cache) cache->center[slot]=stencil.center[n];
   }
   return nullptr;
 }
@@ -236,7 +254,16 @@ inline void DepositAndScatter(const CenterMagnetizationHalo& halo) {
         const double weight=block->GetLocalParticleWeight(species)*ParticleBuffer::GetIndividualStatWeightCorrection(data);
         // Integrated magnetic moment m_p=-mu_G w_p b_h(X_p). Store a
         // moment density only after summing the contributions to each slot.
-        const double magnitude=-ParticleBuffer::GetMagneticMoment(data)*muToGaussian*weight;
+        // The stored physical moment is J/T in SI and a normalized moment
+        // in NORM. The scalar in the scatter is -w mu_G, with mu_G =
+        // (10^7 erg/J)/(10^4 G/T) mu in SI and mu_G = mu in NORM.
+        const double minusMu=-ParticleBuffer::GetMagneticMoment(data);
+        const double minusMuGaussian=minusMu*muToGaussian;
+#ifdef AMPS_ECSIM_P15_DIAGNOSTICS
+        Units::ReportUnitUse(Units::UnitUse::CentreMoment,species,Units::ParticleChargeMass(species),
+            -minusMu,-minusMuGaussian);
+#endif
+        const double magnitude=minusMuGaussian*weight;
         if (!std::isfinite(magnitude)) MarkerError("NonFiniteMagneticMoment",x,species);
         double moment[MomentComponents]={magnitude*(B[0]/absB),magnitude*(B[1]/absB),magnitude*(B[2]/absB)};
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
