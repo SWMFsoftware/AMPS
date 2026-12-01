@@ -70,10 +70,10 @@ Per cycle (`pic_time_step.cpp`):
 | velocity | m/s | cm/s | normalized |
 | B, `B_conv` | T | G (×1e4) | normalized, ×1 |
 | E, `E_conv` | V/m | statV/cm (×1e6/c[cm/s]) | normalized, ×1 |
-| c, `LightSpeed` | — | 2.998e10 cm/s | 1 (= normalization speed u_SI, i.e. a reduced speed of light) |
-| charge, `charge_conv` | C | statC (×0.1 c[cm/s]) | `picunits::si2no_q` |
-| mass, `mass_conv` | kg | g (×1e3) | `picunits::si2no_m` |
-| magnetic moment μ = m v⊥²/(2B) | J/T | erg/G (× mass_conv·length_conv²/B_conv = 1e3) | normalized, ×1 |
+| c, `LightSpeed` | — | 29979245800 cm/s exactly | 1, representing the physical speed u_SI |
+| charge | C | statC (×0.1 c[cm/s]) | `picunits::si2no_q` |
+| mass | kg | g (×1e3) | `picunits::si2no_m` |
+| magnetic moment μ = m v⊥²/(2B) | J/T | erg/G (×1e3) | normalized, ×1 |
 
 Two identities check the SI column:
 
@@ -86,17 +86,18 @@ The first identity means α is the same in both systems.
 
 - **NORM mode.** `si2no_q` and `si2no_m` are the Gaussian charge and mass of
   `src/pic/units/pic_units_normalization.h` with `c` replaced by the
-  normalization speed: `q_no = q_SI · 0.1/√(M0 L0)` and `m_no = m/M0`.
+  normalization speed: `q_no = q_SI · 0.1/√(M0_g L0_cm)` and
+  `m_no = m_SI/(1e-3 M0_g)`.
   - The normalized field equations are then `∂E/∂t = ∇×B − 4πJ` and
     `∂B/∂t = −∇×E` with `c_no = 1`.
-  - The mover uses the same conversions.
-  - With the default factors (`PIC::Units::InitializeAMUChargeNormalization`)
-    they reduce to `q/e` and `m/amu`, which equal `charge_conv` and
-    `mass_conv`.
-  - A user-defined `PIC::Units::Factors` (e.g. `test/srcConstFieldBC`) makes
-    `si2no_q ≠ q·charge_conv`.
-- **Reduced speed of light.** Because c is replaced by u_SI in NORM mode,
-  every NORM run is a reduced-c model. With c_sim = u_SI:
+  - The deposit, ECSIM movers, and net-charge and charge-to-mass tables use
+    these same conversions through `ECSIM::Units::ParticleChargeMass`.
+  - The default factors (`PIC::Units::InitializeAMUChargeNormalization`)
+    reproduce `q/e` and `m/amu` to rounding. A user-defined
+    `PIC::Units::Factors` sets the physical basis for every charge and mass
+    conversion on those paths.
+- **Reduced speed of light.** NORM represents c_sim = u_SI. The GCV-13 A
+  configurations set u_SI = 299792458 m/s. At reduced u_SI:
   - `ω_pe,sim = ω_pe u_SI/c`;
   - `λ_D,sim = λ_D c/u_SI`;
   - `ω_pe,sim²/Ω_e² = (ω_pe/Ω_e)² u_SI²/c²`.
@@ -109,9 +110,10 @@ For every particle in cell (i,j,k), the non-AVX variant does the following:
 
 1. Interpolates B from the 8 surrounding cell centres (current B buffer),
    then converts `B·B_conv` and `v·length_conv`.
-2. Sets `q = ChargeTable·charge_conv` and `m = MassTable·mass_conv` (SI), or
-   `q = si2no_q` and `m = si2no_m` (NORM). Both are multiplied by the
-   particle's statistical weight.
+2. Uses `ECSIM::Units::ParticleChargeMass` to convert one physical particle
+   to Gaussian solver units. In SI this gives `q_G = 0.1 c q_SI` and
+   `m_G = 1000 m_SI`. In NORM it uses the active charge and mass factors.
+   Both are multiplied by the particle's statistical weight for deposition.
 3. Builds α with `B/LightSpeed` and accumulates
    `J_i += q α v W_i` and `M_ij += (q²Δt/(2m)) α W_i W_j`.
 4. Divides J and M by the cell volume `V` (in cm³ in SI mode).
@@ -124,16 +126,10 @@ Gaussian B/c and cm³ of steps 1 and 4. As a result:
 - `M` was wrong by `c²·1e-5 ≈ 9e15`;
 - `J` was wrong by `0.1·c ≈ 3e9`.
 
-The AVX variant and the `qom`, `q_I` tables of `UpdateJMassMatrix`, the GPU
-path and the net-charge routines already used `charge_conv` and `mass_conv`.
-NORM mode is unchanged.
-
-All multithread, OpenMP and block-pass variants of `UpdateJMassMatrix` call
-the same `ProcessCell`. The AVX variant (`_AVX_INSTRUCTIONS_USAGE_MODE_` ≠
-OFF) is a separate implementation and was not modified for full-orbit
-species. In NORM mode it uses `charge_conv` and `mass_conv`, which differ from
-the mover's `si2no_q/m` when a non-default `PIC::Units::Factors` is installed.
-In GC builds it rejects GC species (§3.1).
+The AVX variant, GPU path and the `qom` and `q_I` tables already had the
+Gaussian SI conversion. Phase 2 WI-2 gives these full-orbit paths the same
+active NORM factors as the scalar deposit and movers. The AVX variant
+rejects GC species (§3.1).
 
 ### 3.1 Guiding-centre (GC) species
 
@@ -171,8 +167,10 @@ only when `_PIC_GYROKINETIC_MODEL_MODE_` is ON:
       cell-centred interpolant with half-cell steps, one-sided at domain
       faces. It reads an explicit B buffer.
     - E^n comes from
-      `ECSIM::GetGCElectricField(E,x,node,CurrentEOffset)`: the trilinear corner
-      interpolant, with the stencil and summation order of `GetElectricField`.
+      `ECSIM::GetGCElectricField(E,x,node,OffsetE_DepositSnapshot)` with the
+      trilinear corner stencil. The first action of the GC deposit copies
+      `CurrentEOffset` over all allocated corners and halo replicas. The
+      corresponding push reads that saved buffer.
     - The GC push reads B^n through `PrevBOffset`, which is the same memory
       after the buffer swap of `UpdateB`. It uses the same two functions, so
       both sides see the same b, |B|, ∇|B| and ∇×b.
@@ -180,6 +178,24 @@ only when `_PIC_GYROKINETIC_MODEL_MODE_` is ON:
       ECSIM build without `_USE_PARTICLE_V_PARALLEL_NORM_` is a compile-time
       `#error`, because `GetVParallel` would then return v[0].
     - The stored velocity V is no longer used by the GC current (F4).
+  - **Field-only transport halo.** A guiding-centre predictor can land in
+    an allocated remote block before the marker migrates. Its stencil can
+    use real centres beyond the normal halo plane. The transport exchange
+    packs six doubles per real centre for the two B vectors. The bounded
+    path does this after the magnetic boundary callback. In periodic GC,
+    an E exchange packs six doubles per cell-owned lower corner in the
+    half-open block range. The periodic copy to the image owner precedes
+    propagation of real and image blocks to their MPI replicas. This
+    ownership order covers wrap seams and avoids stale upper-face copies
+    replacing authoritative corners. The codec writes the field slices
+    directly and leaves the geometry, cell measure, current, mass matrix,
+    magnetization, and other node-associated variables at their own offsets.
+    The post-solve E exchange publishes the theta-level E before Faraday.
+    The magnetic exchange follows the B buffer swap. The final E exchange
+    publishes the updated E and preserves the half-step vector for the
+    mover. The first periodic deposit after initialization or a topology
+    change refreshes both fields before capturing the old E snapshot. See
+    [Phase 2 status](../gyro/STATUS.md) for the linked witness.
   - Units. The kernel works in the SI-form code units of the GC mover:
     - NORM: q = `si2no_q`, m = `si2no_m` of the species tables, normalized E,
       B, x, v, μ;
@@ -233,6 +249,15 @@ only when `_PIC_GYROKINETIC_MODEL_MODE_` is ON:
   corner derivative) gave −1/3 of `c∇×M`. It remains only in the AVX variant,
   which now rejects GC species, so it is not reached; see the comment above
   `ECSIM_AddGuidingCenterMagnetizationCurrentToCorners`.
+- **Phase 2 magnetic pair.** `S2_CENTRE` is an opt-in GC build mode on a
+  uniform three-dimensional mesh with centre-based B. The magnetic gather
+  and the centre moment deposit share the tensor S₂ weights and D25 wall
+  fold. The centre halo reduces each distinct replica to the physical
+  owner and forwards the completed moment. Each real centre then scatters
+  its contribution to `J_M = c C₁ᵀ M` to its incident corners before the
+  usual J and mass-matrix exchange. The S₁ gather and deposit of the
+  velocity current and the mass-matrix stencil keep their existing rules.
+  See [the WI-3 design](../gyro/PHASE2_DESIGN.md#5-wi-3-the-b-interpolation--magnetization-pair-of-the-gc-electrons-roadmap-2a-d7--d19).
 - **Energy diagnostic (finding F7).** The energy is
   `½ m v∥² + μ|B|` instead of `½ m (|V|² + v⊥²)`. With the polarization drift
   ON it adds `½ m |v_E|²`, with `v_E = Eⁿ × b/|B|` at the marker (Phase 1c,
@@ -296,26 +321,58 @@ Status of the open findings:
   preconditioner and restarts exist (section 5). They are opt-in; the defaults
   are the original solve.
 
-### 3.2 Other SI-mode and diagnostic findings (open, not changed)
+### 3.2 SI-mode and diagnostic corrections
 
 - **F18. SI mode, default (`_PIC_ECSIM_MODE_NEW_`) right-hand side.**
-  - Where: `get_stencil.cpp` builds the RHS coefficients consumed by `update_rhs.cpp`.
-  - The contract (`update_rhs.cpp:42-45`) is that each coefficient carries every unit conversion. But `E_conv` is folded only into the mass-matrix term (`get_stencil.cpp:789`).
-  - The E^n terms (identity and curl-curl, `add_corner_E_coeff`, e.g. `:1385`) carry no `E_conv`, and the curl-B^n terms carry no `B_conv`. `SampleRhsScalar` returns the raw stored SI values.
-  - `UpdateRhs_Legacy` applies both factors.
-  - In NORM mode both factors are 1, so no NORM result is affected.
-  - In SI mode the NEW path is unstable: round-off modes grow ×10³–10⁴ per step (GCV-03a, `test/srcECSIMUniformOscillation/README.md` §12). With `_PIC_ECSIM_MODE_LEGACY_` the corrected SI build passes GCV-03a to 1.7e-13.
-  - **SI mode is therefore not usable with the default RHS until F18 is fixed.**
+  `get_stencil.cpp` builds RHS coefficients for `update_rhs.cpp`, whose sampler
+  reads the stored field values. The original SI path omitted `E_conv` from
+  the identity and curl-curl terms and `B_conv` from the curl-B term. Those
+  terms now carry the same conversions as `UpdateRhs_Legacy`. See the GCV-03a
+  README for the original instability and the corrected linked SI results.
 - **F19. Reported total particle energy.** In the `_PIC_UPDATE_JMASS_MATRIX__MPI_MULTITHREAD_` variant of `UpdateJMassMatrix`, `ParticleEnergyTable += CellData->ParticleEnergy` sits inside the loop over the 8 corners of a cell, so the reported `TotalParticleEnergy` is 8× the kinetic energy. **Superseded by F24 and fixed in Phase 1c (2026-11-29):** the defect was in every deposit path, not only this one (see above).
-- **F20. SI-mode constants.** `LightSpeed = 1/sqrt(epsilon0*mu0)` uses truncated ε0 = 8.85418782e-12 and μ0 = 1.25663706e-6. It differs from the exact c by 4.4e-10 (relative). Negligible physically; the tests compare against the code's own constants.
+- **F20. SI speed of light, fixed in Phase 2 WI-2.** The previous calculation from rounded ε₀ and μ₀ differed from the SI definition by 4.4e-10 relative. `LightSpeed` is now exactly 29979245800 cm/s. GCV-01, GCV-03a and GCV-05 declare the speed independently and check the executable's read-back.
+
+### 3.3 Bounded field diagnostics and corner ownership
+
+`UpdateE` advances the lower corner of every real cell with
+\(E^{n+1}=[E^{n+\theta}-(1-\theta)E^n]/\theta\). For bounded GC runs
+the CurrentE exchange sends that half-open set of corners from each
+owning block. Each replica receives the same advanced value before the
+next deposit. The half-step exchange uses its existing corner range.
+The exterior upper planes follow the application boundary callbacks.
+Both stencil assemblers classify physical boundary columns in mesh
+coordinates and use solver-unit spacing in the differential terms.
+
+After `UpdateB` the bounded GC exchange packs the two magnetic
+time levels at every real centre of each routed block. The R1 midpoint
+predictor can enter a remote block far enough to sample beyond the
+one-cell mesh send mask. The transport gather and the next deposit
+therefore receive the owner's \(B^n\) and \(B^{n+1}\), respectively.
+
+`BoundaryDiagnostics::GetBoundaryCallbackReport()` exposes the current
+field step's eight compact callback records in bounded GC builds. Each
+record gives the local maximum change norm, maximum field norm across
+the before and after samples, and finite-data status over physical
+boundary nodes. Reduce the two maxima separately across MPI ranks
+before computing their ratio. The opt-in GCV-19 observer records full
+fields immediately around each callback and replays the field advance
+on every shared corner.
+
+Set `AMPS_ECSIM_BOUNDARY_REPORT=1` to print each executed callback's
+compact record once per rank and field step. The maxima use the stored
+field units. For global diagnostics, take the maximum `max_delta` and
+maximum `max_field` separately before dividing. Any rank reporting
+`finite=0` invalidates the global ratio.
 
 ## 4. Verification
 
 | Check | What it verifies | Where |
 |---|---|---|
-| Nightly ECSIM family (`MakefileTest/Table`, Family=pic-field-solver, 24 tests) | Existing behaviour is unchanged. All of these tests use NORM mode and full-orbit species, so they exercise the unchanged path only | `test_output/ecsim_regression/` |
+| Nightly ECSIM family (`MakefileTest/Table`, Family=pic-field-solver, 24 tests) | NORM full-orbit cases and controls, assessed against the Table references and recorded Phase 1c products | `test_output/ecsim_regression/` |
 | GCV-03a (provisional) | Production `ProcessCell` + Lapenta2017 in SI and NORM builds against the exact discrete solution of a uniform cold magnetized two-species oscillation | `test/srcECSIMUniformOscillation/`; `test_output/gc_pic/GCV-03a/20261128T020125Z/` |
 | GCV-01 (provisional) | Production GC magnetization current and GC corner moments through `UpdateJMassMatrix` against `c μ b×∇n` and `μ\|B\|(I − bb)n` | `test/srcGCMagnetizationCurrent/`; `test_output/gc_pic/GCV-01/20261128T020339Z/` |
+| GCV-13 A | One physical C2 plasma and prescribed GC orbit fixtures in SI and two NORM bases with the same physical c | [Test README](../../../test/srcGCUnitInvariance/README.md) |
+| GCV-19 | Bounded GC snapshots, corner field ownership, deposit/push current closure and callback diagnostics in SI and NORM | [Test README](../../../test/srcGCBoundaryConsistency/README.md) |
 | `CORE-PIC-DEPOSITION-001` | Stand-alone kernel identities of `TrilinearWeightGradients` and `DepositMagnetizationCurrent` (6 new cases) | `src/test/tests/pic/deposition/` |
 | `src/pic/gyro/proposal_checks/check_magnetization_lattice.py` | Independent replica: the old closure gives −0.3331; the new deposit (option E) matches a full-orbit CIC oracle to 4e-13 | Appendix A of the proposal |
 

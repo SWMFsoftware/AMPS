@@ -1,0 +1,16 @@
+REPLICA CHECK - Phase-3 physics cards: continuum references
+(1) lower hybrid, m_i/m_e = 1836, frequencies in units of |W_e|
+    S_e = 10     w_GC = 0.022258576, full cold = 0.022253568 (GC/full - 1 = +2.25e-04), textbook w_LH = 0.022251911 (GC/textbook - 1 = +3.00e-04); w_GC/W_i = 40.867
+    S_e = 1000   w_GC = 0.023332699, full cold = 0.023326360 (GC/full - 1 = +2.72e-04), textbook w_LH = 0.023326341 (GC/textbook - 1 = +2.73e-04); w_GC/W_i = 42.839
+    time discretization: |w_num/w - 1| <= 2e-3 for w dt <= 0.1552 (w_num/w - 1 = -(w dt)^2/12 to leading order: -2.01e-03)
+(2) plasma dispersion function self-tests
+    |Z(0) - i sqrt(pi)| = 0.0e+00
+    max |Z' + 2(1 + zeta Z)| at four points (centred difference, step 1e-5) = 3.4e-09
+    large argument, zeta = 8 + 0.5i: |Z - (-1/zeta - 1/(2 zeta^3) - 3/(4 zeta^5))|/|Z| = 7.4e-06
+    ion-acoustic roots, m_i/m_e = 1836 (c_s = sqrt(T_e/m_i))
+    T_e/T_i = 1    k lambda_De = 0.1: w_r/(k c_s) = 2.055706, -gamma/w_r = 0.433220, 1/e in 0.37 periods, k v_te/w_r = 20.8, |D(w)| = 3.6e-15
+    T_e/T_i = 1    k lambda_De = 0.3: w_r/(k c_s) = 2.023196, -gamma/w_r = 0.454108, 1/e in 0.35 periods, k v_te/w_r = 21.2, |D(w)| = 7.5e-15
+    T_e/T_i = 5    k lambda_De = 0.1: w_r/(k c_s) = 1.347033, -gamma/w_r = 0.089432, 1/e in 1.78 periods, k v_te/w_r = 31.8, |D(w)| = 1.1e-13
+    T_e/T_i = 5    k lambda_De = 0.3: w_r/(k c_s) = 1.318442, -gamma/w_r = 0.098378, 1/e in 1.62 periods, k v_te/w_r = 32.5, |D(w)| = 2.3e-14
+    T_e/T_i = 10   k lambda_De = 0.1: w_r/(k c_s) = 1.176610, -gamma/w_r = 0.027592, 1/e in 5.77 periods, k v_te/w_r = 36.4, |D(w)| = 4.4e-13
+    T_e/T_i = 10   k lambda_De = 0.3: w_r/(k c_s) = 1.147204, -gamma/w_r = 0.030508, 1/e in 5.22 periods, k v_te/w_r = 37.4, |D(w)| = 3.6e-14

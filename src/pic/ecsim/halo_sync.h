@@ -33,6 +33,11 @@ namespace ECSIM {
   // Electric field (corner nodes): sync Current and Half-step
   void SyncE();
 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  // Sync after UpdateE has advanced the lower corner of each real cell.
+  void SyncEFromAdvancedCells();
+#endif
+
   // Magnetic field: pick ONE variant depending on where B is stored
   void SyncB();
 

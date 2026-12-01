@@ -60,11 +60,8 @@ M_ELECTRON_AMU = D("0.000548579909")   # src/general/constants.AtomicData.h:12  
 M_HPLUS_AMU = D("1.0")                 # input/species.input  #component=H_PLUS  mass=1.0*_AMU_
 Q_ELECTRON_E = D("-1")                 # input/species.input  #component=ELECTRON charge=-1
 Q_HPLUS_E = D("1")                     # input/species.input  #component=H_PLUS  charge=1
-EPS0_CODE = D("8.85418782e-12")        # src/pic/pic_field_solver_ecsim.cpp:191  epsilon0
-MU0_CODE = D("1.25663706e-6")          # src/pic/pic_field_solver_ecsim.cpp:192  mu0
-# ECSIM SI mode (pic_field_solver_ecsim.cpp:195-215): LightSpeed = 1e2/sqrt(epsilon0*mu0) [cm/s],
-# E_conv = 1e6/LightSpeed, B_conv = 1e4, charge_conv = 0.1*LightSpeed, mass_conv = 1e3,
-# length_conv = 1e2 -- the Gaussian<->SI factors of the standard system with mu0 = 4 pi 1e-7 H/m.
+# BIPM SI metre definition, independently declared by the oracle.
+C_SI_M_PER_S = D("299792458")
 MU0_REF = 4 * PI * D("1e-7")
 
 U_ROUND = 2.0 ** -53                   # float64 unit round-off
@@ -225,7 +222,7 @@ def build_model(p):
     elif mode == "SI":
         q = [qe_C, qi_C]
         m = [me_kg, mi_kg]
-        c_m = 1 / (EPS0_CODE * MU0_CODE).sqrt()      # [m/s]
+        c_m = C_SI_M_PER_S                      # exactly defined vacuum c [m/s]
         c_cm = 100 * c_m                              # ECSIM::LightSpeed [cm/s]
         eps0_eff = 1 / (MU0_REF * c_m * c_m)          # see README section 3.3
         kappa = 1 / eps0_eff
@@ -969,7 +966,7 @@ def main():
             "AMU_kg": str(AMU_KG), "ElectronCharge_C": str(E_CHARGE_C),
             "m_electron_kg": str(M_ELECTRON_AMU * AMU_KG), "q_electron_C": str(Q_ELECTRON_E * E_CHARGE_C),
             "m_ion_kg": str(M_HPLUS_AMU * AMU_KG), "q_ion_C": str(Q_HPLUS_E * E_CHARGE_C),
-            "epsilon0_code": str(EPS0_CODE), "mu0_code": str(MU0_CODE), "theta": str(THETA),
+            "c_SI_m_per_s": str(C_SI_M_PER_S), "theta": str(THETA),
         },
         "model": {
             "q_code_units": [str(v) for v in md["q"]], "m_code_units": [str(v) for v in md["m"]],

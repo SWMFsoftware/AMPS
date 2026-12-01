@@ -9,6 +9,31 @@ This specification (sections 1 to 16) was written before the first run of the
 production code. The acceptance criteria in section 12 are frozen. They must
 not be changed after results are seen.
 
+## Phase 2 D20 addendum
+
+GCV-01 v2 uses the same 16³ periodic volume, three midpoint markers per axis
+per cell, four original cases and acceptance thresholds. Set
+`define _PIC_GC_BM_PAIR_MODE_ _PIC_GC_BM_PAIR_MODE__S2_CENTRE_` in an
+isolated copy of the selected build input and use `--magnetic-pair s2` in
+`run_gcv01.sh`. The driver records its compiled choice. Run the regular and
+corner-moments configurations in NORM and SI at one and four MPI ranks.
+
+The reference reduces the transverse tensor weights analytically and
+evaluates the remaining one-dimensional centre moment in exact rational
+arithmetic. The difference of two adjacent centre values gives the corner
+current in the direction `b × ĝ`. In units `c μ n₀/h` that coefficient is
+`−265/432` on the sheet, `−43/432` at each adjacent node and `1/16`
+elsewhere. A1′ checks the continuum slope from two cells inward. A3′ checks
+every node, and A3″ checks the signed integral over the five sheet-band
+nodes against the Phase 1 projection integral. All use the existing `1e-10`
+relative limit.
+
+The additional S₂ case has uniform density and moment, `b = ẑ`, and centre
+samples of a positive linear B ramp with a periodic seam. J_M is zero
+throughout. Score the production J_M slot at the existing `1e-12 c μ n₀/h`
+floor. Both velocity current and J_M enter the production deposit, so this
+fixture reads J_M after the same corner exchange as the total current.
+
 ## 1. Purpose
 
 The test checks the guiding-centre (GC) magnetization current that the
@@ -240,14 +265,12 @@ gives a ratio of about −8/27 for K = 3. The continuum (random-marker) limit is
   `J_SI = μ n0 a (b×ĝ)`, in which c does not appear. It is mapped to `CornerJ`
   units with `1e-5·c_code`.
 
-  `c_code = 1/√(ε0 μ0)·1e2` uses the rounded constants in the ECSIM source.
-  It differs from CODATA `c = 2.99792458e10 cm/s` by about 4.4e-10
-  (relative). The code's statA is defined with `c_code`, and the same factor
-  maps the code's q·v current, so `c_code` defines the unit. The oracle
-  receives `c_code` from the driver, which reads the production variable
-  `ECSIM::LightSpeed`. It recomputes `1/√(ε0μ0)` independently and requires
-  agreement to 1e-15. `|c_code/c_CODATA − 1|` is recorded as an informational
-  metric. It is not a GCV-01 criterion.
+  Phase 2 WI-2 uses the exact SI definition of c. The independent oracle
+  uses `c = 29979245800 cm/s` for the Gaussian conversions and requires the
+  driver's `ECSIM::LightSpeed` to match it exactly (A0). The pre-WI-2
+  campaigns used `c_code = 1/√(ε0 μ0)·1e2` from rounded constants, about
+  4.4e-10 away in relative terms. The option-E current oracle and physics
+  tolerances are unchanged.
 
 ## 7. Units, frames and time
 
@@ -746,7 +769,8 @@ Moments (moments build): `RhoUiUj_c = μ w|B_p| (δ_ij − b_i b_j) W_c / V`, `R
 Cartesian simulation frame, static fields, one `UpdateJMassMatrix()` call at fixed positions. Gaussian inside
 ECSIM: NORM uses normalized units with `c = 1` (NORM electron mass `m_e/m_p`, from the fixture's mass scale);
 SI uses the oracle's own factors `m → cm ×100`, `T → G ×1e4`, `J/T → erg/G ×1e3`, `kg → g ×1e3`,
-`C → statC ×0.1c` with `c = c_code` checked against `1/√(ε0μ0)·1e2` (1e-15). CornerJ is in statA/cm², the
+`C → statC ×0.1c` with `c = 29979245800 cm/s`, checked for exact equality with the executable's
+`ECSIM::LightSpeed` in Phase 2 WI-2. CornerJ is in statA/cm², the
 moments in Ba and g/cm³, the energy in erg (SI). The production conversion constants in meta.json are checked
 against these (R0).
 
@@ -902,3 +926,13 @@ A-priori bounds: R1 2.6e-14, R2 2.2e-14, R4 1.8e-14 (all below TOL/10 = 1e-11). 
 
 Scope: these results verify the B lookup of the production GC deposit (dipole current, p⊥ moments, energy
 diagnostic) at a 2:1 refinement jump. They are not linked qualification, convergence or validation results.
+
+## Phase 2 stencil cache control
+
+The S₂ build compares the cached and uncached production field gathers
+at 56 points across the eight real blocks. It samples the magnetic ramp,
+its analytic spline gradient, and two distinct nonuniform electric time
+levels. Points include a spline knot followed by the same cell's
+interior, a change of cell, and the exact upper block face. The test
+requires bitwise equality at every point. The regular GCV-01 cases then
+reload their own fields and independently score the resulting current.

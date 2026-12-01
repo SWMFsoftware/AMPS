@@ -7,6 +7,9 @@
 
 
 #include "pic.h"
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+#include "ecsim/gc_inlet.h"
+#endif
 
 #include <algorithm>
 #include <cstddef>
@@ -1099,6 +1102,9 @@ int PIC::ParticleBuffer::InitiateParticle(double *x,double *v,double *WeightCorr
   int ptr,ptrSpec;
   byte* ptrData;
 
+#if !defined(__CUDA_ARCH__) && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  if (spec!=NULL) PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::CheckLegacyCreation(*spec);
+#endif
   ptr=PIC::ParticleBuffer::GetNewParticle(true);
   ptrData=GetParticleDataPointer(ptr);
 
@@ -1135,6 +1141,10 @@ int PIC::ParticleBuffer::InitiateParticle(double *x,double *v,double *WeightCorr
 
   //determine the species number
   ptrSpec=(spec!=NULL) ? *spec : GetI(ptrData);
+
+#if !defined(__CUDA_ARCH__) && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::CheckLegacyCreation(GetI(ptrData));
+#endif
 
   //apply the particle tracking condition
   #if _PIC_PARTICLE_TRACKER_MODE_ == _PIC_MODE_ON_

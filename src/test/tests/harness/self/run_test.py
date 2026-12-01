@@ -370,7 +370,8 @@ def test_selection_contract(context: Dict) -> None:
     assert suite_counts == [64, 3, 2], "suites per stream: %r" % suite_counts
     case_counts = [sum(len(test["selected_cases"]) for _, test in item["tests"])
                    for item in streams]
-    assert case_counts == [1248, 70, 50], "cases per stream: %r" % case_counts
+    # Phase 2 WI-2 adds one case to the existing CORE-UNITS-001 owner.
+    assert case_counts == [1249, 70, 50], "cases per stream: %r" % case_counts
     # srcMoon test IDs are frozen by its roadmap (U01-U26 stand-alone,
     # I01-I46 linked). Pin each owner's exact identities from those ranges,
     # not only their number, so exchanging one ID for another or moving an

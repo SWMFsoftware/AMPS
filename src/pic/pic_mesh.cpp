@@ -533,6 +533,14 @@ void PIC::Mesh::AllocateMesh() {
 void PIC::Mesh::initCellSamplingDataBuffer() {
   //  if (cDataBlockAMR::totalAssociatedDataLength!=0) exit(__LINE__,__FILE__,"Error: reinitialization of the blocks associated data offsets");
 
+#if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+  // The heap queries the associated-data length before constructing its
+  // first block. Global time steps and global weights make no request
+  // below, but the hybrid mover still needs its temporary list storage.
+  // Register its layout before the heap can allocate a zero-byte slot.
+  cDataBlockAMR::InitInternalData();
+#endif
+
   //local time step
 #if _SIMULATION_TIME_STEP_MODE_ == _SPECIES_DEPENDENT_LOCAL_TIME_STEP_
   if (PIC::ThisThread==0) cout << "$PREFIX:Time step mode: specie dependent local time step" << endl;

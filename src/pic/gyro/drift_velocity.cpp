@@ -135,9 +135,5 @@ void PIC::GYROKINETIC::GetDriftVelocity(double *vDrift,double vParallel,double v
     vDrift[0]=0.0; vDrift[1]=0.0; vDrift[2]=0.0;
   }
 
-  for (int i=0;i<3;i++) if (fabs(vDrift[i])>10.0) {
-    double a=2;
-    a+=2;
-    }
 }
 

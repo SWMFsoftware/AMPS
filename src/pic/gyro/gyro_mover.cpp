@@ -142,6 +142,11 @@
 // Shared implicit GC response (PHASE1_DESIGN.md sections 2.2-2.3), used by Mover_ECSIM_Implicit below and by
 // the GC branch of the ECSIM deposit.  Dependency-light header (no AMPS headers).
 #include "gc_implicit_response.h"
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+#include "../ecsim/boundary_diagnostics.h"
+#include "../ecsim/gc_inlet.h"
+#include "../ecsim/gc_surface_loss.h"
+#endif
 
 //----------------------------------------------------------------------------------
 // Polarization-drift switch of the implicit GC response (PHASE1_DESIGN.md section 2.2, proposal D8).
@@ -157,20 +162,116 @@ bool PIC::GYROKINETIC::Implicit::PolarizationEnabled=true;
 namespace PIC {
 namespace GYROKINETIC {
 
+namespace Dbdt {
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+TransportObserver ObserveTransport=nullptr;
+
+namespace {
+// The particle buffer zeroes new records and exchanges and checkpoints
+// the entire record. Use explicit offsets so padding is never serialized
+// as part of a C++ object or read from an unaligned packet.
+constexpr std::size_t DirectionOffset=0;
+constexpr std::size_t VelocityOffset=3*sizeof(double);
+constexpr std::size_t FlagsOffset=6*sizeof(double);
+constexpr std::size_t StateBytes=FlagsOffset+1;
+constexpr unsigned char VelocityCommitted=1,DirectionPrepared=2;
+long int Offset=-1;
+double PreviousDt=0.0;
+
+[[noreturn]] void Invalid(const char* message) {
+  exit(__LINE__,__FILE__,message);
+  std::abort();
+}
+
+void RequireStorage(const ParticleBuffer::byte* particle) {
+  if (!particle || Offset<0)
+    Invalid("Error: ECSIM GC DBDT UnregisteredParticleStorage");
+}
+}
+
+void RegisterParticleData() {
+  ParticleBuffer::RequestDataStorage(Offset,StateBytes,alignof(double));
+}
+
+std::uint64_t ParticleLayoutTag() {
+  if (Offset<0) Invalid("Error: ECSIM GC DBDT UnregisteredParticleStorage");
+  return PersistentFormat::LayoutIdentity({0x4743444244540001ULL,
+      static_cast<std::uint64_t>(Offset),StateBytes,DirectionOffset,VelocityOffset,
+      FlagsOffset,VelocityCommitted,DirectionPrepared,sizeof(double)});
+}
+
+void DeclareMagneticHistory(double previousDt) {
+  if (!std::isfinite(previousDt) || !(previousDt>0.0))
+    Invalid("Error: ECSIM GC DBDT InvalidPreviousTimeStep");
+  PreviousDt=previousDt;
+}
+
+void InvalidateMagneticHistory() {
+  PreviousDt=0.0;
+}
+
+double CheckMagneticHistory(double dt) {
+  if (!(PreviousDt>0.0)) Invalid("Error: ECSIM GC DBDT MissingMagneticHistory");
+  // The discrete work and lag have the fixed step qualified by G-2b.
+  // Never divide an old magnetic increment by a different time interval.
+  if (!std::isfinite(dt) || !(dt>0.0) || std::fabs(dt-PreviousDt)>1.0e-12*std::fabs(dt))
+    Invalid("Error: ECSIM GC DBDT MismatchedMagneticHistoryTimeStep");
+  return PreviousDt;
+}
+
+void CommitGCVelocity(ParticleBuffer::byte* particle,const double velocity[3]) {
+  RequireStorage(particle);
+  if (!velocity || !Implicit::finite3(velocity))
+    Invalid("Error: ECSIM GC DBDT NonFiniteCommittedVelocity");
+  std::memcpy(particle+Offset+VelocityOffset,velocity,3*sizeof(double));
+  // A new transport state must be prepared by the next deposit. A
+  // restarted record retains the two validity bits as written.
+  particle[Offset+FlagsOffset]=VelocityCommitted;
+}
+
+void ReadCommittedGCVelocity(const ParticleBuffer::byte* particle,double velocity[3]) {
+  RequireStorage(particle);
+  if (!(particle[Offset+FlagsOffset]&VelocityCommitted))
+    Invalid("Error: ECSIM GC DBDT MissingCommittedVelocity");
+  std::memcpy(velocity,particle+Offset+VelocityOffset,3*sizeof(double));
+  if (!Implicit::finite3(velocity)) Invalid("Error: ECSIM GC DBDT NonFiniteCommittedVelocity");
+}
+
+void PrepareDirectionRate(ParticleBuffer::byte* particle,const double rate[3]) {
+  RequireStorage(particle);
+  if (!(particle[Offset+FlagsOffset]&VelocityCommitted))
+    Invalid("Error: ECSIM GC DBDT MissingCommittedVelocity");
+  if (!rate || !Implicit::finite3(rate)) Invalid("Error: ECSIM GC DBDT NonFiniteDirectionRate");
+  std::memcpy(particle+Offset+DirectionOffset,rate,3*sizeof(double));
+  particle[Offset+FlagsOffset]=VelocityCommitted|DirectionPrepared;
+}
+
+void ReadPreparedDirectionRate(const ParticleBuffer::byte* particle,double rate[3]) {
+  RequireStorage(particle);
+  if (particle[Offset+FlagsOffset]!=(VelocityCommitted|DirectionPrepared))
+    Invalid("Error: ECSIM GC DBDT MissingPreparedDirectionRate");
+  std::memcpy(rate,particle+Offset+DirectionOffset,3*sizeof(double));
+  if (!Implicit::finite3(rate)) Invalid("Error: ECSIM GC DBDT NonFiniteDirectionRate");
+}
+#else
+void RegisterParticleData() {}
+std::uint64_t ParticleLayoutTag() {return 0;}
+void DeclareMagneticHistory(double) {}
+void InvalidateMagneticHistory() {}
+double CheckMagneticHistory(double dt) {return dt;}
+void CommitGCVelocity(ParticleBuffer::byte*,const double[3]) {}
+#endif
+}
+
   //----------------------------------------------------------------------------------
   // Helper: get species mass/charge in the same unit system as fields
   //----------------------------------------------------------------------------------
   inline void GetSpeciesMassCharge(double &m,double &q,int spec) {
     // The AMPS species property tables are SI by default.
     // When the field solver input is normalized, convert m and q consistently.
-    if (_PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_) {
-      q = picunits::si2no_q(PIC::MolecularData::ElectricChargeTable[spec],PIC::Units::Factors);
-      m = picunits::si2no_m(PIC::MolecularData::MolMass[spec],PIC::Units::Factors);
-    }
-    else {
-      q = PIC::MolecularData::ElectricChargeTable[spec];
-      m = PIC::MolecularData::MolMass[spec];
-    }
+    const auto units=PIC::FieldSolver::Electromagnetic::ECSIM::Units::ParticleChargeMass(spec);
+    q=units.qCode;
+    m=units.mCode;
   }
 
   //----------------------------------------------------------------------------------
@@ -781,6 +882,7 @@ namespace GYROKINETIC {
 //                                          CurrentBOffset),
 //   OffsetE_HalfTimeStep  -> E^{n+theta}  (corner nodes; the solution of the implicit solve),
 //   CurrentEOffset        -> E^{n+1} = (E^{n+theta} - (1-theta) E^n)/theta   (UpdateE),
+//   OffsetE_DepositSnapshot -> E^n      (corner nodes captured by the deposit, Phase 2 D15),
 // and the marker holds X = X^{n+1/2}, v_par = v_par^n and the invariant mu.
 //
 // EQUATIONS (SI form in the mover's code units; first-order Littlejohn/Cary-Brizard GC linearized at v_par^n,
@@ -789,8 +891,8 @@ namespace GYROKINETIC {
 //   B, gradB           : ECSIM::GetGCMagneticFieldAndGradient(B,gradB,X,node,PrevBOffset)  [L1 function shared
 //                        with the deposit], gradB[i][j] = dB_j/dx_i,
 //   E = E^{n+theta}(X) : ECSIM::GetGCElectricField(E,X,node,OffsetE_HalfTimeStep),
-//   E^n(X)             = (E^{n+theta} - theta E^{n+1})/(1 - theta),  E^{n+1}(X) from CurrentEOffset
-//                        (the inverse of UpdateE; needs theta < 1; enters only the polarization drift),
+//   E^n(X)             : ECSIM::GetGCElectricField(En,X,node,OffsetE_DepositSnapshot), for polarization
+//                        v_pol = (m/(q |B|^2 theta dt)) (I-bb^T)(E^{n+theta}(X)-E^n(X)).
 //   (p_hat,a,V_hat,A,B*,B*par) = Implicit::ComputeImplicitResponse(B,gradB,v_par^n,mu,q,m,dt,theta,E^n,pol)
 //                        [L3 kernel shared with the deposit],
 //   v_par_bar   = p_hat + a.E ,   V_bar = V_hat + A E                    (Implicit::Evaluate),
@@ -810,8 +912,9 @@ namespace GYROKINETIC {
 //   curved field line by kappa (v_par dt)^2/2 per step, a spurious first-order drift found by GCV-04.)
 // The current of this push, q w V_bar(E^{n+theta}) at X^{n+1/2}, equals the current J_hat + M E^{n+theta} that the
 // deposit of step n-1 gave the solve, to round-off (PHASE1_DESIGN.md section 4): same kernel, same X, same B memory
-// and L1 function, same v_par^n and mu, and E^n differing only by the round-off of the UpdateE inversion.  The
-// transport rule R1 changes only the position update, not v_par^{n+1} or this V_bar.
+// and L1 function, same v_par^n and mu, and the same E^n snapshot. Boundary callbacks that change B^n after
+// the deposit or E^{n+theta} after the solve can still change the mover current relative to the assembled solve
+// (Phase 2 D23). R1 affects the position update without changing v_par^{n+1} or this V_bar.
 //
 // UNITS (PHASE1_DESIGN.md section 2): q, m from GetSpeciesMassCharge() (NORM: picunits::si2no_q/si2no_m with
 // PIC::Units::Factors; SI: C, kg); E, B, x, v, dt and mu in the field solver's particle units (SI: V/m, T, m,
@@ -867,65 +970,97 @@ namespace {
     return "Unknown";
   }
 
-  // Contact of a GC step xA -> xB with the internal body sphere (finding F26, Phase 1c; review of 2026-11-29).
-  //   _TARGET_ build : the target sphere of radius _RADIUS_(_TARGET_) at the origin, with the interaction function
-  //                    of the first registered internal boundary (as PIC::Mover::Lapenta2017);
-  //   no target      : the first registered internal sphere (PIC::Mover::RegisteredInternalSphereInteraction);
-  //   device builds  : no sphere (as before).
-  // The step is the straight segment xA -> xB; the contact is its first entry point into the sphere
-  // (PIC::SphereContact::FirstContact, src/pic/pic_sphere_contact.h).  Before Phase 1c only the end point xB was
-  // tested and, if inside, projected radially: a chord through the body was missed and the callback got a point that
-  // is in general not where the marker reached the surface.
-  // Returns true when the marker was deleted at the contact point (the caller returns _PARTICLE_LEFT_THE_DOMAIN_);
-  // false when the step does not touch the body, with newNode = the block of xB.  For a GC marker only the absorbing
-  // outcome (_PARTICLE_DELETED_ON_THE_FACE_) is defined: any other outcome stops the run.  `stage` names the step in
-  // the error message ("transport predictor" or "step").
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  namespace GCField=PIC::FieldSolver::Electromagnetic::ECSIM;
+  namespace Loss=GCField::SurfaceLoss;
+
+  // Segment geometry is the same first-contact primitive as the full-orbit
+  // movers. Collect the immutable physical state before the application
+  // callback can change the record or the point, and book only confirmed
+  // absorption. The two stages use the same terminal v_parallel and the
+  // push's time levels at the point each actually intercepted the surface.
   bool GCImplicitBodyContact(int spec,long int ptr,const double *xA,double *xB,double *vB,double dt,
-      cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode,const char *stage) {
-    char msg[600];
+      cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode,
+      Loss::Stage stage,double vpar,double mu,double mass,double charge,bool polarization) {
+    cInternalSphericalData* sphere=nullptr;
+    const double* center=nullptr;
+    double radius=0.0;
 
 #if  _TARGET_ID_(_TARGET_) != _TARGET_NONE__ID_ && _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
     static const double TargetSphereCenter[3]={0.0,0.0,0.0};
-
-    if (PIC::Mover::SphereContactPoint(xA,xB,TargetSphereCenter,_RADIUS_(_TARGET_))==true) {
-      // xB is now the contact point on the sphere
-      cInternalSphericalData *Sphere=(cInternalSphericalData*)(PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement);
-      double dtInteraction=dt;
-
-      newNode=PIC::Mesh::mesh->findTreeNode(xB,startNode);
-
-      const int code=Sphere->ParticleSphereInteraction(spec,ptr,xB,vB,dtInteraction,(void*)newNode,(void*)Sphere);
-
-      if (code==_PARTICLE_DELETED_ON_THE_FACE_) {
-        PIC::ParticleBuffer::DeleteParticle(ptr);
-        return true;
-      }
-
-      snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): species %d: the internal-sphere interaction (%s) returned %d; only an "
-          "absorbing interaction (_PARTICLE_DELETED_ON_THE_FACE_) is defined for guiding-centre markers",spec,stage,code);
-      exit(__LINE__,__FILE__,msg);
-    }
-
-    newNode=PIC::Mesh::mesh->findTreeNode(xB,startNode);
-    return false;
+    center=TargetSphereCenter;
+    radius=_RADIUS_(_TARGET_);
+    if (!PIC::Mesh::mesh->InternalBoundaryList.empty())
+      sphere=static_cast<cInternalSphericalData*>(PIC::Mesh::mesh->InternalBoundaryList.front().BoundaryElement);
 #elif _CUDA_MODE_ == _OFF_
-    const double xBefore[3]={xB[0],xB[1],xB[2]},vBefore[3]={vB[0],vB[1],vB[2]};
-
-    if (PIC::Mover::RegisteredInternalSphereInteraction(spec,ptr,xA,xB,vB,dt,startNode,newNode)==true) return true;
-
-    for (int idim=0;idim<3;idim++) if ((xB[idim]!=xBefore[idim])||(vB[idim]!=vBefore[idim])) {
-      snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): species %d: a registered internal sphere (%s) changed the marker state "
-          "without deleting it; only an absorbing interaction (_PARTICLE_DELETED_ON_THE_FACE_) is defined for guiding-centre markers",spec,stage);
-      exit(__LINE__,__FILE__,msg);
+    sphere=PIC::Mover::GetRegisteredInternalSphere();
+    if (sphere) {
+      center=sphere->OriginPosition;
+      radius=sphere->Radius;
+    }
+#endif
+    if (!center) {
+      newNode=PIC::Mesh::mesh->findTreeNode(xB,startNode);
+      return false;
     }
 
-    return false;
-#else
-    (void)spec,(void)ptr,(void)xA,(void)vB,(void)dt,(void)stage,(void)msg;
+    Loss::Contact record{ptr,spec,stage,{xA[0],xA[1],xA[2]},{xB[0],xB[1],xB[2]},
+        {vB[0],vB[1],vB[2]},{}};
+    const bool hit=PIC::Mover::SphereContactPoint(xA,xB,center,radius);
     newNode=PIC::Mesh::mesh->findTreeNode(xB,startNode);
-    return false;
-#endif
+    if (!hit) {
+      if (Loss::ObserveContact) Loss::ObserveContact(record);
+      return false;
+    }
+
+    char msg[380];
+    auto error=[&](const char* reason) {
+      snprintf(msg,sizeof(msg),"Error: GC SurfaceLoss %s: species %d, stage %d at x=(%.17g,%.17g,%.17g)",
+          reason,spec,static_cast<int>(stage),xB[0],xB[1],xB[2]);
+      exit(__LINE__,__FILE__,msg);
+    };
+    if (!sphere || !sphere->ParticleSphereInteraction) error("MissingAbsorbingCallback");
+    if (!newNode || !newNode->block) error("ContactFieldsUnavailable");
+
+    double B[3],gradB[3][3],E[3];
+    GCField::GetGCMagneticFieldAndGradient(B,gradB,xB,newNode,GCField::PrevBOffset);
+    GCField::GetGCElectricField(E,xB,newNode,GCField::CurrentEOffset);
+    const double absB=std::sqrt(B[0]*B[0]+B[1]*B[1]+B[2]*B[2]);
+    if (!(absB>0.0) || !std::isfinite(absB) || !std::isfinite(E[0]) || !std::isfinite(E[1]) || !std::isfinite(E[2]))
+      error("InvalidContactFields");
+
+    // X_c on the sphere, E^{n+1} and B^n of the push. The absorbed marker
+    // transfers w times the GC energy and the parallel-plus-E-cross-B
+    // momentum. The unresolved magnetic drifts carry no additional kinetic
+    // energy at this order. Polarization only controls the E-cross-B energy.
+    const double weight=startNode->block->GetLocalParticleWeight(spec)*PIC::ParticleBuffer::GetIndividualStatWeightCorrection(ptr);
+    const double b[3]={B[0]/absB,B[1]/absB,B[2]/absB};
+    const double vE[3]={(E[1]*b[2]-E[2]*b[1])/absB,(E[2]*b[0]-E[0]*b[2])/absB,(E[0]*b[1]-E[1]*b[0])/absB};
+    auto& budget=record.budget;
+    budget.charge=weight*charge;
+    budget.energy=weight*(0.5*mass*vpar*vpar+mu*absB);
+    if (polarization) budget.energy+=weight*0.5*mass*(vE[0]*vE[0]+vE[1]*vE[1]+vE[2]*vE[2]);
+    for (int d=0;d<3;++d) {
+      record.point[d]=xB[d];
+      budget.momentum[d]=weight*mass*(vpar*b[d]+vE[d]);
+      if (!std::isfinite(budget.momentum[d])) error("NonFiniteBudget");
+    }
+    if (!std::isfinite(budget.energy) || !std::isfinite(budget.charge)) error("NonFiniteBudget");
+    if (sphere->GetTotalSurfaceElementsNumber()>0) {
+      long zenith,azimuth;
+      sphere->GetSurfaceElementProjectionIndex(xB,zenith,azimuth);
+      record.element=sphere->GetLocalSurfaceElementNumber(zenith,azimuth);
+    }
+
+    const int code=sphere->ParticleSphereInteraction(spec,ptr,xB,vB,dt,(void*)newNode,(void*)sphere);
+    if (code!=_PARTICLE_DELETED_ON_THE_FACE_) error("NonAbsorbingCallback");
+    record.absorbed=true;
+    budget.absorbed=1;
+    Loss::Record(record);
+    PIC::ParticleBuffer::DeleteParticle(ptr);
+    return true;
   }
+#endif
 
   inline bool GCImplicitFinite3(const double v[3]) {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
@@ -933,6 +1068,12 @@ namespace {
 }
 
 int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
+  return Mover_ECSIM_ImplicitWithStencilCache(ptr,dtTotal,startNode,nullptr);
+}
+
+int PIC::GYROKINETIC::Mover_ECSIM_ImplicitWithStencilCache(long int ptr,double dtTotal,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,
+    PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache* cache) {
 #if (_PIC_GYROKINETIC_MODEL_MODE_ != _PIC_MODE_ON_) || (_PIC_FIELD_SOLVER_MODE_ != _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_)
   // The implicit GC push exists only in ECSIM builds with the gyrokinetic model.  In every other build the GC
   // code is compiled out (the full-orbit paths are unchanged) and a call is a configuration error.
@@ -976,6 +1117,7 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   const double dt=FS::dtTotal;
   const double theta=FS::theta;
   const bool polarization=GCI::PolarizationEnabled;
+  FS::CheckGuidingCenterTheta();
 
   if (!(fabs(dtTotal-dt)<=1.0e-12*fabs(dt))) {
     snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): species %d at x=(%.17e,%.17e,%.17e): the requested interval dtTotal=%.17e "
@@ -993,14 +1135,16 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   //--------------------------------------------------------------------------
   // 2) Fields at the fixed old position X^{n+1/2} (L1 functions, ECSIM code units)
   //--------------------------------------------------------------------------
-  double B[3],gradB[3][3],E[3],Enp1[3],En[3];
+  double B[3],gradB[3][3],E[3],En[3];
   const double *EnPtr=NULL;
 
   // B^n and gradB from the buffer that holds B^n during the push (the deposit read the same memory)
-  FS::GetGCMagneticFieldAndGradient(B,gradB,xInit,startNode,FS::PrevBOffset);
+  // X* can select a different block or cell. Only the X^{n+1/2}
+  // gathers share addresses with the other markers in the start cell.
+  FS::GetGCMagneticFieldAndGradient(B,gradB,xInit,startNode,FS::PrevBOffset,cache);
 
   // E^{n+theta}: the solution of the implicit solve
-  FS::GetGCElectricField(E,xInit,startNode,FS::OffsetE_HalfTimeStep);
+  FS::GetGCElectricField(E,xInit,startNode,FS::OffsetE_HalfTimeStep,cache);
 
   if (GCImplicitFinite3(E)==false) {
     // Implicit::Evaluate() has no status; the finiteness of E is checked here
@@ -1010,16 +1154,7 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   }
 
   if (polarization==true) {
-    // E^n = (E^{n+theta} - theta E^{n+1})/(1-theta): exact inverse of UpdateE, needs theta<1
-    if (!(theta<1.0)) {
-      snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): species %d at x=(%.17e,%.17e,%.17e): theta=%.17e: E^n cannot be "
-          "reconstructed from E^{n+theta} and E^{n+1} for theta>=1, but the polarization drift (PIC::GYROKINETIC::Implicit::PolarizationEnabled) needs it",
-          spec,xInit[0],xInit[1],xInit[2],theta);
-      exit(__LINE__,__FILE__,msg);
-    }
-
-    FS::GetGCElectricField(Enp1,xInit,startNode,FS::CurrentEOffset);
-    for (idim=0;idim<3;idim++) En[idim]=(E[idim]-theta*Enp1[idim])/(1.0-theta);
+    FS::GetGCElectricField(En,xInit,startNode,FS::OffsetE_DepositSnapshot,cache);
     EnPtr=En;
   }
 
@@ -1029,8 +1164,16 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   double m,q;
   GetSpeciesMassCharge(m,q,spec);
 
+  const double* sdot=nullptr;
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  double preparedDirectionRate[3];
+  Dbdt::ReadPreparedDirectionRate(ParticleData,preparedDirectionRate);
+  // The last deposit projected the chord at X^{n+1/2}. Keep that
+  // value for both response evaluations, including across a rank seam.
+  sdot=preparedDirectionRate;
+#endif
   GCI::cResponse r;
-  const GCI::Status status=GCI::ComputeImplicitResponse(B,gradB,vparInit,mu,q,m,dt,theta,EnPtr,polarization,r);
+  const GCI::Status status=GCI::ComputeImplicitResponse(B,gradB,vparInit,mu,q,m,dt,theta,EnPtr,polarization,r,sdot);
 
   if (status!=GCI::Status::Success) {
     snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): invalid GC response, status=%s (%d), species %d at x=(%.17e,%.17e,%.17e): "
@@ -1042,6 +1185,7 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   // v_par_bar = (v_par^n + v_par^{n+1})/2 = p_hat + a.E,   V_bar = V_hat + A E
   double vparBar,Vbar[3];
   GCI::Evaluate(r,E,vparBar,Vbar);
+  FS::BoundaryDiagnostics::RecordPush(FS::BoundaryDiagnostics::PushKind::GuidingCenter,ptr,spec,xInit,Vbar,startNode);
 
   //--------------------------------------------------------------------------
   // 4) New parallel velocity and the transport velocity at X^{n+1/2}
@@ -1061,6 +1205,10 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
         "v_par^{n+1}=%e V'=(%e,%e,%e)",spec,xInit[0],xInit[1],xInit[2],vparFinal,vPrime[0],vPrime[1],vPrime[2]);
     exit(__LINE__,__FILE__,msg);
   }
+  FS::Inlet::MarkTimeAdvanceStarted();
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  if (Dbdt::ObserveTransport) Dbdt::ObserveTransport(false,xInit,B,gradB,EnPtr,E,sdot,vPrime);
+#endif
 
   //--------------------------------------------------------------------------
   // 5) Transport: rule R1 (PHASE1_DESIGN.md section 2.5, corrected 2026-11-28), explicit midpoint geometry
@@ -1069,7 +1217,7 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   // and field buffers as at X^{n+1/2}):
   //   V_t(Y) = V_bar(Y) + (v_par^{n+1} - v_par_bar(Y)) B*(Y)/B*par(Y)
   //          = v_par^{n+1} B*/B*par + E* x b/B*par + v_pol      (B* built from v_par^{n+1}),
-  // with E^{n+theta}(Y), E^n(Y) = (E^{n+theta}(Y) - theta E^{n+1}(Y))/(1-theta), B^n(Y), gradB^n(Y).
+  // with E^{n+theta}(Y), the deposited snapshot E^n(Y), B^n(Y), and gradB^n(Y).
   // Update:
   //   X*        = X^{n+1/2} + (dt/2) V'(X^{n+1/2})
   //   X^{n+3/2} = X^{n+1/2} + dt V_t(X*)
@@ -1077,14 +1225,17 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   //  curved field line by kappa (v_par dt)^2/2 per step: a spurious first-order drift, PHASE1_DESIGN.md 2.5.)
   //
   // Documented fallback (the only case in which V'(X^{n+1/2}) is the transport velocity): X* outside the domain,
-  // i.e. (a) findTreeNode(X*)==NULL, or (b) at X* both half-cell probes of the L1 gradient in some direction are
-  // outside the domain (the condition under which ECSIM::GetGCMagneticFieldAndGradient stops the run).  The step
+  // i.e. (a) findTreeNode(X*)==NULL, or (b) in Phase-1 P1, both half-cell gradient probes in some direction are
+  // outside the domain. The S2 analytic gradient evaluates at X* itself. The step
   // is then X^{n+3/2} = X^{n+1/2} + dt V'(X^{n+1/2}), and the marker leaves through the normal boundary processing
   // below (or, if the full step ends inside the domain, it continues from there).  Every other failure at X*
   // stops the run: a predictor in a block without field data on this rank (block==NULL, which also means that the
   // time step is too large for the block decomposition) or not used in the calculation, a kernel status other than
   // Success, or non-finite fields.
   double xStar[3],vFinal[3],xFinal[3],bTransport[3];
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  double polarizationTransport[3]={0.0,0.0,0.0};
+#endif
 
   for (idim=0;idim<3;idim++) xStar[idim]=xInit[idim]+0.5*dt*vPrime[idim];
 
@@ -1097,12 +1248,14 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
     double xStarContact[3]={xStar[0],xStar[1],xStar[2]},vStarContact[3]={vPrime[0],vPrime[1],vPrime[2]};
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *nodeContact=NULL;
 
-    if (GCImplicitBodyContact(spec,ptr,xInit,xStarContact,vStarContact,dt,startNode,nodeContact,"transport predictor")==true) return _PARTICLE_LEFT_THE_DOMAIN_;
+    if (GCImplicitBodyContact(spec,ptr,xInit,xStarContact,vStarContact,dt,startNode,nodeContact,
+        Loss::Stage::Predictor,vparFinal,mu,m,q,polarization)) return _PARTICLE_LEFT_THE_DOMAIN_;
   }
 
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *nodeStar=PIC::Mesh::mesh->findTreeNode(xStar,startNode);
   bool PredictorOutsideDomain=(nodeStar==NULL);
 
+#if _PIC_GC_BM_PAIR_MODE_ != _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
   if (PredictorOutsideDomain==false) {
     // (b) the L1 probe condition, evaluated with the probes of GetGCMagneticFieldAndGradient (x +- d_i e_i,
     //     d_i = half the cell size of the block of x): a probe inside the block of X* is in the domain; for a probe
@@ -1122,6 +1275,7 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
       if (plusOutside && minusOutside) PredictorOutsideDomain=true;
     }
   }
+#endif
 
   if (PredictorOutsideDomain==true) {
     // documented fallback: transport with V'(X^{n+1/2}); the committed v_drift uses b(X^{n+1/2})
@@ -1129,6 +1283,9 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
       vFinal[idim]=vPrime[idim];
       bTransport[idim]=r.geo.b[idim];
     }
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+    if (polarization) GCI::EvaluatePolarizationVelocity(r,E,En,q,m,dt,theta,polarizationTransport);
+#endif
   }
   else {
     if ((nodeStar->block==NULL)||(nodeStar->IsUsedInCalculationFlag==false)) {
@@ -1139,7 +1296,7 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
     }
 
     // fields at X*: the same L1 functions and buffers as at X^{n+1/2}
-    double BStar[3],gradBStar[3][3],EStar[3],Enp1Star[3],EnStar[3];
+    double BStar[3],gradBStar[3][3],EStar[3],EnStar[3];
     const double *EnStarPtr=NULL;
 
     FS::GetGCMagneticFieldAndGradient(BStar,gradBStar,xStar,nodeStar,FS::PrevBOffset);
@@ -1152,15 +1309,13 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
     }
 
     if (polarization==true) {
-      // theta<1 was checked above
-      FS::GetGCElectricField(Enp1Star,xStar,nodeStar,FS::CurrentEOffset);
-      for (idim=0;idim<3;idim++) EnStar[idim]=(EStar[idim]-theta*Enp1Star[idim])/(1.0-theta);
+      FS::GetGCElectricField(EnStar,xStar,nodeStar,FS::OffsetE_DepositSnapshot);
       EnStarPtr=EnStar;
     }
 
     // kernel at X* with v_par_n := v_par^{n+1}
     GCI::cResponse rStar;
-    const GCI::Status statusStar=GCI::ComputeImplicitResponse(BStar,gradBStar,vparFinal,mu,q,m,dt,theta,EnStarPtr,polarization,rStar);
+    const GCI::Status statusStar=GCI::ComputeImplicitResponse(BStar,gradBStar,vparFinal,mu,q,m,dt,theta,EnStarPtr,polarization,rStar,sdot);
 
     if (statusStar!=GCI::Status::Success) {
       snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): invalid GC response at the transport predictor, status=%s (%d), species %d "
@@ -1180,6 +1335,10 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
       vFinal[idim]=VbarStar[idim]+(vparFinal-vparBarStar)*rStar.Bstar[idim]*inv_Bstar_par_star;
       bTransport[idim]=rStar.geo.b[idim];
     }
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+    if (polarization) GCI::EvaluatePolarizationVelocity(rStar,EStar,EnStar,q,m,dt,theta,polarizationTransport);
+    if (Dbdt::ObserveTransport) Dbdt::ObserveTransport(true,xStar,BStar,gradBStar,EnStarPtr,EStar,sdot,vFinal);
+#endif
   }
 
   // X^{n+3/2} = X^{n+1/2} + dt V_t
@@ -1208,7 +1367,8 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   // only the end point was tested).  _TARGET_ builds use the target sphere as Lapenta2017, builds without a target the
   // first registered sphere (PIC::Mover::RegisteredInternalSphereInteraction, also used by PIC::Mover::Boris); only
   // an absorbing interaction is defined for a GC marker (GCImplicitBodyContact).
-  if (GCImplicitBodyContact(spec,ptr,xInit,xFinal,vFinal,dt,startNode,newNode,"step")==true) return _PARTICLE_LEFT_THE_DOMAIN_;
+  if (GCImplicitBodyContact(spec,ptr,xInit,xFinal,vFinal,dt,startNode,newNode,
+      Loss::Stage::Transport,vparFinal,mu,m,q,polarization)) return _PARTICLE_LEFT_THE_DOMAIN_;
 
   //--------------------------------------------------------------------------
   // 7) External boundary (as Lapenta2017)
@@ -1389,6 +1549,14 @@ int PIC::GYROKINETIC::Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNode
   PIC::GYROKINETIC::SetV_drift(vdrift,ParticleData);
   PB::SetV(vFinal,ParticleData);
   PB::SetX(xFinal,ParticleData);
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  // D34 uses V_t - v_pol, with the same field geometry as V_t above.
+  // Moving polarization itself into this dipole would add a secular
+  // work term to the continuous model already used by the response.
+  double committedVelocity[3];
+  for (int d=0;d<3;++d) committedVelocity[d]=vFinal[d]-polarizationTransport[d];
+  Dbdt::CommitGCVelocity(ParticleData,committedVelocity);
+#endif
 
   return _PARTICLE_MOTION_FINISHED_;
 #endif

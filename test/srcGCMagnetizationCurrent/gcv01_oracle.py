@@ -18,8 +18,8 @@ Physics (README section 6):
 Units (README section 6):
   NORM: c = 1; CornerJ in normalized units; J = mu n0 a (b x g).
   SI  : CornerJ [statA/cm^2] = 1e-5 * c_code[cm/s] * J_SI [A/m^2],  J_SI = mu[J/T] n[m^-3] a[1/m].
-        c_code is the production ECSIM::LightSpeed (reported by the driver); it is checked against an
-        independent evaluation of 1/sqrt(eps0 mu0)*1e2 with the constants of the ECSIM source.
+        c_code is the production ECSIM::LightSpeed reported by the driver. The oracle checks
+        exact equality against the independently declared SI value.
   Moments (fix_v2): RhoUiUj = mu|B| (delta_ij - b_i b_j) * ntilde_c  (NORM),
                     RhoUiUj [Ba] = 10 * mu[J/T] B[T] (delta_ij - b_i b_j) * ntilde_c[m^-3]  (SI).
 
@@ -37,20 +37,21 @@ import json
 import math
 import os
 import sys
+from fractions import Fraction
 
 TEST_ID = "GCV-01"
 
 # ---- frozen acceptance thresholds (README section 12) -------------------------------------------
 REL_TOL = 1.0e-10           # A1, A3, M1, M2
 FLOOR_FACTOR = 1.0e-12      # J_floor = 1e-12 * c mu n0 / h  (in CornerJ units)
-C_CHECK_TOL = 1.0e-15       # A0 (SI): |c_code / c_indep - 1|
 
-# ---- constants of the ECSIM source used for the independent c check and the CODATA value --------
-EPS0_ECSIM = 8.85418782e-12     # F/m  (value hard-coded in src/pic/pic_field_solver_ecsim.cpp)
-MU0_ECSIM = 1.25663706e-6       # H/m  (same file)
+# Exact speed of light in the SI metre definition, expressed in cm/s.
 C_CODATA_CMS = 2.99792458e10    # cm/s (exact by definition of the metre)
 
 CASES = ["a_bz_gx", "b_obl_gx", "c_null_obl", "d_bz_gy"]
+S2 = os.environ.get("AMPS_GCV01_MAGNETIC_PAIR", "phase1") == "s2"
+if S2:
+    CASES.append("e_bz_magnetic_ramp")
 MOMENT_NAMES = ["Rho", "RhoUx", "RhoUy", "RhoUz", "RhoUxUx", "RhoUyUy", "RhoUzUz", "RhoUxUy", "RhoUyUz", "RhoUxUz"]
 # (i,j) of the second moments in dump order RhoUxUx RhoUyUy RhoUzUz RhoUxUy RhoUyUz RhoUxUz
 SECOND_MOMENT_IJ = [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (0, 2)]
@@ -77,6 +78,10 @@ def read_case(run_dir, case):
         meta = json.load(f)
     if meta.get("driver_status") != "complete":
         raise EvalError("driver_status != complete for %s" % case)
+    if (meta.get("magnetic_pair", "phase1") == "s2") != S2:
+        raise EvalError("driver magnetic pair does not match the declared test configuration")
+    if bool(meta.get("magnetic_ramp", False)) != (case == "e_bz_magnetic_ramp"):
+        raise EvalError("wrong magnetic-ramp fixture")
 
     files = sorted(glob.glob(os.path.join(run_dir, case + ".rank*.dat")))
     if len(files) != meta["n_ranks"]:
@@ -120,20 +125,46 @@ def unit_setup(meta):
         P_unit = 1.0                 # moments: normalized pressure unit
     elif meta["unit_mode"] == "SI":
         c_code = meta["light_speed_code"]
-        c_indep = 1.0 / math.sqrt(EPS0_ECSIM * MU0_ECSIM) * 1.0e2
+        c_indep = C_CODATA_CMS
         info["light_speed_code"] = c_code
-        info["light_speed_independent_eps0mu0"] = c_indep
+        info["light_speed_independent"] = c_indep
         info["c_code_vs_independent_rel"] = c_code / c_indep - 1.0
-        info["c_code_vs_CODATA_rel_informational"] = c_code / C_CODATA_CMS - 1.0
-        if abs(c_code / c_indep - 1.0) > C_CHECK_TOL:
-            raise EvalError("SI: ECSIM::LightSpeed differs from 1/sqrt(eps0 mu0)*1e2")
+        if c_code != c_indep:
+            raise EvalError("SI: ECSIM::LightSpeed differs from the exact 29979245800 cm/s")
         # CornerJ [statA/cm^2] = 1e-5 * c_code * J_SI [A/m^2]  (README section 6)
-        F = 1.0e-5 * c_code
+        F = 1.0e-5 * c_indep
         # RhoUiUj [Ba] = 10 * (J/m^3)
         P_unit = 10.0
     else:
         raise EvalError("unknown unit_mode %r" % meta["unit_mode"])
     return F, P_unit, info
+
+
+def s2_sawtooth(N, K):
+    """Exact dimensionless nodal curl of the periodic midpoint lattice.
+
+    In either transverse direction the tensor S2 sums to one for the
+    uniform midpoint lattice. The remaining sum gives centre n/n0, using
+    the exact marker weight 1+(X/h−N/2)/N. A face difference gives
+    J/(F mu n0/h) along b cross g. Physical SI conversions are outside this
+    rational calculation.
+    """
+    density = [Fraction(0) for _ in range(N)]
+    for cell in range(N):
+        for marker in range(K):
+            x = Fraction(cell) + Fraction(2 * marker + 1, 2 * K)
+            w = (1 + (x - Fraction(N, 2)) / N) / K
+            for c in range(cell - 1, cell + 2):
+                u = abs(x - Fraction(2 * c + 1, 2))
+                basis = Fraction(3, 4) - u**2 if u <= Fraction(1, 2) else (Fraction(3, 2) - u)**2 / 2
+                density[c % N] += w * basis
+    derivative = [density[i] - density[(i - 1) % N] for i in range(N)]
+    if N == 16 and K == 3:
+        if derivative[0] != Fraction(-265, 432) or derivative[1] != Fraction(-43, 432) or derivative[-1] != derivative[1]:
+            raise EvalError("exact S2 sheet coefficients differ from the independent design values")
+        if any(d != Fraction(1, N) for d in derivative[2:-1]):
+            raise EvalError("exact S2 interior slope differs from the declared density slope")
+    return derivative
 
 
 def evaluate_case(run_dir, case):
@@ -166,6 +197,8 @@ def evaluate_case(run_dir, case):
         integrity.append("W0 %r != n0 h^3/K^3 %r" % (meta["W0_global_weight"], w0_expected))
     if integrity:
         raise EvalError("; ".join(integrity))
+    if S2 and (N != 16 or K != 3 or (g >= 0 and abs(a*h*N-1.0)>1e-15)):
+        raise EvalError("v2 rational oracle requires the declared 16-cell, three-midpoint sawtooth fixture")
 
     J_floor = FLOOR_FACTOR * F * mu * n0 / h
 
@@ -184,10 +217,15 @@ def evaluate_case(run_dir, case):
     else:
         bxg = [0.0, 0.0, 0.0]
 
+    s2_derivative = s2_sawtooth(N, K) if S2 and g >= 0 else None
+
     def oracle_J(key):
         if g < 0:
             return [0.0, 0.0, 0.0], "interior"
         ig = key[g]
+        if s2_derivative is not None:
+            scale = F * mu * n0 / h * float(s2_derivative[ig])
+            return [scale * c for c in bxg], "sheet" if min(ig, N-ig) < 2 else "interior"
         n_plus = nbar_cell(ig)
         n_minus = nbar_cell((ig - 1) % N)
         J = [F * mu * c * (n_plus - n_minus) / h for c in bxg]
@@ -213,6 +251,7 @@ def evaluate_case(run_dir, case):
         dom = max(range(3), key=lambda k: abs(bxg[k]))
     net = [0.0, 0.0, 0.0]
     worst = {"interior": None, "sheet": None}
+    sheet_band = [[] for _ in range(N * N)]
 
     for key in sorted(nodes):
         copies = nodes[key]
@@ -224,6 +263,9 @@ def evaluate_case(run_dir, case):
             net[k] += J[k]
         Jo, kind = oracle_J(key)
         m["n_nodes_" + kind] += 1
+        if s2_derivative is not None and min(key[g], N-key[g]) <= 2:
+            i, j = (key[d] for d in range(3) if d != g)
+            sheet_band[i + N*j].append(J[dom])
         for k in range(3):
             if Jo[k] != 0.0:
                 r = J[k] / Jo[k]
@@ -243,7 +285,7 @@ def evaluate_case(run_dir, case):
     m["J_floor"] = J_floor
     m["J_oracle_interior"] = J_interior_closed if g >= 0 else [0.0, 0.0, 0.0]
     if g >= 0:
-        m["J_oracle_sheet"] = J_sheet_closed
+        m["J_oracle_sheet"] = oracle_J((0, 0, 0))[0] if S2 else J_sheet_closed
         m["dominant_component"] = dom
         for kind in ("interior", "sheet"):
             if ratios[kind]:
@@ -258,6 +300,14 @@ def evaluate_case(run_dir, case):
     if g >= 0:
         crit["A1"] = {"value": m["max_rel_err_interior"], "threshold": REL_TOL, "pass": m["max_rel_err_interior"] <= REL_TOL}
         crit["A3"] = {"value": m["max_rel_err_sheet"], "threshold": REL_TOL, "pass": m["max_rel_err_sheet"] <= REL_TOL}
+        if s2_derivative is not None:
+            composed=max(m["max_rel_err_interior"],m["max_rel_err_sheet"])
+            crit["A3_composed"]={"value":composed,"threshold":REL_TOL,"pass":composed<=REL_TOL}
+            if any(len(v)!=5 for v in sheet_band):
+                raise EvalError("incomplete five-node sheet-band coverage")
+            ref=(5-N)*J_interior_closed[dom]
+            integrated=max(abs(math.fsum(v)/ref-1.0) for v in sheet_band)
+            crit["A3_integral"]={"value":integrated,"threshold":REL_TOL,"pass":integrated<=REL_TOL}
     offaxis = max(m["max_abs_offaxis_interior"], m["max_abs_offaxis_sheet"])
     crit["A2"] = {"value": offaxis, "threshold": J_floor, "pass": offaxis <= J_floor}
     if g < 0:

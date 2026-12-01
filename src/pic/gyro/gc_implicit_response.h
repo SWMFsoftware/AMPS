@@ -23,17 +23,24 @@
  *   |B| = sqrt(B.B),  b = B/|B|,  d_i|B| = b_j d_i B_j,  d_i b_j = (d_i B_j - b_j d_i|B|)/|B|,
  *   (curl b)_k = eps_kij d_i b_j,
  *   B*  = B + (m v_par^n/q) curl b,   B*par = b.B* (must be > 0),
- *   E*  = E - (mu/q) grad|B|            (the -(m v_par/q) db/dt term is omitted in Phase 1),
+ *   E*  = E - (mu/q) grad|B| - (m v_par^n/q) sdot,
+ *   sdot = P_b [b^n(X) - b^{n-1}(X)]/dt in the optional Phase 2 lagged mode.
  *   v_par_bar = v_par^n + (dt/2)(q/m) (B*.E*)/B*par,
  *   V_bar     = v_par_bar B* /B*par + (E* x b)/B*par + v_pol,
  *   v_pol     = (m/(q|B|^2 theta dt)) (I - b b)(E - E^n)     (optional, default ON).
  * Affine form returned here (E = E^{n+theta}):
- *   v_par_bar = p_hat + a.E,     p_hat = v_par^n - (dt/2)(mu/m)(B*.grad|B|)/B*par,  a = (dt/2)(q/m) B* /B*par
- *   V_bar     = V_hat + A E,     V_hat = p_hat B* /B*par - (mu/q)(grad|B| x b)/B*par - P E^n
+ *   v_par_bar = p_hat + a.E,     p_hat = v_par^n - (dt/2)(mu/m)(B*.grad|B|)/B*par
+ *                                      - (dt/2) v_par^n (B*.sdot)/B*par,
+ *                                a     = (dt/2)(q/m) B* /B*par,
+ *   V_bar     = V_hat + A E,     V_hat = p_hat B* /B*par - (mu/q)(grad|B| x b)/B*par
+ *                                      - (m v_par^n/q)(sdot x b)/B*par - P E^n,
  *                                A     = (B* /B*par) a^T + X_b/B*par + P,
  *   X_b E = E x b  (X_b[i][j] = eps_ijk b_k),   P = (m/(q|B|^2 theta dt)) (I - b b).
- * Exact identity without polarization (verified by the kernel tests):
- *   q E.V_bar = m v_par_bar (v_par^{n+1} - v_par^n)/dt + mu V_bar.grad|B|,   v_par^{n+1} = 2 v_par_bar - v_par^n.
+ * The stored sdot is independent of E, so it only contributes to p_hat and V_hat.
+ * For V_gc = V_bar - v_pol the exact discrete identity is
+ *   q E.V_gc = m v_par_bar (v_par^{n+1} - v_par^n)/dt
+ *            + mu V_gc.grad|B| + m v_par^n sdot.V_gc.
+ * A null sdot uses the frozen Phase 1 arithmetic.
  */
 
 #include <cmath>
@@ -53,7 +60,7 @@ extern bool PolarizationEnabled;
 
 enum class Status {
   Success=0,
-  InvalidArgument,      // null pointer, non-positive dt/theta, theta >= 1 with polarization, q == 0, m <= 0, mu < 0
+  InvalidArgument,      // null required pointer, non-positive dt/theta, q == 0, m <= 0, mu < 0
   ZeroMagneticField,    // |B| == 0: b and mu are undefined
   NonPositiveBstarPar,  // B*par <= 0: the GC phase-space Jacobian is singular or negative
   NonFiniteInput,
@@ -77,6 +84,29 @@ struct cResponse {
 
 AMPS_GC_IMPLICIT_HD inline bool finite3(const double v[3]) {
   return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+}
+
+// D22/G-2b tangent projection at the deposit position. A direct chord
+// contains b^n dot (b^n-b^{n-1}) = O(dt^2), which would spuriously change
+// parallel velocity even for uniform B and zero parallel electric force.
+AMPS_GC_IMPLICIT_HD inline Status ComputeTangentDirectionRate(const double B[3],
+    const double previousB[3],double dt,double rate[3]) {
+  if (!B || !previousB || !rate) return Status::InvalidArgument;
+  if (!finite3(B) || !finite3(previousB) || !std::isfinite(dt)) return Status::NonFiniteInput;
+  if (!(dt>0.0)) return Status::InvalidArgument;
+  const double magnitude=std::sqrt(B[0]*B[0]+B[1]*B[1]+B[2]*B[2]);
+  const double previousMagnitude=std::sqrt(previousB[0]*previousB[0]+previousB[1]*previousB[1]+previousB[2]*previousB[2]);
+  if (!std::isfinite(magnitude) || !std::isfinite(previousMagnitude)) return Status::NonFiniteOutput;
+  if (!(magnitude>0.0) || !(previousMagnitude>0.0)) return Status::ZeroMagneticField;
+
+  double b[3],chord[3];
+  for (int d=0;d<3;++d) {
+    b[d]=B[d]/magnitude;
+    chord[d]=b[d]-previousB[d]/previousMagnitude;
+  }
+  const double parallel=b[0]*chord[0]+b[1]*chord[1]+b[2]*chord[2];
+  for (int d=0;d<3;++d) rate[d]=(chord[d]-parallel*b[d])/dt;
+  return finite3(rate) ? Status::Success : Status::NonFiniteOutput;
 }
 
 AMPS_GC_IMPLICIT_HD inline Status ComputeLocalGeometry(const double B[3],const double gradB[3][3],cLocalGeometry& g) {
@@ -109,14 +139,17 @@ AMPS_GC_IMPLICIT_HD inline Status ComputeLocalGeometry(const double B[3],const d
 // q, m, mu, v_par_n, dt in the mover's code units; En = E^n at the marker (used only with polarization).
 AMPS_GC_IMPLICIT_HD inline Status ComputeImplicitResponse(const double B[3],const double gradB[3][3],
     double v_par_n,double mu,double q,double m,double dt,double theta,
-    const double En[3],bool polarization,cResponse& r) {
+    const double En[3],bool polarization,cResponse& r,const double* sdot=nullptr) {
 
   // Finiteness first, so that a NaN/Inf scalar is reported as NonFiniteInput (and not as a domain error).
   if (!std::isfinite(v_par_n) || !std::isfinite(mu) || !std::isfinite(q) || !std::isfinite(m) ||
       !std::isfinite(dt) || !std::isfinite(theta)) return Status::NonFiniteInput;
   if (!(dt>0.0) || !(theta>0.0) || !(m>0.0) || q==0.0 || !(mu>=0.0)) return Status::InvalidArgument;
-  if (polarization && (!(theta<1.0) || En==nullptr)) return Status::InvalidArgument;
+  // D15 supplies E^n independently of E^{n+1}. P depends on theta through
+  // 1/theta only. The full ECSIM step separately constrains theta to [1/2,1].
+  if (polarization && En==nullptr) return Status::InvalidArgument;
   if (polarization && !finite3(En)) return Status::NonFiniteInput;
+  if (sdot && !finite3(sdot)) return Status::NonFiniteInput;
 
   Status s=ComputeLocalGeometry(B,gradB,r.geo);
   if (s!=Status::Success) return s;
@@ -155,11 +188,25 @@ AMPS_GC_IMPLICIT_HD inline Status ComputeImplicitResponse(const double B[3],cons
   // grad|B| x b
   const double gBxb[3]={gB[1]*b[2]-gB[2]*b[1], gB[2]*b[0]-gB[0]*b[2], gB[0]*b[1]-gB[1]*b[0]};
 
+  double bdotDrift[3];
+  if (sdot) {
+    // q e_s/m = -v_par^n sdot, where e_s is the prescribed addition to E*.
+    // Use the full h = B*/B*par here. A lag tangent to b can still project
+    // onto the spatial curl part of B* on a nonuniform magnetic field.
+    const double hDotRate=h[0]*sdot[0]+h[1]*sdot[1]+h[2]*sdot[2];
+    r.p_hat-=0.5*dt*v_par_n*hDotRate;
+    const double scale=-c_star*inv_Bsp;
+    bdotDrift[0]=scale*(sdot[1]*b[2]-sdot[2]*b[1]);
+    bdotDrift[1]=scale*(sdot[2]*b[0]-sdot[0]*b[2]);
+    bdotDrift[2]=scale*(sdot[0]*b[1]-sdot[1]*b[0]);
+  }
+
   for (int i=0;i<3;i++) {
     double PEn=0.0;
     if (polarization) PEn=P[i][0]*En[0]+P[i][1]*En[1]+P[i][2]*En[2];
 
     r.V_hat[i]=r.p_hat*h[i]-(mu/q)*gBxb[i]*inv_Bsp-PEn;
+    if (sdot) r.V_hat[i]+=bdotDrift[i];
 
     for (int j=0;j<3;j++) r.A[i][j]=h[i]*r.a[j]+Xb[i][j]*inv_Bsp+P[i][j];
   }
@@ -173,6 +220,22 @@ AMPS_GC_IMPLICIT_HD inline Status ComputeImplicitResponse(const double B[3],cons
 AMPS_GC_IMPLICIT_HD inline void Evaluate(const cResponse& r,const double E[3],double& v_par_bar,double V_bar[3]) {
   v_par_bar=r.p_hat+r.a[0]*E[0]+r.a[1]*E[1]+r.a[2]*E[2];
   for (int i=0;i<3;i++) V_bar[i]=r.V_hat[i]+r.A[i][0]*E[0]+r.A[i][1]*E[1]+r.A[i][2]*E[2];
+}
+
+// The linear polarization contribution is stored separately from the D34
+// committed GC velocity. Use the geometry and E snapshot of the actual
+// transport branch. Callers only use this evaluator with polarization ON.
+AMPS_GC_IMPLICIT_HD inline void EvaluatePolarizationVelocity(const cResponse& r,
+    const double E[3],const double En[3],double q,double m,double dt,double theta,double velocity[3]) {
+  const double* b=r.geo.b;
+  const double cp=m/(q*r.geo.absB*r.geo.absB*theta*dt);
+  for (int i=0;i<3;i++) {
+    double row[3];
+    for (int j=0;j<3;j++) row[j]=cp*((i==j ? 1.0 : 0.0)-b[i]*b[j]);
+    const double half=row[0]*E[0]+row[1]*E[1]+row[2]*E[2];
+    const double old=row[0]*En[0]+row[1]*En[1]+row[2]*En[2];
+    velocity[i]=half-old;
+  }
 }
 
 }}} // namespace PIC::GYROKINETIC::Implicit

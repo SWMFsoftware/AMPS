@@ -78,7 +78,18 @@ v∥^{n+1}. μ is invariant.
 |---|---|
 | B^n, ∇B (`gradB[i][j] = ∂_i B_j`) | `ECSIM::GetGCMagneticFieldAndGradient(B,gradB,X,node,PrevBOffset)`. This is the same function and the same B memory as the deposit of step n−1, which read it through `CurrentBOffset` |
 | E^{n+θ} | `ECSIM::GetGCElectricField(E,X,node,OffsetE_HalfTimeStep)` |
-| E^n (polarization drift only) | `(E^{n+θ} − θ E^{n+1})/(1−θ)`, with E^{n+1} from `CurrentEOffset`. This is the inverse of `UpdateE`; it requires θ < 1 |
+| E^n (polarization drift only) | `ECSIM::GetGCElectricField(En,X,node,OffsetE_DepositSnapshot)`. The GC deposit captures this level from `CurrentEOffset` before the field step (Phase 2 D15). |
+
+The same captured field enters the deposit and the push polarization
+velocity, $v_{pol}=m(I-bb^T)(E^{n+\theta}-E^n)/(q|B|^2\theta\Delta t)$.
+The GC/ECSIM step supports $1/2 \leq \theta \leq 1$. Prescribed-field
+drivers that call the mover directly must first call
+`ECSIM::CaptureDepositElectricField()` after setting the old field level.
+Repeat the capture whenever the prescribed old field changes.
+The first deposit after restart recaptures this buffer. The appended corner
+storage changes the sampling-restart layout for a GC build. Use a sampling
+checkpoint written with the matching layout. The particle record format
+does not change under WI-1.
 
 **Equations.** The response is `Implicit::ComputeImplicitResponse`, the same
 kernel as the deposit, with q and m in code units (`GetSpeciesMassCharge`),
@@ -183,7 +194,7 @@ out.
   relative. This includes the partial-step pushes of the injection paths;
 - a kernel `Status` other than `Success`;
 - non-finite E^{n+θ} or a non-finite new state;
-- θ ≥ 1 with polarization ON;
+- θ outside the supported closed interval [0.5, 1];
 - a build without `_USE_MAGNETIC_MOMENT_` / `_USE_PARTICLE_V_PARALLEL_NORM_`.
 
 **Declared limitations** (`PHASE1_DESIGN.md` §2.3–2.4):
@@ -200,8 +211,9 @@ the same source revision.
 
 See `src/pic/ecsim/README.md` §3.1 for the full contract and units.
 
-- **Plasma current.** The current is `J = (1/V) Σ q V W`. GC species are
-  **not** in the implicit mass matrix (F1, open).
+- **Plasma current.** The current is `J = (1/V) Σ q V W`. The affine GC
+  response `V = V_hat + A E` contributes the corner mass block
+  `q_G w (length_conv/E_conv) A W_c W_d/V` for each marker.
 - **Magnetization current (corrected 2026-11-27).** The gyration of every GC
   is a dipole, diamagnetic for both signs of charge:
   ```
@@ -304,4 +316,15 @@ energy conservation of the coupled system. The GC + ECSIM capability remains
 - **B lookup at AMR interfaces (F23).** The deposit now reads B through the stencil's cell pointers, as the GC field accessors always did.
 - **Energy diagnostic (F24, F7).** It is counted once per cell and includes ½ m|v_E|² with polarization ON.
 - **Body sphere (F26).** `Mover_ECSIM_Implicit` absorbs a marker at the first entry of its transport step X^{n+1/2} → X^{n+3/2} into the body sphere (`PIC::SphereContact::FirstContact`, `src/pic/pic_sphere_contact.h`). It also absorbs a marker at the first contact of the predictor half step X^{n+1/2} → X*, if that path touches the body, so that no field is read inside the body. Before 1c only the end point was tested, and the callback got its radial projection. Only an absorbing interaction is defined for GC markers. The GC marker is absorbed when its guiding centre reaches the surface; finite-Larmor-radius contact and the accounting of absorbed markers are open (roadmap §2d).
-- **Open, first item of Phase 2:** Eⁿ rebuilt in the push and the boundary callbacks between deposit, solve and push (F25, D15, GCV-19).
+- **Phase 2 WI-1:** the old-field capture addresses F25/D15. GC field exchange refreshes both magnetic buffers at every real centre of each routed halo block so a predictor can sample beyond the first shared plane. In periodic runs, it also refreshes both E buffers at the cell-owned lower corners. The periodic image owner receives the physical fields before it forwards them across MPI. The field exchange carries six doubles per node per B or E call. The deposit captures its copy of old E from the synchronized corner field. GCV-19 measures the effects of boundary callbacks between the deposit, solve and push. See [Phase 2 status](STATUS.md) for qualification results.
+- **Phase 2 WI-2:** the full-orbit and guiding-centre movers and ECSIM use the same species-unit conversion. The SI field solve uses the exact value `c = 2.99792458e10 cm/s`. NORM keeps the active normalization chosen by the application.
+- **Phase 2 WI-3:** the opt-in `S2_CENTRE` magnetic pair gathers centre B with a quadratic spline, differentiates that spline for the GC response, and deposits the dipole `−μ_G w b` with the transpose weights. The physical walls use the D25 even fold. Real centres scatter `J_M = c C₁ᵀ M` to the existing corner exchange. The legacy pair is the default pending qualification. See [the Phase 2 status](STATUS.md).
+- Active periodic S₂ GC runs use the half-open block lookup for the electric RHS operands at an MPI block edge. `M E^n` and the curl-curl terms read the adjacent block's lower corner, where the current electric field arrives. See [the slab test](../../../test/srcGCUniformOscillation/README.md#phase-2-slab-equilibrium-planner).
+- **Phase 2 WI-7:** the opt-in `_PIC_GC_INLET_MODE_` adds a bounded, host ECSIM inlet for `S2_CENTRE`. Applications configure `ECSIM::Inlet` on every rank and submit crossings in its pre-exchange callback. `gyro/gc_inlet_sampler.h` evaluates the absolute upstream rate and joint parallel-speed and magnetic-moment law in the mover's code units. The current scope is static matching fields and homogeneous FD/B0. At a remote endpoint, ECSIM exchanges the finite provisional state and the destination owner applies the cutoff and validates the deposit response before the particle boundary callback. Only accepted markers start tracking and contribute to the deposit. See [the inlet contract](PHASE2_DESIGN.md#93-design-of-iv).
+- The separate `_PIC_GC_MARKER_ID_MODE_` adds the persistent D37 identifier. Set the checked encoding ranges on all ranks before creating or reading tagged markers. An application keys each initial marker by its global location and local ordinal. The inlet keys births by global face element, absolute step and attempt ordinal. Restart validates both opt-in record layouts. See [identifier and restart requirements](PHASE2_DESIGN.md#97-wi-7-particle-identifiers-and-restart-compatibility).
+- **Phase 2 WI-4:** S₂ deposit and mover loops reuse centre and corner node addresses in a worker-local cell cache. Each marker evaluates \(B_h=\sum_a S_{2,a}B_a\), \(\partial_d B_h=\sum_a(\partial_d S_{2,a})B_a\) and \(E_h=\sum_c W_c E_c\) with its own weights and the selected time-level buffers. The transport predictor builds its own stencil. Hybrid mesh initialization registers temporary moving lists before block allocation, and the native GC scheduler sums particle energy in a fixed cell order. See [the Phase 2 status](STATUS.md) for verification.
+- **Phase 2 WI-5:** opt in with `_PIC_GC_DBDT_MODE__LAGGED_` in a host non-AVX ECSIM `S2_CENTRE` build. Set both magnetic buffers at initialization or after a particle-only restart, declare their interval through `Dbdt::DeclareMagneticHistory`, and commit each new marker's unpolarized GC velocity through `Dbdt::CommitGCVelocity`. The fixed-step deposit stores the tangent rate \(\dot b=(I-bb^T)(b^n-b^{n-1})/\Delta t\). Both response stages consume it, and the next deposit uses the GC transport committed by the actual branch to form \(w(m v_\parallel/B)(I-bb^T)\mathbf V^{\rm lag}_{\rm gc}\). With the optional magnetic-current diagnostics, the first three corner components retain the total and the following six hold the intrinsic and moving currents. [GCV-17 test and restart controls](../../../test/srcGCOrbits/README.md#gcv-17-quarter-turn-trajectory)
+- **Phase 2 WI-8:** the sphere loss ledger records a marker's represented charge, GC energy and parallel-plus-E×B momentum at confirmed first contact. It uses the push's `Bⁿ` and `Eⁿ⁺¹` at the contact point and the terminal parallel velocity. The E×B term in energy is present with polarization enabled. Missing or invalid contact fields give a typed error. `AMPS_ECSIM_SURFACE_LOSS=1` prints the step totals in code units on each absorbing rank.
+- **P-15 unit audit.** In an isolated audit build add `-DAMPS_ECSIM_P15_DIAGNOSTICS` to the C++ compile flags and set `AMPS_ECSIM_P15=1` when launching AMPS. At the first ECSIM deposit rank zero records the mover and field-solver conversions for each active species in hexadecimal. In SI the diagnostic compares both sides in Gaussian solver units. The records are labelled `ECSIM P-15`. See the Phase 2 status file for configuration coverage.
+- The [Phase 2 derivations](PHASE2_DERIVATIONS.md) give the moving magnetization and polarization displacement used by the later design gates.
+- The [Phase 2 closure proposal](PHASE2_GAP_CLOSURE.md) maps the implementation review to the remaining transport, boundary, units, lag, energy and application work. It records the acceptance evidence, dependencies and decisions for each work package.

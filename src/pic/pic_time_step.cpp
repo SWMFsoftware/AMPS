@@ -6,6 +6,10 @@
 #include "pic.h"
 #include "global.h"
 #include "PhotolyticReactions.h"
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+#include "ecsim/gc_surface_loss.h"
+#include "ecsim/gc_inlet.h"
+#endif
 
 void PIC::TimeStepInternal::PrintTimeStep() {
   using namespace PIC;
@@ -566,6 +570,10 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
   ParticleMovingTime=MPI_Wtime();
   PIC::FieldSolver::Electromagnetic::ECSIM::CumulativeTiming::ParticleMoverTime.Start();
 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  PIC::FieldSolver::Electromagnetic::ECSIM::SurfaceLoss::BeginStep();
+#endif
+
   auto FIELD_SOLVER_Task5 = [=] () {
     PIC::Mover::MoveParticles();
   };
@@ -576,6 +584,9 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
   //exit(__LINE__,__FILE__,"Error: not implemented");
   //#endif
 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _PIC_GC_INLET_MODE_ == _PIC_MODE_ON_
+  PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::RunBeforeParticleExchange();
+#endif
   ParticleMovingTime=MPI_Wtime()-ParticleMovingTime;
   RunTimeSystemState::CumulativeTiming::ParticleMovingTime+=ParticleMovingTime;
 
@@ -600,6 +611,9 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
   RunTimeSystemState::CumulativeTiming::ParticleExchangeTime+=ParticleExchangeTime;
 
   auto FIELD_SOLVER_Task6 = [=] () {
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _PIC_GC_INLET_MODE_ == _PIC_MODE_ON_
+    PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::ResolveAfterParticleExchange();
+#endif
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ ) { 
       if (PIC::FieldSolver::Electromagnetic::ECSIM::setParticle_BC!=NULL) {
         PIC::FieldSolver::Electromagnetic::ECSIM::setParticle_BC();
@@ -631,6 +645,9 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
 
   auto FIELD_SOLVER_Task8 = [=] () {
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+    PIC::FieldSolver::Electromagnetic::ECSIM::SurfaceLoss::PrintStepIfRequested();
+#endif
     PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix();
   };
 

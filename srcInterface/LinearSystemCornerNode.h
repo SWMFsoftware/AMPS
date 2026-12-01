@@ -1739,7 +1739,8 @@ bool operator==(const cMatrixRow& other) const {
   void SolveControlled(void (*fInitialUnknownValues)(double* x,cCornerNode* CornerNode),void (*fUnpackSolution)(double* x,cCornerNode* CornerNode),
       const cSolveControl& Control,cSolveResult& Result,
       int (*fPackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned long int* NodeDataLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* SendDataBuffer),
-      int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer));
+      int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer),
+      void (*fExchangeSolution)()=nullptr);
 
   //block-Jacobi preconditioner: inverse blocks of the local corner nodes, row-major NxN per block, in the row order
   //of MatrixRowTable (block g <-> rows N*g ... N*g+N-1).  Rebuilt by every SolveControlled() call that uses it, after
@@ -3619,7 +3620,8 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
       void (*fUnpackSolution)(double* x,cCornerNode* CornerNode),
       const cSolveControl& Control,cSolveResult& Result,
       int (*fPackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned long int* NodeDataLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* SendDataBuffer),
-      int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer)
+      int (*fUnpackBlockData)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer),
+      void (*fExchangeSolution)()
       ) {
   cMatrixRow* row;
   int cnt;
@@ -3815,8 +3817,11 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
     fUnpackSolution(SubdomainPartialUnknownsVector+NodeUnknownVariableVectorLength*row->CornerNode->LinearSolverUnknownVectorIndex,row->CornerNode);
   }
 
-  //execute the data exchange between 'ghost' blocks
-  if (fPackBlockData!=NULL) {
+  // The field solver can choose a field-only post-solve exchange with its
+  // own periodic-image codec. Its callback publishes the owner values just
+  // unpacked above. Other callers use the mesh's ordinary exchange.
+  if (fExchangeSolution!=nullptr) fExchangeSolution();
+  else if (fPackBlockData!=NULL) {
     switch (_PIC_BC__PERIODIC_MODE_) {
     case _PIC_BC__PERIODIC_MODE_OFF_:
       PIC::Mesh::mesh->ParallelBlockDataExchange(fPackBlockData,fUnpackBlockData);

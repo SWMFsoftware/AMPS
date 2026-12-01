@@ -87,6 +87,11 @@
 
 // PIC::GYROKINETIC::Implicit::PolarizationEnabled (Phase-1 option, defined in src/pic/gyro/gyro_mover.cpp)
 #include "gyro/gc_implicit_response.h"
+#ifdef AMPS_GCV10_PREFLIGHT
+#include "ecsim/boundary_diagnostics.h"
+#include "ecsim/gc_magnetization.h"
+#include <mutex>
+#endif
 
 #include "GCUniformOscillation.dfn"
 
@@ -134,10 +139,18 @@ namespace GCV05 {
     double v0_ion[3]={0.0,0.0,0.0};
     double solver_tol=-1.0;
     int solver_max_iter=-1;
+    // GCV-13 NORM runs declare the identical SI fixture and these base scales.
+    bool gcv13_norm=false;
+    picunits::NormScalesSI gcv13_scales{};
     //v3 (README section 21.1): optional; all three keys or none
     bool v3_solver=false;
     std::string solver_preconditioner,solver_residual_policy;
     int solver_max_restarts=-1;
+#ifdef AMPS_GCV10_PREFLIGHT
+    bool thermal=false;
+    std::uint64_t thermalSeed=0;
+    double thermalFactor[2]={};
+#endif
   } P;
 
   double h=0.0;              //cell size
@@ -185,6 +198,25 @@ namespace GCV05 {
 
     P.unit_mode=get("unit_mode",1)[0];
     P.case_label=get("case",1)[0];
+#ifdef AMPS_GCV10_PREFLIGHT
+    P.thermal=P.case_label=="U";
+    const bool thermalKeys=kv.count("gcv10_thermal_seed") || kv.count("gcv10_temperature_factors");
+    if (P.thermal!=thermalKeys) Fatal(__LINE__,"thermal inputs are required only for case U");
+    if (P.thermal) {
+      const auto &seed=get("gcv10_thermal_seed",1)[0];
+      if (seed.find_first_not_of("0123456789")!=std::string::npos)
+        Fatal(__LINE__,"invalid unsigned thermal seed");
+      char *tail=nullptr;
+      errno=0;
+      P.thermalSeed=std::strtoull(seed.c_str(),&tail,10);
+      if (errno || tail==seed.c_str() || *tail) Fatal(__LINE__,"invalid unsigned thermal seed");
+      const auto &factors=get("gcv10_temperature_factors",2);
+      for (int s=0;s<2;++s) {
+        P.thermalFactor[s]=num(factors[s]);
+        if (!(P.thermalFactor[s]>0)) Fatal(__LINE__,"thermal temperature factor must be positive");
+      }
+    }
+#endif
     P.polarization=get("polarization",1)[0];
     P.n_steps=(int)num(get("n_steps",1)[0]);
     P.dt=num(get("dt",1)[0]);
@@ -231,6 +263,35 @@ namespace GCV05 {
 #else
 #error "GCV05: unknown _PIC_FIELD_SOLVER_INPUT_UNIT_"
 #endif
+
+    if (kv.count("gcv13_norm_scales")) {
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+      const auto& values=get("gcv13_norm_scales",3);
+      P.gcv13_scales={num(values[0]),num(values[1]),num(values[2])};
+      if (!(P.gcv13_scales.lSI_m>0.0 && P.gcv13_scales.mSI_kg>0.0) ||
+          P.gcv13_scales.uSI_mps!=PIC::FieldSolver::Electromagnetic::ECSIM::Units::LightSpeedSI)
+        Fatal(__LINE__,"GCV-13 requires positive length and mass scales and the exact SI speed of light");
+      P.gcv13_norm=true;
+      PIC::Units::Factors=picunits::build(P.gcv13_scales);
+      const auto& f=PIC::Units::Factors;
+      const double length=P.gcv13_scales.lSI_m;
+      const double speed=P.gcv13_scales.uSI_mps;
+      P.xmin=picunits::si2no_L(P.xmin,f);
+      P.xmax=picunits::si2no_L(P.xmax,f);
+      P.dt=picunits::si2no_t(P.dt,f);
+      // Preserve marker count w = n*h^3/Nppc as h changes from metres
+      // to code units. The scale for mu follows mu*B = energy.
+      P.number_density*=length*length*length;
+      P.mu_electron*=f.No2SiB/(P.gcv13_scales.mSI_kg*speed*speed);
+      P.v_parallel0_electron=picunits::si2no_v(P.v_parallel0_electron,f);
+      for(int d=0;d<3;++d) {
+        P.B0[d]=picunits::si2no_B(P.B0[d],f);
+        P.v0_ion[d]=picunits::si2no_v(P.v0_ion[d],f);
+      }
+#else
+      Fatal(__LINE__,"GCV-13 normalization scales require a NORM executable");
+#endif
+    }
 
     h=(P.xmax-P.xmin)/P.cells_per_dim;
     absB0=sqrt(P.B0[0]*P.B0[0]+P.B0[1]*P.B0[1]+P.B0[2]*P.B0[2]);
@@ -331,6 +392,11 @@ namespace GCV05 {
 #endif
   }
 
+#ifdef AMPS_GCV10_PREFLIGHT
+  int GlobalCornerIndex(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,int i,int j,int k);
+#include "gcv10_thermal_load.h"
+#endif
+
   //---------------------------------------------------------------------------------------------
   //quiet start: in every cell of every real block, N_l^3 markers per species at
   //   x_d = x_cell_min_d + h*(i_d + f_d)/N_l,  i_d = 0..N_l-1,  f_d = lattice offset of the species.
@@ -357,11 +423,23 @@ namespace GCV05 {
           for (int c=0;c<Nl;c++) for (int b=0;b<Nl;b++) for (int a=0;a<Nl;a++) {
             const int sub[3]={a,b,c};
             double x[3],vp[3];
+            double vpar=P.v_parallel0_electron,mu=P.mu_electron,normal=vperp;
 
             for (int d=0;d<3;d++) {
               x[d]=node->xmin[d]+h*(ind[d]+(sub[d]+f[d])/Nl);
               vp[d]=(s==0) ? P.v_parallel0_electron*b0[d] : P.v0_ion[d];
             }
+
+#ifdef AMPS_GCV10_PREFLIGHT
+            if (P.thermal) {
+              const std::uint64_t cell=GlobalCornerIndex(node,ic,jc,kc);
+              const std::uint64_t n=P.cells_per_dim, nl=Nl;
+              const auto key=(cell+s*n*n*n)*nl*nl*nl+a+nl*(b+nl*c);
+              const double temperature=P.thermalFactor[s]*P.mu_electron*absB0;
+              const double mass=CodeMass(spec);
+              EnergyThermal::Load(P.thermalSeed,key,s==0,temperature,mass,absB0,b0,vp,vpar,mu,normal);
+            }
+#endif
 
             long int ptr=PB::InitiateParticle(x,vp,NULL,&spec,NULL,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,(void*)node);
 
@@ -369,12 +447,12 @@ namespace GCV05 {
               PB::byte *pd=PB::GetParticleDataPointer(ptr);
               double vdrift[3]={0.0,0.0,0.0};
 
-              PB::SetVParallel(P.v_parallel0_electron,pd);
-              PB::SetVNormal(vperp,pd);
-              PB::SetMagneticMoment(P.mu_electron,pd);
+              PB::SetVParallel(vpar,pd);
+              PB::SetVNormal(normal,pd);
+              PB::SetMagneticMoment(mu,pd);
               PIC::GYROKINETIC::SetV_drift(vdrift,pd);
 
-              if (PB::GetVParallel(pd)!=P.v_parallel0_electron || PB::GetMagneticMoment(pd)!=P.mu_electron) {
+              if (PB::GetVParallel(pd)!=vpar || PB::GetMagneticMoment(pd)!=mu) {
                 Fatal(__LINE__,"GC marker state read-back mismatch");
               }
             }
@@ -702,6 +780,16 @@ namespace GCV05 {
     return (best>=0 && dist<=0.25*hq) ? best : -1;
   }
 
+#ifdef AMPS_GCV10_PREFLIGHT
+#include "gcv10_preflight.h"
+#endif
+#ifdef AMPS_GCV10_DBDT_WITNESS
+#ifndef AMPS_GCV10_PREFLIGHT
+#error "AMPS_GCV10_DBDT_WITNESS also requires AMPS_GCV10_PREFLIGHT."
+#endif
+#include "gcv10_dbdt_witness.h"
+#endif
+
   void WriteGCV03v2Row(int n) {
     using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
     namespace PB=PIC::ParticleBuffer;
@@ -741,6 +829,9 @@ namespace GCV05 {
 
           int r=FindMarkerRecord(spec,xo,dist);
           if (r<0) {cnt[2]++; continue;}
+#ifdef AMPS_GCV10_PREFLIGHT
+          EnergyTrace::EndMarker(r,spec,x,pd,node);
+#endif
           used[r]++;
           cnt[el ? 0 : 1]++;
           maxdist=std::max(maxdist,dist);
@@ -1123,6 +1214,11 @@ namespace GCV05 {
     fprintf(f,"ecsim_mass_conv %.17e\n",mass_conv);
     fprintf(f,"ecsim_charge_conv %.17e\n",charge_conv);
     fprintf(f,"ecsim_length_conv %.17e\n",length_conv);
+    if (P.gcv13_norm) {
+      const auto& factors=PIC::Units::Factors;
+      fprintf(f,"gcv13_norm_scales %.17e %.17e %.17e\n",factors.L0_cm/100.0,factors.U0_cms/100.0,factors.M0_g/1000.0);
+      fprintf(f,"gcv13_normalized_density %.17e\n",P.number_density);
+    }
     fprintf(f,"units_Si2NoQ %.17e\n",PIC::Units::Factors.Si2NoQ);
     fprintf(f,"units_Si2NoM %.17e\n",PIC::Units::Factors.Si2NoM);
     fprintf(f,"units_si2no_q_electron %.17e\n",picunits::si2no_q(PIC::MolecularData::GetElectricCharge(iElectron),PIC::Units::Factors));
@@ -1148,6 +1244,13 @@ namespace GCV05 {
     fprintf(f,"B0 %.17e %.17e %.17e\n",P.B0[0],P.B0[1],P.B0[2]);
     fprintf(f,"v_parallel0_electron %.17e\n",P.v_parallel0_electron);
     fprintf(f,"mu_electron %.17e\n",P.mu_electron);
+#ifdef AMPS_GCV10_PREFLIGHT
+    if (P.thermal) {
+      fprintf(f,"gcv10_thermal_seed %llu\n",static_cast<unsigned long long>(P.thermalSeed));
+      fprintf(f,"gcv10_thermal_energies %.17e %.17e\n",
+          P.thermalFactor[0]*P.mu_electron*absB0,P.thermalFactor[1]*P.mu_electron*absB0);
+    }
+#endif
     fprintf(f,"v0_ion %.17e %.17e %.17e\n",P.v0_ion[0],P.v0_ion[1],P.v0_ion[2]);
     fclose(f);
   }
@@ -1155,13 +1258,28 @@ namespace GCV05 {
 
 using namespace GCV05;
 
-int main(int argc,char **argv) {
-  PIC::InitMPI();
-  PIC::Init_BeforeParser();
+#ifdef AMPS_SLAB_EQ_FIXTURE
+#include "slab_eq_fixture.h"
+#endif
 
-  //declared inputs
+int main(int argc,char **argv) {
+#ifdef AMPS_SLAB_EQ_FIXTURE
+  return SlabEquilibrium::Run();
+#endif
+  PIC::InitMPI();
+#ifdef AMPS_GCV22_FIXTURE
+  // The repeated-layout fixture controls particle-list ordering before
+  // comparing floating-point corner sums across ECSIM mover threads.
+  PIC::Parallel::DeterministicParticleExchangeOrder=true;
+#endif
+
+  // Read the GCV-13 normalization before AMPS installs its default factors.
   const char *fparams=getenv("GCV05_PARAMS");
   ReadParams((fparams!=NULL) ? fparams : "gcv05.params");
+#ifdef AMPS_GCV10_PREFLIGHT
+  PIC::FieldSolver::Electromagnetic::ECSIM::Magnetization::KeepMagnetizationCurrent=true;
+#endif
+  PIC::Init_BeforeParser();
 
   for (int d=0;d<3;d++) xmin[d]=P.xmin,xmax[d]=P.xmax;
 
@@ -1250,6 +1368,9 @@ int main(int argc,char **argv) {
   if (nInjected!=2*nExpectedParticlesPerSpecies) Fatal(__LINE__,"unexpected number of injected particles");
 
   PIC::BC::ExternalBoundary::UpdateData();
+#ifdef AMPS_GCV10_DBDT_WITNESS
+  DirectionWitness::Prepare();
+#endif
 
   WriteManifest();
 
@@ -1305,8 +1426,15 @@ int main(int argc,char **argv) {
   PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix();
   TakeSnapshot();
   TakeMarkerSnapshot();   //v2: pre-step marker state (deposit positions, v_par^0, v^0)
+#ifdef AMPS_GCV10_PREFLIGHT
+  EnergyTrace::Open();
+  EnergyTrace::State(0);
+#endif
 
   for (int n=1;n<=P.n_steps;n++) {
+#ifdef AMPS_GCV10_PREFLIGHT
+    EnergyTrace::step=n-1;
+#endif
     PIC::TimeStep();
 
     //as in the existing periodic ECSIM drivers (test/srcFastWave/main.cpp): refresh the periodic 'ghost' blocks
@@ -1316,9 +1444,15 @@ int main(int argc,char **argv) {
     WriteGCV03v2Row(n-1); //v2: per-marker push current (marker snapshot before this step + state after it)
     WriteSolverRow(n);    //v3: true residual and iterations of the field solve of this step (read-only)
     Diagnostics(n);
+#ifdef AMPS_GCV10_PREFLIGHT
+    EnergyTrace::State(n);
+#endif
     TakeSnapshot();       //deposit made at the end of this step, used by the next one
     TakeMarkerSnapshot(); //v2: marker state at that deposit
   }
+#ifdef AMPS_GCV10_PREFLIGHT
+  EnergyTrace::Close();
+#endif
 
   if (PIC::ThisThread==0) {
     fprintf(fdiag,"# GCV05_COMPLETED %d\n",P.n_steps);

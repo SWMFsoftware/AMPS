@@ -917,6 +917,9 @@ AMPS_TEST_CASE("GYRO-IMPLICIT-UNIFORM-LIMIT-001",
     State s = RandomState(random, SampleUnits(sample), SampleSign(sample), true);
     for (int i = 0; i < 3; ++i)
       for (int j = 0; j < 3; ++j) s.gradB[i][j] = 0.0;
+    // Exercise backward Euler with finite E^n != E, as well as intermediate
+    // theta values. The reference uses the formula for v_pol above.
+    s.theta = sample % 3 == 0 ? 0.5 : (sample % 3 == 1 ? 1.0 : random.Uniform(0.5, 1.0));
     if (sample % 5 == 0) s.mu = 0.0;
     double E[3];
     RandomElectricField(random, s, E);
@@ -1175,7 +1178,7 @@ AMPS_TEST_CASE("GYRO-IMPLICIT-REJECT-FIELD-001",
 }
 
 AMPS_TEST_CASE("GYRO-IMPLICIT-REJECT-ARGUMENT-001",
-               "null pointers, dt<=0, theta<=0, theta>=1 with polarization, m<=0, q=0, mu<0 and null E^n with polarization return InvalidArgument") {
+               "invalid local response arguments return InvalidArgument and finite theta>0 uses the supplied E^n with polarization") {
   const char* id = "GYRO-IMPLICIT-REJECT-ARGUMENT-001";
   StatusLedger ledger;
   const BaseInputs base;
@@ -1216,10 +1219,11 @@ AMPS_TEST_CASE("GYRO-IMPLICIT-REJECT-ARGUMENT-001",
       BaseInputs in = base; in.mu = mu;
       ledger.Expect(in.Respond(pol, r), {Status::InvalidArgument}, "mu " + Num(mu) + suffix);
     }
-    // theta >= 1 is invalid only with polarization (E^n reconstruction needs theta < 1).
-    for (double theta : {1.0, std::nextafter(1.0, 2.0), 2.0}) {
+    // The local response has no upper theta limit. Only theta=1 in this list
+    // is supported by the full ECSIM step.
+    for (double theta : {0.25, 1.0, std::nextafter(1.0, 2.0), 2.0}) {
       BaseInputs in = base; in.theta = theta;
-      ledger.Expect(in.Respond(pol, r), {pol ? Status::InvalidArgument : Status::Success},
+      ledger.Expect(in.Respond(pol, r), {Status::Success},
                     "theta " + Num(theta) + suffix);
     }
     // E^n is required only with polarization.
@@ -1243,7 +1247,7 @@ AMPS_TEST_CASE("GYRO-IMPLICIT-REJECT-ARGUMENT-001",
     ledger.Expect(base.Respond(pol, r), {Status::Success}, "base state" + suffix);
   }
   ledger.Finish(id);
-  AMPS_EXPECT_EQ(ledger.Checked(), 2 + 2 * (2 + 4 + 4 + 4 + 2 + 2 + 3 + 1 + 1 + 2 + 1 + 1));
+  AMPS_EXPECT_EQ(ledger.Checked(), 2 + 2 * (2 + 4 + 4 + 4 + 2 + 2 + 4 + 1 + 1 + 2 + 1 + 1));
 }
 
 AMPS_TEST_CASE("GYRO-IMPLICIT-REJECT-NONFINITE-INPUT-001",

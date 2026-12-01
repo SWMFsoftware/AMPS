@@ -335,6 +335,8 @@ The illustration uses the v3 values. It assumes Φ dominates (F5 ∝ 1/ε, R ≈
 
 ## 9. Decision D18 — the form of F5 in v4 (user decision, before the v4 freeze)
 
+**Decided 2026-11-30: option (a).** The user accepted the recommendation below ("accept recommendations for D38-D41 and D18"; record in `PHASE3_DESIGN.md` §12). F5 stays per quantity, with an a-priori bound under the support rule 10. Options (b) and (c) are not used. A case whose amplitude window is empty is declared undecidable before the run and is excluded only with the user's approval (§8).
+
 | Option | Definition | What it changes | Effect (from §8.5, illustrative) | Assessment |
 |---|---|---|---|---|
 | **(a)** per-quantity F5, support rule 10 | unchanged F5; a-priori bound with ε_min from §8.1 | nothing in the criteria; adds an F5 bound under the existing support rule | slow-wave w10 classes and pol-OFF E-only likely undecidable → listed a priori; exclusion needs approval | **Recommended.** It weakens no criterion. It turns v3-type FAILs into a-priori "not decidable" statements wherever the floor makes F5 meaningless |

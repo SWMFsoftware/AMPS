@@ -35,7 +35,7 @@
  * registered before PIC::Mesh::mesh->init()), registers one sphere with the production
  * PIC::BC::InternalBoundary::Sphere::RegisterInternalSphere() (centre and radius from SphereCaseTable) and installs
  * the absorbing interaction callback AbsorbingSphereInteraction() as its ParticleSphereInteraction.  The production
- * push then reaches the sphere through GCImplicitBodyContact() -> PIC::Mover::RegisteredInternalSphereInteraction()
+ * push then reaches the registered sphere through GCImplicitBodyContact() and the shared first-contact geometry
  * (the branch of builds without _TARGET_; the _TARGET_ branch is not exercised).  The callback returns
  * _PARTICLE_DELETED_ON_THE_FACE_ (the application's boundary condition: absorption) and records what it receives:
  * the push index, the point x, the velocity v, dt, the species, the block and the sphere pointer.  These records are
@@ -52,12 +52,16 @@
  *   -level K                       refinement level (c: dx level, d1/d2: dt level); 0 for a*, b*, s*
  *   -out DIR                       output directory (default ".")
  *   -push-path direct|moveparticles  (default direct)
+ *   -case e17                       prescribed rotating B, GCV-17
+ *   -gcv17-restart                  round-trip the particle at the middle deposit
  *   -x0 X Y Z                      start X^{1/2} in code units, overriding the table start (README addendum A1: case c
  *                                  with the R1 transport point on the lattice corner; computed by gcv04_oracle.py startpoint);
  *                                  mu = m v_perp0^2/(2|B(X0)|) is evaluated at this start
  */
 
 #include "pic.h"
+#include "ecsim/gc_magnetization.h"
+#include "ecsim/gc_surface_loss.h"
 #include "constants.h"
 
 #include <algorithm>
@@ -108,9 +112,9 @@ namespace GCV04 {
 
 #if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
   const char *UnitMode = "NORM";
-  const double NormLengthSI = 1.0e3;               // [m]
-  const double NormSpeedSI  = 1.0e5;               // [m/s]
-  const double NormMassSI   = 1.67262192369e-27;   // [kg] (proton mass, as GCV-01)
+  double NormLengthSI = 1.0e3;               // [m]
+  double NormSpeedSI  = 1.0e5;               // [m/s]
+  double NormMassSI   = 1.67262192369e-27;   // [kg] (proton mass, as GCV-01)
 #elif _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_SI_
   const char *UnitMode = "SI";
 #else
@@ -118,8 +122,8 @@ namespace GCV04 {
 #endif
 
   // FieldUniformBLinearE: case sdp of addendum A2 only (uniform B as FieldUniform, E linear in x, see AnalyticE)
-  enum eField {FieldUniform=0,FieldSlab=1,FieldVacuumPhi=2,FieldBottle=3,FieldUniformBLinearE=4};
-  const char *FieldName[]={"uniform","slab","vacuum_phi","bottle","uniform_B_linear_E"};
+  enum eField {FieldUniform=0,FieldSlab=1,FieldVacuumPhi=2,FieldBottle=3,FieldUniformBLinearE=4,FieldMirrorLinear=5,FieldRotating=6};
+  const char *FieldName[]={"uniform","slab","vacuum_phi","bottle","uniform_B_linear_E","mirror_linear","rotating_planar"};
 
   struct cCase {
     const char *name;
@@ -146,6 +150,13 @@ namespace GCV04 {
     {"c", FieldVacuumPhi,{0,0,0},{0,0,0},0.0,0.0,1.0,1.0,0.0,100.0,8,4,{1.0/16.0,1.0/32.0,1.0/64.0,1.0/128.0},0.0,{-7,-3,-13},{0,0,0}},
     {"d1",FieldBottle,{0,0,0},{0,0,0},0.0,0.0,0.5,0.0,1.0/8.0,100.0,0,4,{0.2,0.1,0.05,0.025},9.25,{-4,-4,-7},{0,0,0}},
     {"d2",FieldBottle,{0,0,0},{0,0,0},0.0,0.0,0.5,0.0,1.0/8.0,100.0,0,4,{0.2,0.1,0.05,0.025},9.25,{-4,-4,-7},{0.5,0,0}},
+
+    // GCV-10 prescribed mirrors, independent of the frozen GCV-04 matrix.
+    // The base step count doubles while dt halves, so every level reaches
+    // the same time. Both paths start on the symmetry axis away from folds.
+    {"m-lin",FieldMirrorLinear,{0,0,0},{0,0,0},0.0,0.0,0.25,16.0,1.0/16.0,100.0,4,5,{0,0,0,0},0.0,{-8,-8,-8},{0,0,0}},
+    {"m-bot",FieldBottle,{0,0,0},{0,0,0},0.0,0.0,0.5,0.0,1.0/8.0,100.0,291,5,{0,0,0,0},9.25,{-4,-4,-7},{0,0,0}},
+    {"e17",FieldRotating,{0,0,0},{0,0,0},0.0,0.0,1.0/512.0,0.0,0.0,0.0,128,4,{0,0,0,0},0.0,{-8,-8,-8},{0,0,0}},
 
     // ---- case s (README addendum A2): absorbing internal sphere.  Uniform B = B0 (1,2,2)/3, E0 (2,1,-2)/3 with
     //      v_E = 0.12 v_perp0, v_par0 = 0.16 v_perp0 (|V| = 0.2 v_perp0), Omega0 dt = 10, h = rho0: one step = 2 h along
@@ -189,13 +200,13 @@ namespace GCV04 {
   const int nSphereCases=sizeof(SphereCaseTable)/sizeof(SphereCaseTable[0]);
 
   // The production branch of GCImplicitBodyContact() (src/pic/gyro/gyro_mover.cpp) that case s exercises: builds
-  // without _TARGET_, host code, internal boundaries compiled in -> PIC::Mover::RegisteredInternalSphereInteraction().
+  // without _TARGET_, host code, internal boundaries compiled in: the first registered sphere.
 #if (_INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_) && (_CUDA_MODE_ == _OFF_) && (_TARGET_ID_(_TARGET_) == _TARGET_NONE__ID_)
   const bool SphereCapability=true;
 #else
   const bool SphereCapability=false;
 #endif
-  const char *SphereBranch="GCImplicitBodyContact: no _TARGET_, _CUDA_MODE_ off -> PIC::Mover::RegisteredInternalSphereInteraction (first registered sphere)";
+  const char *SphereBranch="GCImplicitBodyContact: no _TARGET_, _CUDA_MODE_ off, first registered sphere";
 
   // fixture of the run, code units (README section 5)
   struct cFixture {
@@ -209,6 +220,8 @@ namespace GCV04 {
     double lo[3],hi[3],x0[3];
     double vpar0,mu,Bref;
     int nsteps;
+
+    double rotationRate,rotationPhase; // code inverse time and dimensionless phase, GCV-17
 
     // case s (addendum A2); unused (zero/NULL) in the other cases
     double e1[3];            // unit direction of E_perp (FieldUniform, FieldUniformBLinearE)
@@ -224,6 +237,9 @@ namespace GCV04 {
   int Level=0;
   bool X0Cli=false;          // -x0 given (README addendum A1)
   double X0CliValue[3]={0.0,0.0,0.0};
+  bool OmitMagneticHistory=false,OmitCommittedVelocity=false;
+  bool RestartRotatingMarker=false,OmitRestartHistory=false;
+  FILE* RotatingTrace=nullptr;
 
   // case s (addendum A2): the registered sphere and the records of its interaction callback on this process
   cInternalSphericalData *Sphere=NULL;
@@ -275,6 +291,21 @@ void AnalyticB(const double *x,double *B,double gradB[3][3]) {
     gradB[2][2]=2.0*fx.B0*x[2]/L2;
     break;
   }
+  case FieldMirrorLinear: {
+    // Static affine vacuum mirror: div B=0, and on the axis
+    // |B|=B0(1+z/L), grad|B|=(B0/L) ez. S2 reproduces the affine
+    // field on the declared interior stencil.
+    const double g=fx.B0/fx.L;
+    B[0]=-0.5*g*x[0]; B[1]=-0.5*g*x[1]; B[2]=fx.B0+g*x[2];
+    gradB[0][0]=gradB[1][1]=-0.5*g;
+    gradB[2][2]=g;
+    break;
+  }
+  case FieldRotating:
+    B[0]=fx.B0*std::cos(fx.rotationPhase);
+    B[1]=fx.B0*std::sin(fx.rotationPhase);
+    B[2]=0.0;
+    break;
   }
 }
 
@@ -290,6 +321,11 @@ void AnalyticE(const double *x,double *E) {
   if (fx.c->field==FieldUniformBLinearE) {
     double s=fx.Eshear*((x[0]-fx.x0[0])*fx.g[0]+(x[1]-fx.x0[1])*fx.g[1]+(x[2]-fx.x0[2])*fx.g[2]);
     for (int d=0;d<3;d++) E[d]+=s*fx.e1[d];
+  }
+  if (fx.c->field==FieldRotating) {
+    // E_z = omega B0 [cos(omega t) x + sin(omega t) y].
+    // It is perpendicular to every magnetic level seen by the marker.
+    E[2]=fx.rotationRate*fx.B0*(std::cos(fx.rotationPhase)*x[0]+std::sin(fx.rotationPhase)*x[1]);
   }
 }
 
@@ -362,12 +398,40 @@ void BuildFixture() {
     fx.nsteps=c->nsteps;
     break;
   case FieldBottle:
+  case FieldMirrorLinear:
     fx.L=c->Lrho*fx.rho0;
     fx.h=c->hScale*fx.L;
-    fx.omega_b=fx.vperp0/fx.L;                // on-axis bounce frequency sqrt(2 mu B0/(m L^2))
-    fx.dt=c->levels[Level]/fx.omega_b;
-    fx.nsteps=(int)ceil(c->periods*2.0*Pi/c->levels[Level]);
+    if (c->field==FieldBottle) fx.omega_b=fx.vperp0/fx.L; // sqrt(2 mu B0/(m L^2)) on the axis
+    if (c->nsteps>0) {
+      fx.nsteps=c->nsteps*(1<<Level);
+      const double duration=c->field==FieldBottle ? c->periods*2.0*Pi/fx.omega_b : c->nsteps*c->OmegaDt/fx.Omega0;
+      fx.dt=duration/fx.nsteps;
+    }
+    else {
+      fx.dt=c->levels[Level]/fx.omega_b;
+      fx.nsteps=(int)ceil(c->periods*2.0*Pi/c->levels[Level]);
+    }
     break;
+  case FieldRotating: {
+#if _PIC_GC_BM_PAIR_MODE_ != _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+    exit(__LINE__,__FILE__,"GCV-17 requires S2_CENTRE");
+#endif
+    if (PIC::nTotalThreads!=1 || X0Cli) exit(__LINE__,__FILE__,"GCV-17 requires one rank and the analytic start");
+    constexpr double sigma=-672.0;
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+    fx.rotationRate=1.0/picunits::si2no_t(1.0,PIC::Units::Factors);
+#else
+    fx.rotationRate=1.0;
+#endif
+    fx.rotationPhase=0.0;
+    fx.Omega0=std::fabs(sigma)*fx.rotationRate;
+    fx.B0=fx.m*fx.Omega0/std::fabs(fx.q);
+    fx.rho0=fx.vperp0/fx.Omega0;
+    fx.nsteps=c->nsteps*(1<<Level);
+    fx.dt=(0.5*Pi)/(fx.nsteps*fx.rotationRate);
+    fx.h=0.04*fx.vperp0/(NCells*fx.rotationRate);
+    break;
+  }
   }
 
   for (int d=0;d<3;d++) {
@@ -378,6 +442,15 @@ void BuildFixture() {
   }
 
   if (X0Cli==true) for (int d=0;d<3;d++) fx.x0[d]=X0CliValue[d];   // README addendum A1
+  if (c->field==FieldRotating) {
+    const double halfPhase=0.5*fx.rotationRate*fx.dt;
+    const double length=fx.vperp0/fx.rotationRate;
+    const double radial=c->vpar0*(0.25*Pi-halfPhase);
+    const double azimuth=-2.0*c->vpar0;
+    fx.x0[0]=length*(radial*std::cos(halfPhase)-azimuth*std::sin(halfPhase));
+    fx.x0[1]=length*(radial*std::sin(halfPhase)+azimuth*std::cos(halfPhase));
+    fx.x0[2]=length*c->vpar0*halfPhase/672.0;
+  }
 
   // case s (addendum A2): the sphere (code units) and the E gradient of sdp
   for (int i=0;i<nSphereCases;i++) if (strcmp(SphereCaseTable[i].name,CaseName)==0) fx.sphere=SphereCaseTable+i;
@@ -416,30 +489,48 @@ double localTimeStep(int spec,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *startNode)
 // Write the analytic static field into every allocated centre/corner node of every allocated block (README 5.3):
 //   B -> both centre buffers (CurrentBOffset, PrevBOffset);  E -> both corner levels (CurrentEOffset,
 //   OffsetE_HalfTimeStep).  Node positions: centre (i+1/2) dx, corner i dx from the block's xmin, i over the ghost range.
-void WriteFields() {
+enum class FieldWrite {All, Electric, BoundaryMagnetic};
+
+void WriteFields(FieldWrite mode=FieldWrite::All) {
   using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
   using namespace GCV04;
 
+  const bool rotating=fx.c->field==FieldRotating;
+  const double phaseStep=fx.rotationRate*fx.dt;
   long int nCenter=0,nCorner=0;
 
   for (cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node=PIC::Mesh::mesh->BranchBottomNodeList;node!=NULL;node=node->nextBranchBottomNode) if (node->block!=NULL) {
     double dx[3];
     for (int d=0;d<3;d++) dx[d]=(node->xmax[d]-node->xmin[d])/((d==0) ? _BLOCK_CELLS_X_ : ((d==1) ? _BLOCK_CELLS_Y_ : _BLOCK_CELLS_Z_));
 
+    if (mode!=FieldWrite::Electric)
     for (int k=-_GHOST_CELLS_Z_;k<_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;k++) for (int j=-_GHOST_CELLS_Y_;j<_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;j++) for (int i=-_GHOST_CELLS_X_;i<_BLOCK_CELLS_X_+_GHOST_CELLS_X_;i++) {
       PIC::Mesh::cDataCenterNode *center=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
       if (center==NULL) continue;
 
       double x[3]={node->xmin[0]+(i+0.5)*dx[0],node->xmin[1]+(j+0.5)*dx[1],node->xmin[2]+(k+0.5)*dx[2]},B[3],gB[3][3];
+      if (mode==FieldWrite::BoundaryMagnetic) {
+        bool physicalBoundary=false;
+        for (int d=0;d<3;++d) physicalBoundary|=(x[d]<=fx.lo[d]+fx.h || x[d]>=fx.hi[d]-fx.h);
+        if (!physicalBoundary) continue;
+      }
       AnalyticB(x,B,gB);
 
       char *offset=center->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset;
       double *Bcur=(double*)(offset+CurrentBOffset),*Bprev=(double*)(offset+PrevBOffset);
       Bcur[BxOffsetIndex]=B[0],Bcur[ByOffsetIndex]=B[1],Bcur[BzOffsetIndex]=B[2];
-      Bprev[BxOffsetIndex]=B[0],Bprev[ByOffsetIndex]=B[1],Bprev[BzOffsetIndex]=B[2];
+      if (mode==FieldWrite::All) {
+        if (rotating) {
+          Bprev[BxOffsetIndex]=fx.B0*std::cos(fx.rotationPhase-phaseStep);
+          Bprev[ByOffsetIndex]=fx.B0*std::sin(fx.rotationPhase-phaseStep);
+          Bprev[BzOffsetIndex]=0.0;
+        }
+        else Bprev[BxOffsetIndex]=B[0],Bprev[ByOffsetIndex]=B[1],Bprev[BzOffsetIndex]=B[2];
+      }
       nCenter++;
     }
 
+    if (mode!=FieldWrite::BoundaryMagnetic)
     for (int k=-_GHOST_CELLS_Z_;k<=_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;k++) for (int j=-_GHOST_CELLS_Y_;j<=_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;j++) for (int i=-_GHOST_CELLS_X_;i<=_BLOCK_CELLS_X_+_GHOST_CELLS_X_;i++) {
       PIC::Mesh::cDataCornerNode *corner=node->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k));
       if (corner==NULL) continue;
@@ -451,16 +542,97 @@ void WriteFields() {
       char *offset=corner->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
       double *Ecur=(double*)(offset+CurrentEOffset),*Ehalf=(double*)(offset+OffsetE_HalfTimeStep);
       Ecur[ExOffsetIndex]=E[0],Ecur[EyOffsetIndex]=E[1],Ecur[EzOffsetIndex]=E[2];
+      if (rotating) {
+        // The exact interval average at fixed corner produces the
+        // intended Faraday increment without a midpoint forcing error.
+        const double mid=fx.rotationPhase+0.5*phaseStep;
+        const double sinc=std::sin(0.5*phaseStep)/(0.5*phaseStep);
+        E[2]=fx.rotationRate*fx.B0*sinc*(std::cos(mid)*x[0]+std::sin(mid)*x[1]);
+      }
       Ehalf[ExOffsetIndex]=E[0],Ehalf[EyOffsetIndex]=E[1],Ehalf[EzOffsetIndex]=E[2];
       nCorner++;
     }
   }
 
-  if ((nCenter==0)||(nCorner==0)) exit(__LINE__,__FILE__,"GCV-04 ERROR: no field node was written");
+  if ((mode!=FieldWrite::Electric && nCenter==0)||(mode!=FieldWrite::BoundaryMagnetic && nCorner==0))
+    exit(__LINE__,__FILE__,"GCV-04 ERROR: no requested field node was written");
 }
 
 // ECSIM SetIC callback used by the production Init_IC()
 void SetIC() {WriteFields();}
+
+void CheckRotatingMagneticBuffers() {
+  using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+  using namespace GCV04;
+  const double phases[2]={fx.rotationPhase,fx.rotationPhase-fx.rotationRate*fx.dt};
+  const int offsets[2]={CurrentBOffset,PrevBOffset};
+  double error=0.0;
+  for (auto* node=PIC::Mesh::mesh->BranchBottomNodeList;node;node=node->nextBranchBottomNode) if (node->block) {
+    for (int k=-_GHOST_CELLS_Z_;k<_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;++k)
+      for (int j=-_GHOST_CELLS_Y_;j<_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;++j)
+        for (int i=-_GHOST_CELLS_X_;i<_BLOCK_CELLS_X_+_GHOST_CELLS_X_;++i) {
+          auto* center=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+          if (!center) continue;
+          const auto* data=center->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset;
+          for (int level=0;level<2;++level) {
+            const auto* B=reinterpret_cast<const double*>(data+offsets[level]);
+            const double dx=B[BxOffsetIndex]/fx.B0-std::cos(phases[level]);
+            const double dy=B[ByOffsetIndex]/fx.B0-std::sin(phases[level]);
+            if (!std::isfinite(dx) || !std::isfinite(dy) || B[BzOffsetIndex]!=0.0)
+              exit(__LINE__,__FILE__,"GCV-17 invalid planar magnetic buffer");
+            error=std::max(error,std::hypot(dx,dy));
+          }
+        }
+  }
+  if (error>1.0e-12) exit(__LINE__,__FILE__,"GCV-17 magnetic buffers differ from the prescribed Faraday history");
+  fprintf(RotatingTrace,"B %d %.17e\n",CurrentStep,error);
+}
+
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+void ObserveRotatingTransport(bool predictor,const double x[3],const double B[3],
+    const double gradB[3][3],const double* En,const double E[3],const double rate[3],const double velocity[3]) {
+  using namespace GCV04;
+  if (!En) exit(__LINE__,__FILE__,"GCV-17 requires polarization");
+  fprintf(RotatingTrace,"R %d %d",CurrentStep,static_cast<int>(predictor));
+  const double length=fx.vperp0/fx.rotationRate;
+  const double electric=fx.B0*fx.vperp0;
+  for (int d=0;d<3;++d) fprintf(RotatingTrace," %.17e",x[d]/length);
+  for (int d=0;d<3;++d) fprintf(RotatingTrace," %.17e",B[d]/fx.B0);
+  for (int d=0;d<3;++d) for (int j=0;j<3;++j) fprintf(RotatingTrace," %.17e",gradB[d][j]*length/fx.B0);
+  for (int d=0;d<3;++d) fprintf(RotatingTrace," %.17e",En[d]/electric);
+  for (int d=0;d<3;++d) fprintf(RotatingTrace," %.17e",E[d]/electric);
+  for (int d=0;d<3;++d) fprintf(RotatingTrace," %.17e",rate[d]/fx.rotationRate);
+  for (int d=0;d<3;++d) fprintf(RotatingTrace," %.17e",velocity[d]/fx.vperp0);
+  fprintf(RotatingTrace,"\n");
+}
+
+void RecordMovingMoment() {
+  using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+  using namespace GCV04;
+  const double width=fx.h*length_conv;
+  const double volume=width*width*width;
+  const double momentUnit=Units::MuToGaussian(Units::ActiveParticleUnits())*fx.m*fx.vperp0*fx.vperp0/fx.B0;
+  double moving[3]={0.0,0.0,0.0};
+  double fieldWork=0.0;
+  for (auto* node:Magnetization::GetHalo().PhysicalBlocks()) {
+    for (int k=0;k<_BLOCK_CELLS_Z_;++k) for (int j=0;j<_BLOCK_CELLS_Y_;++j) for (int i=0;i<_BLOCK_CELLS_X_;++i) {
+      auto* center=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+      const double* moment=Magnetization::MomentSlot(center);
+      for (int d=0;d<3;++d) moving[d]+=moment[3+d]*volume/momentUnit;
+      // The marker's whole current stencil is interior. The half-open
+      // corner sets sum each owner once, and the unused upper faces
+      // have zero magnetization current.
+      auto* corner=node->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k));
+      const auto* data=corner->GetAssociatedDataBufferPointer();
+      const auto* E=reinterpret_cast<const double*>(data+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset+OffsetE_HalfTimeStep);
+      const auto* J=reinterpret_cast<const double*>(data+Magnetization::CornerCurrentOffset);
+      fieldWork-=fx.dt*E_conv*(E[ExOffsetIndex]*J[0]+E[EyOffsetIndex]*J[1]+E[EzOffsetIndex]*J[2])
+          *volume/(momentUnit*fx.B0*B_conv);
+    }
+  }
+  fprintf(RotatingTrace,"M %d %.17e %.17e %.17e %.17e\n",CurrentStep,moving[0],moving[1],moving[2],fieldWork);
+}
+#endif
 
 //------------------------------------------------------------------------------------------------------
 // Geometry check (README 5.2): every allocated block of the tree has 8^3 cells of size h (|dx-h| <= 1e-12 h) and lies
@@ -524,7 +696,7 @@ void FieldReadBack(double *Bi,double gBi[3][3],double *Ei,int &owner) {
 //
 // AbsorbingSphereInteraction() is the ParticleSphereInteraction of the registered sphere: the application's
 // boundary condition (absorption, as srcConstFieldBC's ParticleSphereInteraction_Absorb).  The production
-// PIC::Mover::RegisteredInternalSphereInteraction() calls it with the contact point x (on the sphere), the
+// GCImplicitBodyContact() calls it with the contact point x (on the sphere), the
 // velocity v of the tested segment, dt, the block of x and the sphere; it returns _PARTICLE_DELETED_ON_THE_FACE_
 // and the production deletes the marker.  The callback only records its arguments (no physics).
 int AbsorbingSphereInteraction(int spec,long int ptr,double *x,double *v,double &dtTotal,void *NodeDataPointer,void *SphereDataPointer) {
@@ -577,6 +749,7 @@ void RegisterSphere() {
 // Collective: every process must call it.
 void WriteSphereJson(const char *status,int lostStep,const double *Bc,const double *Ec,int ownerC) {
   using namespace GCV04;
+  namespace Loss=PIC::FieldSolver::Electromagnetic::ECSIM::SurfaceLoss;
   const int L=nCallbackRecordMax*nCallbackRecordLength;
   int nLocal=nCallbackLocal;
   std::vector<int> nAll(PIC::nTotalThreads,0);
@@ -586,6 +759,20 @@ void WriteSphereJson(const char *status,int lostStep,const double *Bc,const doub
 
   MPI_Gather(&nLocal,1,MPI_INT,nAll.data(),1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Gather(buf.data(),L,MPI_DOUBLE,all.data(),L,MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+
+  // The one-marker prescribed sphere fixture reads the same rank-local
+  // ledgers maintained by the production step/mover. A miss has zero loss.
+  double localLoss[2][2][6]={},loss[2][2][6]={};
+  const Loss::Report* reports[2]={&Loss::StepReport(),&Loss::CumulativeReport()};
+  for (int report=0;report<2;++report) for (int stage=0;stage<2;++stage) {
+    const auto& b=reports[report]->stages[stage];
+    auto& row=localLoss[report][stage];
+    row[0]=static_cast<double>(b.absorbed);
+    row[1]=b.charge;
+    row[2]=b.energy;
+    for (int d=0;d<3;++d) row[3+d]=b.momentum[d];
+  }
+  MPI_Reduce(localLoss,loss,24,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
 
   if (PIC::ThisThread!=0) return;
 
@@ -621,7 +808,16 @@ void WriteSphereJson(const char *status,int lostStep,const double *Bc,const doub
     first=false;
   }
 
-  fprintf(f,"\n  ]\n}\n");
+  fprintf(f,"\n  ],\n  \"surface_loss\": {\n");
+  for (int report=0;report<2;++report) {
+    fprintf(f,"    \"%s\": [",report==0 ? "step" : "cumulative");
+    for (int stage=0;stage<2;++stage) {
+      const auto& row=loss[report][stage];
+      fprintf(f,"%s[%.0f,%.17e,%.17e,%.17e,%.17e,%.17e]",stage ? ", " : "",row[0],row[1],row[2],row[3],row[4],row[5]);
+    }
+    fprintf(f,"]%s\n",report==0 ? "," : "");
+  }
+  fprintf(f,"  }\n}\n");
   fclose(f);
 }
 
@@ -669,11 +865,56 @@ void CreateMarker() {
   PB::SetMagneticMoment(fx.mu,pd);
   double vdrift[3]={0.0,0.0,0.0};
   PIC::GYROKINETIC::SetV_drift(vdrift,pd);
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  if (fx.c->field==FieldRotating && !OmitCommittedVelocity) {
+    // At phase zero b=e_x and bdot=omega e_y. Use the declared
+    // unpolarized startup velocity at the loaded half-time position.
+    const double committed[3]={fx.vpar0,fx.rotationRate*fx.x0[0],-fx.vpar0/672.0};
+    PIC::GYROKINETIC::Dbdt::CommitGCVelocity(pd,committed);
+  }
+#endif
 
   if ((PB::GetVParallel(pd)!=fx.vpar0)||(PB::GetMagneticMoment(pd)!=fx.mu)||(PB::GetI(pd)!=eSpec)) {
     exit(__LINE__,__FILE__,"GCV-04 ERROR: particle state read-back mismatch");
   }
 }
+
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+void RoundTripRotatingMarker() {
+  namespace PB=PIC::ParticleBuffer;
+  namespace Dbdt=PIC::GYROKINETIC::Dbdt;
+  auto markerCell=[]() -> long int& {
+    long int* found=nullptr;
+    for (int ib=0;ib<PIC::DomainBlockDecomposition::nLocalBlocks;++ib) {
+      auto* block=PIC::DomainBlockDecomposition::BlockTable[ib]->block;
+      if (!block) continue;
+      for (int cell=0;cell<_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;++cell) {
+        long int& head=block->FirstCellParticleTable[cell];
+        if (head==-1) continue;
+        if (found || PB::GetNext(head)!=-1) exit(__LINE__,__FILE__,"GCV-17 restart found multiple markers");
+        found=&head;
+      }
+    }
+    if (!found) exit(__LINE__,__FILE__,"GCV-17 restart found no marker");
+    return *found;
+  };
+  const std::string filename=GCV04::OutDir+"/gcv17-particle.restart";
+  PIC::Restart::SaveParticleData(filename.c_str());
+  long int& head=markerCell();
+  double before[3],after[3];
+  Dbdt::ReadCommittedGCVelocity(PB::GetParticleDataPointer(head),before);
+  PB::DeleteParticle(head,head);
+  PIC::Restart::ReadParticleData(filename.c_str());
+  Dbdt::ReadCommittedGCVelocity(PB::GetParticleDataPointer(markerCell()),after);
+  if (std::memcmp(before,after,sizeof(before))!=0)
+    exit(__LINE__,__FILE__,"GCV-17 restart changed the committed GC velocity");
+  // This is a particle-only checkpoint. The fixture retains both
+  // independently verified magnetic levels and redeclares their interval.
+  // The negative control leaves the restart invalidation in force.
+  if (!GCV04::OmitRestartHistory) Dbdt::DeclareMagneticHistory(GCV04::fx.dt);
+  printf("GCV-17: native particle restart retained the committed GC velocity at step %d\n",GCV04::CurrentStep);
+}
+#endif
 
 //------------------------------------------------------------------------------------------------------
 // One production push of every local GC marker followed by the particle-list update of the ECSIM mover loop
@@ -793,6 +1034,12 @@ void WriteMeta(const char *status,int lostStep,int nBlocks,const double *Bi,cons
   fprintf(f,"  \"B0\": %.17e,\n  \"vperp0\": %.17e,\n  \"Omega0\": %.17e,\n  \"rho0\": %.17e,\n",fx.B0,fx.vperp0,fx.Omega0,fx.rho0);
   fprintf(f,"  \"h\": %.17e,\n  \"dt\": %.17e,\n  \"dtTotal\": %.17e,\n  \"theta\": %.17e,\n",fx.h,fx.dt,
     PIC::FieldSolver::Electromagnetic::ECSIM::dtTotal,PIC::FieldSolver::Electromagnetic::ECSIM::theta);
+  fprintf(f,"  \"light_speed_code\": %.17e,\n",PIC::FieldSolver::Electromagnetic::ECSIM::LightSpeed);
+#if defined(_PIC_GC_BM_PAIR_MODE_) && defined(_PIC_GC_BM_PAIR_MODE__S2_CENTRE_) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+  fprintf(f,"  \"magnetic_pair\": \"s2\",\n");
+#else
+  fprintf(f,"  \"magnetic_pair\": \"phase1\",\n");
+#endif
   fprintf(f,"  \"L\": %.17e,\n  \"R0\": %.17e,\n  \"omega_b\": %.17e,\n  \"Epar\": %.17e,\n",fx.L,fx.R0,fx.omega_b,fx.Epar);
   v3("b",fx.b); v3("n",fx.n); v3("E",fx.E); v3("lo",fx.lo); v3("hi",fx.hi); v3("x0",fx.x0);
   fprintf(f,"  \"axis\": [%.17e, %.17e],\n",fx.axis[0],fx.axis[1]);
@@ -837,15 +1084,42 @@ int main(int argc,char **argv) {
     else if ((strcmp(argv[i],"-case")==0)&&(i+1<argc)) GCV04::CaseName=argv[++i];
     else if ((strcmp(argv[i],"-level")==0)&&(i+1<argc)) GCV04::Level=atoi(argv[++i]);
     else if ((strcmp(argv[i],"-push-path")==0)&&(i+1<argc)) GCV04::PushPath=argv[++i];
+    else if ((strcmp(argv[i],"-gcv13-norm-scales")==0)&&(i+3<argc)) {
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+      auto scale=[](const char *arg) {
+        char *end=nullptr;
+        const double value=strtod(arg,&end);
+        if (end==arg || *end!='\0' || !(value>0.0) || !std::isfinite(value))
+          exit(__LINE__,__FILE__,"GCV-13 ERROR: invalid normalization scale");
+        return value;
+      };
+      GCV04::NormLengthSI=scale(argv[++i]);
+      GCV04::NormSpeedSI=scale(argv[++i]);
+      GCV04::NormMassSI=scale(argv[++i]);
+      if (GCV04::NormSpeedSI!=PIC::FieldSolver::Electromagnetic::ECSIM::Units::LightSpeedSI)
+        exit(__LINE__,__FILE__,"GCV-13 ERROR: normalization speed must equal the exact SI speed of light");
+#else
+      exit(__LINE__,__FILE__,"GCV-13 ERROR: normalization scales require a NORM executable");
+#endif
+    }
     else if ((strcmp(argv[i],"-x0")==0)&&(i+3<argc)) {
       GCV04::X0Cli=true;
       for (int d=0;d<3;d++) GCV04::X0CliValue[d]=strtod(argv[++i],NULL);
     }
+    else if (strcmp(argv[i],"-gcv17-omit-history")==0) GCV04::OmitMagneticHistory=true;
+    else if (strcmp(argv[i],"-gcv17-omit-commit")==0) GCV04::OmitCommittedVelocity=true;
+    else if (strcmp(argv[i],"-gcv17-restart")==0) GCV04::RestartRotatingMarker=true;
+    else if (strcmp(argv[i],"-gcv17-omit-restart-history")==0)
+      GCV04::RestartRotatingMarker=GCV04::OmitRestartHistory=true;
     else exit(__LINE__,__FILE__,"GCV-04 ERROR: unknown command-line argument");
   }
   if (GCV04::CaseName==NULL) exit(__LINE__,__FILE__,"GCV-04 ERROR: -case is required");
   if ((GCV04::PushPath!="direct")&&(GCV04::PushPath!="moveparticles")) exit(__LINE__,__FILE__,"GCV-04 ERROR: -push-path direct|moveparticles");
 
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  if (strcmp(GCV04::CaseName,"e17")==0)
+    PIC::FieldSolver::Electromagnetic::ECSIM::Magnetization::KeepMagnetizationCurrent=true;
+#endif
   PIC::Init_BeforeParser();
 
 #if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
@@ -858,6 +1132,13 @@ int main(int argc,char **argv) {
   GCV04::eSpec=_ELECTRON_SPEC_;
   if ((GCV04::eSpec<0)||(GCV04::eSpec>=PIC::nTotalSpecies)) exit(__LINE__,__FILE__,"GCV-04 ERROR: no electron species");
   BuildFixture();
+  const bool rotating=GCV04::fx.c->field==GCV04::FieldRotating;
+  if (!rotating && (GCV04::OmitMagneticHistory || GCV04::OmitCommittedVelocity || GCV04::RestartRotatingMarker))
+    exit(__LINE__,__FILE__,"GCV-17 controls require case e17");
+#if _PIC_GC_DBDT_MODE_ != _PIC_GC_DBDT_MODE__LAGGED_
+  if (GCV04::OmitMagneticHistory || GCV04::OmitCommittedVelocity || GCV04::RestartRotatingMarker)
+    exit(__LINE__,__FILE__,"GCV-17 history controls require a LAGGED build");
+#endif
 
   // case s (addendum A2): SKIPPED when the build does not contain the production branch; otherwise register the
   // sphere now (every internal surface must be registered before mesh->init())
@@ -908,9 +1189,29 @@ int main(int argc,char **argv) {
   PIC::Mesh::mesh->ParallelBlockDataExchange();
 
   // production ECSIM initial condition: Init_IC() sets dtTotal = GlobalTimeStep[0] and calls SetIC() = WriteFields()
+  if (rotating) {
+    auto& domain=PIC::FieldSolver::Electromagnetic::DomainBC;
+    domain.SetAll(PIC::Mesh::BCTypeDirichlet);
+    domain.RecomputeBCType();
+  }
   PIC::FieldSolver::Electromagnetic::ECSIM::SetIC=SetIC;
   PIC::FieldSolver::Electromagnetic::ECSIM::Init_IC();
   WriteFields();   // idempotent; no exchange afterwards (the analytic value is already in every allocated node)
+  // The direct mover path has no UpdateJMassMatrix. Here the prescribed static
+  // electric field supplies E^n at every push, so one copy covers the run.
+  PIC::FieldSolver::Electromagnetic::ECSIM::CaptureDepositElectricField();
+  if (rotating) {
+    GCV04::RotatingTrace=fopen((GCV04::OutDir+"/gcv17.dat").c_str(),"w");
+    if (!GCV04::RotatingTrace) exit(__LINE__,__FILE__,"GCV-17 could not open its trace");
+    fprintf(GCV04::RotatingTrace,"# GCV-17 %s %d %.17e %.17e %.17e\n",
+        GCV04::UnitMode,GCV04::fx.nsteps,GCV04::fx.dt*GCV04::fx.rotationRate,
+        GCV04::fx.vperp0,GCV04::fx.vperp0/GCV04::fx.rotationRate);
+    CheckRotatingMagneticBuffers();
+    if (!GCV04::OmitMagneticHistory) PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(GCV04::fx.dt);
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+    PIC::GYROKINETIC::Dbdt::ObserveTransport=ObserveRotatingTransport;
+#endif
+  }
 
   if (PIC::FieldSolver::Electromagnetic::ECSIM::dtTotal!=GCV04::fx.dt) exit(__LINE__,__FILE__,"GCV-04 ERROR: ECSIM::dtTotal differs from the fixture dt");
   if (PIC::FieldSolver::Electromagnetic::ECSIM::theta!=0.5) exit(__LINE__,__FILE__,"GCV-04 ERROR: ECSIM::theta != 0.5");
@@ -956,6 +1257,24 @@ int main(int argc,char **argv) {
     int code=-100;
 
     GCV04::CurrentStep=k;   // case s: the push index recorded by the sphere callback
+    if (rotating) {
+      using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+      if (GCV04::RestartRotatingMarker && k==GCV04::fx.nsteps/2+1) RoundTripRotatingMarker();
+#endif
+      GCV04::fx.rotationPhase=(k-1)*GCV04::fx.rotationRate*GCV04::fx.dt;
+      WriteFields(FieldWrite::Electric);
+      UpdateJMassMatrix();
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+      RecordMovingMoment();
+#endif
+      UpdateB();
+      GCV04::fx.rotationPhase=k*GCV04::fx.rotationRate*GCV04::fx.dt;
+      WriteFields(FieldWrite::BoundaryMagnetic);
+      Magnetization::SynchronizeBoundedTransportField();
+      CheckRotatingMagneticBuffers();
+    }
+    if (GCV04::fx.sphere) PIC::FieldSolver::Electromagnetic::ECSIM::SurfaceLoss::BeginStep();
 
     if (GCV04::PushPath=="direct") code=PushDirect();
     else PIC::Mover::MoveParticles();   // non-gated dispatch diagnostic: production ECSIM mover loop
@@ -980,6 +1299,7 @@ int main(int argc,char **argv) {
   }
 
   if (PIC::ThisThread==0) fclose(ftraj);
+  if (rotating) fclose(GCV04::RotatingTrace);
   WriteMeta(status,lostStep,nBlocks,Bi,gBi,Ei,fieldOwner);
 
   if (GCV04::fx.sphere!=NULL) {

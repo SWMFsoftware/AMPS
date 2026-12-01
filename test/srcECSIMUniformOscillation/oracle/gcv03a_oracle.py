@@ -55,9 +55,8 @@ M_ELECTRON_AMU = D("0.000548579909")       # src/general/constants.AtomicData.h:
 M_HPLUS_AMU = D("1.0")                     # input/species.input:200-202 (H_PLUS mass=1.0*_AMU_)
 Q_ELECTRON_E = D("-1")                     # input/species.input:3-5 (ELECTRON charge=-1)
 Q_HPLUS_E = D("1.0")                       # input/species.input:200-202 (H_PLUS charge=1.0)
-# ECSIM SI mode: LightSpeed = 1/sqrt(epsilon0*mu0)*1e2 [cm/s] with these file-scope constants
-EPS0_CODE = D("8.85418782e-12")            # src/pic/pic_field_solver_ecsim.cpp:191
-MU0_CODE = D("1.25663706e-6")              # src/pic/pic_field_solver_ecsim.cpp:192
+# BIPM SI metre definition, independently declared by the oracle.
+C_SI_M_PER_S = D("299792458")
 # The Gaussian<->SI factors charge_conv=0.1*c[cm/s], E_conv=1e6/c[cm/s], B_conv=1e4
 # (src/pic/pic_field_solver_ecsim.cpp:210-214) are the standard ones for mu0 = 4*pi*1e-7 H/m.
 MU0_REF = 4 * PI * D("1e-7")
@@ -146,7 +145,7 @@ def build_model(p, eps0_si=None):
     elif mode == "SI":
         q = [s[2] for s in SPECIES]
         m = [s[1] for s in SPECIES]
-        c_m = 1 / (EPS0_CODE * MU0_CODE).sqrt()     # [m/s], = LightSpeed/100
+        c_m = C_SI_M_PER_S                      # exactly defined vacuum c [m/s]
         eps0 = (1 / (MU0_REF * c_m * c_m)) if eps0_si is None else eps0_si
         kappa = 1 / eps0
         c_unit = c_m
@@ -327,7 +326,7 @@ def main():
             "AMU_kg": str(AMU_KG), "ElectronCharge_C": str(E_CHARGE_C),
             "m_electron_kg": str(SPECIES[0][1]), "q_electron_C": str(SPECIES[0][2]),
             "m_ion_kg": str(SPECIES[1][1]), "q_ion_C": str(SPECIES[1][2]),
-            "epsilon0_code": str(EPS0_CODE), "mu0_code": str(MU0_CODE),
+            "c_SI_m_per_s": str(C_SI_M_PER_S),
         },
         "model": {
             "q_code_units": [str(v) for v in md["q"]],

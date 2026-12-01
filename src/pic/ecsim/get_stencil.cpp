@@ -739,6 +739,38 @@ auto boundary_short_circuit = [&]() -> bool {
 
   char * NodeDataOffset = node->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k))->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
 
+  // Periodic S2 GC with a uniform mesh. The matrix resolves each column
+  // through half-open blocks. Use the same corner storage for E^n in
+  // both M E^n and the curl-curl RHS. At an MPI edge a ghost slot in
+  // the row block can be a distinct object from the adjacent block's
+  // lower corner, which is the slot written by field exchange.
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_ && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+  bool useCanonicalElectricSupport=false;
+  for (int species=0;species<PIC::nTotalSpecies;++species)
+    useCanonicalElectricSupport|=PIC::GYROKINETIC::IsGuidingCenterSpecies(species);
+#endif
+  auto electricSupport=[&](int ii,int jj,int kk) -> PIC::Mesh::cDataCornerNode* {
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_ && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+    if (useCanonicalElectricSupport) {
+      constexpr int cells[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
+      int index[3]={ii,jj,kk};
+      auto* owner=node;
+      for (int dim=0;dim<3 && owner;++dim) {
+        while (owner && (index[dim]<0 || index[dim]>=cells[dim])) {
+          const bool upper=index[dim]>=cells[dim];
+          index[dim]+=upper ? -cells[dim] : cells[dim];
+          owner=owner->GetNeibFace(2*dim+upper,0,0,PIC::Mesh::mesh);
+        }
+      }
+      auto* corner=owner && owner->block ? owner->block->GetCornerNode(
+          _getCornerNodeLocalNumber(index[0],index[1],index[2])) : nullptr;
+      if (!corner) exit(__LINE__,__FILE__,"Error: ECSIM GC MissingPeriodicElectricSupport");
+      return corner;
+    }
+#endif
+    return node->block->GetCornerNode(_getCornerNodeLocalNumber(ii,jj,kk));
+  };
+
 
 //====================================================================
   // Populate semantic RHS support entries for the **mass-matrix dot product**
@@ -817,8 +849,7 @@ auto boundary_short_circuit = [&]() -> bool {
             const int dk = indexAddition[kk];
 
             // Neighbor corner node that provides E_q(neighbor).
-            PIC::Mesh::cDataCornerNode *neighborCorner =
-              node->block->GetCornerNode(_getCornerNodeLocalNumber(i+di,j+dj,k+dk));
+            PIC::Mesh::cDataCornerNode *neighborCorner=electricSupport(i+di,j+dj,k+dk);
 
             // Linear neighbor index in the compact 3×3×3 neighborhood.
             const int neighbor_linear = ii + 3*jj + 9*kk;
@@ -1222,7 +1253,13 @@ if (_PIC_STENCIL_NUMBER_==375) {
     bool isFixed=false;
 
     for (int idim=0; idim<3; idim++) {
-      xlocal[idim]=MatrixRowNonZeroElementTable[ii].Node->xmin[idim]+indlocal[idim]*dx[idim];
+      const auto *columnBlock=MatrixRowNonZeroElementTable[ii].Node;
+      // Boundary classification compares mesh coordinates. In SI the dx
+      // above is in centimetres for theta*c*dt/dx, while the AMR bounds
+      // and isBoundaryCorner use metres. Mixing them removes valid
+      // interior columns, including an Ampère row's own diagonal.
+      const double meshSpacing=(columnBlock->xmax[idim]-columnBlock->xmin[idim])/nCell[idim];
+      xlocal[idim]=columnBlock->xmin[idim]+indlocal[idim]*meshSpacing;
     }
 
     // -------------------------------------------------------------------------
@@ -1319,8 +1356,7 @@ if (_PIC_STENCIL_NUMBER_==375) {
     auto it = cornerE_pos.find(iElement);
     if (it!=cornerE_pos.end()) return support_corner_vector[it->second];
 
-    PIC::Mesh::cDataCornerNode *cn =
-      node->block->GetCornerNode(_getCornerNodeLocalNumber(i+di,j+dj,k+dk));
+    PIC::Mesh::cDataCornerNode *cn=electricSupport(i+di,j+dj,k+dk);
 
     char *pnt   = (cn!=NULL) ? cn->GetAssociatedDataBufferPointer() : NULL;
     char *assoc = (pnt!=NULL) ? pnt + PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset : NULL;

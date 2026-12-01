@@ -20,7 +20,8 @@ namespace ECSIM {
 // These are declared extern in the header; define them in your ECSIM module.
 // int CurrentEOffset = ...; etc.
 
-void SyncE() {
+namespace {
+void SyncElectricFields([[maybe_unused]] bool currentFieldUsesCellRange) {
   using PIC::Parallel::cNodeHaloSyncManager;
   using PIC::Parallel::eNodeType;
   using PIC::Parallel::eHaloOp;
@@ -34,6 +35,9 @@ void SyncE() {
     m.nDoubles = 3;
     m.Op = eHaloOp::Replace;
     m.communicate_entire_block = true; 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+    m.corner_range_matches_cell_range = currentFieldUsesCellRange;
+#endif
 
     // Unique tagBase for this exchange
     PIC::Parallel::SyncNodeHalo_DomainBoundaryLayer(m, /*tagBase=*/42000);
@@ -52,6 +56,13 @@ void SyncE() {
     PIC::Parallel::SyncNodeHalo_DomainBoundaryLayer(m, /*tagBase=*/42010);
   }
 }
+}
+
+void SyncE() {SyncElectricFields(false);}
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+void SyncEFromAdvancedCells() {SyncElectricFields(true);}
+#endif
 
 void SyncB() {
   using PIC::Parallel::cNodeHaloSyncManager;

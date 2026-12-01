@@ -14,6 +14,9 @@
 #include "pic.h"
 #include "global.h"
 #include "PhotolyticReactions.h"
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+#include "ecsim/gc_inlet.h"
+#endif
 
 PIC::ParticleEvents::ObserverFunction PIC::ParticleEvents::Observer=NULL;
 PIC::ParticleEvents::ParticleObserverFunction PIC::ParticleEvents::ParticleObserver=NULL;
@@ -1857,6 +1860,10 @@ void PIC::Init_BeforeParser() {
 
   //initiate MPI
   InitMPI();
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  FieldSolver::Electromagnetic::ECSIM::Inlet::InitParticleExtensions();
+#endif
 
   //init the default univ normalization 
   PIC::Units::InitializeAMUChargeNormalization();

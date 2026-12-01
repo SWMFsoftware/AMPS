@@ -90,6 +90,9 @@ Notes:
 - The analytic E (zero for b, c, d) is written at each corner node, x = xmin + iΔx. It goes into both corner time levels.
 - This is done for every allocated block, including the boundary-layer blocks of the other ranks.
 - No exchange is applied afterwards: every copy already holds the analytic value.
+- The test calls `CaptureDepositElectricField()` after it writes the fields.
+  This supplies the Phase 2 WI-1 E^n buffer to both direct and dispatched
+  pushes. The prescribed field stays static for the entire run.
 
 As a result:
 - E^{n+θ} = E^{n+1} = E^n at every time level, so v_pol = 0.
@@ -490,14 +493,13 @@ Case s therefore exercises **the no-target branch**:
 
 ```
 GCImplicitBodyContact (#elif _CUDA_MODE_ == _OFF_)
-  -> PIC::Mover::RegisteredInternalSphereInteraction(spec, ptr, xInit, xFinal, vFinal, dt, startNode, newNode)   (pic_mover_boris.cpp)
-       -> PIC::Mover::SphereContactPoint -> PIC::SphereContact::FirstContact   (first registered sphere: OriginPosition, Radius)
-       -> Sphere->ParticleSphereInteraction(spec, ptr, xContact, v, dt, newNode, Sphere)   (the driver's absorbing callback)
-       -> PIC::ParticleBuffer::DeleteParticle; the push returns _PARTICLE_LEFT_THE_DOMAIN_
+  -> PIC::Mover::GetRegisteredInternalSphere()   (first registered sphere: OriginPosition, Radius)
+  -> PIC::Mover::SphereContactPoint -> PIC::SphereContact::FirstContact
+  -> Sphere->ParticleSphereInteraction(spec, ptr, xContact, v, dt, newNode, Sphere)
+  -> PIC::ParticleBuffer::DeleteParticle   (the push returns _PARTICLE_LEFT_THE_DOMAIN_)
 ```
 
-It also exercises the guard of that branch (a sphere that changes x or v without deleting stops the run): this guard is never
-triggered here, because the callback always absorbs. **Not exercised:** the `_TARGET_` branch of `GCImplicitBodyContact` (the
+The branch requires the absorbing callback to return `_PARTICLE_DELETED_ON_THE_FACE_`. **Not exercised:** the `_TARGET_` branch of `GCImplicitBodyContact` (the
 target sphere at the origin with `_RADIUS_(_TARGET_)`), the device branch, and the other movers changed by Phase 1c (Boris,
 Markidis2010, Lapenta2017, relativistic Boris, the guiding-centre movers). The stand-alone kernel `FirstContact` is qualified
 separately by CORE-PIC-SPHERE-CONTACT-001. The driver records the macros in `sphere.json` (`capability`). A build without this
@@ -717,3 +719,150 @@ not in the build (`capability.available = false`). A source or compile check is 
 - `sphere_reference_validation.json`, `sphere_plan.json`;
 - `runs/s*_L0_np<P>_<path>/{stdout.txt,stderr.txt,meta.json,traj.dat,sphere.json,result.json,run_manifest.json}`;
 - `gcv04_sphere_status.json`.
+
+## Addendum A3. Phase 2 quadratic magnetic pair
+
+Run the existing orbit and sphere matrix with the `S2_CENTRE` production
+pair as a separate campaign. In the isolated build input set
+`define _PIC_GC_BM_PAIR_MODE_ _PIC_GC_BM_PAIR_MODE__S2_CENTRE_` and give
+`run_gcv04.sh` the option `--magnetic-pair s2`. The executable reports the
+compiled pair in its metadata. The oracle checks that it matches the
+campaign option. Archived metadata without that field belongs to Phase 1.
+
+The S₂ replica uses the cardinal quadratic spline evaluated at the
+cell-centre samples of the fixture. It uses the analytic derivative of the
+same spline and reflects exterior sample indices at physical walls, as
+specified in D25. The continuous field, analytic orbit references, case
+parameters and acceptance rules stay the same. Solve the adapted case-(c)
+start with the new replica so the actual R1 predictor again samples the
+declared lattice corner. Preserve the generated start, pre-run plan and
+all run manifests with the campaign.
+
+## Addendum A4. Surface accounting smoke
+
+The prescribed sphere cases also read the step and cumulative surface loss
+ledgers. A separate smoke result in each sphere `result.json` compares the
+reported stage and count exactly. It compares charge, energy and the
+momentum vector with a relative limit of `1e-11`. These cases have unit
+marker weight, constant magnetic direction and no parallel electric
+acceleration. The independent oracle uses the analytic electric field at
+its own entry point, including the spatially varying electric field in
+`sdp`. A miss requires zero in every ledger column. This check uses the
+production mover and is a precursor to the coupled, tagged GCV-23 campaign.
+
+## GCV-10 prescribed mirror development controls
+
+The same driver accepts `-case m-lin` and `-case m-bot` with five levels.
+These use the `S2_CENTRE` build, a single MPI rank and the direct mover path.
+Both start on the mirror axis with E = 0 and `L = 100 ρ₀`. The linear case
+uses `h = L/16`, `v∥⁰ = v⊥₀/4` and a fixed horizon `64/Ω₀`, starting with
+four steps. The bottle uses the `d1` magnetic geometry and start with
+`h = L/8`. It advances for 9.25 periods, starting with 291 steps. Each
+successive level doubles the step count at the same physical time.
+
+Before running, save `gcv10_mirror.py --out plan.json`. The plan checks
+distance from the walls, the transport order and the linear-case round-off
+budget. Run the mover at each level in `<case>_L<level>` directories, then
+score with `gcv10_mirror.py --runs <parent> --out result.json`. The scorer
+uses the exact rational representation of the binary64 marker states to
+evaluate the G and transport channels. It checks the linear signed-energy
+defect and the bottle's leapfrog invariant against their closed forms.
+The coupled field-energy and slab tests have separate verification contracts.
+
+## GCV-17 design replay
+
+`gcv17_replay.py` evaluates the uniform rotating-field equations for the
+G-2b review. It compares OFF, backward-chord and tangent-projected lag
+over the card's four time levels, and compares three electric half-buffer
+prescriptions while holding B fixed. The reference is classical RK4
+with $\Delta t/1000$ in rotating coordinates, checked against a scaled
+matrix exponential. An additional planar control has independent
+closed forms for the parallel velocity and paired axial displacement.
+Work is in units of $wmv_{\perp0}^2$ and position is in units of
+$v_{\perp0}/\omega$. [Equations and fixture limits](../../src/pic/gyro/PHASE2_DERIVATIONS.md#gcv-17-inductive-fixture-stability)
+
+```bash
+output=$(mktemp -d test_output/gc_pic/gcv17-design-replay.XXXXXX)
+python3 -B test/srcGCOrbits/gcv17_replay.py --out "$output/default.json"
+python3 -B test/srcGCOrbits/gcv17_replay.py --sigma=-64 --out "$output/sigma64.json"
+```
+
+The defaults $\Omega_e/\omega=-48$, $\mathbf x(0)=0$ and the e2 electric
+direction are explicit diagnostic choices. The saved result includes the
+time staggering and parameters. In the original e1 forcing the growing
+continuum mode invalidates the proposed trajectory comparison. In the
+planar control the tangent and OFF branches differ only axially, with
+relative continuum error $1-\operatorname{sinc}(\omega\Delta t)$ in their
+paired displacement. This is the prescribed-field replay of the original
+fixture and its paired control.
+
+[Saved default replay](../../test_output/gc_pic/gcv17-design-replay.AeqFQW/default.json) and
+[comparison summary](../../test_output/gc_pic/gcv17-design-replay.AeqFQW/summary.txt).
+
+## GCV-17 quarter-turn trajectory
+
+The approved quarter-turn planar case has $\sigma=-672$,
+$u_0=1/512$ and $T=\pi/2$ in the replay's dimensionless units. The electric
+field is axial and affine in the horizontal position. The exact start
+cancels the leading endpoint error predicted by the R1 expansion.
+The planner compares the full three-dimensional trajectory with the
+exact continuous solution at the same staggered times. It separately
+evaluates the R1 map in rotating coordinates at 52 and 76 decimal digits
+and with vectors in the laboratory frame. [Fixture and support derivation](../../src/pic/gyro/PHASE2_DERIVATIONS.md#absolute-planar-trajectory-candidate-for-review)
+
+```bash
+output=$(mktemp -d test_output/gc_pic/gcv17-absolute-planner.XXXXXX)
+python3 -B test/srcGCOrbits/gcv17_absolute.py --out "$output/result.json"
+```
+
+At 128–1024 steps the absolute errors are below the existing
+$2\omega\Delta t$ limit with a margin exceeding 29 even after the proposed
+linked input allowances. The lower supported convergence order is 1.086
+against the 0.9 criterion. OFF, reversed direction, unprojected chord
+and missing predictor controls all lie outside the tangent acceptance
+bounds. [Saved planner result and metrics](../../test_output/gc_pic/gcv17-absolute-planner.XMnF2K/result-with-predictor-control.json)
+
+For the linked case, configure `input/test/gc-orbits-norm.input` and
+`input/test/gc-orbits-si.input` with `_PIC_GC_BM_PAIR_MODE__S2_CENTRE_`.
+Build separate executables with `_PIC_GC_DBDT_MODE__LAGGED_` and
+`_PIC_GC_DBDT_MODE__OFF_`. Run `mpiexec -np 1 /path/to/amps -case e17
+-level K` in an empty directory for each unit, build mode and level 0–3.
+Place these directories under one run root and name them `norm-lagged-L0`,
+`si-off-L0` and so on. From the repository root, score each combination.
+
+```bash
+python3 -B test/srcGCOrbits/gcv17_linked.py RUN_ROOT --unit norm \
+  --mode lagged --out RUN_ROOT/norm-lagged-result.json
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc/pic/gyro \
+  test/srcGCOrbits/gcv17_kernel.cpp -o RUN_ROOT/gcv17-kernel
+RUN_ROOT/gcv17-kernel
+```
+
+The trace records both magnetic buffers, the fields of each R1 stage,
+the stored tangent rate, the centre moving moment and magnetization
+field work. The scorer reconstructs each from the declared fields,
+observed particle positions and the independent equations. It checks
+the current from the previous push after subtracting the polarization
+velocity at the actual transport point, as required by D34. The
+nonuniform kernel control also tests a tangent rate with a nonzero
+dot product along $B^*$, and checks the local work with both polarization
+modes.
+
+Use `-gcv17-omit-history` and `-gcv17-omit-commit` in separate LAGGED runs
+to exercise the typed initialization errors. `-gcv17-restart` uses the
+native particle checkpoint in the middle of the run, checks the committed
+velocity bitwise after reloading, and redeclares the still-present field
+history. `-gcv17-omit-restart-history` proves native particle-only restart
+invalidates the magnetic history before the next deposit.
+
+NORM and SI LAGGED linked runs pass all four levels. The minimum observed
+absolute endpoint order is 1.878, $e_v\le2.33\times10^{-14}$, and the centre
+versus corner work mismatch is at most $6.95\times10^{-17}$ in the
+normalized trace. The prescribed moving-work residual is second order per
+step and first order when summed in absolute value at fixed duration.
+The native restart preserves the complete trajectory and operator trace
+byte for byte. All four DBDT-OFF controls per unit show the expected
+missing drift, and all 16 archived GCV-04 trajectories in each unit system
+match byte for byte with the same starting states. The self-consistent
+work gate uses the separate GCV-10 W-db test.
+[Linked build inputs, traces and results](../../test_output/gc_pic/GCV-17/linked.5C8JHo)

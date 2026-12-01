@@ -171,7 +171,7 @@
       "description": "Independent SI/CGS/normalized factors, round trips, dimensional identities, and invalid/unrepresentable scale checks",
       "requires": {
         "tools": ["cxx"],
-        "paths": ["src/pic/units/pic_units_normalization.h"],
+        "paths": ["src/pic/units/pic_units_normalization.h", "src/pic/ecsim/particle_units.h"],
         "capabilities": []
       },
       "expected_cases": [
@@ -179,7 +179,8 @@
         "UNITS-SCALAR-ROUNDTRIP-001",
         "UNITS-VECTOR-ROUNDTRIP-001",
         "UNITS-DIMENSIONAL-IDENTITIES-001",
-        "UNITS-INVALID-SCALES-001"
+        "UNITS-INVALID-SCALES-001",
+        "UNITS-ECSIM-PARTICLE-001"
       ],
       "timeout_seconds": 120
     },

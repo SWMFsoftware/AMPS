@@ -1,5 +1,6 @@
 #include "test_harness.h"
 #include "pic_units_normalization.h"
+#include "ecsim/particle_units.h"
 
 #include <algorithm>
 #include <cmath>
@@ -307,4 +308,52 @@ AMPS_TEST_CASE("UNITS-INVALID-SCALES-001",
   ExpectScaleOverflow([&factors, maximum]() {
     (void)picunits::no2si_n(1.0, factors, maximum);
   });
+}
+
+AMPS_TEST_CASE("UNITS-ECSIM-PARTICLE-001",
+               "ECSIM charge, mass and moment share active normalization and the SI gyrofrequency") {
+  namespace EU=PIC::FieldSolver::Electromagnetic::ECSIM::Units;
+  // Match the documented AMU/charge preset and the species table. This
+  // code-base constant is the input to the normalization, not exact SI e.
+  const double elementaryCharge=1.602176565e-19;
+  const double amu=1.66053906660e-27;
+  const double massSI=4*amu;
+  const double chargeSI=2*elementaryCharge;
+  const double speedSI=299792458.0;
+  const double speedGaussian=100.0*speedSI;
+
+  const picunits::NormScalesSI referenceScales[]={
+      {1.0e-7*(elementaryCharge*elementaryCharge)/amu,1.0e6,amu},
+      {1.0e6,5.0e4,amu}};
+  for (const auto& scales:referenceScales) {
+    const auto factors=picunits::build(scales);
+    const auto ecsimFactors=EU::NormalizedParticleUnits(factors);
+    const auto particle=EU::ParticleChargeMass(chargeSI,massSI,ecsimFactors);
+    // In the Gaussian normalization B0 [T] = u0 sqrt(10^-7 m0/l0^3)
+    // and t0 = l0/u0. Hence q_code = q_SI B0 t0/m0 =
+    // q_SI / sqrt(10^7 l0 m0), independent of u0.
+    const double independentQ=static_cast<double>(chargeSI/std::sqrt(
+        1.0e7L*scales.lSI_m*scales.mSI_kg));
+    ExpectRelative(particle.qCode,independentQ,1.0e-14);
+    ExpectRelative(particle.mCode,massSI/scales.mSI_kg,1.0e-14);
+    AMPS_EXPECT_EQ(particle.qCode,picunits::si2no_q(chargeSI,factors));
+    AMPS_EXPECT_EQ(particle.mCode,picunits::si2no_m(massSI,factors));
+    AMPS_EXPECT_EQ(particle.qGaussian,particle.qCode);
+    AMPS_EXPECT_EQ(particle.mGaussian,particle.mCode);
+    AMPS_EXPECT_EQ(EU::MuToGaussian(ecsimFactors),1.0);
+  }
+
+  AMPS_EXPECT_EQ(EU::LightSpeedSI,speedSI);
+  AMPS_EXPECT_EQ(EU::LightSpeedGaussian,speedGaussian);
+  const auto ecsimFactors=EU::SIParticleUnits(EU::LightSpeedGaussian);
+  const auto particle=EU::ParticleChargeMass(-chargeSI,massSI,ecsimFactors);
+  AMPS_EXPECT_EQ(particle.qCode,-chargeSI);
+  AMPS_EXPECT_EQ(particle.mCode,massSI);
+  ExpectRelative(particle.qGaussian,-chargeSI*speedGaussian/10.0,1.0e-14);
+  ExpectRelative(particle.mGaussian,massSI*1000.0,1.0e-14);
+  const double magneticSI=2.0e-8;
+  const double magneticGaussian=magneticSI*1.0e4;
+  ExpectRelative(particle.qGaussian*magneticGaussian/(particle.mGaussian*speedGaussian),
+                 particle.qCode*magneticSI/particle.mCode,1.0e-14);
+  AMPS_EXPECT_EQ(EU::MuToGaussian(ecsimFactors),1.0e7/1.0e4);
 }

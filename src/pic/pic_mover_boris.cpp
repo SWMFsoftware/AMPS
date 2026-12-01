@@ -3,6 +3,9 @@
 
 #include "pic.h"
 #include "pic_sphere_contact.h"
+#if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+#include "ecsim/boundary_diagnostics.h"
+#endif
 #include "Exosphere.dfn"
 #include "Exosphere.h"
 
@@ -149,9 +152,7 @@ bool PIC::Mover::SphereContactPoint(const double *xInit,double *xFinal,const dou
   return false;
 }
 
-//interaction of a particle with the first internal sphere registered in the mesh (see pic.h)
-bool PIC::Mover::RegisteredInternalSphereInteraction(int spec,long int ptr,const double *xInit,double *xFinal,double *vFinal,double dt,
-    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode) {
+cInternalSphericalData* PIC::Mover::GetRegisteredInternalSphere() {
 #if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
   // Cache pointer to the (first) registered internal sphere.
   // NOTE: Internal surfaces are registered before mesh init; by the time movers run,
@@ -164,6 +165,17 @@ bool PIC::Mover::RegisteredInternalSphereInteraction(int spec,long int ptr,const
     return (cInternalSphericalData*)NULL;
   }();
 
+  return Sphere;
+#else
+  return nullptr;
+#endif
+}
+
+//interaction of a particle with the first internal sphere registered in the mesh (see pic.h)
+bool PIC::Mover::RegisteredInternalSphereInteraction(int spec,long int ptr,const double *xInit,double *xFinal,double *vFinal,double dt,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode) {
+#if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
+  auto* Sphere=GetRegisteredInternalSphere();
   // If a sphere is registered: first contact of the step with the sphere (registered center, no _TARGET_).
   // Before Phase 1c (finding F26) only xFinal was tested and, if inside, projected radially onto the sphere.
   if (Sphere!=NULL) {
@@ -375,7 +387,7 @@ int PIC::Mover::Boris(long int ptr, double dtTotal,cTreeNodeAMR<PIC::Mesh::cData
     //       if (ProcessOutsideDomainParticles!=NULL) {
     //determine through which face the particle left the domain
 
-    int nface,nIntersectionFace;
+    int nface,nIntersectionFace=-1;
     double tVelocityIncrement,cx,cv,r0[3],dt,vMiddle[3]={0.5*(vInit[0]+vFinal[0]),0.5*(vInit[1]+vFinal[1]),0.5*(vInit[2]+vFinal[2])},c,dtIntersection=-1.0;
 
     for (nface=0;nface<6;nface++) {
@@ -683,7 +695,7 @@ int PIC::Mover::Markidis2010(long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh:
       //       if (ProcessOutsideDomainParticles!=NULL) {
       //determine through which face the particle left the domain
 
-      int nface,nIntersectionFace;
+      int nface,nIntersectionFace=-1;
       double tVelocityIncrement,cx,cv,r0[3],dt,vMiddle[3]={0.5*(vInit[0]+vFinal[0]),0.5*(vInit[1]+vFinal[1]),0.5*(vInit[2]+vFinal[2])},c,dtIntersection=-1.0;
 
       for (nface=0;nface<6;nface++) {
@@ -1020,25 +1032,16 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
   //advance the particle velocity
   double QdT_over_m,QdT_over_2m,alpha[3][3];
   double c0,QdT_over_2m_squared,mass,chargeQ;
-//  double mass_conv=1.0,charge_conv=1.0;
+  namespace ParticleUnits=PIC::FieldSolver::Electromagnetic::ECSIM::Units;
+#ifdef __CUDA_ARCH__
+  const auto& particleUnits=data->ParticleUnits;
+#else
+  const auto particleUnits=ParticleUnits::ActiveParticleUnits();
+#endif
+  const auto units=ParticleUnits::ParticleChargeMass(data->ElectricChargeTable[spec],data->MolMass[spec],particleUnits);
+  chargeQ=units.qCode;
+  mass=units.mCode;
 
-//  if (_PIC_FIELD_SOLVER_INPUT_UNIT_== _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_) {
-//    mass_conv =1.0/_AMU_;
-//    charge_conv=1.0/ElectronCharge;
-//  }
-
-  switch (_PIC_FIELD_SOLVER_INPUT_UNIT_) {
-  case _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_: 
-    chargeQ=picunits::si2no_q(data->ElectricChargeTable[spec],PIC::Units::Factors);  
-    mass=picunits::si2no_m(data->MolMass[spec],PIC::Units::Factors); 
-    break;
-  default:
-    chargeQ = data->ElectricChargeTable[spec];
-    mass= data->MolMass[spec];
-  }
-
-//  chargeQ = data->ElectricChargeTable[spec]*charge_conv; 
-//  mass= data->MolMass[spec]*mass_conv;
   QdT_over_m=chargeQ*dtTotal/mass;
   QdT_over_2m=0.5*QdT_over_m;
   QdT_over_2m_squared=QdT_over_2m*QdT_over_2m;
@@ -1124,6 +1127,17 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
   xFinal_v=_mm256_fmadd_pd(_mm256_set1_pd(dtTotal),vFinal_v,xInit_v);
 #endif //_AVX_INSTRUCTIONS_USAGE_MODE_
 
+#if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  namespace BoundaryDiagnostics=PIC::FieldSolver::Electromagnetic::ECSIM::BoundaryDiagnostics;
+  if (BoundaryDiagnostics::ObservePush!=nullptr) {
+    // The deposited full-orbit response multiplies the midpoint velocity
+    // v_bar=(v^n+v^{n+1})/2 by q, marker weight and old-position CIC weights.
+    // Record it before a boundary handler can delete or alter this marker.
+    const double vBar[3]={0.5*(vInit[0]+vFinal[0]),0.5*(vInit[1]+vFinal[1]),0.5*(vInit[2]+vFinal[2])};
+    BoundaryDiagnostics::RecordPush(BoundaryDiagnostics::PushKind::FullOrbit,ptr,spec,xInit,vBar,startNode);
+  }
+#endif
+
   newNode=data->mesh->findTreeNode(xFinal,startNode);
 
   //interaction with the faces of the block and internal surfaces
@@ -1180,7 +1194,7 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
       //       if (ProcessOutsideDomainParticles!=NULL) {
       //determine through which face the particle left the domain
 
-      int nface,nIntersectionFace;
+      int nface,nIntersectionFace=-1;
       double tVelocityIncrement,cx,cv,r0[3],dt,vMiddle[3]={0.5*(vInit[0]+vFinal[0]),0.5*(vInit[1]+vFinal[1]),0.5*(vInit[2]+vFinal[2])},c,dtIntersection=-1.0;
 
       for (nface=0;nface<6;nface++) {

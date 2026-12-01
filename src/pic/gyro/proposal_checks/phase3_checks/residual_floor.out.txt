@@ -1,0 +1,21 @@
+REPLICA CHECK - attainable true residual against u(|| |A||x| || + ||b||)/||b|| and against kappa*eps (periodic 6^3)
+  regime, density                       kappa_2 rhs          rho(LU)          F   rho/(uF)  kappa*eps
+  Moon solar wind, n/n0 = 1           2.856e+00 b = L x     1.08e-15  2.895e+00       3.37   6.34e-16
+  Moon solar wind, n/n0 = 1           2.856e+00 white b     1.21e-15  3.134e+00       3.49   6.34e-16
+  Moon solar wind, n/n0 = 0.001       1.933e+03 b = L x     1.00e-15  4.389e+00       2.06   4.29e-13
+  Moon solar wind, n/n0 = 0.001       1.933e+03 white b     1.93e-13  1.114e+03       1.56   4.29e-13
+  Moon solar wind, n/n0 = 0           4.244e+04 b = L x     9.63e-16  4.391e+00       1.97   9.42e-12
+  Moon solar wind, n/n0 = 0           4.244e+04 white b     5.06e-12  3.128e+04       1.46   9.42e-12
+  Moon plasma sheet, n/n0 = 1         2.365e+00 b = L x     1.22e-15  2.731e+00       4.04   5.25e-16
+  Moon plasma sheet, n/n0 = 1         2.365e+00 white b     1.27e-15  2.797e+00       4.09   5.25e-16
+  Moon plasma sheet, n/n0 = 0.001     4.911e+02 b = L x     8.08e-16  4.384e+00       1.66   1.09e-13
+  Moon plasma sheet, n/n0 = 0.001     4.911e+02 white b     4.74e-14  3.472e+02       1.23   1.09e-13
+  Moon plasma sheet, n/n0 = 0         1.025e+03 b = L x     8.81e-16  4.387e+00       1.81   2.28e-13
+  Moon plasma sheet, n/n0 = 0         1.025e+03 white b     1.13e-13  7.562e+02       1.35   2.28e-13
+  Enceladus, n/n0 = 1                 3.527e+03 b = L x     9.88e-16  3.350e+00       2.66   7.83e-13
+  Enceladus, n/n0 = 1                 3.527e+03 white b     1.07e-13  5.546e+02       1.73   7.83e-13
+  Enceladus, n/n0 = 0.001             2.377e+05 b = L x     9.27e-16  4.390e+00       1.90   5.28e-11
+  Enceladus, n/n0 = 0.001             2.377e+05 white b     1.59e-11  8.983e+04       1.60   5.28e-11
+  Enceladus, n/n0 = 0                 2.550e+05 b = L x     9.61e-16  4.391e+00       1.97   5.66e-11
+  Enceladus, n/n0 = 0                 2.550e+05 white b     2.76e-11  1.880e+05       1.32   5.66e-11
+  largest rho/(u F) = 4.09

@@ -2,6 +2,9 @@
 //the restart procedures of AMPS
 
 #include "pic.h"
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+#include "ecsim/gc_inlet.h"
+#endif
 
 namespace {
 std::uint64_t SamplingRestartLayoutIdentity() {
@@ -11,7 +14,7 @@ std::uint64_t SamplingRestartLayoutIdentity() {
     static_cast<std::uint64_t>(PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength),
     static_cast<std::uint64_t>(PIC::Mesh::cDataCornerNode_static_data::totalAssociatedDataLength)});
 }
-std::uint64_t ParticleRestartLayoutIdentity() {
+std::uint64_t BaseParticleRestartLayoutIdentity() {
   // Preserve the revision-2 identity for the established global-weight
   // payload. Local weights append per-owner block bytes even for empty
   // blocks; give that distinct payload a separate identity containing its
@@ -39,6 +42,29 @@ std::uint64_t ParticleRestartLayoutIdentity() {
     static_cast<std::uint64_t>(_SIMULATION_TIME_STEP_MODE_),sizeof(bool),
     sizeof(unsigned long int)});
 }
+
+constexpr bool HasGuidingCenterRestartExtensions() {
+  return _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ &&
+      _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ &&
+      (_PIC_GC_INLET_MODE_ == _PIC_MODE_ON_ || _PIC_GC_MARKER_ID_MODE_ == _PIC_MODE_ON_ ||
+       _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_);
+}
+
+std::uint64_t ParticleRestartLayoutIdentity() {
+  const auto base=BaseParticleRestartLayoutIdentity();
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  if (HasGuidingCenterRestartExtensions())
+    return PIC::PersistentFormat::LayoutIdentity({4,base,
+        PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::ParticleLayoutTag(),
+        PIC::GYROKINETIC::Dbdt::ParticleLayoutTag()});
+#endif
+  return base;
+}
+
+bool AllowLegacyParticleRestart() {
+  return PIC::Restart::AllowLegacyRestartFiles && !HasGuidingCenterRestartExtensions();
+}
+
 bool PersistentOpenAccepted(PIC::PersistentFormat::Status status) {
   return status==PIC::PersistentFormat::Status::Success ||
          status==PIC::PersistentFormat::Status::LegacyAccepted;
@@ -295,6 +321,10 @@ void PIC::Restart::SamplingData::ReadBlock(FILE* fRestart) {
 
 //-------------------------------------- Save/Load Particle Data Restart File ---------------------------------------------------------
 void PIC::Restart::SaveParticleData(const char* fname) {
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  if (!PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::CanCheckpoint())
+    exit(__LINE__,__FILE__,"Error: cannot checkpoint GC inlet before owner validation");
+#endif
   FILE *fRestart=NULL;
   int nSavedParticles,nTotalSavedParticles,nSavedBlocks=0,nTotalSavedBlocks,nSavedBytes=0,nTotalSavedBytes;
 
@@ -469,6 +499,9 @@ int PIC::Restart::SaveParticleDataBlock(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* 
                 }
                 else ptr=PIC::ParticleBuffer::GetPrev(ptr);
 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _PIC_GC_INLET_MODE_ == _PIC_MODE_ON_
+                PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::CheckCheckpointParticle(PIC::ParticleBuffer::GetParticleDataPointer(ptr));
+#endif
                 memcpy(tempParticleData,PIC::ParticleBuffer::GetParticleDataPointer(ptr),PIC::ParticleBuffer::ParticleDataLength);
                 if (fwrite(tempParticleData,sizeof(char),PIC::ParticleBuffer::ParticleDataLength,fRestart)!=PIC::ParticleBuffer::ParticleDataLength) exit(__LINE__,__FILE__,"Error: fwrite has failed");
 	        nSavedBytes+=sizeof(char)*PIC::ParticleBuffer::ParticleDataLength;
@@ -497,8 +530,10 @@ long int PIC::Restart::GetRestartFileParticleNumber(const char *fname) {
   std::uint64_t payloadSize=0;
   const auto status=PIC::PersistentFormat::OpenValidated(
     fname,PIC::PersistentFormat::Kind::ParticleRestart,
-    ParticleRestartLayoutIdentity(),PIC::Restart::AllowLegacyRestartFiles,
+    ParticleRestartLayoutIdentity(),AllowLegacyParticleRestart(),
     fRestart,payloadSize);
+  if (HasGuidingCenterRestartExtensions() && status==PIC::PersistentFormat::Status::IncompatibleLayout)
+    exit(__LINE__,__FILE__,"Error: GC particle restart IncompatibleLayout");
   if (!PersistentOpenAccepted(status) ||
       (status==PIC::PersistentFormat::Status::LegacyAccepted &&
        _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_))
@@ -662,6 +697,9 @@ int PIC::Restart::ReadParticleDataBlock(FILE* fRestart,int &nReadBlocks,int &nRe
       for (i=0;i<_BLOCK_CELLS_X_;i++) for (j=0;j<_BLOCK_CELLS_Y_;j++) for (k=0;k<_BLOCK_CELLS_Z_;k++) {
         for (np=0;np<ParticleNumberTable[i][j][k];np++) {
           if (fread(tempParticleData,sizeof(char),PIC::ParticleBuffer::ParticleDataLength,fRestart)!=PIC::ParticleBuffer::ParticleDataLength) exit(__LINE__,__FILE__,"Error: file reading error");
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _PIC_GC_INLET_MODE_ == _PIC_MODE_ON_
+          PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::CheckCheckpointParticle(reinterpret_cast<const PIC::ParticleBuffer::byte*>(tempParticleData));
+#endif
           ptr=PIC::ParticleBuffer::GetNewParticle(FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)]);
           res++;
           nReadBytes+=PIC::ParticleBuffer::ParticleDataLength;
@@ -704,8 +742,10 @@ void PIC::Restart::ReadParticleData(const char* fname) {
   std::uint64_t payloadSize=0;
   const auto persistentStatus=PIC::PersistentFormat::OpenValidated(
     fname,PIC::PersistentFormat::Kind::ParticleRestart,
-    ParticleRestartLayoutIdentity(),PIC::Restart::AllowLegacyRestartFiles,
+    ParticleRestartLayoutIdentity(),AllowLegacyParticleRestart(),
     fRestart,payloadSize);
+  if (HasGuidingCenterRestartExtensions() && persistentStatus==PIC::PersistentFormat::Status::IncompatibleLayout)
+    exit(__LINE__,__FILE__,"Error: GC particle restart IncompatibleLayout");
   if (!PersistentOpenAccepted(persistentStatus) ||
       (persistentStatus==PIC::PersistentFormat::Status::LegacyAccepted &&
        _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_)) {
@@ -721,6 +761,11 @@ void PIC::Restart::ReadParticleData(const char* fname) {
     printf("$PREFIX: Warning: accepting unversioned same-build particle restart: %s\n",fname);
 
   //call the user function for recovering the additional user information
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  // The particle payload alone carries no B^n/B^{n-1} history. An
+  // application restore callback can declare it after loading both.
+  PIC::GYROKINETIC::Dbdt::InvalidateMagneticHistory();
+#endif
   if (UserAdditionalRestartDataRead!=NULL) UserAdditionalRestartDataRead(fRestart);
   const long userDataEnd=ftell(fRestart);
   const long payloadBegin=(persistentStatus==PIC::PersistentFormat::Status::Success) ?

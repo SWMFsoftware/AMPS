@@ -79,6 +79,7 @@
 #endif
 
 #include "units/pic_units_normalization.h"
+#include "ecsim/particle_units.h"
 #include "parallel/parallel_affinity.h"
 
 using namespace std;
@@ -6423,6 +6424,8 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
         cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int detail=0);
   }
 
+  namespace FieldSolver::Electromagnetic::ECSIM { struct GCFieldStencilCache; }
+
   namespace Mover {
 
     //mover data stored in cells
@@ -6567,7 +6570,8 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
     void SetUserDefinedParticleMover(fSpeciesDependentParticleMover mover);
     void DispatchParticleMover(
         long int ptr, double localTimeStep,
-        cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node);
+        cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,
+        FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache* cache=nullptr);
 
     // Optional event embedded in one force-free trajectory.  This interface
     // lets an application stop the first-order trace mover at a physical
@@ -6932,6 +6936,7 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
     //was tested (a chord through the sphere was missed and the callback got the radial projection of the end point).
     //Used by PIC::Mover::Boris() in every application, and by the other movers in applications without a target
     //(_TARGET_NONE_, e.g. CCMC), where their legacy test against _RADIUS_(_TARGET_) does not exist.
+    cInternalSphericalData* GetRegisteredInternalSphere();
     bool RegisteredInternalSphereInteraction(int spec,long int ptr,const double *xInit,double *xFinal,double *vFinal,double dt,
         cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode);
 
@@ -6949,6 +6954,7 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
       double *MolMass;
       double *ElectricChargeTable;
       double *TimeStepTable;
+      PIC::FieldSolver::Electromagnetic::ECSIM::Units::cParticleUnitFactors ParticleUnits;
 
       int ParticleDataLength;
       PIC::ParticleBuffer::byte *ParticleDataBuffer;
@@ -8360,12 +8366,21 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
       typedef PIC::InterpolationRoutines::cStencilGeneric<PIC::Mesh::cDataCornerNode> cStencil;
       extern _TARGET_DEVICE_ _CUDA_MANAGED_ cStencil* StencilTable;
 
+      // Used by host GC cell loops. The point still selects the cell and
+      // recomputes the shape. Only the eight local node addresses are reused.
+      struct CellStencilCache {
+        Mesh::cDataBlockAMR* block=nullptr;
+        int cell[3];
+        Mesh::cDataCornerNode* corner[8];
+      };
+
       //The table contains weight for each node and the order of local is enforced.
       //extern thread_local double InterpolationCoefficientTable_LocalNodeOrder[8];
 
       //interpolation functions
       _TARGET_HOST_ _TARGET_DEVICE_
-      void InitStencil(double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,cStencil& cStencil,double *InterpolationCoefficientTable);
+      void InitStencil(double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,cStencil& cStencil,
+          double *InterpolationCoefficientTable,CellStencilCache* cache=nullptr);
 
       _TARGET_HOST_ _TARGET_DEVICE_
       inline void InitStencil(double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,cStencil& cStencil) {
@@ -10201,6 +10216,14 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
 
         void ExchangeBlockDataMPI(cBlockPairTable& BlockPair);
         void ExchangeBlockDataLocal(cBlockPairTable& BlockPair,char* TargetDataBuffer,char *SourceDataBuffer);
+
+        // Copy one fixed-size, application-defined payload from each real
+        // owner to its periodic image owner. Callbacks are pure serializers
+        // on the half-open cell range. The caller separately synchronizes
+        // MPI boundary-layer replicas of the real and image blocks.
+        using FixedBlockRecordTransfer=void (*)(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>*,char*);
+        void ExchangeFixedBlockRecords(std::size_t bytes,FixedBlockRecordTransfer pack,
+            FixedBlockRecordTransfer unpack);
         
         //modify the newly created 'ParallelNodesDistributionList' to ensure that a 'ghost' and corresponding 'real' blocks are assigned to the same MPI process
         void AssignGhostBlockThreads(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>**  ParallelNodesDistributionList);
@@ -10759,13 +10782,23 @@ namespace FieldSolver {
           // an empty interpolation stencil or both half-cell probes of a direction outside the domain (where
           // GetMagneticFieldGradient returns a zero derivative) stops the run (exit) instead of returning a value.
           void GetGCMagneticFieldAndGradient(double B[3],double gradB[3][3],double *x,
-                                             cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int BOffset);
+              cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int BOffset,GCFieldStencilCache* cache=nullptr);
 
           // Corner-E interpolation at x (trilinear corner weights, code units) from the E time level at byte offset
-          // EOffset (CurrentEOffset or OffsetE_HalfTimeStep) relative to ElectricField.RelativeOffset.
+          // EOffset relative to ElectricField.RelativeOffset. The GC deposit snapshot is also a valid level
+          // in GC builds, after CaptureDepositElectricField has initialized it.
           // Same stencil and summation order as GetElectricField.  x must lie in node (else exit, as in the stencil
           // builder); any other EOffset or an empty stencil (block not allocated) stops the run.
-          void GetGCElectricField(double E[3],double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int EOffset);
+          void GetGCElectricField(double E[3],double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,int EOffset,
+              GCFieldStencilCache* cache=nullptr);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+          // Separate the production time-integration range from the local response kernel domain.
+          void CheckGuidingCenterTheta();
+          // Save E^n on every allocated corner before depositing. Prescribed-field push drivers
+          // must call this once after writing the E^n levels that their first push should use.
+          void CaptureDepositElectricField();
+          extern int OffsetE_DepositSnapshot;
+#endif
 
 class cCellData {
 public:
@@ -10860,12 +10893,14 @@ public:
   double CellVolume;
   double** CenterFieldNodes;   // not read since Phase 1c: centre B is read through the stencil cell pointers (F23)
   double** CornerFieldNodes;
+  Units::cParticleUnitFactors ParticleUnits;
 
   _TARGET_HOST_ _TARGET_DEVICE_
   cProcessCellData() {
     MagneticField_RelativeOffset=-1,ElectricField_RelativeOffset=-1;
     CellSize=NULL; CellVolume=0.0;
     CenterFieldNodes=NULL; CornerFieldNodes=NULL;
+    ParticleUnits={};
   } 
 };
 
@@ -10913,6 +10948,20 @@ bool ProcessCell(int iCellIn,int jCellIn,int kCellIn,cTreeNodeAMR<PIC::Mesh::cDa
             extern double cDt;
             extern double theta;
             extern double LightSpeed;
+
+            namespace Units {
+                inline cParticleUnitFactors ActiveParticleUnits() {
+#if _PIC_FIELD_SOLVER_INPUT_UNIT_ == _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+                    return NormalizedParticleUnits(PIC::Units::Factors);
+#else
+                    return SIParticleUnits(LightSpeed);
+#endif
+                }
+                inline cParticleChargeMass ParticleChargeMass(int spec) {
+                    return ParticleChargeMass(PIC::MolecularData::GetElectricCharge(spec),
+                        PIC::MolecularData::GetMass(spec),ActiveParticleUnits());
+                }
+            }
 
             // Run-time guard for guiding-centre (GC) species coupled to ECSIM (proposal D1,
             // src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md).  The GC + ECSIM coupling is EXPERIMENTAL:

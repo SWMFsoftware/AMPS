@@ -22,6 +22,7 @@ EXPECTED_CASES = [
     "UNITS-VECTOR-ROUNDTRIP-001",
     "UNITS-DIMENSIONAL-IDENTITIES-001",
     "UNITS-INVALID-SCALES-001",
+    "UNITS-ECSIM-PARTICLE-001",
 ]
 
 
@@ -44,6 +45,7 @@ def main() -> int:
             command(context, "cxx") + [
                 "-std=c++17", "-O2", "-Wall", "-Wextra", "-Wpedantic",
                 "-I", str(repo / "src" / "pic" / "units"),
+                "-I", str(repo / "src" / "pic"),
                 "-I", str(TEST_ROOT / "native"),
                 str(TEST_ROOT / "native" / "test_main.cpp"), str(source),
                 "-o", str(executable),

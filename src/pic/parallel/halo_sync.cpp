@@ -372,7 +372,11 @@ void SyncNodeHalo_DomainBoundaryLayer(const cNodeHaloSyncManager& manager,
 
     // 2) range header (for selected node type)
     int iMin, iMax, jMin, jMax, kMin, kMax;
-    if (isCornerNodes) {
+    if (isCornerNodes
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+        && !manager.corner_range_matches_cell_range
+#endif
+        ) {
       iMin = e.i_corner_min[0]; iMax = e.i_corner_max[0];
       jMin = e.i_corner_min[1]; jMax = e.i_corner_max[1];
       kMin = e.i_corner_min[2]; kMax = e.i_corner_max[2];

@@ -234,23 +234,30 @@ There are 460 status checks:
 
 ### `GYRO-IMPLICIT-REJECT-ARGUMENT-001`
 
-There are 56 checks, each with polarization off and on. These must return
+K1 v2 keeps the existing case IDs. This case runs 58 checks with
+polarization off and on. These must return
 `InvalidArgument`:
 
 - null `B` or `gradB` (both functions);
 - `dt`, `theta` or `m` in `{0, -0, -denorm_min, -1 (or -0.5 for theta)}`;
 - `q` in `{0, -0}`;
 - `mu` in `{-denorm_min, -1}`;
-- with polarization only: `theta` in `{1, nextafter(1,2), 2}` and a null
-  `E^n`.
+- a null `E^n` with polarization enabled.
 
 Positive controls must return `Success`:
 
-- the same `theta >= 1` and null `E^n` with polarization off;
+- `theta` in `{1/4, 1, nextafter(1,2), 2}` in the local response
+  algebra with both polarization settings;
+- null `E^n` with polarization off;
 - `theta = nextafter(1,0)`;
 - `mu = 0` and `mu = -0` (not `< 0`);
 - `q > 0`;
 - the base state.
+
+The full GC/ECSIM step accepts $1/2 \leq \theta \leq 1$. GCV-19 exercises
+the linked time step and checks rejection outside that interval. The
+uniform-field case tests the polarization equation at both endpoints
+and samples intermediate values.
 
 ### `GYRO-IMPLICIT-REJECT-NONFINITE-INPUT-001`
 
@@ -260,8 +267,8 @@ There are 162 checks. NaN, `+Inf` and `-Inf` are applied in turn to each
 
 - **Expected `NonFiniteInput`.** This follows PHASE1_DESIGN.md section 3 and
   the K1 contract "NaN/Inf inputs -> NonFiniteInput". The kernel's own
-  `Status` comment lists `InvalidArgument` only for "non-positive dt/theta,
-  theta >= 1 with polarization, q == 0, m <= 0, mu < 0", and NaN satisfies
+  `Status` comment lists `InvalidArgument` for "non-positive dt/theta,
+  q == 0, m <= 0, mu < 0", and NaN satisfies
   none of these.
 - **Ambiguous inputs.** `-Inf` in `dt`, `theta`, `m` or `mu`, and
   `theta = +Inf` with polarization, violate a documented domain predicate and
@@ -343,8 +350,8 @@ off and on, returns `InvalidArgument` instead of `NonFiniteInput`.
   `if (!std::isfinite(g.absB)) return Status::NonFiniteOutput;`, or compute
   `|B|` with scaling.
 
-The kernel is frozen and owned by the Phase-1 lead. These tests do not modify
-it and do not relax the contract.
+K1 v2 updates the local theta contract under Phase 2 decision D21.
+The other kernel identities and tolerances above apply unchanged.
 
 ## Sensitivity check
 
@@ -369,4 +376,4 @@ above FAIL:
 - `I + bb` projector;
 - no `B*par` check;
 - no `mu < 0` check;
-- no `theta < 1` check.
+- no `theta < 1` check in the historical Phase 1 kernel.

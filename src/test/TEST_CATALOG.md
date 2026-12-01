@@ -14,8 +14,8 @@ python3 src/test/generate_test_catalog.py
 python3 src/test/generate_test_catalog.py --check
 ```
 
-Registry summary: **69 suites / 1368 cases**. Registry SHA-256: `9fac5b546dc92b3cd6e5f2a8c5946385821dc650f23d650ea158a0c5009a5603`.
-Description provenance: **834 maintained source descriptions / 534 stable-ID fallbacks**.
+Registry summary: **69 suites / 1369 cases**. Registry SHA-256: `9e0872bdc5f2d01f7a5308a120ecfd703f1bf92a450ada932da57be43efd4fb4`.
+Description provenance: **835 maintained source descriptions / 534 stable-ID fallbacks**.
 
 ## Suite index
 
@@ -28,7 +28,7 @@ Description provenance: **834 maintained source descriptions / 534 stable-ID fal
 | `CORE-GENERAL-RNG-001` | `src/general` | unit | smoke, nightly | 7 | nonexclusive | Reproducible streams, endpoint exclusion, uniform/normal/gamma moments, and isotropic directions | [runner](tests/general/rng/run_test.py) |
 | `CORE-GENERAL-MPI-001` | `src/general` | module | nightly, distributed | 5 | nonexclusive | Two-rank CMPI_channel transfers and MPI-derived independent RNG seeding | [runner](tests/general/mpi_channel/run_test.py) |
 | `CORE-GENERAL-LOGGER-001` | `src/general` | unit | smoke, nightly | 4 | nonexclusive | Thread-safe diagnostic formatting, long lines, bounded rotation, durable flush, and fatal subprocess | [runner](tests/general/logger/run_test.py) |
-| `CORE-UNITS-001` | `src/pic/units` | unit | smoke, nightly | 5 | nonexclusive | Independent SI/CGS/normalized factors, round trips, dimensional identities, and invalid/unrepresentable scale checks | [runner](tests/pic/units/run_test.py) |
+| `CORE-UNITS-001` | `src/pic/units` | unit | smoke, nightly | 6 | nonexclusive | Independent SI/CGS/normalized factors, round trips, dimensional identities, and invalid/unrepresentable scale checks | [runner](tests/pic/units/run_test.py) |
 | `CORE-ECSIM-OPERATORS-001` | `src/pic/ecsim` | module | nightly, profile, extended | 5 | exclusive | Native periodic ECSIM curl, grad-div, Laplacian, and curl-curl manufactured-solution convergence at orders 2/4/6/8 | [runner](tests/pic/ecsim_operators/run_test.py) |
 | `CORE-PIC-AUXILIARY-001` | `src/pic` | unit | nightly, extended | 6 | nonexclusive | Ray-box clipping, constant/affine column quadrature, typed stopping-table interpolation, and background update ownership | [runner](tests/pic/auxiliary/run_test.py) |
 | `CORE-ECSIM-BOUNDARIES-001` | `src/pic/ecsim` | unit | nightly, extended | 4 | nonexclusive | Periodic, Dirichlet, homogeneous-Neumann and typed unsupported perfect-conductor ECSIM increment-row policy | [runner](tests/pic/ecsim_boundaries/run_test.py) |
@@ -200,7 +200,7 @@ Thread-safe diagnostic formatting, long lines, bounded rotation, durable flush, 
 
 ### 8. `CORE-UNITS-001`
 
-Independent SI/CGS/normalized factors, round trips, dimensional identities, and invalid/unrepresentable scale checks **5 cases.** Eligible for suite-level concurrency.
+Independent SI/CGS/normalized factors, round trips, dimensional identities, and invalid/unrepresentable scale checks **6 cases.** Eligible for suite-level concurrency.
 
 | Case | What | How | Why | Where |
 | --- | --- | --- | --- | --- |
@@ -209,6 +209,7 @@ Independent SI/CGS/normalized factors, round trips, dimensional identities, and 
 | `UNITS-VECTOR-ROUNDTRIP-001` | array and pointer vector helpers preserve signs and alias safely | unit; isolated suite adapter; tools cxx | covered coverage evidence for `src/pic/units`; preserves this contract as an exact global result | [src/pic/units](../pic/units); [adapter](tests/pic/units/run_test.py); [case source](tests/pic/units/test_units.cpp) |
 | `UNITS-DIMENSIONAL-IDENTITIES-001` | normalizers preserve time, pressure, Lorentz, and density identities | unit; isolated suite adapter; tools cxx | covered coverage evidence for `src/pic/units`; preserves this contract as an exact global result | [src/pic/units](../pic/units); [adapter](tests/pic/units/run_test.py); [case source](tests/pic/units/test_units.cpp) |
 | `UNITS-INVALID-SCALES-001` | invalid and unrepresentable primary/reference scales are rejected | unit; isolated suite adapter; tools cxx | covered coverage evidence for `src/pic/units`; preserves this contract as an exact global result | [src/pic/units](../pic/units); [adapter](tests/pic/units/run_test.py); [case source](tests/pic/units/test_units.cpp) |
+| `UNITS-ECSIM-PARTICLE-001` | ECSIM charge, mass and moment share active normalization and the SI gyrofrequency | unit; isolated suite adapter; tools cxx | covered coverage evidence for `src/pic/units`; preserves this contract as an exact global result | [src/pic/units](../pic/units); [adapter](tests/pic/units/run_test.py); [case source](tests/pic/units/test_units.cpp) |
 
 ### 9. `CORE-ECSIM-OPERATORS-001`
 
@@ -275,7 +276,7 @@ Stand-alone guiding-centre implicit-response kernel (gate K1): truncation-free J
 | `GYRO-IMPLICIT-GEOMETRY-ANALYTIC-001` | grad(abs B), curl b, B* and B*par for toroidal 1/r, linear slab, helical and dipole fields equal analytic and complex-step derivatives; b.curl b = 0 in vacuum | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
 | `GYRO-IMPLICIT-UNIFORM-LIMIT-001` | uniform B gives A=(q dt/2m)bb+X_b/B+P, V_bar=v_bar b+E x b/B+v_pol and v_pol=(m/(q B^2 theta dt))(I-bb)(E-E^n), B = abs(B) | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
 | `GYRO-IMPLICIT-REJECT-FIELD-001` | zero B returns ZeroMagneticField and B*par <= 0 (exact zero, negative, random helical states) returns NonPositiveBstarPar | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
-| `GYRO-IMPLICIT-REJECT-ARGUMENT-001` | null pointers, dt<=0, theta<=0, theta>=1 with polarization, m<=0, q=0, mu<0 and null E^n with polarization return InvalidArgument | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
+| `GYRO-IMPLICIT-REJECT-ARGUMENT-001` | invalid local response arguments return InvalidArgument and finite theta>0 uses the supplied E^n with polarization | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
 | `GYRO-IMPLICIT-REJECT-NONFINITE-INPUT-001` | NaN or infinite B, gradB, v_par, mu, q, m, dt, theta or E^n (with polarization) return NonFiniteInput | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
 | `GYRO-IMPLICIT-REJECT-NONFINITE-OUTPUT-001` | finite inputs whose results overflow return NonFiniteOutput; Success always comes with finite outputs and a unit b | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |
 | `GYRO-IMPLICIT-EVALUATE-001` | Evaluate equals p_hat + a.E and V_hat + A E, returns (p_hat, V_hat) at E = 0, and matches the direct section 2.2 evaluation; B*, B*par and geometry match the oracle | unit; isolated suite adapter; tools cxx | partial coverage evidence for `src/pic/gyro`; preserves this contract as an exact global result | [src/pic/gyro](../pic/gyro); [adapter](tests/pic/gyro_implicit/run_test.py); [case source](tests/pic/gyro_implicit/test_gc_implicit_response.cpp) |

@@ -34,6 +34,7 @@ set -u
 
 TREE="" ; LABEL="" ; BUILD="" ; OUT="" ; NPLIST="1 4" ; JOBS=8 ; PY=python3 ; DOBUILD=1 ; STAGE=all ; GUARD=0
 PROBE=0 ; PROBENP="1 4"
+MAGNETIC_PAIR=phase1
 while [ $# -gt 0 ]; do
   case "$1" in
     --tree) TREE="$2"; shift 2;;
@@ -48,6 +49,7 @@ while [ $# -gt 0 ]; do
     --guard) GUARD=1; shift;;
     --probe) PROBE=1; shift;;
     --probe-np) PROBENP="$2"; shift 2;;
+    --magnetic-pair) MAGNETIC_PAIR="$2"; shift 2;;
     *) echo "unknown argument $1"; exit 2;;
   esac
 done
@@ -59,6 +61,8 @@ case "$BUILD" in norm|si|norm-moments|si-moments|amr-norm|amr-norm-moments|amr-s
 AMR=0
 case "$BUILD" in amr-*) AMR=1;; esac
 case "$STAGE" in build|run|all) ;; *) echo "bad --stage $STAGE"; exit 2;; esac
+case "$MAGNETIC_PAIR" in phase1|s2) ;; *) echo "bad --magnetic-pair $MAGNETIC_PAIR"; exit 2;; esac
+export AMPS_GCV01_MAGNETIC_PAIR="$MAGNETIC_PAIR"
 if [ $GUARD = 1 ] && [ "$BUILD" != norm ]; then echo "--guard requires --build norm (README section 17)"; exit 2; fi
 if [ $PROBE = 1 ] && [ $AMR = 0 ]; then echo "--probe requires an amr-* build (README section 19.13)"; exit 2; fi
 
@@ -150,6 +154,7 @@ for NP in $NPLIST; do
     "command=OMP_NUM_THREADS=1 mpirun -np $NP $CFG/amps.exe -out $RD" "mpi_ranks=$NP" "omp_threads=1" \
     "exit_code=$RC" "wall_seconds=$((T1-T0))" "random_seed=100 (rnd_seed; fixture deterministic)" \
     "source_revision=$(cat "$CFG/source_revision.txt")" "configuration=${LABEL}_${BUILD}" "external_data=none" \
+    "magnetic_pair=$MAGNETIC_PAIR" \
     "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if [ $RC -ne 0 ]; then
     RUNOK=0

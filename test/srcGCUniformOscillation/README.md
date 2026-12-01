@@ -65,6 +65,11 @@ mover.  Its only production call besides initialization and `PIC::TimeStep()` is
 sequence before the first step (section 8), which is exactly what `PIC::TimeStep()` executes before
 its first solve.
 
+The optional `gcv13_norm_scales` input belongs to [GCV-13 A](../srcGCUnitInvariance/README.md).
+It specifies length, speed and mass references for the same physical C2 fixture declared in SI.
+The driver maps the inputs to NORM before AMPS initializes the unit system. The GCV-05
+parameter files use the historical unit conventions above.
+
 ## 3. Reduction of the production step to an ODE map
 
 ### 3.1 Time levels (PHASE1_DESIGN.md §1)
@@ -122,7 +127,10 @@ and units consistent with the Gaussian field equations; otherwise the code follo
   NORM is a reduced-speed-of-light system (c = 1 normalized speed unit = 10⁶ m/s).
 * **SI**: the kernel and movers use SI q [C], m [kg], E [V/m], B [T]; the deposit converts with
   `chargeQ = q·charge_conv`, `length_conv`, `E_conv` (PHASE1_DESIGN.md §2.6).  With charge_conv = 0.1c,
-  length_conv = 100, E_conv = 10⁶/c (c = `LightSpeed` [cm/s] = 10²/√(ε₀,code μ₀,code)):
+  length_conv = 100 and E_conv = 10⁶/c, where the Phase 2 WI-2 oracle independently declares
+  `c = 29979245800 cm/s` and requires exact equality with the executable's printed `LightSpeed`.
+  The pre-WI-2 campaigns used `c = 10²/√(ε₀,code μ₀,code)`. All trajectory and energy tolerances
+  are unchanged. With these conversions:
   J_G = 10⁻⁵ c J_SI and ΔE_SI = ΔE_G/E_conv = −4π·10⁻⁷ c_m² Δt J̄_SI, i.e. κ = 1/ε₀,eff with
   ε₀,eff = 1/(μ₀,ref c_m²), μ₀,ref = 4π·10⁻⁷ (as derived in GCV-03a §3).  K in Gaussian units is
   K_G = K_code·J_G/(J_code E_conv).  The checker maps the code's push current to Gaussian units with
@@ -1051,3 +1059,315 @@ These are diagnostic runs on the old source. The A7 threshold and bound were fix
 c_F factor of the SI Faraday term was corrected. The first draft had c_F = c in SI, which is wrong for the stored SI
 units (∂B/∂t = −∇×E), and made the SI bound 1e-8. That correction was made on dimensional grounds, not to make the
 item pass.
+
+## Phase 2 slab equilibrium planner
+
+Run `python3 oracle/slab_eq_plan.py --beta 0.05 --out slab.json` from
+this directory to compute an independent one-dimensional candidate for
+SLAB-EQ. Use the field reference \(B_0\) and a length unit equal to the
+cell width. The profile has 64 cells along x and a pressure modulation
+of 0.1. Each cell has two equal-density x samples at the quarter and
+three-quarter positions. At each sample, co-located opposite parallel
+velocities and uniform transverse lattices cancel the streaming current
+and reduce the deposit to one dimension.
+
+The oracle evaluates its own quadratic spline and its derivative. It
+deposits the grad-B drift with corner CIC and the dipole moment with
+centre S₂. It integrates \(D(B+4\pi m)=-4\pi S\) with the declared mean
+magnetic flux. It checks periodic compatibility before integration and
+preserves the loaded magnetic moments throughout iteration. A positive
+invariant ball and the contraction bound in the Phase 2 derivations
+are prerequisites for the planner to return a profile.
+
+The `--beta` parameter selects a development candidate. For a linked
+development run, configure `gc-uniform-oscillation-norm` with
+`BlockCells=32,2,2`, `S2_CENTRE` and compiler flag
+`-DAMPS_SLAB_EQ_FIXTURE`. The eight real blocks form the 64×4×4 torus.
+Pass the beta and step count followed by the 64 `centre_field` values
+from the planner JSON in `slab-eq.input`. The fixture uses cell width 1,
+reference field 1/1024, nominal maximum perpendicular gyroradius 1/64
+and `|Omega_ref| dt = 4`, all in NORM units. The parallel temperature
+and density follow from the speed and declared perpendicular beta. The
+solver and movers advance both species through `PIC::TimeStep`.
+The SI build uses a reference field scaled by the proton mass, charge,
+and vacuum light speed to preserve the same dimensionless cyclotron
+rate. Set `BlockCells=32,2,2`, `S2_CENTRE` and
+`-DAMPS_SLAB_EQ_FIXTURE` on the SI application input as well.
+
+The `SLAB_EQ_STEP` records contain the step, maximum `|E|/(c_sim B_ref)`,
+maximum change in `B/B_ref`, and maximum Ampère mismatch and source
+in the integrated curl row divided by `B_ref`. These runs measure
+the initial balance and subsequent evolution. Formal SLAB-EQ also
+requires an a-priori round-off budget and the declared scale and
+duration. GCV-12 additionally needs its independent full-orbit reference.
+
+For the periodic assembly control, append `|Omega_ref| dt` and a seed
+amplitude to `slab-eq.input`. A single corner receives the same electric
+seed at every rank count. `SLAB_EQ_FIELD_TRACE=1` records every physical
+field value, and `SLAB_EQ_REPLICA_TRACE=1` inspects the affected row and
+its support across a y/z block edge. Compare both the electric and
+mass-matrix RHS entries against the lower corner of the block that
+owns each physical field sample.
+
+Run `python3 oracle/slab_eq_fo_load.py --out fo-launch.json` for the
+independent initial-load check for GCV-12. Each four-phase ring uses
+one random phase and equally spaced companions. Averaging perpendicular
+velocity products over those phases exactly integrates the leading
+magnetization contribution while positions remain in one CIC interval.
+For `s=Omega dt/2`, the midpoint rotation attenuates the tangential
+ring current by `1/(1+s²)` in uniform B and adds a radial term. The
+planner reports the two components and the instantaneous pressure from
+eight seeds in the prescribed nonuniform profile. A linked full-orbit
+reference still needs to bound start-up transients and finite-step
+errors over its actual averaging interval.
+
+The same linked fixture accepts `SLAB_EQ_ORBIT_SEED` on one rank to
+replace each GC electron with a four-phase ring of equal total weight
+and use the ordinary Lapenta mover for both species. For the startup
+control, append `0.05 0` to the unperturbed beta 0.05 profile and set
+128 steps. Use seeds 0 through 7 in separate directories.
+`SLAB_EQ_ORBIT_J` reports the transverse average of the x and y
+components of the actually deposited \(\widehat J\) at the two saved
+levels, in units of \(c B_0/(4\pi h)\). A full reference comparison
+also needs the field-dependent term at the declared time level.
+
+The longitudinal diagnostic uses the unperturbed beta 0.05 pressure
+profile with the optional input line `4 9.0949470177292824e-13`. Run
+`SLAB_EQ_PARALLEL_CONTROL=beams` and `cold` at one and four ranks with
+`SLAB_EQ_FIELD_TRACE=1`. Both retain the same density and perpendicular
+invariants. The first adds the declared opposite parallel streams, and
+the second sets the initial parallel velocities to zero. The electric
+seed is one axial Fourier mode. Run `oracle/slab_eq_parallel.py` on the
+four result directories. The scorer reports the measured mode and the
+independent continuum cold-beam roots. The two controls diagnose the
+development load and do not freeze a replacement thermal distribution.
+
+## Phase 2 C2 thread preflight
+
+The C2 preflight uses the frozen NORM v3 inputs with `n_steps=50`, the opt-in
+S₂ magnetic pair and `AMPS_GCV22_FIXTURE` for deterministic particle exchange
+ordering. Each MPI and thread layout runs twice. Compare `gcv05_diag.dat`,
+`gcv05_gcv03.dat`, `gcv05_gcv03_v2.dat` and `gcv05_solver.dat` byte for byte
+within each fixed layout. `TotalParticleEnergy` in `gcv05_diag.dat` also
+checks the stability of the native worker's particle-energy reduction.
+
+The [Phase 2 status](../../src/pic/gyro/STATUS.md) records the linked results.
+The full GCV-22 card also requires the first-step cross-layout
+deposit, solver and push comparisons with their independently derived
+round-off bounds.
+
+### GCV-22(a) C2 and thermal U repeats
+
+Build the periodic S₂ driver with `AMPS_GCV22_FIXTURE` and
+`AMPS_GCV10_PREFLIGHT`. The first macro selects deterministic particle
+exchange ordering and rank-private diagnostics. The second enables
+the fixed-seed U load and the read-only ECSIM observers. The U particle
+states are keyed by their physical cell, lattice site, species and
+seed. Use seed 100 and the archived GCV-10 thermal U level-0 data.
+For C2 retain the frozen v3 solver tolerance. For U evaluate
+\(\tau=\max(10^{-14},50\epsilon\lVert A\rVert_2\lVert A^{-1}b\rVert_2/
+\lVert b\rVert_2)\) from the first archived U system, rounded upwards
+to two significant digits. Both cases use 50 production time steps.
+
+Run two rounds over the eight fixed layouts:
+
+- MPI and native multithread builds at one and four ranks.
+- MPI+OpenMP at one and four ranks with one and four OpenMP threads.
+
+The four `gcv05*.dat` files are compared bytewise. Each rank also
+records the actual solver rows and residual, both time levels of
+magnetic field, the two electric field levels used by the push, the
+deposited current and mass blocks, the separate magnetization current
+and centre moment, and the start, midpoint and end marker states.
+The checker verifies unique global trace keys and complete stage
+populations. It compares exact hexadecimal record bytes after ordering
+the marker records by their pre-step snapshot ID within each stage.
+This ordering removes only the scheduling order of independent trace
+writes. The raw traces are retained alongside the per-stage comparison
+hashes.
+
+```sh
+python3 -I test/srcGCUniformOscillation/gcv22_repeat.py sealed-builds new-output --unit norm
+```
+
+The build directory holds `norm-{mpi,native,hybrid}.amps` with their
+same-name `.sha256` receipts and `norm-{C2,U}.params`. Use `--unit si`
+with the equivalent `si-` inputs and binaries to repeat in SI.
+
+The 2026-11-30 current-source campaign passed all 32 repeat pairs, or
+64 linked runs and 3,200 time steps. All 80 pairs of rank traces matched
+at the level of exact diagnostic values. Forty raw trace pairs had
+different marker log write order that the per-step snapshot keys
+resolved. Every true field residual stayed below the declared
+tolerance for its case and unit system. The initial marker inputs
+also matched bitwise across the eight layouts of each fixture.
+[Linked builds, traces and scores](../../test_output/gc_pic/GCV-22/20261130T225852Z-owner-corner-repeat.ZrPNzt/summary.json)
+
+The first attempt stopped in the four-rank trace adapter after the
+field solve. The local block table omitted remote matrix columns. The
+rebuild maps all allocated leaf and halo corners for diagnostics and
+keeps field samples owner-only.
+[Earlier adapter-error campaign](../../test_output/gc_pic/GCV-22/20261130T225508Z-current-repeat.9y68pk/norm-runs/summary.json)
+
+The first-step arithmetic check recomputes \(b_A-A_Ax_B\) from stored
+rows and obtains the same vector from the recorded residual of layout B
+plus \(b_A-b_B-(A_A-A_B)x_B\). The largest normalized difference is
+\(1.07\times10^{-15}\) within the forward-error bound for 81 terms
+per row and the code-to-Gaussian conversion of the electric field.
+The largest normalized cross residual is \(4.01\times10^{-14}\).
+This check uses the measured changes in the assembled matrices and
+right-hand sides. The formal GCV-22(b) acceptance still requires
+independent deposition and push perturbation bounds.
+[NORM cross residuals](../../test_output/gc_pic/GCV-22/20261130T225852Z-owner-corner-repeat.ZrPNzt/norm-runs/first-step-row-check.json) · [SI cross residuals](../../test_output/gc_pic/GCV-22/20261130T225852Z-owner-corner-repeat.ZrPNzt/si-runs/first-step-row-check.json)
+
+## GCV-10 periodic energy-channel preflight
+
+The optional `AMPS_GCV10_PREFLIGHT` build uses the existing C2 quiet start,
+the production `PIC::TimeStep()`, and S₂ centre magnetic gathering. It
+requires one MPI rank and θ = ½. Build the NORM and SI C2 inputs with
+`_PIC_GC_BM_PAIR_MODE__S2_CENTRE_` and pass
+`-compiler-option=-DAMPS_GCV10_PREFLIGHT` to `Config.pl`. Run the v3 C2
+parameter files with 20 steps in separate directories for each unit system
+and each polarization mode. The ordinary driver builds without the optional
+macro retain their previous outputs.
+
+The trace records the old electric snapshot and field-solver midpoint,
+both magnetic time levels, deposited Ĵ and mass taps, the separate S₂
+magnetization current, and the true residual on its physical corner row.
+The first step also records the assembled vacuum matrix coefficients.
+Marker records contain the actual production midpoint velocity supplied
+by D24 and the paired start and end states. The pairing reuses the
+existing C2 lattice witness. The oracle requires each start and end
+record exactly once and the same represented weight in the pair.
+
+Run `python3 oracle/gcv10_preflight.py RUN --out RUN/energy-result.json`
+from this directory, or use the equivalent root-relative path. Supply
+`RUN/exit_code` with the linked run's exit status. The independent
+evaluator reconstructs periodic trilinear corner E, quadratic centre B
+and its derivative, and the curl of the four averaged corner
+differences. It compares the assembled vacuum matrix entry by entry
+with $I+(\theta c\Delta t)^2 C_1^T C_1$. Field and particle energies
+and work are expressed in Gaussian solver units. Field energy
+differences are evaluated as $(x_1-x_0)\cdot(x_1+x_0)$. The work
+from the inexact solve is
+$-V\sum_c E_c^{n+\theta}\cdot r_c/(4\pi\theta)$
+with $r=b-Ax$. The GC work uses $\overline V-v_{\rm pol}$ in both the
+electric and mirror terms. POL keeps magnetic geometry fixed at the
+deposit position. BET pairs the recorded magnetic moment current with
+the field midpoint and the magnetic increment gathered at that point.
+The closure uses the betatron, transport, and polarization remainders
+of §8.1 of the [Phase 2 design](../../src/pic/gyro/PHASE2_DESIGN.md).
+
+The preflight checks the channel residuals within $10^{-10}W^0$
+and reports the cancellation-aware arithmetic support indicator using
+the sums of term magnitudes. It also checks the work transfer implied
+by Ĵ and M against the sum of the marker and magnetization work and
+compares both reported production energies against the reconstructed
+endpoint energies. The C2 field is spatially uniform in exact arithmetic.
+This exercises the coupled bookkeeping, residual work, and vacuum stencil
+without establishing the sensitivity of the channels to nonzero magnetic
+work or the $\Delta t$ order for GCV-10 U, W, or G.
+
+### Declared thermal U development fixture
+
+The same opt-in build accepts `case U` with two keys.
+`gcv10_thermal_seed` selects the unsigned counter seed.
+`gcv10_temperature_factors <electron> <ion>` sets
+$T_s=\mathrm{factor}_s\,\mu_{\rm C2}|B_0|$ in mover code units.
+Use the C2 mesh, weights, and initial fields. In place of the C2 bulk
+velocities, draw $v_{\parallel e}$ and each Cartesian ion component
+with zero mean and variance $T_s/m_s$. Draw the electron gyro energy
+$\mu|B_0|$ from the exponential law of mean $T_e$. Its uniform is
+independent of those entering $v_{\parallel e}$. The quiet positions
+and represented particle counts remain fixed.
+
+The random counter key is the global cell index, sub-lattice
+site and species. A SplitMix64 integer finalizer and four open uniform
+variates per key give the initial samples. The uniform bin midpoints
+range from $2^{-53}$ to $1-2^{-53}$. This limits the Gaussian radial
+deviate to $\sqrt{106\log 2}$ times the thermal scale and the electron
+gyro energy to $53\log 2$ times $T_e$, without a separately selected
+velocity cutoff. The independent checker reproduces each initial draw
+and records the load identity, the maximum loaded speeds, the magnetic
+ordering and the maximum initial perpendicular gyroradius in cells.
+
+Create candidates with `python3 oracle/gcv10_thermal_plan.py OUT norm
+--levels 4` and `python3 oracle/gcv10_thermal_plan.py OUT si --levels 1`.
+The plan records the parameters and retains their hashes before the
+runs. This development campaign uses seed 100, temperature factors
+`1 1`, polarization on, and a common duration of eight original
+C2 steps in each unit system. NORM uses four successive time-step
+halvings including the original step. The C2 base scale is specific
+to its unit system. The two configurations need not represent one SI
+physical plasma.
+
+The trace retains the actual nonuniform fields and D24 midpoint
+velocities. The original C2 summary diagnostics are still generated.
+Score U through the energy trace. Record the signed sums of
+$R_{\rm bet2}$, $R_{\rm tr}$, $R_{\rm pol\mu}$ and $R_{\rm polB}$,
+and the maximum absolute partial sum of $R_{\rm tr}$.
+For a smooth field history the convex magnetic norm remainder has
+leading term $w\mu\,\Delta t^2|(I-bb^T)\partial_t B_h|^2/(2|B_h|)$
+per step. Summing at fixed duration gives order one when the coefficient
+is nonzero. For transport, the endpoint displacement differs from
+$\Delta t\,\overline V$ by $O(\Delta t^2)$ under smooth, consistent field
+levels and a well-conditioned response. The spatial gradient varies by
+$O(\Delta t)$ between the old and new magnetic levels, and the path
+Taylor remainder is $O(\Delta t^2)$. These give an $O(\Delta t)$ bound
+for the cumulative transport remainder. An observed rate also depends
+on loading and cancellation.
+
+The campaign reports measured refinement without a formal order
+criterion. In particular, raw $\sum R_{\rm polB}$ is a model-remainder
+quantity. Qualifying the card's $S_{\rm pol}$ needs its continuous
+model-term subtraction. The one-seed development run also leaves the
+thermal statistical inputs and wave fixture open for the GCV-10 freeze.
+
+### Periodic direction-lag development witness
+
+With the GCV-10 preflight configuration, pass both
+`-DAMPS_GCV10_PREFLIGHT` and `-DAMPS_GCV10_DBDT_WITNESS` as C++ compiler
+options and set `_PIC_GC_DBDT_MODE__LAGGED_`. Start from the NORM C2
+parameter file with `B0 0.006 0 0`, `polarization on` and two timestep
+levels. Use `dt 0.0625` with `n_steps 4`, and `dt 0.03125` with `n_steps 8`.
+The periods and mesh remain those of C2. The optional fixture prepares
+$E_y^0=0.005 B_0\sin(2\pi(x-x_{\rm min})/L)$ at periodic corners,
+uniform $\mathbf B^0=B_0\hat{\mathbf x}$ at centres, and
+$\mathbf B^{-1}=\mathbf B^0+c\Delta t C_1\mathbf E^0$ in solver units.
+It commits the D34 startup velocity with the actual response at the
+loaded particle position. Subsequent steps use `PIC::TimeStep()`.
+Include `--direction-witness` when running `oracle/gcv10_preflight.py`
+to require the coupled direction records.
+
+The independent evaluator checks the initial history, recomputes the
+tangent rate from the observed magnetic buffers, and reconstructs the
+production moving current from each recorded velocity and the S₂
+transpose and curl. It uses the separate intrinsic and moving corner
+currents in the work ledger. The moving channel is
+
+\[
+R_{\partial b}=V_c\sum_a M_{v,a}\cdot(B_a^{n+1}-B_a^n)
+-\Delta t\sum_p w_pm_p v_{\parallel,p}^n\dot b_p\cdot V_{{\rm gc},p}.
+\]
+
+Add this remainder once to the full closure. The intrinsic work is
+compared separately, and the moving channel has a sign-sensitive
+comparison between the centre magnetic increment and the corner electric
+work. The fixture has $|\Omega_e|\Delta t\le0.684$ and a fundamental
+wave number $k=2\pi/L$. At startup the dimensionless magnetic increment
+is bounded by $2(0.005)\sin(\pi/8)\Delta t/h$ and the field direction
+stays close to the x axis. The stored rate and moving corner current must
+have detectable signal independent of the signed domain-summed work.
+The usual GCV-10 channel and arithmetic limits apply here. Obliqueness,
+the seeded thermal eigenmode, and order predictions remain part of the
+formal W and W-db fixture design.
+
+Both linked levels pass. The largest direction error times $\Delta t$ is
+$6.51\times10^{-19}$ with signal above $10^{-4}$. The largest relative
+moving-current difference is $1.61\times10^{-15}$. The absolute moving
+corner work is detectable at $4.42\times10^{-11}W^0$, and its adjoint
+work residual stays below $1.62\times10^{-26}W^0$. The full closure
+residual is below $1.73\times10^{-21}W^0$. [Build inputs, logs and independent scores](../../test_output/gc_pic/GCV-10/w-db-preflight.Phu3OV)
+
+The rebuild with canonical periodic RHS electric support repeats both
+levels with byte-for-byte identical traces. [Updated periodic assembly results](../../test_output/gc_pic/GCV-10/w-db-post-periodic.hkcBi7)

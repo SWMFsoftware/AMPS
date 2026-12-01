@@ -1,0 +1,20 @@
+REPLICA CHECK - Phase-3 preconditioner candidates, periodic 16^3, theta = 1/2, GMRES(200), tol 1e-08
+(1) max |(I + a^2 K)^-1 - (1 + a^2|D|^2)^-1 (I + a^2 conj(D) D^T)| over all k, a = 16, 103, 252.5: 2.5e-11
+(2) Fourier modes with |D| = 0: 47 of 4096 (k = 0: 1; two or more components at Nyquist: 46); on each, K = 0 for all three field components
+(3) applications of L to reach the tolerance (>2000: not converged)
+    regime, density                             none      P0       V    P0*V     Ref
+    Moon solar wind, uniform n/n0 = 1             32      18   >2000     282       1
+    Moon solar wind, uniform n/n0 = 1e-3         497    1684      45      72       1
+    Moon solar wind, vacuum                      113     113       1       2       1
+    Moon solar wind, hole, n_in/n0 = 1e-3        163      54   >2000     409      51
+    Moon solar wind, hole, n_in = 0              164      54   >2000     411      52
+    Moon plasma sheet, uniform n/n0 = 1           24      13     383     214       1
+    Moon plasma sheet, uniform n/n0 = 1e-3       218     306      15      34       1
+    Moon plasma sheet, vacuum                    103     103       1       2       1
+    Moon plasma sheet, hole, n_in/n0 = 1e-3      115      38    1279     286      45
+    Moon plasma sheet, hole, n_in = 0            116      38    1280     286      46
+    Enceladus, uniform n/n0 = 1                 1159     990   >2000    1986       1
+    Enceladus, uniform n/n0 = 1e-3             >2000   >2000     134     459       1
+    Enceladus, vacuum                            117     117       1       4       1
+    Enceladus, hole, n_in/n0 = 1e-3            >2000   >2000   >2000   >2000     126
+    Enceladus, hole, n_in = 0                  >2000   >2000   >2000   >2000     127

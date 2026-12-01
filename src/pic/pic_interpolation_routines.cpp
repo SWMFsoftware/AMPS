@@ -1837,7 +1837,8 @@ void PIC::InterpolationRoutines::CellCentered::Linear::GetTriliniarInterpolation
 
 //init stencil for the corner based interpolation
 _TARGET_HOST_ _TARGET_DEVICE_
-void PIC::InterpolationRoutines::CornerBased::InitStencil(double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,PIC::InterpolationRoutines::CornerBased::cStencil &Stencil,double *InterpolationCoefficientTable) {
+void PIC::InterpolationRoutines::CornerBased::InitStencil(double *x,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,
+    PIC::InterpolationRoutines::CornerBased::cStencil &Stencil,double *InterpolationCoefficientTable,CellStencilCache* cache) {
   int iStencil,jStencil,kStencil,iX[3],nd,idim;
   double w,xLoc[3],dx[3],*xMinNode,*xMaxNode;
   PIC::Mesh::cDataCornerNode* CornerNode;
@@ -1903,11 +1904,26 @@ void PIC::InterpolationRoutines::CornerBased::InitStencil(double *x,cTreeNodeAMR
   if (_AMR_MESH_TYPE_==_AMR_MESH_TYPE__UNIFORM_) {
     PIC::Mesh::cDataCornerNode* nodes[8];
     int ids[8], entry=0; double weights[8];
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+    const bool cached=cache && cache->block==block &&
+        cache->cell[0]==iX[0] && cache->cell[1]==iX[1] && cache->cell[2]==iX[2];
+#endif
     for (int a=0;a<2;a++) for (int b=0;b<2;b++) for (int c=0;c<2;c++,entry++) {
       ids[entry]=_getCornerNodeLocalNumber(iX[0]+a,iX[1]+b,iX[2]+c);
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+      nodes[entry]=cached ? cache->corner[entry] : block->GetCornerNode(ids[entry]);
+#else
       nodes[entry]=block->GetCornerNode(ids[entry]);
+#endif
       weights[entry]=LocalCornerWeight[a+2*b+4*c];
     }
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+    if (cache && !cached) {
+      cache->block=block;
+      for (int d=0;d<3;++d) cache->cell[d]=iX[d];
+      for (int n=0;n<8;++n) cache->corner[n]=nodes[n];
+    }
+#endif
     if (amps_complete_stencil::Assign(nodes,ids,weights,
         _PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_,
         PIC::Mesh::mesh->xGlobalMin,PIC::Mesh::mesh->xGlobalMax,_MESH_DIMENSION_,Stencil)) {

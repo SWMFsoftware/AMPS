@@ -228,7 +228,7 @@ def main():
                 chk(k, man[k][0], "1", 0.0)
         else:
             c_cm = Decimal(mdl["LightSpeed_cm_per_s"])
-            chk("LightSpeed_cm_per_s", man["ecsim_LightSpeed"][0], c_cm)
+            chk("LightSpeed_cm_per_s", man["ecsim_LightSpeed"][0], c_cm, 0.0)
             chk("ecsim_E_conv", man["ecsim_E_conv"][0], Decimal(mdl["E_conv"]))
             chk("ecsim_charge_conv", man["ecsim_charge_conv"][0], Decimal(mdl["charge_conv"]))
             chk("ecsim_B_conv", man["ecsim_B_conv"][0], "1e4", 0.0)

@@ -36,9 +36,46 @@
 #define _PIC_GYROKINETIC_MOVERS_H_
 
 #include "pic.h"
+#include <cstdint>
+
+#if _PIC_GC_DBDT_MODE_ != _PIC_GC_DBDT_MODE__OFF_ && _PIC_GC_DBDT_MODE_ != _PIC_GC_DBDT_MODE__LAGGED_
+#error Invalid _PIC_GC_DBDT_MODE_
+#endif
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+#if _PIC_GYROKINETIC_MODEL_MODE_ != _PIC_MODE_ON_ || _PIC_FIELD_SOLVER_MODE_ != _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ || _PIC_GC_BM_PAIR_MODE_ != _PIC_GC_BM_PAIR_MODE__S2_CENTRE_ || _AVX_INSTRUCTIONS_USAGE_MODE_ != _AVX_INSTRUCTIONS_USAGE_MODE__OFF_ || _CUDA_MODE_ != _OFF_
+#error GC DBDT LAGGED requires host non-AVX ECSIM GC with S2_CENTRE
+#endif
+#endif
 
 namespace PIC {
 namespace GYROKINETIC {
+  namespace Dbdt {
+    void RegisterParticleData();
+    std::uint64_t ParticleLayoutTag();
+
+    // A direct or restarted application must install both magnetic time
+    // levels before declaring the interval separating them, in code time
+    // units. The solver declares subsequent intervals after UpdateB.
+    void DeclareMagneticHistory(double previousDt);
+    void InvalidateMagneticHistory();
+    double CheckMagneticHistory(double dt);
+
+    // D34 velocity from the actual transport geometry, excluding linear
+    // polarization. A loader or injection callback declares it for a new
+    // marker. The next deposit prepares a separate frozen rate in 1/code time.
+    void CommitGCVelocity(ParticleBuffer::byte* particle,const double velocity[3]);
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+    void ReadCommittedGCVelocity(const ParticleBuffer::byte* particle,double velocity[3]);
+    void PrepareDirectionRate(ParticleBuffer::byte* particle,const double rate[3]);
+    void ReadPreparedDirectionRate(const ParticleBuffer::byte* particle,double rate[3]);
+    // Optional read-only witness on the host at each actual R1 field
+    // evaluation. Observers that use threaded moves must synchronize.
+    using TransportObserver=void (*)(bool predictor,const double x[3],const double B[3],
+        const double gradB[3][3],const double* En,const double E[3],const double rate[3],const double velocity[3]);
+    extern TransportObserver ObserveTransport;
+#endif
+  }
+
   /* Typed validity result for the field-local guiding-center closure. The
    * reduced model requires a charged species, finite state/fields, nonnegative
    * magnetic moment, and a nonzero magnetic field. Inputs use the provider's
@@ -99,6 +136,9 @@ namespace GYROKINETIC {
   // PIC::Mover::Lapenta2017 (src/pic/pic_mover_boris.cpp).
   //----------------------------------------------------------------------------
   int Mover_ECSIM_Implicit(long int ptr,double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
+  int Mover_ECSIM_ImplicitWithStencilCache(long int ptr,double dtTotal,
+      cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,
+      PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache* cache);
 
 } // namespace GYROKINETIC
 } // namespace PIC

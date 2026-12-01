@@ -6,6 +6,7 @@
 //the functions that controls the particle motion
 
 #include "pic.h"
+#include "ecsim/gc_magnetization.h"
 #include <cfloat>
 
 #include <algorithm>
@@ -448,7 +449,8 @@ void PIC::Mover::SetUserDefinedParticleMover(
 // This wrapper changes only how the mover function is selected.
 void PIC::Mover::DispatchParticleMover(
     long int ptr, double localTimeStep,
-    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node) {
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node,
+    PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache* cache) {
 #if (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_) && \
     (_PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_)
   // Guiding-centre (GC) species with the ECSIM field solver (src/pic/gyro/PHASE1_DESIGN.md sections 2.5, 3, 4).
@@ -462,7 +464,7 @@ void PIC::Mover::DispatchParticleMover(
   // the implicit deposit).  All other particles take the unchanged path below.  The block is compiled only in
   // ECSIM builds with _PIC_GYROKINETIC_MODEL_MODE_ ON, so every other build is unchanged.
   if (PIC::GYROKINETIC::IsGuidingCenterSpecies(PIC::ParticleBuffer::GetI(ptr))==true) {
-    (void)PIC::GYROKINETIC::Mover_ECSIM_Implicit(ptr,localTimeStep,node);
+    (void)PIC::GYROKINETIC::Mover_ECSIM_ImplicitWithStencilCache(ptr,localTimeStep,node,cache);
     return;
   }
 #endif
@@ -747,6 +749,9 @@ void LapentaMultiThreadedMover(int this_thread_id,int thread_id_table_size) {
       for (int i=0;i<_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;i++) {
         ParticleList=block->FirstCellParticleTable[i];
 
+#if (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_) && (_PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_)
+        PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache cellStencilCache;
+#endif
         while (ParticleList!=-1) {
           ptr=ParticleList;
           ParticleData=_GetParticleDataPointer(ptr,ParticleDataLength,ParticleDataBuffer);
@@ -757,7 +762,7 @@ void LapentaMultiThreadedMover(int this_thread_id,int thread_id_table_size) {
           // The function enforces _SINGLE_GLOBAL_TIME_STEP_ above, so the interval is TimeStepTable[0]; the
           // list protocol of Mover_ECSIM_Implicit includes the _PIC_MOVER__MPI_MULTITHREAD_ (atomic) insertion.
           if (PIC::GYROKINETIC::IsGuidingCenterSpecies(PIC::ParticleBuffer::GetI(ParticleData))==true) {
-            PIC::GYROKINETIC::Mover_ECSIM_Implicit(ptr,TimeStepTable[0],node);
+            PIC::GYROKINETIC::Mover_ECSIM_ImplicitWithStencilCache(ptr,TimeStepTable[0],node,&cellStencilCache);
             continue;
           }
 #endif
@@ -1029,6 +1034,7 @@ void LapentaMultiThreadedMoverGPU() {
 
     data->MolMass=PIC::MolecularData::MolMass;
     data->ElectricChargeTable=PIC::MolecularData::ElectricChargeTable;
+    data->ParticleUnits=PIC::FieldSolver::Electromagnetic::ECSIM::Units::ActiveParticleUnits();
     data->TimeStepTable=PIC::ParticleWeightTimeStep::GlobalTimeStep;
     data->ParticleDataLength=PIC::ParticleBuffer::ParticleDataLength;
     data->ParticleDataBuffer=PIC::ParticleBuffer::ParticleDataBuffer;
@@ -1663,12 +1669,13 @@ void PIC::Mover::MoveParticles() {
             for (i=0;i<_BLOCK_CELLS_X_;i++) {
               ParticleList=FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)];
 
+              PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache cellStencilCache;
               while (ParticleList!=-1) {
                 ptr=ParticleList;
                 ParticleList=PIC::ParticleBuffer::GetNext(ParticleList);
                 s=PIC::ParticleBuffer::GetI(ptr);
                 LocalTimeStep=block->GetLocalTimeStep(s);
-                PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node);
+                PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node,&cellStencilCache);
                 nMovedParticles++;
               }
 
@@ -1769,13 +1776,14 @@ void PIC::Mover::MoveParticles() {
         ParticleList=block->FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)];
         long int nMovedParticles=0;
 
+        PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache cellStencilCache;
         while (ParticleList!=-1) {
           ptr=ParticleList;
           ParticleList=PIC::ParticleBuffer::GetNext(ParticleList);
           s=PIC::ParticleBuffer::GetI(ptr);
           LocalTimeStep=block->GetLocalTimeStep(s);
 
-          PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node);
+          PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node,&cellStencilCache);
           nMovedParticles++;
         }
 
@@ -1861,6 +1869,7 @@ void PIC::Mover::MoveParticles() {
                 nParticlePerThread=nTotalParticles;
               }
 
+              PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache cellStencilCache;
               for (int ii=0;(ii<nParticlePerThread)&&(ParticleList!=-1);ii++) {
                 ptr=ParticleList;
                 if (ptr==-1) break;
@@ -1875,7 +1884,7 @@ void PIC::Mover::MoveParticles() {
                   PIC::Mover::SetBlock_B(node);
                 }
 
-                PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node);
+                PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node,&cellStencilCache);
               }
             }
 
@@ -1919,13 +1928,14 @@ void PIC::Mover::MoveParticles() {
       int imax=_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;
 
       for (i=0;i<imax;i++,FirstCellParticleTable++) {
+        PIC::FieldSolver::Electromagnetic::ECSIM::GCFieldStencilCache cellStencilCache;
         while (*FirstCellParticleTable!=-1) {
           ptr=*FirstCellParticleTable;
           *FirstCellParticleTable=PIC::ParticleBuffer::GetNext(ptr);
           s=PIC::ParticleBuffer::GetI(ptr);
           LocalTimeStep=block->GetLocalTimeStep(s);
 
-          PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node);
+          PIC::Mover::DispatchParticleMover(ptr,LocalTimeStep,node,&cellStencilCache);
 
           //the block that holds the moved particle: the block of its new location
           if (SparseCollect==true) {

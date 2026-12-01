@@ -90,8 +90,11 @@ q·n·v is in the Gaussian units of the field solve; otherwise the code follows 
 `B_conv=1e4`, `length_conv=1e2`, `E_conv=1e6/c`, `charge_conv=0.1c`, `mass_conv=1e3`,
 c = `LightSpeed` [cm/s] (`pic_field_solver_ecsim.cpp:194-215`).  With q_G = 0.1c q_C,
 n_G = 1e-6 n_SI, v_G = 1e2 v_SI: J_G = 1e-5 c J_SI and ΔE_SI = ΔE_G/E_conv = −4π·1e-7 c_m² Δt J̄_SI,
-i.e. the SI equation with **ε₀,eff = 1/(4π·1e-7 · c_m²)**, c_m = 1/√(ε₀,code μ₀,code) with the
-code's constants `epsilon0=8.85418782e-12`, `mu0=1.25663706e-6` (`pic_field_solver_ecsim.cpp:191-197`).
+i.e. the SI equation with **ε₀,eff = 1/(4π·1e-7 · c_m²)**. Phase 2 WI-2 defines
+`c_m = 299792458 m/s`. The independent decimal oracle declares this value and requires the
+executable's printed `LightSpeed` to equal `29979245800 cm/s` exactly. The pre-WI-2 campaigns
+used `c_m = 1/√(ε₀,code μ₀,code)` from the rounded constants. Trajectory and energy tolerances
+are unchanged.
 The patched α: (q_G Δt/2m_G) B_G/c = (q_C Δt/2 m_kg) B_T, identical to the SI mover.
 
 **NORM mode units.**  q_no = si2no_q(q_SI), m_no = si2no_m(m_SI) of the default

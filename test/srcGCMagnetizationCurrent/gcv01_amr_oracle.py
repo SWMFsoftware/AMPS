@@ -48,7 +48,6 @@ CASE = "amr_faces"
 # ---- frozen acceptance thresholds (README section 19.10) -----------------------------------------
 TOL = 1.0e-10               # R1 (dipole current), R2 (p_perp moments), R3 (Rho, RhoU), R4 (energy), R5 (cross-np)
 DECIDABLE_FACTOR = 0.1      # every a-priori bound must be <= DECIDABLE_FACTOR * TOL, else ERROR (not decidable)
-C_CHECK_TOL = 1.0e-15       # R0 (SI): |c_code / c_indep - 1|
 POS_TOL = 1.0e-12           # R0: geometry comparisons, relative to h
 PREMISE_MARGIN = 1.0e-6     # R0: measured response current <= (1 + margin) * a-priori bound
 
@@ -60,8 +59,6 @@ C_D = 20.0                  # the corner sum R, the subtraction W_c R, the W_c o
 C_M = 30.0                  # moments: mu|B| (delta - bb) W_c / V products and sums
 
 # ---- constants of the ECSIM source used for the independent c check (as gcv01_oracle.py) ----------
-EPS0_ECSIM = 8.85418782e-12
-MU0_ECSIM = 1.25663706e-6
 
 MOMENT_NAMES = ["Rho", "RhoUx", "RhoUy", "RhoUz", "RhoUxUx", "RhoUyUy", "RhoUzUz", "RhoUxUy", "RhoUyUz", "RhoUxUz"]
 SECOND_MOMENT_IJ = [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (0, 2)]
@@ -165,6 +162,7 @@ def read_run(run_dir):
 def units(meta):
     """The oracle's own unit factors (README section 19.7) and the R0 checks of the production values."""
     info = {}
+    c_independent_cms = 29979245800.0  # exact SI definition, in cm/s
     if meta["unit_mode"] == "NORM":
         c = meta["light_speed_code"]
         if c != 1.0:
@@ -181,12 +179,12 @@ def units(meta):
         info["electron_mass_code_vs_oracle_rel"] = meta["electron_mass_code"] / u["mass"] - 1.0
     elif meta["unit_mode"] == "SI":
         c_code = meta["light_speed_code"]
-        c_indep = 1.0 / math.sqrt(EPS0_ECSIM * MU0_ECSIM) * 1.0e2
+        c_indep = c_independent_cms
         info["c_code_vs_independent_rel"] = c_code / c_indep - 1.0
-        if abs(c_code / c_indep - 1.0) > C_CHECK_TOL:
-            raise EvalError("SI: ECSIM::LightSpeed differs from 1/sqrt(eps0 mu0)*1e2")
-        u = {"c": c_code, "L": 1.0e2, "Bc": 1.0e4, "mu": 1.0e3, "mass": 1.0e3 * meta["electron_mass_SI_kg"],
-             "q": 0.1 * c_code * meta["electron_charge_SI_C"], "m_code": meta["electron_mass_SI_kg"]}
+        if c_code != c_indep:
+            raise EvalError("SI: ECSIM::LightSpeed differs from the exact 29979245800 cm/s")
+        u = {"c": c_indep, "L": 1.0e2, "Bc": 1.0e4, "mu": 1.0e3, "mass": 1.0e3 * meta["electron_mass_SI_kg"],
+             "q": 0.1 * c_indep * meta["electron_charge_SI_C"], "m_code": meta["electron_mass_SI_kg"]}
         for k, v in (("length_conv", 1.0e2), ("B_conv", 1.0e4), ("mass_conv", 1.0e3)):
             if abs(meta[k] / v - 1.0) > 1e-15:
                 raise EvalError("SI build with %s = %r != %r" % (k, meta[k], v))

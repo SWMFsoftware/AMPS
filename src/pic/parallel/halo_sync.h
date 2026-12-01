@@ -48,6 +48,13 @@ struct cNodeHaloSyncManager {
 
   // Request full-block communication instead of the limited halo slabs
   bool communicate_entire_block = false;
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  // For corner fields advanced once per active cell, communicate their
+  // lower corners [0,N) instead of the block's closed corner range [0,N].
+  // The caller must supply the boundary values on exterior upper planes.
+  bool corner_range_matches_cell_range = false;
+#endif
 };
 
 // =====================================================================================

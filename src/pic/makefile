@@ -105,6 +105,7 @@ PICOBJ = pic.o \
 	ecsim/get_stencil.o \
 	ecsim/get_stencil_legacy_wrapper.o \
 	ecsim/domain_bc.o \
+	ecsim/gc_inlet.o \
 	parallel/parallel_affinity.o \
 	mesh/domain_boundary_bc_collectors.o \
 	$(PAR_HALO_SYNC_OBJ) \
@@ -112,6 +113,7 @@ PICOBJ = pic.o \
 	$(ECSIM_HALO_SYNC_OBJ) \
 	units/units.o \
 	gyro/drift_velocity.o \
+	gyro/gc_inlet_sampler.o \
 	gyro/gyro_mover.o
 
 	

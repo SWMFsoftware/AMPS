@@ -50,6 +50,9 @@
 
 #include "pic.h"
 #include "constants.h"
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+#include "ecsim/gc_magnetization.h"
+#endif
 
 #include <cerrno>
 #include <cmath>
@@ -120,6 +123,7 @@ namespace GCV01 {
     const char *name;
     double b[3];   // unit vector of B (normalized below)
     int grad_axis; // 0,1,2 = x,y,z; -1 = uniform density
+    bool magneticRamp=false;
   };
 
   // README section 5, table "Cases"
@@ -127,7 +131,10 @@ namespace GCV01 {
     {"a_bz_gx",    {0.0,0.0,1.0}, 0},
     {"b_obl_gx",   {1.0,2.0,2.0}, 0},
     {"c_null_obl", {1.0,2.0,2.0},-1},
-    {"d_bz_gy",    {0.0,0.0,1.0}, 1}
+    {"d_bz_gy",    {0.0,0.0,1.0}, 1},
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+    {"e_bz_magnetic_ramp",{0.0,0.0,1.0},-1,true},
+#endif
   };
   const int nCases = sizeof(CaseTable)/sizeof(CaseTable[0]);
 
@@ -213,7 +220,7 @@ void CleanParticles() {
 // the state consistent whatever the swap parity is.  All allocated centre nodes (including ghost cells
 // and ghost blocks) are written; the production UpdateData() is then called as in a regular SetIC.
 // The electric field is set to zero (it does not enter J).
-void SetUniformFields(const double *b) {
+void SetUniformFields(const double *b,bool magneticRamp=false) {
   using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
   const int nCenter=_TOTAL_BLOCK_CELLS_X_*_TOTAL_BLOCK_CELLS_Y_*_TOTAL_BLOCK_CELLS_Z_;
   const int nCorner=(_TOTAL_BLOCK_CELLS_X_+1)*(_TOTAL_BLOCK_CELLS_Y_+1)*(_TOTAL_BLOCK_CELLS_Z_+1);
@@ -227,8 +234,17 @@ void SetUniformFields(const double *b) {
       double *Bcur=(double*)(offset+CurrentBOffset);
       double *Bprev=(double*)(offset+PrevBOffset);
 
-      Bcur[BxOffsetIndex]=GCV01::B0*b[0],Bcur[ByOffsetIndex]=GCV01::B0*b[1],Bcur[BzOffsetIndex]=GCV01::B0*b[2];
-      Bprev[BxOffsetIndex]=GCV01::B0*b[0],Bprev[ByOffsetIndex]=GCV01::B0*b[1],Bprev[BzOffsetIndex]=GCV01::B0*b[2];
+      double field=GCV01::B0;
+      if (magneticRamp) {
+        // Periodic sample index of this centre, including AMPS ghost blocks.
+        const int i=n%_TOTAL_BLOCK_CELLS_X_-_GHOST_CELLS_X_;
+        const double width=xmax[0]-xmin[0];
+        const double x=node->xmin[0]+(i+0.5)*GCV01::h;
+        const double wrapped=x-width*std::floor((x-xmin[0])/width);
+        field*=1.0+GCV01::A*wrapped;
+      }
+      Bcur[BxOffsetIndex]=field*b[0],Bcur[ByOffsetIndex]=field*b[1],Bcur[BzOffsetIndex]=field*b[2];
+      Bprev[BxOffsetIndex]=field*b[0],Bprev[ByOffsetIndex]=field*b[1],Bprev[BzOffsetIndex]=field*b[2];
     }
 
     for (int n=0;n<nCorner;n++) {
@@ -251,6 +267,65 @@ void SetIC() {
   const double bz[3]={0.0,0.0,1.0};
   SetUniformFields(bz);
 }
+
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+// A cache must preserve the uncached field gather, including arithmetic
+// order. Use a nonuniform B ramp and two nonuniform electric time levels.
+// Visiting a spline knot before the cell interior exercises slots that
+// were initially absent from the stencil because their weight and slope
+// were both zero. Reuse the cache across block and cell changes here to
+// exercise its keys explicitly.
+void CheckFieldStencilCache() {
+  namespace FS=PIC::FieldSolver::Electromagnetic::ECSIM;
+  const double bz[3]={0.0,0.0,1.0};
+  SetUniformFields(bz,true);
+  const double points[][3]={{0.0,0.25,0.5},{0.25,0.25,0.5},{0.75,0.5,0.75},
+      {1.0,0.5,0.75},{1.25,0.5,0.75},{7.75,0.5,0.75},{8.0,0.5,0.75}};
+  const int components[3]={FS::ExOffsetIndex,FS::EyOffsetIndex,FS::EzOffsetIndex};
+  FS::GCFieldStencilCache cache;
+  int localPoints=0;
+  for (int ib=0;ib<PIC::DomainBlockDecomposition::nLocalBlocks;++ib) {
+    auto* node=PIC::DomainBlockDecomposition::BlockTable[ib];
+    if (!node->block || node->Thread!=PIC::ThisThread || !IsRealBlock(node)) continue;
+    for (int k=0;k<=_BLOCK_CELLS_Z_;++k) for (int j=0;j<=_BLOCK_CELLS_Y_;++j) for (int i=0;i<=_BLOCK_CELLS_X_;++i) {
+      auto* corner=node->block->GetCornerNode(PIC::Mesh::mesh->getCornerNodeLocalNumber(i,j,k));
+      char* data=corner->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+      const int index[3]={i,j,k};
+      for (int d=0;d<3;++d) {
+        const double x=node->xmin[d]+index[d]*GCV01::h;
+        const double width=xmax[d]-xmin[d];
+        const double coordinate=(x-xmin[d])/width;
+        const double value=1.0+d+coordinate-std::floor(coordinate);
+        reinterpret_cast<double*>(data+FS::CurrentEOffset)[components[d]]=value;
+        reinterpret_cast<double*>(data+FS::OffsetE_HalfTimeStep)[components[d]]=2.0*value;
+      }
+    }
+
+    for (const auto& point:points) {
+      double x[3];
+      for (int d=0;d<3;++d) x[d]=node->xmin[d]+GCV01::h*point[d];
+      double b[3],bCached[3],grad[3][3],gradCached[3][3];
+      FS::GetGCMagneticFieldAndGradient(b,grad,x,node,FS::CurrentBOffset);
+      FS::GetGCMagneticFieldAndGradient(bCached,gradCached,x,node,FS::CurrentBOffset,&cache);
+      if (std::memcmp(b,bCached,sizeof b) || std::memcmp(grad,gradCached,sizeof grad))
+        exit(__LINE__,__FILE__,"GCV-01 ERROR: cached magnetic gather differs");
+      for (int offset:{FS::CurrentEOffset,FS::OffsetE_HalfTimeStep}) {
+        double electric[3],electricCached[3];
+        FS::GetGCElectricField(electric,x,node,offset);
+        FS::GetGCElectricField(electricCached,x,node,offset,&cache);
+        if (std::memcmp(electric,electricCached,sizeof electric))
+          exit(__LINE__,__FILE__,"GCV-01 ERROR: cached electric gather differs");
+      }
+      ++localPoints;
+    }
+  }
+  int globalPoints=0;
+  MPI_Allreduce(&localPoints,&globalPoints,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if (globalPoints!=8*static_cast<int>(sizeof points/sizeof points[0]))
+    exit(__LINE__,__FILE__,"GCV-01 ERROR: incomplete cached gather coverage");
+  if (PIC::ThisThread==0) printf("GCV-01: cached and uncached field gathers agree bitwise at %d points\n",globalPoints);
+}
+#endif
 
 //------------------------------------------------------------------------------------------------------
 long int GlobalParticleNumber() {
@@ -327,10 +402,15 @@ long int LoadLattice(const GCV01::cCase &c) {
 
         // individual weight correction: f_p = 1 + a*X_g  (uniform case: 1)
         double f=(c.grad_axis>=0) ? 1.0+GCV01::A*X[c.grad_axis] : 1.0;
-        int spec=GCV01::eSpec;
-
-        long int ptr=PB::InitiateParticle(X,v,&f,&spec,NULL,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,(void*)node);
-        PB::byte *pd=PB::GetParticleDataPointer(ptr);
+        // Each loop iteration replaces the entire prescribed lattice and
+        // calls the production deposit without advancing time. This fixture
+        // loads the known cell directly, independent of the runtime inlet.
+        long& head=node->block->FirstCellParticleTable[i+nCell[0]*(j+nCell[1]*k)];
+        PB::byte *pd=PB::GetParticleDataPointer(PB::GetNewParticle(head,true));
+        PB::SetX(X,pd);
+        PB::SetV(v,pd);
+        PB::SetI(GCV01::eSpec,pd);
+        PB::SetIndividualStatWeightCorrection(f,pd);
 
         PB::SetVParallel(0.0,pd);
         PB::SetVNormal(vperp,pd);
@@ -392,6 +472,14 @@ void DumpNodes(const GCV01::cCase &c) {
 
       double *base=(double*)(corner->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset);
       double *J=base+JxOffsetIndex;
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+      if (c.magneticRamp) {
+        // A nonzero grad-B drift contributes to the velocity current in
+        // this case. Read the magnetization that took the same exchange.
+        if (Magnetization::CornerCurrentOffset<0) exit(__LINE__,__FILE__,"GCV-01 ERROR: missing magnetization current slot");
+        J=reinterpret_cast<double*>(corner->GetAssociatedDataBufferPointer()+Magnetization::CornerCurrentOffset);
+      }
+#endif
 
       fprintf(fout,"%ld %d %d %d %ld %ld %ld %.17e %.17e %.17e %.17e %.17e %.17e",
         (long)node->Temp_ID,i,j,k,gidx[0],gidx[1],gidx[2],x[0],x[1],x[2],J[0],J[1],J[2]);
@@ -424,6 +512,9 @@ void WriteMeta(const GCV01::cCase &c,const double *b,long int nBefore,long int n
 
   fprintf(f,"{\n");
   fprintf(f,"  \"test\": \"GCV-01\",\n  \"case\": \"%s\",\n  \"unit_mode\": \"%s\",\n",c.name,GCV01::UnitMode);
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+  fprintf(f,"  \"magnetic_pair\": \"s2\",\n  \"magnetic_ramp\": %s,\n",c.magneticRamp ? "true" : "false");
+#endif
   fprintf(f,"  \"moments_on_corner\": %s,\n",(_PIC_FIELD_SOLVER_SAMPLE_SPECIES_ON_CORNER_==_PIC_MODE_ON_) ? "true" : "false");
   fprintf(f,"  \"light_speed_code\": %.17e,\n  \"length_conv\": %.17e,\n  \"B_conv\": %.17e,\n  \"mass_conv\": %.17e,\n  \"charge_conv\": %.17e,\n",
     LightSpeed,length_conv,B_conv,mass_conv,charge_conv);
@@ -467,6 +558,9 @@ int main(int argc,char **argv) {
     fflush(stdout);
   }
 
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+  PIC::FieldSolver::Electromagnetic::ECSIM::Magnetization::KeepMagnetizationCurrent=true;
+#endif
   PIC::Init_BeforeParser();
 
   // NORM: PIC::Units::Factors is used by ProcessCell's charge/mass conversion (not by J_M)
@@ -533,6 +627,9 @@ int main(int argc,char **argv) {
 
   int nRealBlocksLocal,nRealBlocksGlobal;
   CheckGeometry(nRealBlocksLocal,nRealBlocksGlobal);
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+  CheckFieldStencilCache();
+#endif
 
   std::vector<int> RealBlocksPerRank(PIC::nTotalThreads,0);
   MPI_Gather(&nRealBlocksLocal,1,MPI_INT,RealBlocksPerRank.data(),1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
@@ -554,7 +651,7 @@ int main(int argc,char **argv) {
     CleanParticles();
     if (GlobalParticleNumber()!=0) exit(__LINE__,__FILE__,"GCV-01 ERROR: particles left after cleaning");
 
-    SetUniformFields(b);
+    SetUniformFields(b,c.magneticRamp);
     LoadLattice(c);
 
     long int nBefore=GlobalParticleNumber();

@@ -5,7 +5,7 @@
 # Usage:
 #   run_gcv04.sh --tree <AMPS checkout> --build norm|si --out <artifact root>
 #                [--jobs 8] [--python /usr/bin/python3] [--no-build] [--stage build|run|all] [--quick]
-#                [--matrix all|base|sphere]
+#                [--matrix all|base|sphere] [--magnetic-pair phase1|s2]
 #
 #   --stage all    (default) configure + build + the run matrix of README section 9 + evaluation
 #   --stage build  configure + build only (executable, logs and build manifest kept in <out>/<build>/)
@@ -29,6 +29,7 @@
 set -u
 
 TREE="" ; BUILD="" ; OUT="" ; JOBS=8 ; PY=/usr/bin/python3 ; DOBUILD=1 ; STAGE=all ; QUICK=0 ; MATRIX=all
+MAGNETIC_PAIR=phase1
 while [ $# -gt 0 ]; do
   case "$1" in
     --tree) TREE="$2"; shift 2;;
@@ -40,6 +41,7 @@ while [ $# -gt 0 ]; do
     --stage) STAGE="$2"; shift 2;;
     --quick) QUICK=1; shift;;
     --matrix) MATRIX="$2"; shift 2;;
+    --magnetic-pair) MAGNETIC_PAIR="$2"; shift 2;;
     *) echo "unknown argument $1"; exit 2;;
   esac
 done
@@ -50,6 +52,8 @@ fi
 case "$BUILD" in norm|si) ;; *) echo "bad --build $BUILD"; exit 2;; esac
 case "$STAGE" in build|run|all) ;; *) echo "bad --stage $STAGE"; exit 2;; esac
 case "$MATRIX" in all|base|sphere) ;; *) echo "bad --matrix $MATRIX"; exit 2;; esac
+case "$MAGNETIC_PAIR" in phase1|s2) ;; *) echo "bad --magnetic-pair $MAGNETIC_PAIR"; exit 2;; esac
+export AMPS_GCV04_MAGNETIC_PAIR="$MAGNETIC_PAIR"
 if [ "$JOBS" -gt 8 ]; then echo "--jobs is limited to 8"; exit 2; fi
 
 TREE=$(cd "$TREE" && pwd)
@@ -146,6 +150,7 @@ run_one() { # $1=case $2=level $3=np $4=path [$5=run tag (default: case)] [$6...
     "mpi_ranks=$NP" "omp_threads=1" "exit_code=$RC" "wall_seconds=$((T1-T0))" \
     "random_seed=100 (rnd_seed; the fixture is deterministic, no random numbers are drawn)" \
     "source_revision=$(cat "$CFG/source_revision.txt")" "configuration=$BUILD" "external_data=none" \
+    "magnetic_pair=$MAGNETIC_PAIR" \
     "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   rm -f "$RD/mesh.msh"
   if [ $RC -ne 0 ]; then

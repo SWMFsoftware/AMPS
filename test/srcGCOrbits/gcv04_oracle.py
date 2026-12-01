@@ -18,9 +18,9 @@ What is in this file
   4. Independent validation of these oracles (README 6.4), subcommand 'validate':
         full-orbit Lorentz (Boris) integrations, an RK4 integration of the continuous GC equations,
         Gauss-Legendre quadrature of the bounce integral, the exact leapfrog dispersion relation.
-  5. A replica of the DECLARED discretization (README 6.3): trilinear interpolation of
-     cell-centred B, centred half-cell differences (PHASE1_DESIGN.md section 6, L1 contract), the
-     affine kernel (section 2.3) and the push (section 2.5), written from the design equations.
+  5. A replica of the DECLARED discretization (README 6.3 and addendum A3):
+     either Phase-1 trilinear B with half-cell differences or the folded quadratic
+     spline with its exact derivative, plus the affine kernel and push from the design.
      Used only (i) a priori, for the error bounds and fixture margins (subcommand 'plan'), and
      (ii) as a non-gated diagnostic of the measured orbit.
   6. The evaluator of the driver output (subcommands 'evaluate', 'group', 'cross', 'summary').
@@ -51,6 +51,7 @@ import os
 import sys
 
 TEST_ID = "GCV-04"
+MAGNETIC_PAIR = os.environ.get("AMPS_GCV04_MAGNETIC_PAIR", "phase1")
 
 # ==================================================================================================
 # Frozen acceptance constants (README section 12).  Changing any of these after the first AMPS run is
@@ -517,6 +518,8 @@ class Lattice:
         return B
 
     def B_gradB(self, x):
+        if MAGNETIC_PAIR == "s2":
+            return self.folded_s2(x)
         B = self.interp(x)
         g = [[0.0] * 3 for _ in range(3)]
         for d in range(3):
@@ -528,6 +531,42 @@ class Lattice:
             Bm = self.interp(xm)
             for j in range(3):
                 g[d][j] = (Bp[j] - Bm[j]) / self.h
+        return B, g
+
+    def folded_s2(self, x):
+        """Sum the cardinal B-spline and its derivative over the extended lattice.
+
+        The fixture is bounded. Outside centre samples are reflections of the
+        real data (D25), so the derivative is taken before reflecting indices.
+        """
+        support = []
+        for d in range(3):
+            u = (x[d] - self.lo[d]) / self.h - 0.5
+            n = round((self.fx["hi"][d] - self.lo[d]) / self.h)
+            axis = []
+            for i in range(math.floor(u) - 1, math.floor(u) + 3):
+                t = u - i
+                if abs(t) <= 0.5:
+                    w, dw = 0.75 - t * t, -2.0 * t
+                elif abs(t) < 1.5:
+                    a = 1.5 - abs(t)
+                    w, dw = 0.5 * a * a, -math.copysign(a, t)
+                else:
+                    continue
+                c = -i - 1 if i < 0 else 2 * n - i - 1 if i >= n else i
+                axis.append((c, w, dw / self.h))
+            support.append(axis)
+        B = [0.0] * 3
+        g = [[0.0] * 3 for _ in range(3)]
+        for i, wi, di in support[0]:
+            for j, wj, dj in support[1]:
+                for k, wk, dk in support[2]:
+                    sample = self.node(i, j, k)
+                    for c, value in enumerate(sample):
+                        B[c] += wi * wj * wk * value
+                        g[0][c] += di * wj * wk * value
+                        g[1][c] += wi * dj * wk * value
+                        g[2][c] += wi * wj * dk * value
         return B, g
 
 
@@ -1095,6 +1134,8 @@ def integrity(meta, rows, fx, f):
     errs = []
     if meta.get("test") != TEST_ID:
         errs.append("meta.test != GCV-04")
+    if meta.get("magnetic_pair", "phase1") != MAGNETIC_PAIR:
+        errs.append("driver magnetic pair does not match the declared test configuration")
     if meta.get("driver_status") not in ("complete", "marker_lost"):
         errs.append("driver_status=%s" % meta.get("driver_status"))
     # I3: fixture (code units) equals the frozen case table evaluated with the reported q, m
@@ -2136,6 +2177,8 @@ def cmd_sphere_evaluate(args):
         case = meta["case"]
         if case not in SPHERE_CASES:
             raise EvalError("case %s is not a case-s run" % case)
+        if meta.get("magnetic_pair", "phase1") != MAGNETIC_PAIR:
+            raise EvalError("driver magnetic pair does not match the declared test configuration")
         unit_mode = meta["unit_mode"]
         f = SI_FACTORS if unit_mode == "SI" else norm_factors(*NORM_SCALES)
         fx = sphere_fixture(case, unit_mode, q_si=meta["q_SI"], m_si=meta["m_SI"])
@@ -2233,6 +2276,37 @@ def cmd_sphere_evaluate(args):
             rmin = min(rmin, sphere_segment(A, B, ch, Rh)["r_min"])
         diag["measured_steps_min_distance_to_surface_h"] = rmin if rmin != float("inf") else None
         diag["pre1c_rule_event_a_priori"] = pl["pre1c_rule_event"]
+        if "surface_loss" in sph:
+            expected = [[0.0]*6 for _ in range(2)]
+            if ev is not None:
+                stage = 0 if ev["stage"] == "predictor" else 1
+                # All case-s fixtures have unit represented weight, uniform
+                # B and E perpendicular to B, so vpar does not accelerate.
+                # Evaluate the prescribed E at the independent entry point.
+                point = scl(h, ev["x_entry_h"])
+                vE = scl(1.0/fxr["B0"], cross(sphere_E(fxr, point), fxr["b"]))
+                m, vpar = meta["m"], fxr["vpar0"]
+                energy = 0.5*m*vpar*vpar + meta["mu"]*fxr["B0"]
+                if meta["polarization_enabled"]:
+                    energy += 0.5*m*dot(vE, vE)
+                momentum = scl(m, add(scl(vpar, fxr["b"]), vE))
+                expected[stage] = [1.0, meta["q"], energy, *momentum]
+            count_ok, error = True, 0.0
+            for scope in ("step", "cumulative"):
+                records = sph["surface_loss"][scope]
+                if len(records) != 2 or any(len(row) != 6 or not all(math.isfinite(x) for x in row) for row in records):
+                    raise EvalError("invalid surface-loss ledger")
+                for observed, target in zip(records, expected):
+                    count_ok = count_ok and observed[0] == target[0]
+                    if target[0] == 0.0:
+                        count_ok = count_ok and observed == target
+                    else:
+                        for i in (1, 2):
+                            error = max(error, abs(observed[i]/target[i] - 1.0))
+                        error = max(error, nrm(sub(observed[3:], target[3:]))/nrm(target[3:]))
+            res["surface_accounting_smoke"] = {"status": "PASS" if count_ok and error <= 1e-11 else "FAIL",
+                    "counts_and_empty_stages": count_ok, "max_relative_error": error,
+                    "threshold": 1e-11, "expected": expected}
         res["checks"] = checks
         res["diagnostics"] = diag
         res["status"] = "PASS" if all(c["pass"] for c in checks.values()) else "FAIL"
