@@ -1,6 +1,40 @@
 # AMPS core-test status
 
-Last updated: 2026-11-17
+Last updated: 2026-12-01
+
+## Upstream AMPS merge verification (2026-12-01)
+
+Merge `1bae220` integrates the 15 upstream AMPS commits through `797789a`
+with the local Phase 1 and Phase 2 guiding-centre ECSIM work at `66e16ed`.
+The only file edited on both branches was `MakefileTest/Table`. The clean
+three-way merge retains the local ECSIM registrations and the upstream SEP
+entries. The tree audit verified the file contents and modes of changes made
+on either branch.
+
+The `pic-field-solver` Table family passed **26/26** targets with the existing
+comparisons. The campaign used GCC 9.4.0, Open MPI 4.0.3, four MPI ranks by
+default, and SWMF_data `4688952`. The AVX256 reconnection output and both
+bounded solar-wind outputs matched the three refreshed four-rank references
+byte for byte.
+
+The registered `CORE-*` selection covered **64 suites and 1,249 cases**.
+After retrying SEP-common with the configured system Python, the case counts
+were **953 PASS, 1 FAIL, 1 ERROR, and 294 SKIP**. The harness reported 240
+case-level skips. Seven suites accounted for the other 54 skips because the
+machine profile did not enable the optional native field-line capability.
+The SEP-common retry recovered the three checks that initially ran without
+NumPy or mpmath.
+
+The two outstanding results also reproduced on pre-merge `66e16ed`.
+`T12-COVERAGE-STRICT-001` failed the strict coverage check.
+`CSWC-FULL-CSWC0628-MASS-TIME` exceeded its existing 180-second ceiling.
+The resonance-fluorescence checks and all 118 nightly-tool unit tests passed.
+
+The local evidence is under `test_output/upstream-merge.C1OHJn/`. See
+`verification.json` for the configured campaign, focused retry and pre-merge
+comparison, `merge-tree-audit.json` for the parent-tree check, and
+`field-solver/results.tsv` for the Table results. The original attempts and
+their logs are retained there.
 
 ## Upstream core and SEP integration (2026-11-17)
 
