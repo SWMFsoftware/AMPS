@@ -10,6 +10,8 @@ defines both tracks. The [test guide](test/README.md#phase-a4-shared-cells)
 lists the routine A4.8a and separate A4.8b W1 weight-convergence commands.
 [STATUS.md](STATUS.md) records which gates have passed. Material chronology
 and native publication have separate qualification gates.
+The [Phase A5 reference checks](test/README.md#phase-a5-independent-reference)
+build the continuum and finite-process references as standalone tests.
 
 ## CME shock evolution regression
 

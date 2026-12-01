@@ -322,6 +322,15 @@ exercise the independent signed references, transfer audits, and clock
 behavior. Shared-wave rates, material coupling, and native publication
 belong to A4–A6. [A3 contract](validation/physics/A3_TWO_BIN_INTERFACE_PLAN.md)
 
+The A5 reference evolves a population on either one signed wave-frame
+orbit or a tensor mesh in `(E-v_A p_parallel, E+v_A p_parallel)`. Each
+face transports population by the exact pitch resistance and debits
+magnetic energy by half of its particle energy transfer. The tensor
+reference uses one populated bin per branch. A separate particle
+simulator checks the finite-weight process, including the shortened
+draining move when a bin approaches depletion. Both are validation
+references. [A5 contract](validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md)
+
 ```sh
 make test-turbulence-core-unit
 make test-reproducibility-unit

@@ -2254,6 +2254,54 @@ Use
 to compare A1/A2 seeds, metrics, and CSV bytes across two source runs or two
 native reports of the same layout. [A3 plan](../validation/physics/A3_TWO_BIN_INTERFACE_PLAN.md)
 
+### Phase A5 independent reference
+
+The development check for A5.1 builds only the finite-volume reference R.
+It exercises analytic scale and exit time, conservation, the two-branch
+chart measure and quadrature, frozen-bin uniformization, and the F2 wall
+and domain checks. The A5.7 runner compares the independently implemented
+finite-process simulator against the exact G4, G4-2, and G4-D tree laws.
+It checks the depletion limit and requires the cached-rate control to
+fail G4-D. The optional pilot draws the declared 8,192 replicas per case
+using separate keys and writes its seed and digest record before sampling.
+The pilot's replica counts are sizing estimates pending review under D9.
+
+Run from the repository root with a C++11 compiler and Python with NumPy,
+SciPy, and mpmath.
+
+```sh
+mkdir -p test_output/srcSEP
+a5_run=$(mktemp -d test_output/srcSEP/a5-reference.XXXXXX)
+g++ -std=c++11 -O2 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
+  srcSEP/util/sep_finite_wave_a5_reference.cpp \
+  srcSEP/test/test_finite_wave_a5_reference.cpp -o "$a5_run/continuum"
+"$a5_run/continuum" "$a5_run"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/compare_a5_continuum_reference.py "$a5_run"
+
+g++ -std=c++11 -O3 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
+  srcSEP/util/sep_finite_wave_a5_simulator.cpp \
+  srcSEP/test/test_finite_wave_a5_x1.cpp -o "$a5_run/x1"
+"$a5_run/x1"
+
+g++ -std=c++11 -O3 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
+  srcSEP/util/sep_finite_wave_a5_simulator.cpp \
+  srcSEP/test/a5_reference_samples.cpp -o "$a5_run/simulator"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/check_a5_reference_simulator.py \
+  "$a5_run/simulator" "$a5_run/report" --jobs 4 --pilot
+```
+
+Omit `--pilot` for the exact-law and depletion checks alone. A5's formal
+FWE24–FWE31 qualification uses the reviewed A5.9 freeze and the layouts
+specified in the [A5 plan](../validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md).
+The F2 comparison saves per-mesh CSVs for both horizons and uses a
+development allowance of 1% of the finest mesh correction. The A5.9
+comparison uses allowances derived from independent refinement. The
+standalone X1 check exercises the callable closed-form evaluator and
+replays two effective seeds from ordered uniforms. The exact-tree and
+continuum comparison scripts both require
+`validation/physics/a5_continuum_chronology_reference.py`. Include that
+source with the A5 tests when committing them.
+
 ### Phase A4 shared cells
 
 FWE17–FWE21 and FWE23 exercise private cells in which both branches share

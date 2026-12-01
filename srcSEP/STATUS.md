@@ -648,6 +648,67 @@ It produced no physics verdict. The Extended orchestrator records an ERROR
 for the missing sanitizer report. Neither native FWE22 layout was launched.
 The strict result and routine evidence remain archived and A4 is open.
 
+**A5 planning (2026-11-30).** The [phase plan](validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md)
+now specifies FWE29's forced L1-X trajectory, FWE31's per-event rate
+observations and the evidence required for both at closure. The planning
+command `/usr/bin/python3 -B srcSEP/validation/physics/a5_continuum_chronology_reference.py SX1 SL1X S9`
+reproduced all numerical output on two runs. The forced debit is
+`2.690679808e-11 J`; effective seed 64 exercises two RB firings with
+M's final optical depth `0.511091662`. The user requested implementation
+and testing on 2026-11-30. The D3/D12 clarifications, the A5.9 freeze and
+the A5 execution gates remain open.
+
+**A5 independent reference development (2026-11-30).** A5.1 implements
+the signed orbit and two-branch tensor finite-volume references in
+`sep_finite_wave_a5_reference`. A5.7 implements a separate finite-process
+simulator with a summed cell hazard, keyed replicas, and a rate-tree
+cache which falls back to the exact moment-matched geometry near
+depletion. The strict and ASan/UBSan continuum checks pass with identical
+reports. The finest R1 exit-time error is `4.228123e-4 s` and the
+midpoint-resistance mutant fails the analytic hit probability. The
+simulator's exact-law checks passed 7/7 at 65,536 replicas per case:
+the largest class discrepancy was 2.666 standard errors. The
+cached-rate control reached 16.788 standard errors in G4-D. The
+small-debit-distance limit agreed to `1.0e-6` relative on each branch.
+Strict and ASan/UBSan simulator outputs match on 256 replicas in each of
+six bounded replays. Leak checking was disabled for the sandbox.
+The [development commands](test/README.md#phase-a5-independent-reference)
+link only the independent C++ reference or simulator. The
+[exact-law results](../test_output/srcSEP/a5-reference-development-final/tree-summary.json)
+record class counts and exact binomial tails.
+The independent 8,192-replica pilot at each size proposes 14,043 and
+3,928 engine replicas for FWE26 at `N=64` and `N=256`, and 130,442
+for FWE30. The FWE30 signed lower limits for K10 are `9.425e-4` and
+`7.020e-4` for the plus and minus bins. No pilot path depleted a bin.
+The simulator measured 0.47–0.59 microseconds per event. The A4
+preparation-cost model gives 38–57 hours for unsharded strict FWE26 and
+23–35 hours for FWE30 before parallel scaling and job overhead. The
+[pilot report](../test_output/srcSEP/a5-reference-development-final/pilot-summary.json)
+and [cost calculation](../test_output/srcSEP/a5-reference-development-final/feasibility.json)
+provide the counts and assumptions for D9 review. A4 closure and the
+reviewed A5.9 freeze remain prerequisites for engine-dependent scoring.
+Two earlier exact-law reporting attempts hit a JSON serialization error
+before pilot sampling. The corrected report replayed the same tree seeds.
+
+**A5 code review (2026-11-30).** The plan records acceptance of the pilot
+sizing. The reference now exposes the four closed-form rates and targets
+and uses them in an independent X1 replay with an injected keyed-uniform
+source. Tests reproduce the two-event seed-64 witness, take a different
+mark at seed 0 and reject a uniform at a mark boundary. F2 now audits all
+generator columns across the three tensor meshes. The midpoint-resistance
+and diagonal-sink controls fail their respective named checks. The R1
+and F2 tests write per-mesh CSVs. All 18 F2 mesh comparisons pass against
+the Python reference, with a largest relative difference of `8.20e-11`.
+The two uniformization L1 errors are `9.32e-15` and `4.90e-16`, below the
+`64 eps_64` development bound. The formal bound remains an A5.9 output.
+The seven standalone exact-law ensembles and all three reviewed pilot
+ensembles reproduce their earlier raw samples byte for byte. The
+[review receipts](../test_output/srcSEP/a5-code-review.OOejyC/) preserve
+the mutant logs and the matching strict and sanitized simulator CSVs.
+The Python tree source is a required test dependency for the eventual
+A5 commit. The engine-side FWE27/FWE31 comparisons and the A5.9
+high-precision and tolerance freezes remain open.
+
 Test placement (2026-11-30). The A4 routine cases FWE01–FWE21 and FWE23 run
 every night in the srcSEP runner, in the source step `finite-wave-energy`
 and in the native `run-tests` step. FWE22 takes over an hour in each layout,
