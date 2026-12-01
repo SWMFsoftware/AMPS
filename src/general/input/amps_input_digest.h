@@ -15,7 +15,9 @@
 namespace AMPS { namespace InputDigest {
 namespace detail {
 
-inline constexpr std::array<std::uint32_t, 64> kRound = {{
+inline const std::array<std::uint32_t, 64>& RoundConstants() {
+  // Function-local storage also supports the standalone C++11 verifiers.
+  static constexpr std::array<std::uint32_t, 64> values = {{
     0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u,
     0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
     0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u,
@@ -32,6 +34,8 @@ inline constexpr std::array<std::uint32_t, 64> kRound = {{
     0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
     0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u,
     0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u}};
+  return values;
+}
 
 inline std::uint32_t RotateRight(std::uint32_t value, unsigned count) {
   return (value >> count) | (value << (32u - count));
@@ -41,7 +45,7 @@ inline std::uint32_t RotateRight(std::uint32_t value, unsigned count) {
 
 inline std::string Sha256Hex(const std::string& bytes) {
   using detail::RotateRight;
-  using detail::kRound;
+  const auto& kRound = detail::RoundConstants();
   std::vector<std::uint8_t> padded(bytes.begin(), bytes.end());
   const std::uint64_t bitLength = static_cast<std::uint64_t>(padded.size()) * 8u;
   padded.push_back(0x80u);

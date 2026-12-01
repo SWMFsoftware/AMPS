@@ -1,10 +1,11 @@
 #!/bin/bash
 # ==== version-controlled copy: header added 2026-11-21, not part of the code that ran ====
 # Run copy: $COPS_OUTPUT_ROOT/jobs/q002_all_fits_summary_docx.sbatch (on Voyager: /data001/highresolu_vt/cops_output/jobs/q002_all_fits_summary_docx.sbatch)
-# SHA256 of the run copy = SHA256 of this file without these header lines: 2992f9a9d466715c4791c04f5d3095f6e9ca416eb759941948a160ee295cbe58
+# SHA256 of the run copy = SHA256 of this file without these header lines: 8bfaf520d5c0b38796822222bc70f625aec96f7adc6ad1e10956efdbd31d0824
 # Cluster paths, partition and account are as run (Voyager); change them to run elsewhere (README.md).
 # WHAT: build and checks of the all-fits summary document
 # RUN: move the output folder aside, then sbatch
+# CHANGED: 2026-11-30 runs q002_allheld_doc_inputs.py first and passes its outputs (--extra-*)
 # ==== end of header ====
 #SBATCH --job-name=cops_allfitsdoc
 #SBATCH --partition=normal128cores
@@ -14,6 +15,8 @@
 #SBATCH --output=/data001/highresolu_vt/cops_output/jobs/logs/cops_allfitsdoc-%j.out
 # Summary document of all fits of the new-law round (figures_cluster/scripts/q002_all_fits_summary_docx.py): build,
 # validate, OOXML schema check, plain-text dump. The output folder must be new: move an existing one aside first.
+# 2026-11-30 (user: "rebuild the summary word doc"): first q002_allheld_doc_inputs.py (project .venv, numpy) writes the
+# all-held candidate's summary row and decision-1b shares into $O/inputs/; the build reads them (--extra-*).
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 R=/data001/highresolu_vt/cops_output
@@ -34,7 +37,10 @@ cp -p "$0" "$V/q002_all_fits_summary_docx.sbatch.used"
 $P -c "import importlib.metadata as m; print('\n'.join(sorted(d.metadata['Name']+' '+d.version for d in m.distributions())))" > "$V/pip_list.txt"
 cd "$O"
 bash -c 'echo 1000 > /proc/self/oom_score_adj; exec "$@"' heavy \
-  $P -I $S/q002_all_fits_summary_docx.py build --out "$O" --observations "$OBS" --jobs 8 2>&1 | tee "$O/build.log"
+  $A/srcCG/LiouvilleCOPS_cuda/.venv/bin/python -I $S/q002_allheld_doc_inputs.py --out "$O/inputs" 2>&1 | tee "$O/inputs.log"
+bash -c 'echo 1000 > /proc/self/oom_score_adj; exec "$@"' heavy \
+  $P -I $S/q002_all_fits_summary_docx.py build --out "$O" --observations "$OBS" --jobs 8 \
+  --extra-summary "$O/inputs/allheld_summary_row.csv" --extra-active-area "$O/inputs/allheld_active_area.json" 2>&1 | tee "$O/build.log"
 $P -I $S/q002_all_fits_summary_docx.py validate --out "$O" 2>&1 | tee -a "$O/build.log"
 cd $D
 $P validate.py "$O/12M_q002_all_fits_summary.docx" | tee "$O/validation/xsd_validate.txt"

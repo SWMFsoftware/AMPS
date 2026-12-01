@@ -220,8 +220,17 @@ int main(int argc,char **argv) {
     // The legacy CME test prepares its own event in the run directory before
     // entering MPI. Resolve these defaults before the test runner changes
     // to rank-local scratch. Explicit reviewed paths use the normal CLI.
-    if (selectedComponentTests.size() == 1 && selectedComponentTests.front()->id == "CME" &&
-        testContext.inputPath.empty()) {
+    // The defaults apply only when that prepared event is actually present:
+    // test/run_tests.py --all launches every descriptor alone in an empty
+    // private directory, and a default pointing at a missing file made CME01
+    // an ERROR there. Without the file the context stays empty and the case
+    // reports its documented SKIP. An explicit --test-input that does not
+    // exist still fails when the case reads it.
+    struct stat preparedEventStatus;
+    if (selectedComponentTests.size() == 1 && selectedComponentTests.front()->id == "CME01" &&
+        testContext.inputPath.empty() &&
+        stat("prepared.event", &preparedEventStatus) == 0 &&
+        S_ISREG(preparedEventStatus.st_mode)) {
       testContext.inputPath = "prepared.event";
       testContext.artifactDirectory = "shock-trace";
     }

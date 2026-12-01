@@ -613,6 +613,7 @@ explicit prerequisite outside this integration task.
 - [Material geometry implementation contract](../src/pic/README.md)
 - [Material geometry design](../src/pic/MOVING_FIELD_LINE_GEOMETRY_DESIGN.md)
 - [Transport numerics](TRANSPORT_NUMERICS.md)
+- [Self-excited turbulence validation plan](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
 - [Application development requirements](AGENTS.md)
 
 
@@ -706,7 +707,12 @@ single-epoch bundle to make live evolution appear available.
 - Prescribed read-only turbulence remains the first integration target.
   Local wave evolution, feedback, gross-emission conversion, additional shock
   families and observational qualification require their own completed
-  contracts; none is supplied by a new backend adapter.
+  contracts; none is supplied by a new backend adapter. The route to the
+  local-wave-evolution and feedback contract (self-excited Alfvén turbulence:
+  the four-spectrum particle/wave exchange for production and the legacy
+  two-branch model for cross-model validation) is planned in
+  [SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md);
+  it changes nothing in stages 0–21.
 - Keep existing references, physical bounds, acceptance criteria and test IDs.
   Distinguish a physical no-shock/no-connection result from numerical failure.
   No density/pressure/B floor, hidden ambient fallback, lost support area or

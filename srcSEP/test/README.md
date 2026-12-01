@@ -6,7 +6,7 @@ Legacy case `SEP--CME-shock-evolution` checks the Python fitter's rejection
 of the archived 29 November 2020 CME at the spherical model's width bound.
 It runs both the observation preview and packing scripts with their own
 offline references before the native test.
-It also runs the linked `./amps --test CME` on the manufactured event. The
+It also runs the linked `./amps --test CME01` on the manufactured event. The
 checker uses an independent trajectory oracle for the initial shock map
 and fifteen 20-minute outputs, with a frozen five-hour numerical reference.
 See the [case guide](cme_shock_evolution/README.md) and
@@ -658,7 +658,7 @@ python3 test/run_tests.py --amps /path/to/amps \
   --validation-case CV10 --validation-case CV11 \
   --validation-case CV12 --output-dir /evidence/srcsep/CV06-CV12
 
-# Run integrated manufactured geometry/operator/coupling cases.
+# Run the integrated cases and the Extended scalar IV06 diagnostic.
 python3 test/run_tests.py --amps /path/to/amps \
   --validation-case IV01 --validation-case IV02 \
   --validation-case IV03 --validation-case IV04 \
@@ -1345,7 +1345,7 @@ A source-only linked-case `SKIP` is not converted into a release pass.
 | `IV03` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | The full smooth manufactured residual converges at second order without loss of positivity. | Exact/operator residual rows at three levels; L2/order evidence. |
 | `IV04` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | Uniform physical state survives conservative remap on translated-shape grids at roundoff. | Four node motions, three resolutions, node/segment/integral/ledger diagnostics. |
 | `IV05` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | Moving and stationary shock frames give the same crossings, momentum, and DSA spectrum. | Two shock speeds, three timesteps, 5k histories, exact-node flag. |
-| `IV06` | `integrated-manufactured` | routine | linked srcSEP/AMPS registry | Resonant wave growth strengthens scattering and self-limits streaming while total energy closes. | Frozen/one-way/two-way timelines, resonant bin, Dmumu, streaming and ledger evidence. |
+| `IV06` | `integrated-manufactured` | extended | linked srcSEP/AMPS registry | Prescribed scalar growth, pitch scattering, and reservoir bookkeeping retain their software regression. | Frozen/one-way/two-way timelines and scalar ledgers labeled with their diagnostic scope. |
 | `XM01` | `cross-model` | extended | linked srcSEP/AMPS registry | Production focused-transport samples agree with an independent conservative PDE solver across isolated and combined operators. | Two sampling refinements; full `(s,mu)` probability, intensity, anisotropy, momentum, JSON/JUnit, and PNG/EPS. |
 | `XM02` | `cross-model` | extended | linked srcSEP/AMPS registry | A controlled production-core first-passage ensemble uses the reported 0.05/0.3/1.0 au MFPs and compares unit-peak profiles with Zhao et al. Figure 7. | Fixed publication input, native model CSV, digitized reference/provenance, metrics, and PNG/EPS; no external CSV. |
 | `XM03` | `cross-model` | extended | linked srcSEP/AMPS registry | Event-informed one-field-line Parker transport is compared with ACE/EPAM, GOES-13/EPEAD, and SOHO/ERNE Earth spectra in Liu et al. Figure 12. | Fixed paper-derived input/source trace, 80 vector-extracted observations, one global amplitude, metrics, and individual 4/12/36 h publication PNG/EPS figures with in-panel legends; no external CSV. |
@@ -2199,6 +2199,252 @@ that correction and its actual re-execution in
 and [`STATUS.md`](../STATUS.md); historical six-case PASS evidence does not
 cover the added negative control.
 
+## Finite-wave-energy verification
+
+`make -C srcSEP test-finite-wave-energy-unit` selects FWE01–FWE21 and
+FWE23 in strict C++11 builds and under ASan/UBSan. The independent reference,
+single-particle kernel, and shared-cell callbacks have separate reports.
+The Python source suite and SEP
+orchestrator step are both named `finite-wave-energy`. The source runner
+prints the artifact directory. Set `SRCSEP_REPORT_DIR` to preserve the
+per-build JSON, JUnit, and CSV tables under a particular parent directory.
+
+FWE01 checks the absorbing normal form against its exact continuum and
+discrete harmonic-tail references and a keyed sampling estimate on the
+coarsest mesh. It rejects positive marks outside the keyed RNG grid and
+cuts whose hazard cannot reduce the stored residual. FWE02 detects the
+wrong total derivative from its exit probabilities and reconstructed
+interior drift as the energy ledger closes. FWE03 checks the one-bin scale,
+the approach to zero stored magnetic energy, and the absolute exit time
+against an independent backward ODE reference. The tests use SI energy
+and plasma-frame time.
+
+In a configured SEP build, supply an explicit routine ID list as shown below.
+An explicit `--test-group FWE` selection also includes Extended FWE22.
+Each rank owns a separate evidence directory. Logical random path keys
+are independent of the MPI layout.
+
+FWE04–FWE09 exercise the private one-bin proposal. They check represented
+particle and stored-wave ledgers, exact depletion, unequal-step moments,
+finite empty-bin pauses, agreement with the independent stopped scale/speed
+reference, and rejection of a wrong drift. FWE05 and FWE06
+sample the candidate generators on the coarsest pitch mesh using the
+stopped-chain harness and solve the same rates deterministically on every
+mesh. FWE06 checks each absolute rate in plasma-frame time against the
+fixed-wave RC normalization and independent drift ratio. FWE09 verifies
+the candidate event clock through exact split/restart replay. These callbacks
+verify the private one-bin kernel. Native publication and shared-wave
+coupling have their own later gates.
+
+FWE10–FWE16 exercise sharp interfaces between populated bins on both pitch
+signs, reflection at zero power, and exact partition of each private jump
+to one magnetic bin. FWE10 uses an independently frozen backward ODE and
+signed scale and speed. FWE11 and FWE12 solve the held jump rates and sample
+the multi-bin event loop. FWE11 also checks the left and right rate arrays
+used by RC's event sampler against the fixed-wave scale solution.
+FWE13–FWE16 check negative controls, per-bin conservation, typed failures,
+and event-clock replay. FWE14 independently rejects wrong-bin labels and
+stores in copied staged events. FWE15 verifies successful recovery after
+two pitch-step halvings and checks reachability of the sole stop. The A3
+mutation runner records the particular callback assertion or kernel guard
+that detects each variant.
+
+Use
+`python3 -B srcSEP/test/compare_fwe_predecessors.py BASELINE CANDIDATE`
+to compare A1/A2 seeds, metrics, and CSV bytes across two source runs or two
+native reports of the same layout. [A3 plan](../validation/physics/A3_TWO_BIN_INTERFACE_PLAN.md)
+
+### Phase A5 independent reference
+
+The development check for A5.1 builds only the finite-volume reference R.
+It exercises analytic scale and exit time, conservation, the two-branch
+chart measure and quadrature, frozen-bin uniformization, and the F2 wall
+and domain checks. The A5.7 runner compares the independently implemented
+finite-process simulator against the exact G4, G4-2, and G4-D tree laws.
+It checks the depletion limit and requires the cached-rate control to
+fail G4-D. The optional pilot draws the declared 8,192 replicas per case
+using separate keys and writes its seed and digest record before sampling.
+The pilot's replica counts are sizing estimates pending review under D9.
+
+Run from the repository root with a C++11 compiler and Python with NumPy,
+SciPy, and mpmath.
+
+```sh
+mkdir -p test_output/srcSEP
+a5_run=$(mktemp -d test_output/srcSEP/a5-reference.XXXXXX)
+g++ -std=c++11 -O2 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
+  srcSEP/util/sep_finite_wave_a5_reference.cpp \
+  srcSEP/test/test_finite_wave_a5_reference.cpp -o "$a5_run/continuum"
+"$a5_run/continuum" "$a5_run"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/compare_a5_continuum_reference.py "$a5_run"
+
+g++ -std=c++11 -O3 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
+  srcSEP/util/sep_finite_wave_a5_simulator.cpp \
+  srcSEP/test/test_finite_wave_a5_x1.cpp -o "$a5_run/x1"
+"$a5_run/x1"
+
+g++ -std=c++11 -O3 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
+  srcSEP/util/sep_finite_wave_a5_simulator.cpp \
+  srcSEP/test/a5_reference_samples.cpp -o "$a5_run/simulator"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/check_a5_reference_simulator.py \
+  "$a5_run/simulator" "$a5_run/report" --jobs 4 --pilot
+```
+
+Omit `--pilot` for the exact-law and depletion checks alone. A5's formal
+FWE24–FWE31 qualification uses the reviewed A5.9 freeze and the layouts
+specified in the [A5 plan](../validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md).
+The F2 comparison saves per-mesh CSVs for both horizons and uses a
+development allowance of 1% of the finest mesh correction. The A5.9
+comparison uses allowances derived from independent refinement. The
+standalone X1 check exercises the callable closed-form evaluator and
+replays two effective seeds from ordered uniforms. The exact-tree and
+continuum comparison scripts both require
+`validation/physics/a5_continuum_chronology_reference.py`. Include that
+source with the A5 tests when committing them.
+
+### Phase A4 shared cells
+
+FWE17–FWE21 and FWE23 exercise private cells in which both branches share
+one plasma-frame particle state and each spectral bin has one magnetic
+budget. The cases cover signed transfer and Lorentz rebuilds, a shared-bin
+master equation, exact small event trees, at-expiry marks, residual clock
+replay, and transactional rollback. A bin stores a two-term authoritative
+budget in joules and projects it once to binary64 for the rate calculation.
+Each event debits one bin by half the opposite of the weighted particle
+energy change. Per-particle clocks integrate the sum of reachable rates in
+plasma-frame seconds. The shared-bin, drift, and weight-convergence equations
+and acceptance rules are in the [A4 plan](../validation/physics/A4_SHARED_WAVES_PLAN.md).
+The routine A4 cases check the independent A4.8a record and its source
+digests before entering the engine. A missing or changed record yields
+ERROR. To locate the same files after moving a native executable, set
+`SRCSEP_FWE_A4_ROUTINE_SOURCE_DIR` to the checkout's
+`srcSEP/validation/physics` directory. FWE22 alone requires the separate
+A4.8b W1 qualification.
+
+FWE20 audits the ledger of each committed K1–K3 control event using the
+firing particle's key. Its witness must reach the intended scheduling error
+and close both conservation ledgers. FWE23 requires the isolated branch
+witnesses before scoring the combined four-mark rollback. A fixture setup
+failure yields ERROR.
+
+The near-alignment halving and stop-placement regression can run at the
+shared-bin kernel level before the A4.8 freeze. It checks the positive
+post-halving residual and rejects an attempted depletion beyond the
+binary64 pitch rounding interval.
+
+```sh
+srcSEP/test/run_finite_wave_energy_tests.sh --shared-target
+```
+
+From the AMPS root, use a fresh evidence directory and a configured
+`test/sep_reduced_front__field_line` build for MPI:
+
+```sh
+campaign=$(mktemp -d /tmp/sep-a4-results.XXXXXX)
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build \
+  --only finite-wave-energy --output-dir "$campaign/routine"
+routine_ids=$(python3 -B -c 'import json; print(",".join(json.load(open("srcSEP/test/finite_wave_a4_report_layouts.json"))["native"]))')
+for ranks in 1 2; do
+  OMP_NUM_THREADS=1 mpiexec -n "$ranks" ./amps --tests "$routine_ids" \
+    --test-output "$campaign/native-n$ranks" --test-json "$campaign/native-n$ranks.json"
+done
+```
+
+**Where the A4 tests run.** The routine cases, FWE01–FWE21 and FWE23,
+take well under an hour and run every night in the srcSEP runner
+(`utility/nightly/runners.json`, runner `sep`): the orchestrator step
+`finite-wave-energy` runs the strict and ASan/UBSan source builds (1,626 s
+in the A4 closure campaign), and the step `run-tests` runs the native
+cases (about 520 s per layout). FWE22 takes over an hour in every layout:
+about 76 min strict, about 4 h under ASan/UBSan, and about 70 min per native
+layout. The nightly therefore never runs it. `run-tests` passes
+`--exclude FWE22` to `run_tests.py --all`, which refuses to exclude a
+Routine ID. The weekly long routine runs FWE22 in all four layouts of the
+A4 exit gate through three `MakefileTest/Table` blocks with `Tier=long`:
+
+| Block | Layout | Ranks |
+|---|---|---|
+| `SEP--A4-FWE22--source` | strict, then ASan/UBSan after a strict PASS (`run_finite_wave_energy_tests.sh --extended`) | 1 |
+| `SEP--A4-FWE22--native-np1` | native `test/sep_reduced_front__field_line` build in the nightly runner's configuration (MPI only, no SPICE) | 1 |
+| `SEP--A4-FWE22--native-np2` | the same build on two ranks | 2 |
+
+The native blocks build MPI-only, as the nightly srcSEP runner does, and
+not with OpenMP as the A4 closure campaign's native build did. The A4 cases
+give byte-identical output files in both builds (23 of 23 routine files,
+2026-11-30), and the check below requires FWE22 to do the same.
+
+Each block reads the committed W1 reference
+[`../validation/physics/a4_w1_reference/`](../validation/physics/a4_w1_reference/README.md),
+which `freeze_a4_w1.py --verify-qualified` checks against the qualified
+header before the engine draws. Its check,
+[`check_fwe22_layout.py`](check_fwe22_layout.py), requires FWE22 PASS on
+every build and rank. It also requires every CSV to equal byte for byte the
+strict replay of the closure campaign,
+[`fwe22_closure_strict.csv`](fwe22_closure_strict.csv) (SHA-256
+`1bba5dd5...d8a3`). That file is a reproducibility baseline for the A4
+plan's cross-layout identity, not a physics oracle. Its self-tests are
+`/usr/bin/python3 -B -m unittest srcSEP/test/test_check_fwe22_layout.py`.
+To run one block by hand from a configured AMPS root:
+
+```sh
+make test_SEP--A4-FWE22--native-np1 TESTMPILAUNCH='mpirun -np'
+```
+
+FWE22 has its own target and requires independently qualified W1 reference
+evidence. Run it through `make -C srcSEP test-finite-wave-energy-extended` or
+select `--only finite-wave-energy-extended` without `--quick` in the
+orchestrator. This step is opt-in. It runs strict first and starts the
+sanitized run only after strict passes. Preserve the first FAIL or ERROR
+and stop the campaign before launching a later layout.
+Set `SRCSEP_FWE22_REFERENCE_DIR` to the accepted evidence directory for
+FWE22, normally the committed
+`srcSEP/validation/physics/a4_w1_reference`. Set
+`SRCSEP_FWE22_REFERENCE_ATTEMPT` if the accepted attempt number differs
+from 2, and `SRCSEP_FWE22_PYTHON` if the reference dependencies are
+installed under a different Python executable.
+The native and standalone callbacks hash the source and evidence files
+before entering the engine. A missing or modified file yields ERROR.
+For a relocated native executable, `SRCSEP_FWE22_SOURCE_DIR` can point to
+the checkout's `srcSEP/validation/physics` directory.
+
+After an accepted freeze, use the same verifier to launch each native
+layout with the evidence directory and a fresh artifact directory:
+
+```sh
+/usr/bin/python3 -B srcSEP/validation/physics/freeze_a4_w1.py --verify-qualified \
+  --evidence W1_EVIDENCE --qualified-header srcSEP/util/sep_finite_wave_a4_w1_frozen.h \
+  --attempt 2 --run-verified mpiexec -n 1 /usr/bin/env OMP_NUM_THREADS=1 ./amps \
+  --test FWE22 --test-output FRESH_MPI1_ARTIFACTS \
+  --test-json FRESH_MPI1_RESULTS.json --test-junit FRESH_MPI1_RESULTS.xml
+```
+
+After the one-rank result passes, repeat with two ranks and its own artifact
+directory and reports. Each native rank runs the full ensemble. Keep the
+registry's default keyed seed and compare the scientific output from both
+source builds and each native rank. The preflight is performed once per
+frozen input set. A failed reference calibration prevents engine scoring.
+See [STATUS.md](../STATUS.md) for the current result.
+
+Compare A4 with a clean `41abac0` campaign by passing the complete source
+report trees and exactly one report for each required native layout:
+
+```sh
+python3 -B srcSEP/test/compare_fwe_predecessors.py A3_SOURCE A4_SOURCE --a4 \
+  --baseline-native A3_NATIVE_N1.json A3_NATIVE_N2.json \
+  --candidate-native A4_NATIVE_N1.json A4_NATIVE_N2.json
+```
+
+The comparator checks every expected routine report and verdict before comparing
+the FWE01–FWE16 subset. It retains numerical JSON lexemes and checks each
+rank's metrics and CSV bytes. After the A4.8a freeze and the unmodified routine tests
+pass, `python3 -B srcSEP/test/run_fwe_a4_mutations.py FRESH_DIRECTORY`
+requires all twelve A4 defects to produce FAIL with named evidence. Native
+publication and material chronology are later gates.
+
+To check the real 244-row linked routine descriptor catalog against the
+checked-in manifest without running its callbacks, use
+`SRCSEP_ROUTINE_CATALOG_AMPS="$PWD/amps" python3 -B srcSEP/test/test_routine_fixtures.py`.
+
 ## Paired fresh-process native checkpoint gate
 
 The `fresh-process-checkpoint` orchestrator step runs
@@ -2829,10 +3075,11 @@ and remains required on the declared MPI decompositions.
 maintained Python `--routine` entry use `routine_fixtures.py`. The native
 `amps --all-tests` CLI retains its existing selection and startup semantics.
 The maintained dispatcher reads the actual compiled catalog and requires all
-223 reviewed Routine IDs, including their initialization, seed/repeat,
-isolation and tag metadata. Each case receives its declared startup protocol;
-CV01–CV12 and IV01–IV06 execute their complete independent comparisons. No
-Routine ID is removed to avoid a prerequisite. Missing fixtures, changed
+reviewed Routine IDs, including their initialization, seed/repeat,
+isolation and tag metadata. Each case receives its declared startup protocol.
+CV01–CV12 and IV01–IV05 execute their registered comparisons. The Extended
+scalar IV06 diagnostic stays available via `--validation-case IV06` and the
+`--all` portfolio, and its result carries its diagnostic scope. Missing fixtures, changed
 metadata, duplicate/foreign reports, contradictory child exits and incomplete
 role groups are ERROR. Native SKIP remains visible and makes this required
 aggregate unsuccessful. Extended cases remain separate explicit campaigns.

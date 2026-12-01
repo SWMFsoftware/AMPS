@@ -399,6 +399,95 @@ void test08(Checks& q) {
     vectors(q,"large_epoch_fixed_duration",m.position_m,O::move(wide(x),dt).position,O::norm(wide(x)));
   const double wrongEnd=std::nextafter(end,begin);
   q.require(!e.require_step(begin,wrongEnd,dt,{x},true).ok(),"wrong endpoint is not silently synchronized by shortening dt");
+
+  // The material label supplies r in meters independently of the Cartesian
+  // representation. The fixed lattice of ray directions must exercise both
+  // choices of boundary and include Cartesian norms that round outside.
+  using swcme::StatusCode;
+  const double infinity=std::numeric_limits<double>::infinity();
+  for(int sign:{-1,1}) {
+    const auto wind=config(sign);
+    const P::Event bound(wind,event_config());
+    const auto& profile=bound.profile();
+    for(double radius:{wind.inner_radius_m,wind.outer_radius_m}) {
+      const bool inner=radius==wind.inner_radius_m;
+      const double epoch=inner?0.0:1000.0;
+      // Forward radial motion through a covered interval with one endpoint
+      // exactly on the boundary. The two radii determine the oracle duration.
+      const double initial_radius=inner?radius:radius-400000000.0;
+      const double final_radius=inner?radius+400000000.0:radius;
+      unsigned outward_roundings=0;
+      for(int i=1;i<=8;++i) for(int j=1;j<=8;++j) {
+        const P::Vector ray{{static_cast<double>(i),-static_cast<double>(j),2.0}};
+        const auto er=unit(ray);
+        P::Sample at_boundary;
+        if(q.status(bound.sample_at_radius(radius,ray,epoch,at_boundary),"canonical boundary sample")) {
+          const auto expected=O::evaluate(O::scaled(radius,er),sign,{{0,0,1}});
+          primitives(q,at_boundary,expected);
+          P::Sample cartesian;
+          if(bound.sample(at_boundary.position_m,epoch,cartesian).code==StatusCode::OutsideModelDomain)
+            ++outward_roundings;
+        }
+        P::Motion mapped;
+        if(q.status(profile.map_between_radii(initial_radius,final_radius,ray,mapped),"canonical boundary map")) {
+          const auto expected=O::move(O::scaled(initial_radius,er),
+              (static_cast<L>(final_radius)-initial_radius)/O::Speed);
+          vectors(q,"canonical_map_position",mapped.position_m,expected.position,final_radius);
+          vectors(q,"canonical_map_velocity",mapped.velocity_m_s,O::scaled(O::Speed,er),O::Speed);
+          q.near("canonical_map_jacobian",mapped.jacobian,expected.jacobian,expected.jacobian);
+          for(unsigned k=0;k<9;++k)
+            q.near("canonical_map_deformation",mapped.deformation[k],expected.deformation[k],1.0L);
+        }
+      }
+      q.require(outward_roundings>0,"ray fixture reaches an outward-rounded Cartesian boundary");
+
+      // (2/3, -2/3, 1/3) is the unit direction of (m, -m, m/2) for m > 0.
+      // At the chosen extremes a raw normalization overflows either the
+      // reciprocal of the subnormal norm or the norm of the near-max ray.
+      // Prescaling gives identical component ratios for all three rays.
+      const P::Vector unit_ray{{2.0/3.0,-2.0/3.0,1.0/3.0}};
+      P::Sample unit_sample;
+      const bool sampled_unit=q.status(bound.sample_at_radius(radius,unit_ray,epoch,unit_sample),
+          "canonical unit ray sample");
+      P::Motion unit_motion;
+      const bool mapped_unit=q.status(profile.map_between_radii(initial_radius,final_radius,unit_ray,unit_motion),
+          "canonical unit ray map");
+      using RayLimits=std::numeric_limits<double>;
+      for(double magnitude:{2.0*RayLimits::denorm_min(),RayLimits::max()}) {
+        const P::Vector scaled_ray{{magnitude,-magnitude,0.5*magnitude}};
+        const std::string scale_name=magnitude<1.0?"subnormal ray":"near-maximum ray";
+        P::Sample scaled_sample;
+        if(q.status(bound.sample_at_radius(radius,scaled_ray,epoch,scaled_sample),scale_name+" sample")&&sampled_unit)
+          q.require(image(scaled_sample)==image(unit_sample),scale_name+" sample matches the unit ray");
+        P::Motion scaled_motion;
+        if(q.status(profile.map_between_radii(initial_radius,final_radius,scaled_ray,scaled_motion),
+            scale_name+" map")&&mapped_unit)
+          q.require(image(scaled_motion)==image(unit_motion),scale_name+" map matches the unit ray");
+      }
+
+      auto rejected_sample=sentinel();
+      const auto old_sample=image(rejected_sample);
+      auto rejected_motion=motion_sentinel();
+      const auto old_motion=image(rejected_motion);
+      const double exterior=std::nextafter(radius,inner?-infinity:infinity);
+      const P::Vector ray{{1,-3,2}};
+      q.require(bound.sample_at_radius(exterior,ray,epoch,rejected_sample).code==StatusCode::OutsideModelDomain&&
+          image(rejected_sample)==old_sample,"exterior canonical sample is rejected atomically");
+      q.require(bound.sample_at_radius(radius,ray,std::nextafter(epoch,inner?-infinity:infinity),
+          rejected_sample).code==StatusCode::OutsideModelDomain&&image(rejected_sample)==old_sample,
+          "exterior canonical query time is rejected atomically");
+      q.require(profile.map_between_radii(inner?exterior:initial_radius,inner?final_radius:exterior,ray,
+          rejected_motion).code==StatusCode::OutsideModelDomain&&image(rejected_motion)==old_motion,
+          "exterior canonical trajectory is rejected atomically");
+      for(const P::Vector bad_ray: {P::Vector{{0,0,0}},P::Vector{{0,infinity,0}}}) {
+        const auto code=std::isfinite(bad_ray[1])?StatusCode::DegenerateVector:StatusCode::NonFiniteInput;
+        q.require(bound.sample_at_radius(radius,bad_ray,epoch,rejected_sample).code==code&&
+            image(rejected_sample)==old_sample,"bad canonical sample ray is rejected atomically");
+        q.require(profile.map_between_radii(initial_radius,final_radius,bad_ray,rejected_motion).code==code&&
+            image(rejected_motion)==old_motion,"bad canonical trajectory ray is rejected atomically");
+      }
+    }
+  }
 }
 
 struct Flux {O::Vector electric,momentum;L mass=0,bn=0,energy=0,energyScale=0,momentumScale=0,electricScale=0;};

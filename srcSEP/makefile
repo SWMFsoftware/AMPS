@@ -100,6 +100,8 @@ STANDALONE_GOALS := test-cli-unit test-state-unit test-geometry-source-unit \
                     test-standard-batsrus-wave-unit \
                     test-conservation-resampling-unit \
                     test-resonant-collision-unit \
+                    test-finite-wave-energy-unit \
+                    test-finite-wave-energy-extended \
                     test-initialization-unit \
                     test-parallel-diffusion-binding-unit \
                     test-mover-api-unit test-field-line-scope-unit \
@@ -207,6 +209,19 @@ MAINLIBOBJ += util/sep_conservative_resampling.o
 MAINLIBOBJ += util/sep_conservation_resampling_validation.o
 MAINLIBOBJ += util/sep_population_production_adapter.o
 MAINLIBOBJ += util/sep_resonant_collision.o util/sep_resonant_collision_validation.o
+# The native registry shares the stopped benchmark harness and independent
+# scale/speed references with the dependency-light runner.
+MAINLIBOBJ += util/sep_finite_wave_reference.o util/sep_finite_wave_harness.o util/sep_finite_wave_validation.o
+# The controlled A2 callbacks link the production RC orbit adapter and the
+# candidate kernel, without making the one-bin proposal a native publisher.
+MAINLIBOBJ += util/sep_finite_wave_jump.o util/sep_finite_wave_jump_validation.o util/sep_finite_wave_identity_validation.o
+# The A3 callbacks use the same independent benchmark and private multi-bin
+# event loop in both the source and native registries.
+MAINLIBOBJ += util/sep_finite_wave_a3_reference.o util/sep_finite_wave_a3_validation.o
+# A4 verifies private shared-cell events in the native test registry and in
+# the source runner. Its engine has no material-wave publication hook.
+MAINLIBOBJ += util/sep_finite_wave_a4_engine.o util/sep_finite_wave_a4_validation.o
+util/sep_finite_wave_a4_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_W1_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP/validation/physics"'
 MAINLIBOBJ += physics_checkpoint.o util/sep_checkpoint_native_validation.o
 MAINLIBOBJ += source_capabilities.o util/sep_source_native_validation.o
 MAINLIBOBJ += util/sep_maxwellian_native_validation.o
@@ -608,6 +623,15 @@ test-resonant-collision-unit:
 
 test test-controlled-analytical: test-resonant-collision-unit
 
+.PHONY: test-finite-wave-energy-unit test-finite-wave-energy-extended
+test-finite-wave-energy-unit:
+	$(SHELL) ./test/run_finite_wave_energy_tests.sh
+
+test-finite-wave-energy-extended:
+	$(SHELL) ./test/run_finite_wave_energy_tests.sh --extended
+
+test test-controlled-analytical: test-finite-wave-energy-unit
+
 test-parker-unit:
 	./test/run_step7_tests.sh
 
@@ -772,6 +796,7 @@ test-sanitizer:
 	$(SHELL) ./test/run_standard_batsrus_wave_tests.sh
 	./test/run_conservation_resampling_tests.sh
 	./test/run_resonant_collision_tests.sh
+	$(SHELL) ./test/run_finite_wave_energy_tests.sh
 	@set -e; for step in 3 6 7 8 9 10 11 12 13; do \
 		./test/run_step$${step}_tests.sh; \
 	done; \

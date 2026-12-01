@@ -1,0 +1,20 @@
+{
+  "32": {
+    "draw": {
+      "key": 6922314102245163008,
+      "replicas": 1048576,
+      "histogram": "hist-3-32.npy",
+      "sha256": "064bfbe274cadbb557ef765b8e5f4801dc0b0250d84fa377a2ef950c36218896"
+    },
+    "frozen_precision_replicas": 16777216
+  },
+  "128": {
+    "draw": {
+      "key": 6923158527175294976,
+      "replicas": 1048576,
+      "histogram": "hist-3-128.npy",
+      "sha256": "947f69bfeab7ffdd51e4a8787b102820225eb767c03a51d91462536a3e472d00"
+    },
+    "frozen_precision_replicas": 33554432
+  }
+}

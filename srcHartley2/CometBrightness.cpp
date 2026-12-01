@@ -138,6 +138,18 @@ bool CoreModel(int mode,AMPS::ResonanceFluorescence::Model &model) {
   case Comet::Brightness::GFactor::OxygenI1304LymanBetaBowenSUMER2001GroundJ2:
     model=Model::OxygenI1304LymanBetaBowenSUMER2001GroundJ2;
     return true;
+  case Comet::Brightness::GFactor::NickelI227To237NmIUVSAt1p66AU:
+    model=Model::NickelI227To237NmIUVSAt1p66AU;
+    return true;
+  case Comet::Brightness::GFactor::IronI227To237NmIUVSAt1p66AU:
+    model=Model::IronI227To237NmIUVSAt1p66AU;
+    return true;
+  case Comet::Brightness::GFactor::IronI245To2555NmIUVSAt1p66AU:
+    model=Model::IronI245To2555NmIUVSAt1p66AU;
+    return true;
+  case Comet::Brightness::GFactor::NickelI245To2555NmIUVSAt1p66AU:
+    model=Model::NickelI245To2555NmIUVSAt1p66AU;
+    return true;
   default: return false;
   }
 }

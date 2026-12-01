@@ -37,6 +37,33 @@ MUTATIONS=(
      'value.external_work_w_m3=0.0;'),
     ('rounded-endpoint-duration','MAT1D08','return profile_.move(position,fixed_dt_s,out);',
      'return profile_.move(position,end-begin,out);'),
+    ('canonical-sample-uses-cartesian-norm','MAT1D08',
+     'return sample_on_ray(detail::scale(er,radius_m),radius_m,er,out);',
+     'return sample(detail::scale(er,radius_m),out);'),
+    ('canonical-map-rechecks-cartesian-norm','MAT1D08',
+     'return map_on_ray(detail::scale(er,final_radius_m),initial_radius_m,final_radius_m,er,out);',
+     'const auto rounded=check_radius(detail::norm(detail::scale(er,final_radius_m)));\n'
+     '    if(!rounded.ok()) return rounded;\n'
+     '    return map_on_ray(detail::scale(er,final_radius_m),initial_radius_m,final_radius_m,er,out);'),
+    ('canonical-map-skips-final-coverage','MAT1D08','if(!final_status.ok()) return final_status;\n    Vector er;',
+     'static_cast<void>(final_status);\n    Vector er;'),
+    ('canonical-ray-omits-prescaling','MAT1D08',
+     'const Vector scaled{{ray[0]/scale,ray[1]/scale,ray[2]/scale}};\n'
+     '    er=detail::scale(scaled,1.0/detail::norm(scaled));',
+     'er=detail::scale(ray,1.0/detail::norm(ray));'),
+    ('canonical-sample-clamps-exterior-radius','MAT1D08',
+     'ModelStatus sample_at_radius(double radius_m,const Vector& ray,Sample& out) const {',
+     'ModelStatus sample_at_radius(double radius_m,const Vector& ray,Sample& out) const {\n'
+     '    if(std::isfinite(radius_m))\n'
+     '      radius_m=std::clamp(radius_m,config_.inner_radius_m,config_.outer_radius_m);'),
+    ('canonical-map-skips-initial-coverage','MAT1D08',
+     'const auto initial_status=check_radius(initial_radius_m);\n'
+     '    if(!initial_status.ok()) return initial_status;',
+     'const auto initial_status=check_radius(initial_radius_m);\n'
+     '    static_cast<void>(initial_status);'),
+    ('canonical-sample-skips-time-coverage','MAT1D08',
+     'if(!covers_time(epoch)) return outside_time();\n    return profile_.sample_at_radius(radius_m,ray,out);',
+     'static_cast<void>(epoch);\n    return profile_.sample_at_radius(radius_m,ray,out);'),
     ('false-ambient-shock-success','MAT1D09','if(!candidate.jump.solver_converged)',
      'candidate.jump=shock::JumpResult{};candidate.jump.upstream=upstream;candidate.jump.downstream=upstream;\n    if(!candidate.jump.solver_converged)'),
     ('partial-sample-write','MAT1D10','ModelStatus sample(const Vector& position,Sample& out) const {',

@@ -7,7 +7,7 @@
 #
 # Each night it
 #   1. takes a lock, so that only one night runs at a time on this machine;
-#   2. downloads AMPS: git clone --depth 1 of $BRANCH into $TESTDIR/AMPS (the previous night's copy
+#   2. downloads AMPS with full history and checks out $BRANCH in $TESTDIR/AMPS (the previous night's copy
 #      is kept as $TESTDIR/AMPS.prev, and used if the download fails);
 #   3. pulls SWMF_data: the nightly's own copy, at the "swmf_data" var of this machine's file
 #      (cloned the first time, then updated to the newest commit of its branch);
@@ -42,7 +42,7 @@
 # Routines: '--routine <name>' (cron passes '--routine long' on the crontab line of the long routine) runs that
 # routine (runners.<name>.json) instead of the nightly; it goes on to nightly_run.sh like every argument. Only one
 # routine runs at a time on a machine: they share the lock. The nightly gives up when the lock is taken, as before;
-# another routine waits for it up to LOCK_WAIT_H hours (default 6), then gives up. Its log is
+# another routine waits for it up to LOCK_WAIT_H hours (default 10), then gives up. Its log is
 # $AMPSTEST/logs/<name>-YYYYMMDD-HHMM.log.
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -77,7 +77,9 @@ REPOSITORY=${REPOSITORY:-git@github.com:SWMFsoftware/AMPS.git}
 SWMF_DATA_REPOSITORY=${SWMF_DATA_REPOSITORY:-git@github.com:SWMFsoftware/SWMF_data.git}
 SWMF_DATA_BRANCH=${SWMF_DATA_BRANCH:-master}
 KEEP_LOG_DAYS=${KEEP_LOG_DAYS:-60}
-LOCK_WAIT_H=${LOCK_WAIT_H:-6}
+# The Saturday 10:00 routine may wait until the Friday nightly's 22 h cutoff
+# around Saturday 18:00. Allow time for checkout overhead and publishing results.
+LOCK_WAIT_H=${LOCK_WAIT_H:-10}
 PATH=/usr/local/bin:/usr/bin:/bin:$PATH          # cron's PATH is only /usr/bin:/bin
 AMPS_NIGHTLY_PYTHON=$PYTHON                     # used by nightly_run.sh, nightly_pack.sh, nightly_update.sh
 export PATH AMPS_NIGHTLY_PYTHON
@@ -134,8 +136,9 @@ fi
 # 2. download AMPS
 tool=$TESTDIR
 rm -rf "$tool/AMPS.new"
-say "downloading AMPS ($BRANCH) from $REPOSITORY"
-if git clone --quiet --depth 1 --branch "$BRANCH" "$REPOSITORY" "$tool/AMPS.new"; then
+say "downloading AMPS with full history ($BRANCH) from $REPOSITORY"
+if git clone --quiet --branch "$BRANCH" --no-single-branch --tags "$REPOSITORY" "$tool/AMPS.new" &&
+   [ "$(git -C "$tool/AMPS.new" rev-parse --is-shallow-repository)" = false ]; then
     rm -rf "$tool/AMPS.prev"
     if [ -d "$tool/AMPS" ]; then
         mv "$tool/AMPS" "$tool/AMPS.prev"

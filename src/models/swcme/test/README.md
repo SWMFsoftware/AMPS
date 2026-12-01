@@ -3591,7 +3591,7 @@ criteria are fixed before candidate residuals are examined.
 | MAT1D05 | All9 Cartesian U/B entries plus pressure/density/temperature gradients, including both poles | Closed values512eps; inherited DIV03 strict1.90<order<2.10 at h/r=2^-8,2^-9,2^-10 |
 | MAT1D06 | Scalar pressure/temperatures/work; independent entropy and integrated gravity/external/total-energy flux | Relative1e-10; Q exactly0 |
 | MAT1D07 | Full force/work at off-equatorial and rotated-axis positions; independent Lorentz expression | Closed values512eps; vector balance1e-10 |
-| MAT1D08 | Immutable `Event` sample/move/require_step/advance_fixed/shock APIs; closed time/radius, all vertices, optional front/release coverage and epoch1e12 with explicitdt=.01 | Exact status/no partial output; map512eps; no shortened step |
+| MAT1D08 | Immutable `Event` sample/move/require_step/advance_fixed/shock APIs, canonical-radius sampling and map, closed time and radius, all vertices, optional front/release coverage and epoch 1e12 s with explicit dt = .01 s | Exact status and atomic rejection, inherited 512-epsilon map tolerance, no shortened step |
 | MAT1D09 | `Event::shock_at`; ballistic, DBM and linearly declared data-driven fronts; independent one-sided shock-frame mass, Bn, tangentialE, vector momentum and total energy | Existing canonical RH limits:1e-9 mass,1e-10 Bn,1e-8 E/momentum/energy; genuinefast/entropy/branch required |
 | MAT1D10 | Invalid/missing/unsupported inputs, atomic rejected samples, unchanged legacy Model/diagnostic Leblanc values | Exact rejection/identity; legacy values512eps and visible mass-flux defect>1e-10 |
 
@@ -3604,13 +3604,23 @@ qualifies only this controlled upstream realization and its declared core
 queries. Native SEP transport, downstream species heating, regional contacts,
 FULL_ICME and source-rate mapping require their separate contracts/gates.
 
+MAT1D08 checks `Event::sample_at_radius` and `Profile::map_between_radii`
+with both polarities and a fixed lattice of rays at each closed endpoint.
+The fixture includes Cartesian projections whose norms round outside support.
+The independent oracle checks primitive fields and the radial deformation.
+Subnormal and near-maximum binary64 rays must reproduce the complete sample
+and map for the same unit direction.
+Outward `nextafter` radii, exterior event times and invalid rays require the
+declared status and preserve the caller's output.
+
 `run_material_upstream_mutations.py` makes evidence-owned header copies for
-nine validly compiled regressions: r^-3 density, isothermal expansion, reversed
+sixteen regressions. They cover r^-3 density, isothermal expansion, reversed
 Parker winding, transposed magnetic tensor, omitted transverse Lorentz force,
 discarded mechanical work, rounded endpoint duration, false ambient/no-shock
-success, and partial output publication. Each control succeeds only when its
-specified native gate returns **FAIL/exit1**. Compilation failure, a crash or
-missing output is not counted as successful detection. The actual production
-header/test sources are hash-checked unchanged. Mutation logs and process
-receipts live only in the explicitly requested fresh output directory; none
-of these altered headers is a production source or a reference solution.
+success, and partial output publication. Canonical query controls recompute
+Cartesian norms for sampling or motion, bypass either motion radius check
+or the sample epoch check, clamp exterior sample radii, or omit ray prescaling.
+Each control succeeds only when compilation succeeds and its specified C++
+case returns **FAIL/exit1**. The harness verifies the production header and
+test source hashes and writes mutation copies, logs, and process receipts to
+the requested fresh output directory.

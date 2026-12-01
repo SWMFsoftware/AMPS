@@ -144,6 +144,7 @@ class Step:
     reader    converts the step's report into TestRecords (test steps only).
     runner    label shown for this step's tests (script or command name).
     long      skipped by --quick.
+    extended run only when explicitly selected with --only.
     make_dirs directories created before the step (native --test-json parents).
     """
     name: str
@@ -157,6 +158,7 @@ class Step:
     env: Dict[str, str] = field(default_factory=dict)
     pre: Optional[Callable[[TextIO], int]] = None
     make_dirs: List[Path] = field(default_factory=list)
+    extended: bool = False
 
 
 @dataclass
@@ -279,7 +281,8 @@ def reader_srcsep_run_tests(report_dir: Path) -> Reader:
     report_dir/test-run.log in which each test starts with a timestamped
     ``] RUN ... --test ID`` (native registry) or ``--case ID`` (validation
     case) line; a failed test's sections are copied to its own log.  Its
-    report_dir/individual/<ID>/<ID>.json is listed as evidence."""
+    report_dir/individual/<ID>/<ID>.json or the linked portfolio's
+    srcsep-tests.json is listed as evidence."""
     def read(ctx: StepContext) -> List[TestRecord]:
         payload = read_json(report_dir / "srcsep-tests.json")
         shared = report_dir / "test-run.log"
@@ -290,9 +293,15 @@ def reader_srcsep_run_tests(report_dir: Path) -> Reader:
         for item in payload.get("results", []):
             test_id = str(item.get("id", "?"))
             status = normalize_status(item.get("status"))
-            evidence = [str(path) for path in
-                        (report_dir / "individual" / test_id / f"{test_id}.json",)
-                        if path.is_file()]
+            case_directory = report_dir / "individual" / test_id
+            # Registered portfolio cases such as Extended IV06 use the
+            # validation runner's aggregate filename. Link its labeled result
+            # and metrics alongside the nightly record in the same way as
+            # native per-ID reports.
+            evidence = [str(path) for path in (
+                case_directory / f"{test_id}.json",
+                case_directory / "srcsep-tests.json",
+            ) if path.is_file()]
             log, line = str(shared), 0
             if status in ("FAIL", "ERROR"):
                 log, line = extract_marked_sections(ctx, test_id, shared, lines)
@@ -1064,6 +1073,60 @@ def reader_required_bracket_text(required_ids: Sequence[str]) -> Reader:
     return read
 
 
+def reader_finite_wave_reports(layout: Dict[str, Sequence[str]], *,
+                               extended_fail_fast: bool = False) -> Reader:
+    """Read each declared FWE report and retain the strict/sanitizer verdicts.
+
+    The shell runner prints its fresh evidence directory once. Follow that
+    run's files directly so a skipped or missing case in one build cannot be
+    covered by PASS in the other build or by an older result on disk.
+    """
+    def read(ctx: StepContext) -> List[TestRecord]:
+        prefix = "Finite-wave-energy reports: "
+        lines = ctx.step_log.read_text().splitlines()
+        directories = [Path(line[len(prefix):]) for line in lines
+                       if line.startswith(prefix)]
+        if len(directories) != 1:
+            raise ResultsUnavailable("expected one fresh finite-wave-energy report directory")
+        root = directories[0]
+        records = []
+        for build, identifiers in layout.items():
+            path = root / build / "results.json"
+            # A verified strict FAIL or ERROR aborts Extended before the
+            # sanitizer can consume the same keyed ensemble. Preserve that
+            # verdict while distinguishing the deliberate unlaunched layout
+            # from a missing report after an otherwise successful run.
+            if (extended_fail_fast and build == "extended-sanitized" and ctx.exit_code
+                    and not path.exists() and any(record.status in ("FAIL", "ERROR") for record in records)
+                    and "Extended FWE22 stopped before sanitized build" in lines):
+                records.extend(ctx.record(identity, "SKIP", f"{build}: strict prerequisite failed")
+                               for identity in identifiers)
+                continue
+            try:
+                rows = read_json(path)["results"]
+                by_id = {row["id"]: row for row in rows}
+                if len(rows) != len(by_id) or not by_id.keys() <= set(identifiers):
+                    raise ResultsUnavailable(f"duplicate or unexpected ID in {path}")
+            except (ResultsUnavailable, KeyError, TypeError) as error:
+                for identity in identifiers:
+                    records.append(ctx.record(identity, "ERROR", f"{build}: {error}"))
+                continue
+            for identity in identifiers:
+                row = by_id.get(identity, {})
+                status = normalize_status(row.get("status"))
+                message = row.get("message", "required source callback did not report")
+                artifacts = row.get("artifacts", [])
+                if not isinstance(artifacts, list):
+                    status, message, artifacts = "ERROR", "invalid artifact list in report", []
+                if status == "SKIP":
+                    status = "ERROR"
+                    message = "required source callback was not exercised: " + str(message)
+                records.append(ctx.record(identity, status, f"{build}: {message}",
+                                          evidence=[str(path), *artifacts]))
+        return records
+    return read
+
+
 _MAKE_IGNORED = re.compile(r"^make(?:\[\d+\])?: \[.*\] Error (\d+) \(ignored\)")
 
 
@@ -1209,6 +1272,8 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
     test procedures must be added here (with a reader) when developed."""
     run_tests = out / "run-tests"
     pd_json = out / "pd-mover.json"
+    finite_wave_layout = read_json(
+        AMPS_ROOT / "srcSEP/test/finite_wave_a4_report_layouts.json")["source"]
     return [
         build_step("test/sep_reduced_front__field_line"),
         Step("material-background",
@@ -1490,6 +1555,23 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
              reader=read_bracket_text,
              runner="srcSEP/test/run_resonant_collision_tests.sh",
              namespace="srcsep-registry"),
+        Step("finite-wave-energy",
+             "stopped references, constrained one-particle jumps and shared "
+             "cell scheduling checks in strict and ASan/UBSan builds",
+             [["make", "-C", "srcSEP", "test-finite-wave-energy-unit"]],
+             reader=reader_finite_wave_reports(finite_wave_layout),
+             runner="srcSEP/test/run_finite_wave_energy_tests.sh",
+             namespace="srcsep-registry",
+             env={"SRCSEP_REPORT_DIR": str(out / "finite-wave-energy")}),
+        Step("finite-wave-energy-extended",
+             "FWE22 finite-weight convergence with frozen independent W1 evidence",
+             [["make", "-C", "srcSEP", "test-finite-wave-energy-extended"]],
+             reader=reader_finite_wave_reports({
+                 "extended-strict": ("FWE22",), "extended-sanitized": ("FWE22",),
+             }, extended_fail_fast=True),
+             runner="srcSEP/test/run_finite_wave_energy_tests.sh",
+             namespace="srcsep-registry", long=True, extended=True,
+             env={"SRCSEP_REPORT_DIR": str(out / "finite-wave-energy-extended")}),
         Step("frozen-collision-transaction",
              "prepare-only frozen-wave accepted proposal batching, canonical provenance, nonnegative magnetic budgets and total/roundoff ledgers; no PIC commit or coupled-CTMC claim",
              [["make", "-C", "srcSEP", "test-frozen-collision-transaction-unit"]],
@@ -1520,12 +1602,17 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
                str(out / "source-native")]],
              reader=reader_srcsep_run_tests(out / "source-native"),
              runner="srcSEP/test/run_tests.py", namespace="srcsep-registry"),
+        # FWE22 (Phase A4 finite-weight ensemble, over an hour per layout) is
+        # excluded here: the long routine runs it in every A4 layout through
+        # the MakefileTest/Table blocks SEP--A4-FWE22--*. run_tests.py refuses
+        # to exclude a Routine ID, so this cannot drop a nightly gate.
         Step("run-tests",
              "srcSEP/test/run_tests.py --all against the new executable: every "
              "test in the linked registry plus the CV/IV/XM/OV/EV validation "
-             "cases, each in an isolated process (does not rebuild AMPS)",
+             "cases, each in an isolated process (does not rebuild AMPS); "
+             "FWE22 runs in the long routine instead",
              [["python3", "srcSEP/test/run_tests.py", "--amps", "./amps", "--all",
-               "--output-dir", str(run_tests)]],
+               "--exclude", "FWE22", "--output-dir", str(run_tests)]],
              reader=reader_srcsep_run_tests(run_tests),
              runner="srcSEP/test/run_tests.py", namespace="srcsep-registry"),
         Step("pd-mover",
@@ -1894,6 +1981,10 @@ def write_junit(path: Path, app_label: str, runs: List[StepRun]) -> None:
                 parts.append(f'      <error message="{detail}"/>')
             elif record.status == "SKIP":
                 parts.append("      <skipped/>")
+            # A successful software diagnostic still carries its evidence
+            # scope, including when an operator reads only the nightly XML.
+            if record.message:
+                parts.append(f"      <system-out>{detail}</system-out>")
             parts.append("    </testcase>")
         parts.append("  </testsuite>")
     parts.append("</testsuites>")
@@ -1974,11 +2065,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
     if args.list:
         for step in steps:
-            flags = ("[long] " if step.long else "") + ("[check] " if step.kind == "check" else "")
+            flags = (("[long] " if step.long else "")
+                     + ("[extended] " if step.extended else "")
+                     + ("[check] " if step.kind == "check" else ""))
             print(f"{step.name:<22}{flags}" + " && ".join(shlex.join(c) for c in step.commands))
         return 0
 
-    selected = [s for s in steps if not args.only or s.name in args.only]
+    selected = [s for s in steps if (s.name in args.only if args.only else not s.extended)]
     if args.skip_build:
         selected = [s for s in selected if s.name != "build"]
     console = Console(None if args.dry_run else

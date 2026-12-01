@@ -36,6 +36,8 @@ long int Comet::RadialSimulation::MaximumParticlesPerCell=-1;
 long int Comet::RadialSimulation::SpeciesMinimumParticlesPerCell[PIC::nTotalSpecies]={0};
 long int Comet::RadialSimulation::SpeciesMaximumParticlesPerCell[PIC::nTotalSpecies]={0};
 int Comet::RadialSimulation::ParticleWeightLocked[PIC::nTotalSpecies]={0};
+int Comet::RadialSimulation::DaughterCarrierInitializationMode=
+    Comet::RadialSimulation::DaughterCarrierInitialization::MaximumDirectSource;
 int Comet::RadialSimulation::PopulationPolicySource[PIC::nTotalSpecies]={0};
 int Comet::RadialSimulation::PopulationClass[PIC::nTotalSpecies]={0};
 double Comet::RadialSimulation::EmergencyParticleBufferUtilization=-1.0;
@@ -3711,6 +3713,7 @@ void Comet::RadialSimulation::Initialize() {
   // cell grow in proportion to the logarithmic cell width and render the
   // 10^6 km Halley domain impractical at sub-metre surface resolution.
   double daughterWeightOverTimeStep=0.0;
+  std::vector<double> directWeightOverTimeStep(PIC::nTotalSpecies,0.0);
   for (int species=0;species<PIC::nTotalSpecies;species++) {
     if (Comet::Model::SurfaceProductionRate[species]>0.0) {
       PIC::ParticleWeightTimeStep::initParticleWeight_ConstantWeight(species);
@@ -3744,6 +3747,7 @@ void Comet::RadialSimulation::Initialize() {
       }
       SetWeightOverTimeStep(species,weightOverTimeStep,
           PIC::Mesh::mesh->rootTree);
+      directWeightOverTimeStep[species]=weightOverTimeStep;
       if (weightOverTimeStep>daughterWeightOverTimeStep)
         daughterWeightOverTimeStep=weightOverTimeStep;
     }
@@ -3754,14 +3758,71 @@ void Comet::RadialSimulation::Initialize() {
     std::abort();
   }
 
-  // Give every non-source daughter the same conservative W/dt carrier rate.
-  // Its actual block weight remains species- and block-dependent because it
-  // is this carrier rate multiplied by that species' local block timestep.
+  // Give every non-source daughter its initial W/dt carrier rate.  Its actual
+  // block weight remains species- and block-dependent because it is this
+  // carrier rate multiplied by that species' local block timestep.
+  //   MaximumDirectSource: the same conservative rate, the largest direct W/dt.
+  //   ReactionAncestors: the largest W/dt of the species' direct-source
+  //   ancestors, propagated through the positive-rate reactions of the active
+  //   network (max over reactants, fixed point; a species no reaction reaches
+  //   keeps the global value, it is never created).
+  std::vector<double> daughterCarrier(PIC::nTotalSpecies,
+      daughterWeightOverTimeStep);
+  if (Comet::RadialSimulation::DaughterCarrierInitializationMode==
+      Comet::RadialSimulation::DaughterCarrierInitialization::ReactionAncestors) {
+    std::vector<double> ancestor(directWeightOverTimeStep);
+    const ChemicalSolver::cReactionNetwork &network=Comet::Chemistry::GetNetwork();
+    for (int pass=0;pass<=PIC::nTotalSpecies;pass++) {
+      bool changed=false;
+      for (std::size_t reaction=0;reaction<network.GetReactionCount();reaction++) {
+        const ChemicalSolver::cReaction &entry=network.GetReaction(reaction);
+        if (!(entry.A>0.0)) continue;
+        double parentCarrier=0.0;
+        for (std::size_t term=0;term<entry.ReactantCount;term++)
+          parentCarrier=std::max(parentCarrier,
+              ancestor[network.GetReactantTerm(reaction,term).Species]);
+        if (!(parentCarrier>0.0)) continue;
+        for (std::size_t term=0;term<entry.ProductCount;term++) {
+          const int product=network.GetProductTerm(reaction,term).Species;
+          if (Comet::Model::SurfaceProductionRate[product]>0.0) continue;
+          if (parentCarrier>ancestor[product]) {
+            ancestor[product]=parentCarrier;
+            changed=true;
+          }
+        }
+      }
+      if (!changed) break;
+      if (pass==PIC::nTotalSpecies) {
+        if (PIC::ThisThread==0)
+          std::fprintf(stderr,"daughter carrier propagation did not converge\n");
+        std::abort();
+      }
+    }
+    for (int species=0;species<PIC::nTotalSpecies;species++)
+      if (!(Comet::Model::SurfaceProductionRate[species]>0.0) &&
+          ancestor[species]>0.0)
+        daughterCarrier[species]=ancestor[species];
+  }
   for (int species=0;species<PIC::nTotalSpecies;species++) {
     if (!(Comet::Model::SurfaceProductionRate[species]>0.0)) {
-      SetWeightOverTimeStep(species,daughterWeightOverTimeStep,
+      SetWeightOverTimeStep(species,daughterCarrier[species],
           PIC::Mesh::mesh->rootTree);
     }
+  }
+  if (PIC::ThisThread==0) {
+    std::printf("$PREFIX: radial initial carrier W/dt (daughter initialization=%s):",
+        Comet::RadialSimulation::DaughterCarrierInitializationMode==
+        Comet::RadialSimulation::DaughterCarrierInitialization::ReactionAncestors ?
+        "REACTION_ANCESTORS" : "MAXIMUM_DIRECT_SOURCE");
+    for (int species=0;species<PIC::nTotalSpecies;species++) {
+      char symbol[_MAX_STRING_LENGTH_PIC_];
+      PIC::MolecularData::GetChemSymbol(symbol,species);
+      std::printf(" %s=%.6e",symbol,
+          Comet::Model::SurfaceProductionRate[species]>0.0 ?
+          directWeightOverTimeStep[species] : daughterCarrier[species]);
+    }
+    std::printf("\n");
+    std::fflush(stdout);
   }
 #elif _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_GLOBAL_PARTICLE_WEIGHT_
   double daughterWeight=0.0;

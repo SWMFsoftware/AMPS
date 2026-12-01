@@ -112,12 +112,39 @@ class Bootstrap(unittest.TestCase):
         self.assertEqual((self.data / "PT/ref.dat").read_text(), "2\n")
         self.assertFalse((self.data / "PT/ref.dat.tmp").exists())
         self.assertTrue((self.root / "Tmp_AMPS_test/AMPS.prev").is_dir())         # TESTDIR/AMPS, as before
+        checkout = self.root / "Tmp_AMPS_test/AMPS"
+        self.assertEqual(git("rev-parse", "HEAD^", cwd=checkout), self.sha1)
+        self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=checkout), "false")
 
         # the download fails: the previous copy is used
         self.conf(REPOSITORY="file://" + str(self.t / "nowhere"))
         code, log, calls = self.night()
         self.assertEqual(calls[0].split()[:3], ["run", "--commit", sha2])
         self.assertIn("downloading AMPS failed", log)
+
+    def test_full_history_replaces_shallow_checkout(self):
+        url = self.amps.as_uri()
+        tip = commit(self.amps, {"master.txt": "second commit\n"})
+        git("checkout", "-qb", "nightly-branch", self.sha1, cwd=self.amps)
+        branch_tip = commit(self.amps, {"branch.txt": "nightly branch\n"})
+        git("tag", "baseline", self.sha1, cwd=self.amps)
+        git("checkout", "-q", "master", cwd=self.amps)
+
+        work = self.root / "Tmp_AMPS_test"
+        work.mkdir(parents=True)
+        git("clone", "--depth", "1", url, "AMPS", cwd=work)
+        self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=work / "AMPS"), "true")
+        self.conf(REPOSITORY=url, BRANCH="nightly-branch")
+
+        code, log, calls = self.night()
+        self.assertEqual(code, 0, log)
+        self.assertEqual(calls[0], "run --commit " + branch_tip)
+        checkout = work / "AMPS"
+        self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=checkout), "false")
+        self.assertEqual(git("rev-parse", "HEAD^", cwd=checkout), self.sha1)
+        self.assertEqual(git("rev-parse", "refs/remotes/origin/master", cwd=checkout), tip)
+        self.assertEqual(git("rev-parse", "refs/tags/baseline", cwd=checkout), self.sha1)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=work / "AMPS.prev"), tip)
 
     def test_lock_and_server_setting(self):
         self.conf(REPOSITORY="file://" + str(self.amps), UPDATE_SITE="no")
@@ -153,7 +180,7 @@ class Bootstrap(unittest.TestCase):
         self.assertIn("is taken (another routine is running); waiting for it up to 0.0005 h", log)
         self.assertIn("was still taken after 0.0005 h (another routine is running); routine long not run", log)
         # the nightly holding the lock finishes while the long routine waits
-        self.conf(REPOSITORY="file://" + str(self.amps), LOCK_WAIT_H="0.05")         # 3 min
+        self.conf(REPOSITORY="file://" + str(self.amps))
         lock = open(str(self.root / "nightly.lock"), "a")
         fcntl.flock(lock, fcntl.LOCK_EX)
         release = threading.Timer(1.5, lock.close)                                   # closing releases the flock
@@ -164,7 +191,7 @@ class Bootstrap(unittest.TestCase):
             release.cancel()
             lock.close()
         self.assertEqual(code, 0, log)
-        self.assertIn("waiting for it up to 0.05 h", log)
+        self.assertIn("waiting for it up to 10 h", log)
         self.assertEqual(calls[0], "run --commit {} --routine long".format(self.sha1))
 
 

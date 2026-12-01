@@ -99,6 +99,18 @@ struct Resonance {
 };
 Resonance EvaluateResonance(const Spectrum& spectrum,const Orbit& orbit,double wavePitch);
 
+struct ResonancePitchInterval {
+  Status status;
+  double lowerWavePitch=0.0;
+  double upperWavePitch=0.0;
+};
+// Geometric closure of one bin/helicity in wave-frame pitch. The interior
+// maps to that bin using the same RC scale as EvaluateResonance. The exact
+// edge is shared geometrically and requires a separate interface law.
+// This function makes no assertion about bin power or edge transmission.
+ResonancePitchInterval MapResonancePitchInterval(const Spectrum& spectrum,
+    const Orbit& orbit,Helicity helicity,std::size_t bin);
+
 // On one branch the diffusion tensor in (mu_B,p) is rank one and tangent to
 // C=E-u*p*mu_B. In (C,zeta=mu_wave), its particle measure is J dC dzeta,
 // J=Gamma*E_plasma*p_wave/c^2, and J*D_zetazeta=

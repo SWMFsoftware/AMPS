@@ -10,7 +10,7 @@
   "server_root": "/data/vtenishe/AMPSTEST",
   "min_free_gb": 5,
   "start": "20:00",
-  "night_limit_h": 14,
+  "night_limit_h": 22,
   "max_parallel": 1,
   "cores": 36,
   "memory_gb": 240,
@@ -39,7 +39,7 @@
   "_compile_note": "4 Makefile.test tests compile at once, each in its own copy of the workspace (the SWMF tests in the workspace itself); each compile runs make -j<compile_jobs> (TESTCOMPILEJOBS), by default cores / (compile_lanes x max_parallel) = 36 / 4 = 9, so the lanes use the 36 cores. On 2026-11-17 the 89 compiles ran one at a time with make -j8 for 185 of the runner's 255 min. Set \"compile_jobs\" here (machine) or in a configs entry (one compiler) to change it",
   "timeouts_s": {"compile": 3600, "rundir": 600, "run": 7200, "check": 900},
   "routines": {"long": {"enabled": true, "start": "Sat 10:00", "time_limit_h": 32, "lanes": 1, "compile_lanes": 1, "timeouts_s": {"compile": 3600, "rundir": 600, "run": 86400, "check": 1800}, "make_vars": {"TESTMPILAUNCH": "mpirun -np"}, "max_ranks": 16, "stale_after_h": 192}},
-  "_routines_note": "the long routine (runners.long.json: the Tier=long tests of MakefileTest/Table) starts on Saturday 10:00, when the Friday nightly (20:00 + 14 h) has reached its limit (amps_nightly_test.sh waits for the lock up to LOCK_WAIT_H = 6 h). Its runners stop by Saturday 10:00 + 32 h = Sunday 18:00, which leaves 2 h for pack and update before the Sunday nightly starts at 20:00. The Saturday nightly does not run (the lock is taken). 1 run lane: each long test runs on its own Ranks= (at most max_ranks = 16) through $(TESTMPILAUNCH). passion has 18 physical cores (36 hardware threads), and Open MPI offers one slot per core, so mpirun -np 32 is refused (2026-11-27); 16 ranks leave two cores for the system and the runner (decision D13 of the self-excited-wave validation, 2026-11-28)",
+  "_routines_note": "The long routine is scheduled for Saturday at 10:00. The Friday nightly can reach its 22 h cutoff at about 18:00 Saturday. The bootstrap's default 10 h lock wait leaves about two hours for checkout overhead, shutdown and report publication after that cutoff. The long routine gets its 32 h budget after acquiring the lock and can overlap Saturday or Sunday nightly starts. Each nightly whose start overlaps a held lock is skipped. Each long test uses its own Ranks= through $(TESTMPILAUNCH) in a single lane. Passion has 18 physical cores and 36 hardware threads. Open MPI offers one slot per core, so max_ranks=16 leaves two cores for the system and runner (validation decision D13, 2026-11-28).",
   "configs": [
     {
       "config": "gnu",

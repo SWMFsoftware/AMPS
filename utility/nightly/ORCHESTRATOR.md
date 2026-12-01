@@ -217,7 +217,7 @@ suite: `CORE-CHEMICAL-DATABASE-001`, whose `shared-protocol/result.json` checks 
 1. Take a lock (`flock {workdir}/lock`); if last night's run is still going, log it and exit. The `~/bin`
    script holds a lock of its own around the whole night (`$AMPSTEST/nightly.lock`), taken by every routine,
    so two routines never run at once on a machine: the nightly gives up when it is taken, another routine
-   waits for it up to `LOCK_WAIT_H` hours (default 6), then gives up.
+   waits for it up to `LOCK_WAIT_H` hours (default 10), then gives up.
 2. Resolve the plan (`amps-nightly plan`). Runners that are switched off or lack a capability or `var`
    produce their SKIPPED rows without running.
 3. For each runner, in file order:
@@ -250,7 +250,7 @@ suite: `CORE-CHEMICAL-DATABASE-001`, whose `shared-protocol/result.json` checks 
 
 **Starting the night (`bin/amps_nightly_test.sh`).** Cron starts the copy of this script in `~/bin`
 (installed with `amps-nightly install`; README "Installing the nightly on a machine"). It downloads AMPS
-(`git clone --depth 1` of the branch), updates the nightly's own SWMF_data copy (reset and cleaned every night:
+(full history of all remote branches and tags, with the configured branch checked out), updates the nightly's own SWMF_data copy (reset and cleaned every night:
 Makefile.test checks edit reference files in place), and runs `nightly_run.sh --commit <sha>` from the
 download, so the tool, `runners.json`, the machine files and the tested code are all the same commit; then
 `nightly_pack.sh` and, on the server, `nightly_update.sh`. `--commit` must be on the branch. The commits of
@@ -317,8 +317,10 @@ Runner order is shortest first, so most results exist even if the night runs lon
 The Moon regression (4 h, 8 ranks) and the Enceladus native/E3 runs stay off. They are long
 qualification runs, available through the `src/test` campaign `application-smoke`/`extended`.
 
-**Time.** Run one after another, the total is about 9–11 h, so it does not fit 22:30–08:00. Phase 1
-starts at 20:00 with an overall limit of 14 h. Phase 2 (§7) is what brings it back inside the night.
+On passion, the runners start in sequence at 20:00 and share a 22-hour overall
+limit. Each runner also has its own limit in `runners.json`. The Saturday long
+routine keeps its separate 32-hour budget and shares the host lock with the
+nightly.
 
 ## 6. Logs and the archive
 

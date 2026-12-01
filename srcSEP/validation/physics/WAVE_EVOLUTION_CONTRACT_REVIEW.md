@@ -113,7 +113,10 @@ declared exact without its additional statistical assumptions.
    Advance competing integrated hazards consistently, or explicitly document
    and converge a frozen-wave operator split. Never clip/skip a finite-budget
    event silently. P/mu/k resolution, statistical weight, step size and energy
-   ledgers require joint convergence tests.
+   ledgers require joint convergence tests. The collision half of this step
+   is planned in
+   [SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
+   (Track A).
 
 Use one authoritative bin-energy state and its exact edges. Any within-bin
 reconstruction and energy/action conversion is a numerical representation that

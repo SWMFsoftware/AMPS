@@ -589,7 +589,7 @@ Run=
 >>>@# Exercise the same fitter on archive rays. This event tests refusal of a fit on the SSE width boundary.
 >>>@OBS=srcSEP/test/cme_shock_evolution/observed_2020_11_29; PYTHONDONTWRITEBYTECODE=1 "$${AMPS_CME_PYTHON:-/usr/bin/python3}" srcSEP/test/cme_shock_evolution/regression.py check-archived-observations "$(TESTSEP--CME-shock-evolutionDIR)/observed-2020-11-29.json" --data "$(TESTSEP--CME-shock-evolutionDIR)/packed-observations.json" --sources "$$OBS/sources.json" --reference "$$OBS/observations.json" --issue 2026-11-24T12:00:00Z
 >>>@PYTHONDONTWRITEBYTECODE=1 "$${AMPS_CME_PYTHON:-/usr/bin/python3}" srcSEP/test/cme_shock_evolution/regression.py prepare "$(TESTSEP--CME-shock-evolutionDIR)/prepared.event" --data srcSEP/test/cme_shock_evolution/observations.json --issue 2026-10-06T03:10:00Z --legacy
->>>cd "$(TESTSEP--CME-shock-evolutionDIR)" && $(MPIRUN) ./amps --test CME
+>>>cd "$(TESTSEP--CME-shock-evolutionDIR)" && $(MPIRUN) ./amps --test CME01
 >>>@touch "$(TESTSEP--CME-shock-evolutionDIR)/shock-trace.completed"
 >>>@echo "test_SEP--CME-shock-evolution_run... done" >> test_SEP--CME-shock-evolution.diff
 
@@ -857,6 +857,132 @@ Check=
 >>>-@perl srcSEP/test/event_2013_04_11/score_observations.pl srcSEP/test/event_2013_04_11/observations.csv $(TESTSEP--event-2013-04-11-long--FTE-DmumuDIR)/PT/plots $(TESTSEP--event-2013-04-11-long--FTE-DmumuDIR)/observation-score fte-dmumu && cat $(TESTSEP--event-2013-04-11-long--FTE-DmumuDIR)/observation-score.txt
 >>>@ls -l test_SEP--event-2013-04-11-long--FTE-Dmumu$(TESTSEP--event-2013-04-11-long--FTE-Dmumu-REF).diff
 >>>@echo Test SEP--event-2013-04-11-long--FTE-Dmumu has finished: `date`
+<#
+
+-------------------------------------------------------------------------------
+
+srcSEP Phase A4 FWE22 (srcSEP/test/README.md, "Phase A4 shared cells"): the finite-weight convergence ensemble of
+the shared-cell event engine against the frozen independent W1 reference, in the four layouts the A4 exit gate
+requires: strict and ASan/UBSan source builds, native one and two ranks. Each takes over an hour, so all are
+Tier=long. A4's routine tests (FWE01-FWE21, FWE23) run every night in the srcSEP runner instead.
+
+#>
+Name=SEP--A4-FWE22--source
+Family=sep-long
+Tier=long
+Ranks=1
+Time=300
+
+Compile=
+>>>@echo "test_SEP--A4-FWE22--source_compile..." > test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+>>>@# No AMPS build: srcSEP/test/run_finite_wave_energy_tests.sh --extended compiles its own strict and ASan/UBSan
+>>>@# standalone FWE executables (C++11, -O1 -g) from this checkout during the run stage.
+>>>@echo "test_SEP--A4-FWE22--source_compile... done" >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+
+Rundir=
+>>>@echo "test_SEP--A4-FWE22--source_rundir..." >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+>>>rm -rf $(TESTSEP--A4-FWE22--sourceDIR)
+>>>mkdir -p $(TESTSEP--A4-FWE22--sourceDIR)/reports
+>>>@echo "test_SEP--A4-FWE22--source_rundir... done" >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+
+Run=
+>>>@echo "test_SEP--A4-FWE22--source_run..." >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+>>>@echo Test test_SEP--A4-FWE22--source has started: `date`
+>>>@# Phase A4 FWE22, the frozen keyed finite-weight ensemble, in the strict source build and then, only after a
+>>>@# strict PASS, under ASan/UBSan (about 75 min and 4 h on passion). The runner verifies the committed W1 reference
+>>>@# (srcSEP/validation/physics/a4_w1_reference) against the qualified header before each build draws. Ranks=1:
+>>>@# both builds are single-process. Tier=long: the nightly never runs it (over an hour).
+>>>-cd $(TESTSEP--A4-FWE22--sourceDIR) && SRCSEP_FWE22_REFERENCE_DIR=$(PTDIR)/srcSEP/validation/physics/a4_w1_reference SRCSEP_REPORT_DIR=$$PWD/reports SRCSEP_FWE22_PYTHON="$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" sh $(PTDIR)/srcSEP/test/run_finite_wave_energy_tests.sh --extended > run.log 2>&1
+>>>@echo "test_SEP--A4-FWE22--source_run... done" >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+
+Check=
+>>>@echo "test_SEP--A4-FWE22--source_check..." >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+>>>@# PASS: the strict and the sanitized report both hold FWE22 PASS against the compiled W1 reference, and both CSVs
+>>>@# equal the A4 closure strict replay byte for byte (srcSEP/test/check_fwe22_layout.py; a reproducibility baseline,
+>>>@# while the physics verdict is FWE22's own). A strict non-PASS stops the runner before the sanitized build, so its
+>>>@# report is then missing. Otherwise the .diff holds the check's one-line reason.
+>>>-@(D=$(TESTSEP--A4-FWE22--sourceDIR); R=`ls -d $$D/reports/srcsep-fwe.* 2>/dev/null | head -n 1`; \
+>>>if [ -z "$$R" ]; then echo "run_finite_wave_energy_tests.sh wrote no report directory, see $$D/run.log" > test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff; \
+>>>elif "$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" -B srcSEP/test/check_fwe22_layout.py --report source-strict 0 $$R/extended-strict/results.json --report source-sanitized 0 $$R/extended-sanitized/results.json > $$D/check.log 2> $$D/check.err; then : > test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff; \
+>>>else { [ -s $$D/check.err ] && cat $$D/check.err || echo "check_fwe22_layout.py failed without a reason, see $$D/run.log"; } > test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff; fi)
+>>>@ls -l test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
+>>>@echo Test SEP--A4-FWE22--source has finished: `date`
+<#
+
+#>
+Name=SEP--A4-FWE22--native-np1
+Family=sep-long
+Tier=long
+Ranks=1
+Time=90
+
+Compile=
+>>>@echo "test_SEP--A4-FWE22--native-np1_compile..." > test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff
+>>>@# The reduced field-line application in the nightly srcSEP runner's configuration (srcSEP/test/README.md,
+>>>@# "Phase A4 shared cells"): MPI only, no SPICE. -amps-test and -openmp are given explicitly because Config.pl
+>>>@# keeps both from an earlier test in the same tree. A4's routine output files are byte-identical in the MPI-only
+>>>@# and the OpenMP build (2026-11-30), and FWE22's check requires byte identity with the strict replay.
+>>>./Config.pl -application=test/sep_reduced_front__field_line -spice-path=nospice -amps-test=off -openmp=off
+>>>@$(MAKE) -j$(TESTCOMPILEJOBS) amps
+>>>@echo "test_SEP--A4-FWE22--native-np1_compile... done" >> test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff
+
+Run=
+>>>@echo "test_SEP--A4-FWE22--native-np1_run..." >> test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff
+>>>@echo Test test_SEP--A4-FWE22--native-np1 has started: `date`
+>>>@# Phase A4 FWE22, the frozen keyed finite-weight ensemble (32,768 paths at N = 8, 1,024 at N = 32 and 128), in
+>>>@# the native registry on Ranks= MPI ranks; every rank replays the whole ensemble into a private CSV (about 70 min
+>>>@# on passion). freeze_a4_w1.py first checks the committed W1 reference against the qualified header, then starts
+>>>@# the engine with SRCSEP_FWE22_REFERENCE_DIR set. Tier=long: the nightly never runs it (over an hour).
+>>>-cd $(TESTSEP--A4-FWE22--native-np1DIR) && "$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" -B $(PTDIR)/srcSEP/validation/physics/freeze_a4_w1.py --verify-qualified --evidence $(PTDIR)/srcSEP/validation/physics/a4_w1_reference --attempt 2 --qualified-header $(PTDIR)/srcSEP/util/sep_finite_wave_a4_w1_frozen.h --run-verified $(TESTMPILAUNCH) $(TESTSEP--A4-FWE22--native-np1RANKS) env OMP_NUM_THREADS=1 ./amps --test FWE22 --test-output $$PWD/artifacts --test-json $$PWD/results.json --test-junit $$PWD/results.xml > run.log 2>&1
+>>>@echo "test_SEP--A4-FWE22--native-np1_run... done" >> test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff
+
+Check=
+>>>@echo "test_SEP--A4-FWE22--native-np1_check..." >> test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff
+>>>@# PASS: FWE22 PASS on every rank against the compiled W1 reference, and every rank's CSV equal byte for byte to
+>>>@# the A4 closure strict replay (srcSEP/test/check_fwe22_layout.py; a reproducibility baseline, while the physics
+>>>@# verdict is FWE22's own). Otherwise the .diff holds the check's one-line reason.
+>>>-@(D=$(TESTSEP--A4-FWE22--native-np1DIR); "$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" -B srcSEP/test/check_fwe22_layout.py --report native-np1 $(TESTSEP--A4-FWE22--native-np1RANKS) $$D/results.json > $$D/check.log 2> $$D/check.err \
+>>> && : > test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff || { [ -s $$D/check.err ] && cat $$D/check.err || echo "check_fwe22_layout.py failed without a reason, see $$D/run.log"; } > test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff)
+>>>@ls -l test_SEP--A4-FWE22--native-np1$(TESTSEP--A4-FWE22--native-np1-REF).diff
+>>>@echo Test SEP--A4-FWE22--native-np1 has finished: `date`
+<#
+
+#>
+Name=SEP--A4-FWE22--native-np2
+Family=sep-long
+Tier=long
+Ranks=2
+Time=90
+
+Compile=
+>>>@echo "test_SEP--A4-FWE22--native-np2_compile..." > test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff
+>>>@# The reduced field-line application in the nightly srcSEP runner's configuration (srcSEP/test/README.md,
+>>>@# "Phase A4 shared cells"): MPI only, no SPICE. -amps-test and -openmp are given explicitly because Config.pl
+>>>@# keeps both from an earlier test in the same tree. A4's routine output files are byte-identical in the MPI-only
+>>>@# and the OpenMP build (2026-11-30), and FWE22's check requires byte identity with the strict replay.
+>>>./Config.pl -application=test/sep_reduced_front__field_line -spice-path=nospice -amps-test=off -openmp=off
+>>>@$(MAKE) -j$(TESTCOMPILEJOBS) amps
+>>>@echo "test_SEP--A4-FWE22--native-np2_compile... done" >> test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff
+
+Run=
+>>>@echo "test_SEP--A4-FWE22--native-np2_run..." >> test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff
+>>>@echo Test test_SEP--A4-FWE22--native-np2 has started: `date`
+>>>@# Phase A4 FWE22, the frozen keyed finite-weight ensemble (32,768 paths at N = 8, 1,024 at N = 32 and 128), in
+>>>@# the native registry on Ranks= MPI ranks; every rank replays the whole ensemble into a private CSV (about 70 min
+>>>@# on passion). freeze_a4_w1.py first checks the committed W1 reference against the qualified header, then starts
+>>>@# the engine with SRCSEP_FWE22_REFERENCE_DIR set. Tier=long: the nightly never runs it (over an hour).
+>>>-cd $(TESTSEP--A4-FWE22--native-np2DIR) && "$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" -B $(PTDIR)/srcSEP/validation/physics/freeze_a4_w1.py --verify-qualified --evidence $(PTDIR)/srcSEP/validation/physics/a4_w1_reference --attempt 2 --qualified-header $(PTDIR)/srcSEP/util/sep_finite_wave_a4_w1_frozen.h --run-verified $(TESTMPILAUNCH) $(TESTSEP--A4-FWE22--native-np2RANKS) env OMP_NUM_THREADS=1 ./amps --test FWE22 --test-output $$PWD/artifacts --test-json $$PWD/results.json --test-junit $$PWD/results.xml > run.log 2>&1
+>>>@echo "test_SEP--A4-FWE22--native-np2_run... done" >> test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff
+
+Check=
+>>>@echo "test_SEP--A4-FWE22--native-np2_check..." >> test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff
+>>>@# PASS: FWE22 PASS on every rank against the compiled W1 reference, and every rank's CSV equal byte for byte to
+>>>@# the A4 closure strict replay (srcSEP/test/check_fwe22_layout.py; a reproducibility baseline, while the physics
+>>>@# verdict is FWE22's own). Otherwise the .diff holds the check's one-line reason.
+>>>-@(D=$(TESTSEP--A4-FWE22--native-np2DIR); "$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" -B srcSEP/test/check_fwe22_layout.py --report native-np2 $(TESTSEP--A4-FWE22--native-np2RANKS) $$D/results.json > $$D/check.log 2> $$D/check.err \
+>>> && : > test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff || { [ -s $$D/check.err ] && cat $$D/check.err || echo "check_fwe22_layout.py failed without a reason, see $$D/run.log"; } > test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff)
+>>>@ls -l test_SEP--A4-FWE22--native-np2$(TESTSEP--A4-FWE22--native-np2-REF).diff
+>>>@echo Test SEP--A4-FWE22--native-np2 has finished: `date`
 <#
 
 -------------------------------------------------------------------------------

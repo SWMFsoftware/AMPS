@@ -127,6 +127,10 @@ SOURCE_SUITES: Dict[str, str] = {
     "finite-amplitude-study": "test-finite-amplitude-study-unit",
     "conservative-resampling": "test-conservation-resampling-unit",
     "resonant-collision": "test-resonant-collision-unit",
+    # The routine source suite and opt-in W1 ensemble use the same callbacks
+    # as the native FWE group.
+    "finite-wave-energy": "test-finite-wave-energy-unit",
+    "finite-wave-energy-extended": "test-finite-wave-energy-extended",
     # Bookkeeping only: frozen accepted proposals, deterministic magnetic/
     # total ledgers and whole-batch rejection. No production collision driver.
     "frozen-collision-transaction": "test-frozen-collision-transaction-unit",
@@ -167,7 +171,7 @@ SOURCE_SUITES: Dict[str, str] = {
 ANALYTICAL_IDS = {
     "CV01", "CV02", "CV03", "CV04", "CV05", "CV06", "CV07", "CV08",
     "CV09", "CV10", "CV11", "CV12", "IV01", "IV02", "IV03", "IV04",
-    "IV05", "IV06", "DXX01", "FTE01",
+    "IV05", "DXX01", "FTE01",
     "XM01",
     "PARKER01", "TURB01", "VAL01", "CROSS02",
     *(f"PARK{i:02d}" for i in range(1, 8)),
@@ -248,7 +252,7 @@ Examples:
      CV06-CV09 are extended stochastic/distribution campaigns. CV10-CV12 are
      bounded turbulence-advection, source-history, and energy-ledger checks.
 
-     Run all integrated manufactured cases through the linked application:
+     Run the integrated cases and legacy scalar IV06 diagnostic through the linked application:
 
        python3 test/run_tests.py --amps ../amps \
          --validation-case IV01 --validation-case IV02 \
@@ -256,8 +260,8 @@ Examples:
          --validation-case IV05 --validation-case IV06 \
          --output-dir test_output/IV01-IV06
 
-     These combine geometry/operators, moving grids and shocks, and nonlinear
-     wave feedback. They are required nightly cases in the validation plan.
+     IV01-IV05 are Routine manufactured checks. IV06 is an Extended software
+     diagnostic included in --all and available by explicit selection.
 
      Run the cross-model portfolio using its registered inputs:
 
@@ -1005,6 +1009,16 @@ def _run_all_tests(args: argparse.Namespace, output_dir: Path,
     discovery=create_native_work_directory(output_dir,"discovery")
     ids = _discover_all_ids(executable, args.model_args,discovery)
     validation_ids = _validation_case_ids()
+    # --exclude removes Extended IDs that a scheduled job runs instead (the
+    # nightly passes FWE22, which the long routine runs through
+    # MakefileTest/Table). It never removes a Routine ID: that would silently
+    # weaken the routine gate, so the routine check below refuses it.
+    excluded=set(getattr(args,"excluded",()) or ())
+    for test_id in sorted(excluded-set(ids)):
+        print(f"--exclude {test_id}: not in this executable's catalog; nothing to exclude")
+    if excluded&set(ids):
+        print("Excluded from --all (run by a scheduled job instead): "+", ".join(sorted(excluded&set(ids))))
+    ids=[test_id for test_id in ids if test_id not in excluded]
     individual = output_dir / "individual"
     individual.mkdir(parents=True, exist_ok=True)
     reports: List[Path] = []
@@ -1025,6 +1039,9 @@ def _run_all_tests(args: argparse.Namespace, output_dir: Path,
         try:routine_rows=dispatcher.parse_catalog(discovery_text)
         except ValueError as error:raise RunnerError(str(error)) from error
         routine_ids=[row["id"] for row in routine_rows]
+        refused=sorted(excluded&set(routine_ids))
+        if refused:
+            raise RunnerError("--exclude cannot remove Routine IDs: "+", ".join(refused))
         if routine_ids:
             routine_output=output_dir/"routine-required";routine_output.mkdir(parents=True,exist_ok=True)
             required_routine_exit,routine_report,routine_commands=_run_routine_tests(args,routine_output,routine_ids)
@@ -1219,22 +1236,30 @@ def _save_figure(figure: Any, stem: Path, formats: Sequence[str]) -> List[str]:
 
 
 def _plot_series(plt: Any, test_id: str, status: str, series: Tuple[Any, ...],
-                 stem: Path, formats: Sequence[str]) -> List[str]:
+                 stem: Path, formats: Sequence[str], *,
+                 scalar_iv06: bool = False) -> List[str]:
     (x_name, numerical_name, analytical_name, x, numerical, analytical,
      quantity, units) = series
     figure, axes = plt.subplots(
         2, 1, figsize=(8.5, 6.8), sharex=True,
         gridspec_kw={"height_ratios": [3.0, 1.25]})
     solution_axis, residual_axis = axes
+    # IV06 retains the historical CSV column names for compatibility. Both
+    # series come from the same scalar fixture, comparing dimensionless
+    # sum(mu) across the two controls as a function of time [s].
+    reference_label = "One-way control" if scalar_iv06 else f"Analytical ({analytical_name})"
+    model_label = "Two-way control" if scalar_iv06 else f"Numerical ({numerical_name})"
+    comparison_title = ("legacy scalar turbulence diagnostic" if scalar_iv06
+                        else "numerical and analytical solution")
     solution_axis.plot(x, analytical, color="black", linewidth=2.0,
-                       label=f"Analytical ({analytical_name})")
+                       label=reference_label)
     solution_axis.plot(x, numerical, color="#1565c0", linewidth=1.5,
                        marker="o", markersize=3.0,
-                       label=f"Numerical ({numerical_name})")
+                       label=model_label)
     y_label = quantity + (f" [{units}]" if units else "")
     solution_axis.set_ylabel(y_label)
     solution_axis.set_title(
-        f"{test_id}: numerical and analytical solution [{status}]")
+        f"{test_id}: {comparison_title} [{status}]")
     solution_axis.grid(True, color="0.85", linewidth=0.7)
     solution_axis.legend(frameon=False)
 
@@ -1246,7 +1271,8 @@ def _plot_series(plt: Any, test_id: str, status: str, series: Tuple[Any, ...],
     residual_axis.plot(x, residual, color="#c62828", linewidth=1.2,
                        marker="o", markersize=2.8)
     residual_axis.set_xlabel(x_name)
-    residual_axis.set_ylabel("model - reference" +
+    residual_axis.set_ylabel(("two-way minus one-way" if scalar_iv06
+                              else "model - reference") +
                              (f" [{units}]" if units else ""))
     residual_axis.grid(True, color="0.88", linewidth=0.7)
     figure.tight_layout()
@@ -1353,7 +1379,9 @@ def generate_plots(report: Dict[str, Any], report_path: Path, output_dir: Path,
         if series:
             outputs = _plot_series(
                 plt, test_id, str(result.get("status", "UNKNOWN")),
-                series, stem, formats)
+                series, stem, formats,
+                scalar_iv06=(test_id.upper() == "IV06" and
+                             result.get("release_status") == "diagnostic-only"))
             kind = "solution-series"
         else:
             outputs = _plot_metrics(plt, result, stem, formats)
@@ -1568,6 +1596,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--all", action="store_true",
                         help=("run every discovered test in an isolated process, "
                               "continuing after failures and printing a summary"))
+    parser.add_argument("--exclude", dest="excluded", action="append", default=[], metavar="ID",
+                        help=("with --all: do not run this Extended ID, because a scheduled job runs "
+                              "it elsewhere (e.g. FWE22 in the long routine); Routine IDs cannot be "
+                              "excluded; repeatable"))
     parser.add_argument("--suite", dest="suites", action="append", default=[],
                         choices=sorted(SOURCE_SUITES),
                         help="run a dependency-light Make suite; repeatable")
@@ -1644,6 +1676,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "--suite, --from-json, or --list")
     if args.all and (args.routine or args.tests or args.groups):
         raise RunnerError("--all cannot be combined with other native selectors")
+    if args.excluded and not args.all:
+        raise RunnerError("--exclude is valid only with --all")
     if args.routine and (args.tests or args.groups):
         raise RunnerError("--routine cannot be combined with --test or --group")
     if args.validation_all and args.validation_cases:

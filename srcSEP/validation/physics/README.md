@@ -1,5 +1,66 @@
 # Controlled wave-physics studies
 
+## Finite-wave shared-cell verification
+
+The [Phase A4 plan](A4_SHARED_WAVES_PLAN.md) defines two-branch Lorentz
+rebuilds, one magnetic debit per event, the shared-bin energy and
+pseudomomentum ledgers, and residual optical depths in plasma-frame time.
+The independent planning model in `a4_shared_waves_reference.py` supplies
+the G1 occupation lattice and small G2/G3 event trees. The A4.8a freezer
+derives the F-gap and F-edge values, pitch and momentum moments, shared-bin
+precision regressions, F-ulp inputs, and FWE20 keys. Regenerate both files
+with the following command.
+
+```sh
+python3 -B srcSEP/validation/physics/freeze_a4_shared_waves.py \
+  --routine-header /tmp/sep_finite_wave_a4_frozen.h \
+  --routine-record /tmp/a4_routine_reference.json
+```
+
+Compare both outputs with the checked-in header and record. The routine
+callbacks verify the record and derivation inputs by SHA-256. Reference
+calculations require NumPy, SciPy and mpmath. FWE22 needs a separate
+A4.8b freeze with the independent W1 cumulant expansion,
+exact small-`N` calibration and target-size pilot and preflight described
+in the plan. The cumulants integrate the occupation-vector jump generator
+with `eps = 1/N`, and the count simulator samples its independent rates.
+Both reference implementations build without AMPS. To reproduce the
+reference qualification in a new evidence directory:
+
+```sh
+w1=$(mktemp -d /tmp/sep-w1-reference.XXXXXX)
+c++ -std=c++11 -O3 -shared -fPIC srcSEP/validation/physics/a4_w1_cumulants.cpp \
+  -o "$w1/cumulants.so"
+c++ -std=c++11 -O3 -shared -fPIC -fopenmp srcSEP/validation/physics/a4_w1_counts.cpp \
+  -o "$w1/counts.so"
+OPENBLAS_NUM_THREADS=1 python3 -B srcSEP/validation/physics/freeze_a4_w1.py \
+  --attempt 2 \
+  --cumulants "$w1/cumulants.so" --counts "$w1/counts.so" --evidence "$w1/evidence" \
+  --qualified-header "$w1/sep_finite_wave_a4_w1_frozen.h"
+```
+
+The program calibrates separate constants for each checkpoint and checks the
+local order, the held-out `N = 8` remainder against the `N = 4–7` fit, and
+strict ordering of the computed terms at `N = 32` and `N = 128`. It then
+uses disjoint attempt-2 streams at `alpha = 2.5e-10`. Run a new attempt
+in a fresh evidence directory to preserve existing histograms and decisions.
+`a4_w1_rejected_calibration.json` is the archived attempt-1 receipt.
+The accepted attempt-2 evidence is committed in
+[`a4_w1_reference/`](a4_w1_reference/README.md), with its provenance and
+checksums. FWE22 runs from it in the long routine.
+The compiled A4.8b deck binds accepted derivations and evidence files by
+SHA-256, and the standalone and linked FWE22 callbacks verify those files
+before scoring. The independent reference is scored against the expansion
+with the checkpoint allowance in the plan. The engine is scored against the
+exact small-size law and frozen finite-size ensembles with their specified
+six-standard-error bounds. The Extended source runner verifies the frozen
+reference and stops after the first failed layout. Check
+[STATUS.md](../../STATUS.md) for the latest
+result and preserved evidence. The source and MPI run commands are in the
+[test guide](../../test/README.md#phase-a4-shared-cells).
+
+## Warm parallel dispersion study
+
 These tools verify controlled wave-physics references: linear parallel
 proton–electron Maxwellian dispersion and finite-time relativistic Lorentz
 response in prescribed circular waves. They do not set production domain
@@ -13,6 +74,24 @@ independent benchmarks. It is a design, not an implemented finite-reservoir
 solver: fixed-W versus constrained drift, positivity, sharp spectral
 interfaces, finite-weight noise, combined event timing and physical versus
 canonical momentum must all be resolved before production qualification.
+
+[SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
+tracks the stopped FWE01–FWE03 benchmarks, the one-bin constrained kernel
+and its FWE04–FWE09 gates, and the legacy two-branch comparison work.
+FWE01–FWE03 exercise the independent stopped references and numerical
+harness. The FWE03 absolute time can be recomputed with
+`python3 -B srcSEP/validation/physics/recompute_fwe03_exit_time.py` from the
+repository root with `mpmath` installed. The plan and development status
+record the evidence and scope of each qualified phase. [Status](../../STATUS.md)
+
+The A3 contract specifies FWE10–FWE16 for sharp k-bin interfaces, empty bands,
+and the 90-degree gap. The independent fixture and reference header is
+reproduced by `python3 -B srcSEP/validation/physics/freeze_a3_two_bin_reference.py`
+with `mpmath`. Before writing the header, the script checks both represented
+transfers at every FWE14 source stencil against the signed SI ledgers and the
+two-mark RNG contract. The earlier parameter survey in
+`a3_two_bin_interface_reference.py` also needs `numpy` and runs a slower
+smooth-edge calculation. [A3 plan](A3_TWO_BIN_INTERFACE_PLAN.md)
 
 The source-owned finite-amplitude experiment is documented in
 [FINITE_AMPLITUDE_RESPONSE_STUDY.md](FINITE_AMPLITUDE_RESPONSE_STUDY.md).

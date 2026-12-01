@@ -517,12 +517,18 @@ nothing and qualify nothing.
 3. **Background of the first coupled case.** The approved Stage 12 SWCME1D
    `SHOCK_ONLY` material profile; see
    [the contract review](WAVE_EVOLUTION_CONTRACT_REVIEW.md).
-4. **Retained two-branch model.** A regression baseline only (CV10–CV12
-   audited and run routinely, IV06 rewritten with a computed resonance or
-   retired). It is not a production closure for self-excited waves.
+4. **Two-model maintenance.** Qualify the four-spectrum model for production
+   and maintain the legacy two-branch model for controlled cross-model
+   validation. Retain CV10–CV12 as audited software regressions and move the
+   scalar IV06 fixture to diagnostic use. Track B defines the paired
+   comparison work in the
+   [validation plan](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#64-paired-comparison-contract).
 
 The first implementation step is section 9 (a): the independent stopped
-benchmarks and negative controls of section 8.
+benchmarks and negative controls of section 8. Its detailed plan, and that of
+section 9 (b), is
+[SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
+(phases A1 and A2).
 
 Already fixed and **not** questions to reopen: magnetic-only storage and
 `E_wave=2 W`, four independent spectra, the real-wave QLT normalization,

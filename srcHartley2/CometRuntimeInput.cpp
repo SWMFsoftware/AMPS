@@ -250,6 +250,24 @@ bool ConfigureEmission(cAssignments &input,const std::string &key,int line,
         Comet::Brightness::GFactor::OxygenI1304DirectSUMER2001GroundJ2 :
         Comet::Brightness::GFactor::OxygenI1304LymanBetaBowenSUMER2001GroundJ2;
   }
+  else if (modelName=="NI_I_227_237NM_IUVS_1P66AU" ||
+      modelName=="NI_I_245_2555NM_IUVS_1P66AU") {
+    // Fe I / Ni I MAVEN/IUVS window models (i3_nife).  The core model accepts
+    // only its tabulated heliocentric distance (case 2, 1.66 AU).
+    if (speciesName!="NI")
+      return FailAt(*item,modelName+" requires species Ni",error);
+    model=modelName=="NI_I_227_237NM_IUVS_1P66AU" ?
+        Comet::Brightness::GFactor::NickelI227To237NmIUVSAt1p66AU :
+        Comet::Brightness::GFactor::NickelI245To2555NmIUVSAt1p66AU;
+  }
+  else if (modelName=="FE_I_227_237NM_IUVS_1P66AU" ||
+      modelName=="FE_I_245_2555NM_IUVS_1P66AU") {
+    if (speciesName!="FE")
+      return FailAt(*item,modelName+" requires species Fe",error);
+    model=modelName=="FE_I_227_237NM_IUVS_1P66AU" ?
+        Comet::Brightness::GFactor::IronI227To237NmIUVSAt1p66AU :
+        Comet::Brightness::GFactor::IronI245To2555NmIUVSAt1p66AU;
+  }
   else {
     In::Assignment scalar=*item;
     scalar.value=field[2];
@@ -345,11 +363,18 @@ bool ApplyCometBlock(const In::Block &block,const std::string &selectedCase,
     Comet::Model::ExtendedDistributionMode[species]=
         Comet::Model::ExtendedDistribution::Disabled;
   }
-  const char *parents[]={"H2O","CO","CO2"};
-  for (const char *symbol:parents) {
-    const int species=FindSpecies(symbol);
-    if (species<0) return Fail(std::string("runtime I3 input requires compiled species ")+symbol,error);
+  // Direct (surface) sources: every compiled species that has a
+  // source.<SPECIES>.* block, in compiled species order.  The I3 decks give
+  // H2O, CO and CO2; the i3_nife deck gives H2O, FeCO5 and NiCO4.  At least
+  // one source is required; source keys of a species that is not compiled
+  // are left unconsumed and rejected by Finish().
+  int directSourceCount=0;
+  for (int species=0;species<PIC::nTotalSpecies;species++) {
+    char symbol[_MAX_STRING_LENGTH_PIC_];
+    PIC::MolecularData::GetChemSymbol(symbol,species);
     const std::string prefix=std::string("source.")+symbol+".";
+    if (!input.Has(prefix+"distribution")) continue;
+    directSourceCount++;
     item=input.Take(prefix+"distribution",error);
     if (item==NULL || Upper(item->value)!="UNIFORM")
       return item==NULL ? false : FailAt(*item,"I3 direct sources require uniform distribution",error);
@@ -362,6 +387,8 @@ bool ApplyCometBlock(const In::Block &block,const std::string &selectedCase,
         !ReadPositiveDouble(input,prefix+"bulk_speed_m_s",
         &Comet::Model::SurfaceBulkSpeed[species],error,true)) return false;
   }
+  if (directSourceCount==0)
+    return Fail("the runtime comet input defines no source.<SPECIES>.* block",error);
 
   if (!ReadPositiveDouble(input,"collision.temperature_floor_k",
       &Comet::Physics::CollisionTemperatureFloor,error) ||
@@ -603,6 +630,21 @@ bool ApplyCometBlock(const In::Block &block,const std::string &selectedCase,
   bool lockDirect=false;
   item=input.Take("simulation.lock_direct_source_weights",error);
   if (item==NULL || !ParseBool(*item,&lockDirect,error)) return false;
+  // Initial carrier of the species without a direct source (RadialSimulation.h,
+  // DaughterCarrierInitialization).  Optional; absent = MAXIMUM_DIRECT_SOURCE,
+  // the behaviour of every deck written before 2026-11-30 (I3 included).
+  Comet::RadialSimulation::DaughterCarrierInitializationMode=
+      Comet::RadialSimulation::DaughterCarrierInitialization::MaximumDirectSource;
+  if (input.Has("simulation.daughter_carrier_initialization")) {
+    item=input.Take("simulation.daughter_carrier_initialization",error);
+    const std::string mode=Upper(item->value);
+    if (mode=="REACTION_ANCESTORS")
+      Comet::RadialSimulation::DaughterCarrierInitializationMode=
+          Comet::RadialSimulation::DaughterCarrierInitialization::ReactionAncestors;
+    else if (mode!="MAXIMUM_DIRECT_SOURCE")
+      return FailAt(*item,"simulation.daughter_carrier_initialization must be "
+          "MAXIMUM_DIRECT_SOURCE or REACTION_ANCESTORS",error);
+  }
 
   if (!ReadPositiveDouble(input,"simulation.emergency_buffer_utilization",
       &Comet::RadialSimulation::EmergencyParticleBufferUtilization,error) ||
@@ -732,11 +774,6 @@ bool ApplyCometBlock(const In::Block &block,const std::string &selectedCase,
     LoadedChemistryTableDigest+=text;
   }
 
-  double solarFluxCm2=0.0;
-  if (!ReadPositiveDouble(input,
-      "brightness.solar_lya_flux_1au_photon_cm-2_s-1",&solarFluxCm2,error))
-    return false;
-  Comet::Brightness::SolarLymanAlphaFlux1AU=solarFluxCm2*1.0e4;
   item=input.Take("brightness.velocity_domain_policy",error);
   if (item==NULL) return false;
   const std::string velocityPolicy=Upper(item->value);
@@ -749,12 +786,17 @@ bool ApplyCometBlock(const In::Block &block,const std::string &selectedCase,
   else return FailAt(*item,
       "brightness.velocity_domain_policy must be ABORT or EXCLUDE_AND_REPORT",error);
 
-  if (!ConfigureEmission(input,"brightness.emission.OH",0,error) ||
-      !ConfigureEmission(input,"brightness.emission.H",1,error)) return false;
-  // Further lines are optional and keep their input order, e.g. the O I
-  // 130.4-nm components brightness.emission.O_DIRECT_KVB2022, ...  Each
-  // record names its species and model explicitly; the key suffix is a label.
-  int lineCount=2;
+  // brightness.emission.OH and .H come first when present (lines 0 and 1, as
+  // in every I3 deck); a deck without OH or H (i3_nife) omits them.  Further
+  // lines keep their input order, e.g. the O I 130.4-nm components
+  // brightness.emission.O_DIRECT_KVB2022, ...  Each record names its species
+  // and model explicitly; the key suffix is a label.
+  int lineCount=0;
+  for (const char *key:{"brightness.emission.OH","brightness.emission.H"}) {
+    if (!input.Has(key)) continue;
+    if (!ConfigureEmission(input,key,lineCount,error)) return false;
+    lineCount++;
+  }
   for (const std::string &key:input.PendingWithPrefix("brightness.emission.")) {
     if (lineCount>=Comet::Brightness::MaxEmissionLines)
       return Fail("too many brightness.emission records",error);
@@ -762,13 +804,17 @@ bool ApplyCometBlock(const In::Block &block,const std::string &selectedCase,
     lineCount++;
   }
   Comet::Brightness::EmissionLineCount=lineCount;
+  if (lineCount==0)
+    return Fail("the I3 runtime model requires at least one brightness.emission record",error);
 
   // The O I solar fluxes are required by, and only accepted with, a model
   // that uses them; an unused irradiance record would otherwise read as if it
   // affected the archived run.
-  bool needsOxygenTriplet=false,needsLymanBeta=false;
+  bool needsOxygenTriplet=false,needsLymanBeta=false,needsLymanAlpha=false;
   for (int line=0;line<lineCount;line++) {
     const int model=Comet::Brightness::GFactorModel[line];
+    needsLymanAlpha=needsLymanAlpha ||
+        model==Comet::Brightness::GFactor::HydrogenLymanAlphaIKL2020;
     needsOxygenTriplet=needsOxygenTriplet ||
         model==Comet::Brightness::GFactor::OxygenI1304DirectKVB2022GroundJ2 ||
         model==Comet::Brightness::GFactor::OxygenI1304DirectSUMER2001GroundJ2;
@@ -779,6 +825,15 @@ bool ApplyCometBlock(const In::Block &block,const std::string &selectedCase,
       "brightness.solar_oi1304_triplet_flux_1au_photon_cm-2_s-1";
   const std::string lymanBetaKey="brightness.solar_lyb_flux_1au_photon_cm-2_s-1";
   double solarFluxCm2Value=0.0;
+  const std::string lymanAlphaKey="brightness.solar_lya_flux_1au_photon_cm-2_s-1";
+  if (needsLymanAlpha) {
+    if (!ReadPositiveDouble(input,lymanAlphaKey,&solarFluxCm2Value,error)) return false;
+    Comet::Brightness::SolarLymanAlphaFlux1AU=solarFluxCm2Value*1.0e4;
+  }
+  else if (input.Has(lymanAlphaKey)) {
+    const In::Assignment *unused=input.Take(lymanAlphaKey,error);
+    return FailAt(*unused,lymanAlphaKey+" requires H_LYA_IKL2020",error);
+  }
   if (needsOxygenTriplet) {
     if (!ReadPositiveDouble(input,oxygenKey,&solarFluxCm2Value,error)) return false;
     Comet::Brightness::SolarOxygen1304TripletFlux1AU=solarFluxCm2Value*1.0e4;

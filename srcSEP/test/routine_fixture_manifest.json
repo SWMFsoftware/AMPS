@@ -1,6 +1,6 @@
 {
   "schema": "srcsep-routine-fixtures-v1",
-  "scope": "All 223 Routine IDs with reviewed fixture routes",
+  "scope": "All 244 Routine IDs with reviewed fixture routes",
   "expected_ids": [
     "ARB01",
     "ARB02",
@@ -103,6 +103,28 @@
     "FTEM05",
     "FTEM06",
     "FTEM07",
+    "FWE01",
+    "FWE02",
+    "FWE03",
+    "FWE04",
+    "FWE05",
+    "FWE06",
+    "FWE07",
+    "FWE08",
+    "FWE09",
+    "FWE10",
+    "FWE11",
+    "FWE12",
+    "FWE13",
+    "FWE14",
+    "FWE15",
+    "FWE16",
+    "FWE17",
+    "FWE18",
+    "FWE19",
+    "FWE20",
+    "FWE21",
+    "FWE23",
     "INIT01",
     "INIT02",
     "INIT03",
@@ -111,7 +133,6 @@
     "IV03",
     "IV04",
     "IV05",
-    "IV06",
     "MJ01",
     "MJ02",
     "MJ03",
@@ -226,7 +247,7 @@
     "WN05",
     "WN06"
   ],
-  "routine_inventory_sha256": "f68241361ddaf17623c2300dadf671f5709cac6901fe9265ff2e2420fffed23f",
+  "routine_inventory_sha256": "b1dced37dee5431d0fa76f6e003aa0564825a7090b617225e0c716f931742b37",
   "fixtures": {
     "ARB01": {
       "kind": "native"
@@ -580,6 +601,72 @@
     "FTEM07": {
       "kind": "native"
     },
+    "FWE01": {
+      "kind": "native"
+    },
+    "FWE02": {
+      "kind": "native"
+    },
+    "FWE03": {
+      "kind": "native"
+    },
+    "FWE04": {
+      "kind": "native"
+    },
+    "FWE05": {
+      "kind": "native"
+    },
+    "FWE06": {
+      "kind": "native"
+    },
+    "FWE07": {
+      "kind": "native"
+    },
+    "FWE08": {
+      "kind": "native"
+    },
+    "FWE09": {
+      "kind": "native"
+    },
+    "FWE10": {
+      "kind": "native"
+    },
+    "FWE11": {
+      "kind": "native"
+    },
+    "FWE12": {
+      "kind": "native"
+    },
+    "FWE13": {
+      "kind": "native"
+    },
+    "FWE14": {
+      "kind": "native"
+    },
+    "FWE15": {
+      "kind": "native"
+    },
+    "FWE16": {
+      "kind": "native"
+    },
+    "FWE17": {
+      "kind": "native"
+    },
+    "FWE18": {
+      "kind": "native"
+    },
+    "FWE19": {
+      "kind": "native"
+    },
+    "FWE20": {
+      "kind": "native"
+    },
+    "FWE21": {
+      "kind": "native"
+    },
+    "FWE23": {
+      "kind": "native"
+    },
     "INIT01": {
       "kind": "native"
     },
@@ -602,9 +689,6 @@
       "kind": "validation"
     },
     "IV05": {
-      "kind": "validation"
-    },
-    "IV06": {
       "kind": "validation"
     },
     "MJ01": {

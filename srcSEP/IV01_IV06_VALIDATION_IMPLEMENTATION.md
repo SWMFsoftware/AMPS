@@ -1,4 +1,4 @@
-# IV01–IV06 integrated manufactured validation
+# IV01–IV05 integrated verification and the legacy IV06 diagnostic
 
 ## Common execution contract
 
@@ -6,9 +6,10 @@ All six cases are compiled into the selected srcSEP/AMPS application and
 advertised by its native test registry. `test/run_tests.py` first checks
 `--list-tests`, then supplies the reviewed SI configuration through the strict
 native argument manifest. The C++ callback publishes raw numerical evidence;
-case-local Python programs independently generate references; scoring reloads
-both files before creating authoritative JSON/JUnit metrics and PNG/EPS review
-figures. Missing or stale executables are errors, never local fallbacks.
+case-local Python programs generate reference files before the runner creates
+JSON/JUnit metrics and PNG/EPS review figures. The Extended IV06 fixture
+preserves its historical scalar checks and carries its diagnostic scope in
+its results. Missing or stale executables are errors.
 
 ## Implemented cases
 
@@ -24,9 +25,9 @@ figures. Missing or stale executables are errors, never local fallbacks.
 - **IV05:** production shock-trajectory endpoints plus continuously interpolated
   crossings for slow/fast moving shocks, stationary/moving frame controls,
   exact-node cases, and the CV09 DSA slope.
-- **IV06:** frozen, one-way, and two-way resonant turbulence controls linking
-  streaming, production-ledger wave growth, wave-dependent scattering,
-  saturation, and a closed particle/wave energy reservoir.
+- **IV06:** frozen, one-way, and two-way controls with prescribed growth into
+  a branch-integrated wave energy, fixed-momentum pitch scattering, and an
+  auxiliary scalar reservoir.
 
 ## Scope and interpretation
 
@@ -34,9 +35,8 @@ IV03 verifies the integrated manufactured residual assembly used by the
 field-line operators; it is not a grid-based replacement for production Monte
 Carlo transport. IV05 deliberately isolates shock crossing and frame logic;
 validation against a resolved time-dependent heliospheric shock remains a
-separate native/event campaign. IV06 uses a controlled prescribed early growth
-law so causal feedback and synchronization are testable independently of a
-particular physical instability closure.
+separate native/event campaign. IV06 exercises scalar software bookkeeping.
+The IV06 physics requirement remains open for the four-spectrum closure.
 
 ## Commands
 
@@ -52,6 +52,6 @@ python3 test/run_tests.py --amps /absolute/path/to/amps \
 ```
 
 The first command is only a warning-clean source/registry gate and reports the
-linked part as `SKIP` without `SEP_EXECUTABLE`. The other commands validate the
-actual linked application and require every case to produce its complete
-model/reference/report/figure evidence set.
+linked part as `SKIP` without `SEP_EXECUTABLE`. The other commands execute the
+linked application and require every requested case to produce its complete
+model/reference/report/figure artifact set.

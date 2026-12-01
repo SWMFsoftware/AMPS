@@ -97,7 +97,16 @@
       "id":"IV05","name":"Moving shock crossing and acceleration","group":"integrated-manufactured","runtime_class":"routine","entrypoint":"validation/cases/IV05/case.py","default_input":"validation/cases/IV05/input.json","description":"Verify moving/stationary shock frame equivalence, continuous crossing times, node coincidence, and DSA slope."
     },
     {
-      "id":"IV06","name":"Coupled self-generated turbulence feedback","group":"integrated-manufactured","runtime_class":"routine","entrypoint":"validation/cases/IV06/case.py","default_input":"validation/cases/IV06/input.json","description":"Verify the causal streaming-growth-scattering feedback with frozen, one-way, and two-way controls and an energy ledger."
+      "id": "IV06",
+      "name": "Legacy scalar turbulence feedback diagnostic",
+      "group": "integrated-manufactured",
+      "runtime_class": "extended",
+      "entrypoint": "validation/cases/IV06/case.py",
+      "default_input": "validation/cases/IV06/input.json",
+      "evidence_class": "legacy-software-regression",
+      "release_status": "diagnostic-only",
+      "report_label": "retired scalar implementation, not IV06 evidence",
+      "description": "Retain the prescribed scalar growth and fixed-momentum scattering control as a linked software regression."
     },
     {
       "id":"XM01","name":"Independent focused-transport PDE solver comparison","group":"cross-model","runtime_class":"extended","entrypoint":"validation/cases/XM01/case.py","default_input":"validation/cases/XM01/input.json","description":"Compare linked production focused transport with an independent conservative finite-volume solver for isolated and combined operators."

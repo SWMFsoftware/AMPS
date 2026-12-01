@@ -84,11 +84,12 @@ python3 test/run_tests.py --amps /path/to/amps --validation-all \
 ```
 
 CV02-CV12 share `linked_case_common.py` for strict native process/report
-verification. CV02-CV05 use `controlled_case_runner.py`; CV06-CV12 use
-`advanced_case_runner.py`; IV01-IV06 use `integrated_case_runner.py`; XM01-XM03
-use `cross_model_case_runner.py`. Their
-expected physics remains in separate case-local `reference_solution.py`
-programs. The shared C++ adapter calls the production Parker and focused-
+verification. CV02-CV05 use `controlled_case_runner.py`, CV06-CV12 use
+`advanced_case_runner.py`, IV01-IV06 use `integrated_case_runner.py`, and XM01-XM03
+use `cross_model_case_runner.py`. Case-local `reference_solution.py` programs
+record expected values. The Extended IV06 reference records the historical
+scalar controls, with the case's diagnostic scope attached to its report.
+The shared C++ adapter calls the production Parker and focused-
 transport/turbulence cores and is compiled into the requested AMPS application;
 it is not a substitute executable. CV09 explicitly remains a controlled
 shock-cycle test rather than a full resolved heliospheric shock campaign.

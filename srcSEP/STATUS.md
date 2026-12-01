@@ -16,10 +16,9 @@ the original requirements remain in
 
 ## Self-consistent turbulence decisions, 2026-11-28
 
-The user accepted four decisions for the self-excited (self-consistent)
-Alfvén-turbulence work. Nothing is implemented or qualified by them; the
-production preflight still rejects dependent scattering and local wave
-evolution.
+The user selected the following design and evidence requirements for
+self-excited Alfvén turbulence. Production preflight still rejects dependent
+scattering and local wave evolution while qualification is pending.
 
 1. **Coupling algorithm:** weighted native particles with the constrained
    interacting jump approximation; the phase-population finite-volume system
@@ -34,12 +33,767 @@ evolution.
    convergence at fixed physical density, and per-particle clocks keeping
    their residual optical depth. Open: the run-level policy after a typed
    Unresolved result.
-4. **Retained two-branch model:** a regression baseline only. CV10–CV12 are
-   to be audited against their original gates and run in the routine sep
-   runner; IV06 is to be rewritten with a computed resonance or retired.
+4. **Two-model maintenance:** qualify the four-spectrum model for production
+   runs and maintain the legacy two-branch model for controlled cross-model
+   validation. CV10–CV12 retain their original gates as legacy software
+   regressions. The scalar IV06 fixture has Extended diagnostic status
+   under B4. The first paired comparison is pending review of the legacy
+   representation, common case, and metrics.
 
-Next step, not started: the independent stopped benchmarks and negative
-controls of design section 8.
+Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
+linked gates. The user approved
+the RC/FCT-derived controlled proton fixture for the one-bin reference.
+The frozen pre-run contract records the
+FWE01 harmonic-tail error bound and the independent A2.6 discrete scale
+and Green-function convergence bounds. The plan now applies the particle
+weight once in the A2 represented-energy increment. The one-bin candidate
+stages transfers, clock and RNG in a private proposal. See the
+[SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md).
+Its audit found that the nightly `run-tests` step, which runs CV10–CV12 and
+IV06 with every other linked test, stopped after 0 s from 2026-11-24 on: the
+catalog parser rejected the descriptor ID `CME` (2a28f9b), which has no
+digit. The descriptor is now `CME01`; `--test CME` and `--test
+cme-shock-evolution` still select it.
+
+### Finite-wave-energy verification and scalar IV06 disposition
+
+Worktree based on `8f0b0344ddcb062d0c20d29b4a8aab8a71a4e188`. The source
+FWE01–FWE03 gate passed **3/3** in each of the strict C++11 and ASan/UBSan
+builds using `SRCSEP_REPORT_DIR=/tmp/srcsep-fwe-gate make -C srcSEP
+test-finite-wave-energy-unit`. Evidence is under
+`/tmp/srcsep-fwe-gate/srcsep-fwe.lO1lqp/`. An initial strict run identified a
+reversed expected mark in the independent clock probe. The failed report
+is in `srcsep-fwe.b76VYS/strict/` under the same root. Corrected probe
+results retain the frozen acceptance criteria.
+
+- FWE01 observed exit-time orders are `0.990521695534` and
+  `0.995281537627`. The finest absolute error is `0.001460075502 s`.
+  The coarsest hit fraction and exit-time mean differ from the discrete
+  references by `0.244` and `0.812` standard errors, respectively.
+- FWE02 returns wrong-drift hit probabilities `0.226404864250`,
+  `0.203396303864`, `0.184624105461` and an exactly closed fixture ledger.
+- FWE03 gives `P_r=0.292785493578126589` and
+  `T=1745.403390544174 s`. The two independent quadratures agree and the
+  depletion endpoint integrand approaches its finite limit
+  `6998.408470548036 s`. The fixture is controlled and uses no external data.
+
+The linked build used the maintained
+`./Config.pl -application=test/sep_reduced_front__field_line -spice-path=nospice -openmp=on`
+profile and `make -j20 amps` in a clean export with the worktree sources
+and local SWMF build dependencies. GCC is 9.4.0 and Open MPI is 4.0.3.
+`OMP_NUM_THREADS=1 mpiexec -n 1 ./amps --test-group FWE` and the same
+command on two ranks each passed **3/3**, with byte-identical CSV artifacts
+across both layouts and ranks. The evidence root
+`/tmp/sep-fwe-native.AQ8R3k/` contains the exact source and executable
+hashes, compiler/runtime configuration, build logs, and `a1-n{1,2}.json`
+and JUnit reports. The A1 executable SHA-256 is
+`dbe3cf1a1ba19a03a1d4a9f5f61806a2fd30598ec23177d34530f74e158b1a1b`.
+The linked catalog matched the 225-entry Routine manifest. Both
+`python3 -B srcSEP/test/test_routine_wiring.py` (**10/10**) and
+`python3 -B srcSEP/test/test_routine_fixtures.py` (**13/13**) passed.
+The independent RC01–RC06, FCT01–FCT09 and RWN01–RWN02 cases all passed
+with `make -C srcSEP -j3 test-resonant-collision-unit
+test-frozen-collision-transaction-unit test-real-wave-normalization-unit`.
+The bounded orchestrator step `finite-wave-energy` reported **3/3**.
+A1 qualifies the stopped harness and references.
+
+B4 classifies scalar IV06 as Extended in the native and Python registries.
+Explicit and aggregate runs retain the diagnostic label and the actual
+software test outcome. The separate IV06 physics requirement remains
+incomplete. Linked explicit IV06 passed **1/1** with
+`/usr/bin/python3 -B srcSEP/test/run_tests.py --amps
+/tmp/sep-fwe-native.AQ8R3k/amps-a1-first-export --validation-case IV06 --plot
+none --output-dir /tmp/sep-fwe-native.AQ8R3k/iv06-explicit`. That binary has
+SHA-256 `3c2e3aa698b957608d5171186ced77ff90f5ae6a26b3d0a7a94da63249fb0a28`.
+The preceding sandboxed attempt recorded an Open MPI control-socket error
+in `iv06-explicit-preflight/`. The linked result after MPI access was
+granted is labelled `legacy-software-regression`. The Python runner and
+nightly orchestrator passed **29/29** and **52/52** tests with
+`/usr/bin/python3 -B srcSEP/test/test_python_test_runner.py` and
+`python3 -B tools/test_sep_test_orchestrator.py`. The legacy model remains
+the comparator for a separate paired case. A bare linked `--test IV06`
+without a prepared input returns its labelled diagnostic SKIP at
+`/tmp/sep-fwe-native.AQ8R3k/iv06-no-input.json`.
+
+**A2 one-bin kernel.** The complete FWE01–FWE09 suite passed **9/9** in
+each of the strict and ASan/UBSan modes, and **9/9** in each linked one-
+and two-rank layout. There were zero final FAIL, SKIP or ERROR results in
+these FWE runs. The source command was
+`SRCSEP_REPORT_DIR=/tmp/srcsep-fwe-gate-a2 make -C srcSEP
+test-finite-wave-energy-unit`, with reports in `srcsep-fwe.qWZsRL/`.
+The first strict A2 report is retained in `srcsep-fwe.kkaQZl/jump-strict/`.
+Its FWE08 count assertion expected 18 checks while all 20 named checks
+executed with the correct outcome. The final assertion counts the 20
+declared checks.
+
+The A2 linked executable was rebuilt with the A1 profile and
+`make -j20 amps`. SHA-256
+`4d38608d434419a7971bf3b4a24a1e853d8dd797b3d07afd875c92d47f91fc21`.
+The same `OMP_NUM_THREADS=1 mpiexec -n {1,2} ./amps --test-group FWE`
+procedure produced `a2-n{1,2}.json`, JUnit, and rank-private CSVs in
+`/tmp/sep-fwe-native.AQ8R3k/`. All 10 CSVs were byte-identical across
+the rank layouts and ranks. The 231-entry Routine manifest matches the
+linked catalog with digest
+`da527d077028764bd8e31051eddcf907d42be55d417f809043a0fef24b0a7639`.
+Both routine Python suites passed again, 10/10 and 13/13. The command
+`python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build
+--only finite-wave-energy --output-dir /tmp/sep-fwe-native.AQ8R3k/fwe-orchestrator`
+reported 9/9. The 23 legacy turbulence core descriptors and their CLI and
+source contract checks passed with `make -C srcSEP test-turbulence-core-unit`.
+
+- FWE04 audited 65,536 events with both propagation branches and two
+  particle weights. Maximum actual energy and canonical pseudomomentum
+  residuals used 3.96% and 4.41% of their independent roundoff bounds.
+  The double-weighted debit failed the energy check.
+- FWE05 hit-probability orders were 1.98512 and 1.99630, with finest
+  absolute error `1.56944e-7`. FWE06 exit-time orders were 0.98474 and
+  0.99246, with finest absolute error `13.59810 s`. Coarsest Monte Carlo
+  differences were 0.800 and 1.282 standard errors. The independent
+  pre-run analysis is retained in `derive-a2-bounds.py` and
+  `a2-prerun-predictions.txt` in the evidence root.
+- FWE07 rejected the wrong drift on each mesh despite closing the energy
+  ledger. FWE08 passed all 20 named boundary and typed-failure checks,
+  including 23 exactly depleted accepted proposals. FWE09 reproduced
+  1,624 events through 4,872 cut/restore operations with zero differences.
+
+A2 qualifies the private one-bin collision approximation in its controlled
+domain on the declared fixture. The production preflight still rejects
+dependent scattering and local wave evolution. Spectral interfaces,
+shared-bin coupling and weight convergence, material/WKB chronology, native
+publication, and the paired legacy model comparison remain separate gates.
+
+#### Independent A1 audit
+
+FWE01–FWE03 each passed again under strict C++11, ASan/UBSan, and the
+source-matched linked executable on one and two MPI ranks. All four CSVs
+were byte-identical across the two layouts and MPI ranks. Independent
+70-digit harmonic and odd-harmonic sums reproduced the three normal-form and
+wrong-drift cases. An integrating-factor solution of the backward one-bin
+equation `((J d) T')' = -J/W` reproduced
+`P_r = 0.2927854935781265888408` and `T = 1745.40339054417363888 s`.
+The strict and sanitizer build logs, linked results, independent oracle, and
+probes are under `/tmp/sep-a1-audit.bGmYmN/`. The linked command selected
+`--test FWE01 --test FWE02 --test FWE03` with `OMP_NUM_THREADS=1`;
+`python3 -B srcSEP/test/test_routine_wiring.py` passed 10/10.
+
+- The declared A1 fixtures remain within the resolved domain of the stopped
+  sampler. A separate three-node probe exposed generic clock resolution
+  limits. A positive mark probability of approximately `8.67e-19` is below
+  the smallest keyed uniform draw, and a positive integrated hazard of
+  approximately `1.58e-30` leaves a unit residual unchanged. Both attempts
+  returned success in the audited revision.
+- Both FWE03 quadratures share an integrand. An isolated mutation that
+  doubled the affine wave constraint halved both exit-time results to
+  approximately `872.7017 s` while FWE03 still reported PASS. The independent
+  integrating-factor calculation confirms the current unmodified result.
+  This exposed a coverage gap for a common normalization error.
+- The routine manifest still includes CV10–CV12. The legacy turbulence
+  core and its CLI/source checks passed again with
+  `make -C srcSEP test-turbulence-core-unit` (23/23 descriptors).
+  Scalar IV06 remains Extended. The paired legacy/four-spectrum comparison
+  is still tracked in validation plan section 6.4.
+
+#### A1 and A2 review fixes
+
+The FWE01 sampler rejects either positive mark outside the keyed uniform
+grid and a positive cut that leaves the residual hazard unchanged. Rejection
+preserves state and RNG. The original sampler admitted all three controls.
+FWE02 now reconstructs `b(0) = 2 b(h) - b(2 h)` from the first two interior
+rate pairs. It recovers `1 J/s` on each mesh. Both FWE03 Green quadratures
+agree within `2e-19` relative with the separately integrated backward ODE
+value `1745.40339054417363888 s`. Doubling the affine constraint in the
+reference makes both ODE comparisons fail at `0.5` relative error.
+
+FWE04 exercises the staging audit with doubled stored and wire debits.
+FWE06 compares absolute plasma-time rates on each of the three meshes.
+The largest relative error is `4.58e-16` against `128` binary64 epsilons.
+FWE08 passes 28 boundary and failure checks, including six unequal-stencil
+cases across both branches and both finite empty-bin pauses. The largest
+unequal-stencil moment residual is `5.26e-6` of its roundoff bound. FWE09
+replays 1,624 events across 4,872 cuts with zero path differences and records
+clock-invariant violations as FAIL. The review's original strict metrics
+match numerically except for the expanded FWE08 check count and the replaced
+FWE02 drift metrics.
+
+The unmutated review control passed all six A2 cases. Each of its 11
+mutations exited 1 with at least one FAIL and zero ERRORs. FWE08 detected
+the swapped unequal stencil (M3) and the finite-pause random draw (M11).
+FWE06 detected the common `Gamma` time factor (M8). FWE09 reported FAIL for
+the halved deadline (M4) and re-anchoring at cuts (M5). The reviewed seed
+and all previously frozen tolerances were retained.
+
+FWE01–FWE09 passed **9/9** in strict C++11, **9/9** with ASan/UBSan, and
+**9/9** in each of the one-rank and two-rank native campaigns. All ten
+native CSV tables were byte-identical across the layouts and ranks. The
+orchestrator step passed **9/9**. RC, FCT and legacy turbulence source gates
+passed **6/6**, **9/9**, and **23/23**. Routine wiring, fixture protocol,
+and orchestrator unit tests passed **10/10**, **13/13**, and **52/52**.
+The documentation check detected pre-existing Python bytecode in the working
+tree. In a clean source export the documentation, warning, and sanitizer
+checks passed. Its optional static analyzer was skipped under GCC 9.4.
+
+The native catalog matches all 231 routine IDs, including CV10–CV12.
+Each of those three software regressions passed in the linked validation-case
+workflow. The explicit scalar IV06 diagnostic passed with its retirement
+label and remains Extended. Both legacy local-evolution selections exited
+through the production closure preflight. The original dated decisions
+are recorded separately from the subsequent direction to keep both models.
+The paired comparison and production qualification remain open.
+
+Evidence is under `/tmp/sep-fwe-review-fixes.XqNAHT/`. The isolated build
+uses AMPS `352d9f0c6f9d1572d6982f5cc636adfe8309398a` plus the FWE changes,
+GCC 9.4, Open MPI 4.0.3, and one OpenMP thread per rank. The compiled source
+copies match the working source. `source-and-exe-sha256.txt` records the
+source and executable hashes. No observational data are required for these
+controlled tests. Commands from the repository root, with the native
+configuration and MPI commands run in the isolated `AMPS` export:
+
+```sh
+campaign=/tmp/sep-fwe-review-fixes.XqNAHT
+SRCSEP_REPORT_DIR="$campaign/source" make -C srcSEP test-finite-wave-energy-unit
+make -C srcSEP test-resonant-collision-unit test-frozen-collision-transaction-unit test-turbulence-core-unit
+/usr/bin/python3 -B srcSEP/validation/physics/recompute_fwe03_exit_time.py
+python3 -B "$campaign/review-mutation/mutate.py"
+python3 -B srcSEP/test/test_routine_wiring.py
+python3 -B srcSEP/test/test_routine_fixtures.py
+python3 -B tools/test_sep_test_orchestrator.py
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build --only finite-wave-energy --output-dir "$campaign/orchestrator"
+make -C "$campaign/clean-doc/srcSEP" test-documentation-unit
+OMP_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/run_tests.py --amps "$campaign/AMPS/amps" \
+  --validation-case CV10 --validation-case CV11 --validation-case CV12 \
+  --validation-case IV06 --plot none --output-dir "$campaign/legacy"
+(cd "$campaign/AMPS" &&
+  ./Config.pl -install -application=test/sep_reduced_front__field_line -spice-path=nospice -openmp=on &&
+  make -j20 amps)
+cd "$campaign/AMPS"
+export OMP_NUM_THREADS=1
+for n in 1 2; do
+  mpiexec -n "$n" ./amps --test-group FWE --test-output "$campaign/native-n$n" \
+    --test-json "$campaign/native-n$n.json" --test-junit "$campaign/native-n$n.xml"
+done
+mpiexec -n 1 ./amps --list-tests
+timeout 20 mpiexec -n 1 ./amps --turbulence-source self-consistent-integrated --coupling off
+timeout 20 mpiexec -n 1 ./amps --turbulence-source self-consistent-spectral --coupling off
+```
+
+#### A3 signed sharp interfaces
+
+A3 adds private events for one orbit on one branch and helicity. Populated
+interfaces enforce continuity of `D dP/dzeta` for either pitch sign. A
+represented jump exchanges energy with its traversed bin only. Empty bands
+and the finite resonance gap reflect the trajectory. Shared-bin evolution,
+material coupling, and native publication remain A4–A6.
+
+The A2-only helper refactor passed the strict and ASan/UBSan source gates.
+FWE01–FWE09 match the clean `095c2e2` baseline in seeds, metrics, and CSV
+bytes. The independently generated A3.7 fixture header reproduces byte for
+byte from the approved binary64 orbit and 70-digit backward ODE and discrete
+solves. Its SHA-256 is
+`b7ed00ad143a3dac42e59d58c68b2734c86040c67b655b2deacb46cae2e3db2a`.
+The pre-run D3 decision fixes 16,384 F1 paths in each stochastic convergence
+case because the larger ensemble would add about 180 seconds of sanitized
+A2-equivalent staging before variable-bin overhead. The six-standard-error
+criterion and every deterministic bound remain as declared.
+
+Source-only FWE10 passed strict C++11 and ASan/UBSan without RC or the
+kernel linked. The CSV is byte-identical across those builds. An unsigned
+scale control trips the negative-pitch scale quadrature check while the
+mirror probability still agrees. The F6 and F7 absolute exit times are
+`160.638072700357 s` and `461.016593533455 s` respectively. The tiny positive
+landing smoke test retained the nonzero bin and returned `Unresolved` at
+the next rate preparation.
+
+The controlled A3 exit gate passed. FWE01–FWE16 passed 16/16 each in strict
+C++11, under ASan/UBSan, and in linked one- and two-rank AMPS runs. FWE01–FWE09
+match the clean A1/A2 baseline in seeds, metrics, and CSV bytes in each
+layout. All 17 native CSV files were byte-identical across ranks and layouts.
+The F1 kernel sampling in
+FWE11 and FWE12 completed 5,599,554 events per callback. The hit fraction
+was `1.35960` standard errors from the discrete prediction and the mean time
+was `0.02405` standard errors away. FWE14 accepted all 65,536 proposed
+events. FWE15 reached the sole stop on every one of its 4,096 paths per
+reflecting fixture. FWE16 compared 41,392 events across 124,176 cuts with
+zero replay differences. All 11 planted defects produced `FAIL` with no
+`ERROR`. The unmutated controls passed. RC, FCT, and legacy turbulence
+source gates passed 6/6, 9/9, and 23/23. Routine wiring, fixture protocol,
+and orchestrator unit checks passed 10/10, 13/13, and 52/52.
+
+The linked test catalog matched 238 routine IDs. The first linked run had
+a stale FWE15 object because the refreshed source retained its older
+timestamp. Its report was retained. The regenerated application's changed
+translation unit was recompiled before the final relink. The documentation
+gate passed in the isolated export. Its optional static analyzer was
+skipped under GCC 9.4.
+
+Campaign evidence is under `/tmp/sep-a3-implementation.PpJdON/`. The source
+base is `095c2e2` plus the A3 changes. The native fixture is configured
+with OpenMP enabled and uses one OpenMP thread per MPI rank. No external
+observational data enter the controlled gate. Commands from the AMPS root
+and its isolated native export are recorded below. `phase-gate.log` records
+the predecessor and MPI comparisons. `a3-native-final-sha256.txt` pins the
+source inputs and the built executable with SHA-256
+`369bfb6ba2d9fca1808efddd56bee40c7c3df9edfff48366029cc49d565366a0`.
+
+```sh
+campaign=/tmp/sep-a3-implementation.PpJdON
+SRCSEP_REPORT_DIR="$campaign/baseline/results" make -C "$campaign/baseline/srcSEP" test-finite-wave-energy-unit
+SRCSEP_REPORT_DIR="$campaign/refactor/results" make -C "$campaign/refactor/srcSEP" test-finite-wave-energy-unit
+python3 -B srcSEP/test/compare_fwe_predecessors.py "$campaign/baseline/results" "$campaign/refactor/results"
+/usr/bin/python3 -B srcSEP/validation/physics/freeze_a3_two_bin_reference.py
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build --only finite-wave-energy --output-dir "$campaign/orchestrator"
+python3 -B srcSEP/test/run_fwe_a3_mutations.py "$campaign/mutations-final" --jobs 6
+make -C srcSEP test-resonant-collision-unit test-frozen-collision-transaction-unit test-turbulence-core-unit
+python3 -B srcSEP/test/test_routine_wiring.py
+python3 -B srcSEP/test/test_routine_fixtures.py
+python3 -B tools/test_sep_test_orchestrator.py
+make -C "$campaign/AMPS/srcSEP" test-documentation-unit
+(cd "$campaign/AMPS" &&
+  ./Config.pl -install -application=test/sep_reduced_front__field_line -spice-path=nospice -openmp=on &&
+  make -j20 amps)
+for n in 1 2; do
+  (cd "$campaign/mpi-work-n$n" &&
+    OMP_NUM_THREADS=1 mpiexec -n "$n" "$campaign/AMPS/amps" --test-group FWE \
+    --test-output "$campaign/final-native-n$n" --test-json "$campaign/final-native-n$n.json" \
+    --test-junit "$campaign/final-native-n$n.xml")
+done
+python3 -B "$campaign/verify-results.py" "$campaign"
+```
+
+##### A3 review follow-up
+
+FWE11 now evaluates the fixed-wave stopped probability directly from RC's
+left and right rates. FWE14 retains the C6 staging guard check and adds
+direct partition-audit checks on a valid staged event and copies with a
+wrong bin label or stored debit. The freeze script independently checks
+both targets at 93 FWE14 source stencils. Regeneration reproduces the
+existing frozen header byte for byte.
+
+FWE15 now checks atomic rejection at the stiff interface with zero or one
+halving, and the unequal targets at pitch `7/8` and `63/64` with two
+halvings. It verifies the sole-stop probability by reverse reachability on
+the candidate rate graph, with the existing `1e-12` bound on the numerical
+solve. FWE16 classifies fixture setup exceptions as `ERROR` and path
+invariant violations as `FAIL`. The A3.9 runner requires each planted
+defect to fail its named assertion or reach its named kernel guard.
+
+The strict mutation campaign detected 12 of 12 defects, with nine named
+test assertions and three kernel guards. Disabling edge halving trips
+`edge_halving_two_pass`. With the unmodified kernel, the two halved rates
+agree with the independent edge formula to `2.93e-16` relative error, and
+the test-only redirected debit preserves the total magnetic change
+exactly. Separate controls that corrupt one RC rate, invalidate FWE16
+fixture setup, or violate replay produce `FAIL`, `ERROR`, and `FAIL`
+respectively.
+
+FWE15 profiling kept 4,096 paths per fixture and reproduced the original
+strict boundary CSV byte for byte. F3 contributed 16,887,504 of 19,213,996
+events. A separate 32-path F3 Callgrind profile attributed 87.2% of
+instructions to multi-bin preparation, including 37.9% to target staging.
+Profile evidence is under `/tmp/sep-a3-f9.1msvTC/`. The collision kernel,
+test sample sizes, and acceptance thresholds retain their existing values.
+
+The review campaign is under `/tmp/sep-a3-review-implementation.XsTICr/`.
+It uses GCC 9.4, Open MPI 4.0.3, and the same configured reduced-front SEP
+application with one OpenMP thread per rank. The compiled native
+validation source matches the checkout source byte for byte. The native
+executable SHA-256 is
+`ea7c20e892077b3f37866b5d94dc8931d3b70093063e2d6c14c8e05af9c6e039`.
+The orchestrated strict C++11 and ASan/UBSan runs and the linked one- and
+two-rank runs each passed all 16 callbacks. FWE01–FWE09 match the original
+clean `095c2e2` baseline in seeds, metrics, and CSV bytes in all four modes.
+All 17 native CSVs match byte for byte across layouts and ranks. The
+follow-up preserves A3 closure on the tested worktree. RC, FCT, and legacy
+turbulence source checks passed 6/6, 9/9, and 23/23. The routine wiring,
+fixture, and orchestrator tests passed 10/10, 13/13, and 52/52. The
+documentation gate passed its required checks. The optional `-fanalyzer`
+check was skipped because GCC 9.4 does not provide it. The final comparison
+is recorded in `phase-gate.log`.
+
+```sh
+campaign=/tmp/sep-a3-review-implementation.XsTICr
+/usr/bin/python3 -B srcSEP/validation/physics/freeze_a3_two_bin_reference.py
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build --only finite-wave-energy --output-dir "$campaign/orchestrator"
+python3 -B srcSEP/test/run_fwe_a3_mutations.py "$campaign/mutations-final" --jobs 6
+python3 -B "$campaign/check-review-controls.py" "$campaign"
+make -C srcSEP test-resonant-collision-unit test-frozen-collision-transaction-unit test-turbulence-core-unit
+python3 -B srcSEP/test/test_routine_wiring.py
+python3 -B srcSEP/test/test_routine_fixtures.py
+python3 -B tools/test_sep_test_orchestrator.py
+make -C "$campaign/AMPS/srcSEP" test-documentation-unit
+(cd "$campaign/AMPS" &&
+  ./Config.pl -install -application=test/sep_reduced_front__field_line -spice-path=nospice -openmp=on &&
+  make -j16 amps)
+for n in 1 2; do
+  (cd "$campaign/mpi-work-n$n" &&
+    mpiexec -n "$n" --output-filename "$campaign/mpi-stdout-n$n" \
+    /usr/bin/env OMP_NUM_THREADS=1 "$campaign/AMPS/amps" --test-group FWE \
+    --test-output "$campaign/native-n$n" --test-json "$campaign/native-n$n.json" \
+    --test-junit "$campaign/native-n$n.xml")
+done
+python3 -B "$campaign/verify-results.py" "$campaign"
+```
+
+##### Phase A4 shared-cell implementation
+
+The controlled Phase A4 gate remains open. The source and linked registries use
+FWE17–FWE21 and FWE23 for routine shared-cell cases. FWE22 is a separate
+Extended case. The clean A3 predecessor campaign is archived under
+`test_output/srcSEP/phase-a4.xNP5R4/baseline/`. This campaign uses source
+revision `41abac046188d2dcf7fdc753434ac621989e431d`, one OpenMP thread per rank,
+and a reduced-front AMPS build with `-openmp=on -spice-path=nospice`.
+FWE01–FWE16 passed 16/16 in strict C++11, under ASan/UBSan, and in native
+one- and two-rank runs. The final evidence manifest is
+`baseline/qualified-evidence.sha256`.
+
+The W1 reference calibration found rising scaled survivor remainders where
+the plan requires a non-increasing sequence from `N = 6` to `N = 8`.
+The first-checkpoint `N^4 |R_m|` values are 0.00154118, 0.00157737,
+and 0.00160554. The second-checkpoint `N^3 |R_v|` values are 13.03757,
+13.20890, and 13.48704. Carrying the expansion one order further still
+fails the scaled-remainder trend. The independent mean and Lyapunov
+equations agree with the leading cumulant coefficients to `1.21e-13`.
+The exact-law and expansion evidence is in `w1-reference/`, with
+`calibration.json`, `diagnostic.json` and `sha256.txt`.
+The global variance allowance gives 0.03585369 at `N=32, t1`, above the
+planning one-third-margin limit of 0.03241576. The actual target-size
+reference standard error remains unevaluated.
+
+The rejected calibration stops qualification before target-size reference
+generation or FWE22 engine scoring. The Extended source target reports
+FWE22 FAIL in strict and ASan/UBSan modes with `engine_sample=not_run`.
+Its evidence is in `extended-rejection-retry/`. Independent G1–G3
+tables regenerate byte for byte, and the shared-budget midpoint and
+depletion placement checks pass in isolated kernel probes. The strict
+and sanitizer probes each checked all 61,440 shared-budget lattice
+proposals. The FWE01–FWE16 candidate source evidence matches the clean
+baseline in strict and ASan/UBSan seeds, metric lexemes and CSV bytes.
+The combined routine source run reports 32 predecessor passes and 12
+prerequisite errors across its two compiler modes. The guarded linked
+runs on one and two MPI ranks each report 16 predecessor passes,
+six A4 prerequisite errors, and the FWE22 reference failure. The native
+predecessor metrics and CSVs also match the clean baseline on each rank.
+Evidence is in `final-source-verification.txt` and
+`final-native-verification.txt` under the campaign directory. The latest
+linked executable SHA-256 is
+`d03afd01b7c2483d2a27d753fa382fd263eaf05749c51021609e7317b9e02476`.
+The linked catalog matches all 244 routine IDs. FWE22 and the legacy IV06
+diagnostic are Extended. All twelve A4.10 source variants passed strict
+syntax checks. Their mutation detection runs remain unscored.
+RC, frozen collision transactions, and legacy turbulence passed 6/6,
+9/9, and 23/23 source callbacks, respectively.
+The routine fixture, wiring, orchestrator, and A4 comparison self-tests
+passed 13/13, 10/10, 54/54, and 8/8. The documentation gate passed in the
+isolated export. The working checkout's DOC03 check found existing Python
+bytecode caches under the 2013 event and Stage 13 studies.
+
+```sh
+campaign=test_output/srcSEP/phase-a4.xNP5R4
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build \
+  --only finite-wave-energy --output-dir "$campaign/routine-gate"
+python3 -B tools/sep_test_orchestrator.py --app srcsep --skip-build \
+  --only finite-wave-energy-extended --output-dir "$campaign/extended-rejection-retry"
+make -C srcSEP test-resonant-collision-unit test-frozen-collision-transaction-unit test-turbulence-core-unit
+python3 -B srcSEP/test/test_fwe_a4_predecessors.py
+python3 -B srcSEP/test/test_routine_fixtures.py
+python3 -B srcSEP/test/test_routine_wiring.py
+python3 -B tools/test_sep_test_orchestrator.py
+```
+
+For the linked rejection runs, configure a clean overlay of the modified
+sources with `./Config.pl -install -application=test/sep_reduced_front__field_line
+-spice-path=nospice -openmp=on` and run `make -j12 amps`. In a fresh
+working directory per MPI layout, run
+`OMP_NUM_THREADS=1 mpiexec -n N /path/to/amps --test-group FWE
+--test-output PATH --test-json PATH.json --test-junit PATH.xml` with
+`N=1` and `N=2`. These combined guard checks include Extended FWE22.
+The commands for eligible routine and Extended scoring are in the
+[test guide](test/README.md#phase-a4-shared-cells).
+
+[Plan and acceptance rules](validation/physics/A4_SHARED_WAVES_PLAN.md)
+
+##### Phase A4 code-review fixes
+
+- A rejected draining trial no longer labels an accepted shorter step as
+  depletion. The near-alignment fixture at `zeta = -0.99` retains
+  `9.56358e-11 J` after halving. The authoritative audit rejects a forged
+  zero budget using the maximum work across half an adjacent binary64
+  pitch interval. A stop beyond the current resonant component leaves a
+  reflecting boundary, and the branch still rejects a declared stop crossing.
+- FWE17 reconstructs energy, parallel momentum and both magnetic
+  representations from stored before/after states. It uses independent
+  operand tolerances and the specified 64 binary64 unit roundoffs for jump
+  moments. FWE20 requires K4 to disagree with the independent rates while
+  passing the ledger. It counts actual branch preparations to detect
+  a duplicate re-rating. FWE23 checks initialization rollback into a
+  populated cell. FWE21 checks the fixed-order long-double sum used by the
+  F-ulp clock fixture.
+- The mutation runner changes the relevant engine statements for K1–K7.
+  The signed-invariant mutation changes the published orbit, and the
+  duplicate preparation changes no reported re-rating key. All twelve
+  variants compile under strict C++11. Scientific detection awaits A4.8.
+- The checked-in routine manifest binds the metadata of all 244 linked
+  routine descriptors using SHA-256
+  `b1dced37dee5431d0fa76f6e003aa0564825a7090b617225e0c716f931742b37`.
+  FWE22 is an explicitly selected long-tier step and is skipped by
+  `--quick`.
+- The independent W1 derivation again rejects the prescribed trend. The
+  generated rejection header binds to the compact
+  [calibration receipt](validation/physics/a4_w1_rejected_calibration.json).
+  SHA-256 is `3ac4f87b7865e61bca28bb6b5a2cd28e70214d7da85da10a6c56472f1b9dde10`.
+  The standalone and native callbacks independently hash the relevant
+  files before using the verdict. The FWE22 orchestrator reports FAIL in
+  both source layouts before any engine draws.
+
+The isolated regression passes in strict C++11 and ASan/UBSan. The
+shared-budget probes each pass all 61,440 exact lattice proposals, both
+signed root placements and the midpoint ambiguity case. A direct probe
+of the independent ledger gives a bound fraction of 0.004851 for the
+valid half-step and `9.87e11` after deliberately clearing its residual.
+The check uses stored particle and bin states, so permissive engine
+receipts do not mask the defect. FWE01–FWE16 passed in strict and
+ASan/UBSan and matched the archived seeds, metric lexemes and CSV bytes.
+The source runs report six A4 prerequisite errors per build.
+
+Evidence and commands are under `test_output/srcSEP/a4-review-fixes/`.
+The repeated clean A3 MPI baseline retains both successful commands and
+exit codes under `baseline-native/qualified/`. The original failed MPI
+launch is recorded separately. The routine and orchestrator self-tests
+passed 14/14 (with the linked catalog enabled) and 54/54, respectively.
+The corrected reduced-front executable has SHA-256
+`1497dd67816ef6b0bc57cb96478128dcac513e7e8f4a149f3aad5073b947e70b`.
+With one OpenMP thread per rank, each linked run at one and two MPI ranks
+has 16 predecessor PASS with identical seeds, metric lexemes and per-rank
+CSV bytes, six A4 prerequisite ERROR, and one FWE22 reference FAIL. An
+altered copy of the calibration receipt produces FWE22 ERROR and
+`engine_sample=not_run`. These results are in
+`native/predecessor-comparison.log` and the individual native reports.
+
+##### Phase A4 separate reference freezes
+
+A4.8a gates FWE17–FWE21 and FWE23. Each callback recomputes the
+[routine record](validation/physics/a4_routine_reference.json) SHA-256
+`08ea123d2b5ad7e6264f3e4578ea539f406ad2c9c87a5840322f1c7ec687e394`
+and checks both derivation sources. The generated deck and record reproduce
+byte for byte. The F-edge transmission moments are
+`M1 = 0.00392225843847 s^-1`, `M2 = 0.000126770704953 s^-1`, and
+`sum q Delta p_parallel = 1.30472452225e-22 kg m s^-2`. The record also
+contains the F-edge stop sequence, the F-ulp represented inputs, FWE20
+keys 135, 4 and 119, and the depletion and halving cases. All six
+callbacks return ERROR before entering the engine for a tampered record.
+FWE23 passes when the W1 source directory is unavailable.
+The six routine cases pass in strict C++11 and ASan/UBSan. The largest
+of the three observed independent F-edge moment errors is `2.74e-16`
+against the `7.11e-15` bound, and FWE17's worst ledger bound fraction
+is 0.103324. FWE18 verifies that the positive sub-ULP residual stays
+positive and its following unrepresentable preparation rolls back.
+Each A4.10 mutation produces its named FAIL with the unmodified cases
+passing. Eleven variants violate a test assertion. The missing-rebase
+variant is rejected by the kernel's shared-anchor check. The full
+mutation report is in `test_output/srcSEP/a4-split/mutations/summary.json`.
+The reduced-front AMPS build (`41abac0` plus the A4 overlay, GNU 9.4.0,
+no SPICE, OpenMP enabled) passed all 22 routine FWE cases on one and two MPI
+ranks with one OpenMP thread per rank. The executable SHA-256 is
+`a53c2362edf26723492b230ed0139857f3eb2355ce2a55a9fa08379d8782b11f`.
+Predecessor seeds, metric lexemes, rank metrics and CSV bytes agree with
+the clean A3 baseline in both MPI layouts and in the strict and sanitizer
+source layouts. The routine orchestrator passed all 44 executions across
+the two source builds. The full A4 predecessor comparator passed on
+the combined source and native reports. Evidence is under
+`test_output/srcSEP/a4-split/`, including `a4-comparison.log` and
+`evidence.sha256`.
+
+A4.8b gates FWE22. Attempt 1 remains archived at the hash listed above.
+Attempt 2 reintegrates the cumulants and uses the archived exact laws
+after checking their generator digest. It passes the local-order,
+held-out `N = 8`, and strict term-ordering checks. An equal-term control
+fails the strict check. The
+two per-checkpoint constant vectors are
+`C_m = (0.00321107, 2.15102, 174.315)` and
+`C_v = (0.0640963, 28.7525, 933.238)`. The count oracle passes against the
+exact `N = 8` law with 125 depletion events in 65,536 replicas. At
+`alpha_2 = 2.5e-10`, the disjoint pilot freezes 16,777,216 replicas at
+`N = 32` and 33,554,432 at `N = 128`. The attempt's source, design and
+calibration evidence is in `test_output/srcSEP/a4-split/w1/`.
+All twelve simultaneous preflight bounds pass. The largest
+upper-bound-to-allowance ratios are 0.56560 at `N = 32` and 0.76766 at
+`N = 128`. The independent scoring-reference checks also pass, with
+maximum residual-to-limit ratios of 0.19534 and 0.11582, respectively.
+The installed W1 header verifies against attempt 2 at reference SHA-256
+`c5c6219a686809ab68dfd7b9db4b2fe1d8a779147bb5e5bc440c5aae79b17778`.
+The compiled asset check accepts the archive and rejects a modified
+`hist-4-128.npy`. The reference freeze is complete. FWE22's
+engine-ensemble scoring is still required for the Phase A4 exit gate.
+
+The user approved the twelfth-revision W1 rule and separate freezes, and
+accepted attempt 2 with the recorded review and staged-digest chronology.
+The closure campaign preserves the attempt-1 receipt and attempt-2 inputs.
+Its routine and Extended reports, build identities and closure decisions are
+collected in the [A4 closure record](../test_output/srcSEP/a4-closure.hh4rf2/CLOSURE.md).
+The final frozen source snapshot passed all 44 routine source executions and
+all 22 native routine cases on one and two ranks. The native catalog matches
+the 244-row manifest. FWE01–FWE16 match the qualified predecessor reports
+byte for byte under the A4 comparator, and all 12 planted mutations were
+detected. FWE20 audited 4,222,091 committed control events. Its largest
+ledger residual-to-bound ratio was 0.105. The Extended sequence starts with
+strict, then ASan/UBSan and native one and two ranks, proceeding only after
+each preceding layout passes. Phase A4 remains open until that sequence and
+its cross-layout comparison pass.
+
+Strict FWE22 passed with attempt 2 and seed `20261129`. The largest mean
+and scaled-variance errors were 1.134 and 1.455 standard errors. The final
+`N = 8` checkpoint counted 74 depletions in 32,768 replicas, within the
+exact acceptance interval of 26–125. At the user's request on 2026-11-29,
+the ASan/UBSan replay was stopped after about 63 minutes of its runtime.
+It produced no physics verdict. The Extended orchestrator records an ERROR
+for the missing sanitizer report. Neither native FWE22 layout was launched.
+The strict result and routine evidence remain archived and A4 is open.
+
+**A5 planning (2026-11-30).** The [phase plan](validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md)
+now specifies FWE29's forced L1-X trajectory, FWE31's per-event rate
+observations and the evidence required for both at closure. The planning
+command `/usr/bin/python3 -B srcSEP/validation/physics/a5_continuum_chronology_reference.py SX1 SL1X S9`
+reproduced all numerical output on two runs. The forced debit is
+`2.690679808e-11 J`; effective seed 64 exercises two RB firings with
+M's final optical depth `0.511091662`. The user requested implementation
+and testing on 2026-11-30. The D3/D12 clarifications, the A5.9 freeze and
+the A5 execution gates remain open.
+
+**A5 independent reference development (2026-11-30).** A5.1 implements
+the signed orbit and two-branch tensor finite-volume references in
+`sep_finite_wave_a5_reference`. A5.7 implements a separate finite-process
+simulator with a summed cell hazard, keyed replicas, and a rate-tree
+cache which falls back to the exact moment-matched geometry near
+depletion. The strict and ASan/UBSan continuum checks pass with identical
+reports. The finest R1 exit-time error is `4.228123e-4 s` and the
+midpoint-resistance mutant fails the analytic hit probability. The
+simulator's exact-law checks passed 7/7 at 65,536 replicas per case:
+the largest class discrepancy was 2.666 standard errors. The
+cached-rate control reached 16.788 standard errors in G4-D. The
+small-debit-distance limit agreed to `1.0e-6` relative on each branch.
+Strict and ASan/UBSan simulator outputs match on 256 replicas in each of
+six bounded replays. Leak checking was disabled for the sandbox.
+The [development commands](test/README.md#phase-a5-independent-reference)
+link only the independent C++ reference or simulator. The
+[exact-law results](../test_output/srcSEP/a5-reference-development-final/tree-summary.json)
+record class counts and exact binomial tails.
+The independent 8,192-replica pilot at each size proposes 14,043 and
+3,928 engine replicas for FWE26 at `N=64` and `N=256`, and 130,442
+for FWE30. The FWE30 signed lower limits for K10 are `9.425e-4` and
+`7.020e-4` for the plus and minus bins. No pilot path depleted a bin.
+The simulator measured 0.47–0.59 microseconds per event. The A4
+preparation-cost model gives 38–57 hours for unsharded strict FWE26 and
+23–35 hours for FWE30 before parallel scaling and job overhead. The
+[pilot report](../test_output/srcSEP/a5-reference-development-final/pilot-summary.json)
+and [cost calculation](../test_output/srcSEP/a5-reference-development-final/feasibility.json)
+provide the counts and assumptions for D9 review. A4 closure and the
+reviewed A5.9 freeze remain prerequisites for engine-dependent scoring.
+Two earlier exact-law reporting attempts hit a JSON serialization error
+before pilot sampling. The corrected report replayed the same tree seeds.
+
+**A5 code review (2026-11-30).** The plan records acceptance of the pilot
+sizing. The reference now exposes the four closed-form rates and targets
+and uses them in an independent X1 replay with an injected keyed-uniform
+source. Tests reproduce the two-event seed-64 witness, take a different
+mark at seed 0 and reject a uniform at a mark boundary. F2 now audits all
+generator columns across the three tensor meshes. The midpoint-resistance
+and diagonal-sink controls fail their respective named checks. The R1
+and F2 tests write per-mesh CSVs. All 18 F2 mesh comparisons pass against
+the Python reference, with a largest relative difference of `8.20e-11`.
+The two uniformization L1 errors are `9.32e-15` and `4.90e-16`, below the
+`64 eps_64` development bound. The formal bound remains an A5.9 output.
+The seven standalone exact-law ensembles and all three reviewed pilot
+ensembles reproduce their earlier raw samples byte for byte. The
+[review receipts](../test_output/srcSEP/a5-code-review.OOejyC/) preserve
+the mutant logs and the matching strict and sanitized simulator CSVs.
+The Python tree source is a required test dependency for the eventual
+A5 commit. The engine-side FWE27/FWE31 comparisons and the A5.9
+high-precision and tolerance freezes remain open.
+
+**A6 planning (2026-11-30).** The
+[native transaction draft](validation/physics/A6_NATIVE_TRANSACTION_PLAN.md)
+records the user's selection of FTE-Dmumu and the smooth Stage 12 upstream
+with explicit starting particles. It specifies native provider admission,
+rotating-field WKB, one atomic host publication, and live four-spectrum
+restart. A5 closure and isolated Stage 12 native admission are prerequisite
+gates. The draft records the remaining fixture, frame and layout decisions.
+The review revision specifies midpoint material coefficients and geometry,
+cooling-on, one particle clock convention and a certified cap window.
+Independent quadrature checks cover the closed-form WKB parcel and cap
+integrals and the gyrophase/time averages. The frame and cap proposals
+remain open for deck review.
+
+**A6 review follow-up (2026-12-01).** The draft now documents the
+native departure-sampling and chord-focusing limitations. It specifies a
+private midpoint view for each FTE-Dmumu material half-step, smooth
+provider focusing, and independent time and geometry budgets. The
+closed ray formulas and a cap reach bound in the radial material label
+were checked independently. Details are in the
+[A6 review record](validation/physics/A6_NATIVE_TRANSACTION_PLAN.md#11-review-record).
+The subsequent review added a pre-fold pitch check and staged substep
+limits, selected canonical-radius provider and trajectory queries, and
+specified native label encoding and chord error. The current Cartesian
+sampler's endpoint roundoff rejection was reproduced with the Stage 12
+profile. Native acceptance tests for these changes belong to A6.
+
+**A6.1 provider development (2026-12-01).** The shared SWCME core now
+accepts an authoritative radius and ray for Stage 12 sampling and
+radial deformation. `Event::sample_at_radius` checks the event epoch.
+`Profile::map_between_radii` checks both supplied radii and returns the
+deformation and Jacobian. The native label/time history must certify
+the arithmetic for these radii before calling the core.
+MAT1D08 passes 8,786 assertions, including both polarities and both
+closed endpoints, outward-rounded Cartesian projections, and atomic
+rejections at the adjacent exterior radii. The largest scaled map error
+is `2.70e-16` against the existing `512 eps_64` bound. The maintained
+SWCME routine passes 14/14, and the material core passes 10/10 with
+ASan/UBSan and sandbox leak detection disabled. Both builds report identical
+case metrics. The nine untouched cases and the original MAT1D08 metric
+reproduce the `1c8ba65` results. The mutation harness detects 12/12 compiled
+defects, including three endpoint regressions. The shared SEP material
+adapter passes 20/20 in each build. The first strict adapter attempt
+reported a source hash error after a concurrent README edit. The replay
+used the finished source snapshot. See the
+[provider evidence](../test_output/srcSEP/a6-provider.d25DW7/) and
+[commands](../test_output/srcSEP/a6-provider.d25DW7/commands.txt).
+A6 remains open. A5 closure precedes engine-dependent integration and
+isolated native admission. The scored deck, frame and clock bounds, and
+layout decisions remain in the [A6 plan](validation/physics/A6_NATIVE_TRANSACTION_PLAN.md#10-decisions-and-inputs-for-review).
+
+**A6.1 core review (2026-12-01).** MAT1D08 now passes 8,826 assertions.
+Subnormal and near-maximum rays produce the same sample and parcel map as
+the corresponding unit ray at both radius endpoints and both polarities.
+The prior fixture passes against the omitted-prescaling mutant. The extended
+fixture catches it through both sampling and mapping at each extreme. The
+mutation harness detects 16/16 compiled variants, including exterior-radius
+clamping, missing departure-radius coverage and missing event-time coverage.
+The SWCME routine passes 14/14 and the ASan/UBSan provider suite passes 10/10
+with leak detection disabled. The peak scaled map position error is
+`2.704360192560975182e-16`. See the
+[review runs and commands](../test_output/srcSEP/a6-provider-review.HA9aMj/).
+
+Test placement (2026-11-30). The A4 routine cases FWE01–FWE21 and FWE23 run
+every night in the srcSEP runner, in the source step `finite-wave-energy`
+and in the native `run-tests` step. FWE22 takes over an hour in each layout,
+so `run-tests` excludes it. The weekly long routine runs it in all four exit-gate
+layouts through the `MakefileTest/Table` blocks `SEP--A4-FWE22--source`,
+`--native-np1` and `--native-np2`. Those blocks read the committed copy of
+the attempt-2 W1 reference in `validation/physics/a4_w1_reference/`, and
+they require every layout to reproduce the closure strict CSV byte for byte
+(`test/check_fwe22_layout.py`). Their first passing run of the ASan/UBSan
+and native layouts, together with that cross-layout identity, is the
+remaining A4 exit evidence.
+
+Nightly-configuration check of commit `88df521` (2026-11-30). An MPI-only
+build, configured as the nightly srcSEP runner does, ran
+`run_tests.py --all --exclude FWE22`: 264 PASS of 280, with all 22 routine
+FWE cases among them. The 15 non-passing cases are the same IDs, with the
+same messages, as in the nightly of 2026-11-29 at `41abac0`. That nightly
+refused all 238 routine cases ("routine descriptor metadata changed");
+A4's 244-row manifest matches the catalog again. The native FWE22 blocks
+of the long routine now build in this MPI-only configuration. The A4
+routine output files are byte-identical between it and the closure
+campaign's OpenMP build (23 of 23). The srcSEP runner's limit is 210 min
+for an expected 149 min.
 
 ## Real-event SEP tests, 2013-04-11 event, 2026-11-25
 
@@ -144,7 +898,7 @@ Evidence is in `/data/vtenishe/TEST/sep-cme-event-input-20261124.ERDXGP/`.
 
 `SEP--CME-shock-evolution` is registered in the legacy Table under the SEP
 family. Python prepares an HCI/SI fit from 332 manufactured calibrated
-picks. `./amps --test CME` loads that event and uses the shared C++ geometry,
+picks. `./amps --test CME01` (named `CME` until 2026-11-28) loads that event and uses the shared C++ geometry,
 upstream, drag and MHD jump kernels at fixed 1200 s query intervals. The
 initial frame and all fifteen steps carry 49 rays each. The final reference
 at 18000 s has 37 solved fast shocks and 12 subfast rays. The
@@ -1022,8 +1776,9 @@ has been selected. Component PASS results do not resolve those physical inputs.
 - 2026-11-28: constrained jump approximation on weighted native particles,
   with the phase-population system as its reference; continuum QLT budgets
   with per-particle residual-hazard clocks; the Stage 12 SWCME1D `SHOCK_ONLY`
-  background for the first coupled case; the two-branch model as a
-  regression baseline only. See the dated section at the top of this file.
+  background for the first coupled case; the legacy two-branch model
+  maintained for cross-model validation. See the dated section at the top
+  of this file.
 
 ## Implemented and verified portions
 

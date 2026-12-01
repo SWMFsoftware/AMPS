@@ -31,7 +31,7 @@ and observations needed to complete the original external gates.
 | `IV03` | Integrated manufactured verification | Positive full transport manufactured residual and refinement | Implemented; required nightly; linked executable |
 | `IV04` | Integrated manufactured verification | Moving-grid free-stream preservation and conservative remap | Implemented; required nightly; linked executable |
 | `IV05` | Integrated manufactured verification | Moving/stationary shock frame equivalence and CV09 spectrum | Implemented; required nightly; linked executable |
-| `IV06` | Integrated manufactured verification | Frozen/one-way/two-way self-generated turbulence feedback | Implemented; required nightly; linked executable |
+| `IV06` | Legacy scalar software regression | Prescribed one-branch growth, pitch scattering, and scalar-reservoir bookkeeping | Extended diagnostic; linked executable; the original IV06 physics gate remains open |
 | `XM01` | Cross-model verification | Linked production characteristics versus an independent conservative focused-transport PDE solver | Implemented; extended; linked executable |
 | `XM02` | Publication-informed controlled M-FLAMPA comparison | Linked first-passage reconstruction for the three reported MFPs plus digitized >10 MeV profiles from Zhao et al. Figure 7 | Implemented; runs from the single registered input; no external CSV |
 | `XM03` | Event-informed observational validation | Linked one-field-line Parker transport versus 80 ACE/EPAM, GOES-13/EPEAD, and SOHO/ERNE Earth measurements from Liu et al. Figure 12(a–c) | Implemented; fixed paper-derived input; no external model CSV |

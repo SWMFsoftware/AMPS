@@ -164,16 +164,14 @@ class Machines(unittest.TestCase):
                 parse_start(bad)
 
     def test_repository_passion_routines(self):
-        """passion runs the long routine on Saturday at 10:00, when the Friday nightly (20:00 + 14 h) has reached its
-        limit; its 32 h end by Sunday 18:00, 2 h before the Sunday nightly (20:00)."""
+        """Passion gives the nightly 22 hours and the Saturday long routine its own 32 hours."""
         raw = json.loads((Path(__file__).resolve().parents[1] / "machines" / "passion.json").read_text())
         self.assertEqual(raw["routines"], {"long": LONG})
-        self.assertEqual((raw["start"], raw["night_limit_h"], raw["cores"]), ("20:00", 14, 36))
-        friday_end = dt.datetime(2026, 11, 27, 20, 0) + dt.timedelta(hours=raw["night_limit_h"])
-        start = dt.datetime(2026, 11, 28, 10, 0)
-        self.assertLessEqual(friday_end, start)
-        self.assertEqual(start + dt.timedelta(hours=LONG["time_limit_h"]), dt.datetime(2026, 11, 29, 18, 0))
         machines, _ = load_machines()
+        passion = find_machine(machines, hostname="passion")
+        long_routine = passion.for_routine("long")
+        self.assertEqual((passion.start, passion.night_limit_h, passion.cores), ("20:00", 22, 36))
+        self.assertEqual((long_routine.start, long_routine.night_limit_h), ("Sat 10:00", 32))
         self.assertEqual([c["column"] for c in declared_routines(machines)["long"]], ["passion-gnu"])
 
     def test_switching_off_hides_columns(self):

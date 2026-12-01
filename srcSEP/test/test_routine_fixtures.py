@@ -9,7 +9,9 @@ import argparse
 import copy
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -17,6 +19,17 @@ HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("prototype", HERE / "routine_fixtures.py")
 P = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(P)
+
+
+class NativeCatalogTest(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("SRCSEP_ROUTINE_CATALOG_AMPS"), "linked AMPS executable required")
+    def test_native_catalog_matches_checked_in_manifest(self):
+        amps = Path(os.environ["SRCSEP_ROUTINE_CATALOG_AMPS"]).resolve()
+        with tempfile.TemporaryDirectory(prefix="sep-native-routine-catalog-") as directory:
+            run = subprocess.run([amps, "--list-tests"], cwd=directory, text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True)
+        manifest = json.loads((HERE / "routine_fixture_manifest.json").read_text())
+        P.validate_manifest(manifest, P.parse_catalog(run.stdout))
 
 
 class ProtocolTests(unittest.TestCase):
@@ -79,14 +92,19 @@ class ProtocolTests(unittest.TestCase):
         code = P.run(args, self.framework)
         return code, json.loads((self.output / "srcsep-tests.json").read_text())
 
-    def test_exact_223_membership_and_no_extended_leak(self):
-        self.assertEqual(len(self.rows), 223)
-        self.assertIn("S13AD01", self.manifest["expected_ids"])
+    def test_exact_244_membership_and_no_extended_leak(self):
+        self.assertEqual(len(self.rows), 244)
+        # Shared-cell checks add six Routine IDs. The long weight-convergence
+        # ensemble and legacy IV06 diagnostic stay explicitly selectable.
+        routine_wave_ids = {f"FWE{i:02d}" for i in range(1, 22)} | {"FWE23"}
+        self.assertTrue(({"S13AD01"} | routine_wave_ids).issubset(self.manifest["expected_ids"]))
+        self.assertNotIn("FWE22", self.manifest["expected_ids"])
+        self.assertNotIn("IV06", self.manifest["expected_ids"])
         extra = dict(self.rows[0], id="EXTENDED999", **{"class": "extended"})
         self.catalog += "\n" + " | ".join(extra[k] for k in ("id", "group", "class", "initialization", "build_modes", "description"))
         code, report = self.run_driver()
         self.assertEqual(code, 0)
-        self.assertEqual(report["totals"]["passed"], 223)
+        self.assertEqual(report["totals"]["passed"], 244)
         self.assertEqual([r["id"] for r in report["results"]], self.manifest["expected_ids"])
         self.assertTrue(all("EXTENDED999" not in c for c in self.calls))
 

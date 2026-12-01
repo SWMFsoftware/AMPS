@@ -53,9 +53,13 @@ with the constrained interacting jump approximation, the phase-population
 finite-volume system only as its independent reference, the continuum QLT
 target with per-particle residual-hazard clocks, and the Stage 12 SWCME1D
 `SHOCK_ONLY` material profile as the first coupled-case background. The
-retained two-branch model below is a regression baseline only: its tests
-describe software behavior and are not run as qualification of self-excited
-waves. The next step is the independent stopped benchmarks of design section 8.
+four-spectrum model is the production target. Maintain the legacy two-branch
+model for controlled cross-model validation and software regression. The
+first paired case requires reviewed model inputs, normalization, and common
+diagnostics. The controlled stopped benchmarks and private one-bin kernel
+have passed A1 and A2. A3 covers the sharp two-bin interface, empty band, and
+90-degree resonance gap. Production qualification also requires A4–A6.
+[Validation plan](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
 
 ## Four-spectrum WKB boundary and material-tube contract
 
@@ -279,6 +283,53 @@ advance a mover stream. `EvidenceHashHex` hashes the canonical reduced result;
 PAR01–PAR05 require the same hash across synthetic worker and rank layouts.
 
 ## Verification
+
+`make -C srcSEP test-finite-wave-energy-unit` from the AMPS checkout runs
+the stopped collision references and keyed jump-process checks. FWE01
+compares the stimulated normal form `L f=q W f''` with its continuum and
+discrete exit-time solutions. FWE02 detects the extra drift introduced by
+differentiating the constrained wave energy. FWE03 checks the one-bin
+scale and speed reference independently of the collision kernel. Its
+Gauss–Kronrod and tanh–sinh quadratures report plasma-frame exit times and
+numerical error estimates. The same callbacks are selectable with
+`./amps --test-group FWE` in a configured srcSEP executable.
+[Frozen benchmark contract](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#3-phase-a1-stopped-references-and-the-normal-form-harness)
+
+`util/sep_finite_wave_jump.*` implements the private A2 one-bin proposal.
+`PrepareOneBin` obtains the orbit and connected pitch interval from RC.
+`PrepareFiniteWaveStep` constructs the feasible neighbors and solves
+`q_+ h_+ - q_- h_- = b_fixed` and
+`q_+ h_+^2 + q_- h_-^2 = 2 D` in plasma-frame seconds. The drift takes the
+pitch derivative at fixed magnetic energy. Every selectable target contains
+a checked represented-particle transfer and an independently audited
+binary64 wave change. A nonzero transfer lost in either storage domain
+returns `Unresolved` before event selection.
+
+`AdvanceOneBin` returns a private particle/bin candidate and complete keyed
+clock state. Its optical-depth anchor and absolute deadline preserve event
+times across cuts of one constant-rate interval. A real rate change carries
+the integrated residual to a new anchor. At exact depletion the stimulated
+operator pauses with zero rates. FWE04–FWE09 exercise conservation, resonance
+normalization, convergence, wrong drift, depletion, and exact clock replay.
+[One-bin contract](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#4-phase-a2-the-one-bin-constrained-jump-kernel)
+
+`PrepareSupport`, `PrepareMultiBinStep`, and `AdvanceMultiBin` provide A3's
+private signed-interface proposals. Within a connected component, the
+clamped affine constraint assigns one bin to each transfer. A populated
+interface implements continuity of `D dP/dzeta`. A zero-power side has
+zero outward hazard and the inward half-cell rate is `2D/h^2`. FWE10–FWE16
+exercise the independent signed references, transfer audits, and clock
+behavior. Shared-wave rates, material coupling, and native publication
+belong to A4–A6. [A3 contract](validation/physics/A3_TWO_BIN_INTERFACE_PLAN.md)
+
+The A5 reference evolves a population on either one signed wave-frame
+orbit or a tensor mesh in `(E-v_A p_parallel, E+v_A p_parallel)`. Each
+face transports population by the exact pitch resistance and debits
+magnetic energy by half of its particle energy transfer. The tensor
+reference uses one populated bin per branch. A separate particle
+simulator checks the finite-weight process, including the shortened
+draining move when a bin approaches depletion. Both are validation
+references. [A5 contract](validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md)
 
 ```sh
 make test-turbulence-core-unit

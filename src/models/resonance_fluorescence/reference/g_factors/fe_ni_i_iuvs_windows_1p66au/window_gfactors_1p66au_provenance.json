@@ -1,0 +1,80 @@
+{
+ "case": "2",
+ "r_h_au": 1.66,
+ "rdot_km_s": -36.2,
+ "fism2_interval": [
+  "2025-10-13T09:37:03Z",
+  "2025-10-13T23:29:50Z"
+ ],
+ "windows_nm_vacuum": {
+  "227": [
+   227.0,
+   237.0
+  ],
+  "245": [
+   245.0,
+   255.5
+  ]
+ },
+ "lsf_fwhm_nm": 1.2,
+ "velocity_grid_km_s": [
+  -60.0,
+  60.0,
+  0.1
+ ],
+ "units": "photons s^-1 atom^-1 at r_h (no further distance scaling)",
+ "bulk_and_sensitivity": {
+  "NI_227": {
+   "g_bulk_rdot": 0.0035827561817799642,
+   "sharp_window_vacuum": 0.003582934706840807,
+   "lsf_window_air_wavelengths": 0.0035818874046861025,
+   "min_-60_60": 0.0006213864779848911,
+   "max_-60_60": 0.004878510009564664
+  },
+  "FE_227": {
+   "g_bulk_rdot": 0.00030365748791270447,
+   "sharp_window_vacuum": 0.00030252802262228126,
+   "lsf_window_air_wavelengths": 0.0003026371592689867,
+   "min_-60_60": 3.5895592393753634e-05,
+   "max_-60_60": 0.0003701662007087375
+  },
+  "FE_245": {
+   "g_bulk_rdot": 0.007515517644202668,
+   "sharp_window_vacuum": 0.007541442276054219,
+   "lsf_window_air_wavelengths": 0.007520250529282213,
+   "min_-60_60": 0.0014029122456320332,
+   "max_-60_60": 0.009061866405402434
+  },
+  "NI_245": {
+   "g_bulk_rdot": 1.928043654062869e-05,
+   "sharp_window_vacuum": 1.9874346460454984e-05,
+   "lsf_window_air_wavelengths": 1.942589858985302e-05,
+   "min_-60_60": 5.417204371945487e-06,
+   "max_-60_60": 2.2805113256637795e-05
+  }
+ },
+ "generator_sha256": "8b2b57c7cfef08ffe72ecd2b5eae222dff52923a1098333a30da3d204a218ea8",
+ "fluorescence_py_sha256": "86207fa9ffec66b75f0703e0d1df6f36dea669ee6b7efb0d60d4ef1c6e385ca0",
+ "compute_cases_py_sha256": "fb5f07a4e43145b18fe5f502fcd1b9f63303027ded8e216c449803fe313ce74c",
+ "derived_inputs_sha256": {
+  "kpk_flux.npz": "d4f170ba4c07f02a4701da2efaa5c53ddac40689e5242bd5f44e9c661863f9fb"
+ },
+ "raw_inputs_sha256": {
+  "fism2_daily_hr_0_190nm_20251008_20251025.csv": "3d23288d0ad1d61b1184c635f01226b241127261c7b52643bc666fc463416c87",
+  "gfemq2600.pos": "3d6b7ba2900a1a57d87c4afa632b77452f12f513b438148c610e9f6fafbcfcd9",
+  "gfemq2800.pos": "5b26673630a4427b7b0cee36d42eb978a6029714b467db854fede5b1f9380760",
+  "irradthuwl.dat": "a2eb3ac757d531190e8baf67564289ff4f9254fad79df54f8f81414a696dc930",
+  "kpk.asc": "cb91c8bd7a427154f9bd05eb3aafa99309371e0a1d0c56babfad084be16e535e",
+  "leiden/Fe_0.1nm.txt": "818f35cb6ac554eb23a60431d15dc546e17d60c280b5a5e4a47621413545280b",
+  "leiden/Ni_0.1nm.txt": "3e8861cd4cf1127c5cbf3650b05a75e8fd143e25ecaa63f4872bedc76c241c70",
+  "nist_lines_FeI.tsv": "44bf068ad43a6659d67a08842df44b7c995080fe6063ebcd002d52057f2ea8ac",
+  "nist_lines_FeI_all.tsv": "4812b29ced59435f664ad6202081a3f9e7c95f21d96c0774e52f9ae7cc58d0e9",
+  "nist_lines_NiI.tsv": "8b7ce5f026af504a7eb78bea517ef2526c9e4ff4cc60daa8cf98caec1c235cca",
+  "nist_lines_NiI_all.tsv": "16d7cd30d84dc3a61daaa0ed3a8d15ccc669a5a7890db3b8b1c2a074c46a55db",
+  "tsis1_hsrs_202_1000nm.csv": "b7c00737c91ed955a8bbec5acf26fb0355bf48a61d364872259e9632e54e4e3e",
+  "verner/phfit2.f": "8df982535a4a2b952e33ca2ffb6d81600e156d7373fbf547a0c0170c1cecc296",
+  "verner/photo.html": "658a647c4d80f7891ec6dd1c963e7a1f6fd410ff37f03aab8c566b10f388ec8d",
+  "whi_ref_100_205nm.csv": "0c294dce6e7c15eb81ff5b15e9be22b5d2ad14a04546831d5a937f2c5e881cdd"
+ },
+ "output_csv_sha256": "13f7a72f337af6b516df923dfec6126fbb1c1fa119035ac4d91297ca4e5c8e35"
+}

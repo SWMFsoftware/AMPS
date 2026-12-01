@@ -22,7 +22,23 @@ enum class Model {
   OxygenI1304DirectSUMER2001GroundJ2=4,
   //   solar Lyman-beta pumping of 3d 3D (102.576 nm) and the 1128.7-nm ->
   //   844.6-nm cascade into the triplet (Bowen fluorescence).
-  OxygenI1304LymanBetaBowenSUMER2001GroundJ2=5
+  OxygenI1304LymanBetaBowenSUMER2001GroundJ2=5,
+  // Fe I and Ni I: photons in a MAVEN/IUVS MUV spectral window, all lines of a
+  // multilevel fluorescence equilibrium (NIST ASD Fe I/Ni I, solar spectrum
+  // with resolved Fraunhofer line cores), window edges convolved with the
+  // 1.2-nm IUVS line spread.  Each table is computed at one heliocentric
+  // distance and solar interval (the I3 case-2 observation, r_h = 1.66 AU) and
+  // is valid only there: Evaluate() rejects any other distance (band and
+  // window g-factors of these atoms do not scale exactly as r_h^-2).  See
+  // README.md, "Fe I and Ni I IUVS window models".
+  //   Ni I photons in 227.0-237.0 nm;
+  NickelI227To237NmIUVSAt1p66AU=6,
+  //   Fe I photons in 227.0-237.0 nm;
+  IronI227To237NmIUVSAt1p66AU=7,
+  //   Fe I photons in 245.0-255.5 nm;
+  IronI245To2555NmIUVSAt1p66AU=8,
+  //   Ni I photons in 245.0-255.5 nm.
+  NickelI245To2555NmIUVSAt1p66AU=9
 };
 
 enum class Status {
@@ -34,7 +50,10 @@ enum class Status {
   MissingSolarLymanAlphaFlux,
   MissingSolarOxygen1304Flux,
   MissingSolarLymanBetaFlux,
-  InvalidModelResult
+  InvalidModelResult,
+  // The model is tabulated at one heliocentric distance only
+  // (ModelMetadata::fixedHeliocentricDistance) and another was requested.
+  HeliocentricDistanceNotTabulated
 };
 
 struct Conditions {
@@ -85,6 +104,10 @@ struct ModelMetadata {
   bool photonRateAvailable;
   bool emittedPowerAvailable;
   bool radiationPressureRatioAvailable;
+  // true: the reference table holds the rate at referenceDistanceM itself and
+  // is valid only there (relative tolerance 1e-9); false: the table is
+  // tabulated at referenceDistanceM and scaled by (referenceDistanceM/r_h)^2.
+  bool fixedHeliocentricDistance;
 };
 
 // Strict name conversion used by application input adapters.  Unknown names
@@ -95,7 +118,8 @@ const char *StatusMessage(Status status);
 const ModelMetadata *GetMetadata(Model model);
 
 // Evaluate the selected model and apply heliocentric inverse-square scaling
-// exactly once.  No velocity clamping or extrapolation is performed.
+// exactly once (for a fixed-distance model the requested distance must equal
+// the tabulated one).  No velocity clamping or extrapolation is performed.
 Result Evaluate(Model model,const Conditions &conditions);
 
 // Validate immutable compiled reference tables and metadata.  Applications

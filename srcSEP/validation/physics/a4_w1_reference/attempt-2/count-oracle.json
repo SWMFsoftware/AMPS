@@ -1,0 +1,27 @@
+{
+  "draw": {
+    "key": 2310416977585242112,
+    "replicas": 65536,
+    "histogram": "hist-1-8.npy",
+    "sha256": "c5d45f1e258e0675727ee2ba7198e6766d2eda3cac5a1fd828bee0fb9de475e6"
+  },
+  "comparison": {
+    "passed": true,
+    "mean_z": [
+      2.3386247370804987,
+      0.7406810589130309,
+      -0.262026419341492
+    ],
+    "variance_z": [
+      1.3385908148886352,
+      -1.0804955201601318,
+      -0.21921470830393008
+    ],
+    "depleted": 125,
+    "probability": 0.002118114788450225,
+    "reject_through": 73,
+    "reject_from": 216,
+    "detects_downward_factor": 0.3619563688010644,
+    "detects_upward_factor": 1.9031425200599128
+  }
+}
