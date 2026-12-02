@@ -88,6 +88,10 @@ signed B6 handoff through the native grid projection, wave fluxes and
 ownership checks. The [B8 rate plan](B8_LEGACY_PARTICLE_RATES_PLAN.md)
 follows weighted mover intervals through the signed source and energy
 readback. Each plan can be implemented and tested directly on B6.
+The [B9 exchange and feedback plan](B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
+uses both results. It specifies the single-recipient energy transaction,
+the scattering and allocation decisions for a finite ensemble, and
+separate integrated and resolved native closure gates.
 The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) specifies a
 published spatial slab shape and proposed finite support for the controlled
 deck, with separate nondispersive source tests per branch, grid-invariance

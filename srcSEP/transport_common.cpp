@@ -575,16 +575,8 @@ Status LoadParticle(long int pointer, ParticleContext* context) {
   context->snapshotFromS=snapshot.valid_from_seconds();
   context->snapshotUntilS=snapshot.valid_until_seconds();
   context->stepPrepared=false;context->consumesPendingBirth=false;context->usesDriverWindow=false;
-  std::uint64_t* storedSchema = reinterpret_cast<std::uint64_t*>(
-      context->data + SEP::Offset::TransportSchema);
-  std::uint64_t* storedIdentity = reinterpret_cast<std::uint64_t*>(
-      context->data + SEP::Offset::StableParticleId);
-  if (*storedSchema != ParticleTransportSchema || *storedIdentity == 0)
-    return Status::Error(StatusCode::InvalidParticleState,
-        "SEP particle has absent/incompatible transport schema or identity: "
-        "fresh sources must call InitializeParticleTransportState; legacy "
-        "records omit complete RNG history and cannot be resumed implicitly");
-  context->stableParticleId = *storedIdentity;
+  const auto identityStatus=ReadParticleIdentity(context->data,&context->stableParticleId);
+  if(!identityStatus.ok())return identityStatus;
   std::memcpy(&context->birth,context->data+SEP::Offset::BirthRecord,sizeof(context->birth));
   const Status birthStatus=Birth::ValidateRecord(context->birth);
   if(!birthStatus.ok())return birthStatus;
@@ -621,6 +613,21 @@ Status LoadParticle(long int pointer, ParticleContext* context) {
     return Status::Error(StatusCode::InvalidParticleState,
                          "particle statistical weight is invalid");
   }
+  return Status::Ok();
+}
+
+Status ReadParticleIdentity(const PIC::ParticleBuffer::byte* data, std::uint64_t* identity) {
+  if (!data || !identity)
+    return Status::Error(StatusCode::InvalidArgument,"live particle identity requires a record and output");
+  std::uint64_t schema=0, value=0;
+  std::memcpy(&schema,data+SEP::Offset::TransportSchema,sizeof(schema));
+  std::memcpy(&value,data+SEP::Offset::StableParticleId,sizeof(value));
+  if (schema!=ParticleTransportSchema || value==0)
+    return Status::Error(StatusCode::InvalidParticleState,
+        "SEP particle has absent/incompatible transport schema or identity: "
+        "fresh sources must call InitializeParticleTransportState; legacy "
+        "records omit complete RNG history and cannot be resumed implicitly");
+  *identity=value;
   return Status::Ok();
 }
 
@@ -759,8 +766,8 @@ Status ClipPathToFieldLineBoundary(int fieldLineId, double startCoordinate,
   return Status::Ok();
 }
 
-Status CommitAndAttach(const ParticleContext& context) {
-  if (!context.data || !context.segment ||
+Status PrepareParticlePublication(const ParticleContext& context, ParticlePublication* publication) {
+  if (!publication || !context.data || !context.segment ||
       !std::isfinite(context.state.coordinate) ||
       !std::isfinite(context.state.vParallelMPerS) ||
       !std::isfinite(context.state.vNormalMPerS)) {
@@ -798,9 +805,17 @@ Status CommitAndAttach(const ParticleContext& context) {
     if(!consumed.ok())return consumed;
   }
 
+  publication->birth=committedBirth;
+  std::copy_n(position,3,publication->positionM);
+  return Status::Ok();
+}
+
+void PublishPreparedParticle(const ParticleContext& context, const ParticlePublication& publication) {
   PIC::ParticleBuffer::SetVParallel(context.state.vParallelMPerS, context.data);
   PIC::ParticleBuffer::SetVNormal(context.state.vNormalMPerS, context.data);
   PIC::ParticleBuffer::SetFieldLineCoord(context.state.coordinate, context.data);
+  double position[3];
+  std::copy_n(publication.positionM,3,position);
   PIC::ParticleBuffer::SetX(position,context.data);
   // The context contains private accepted stochastic history. Publish it only
   // with the matching phase-space commit, never partway through a mover call.
@@ -810,8 +825,10 @@ Status CommitAndAttach(const ParticleContext& context) {
       context.mfpOpticalDepth;
   *reinterpret_cast<std::uint64_t*>(context.data + SEP::Offset::MfpEventIndex) =
       context.mfpEventIndex;
-  std::memcpy(context.data+SEP::Offset::BirthRecord,&committedBirth,sizeof(committedBirth));
+  std::memcpy(context.data+SEP::Offset::BirthRecord,&publication.birth,sizeof(publication.birth));
+}
 
+void AttachParticleToTemporaryList(const ParticleContext& context) {
   // The temporary list is the only production attachment destination in
   // srcSEP.  Atomic exchange preserves the existing OpenMP insertion contract.
   const long int previous =
@@ -819,6 +836,14 @@ Status CommitAndAttach(const ParticleContext& context) {
   PIC::ParticleBuffer::SetNext(previous, context.data);
   PIC::ParticleBuffer::SetPrev(-1, context.data);
   if (previous != -1) PIC::ParticleBuffer::SetPrev(context.pointer, previous);
+}
+
+Status CommitAndAttach(const ParticleContext& context) {
+  ParticlePublication publication;
+  const auto status=PrepareParticlePublication(context,&publication);
+  if(!status.ok())return status;
+  PublishPreparedParticle(context,publication);
+  AttachParticleToTemporaryList(context);
   return Status::Ok();
 }
 

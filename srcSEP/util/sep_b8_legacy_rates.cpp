@@ -153,6 +153,38 @@ int FindSupportedBin(double hostKPerM) {
                           edges.begin()) - 1;
 }
 
+SlabBand SupportedSlabBand(int bin) {
+  SlabBand band;
+  if (bin < -1 || bin >= static_cast<int>(SpectralBins)) return band;
+  band.lowPerM = PhysicalKMinPerM;
+  band.highPerM = PhysicalKMaxPerM;
+  if (bin >= 0) {
+    const auto edges = SpectralEdgesPerM();
+    band.lowPerM = std::max(band.lowPerM, edges[bin]);
+    band.highPerM = std::min(band.highPerM, edges[bin + 1]);
+    band.shapeIntegralPerM = Integrate(band.lowPerM, band.highPerM, SlabShape);
+  } else {
+    // The integrated slab uses the same physical measure as the union
+    // of its resolved bands, integral S(k) dk [m^-1]. A single Gauss
+    // panel across the bendover is inaccurate at the B9 clock scale.
+    static const long double allBands = [] {
+      const auto edges = SpectralEdgesPerM();
+      long double total = 0;
+      for (std::size_t j = 0; j < SpectralBins; ++j)
+        total += Integrate(std::max(edges[j], PhysicalKMinPerM),
+                           std::min(edges[j + 1], PhysicalKMaxPerM), SlabShape);
+      return total;
+    }();
+    band.shapeIntegralPerM = allBands;
+  }
+  band.upperIncluded = band.highPerM == PhysicalKMaxPerM;
+  return band;
+}
+
+long double PhysicalSlabShape(long double kPerM) {
+  return kPerM >= PhysicalKMinPerM && kPerM <= PhysicalKMaxPerM ? SlabShape(kPerM) : 0.0L;
+}
+
 Transport::Status AddPathPiece(const Background& background, int branch,
                               const PathPiece& piece, PanelMoments* moments) {
   if (!moments || (branch != 1 && branch != -1) ||

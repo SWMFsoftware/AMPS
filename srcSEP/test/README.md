@@ -2439,17 +2439,30 @@ exercise full-width centered projection in initialization, refill and
 boundary input, plus exact spectral identity and zeros under rescaling.
 [B7 verification plan](../validation/physics/B7_LEGACY_WAVE_TRANSPORT_PLAN.md)
 
+#### Reproduce the B7 cap overwrite controls
+
 The B7 cap control skips the actual production assignment in a separate
-build for each storage representation. Apply the corresponding patch in
-each isolated checkout before the ordinary native configuration/build.
-Use the same revision and build options as the unmodified B7 executable.
+build for each storage representation. Start from two isolated checkouts
+of the same source revision as the unmodified B7 executable. In each
+checkout replace the one assignment below with
+`// B7 mutant: retain the cap's pre-enforcement energy.`, preserving its
+indentation and surrounding code. Review the one-line diff and use the
+same native configuration and build options for all three executables.
+
+- Integrated checkout, `EnforceRightBoundaryEminusInitialCondition` in
+  `srcSEP/turbulence_advection_kolmogorov.cpp`. Replace
+  `wave_data[1] = RightBoundaryInitialEminus[field_line_idx];`.
+- Resolved checkout, `EnforceRightBoundarySpectrumInitialCondition` in
+  `srcSEP/turbulence_wave_number_resolved/turbulence_wave_number_resolved.cpp`.
+  Replace `spectrum[OffsetMinus(j)] = RightBoundaryInitialWminusSpectrum[field_line_idx][j]*volume_last;`.
+
 The runner supplies the same boundary request to all three builds. The
 unchanged test predicts the cap receipt from the staged cache and geometry
 and compares it with the change summed over unique segment owners. Require
 failure of the whole-line ledger and the direct cap readback. The usual B7
-run covers the unmodified executable. Include both patched executables for
-the overwrite controls.
-[Integrated patch](b7/omit_integrated_cap_overwrite.patch) · [Resolved patch](b7/omit_resolved_cap_overwrite.patch)
+run covers the unmodified executable. Include both modified executables for
+the overwrite controls. The expected whole-line residual is 1.5 magnetic J
+for the integrated mutant and 2.25 magnetic J for the resolved mutant.
 
 ```sh
 python3 -B srcSEP/test/run_b7_native_transport.py \
@@ -2458,7 +2471,9 @@ python3 -B srcSEP/test/run_b7_native_transport.py \
   --output-dir test_output/srcSEP/b7-cap-overwrite-control
 ```
 
-**B8** keeps particle payment and other wave operators off. The native
+#### B8 source and native readback
+
+B8 keeps particle payment and other wave operators off. The native
 FTE-Dmumu mover uses `D_mumu=0` and emits its actual accepted intervals.
 For each segment and wave-frame speed panel the source reduces represented
 count-seconds and pitch-count-seconds across MPI before normalization.
@@ -2496,6 +2511,80 @@ missing-wave-clock control and the independent high-precision replay audit.
 python3 -B srcSEP/test/run_b7_core_mutations.py test_output/srcSEP/b7-core-mutants --jobs 3
 python3 -B srcSEP/test/run_b7_transport_mutations.py --output-dir test_output/srcSEP/b7-reference-mutants
 ```
+
+### B9 finite legacy exchange and feedback pilot
+
+The standalone target checks the signed B6 one-particle law against a
+55-digit reference. It scores capacity, the kinetic floor, exact
+wave-limited depletion and adjacent binary64 requests, both pitch sides,
+and both branch and line orientations. The resolved open endpoint refuses
+exact equality, the integrated closed pole accepts exact equality, and a
+physically admissible request smaller than the magnetic storage resolution
+returns `Resolution`. Each refusal preserves the input values. The
+POSIX-shell runner uses `grep` to verify the detecting assertions for six
+compiled variants, including the omitted wave and particle clocks.
+
+```sh
+make -C srcSEP test-b9-legacy-exchange
+python3 -B srcSEP/test/run_b9_native_exchange.py \
+  --amps /path/to/amps --build-revision BUILD_COMMIT \
+  --ranks 1 2 --jobs 6 --output-dir test_output/srcSEP/b9-native
+```
+
+Use the integrated and resolved legacy owners in a configured stationary
+analytic CPU proton build. The native runner selects the Extended
+`B9N01` descriptor with explicit fixtures. Positive tests enter through
+FTE-Dmumu and the normal host step. The refusal tests stage proposals on a
+native particle read phase and call the quiescent driver directly so the
+fixture can read the operator's typed refusal before any host fatal-error
+handling. The native scope fixes particle and wave ownership to one
+stationary line, with no births, exits, or cell migrations in a scored
+interval. One active propagation branch sets the elastic frame. The
+diagnostic verifies the published particle bytes, magnetic owners and derived
+views independently, including an empty interval after a successful payment.
+
+For coupled and frozen-wave runs the observer independently computes the
+outgoing hazard of the first particle for each host interval.
+The replay uses `D′ = πΩ(1−μ_face²) k′W′/(2γ′ρv_A²)`,
+`k′ = |q|B/(p′|μ_face|)`, and
+`W′ = (E_B/V) S(k)/(γ_A ∫S(k)dk)`, with `k = γ_A k′`.
+Dividing `D′` by the link spacing and node width and multiplying by
+`E′/E` gives rates in host s⁻¹. Independent log-wavenumber quadrature
+checks the normalization over the whole slab or the live resolved bin.
+The raw rate must agree to `1e-13` relative before it contributes to a
+rounded magnetic-energy increment. The `gap` cohort must preserve each
+encoded velocity and every wave bin while it streams. The resolved `edge`
+cohort seeds declared nodes on both pitch sides whose binary64 velocity
+encodings decode into the neighboring interval.
+
+To reproduce the compiled native controls, copy the configured nominal
+build to a separate directory for each defect. Use
+`srcSEP/test/b9/plant_native_mutant.py` to replace the single selected
+source site, then rebuild with the usual configured command. Score
+`fixed-host-momentum` and `missing-particle-clock` with `--modes coupled`,
+and `velocity-only-edge` with `--modes edge`. Supply
+`--expect-mutant NAME` to require the case's detecting assertion and a
+failing process exit. Save the source and executable SHA-256 for each
+variant together with the nominal build and its reports.
+
+The feedback pilot uses the approved density increase. Run the independent
+host-time reference with a Python environment providing NumPy and SciPy.
+Its continuum evidence sizes the feedback window and bin reserve. Native
+paired seeds estimate sampling noise. Rank/worker layouts and smaller host
+steps can be selected independently. The pilot is an Extended campaign
+and its sample means support sizing for the formal feedback verdict.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python3 -B \
+  srcSEP/validation/physics/b9_feedback_preflight.py --output /fresh/b9-preflight.json
+python3 -B srcSEP/test/run_b9_native_exchange.py \
+  --amps /path/to/amps --build-revision BUILD_COMMIT --ranks 1 --host-dt 100 \
+  --modes feedback-growth feedback-growth-frozen feedback-damping feedback-damping-frozen \
+  --pilot-replicates 4 --replicas-per-node 3 --jobs 4 \
+  --output-dir test_output/srcSEP/b9-feedback-pilot
+```
+
+[B9 implementation and exit criteria](../validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
 
 ### Phase A5 independent reference
 

@@ -241,6 +241,39 @@ payment. Native export publishes the owner and the derived density.
 B6's historical raw G mode remains available through its own witness.
 [B6 source law and frame contract](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT.md#6-implemented-closure-reference) · [B8 implementation plan](validation/physics/B8_LEGACY_PARTICLE_RATES_PLAN.md)
 
+### B9 controlled native exchange
+
+B9 selects one propagation branch of a stationary proton tube. The
+scattering substep keeps the magnitude of wave-frame momentum `p′`
+fixed. With branch-oriented pitch `μ` and representative weight `w`,
+the work to a legacy magnetic wave owner along a pitch link is
+`ΔE_B = −w γ_A v_A p′ Δμ/2`. Integrated storage sums the link
+payments into the active branch. Resolved storage uses the bin on each
+link's interior after inserting the orbit's resonant spectral edges.
+Finite-band pitch gaps have zero outward transition rate.
+
+The host-time link rate is `D′(μ_face)(E′/E)/(Δμ h_i)`, where
+`Δμ` is the link length in pitch and `h_i` is the accessible dual width
+at its starting node. The wave-frame coefficient uses `k′=k/γ_A` and
+`W′=(E_B/V)S(k)/(γ_A ∫S dk)` for the equal-harmonic slab.
+The integrated slab normalization sums the same physical subintervals
+as the resolved normalization. This resolves the `1/γ_A` correction
+even with the weakly relativistic B6 plasma.
+
+FTE-Dmumu stages the signed work, particle state and residual optical
+depth against the frozen wave energy for the host interval. The native
+driver reduces the worker records in stable particle order. Each cell
+with a valid proposal has one wave owner. The driver verifies the signed
+particle and magnetic ledger and every proposed owner's capacity before
+publishing the new phase, spectrum and derived coefficient views. The
+staged wave energy from that commit supplies the next interval.
+
+The prescribed-transfer control exercises the signed B6 capacity and
+binary64 readback bounds. The amplified B9 runs measure the feedback
+and batch reserve needed to size the statistical campaign. This native
+mode is scoped to the controlled fixture, with one active branch and
+fixed particle ownership during each step. [B9 plan](validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
+
 The following operators describe the retained software model; they do not
 qualify reflection, cascade, or limited particle exchange for the adopted
 four-spectrum closure. Reflection is an internal signed branch transfer and

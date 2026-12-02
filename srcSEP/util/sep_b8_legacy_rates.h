@@ -63,6 +63,14 @@ Transport::Status AddPathPiece(const Background& background, int branch,
                               const PathPiece& piece, PanelMoments* moments);
 std::array<double, SpeedPanels + 1> SpeedPanelEdges();
 std::array<double, SpectralBins + 1> SpectralEdgesPerM();
+// Physical slab clipped to a native bin, or the entire support for bin -1.
+struct SlabBand {
+  double lowPerM = 0.0, highPerM = 0.0;
+  bool upperIncluded = false;
+  long double shapeIntegralPerM = 0.0L;
+};
+SlabBand SupportedSlabBand(int bin);
+long double PhysicalSlabShape(long double kPerM);
 // Inclusive physical cutoffs and right-open internal bins. -1 is exterior.
 int FindSupportedBin(double hostKPerM);
 

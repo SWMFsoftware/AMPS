@@ -2,6 +2,7 @@
 #include "reduced_shock_boundary.h"
 #include "coefficient_providers.h"
 #include "legacy_b8_source.h"
+#include "legacy_b9_exchange.h"
 
 #include "util/sep_focused_transport_core.h"
 
@@ -34,6 +35,14 @@ int SEP::ParticleMover_FocusedTransport_Dmumu(
 
   status = PICAdapter::PrepareParticleStep(&context, dtTotal, &dtTotal);
   if (!status.ok()) AbortFocusedStatus(status);
+  if (Turbulence::PICAdapter::B9DiagnosticActive()) {
+    // The approved B9 mode exchanges energy at fixed wave-frame p'.
+    // This mover stages the paired proposal. The quiescent native wave
+    // driver publishes phase, RNG and wave energy after the owner vote.
+    Turbulence::PICAdapter::StageB9Particle(context, dtTotal);
+    PICAdapter::AttachParticleToTemporaryList(context);
+    return _PARTICLE_MOTION_FINISHED_;
+  }
   // With a B6 observer installed, sample the already-published departure
   // state at fixed probe phase space without modifying the moving particle.
   PICAdapter::ObserveDiagnosticWaveDeparture(context);

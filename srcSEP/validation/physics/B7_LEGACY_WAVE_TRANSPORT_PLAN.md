@@ -103,4 +103,4 @@ staged target and pre-write cap energies. The target is `E_cached` in
 integrated storage and `W_cached V_after` per bin in resolved storage.
 Compare this receipt with the full unique-owner inventory change. Require
 the whole-line ledger and direct cap readback to flag the omitted write.
-[Integrated writer mutation](../../test/b7/omit_integrated_cap_overwrite.patch) · [Resolved writer mutation](../../test/b7/omit_resolved_cap_overwrite.patch)
+[One-line edits and native runner](../../test/README.md#reproduce-the-b7-cap-overwrite-controls)

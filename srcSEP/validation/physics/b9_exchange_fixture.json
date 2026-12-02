@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "scope": "Controlled deterministic B9 exchange. Values are proposals from the signed B6 one-orbit oracle.",
+  "source": "b6_legacy_fixture.json and b6_legacy_slab_fixture.json",
+  "primed_speed_m_per_s": "2000000",
+  "starting_pitch_magnitude": "0.6",
+  "represented_count": "1e11",
+  "resolved_bin": 34,
+  "magnetic_seed_j": "1e-5",
+  "feasible_total_transfer_j": "3e-7",
+  "maximum_oracle_velocity_error_m_per_s": "8e-9",
+  "maximum_oracle_pitch_error": "5e-15",
+  "maximum_oracle_capacity_error_j": "5e-19"
+}

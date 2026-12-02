@@ -714,8 +714,11 @@ linked tests, not only these cases.
 ### 6.5 Independent legacy validation and exit gates
 
 **Scope and status.** B6 closed for both legacy representations on
-2026-12-02. B7 and B8 are ready to start independently. B9–B12 follow
-their declared dependencies. Report integrated and wave-number-resolved
+2026-12-02. B7 and B8 have combined-tree test evidence for their
+controlled domains. The owner signed off the controlled B9 implementation
+on 2026-12-02. Its coupled feedback gate remains open for both
+representations. B10–B12 follow their declared dependencies.
+Report integrated and wave-number-resolved
 results separately. Integrated mode evolves two
 cell energies and can be scored on branch totals. Spectral mode evolves
 two arrays of bin energies and must also reproduce the location and size
@@ -744,6 +747,12 @@ combined revision, using the same freshly built executable for the linked
 runs. Require those results before recording either closure. Each reference
 uses its own inputs and the approved B6 contract. B9 needs the passing B7
 and B8 verdicts for the representation it consumes.
+
+The [B9 implementation plan](B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
+specifies the finite particle–wave payment, wave-frame resonant scattering
+and per-bin work attribution, atomic native publication, and bounded
+coupled feedback experiment. It records the combined B7 and B8 evidence,
+the approved implementation scope, and the remaining feedback criteria.
 
 **B6 — Freeze the legacy physics before scoring.** Trace a native particle's
 signed path and statistical weight through the mover queue, reduction, growth

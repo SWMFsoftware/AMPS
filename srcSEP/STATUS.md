@@ -434,6 +434,88 @@ LeakSanitizer process-inspection error in the sandbox.
 [Source results](../test_output/srcSEP/b7-overwrite-review.Fj71HY/source.log) ·
 [Sanitizer results](../test_output/srcSEP/b7-overwrite-review.Fj71HY/source-sanitized-retry.log)
 
+**B9 implementation and feedback preflight (2026-12-02).** The owner
+approved the single-branch wave-frame process with per-link kinetic
+payment, staged host-interval reduction and atomic refusal. The owner
+selected the density-increase preflight. The standalone reference uses
+the signed B6 transaction. The linked experiment exercises FTE-Dmumu,
+the actual particle payload and wave owners in both representations.
+The controlled diagnostic assumes a stationary analytic proton tube
+with no births, crossings or simultaneous active wave branches. Its
+pitch-state and residual optical-depth metadata are scoped to the
+diagnostic process. Persisted metadata and arbitrary migrations belong
+to the wider workflow qualification.
+
+**Implementation sign-off (2026-12-02).** The owner accepted the bounded
+B9 implementation for integrated and wave-number-resolved legacy
+storage. The separate coupled feedback gate remains open in both
+representations until a powered comparison and a predeclared
+wave-budget refusal bound are met.
+
+The review reran the strict and ASan/UBSan exchange tests in a POSIX
+shell without ripgrep. Six source controls reached their detecting
+assertions, including omission of the `1/γ_A` wave clock and closing an
+open pitch endpoint. The endpoint tests also exercise exact admission
+at the closed pole and byte-preserving `Resolution` for a sub-ulp
+magnetic half-payment.
+
+The independent rate replay exposed a `1.65e-8` relative error in the
+single-panel integral of the whole slab. The integrated normalization
+now sums the same physical intervals as the resolved normalization.
+The linked hazard is checked against independent log-wavenumber
+quadrature at each interval. The maximum observed relative difference
+was `2.63e-16` against a `1e-13` bound. The review build passed 58
+native cases on one and two MPI ranks with exact reported layout
+agreement and a maximum closed-cell residual below `2.38e-16 J`.
+The new cases cover initial gap occupants in both representations and
+rounded internal resolved edges on both pitch signs. Three compiled
+native defects reached the intended assertion in all 10 launches.
+The peer refusal fixture verifies unchanged particle and wave bytes
+before the host applies its fatal-error policy. Another 24 cases
+passed in the one-/two-rank and one-/two-worker layouts.
+[Native matrix](../test_output/srcSEP/b9-review.gVD2J3/native-publication/results.json) ·
+[Source checks](../test_output/srcSEP/b9-review.gVD2J3/source-b9-posix.log) ·
+[Layout checks](../test_output/srcSEP/b9-review.gVD2J3/native-workers/results.json)
+
+The feedback pilot was repeated on the review executable with the same
+seed and layout schedule. At `250 m^-3`, the independent host-time
+continuum predicts a streaming contrast of about `7.5e3 m^-2 s^-1`
+in integrated storage and `3.0e4–3.2e4 m^-2 s^-1` in resolved storage
+after `2400 s`. The native
+pilot completed all 64 runs over `100/50/25 s` host steps. Its four
+paired seeds per case at `100 s` gave standard deviations of
+`2.14e5–3.20e5 m^-2 s^-1`.
+
+At `600 m^-3`, six of eight resolved coupled runs at `100 s` with three
+representatives per node hit the wave-budget refusal. The retry at
+`50 s` with 12 representatives per node completed all 16 integrated
+and resolved runs. The resolved paired means still disagree in sign
+with the continuum predictions. The independent infinite-count
+calculation on the matched native pitch mesh and `50 s` host step
+agrees with the continuum contrasts to within `2.1%`. The samples do
+not bound the remaining finite-weight bias or the refusal probability.
+The powered feedback verdict remains open for both representations.
+[250 m⁻³ pilot](../test_output/srcSEP/b9-review.gVD2J3/feedback-100s/results.json) ·
+[600 m⁻³ pilot](../test_output/srcSEP/b9-review.gVD2J3/feedback-600/results.json) ·
+[600 m⁻³ refined pilot](../test_output/srcSEP/b9-review.gVD2J3/feedback-600-refined/results.json) ·
+[Independent preflight](../test_output/srcSEP/b9-exchange.br1eK3/feedback-preflight.json) ·
+[Matched mesh reference](../test_output/srcSEP/b9-exchange.br1eK3/feedback-matched-mesh-600.json) ·
+[Initial implementation campaign](../test_output/srcSEP/b9-exchange.br1eK3/qualification-summary.json)
+
+The combined review build passed 15 B6 witnesses and four owner/admission
+guards, 48 B7 transport and speed-control cases, the 12-case B7 boundary
+matrix including its four compiled cap-writer controls, 76 B8 cases
+and all seven CV06–CV12 fixtures. The B6, B7 and B8 native metrics
+match the initial implementation campaign exactly. The review records
+the source and executable SHA-256 for the nominal build and each compiled
+control.
+The Routine catalog matches the reviewed 244-entry manifest digest.
+B9N01 is an Extended fixture.
+[Build provenance](../test_output/srcSEP/b9-review.gVD2J3/build-provenance.json) ·
+[Native control provenance](../test_output/srcSEP/b9-review.gVD2J3/variant-provenance.json) ·
+[Review qualification summary](../test_output/srcSEP/b9-review.gVD2J3/qualification-summary.json) ·
+[B9 exchange and feedback plan](validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
+
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved
 the RC/FCT-derived controlled proton fixture for the one-bin reference.

@@ -50,6 +50,9 @@ struct ParticleContext {
 // All three production movers enter through these helpers.  Validation and
 // attachment therefore cannot diverge as the mover implementations evolve.
 Status LoadParticle(long int pointer, ParticleContext* context);
+// Stable identity read for an already enumerated live native particle.
+// Unlike LoadParticle this does not require a background read phase.
+Status ReadParticleIdentity(const PIC::ParticleBuffer::byte* data, std::uint64_t* identity);
 // Injection sites call this once with a physical source/sequence key and the
 // generated three-component momentum [kg m/s].  The resulting ID is persisted
 // in the AMPS particle record and remains independent of later buffer moves.
@@ -100,6 +103,16 @@ Status QueryShockCrossingTime(const ParticleContext&,double relativeStreamingMPe
 // view, then publish PB::X with phase/RNG/birth/list state. Invalid geometry
 // returns a typed error before changing any particle bytes or attachment head.
 Status CommitAndAttach(const ParticleContext& context);
+// A quiescent same-segment exchange may stage particle bytes before the
+// collective wave decision. List attachment and the validated byte writes
+// are separate so the mover can retain the incoming payload until commit.
+struct ParticlePublication {
+  double positionM[3]{};
+  Birth::Record birth;
+};
+Status PrepareParticlePublication(const ParticleContext&, ParticlePublication*);
+void PublishPreparedParticle(const ParticleContext&, const ParticlePublication&);
+void AttachParticleToTemporaryList(const ParticleContext&);
 
 // Resume/stage a private stream in the context.  Stage performs no shared PIC
 // writes; CommitAndAttach publishes phase-space and stochastic history together.

@@ -1,6 +1,7 @@
 #include "turbulence_production_adapter.h"
 #include "polarized_wave_native_adapter.h"
 #include "legacy_b8_source.h"
+#include "legacy_b9_exchange.h"
 
 #include "sep.h"
 #include "transport_common.h"
@@ -297,6 +298,15 @@ Transport::Status Advance(double dtS, double shockRadiusBeforeM,
   // kernel; the legacy two-array updater cannot silently stand in for it.
   const auto capability=Transport::PICAdapter::ProductionClosurePreflight();
   if(!capability.ok())return capability;
+
+  if (B9DiagnosticActive()) {
+    ProductionLedger ledger;
+    const auto status=AdvanceB9(dtS,&ledger.particleExchangeJ);
+    if (status.ok()) gLastStepLedger=ledger;
+    // This closed-cell native mode already published its authoritative
+    // owner and coefficient view. No legacy drive or transport follows.
+    return status;
+  }
 
   // This is the transaction boundary for all particle records.  No mover holds
   // a live pointer in the queue, and no turbulence operator can observe a
