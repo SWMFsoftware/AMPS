@@ -360,8 +360,7 @@ rejects an exterior particle exit in this diagnostic. Its long frozen
 history uses the native wave operator with the particle reservoir removed.
 The finite exchange and broader feedback qualification remain B9 work.
 
-**B7/B8 code-review follow-up (2026-12-02).** All five review findings
-are addressed in the controlled test domains. The linked executable was
+**B7/B8 code-review follow-up (2026-12-02).** The linked executable was
 rebuilt from `2f19afeb3fff` plus the reviewed source overlay with the
 `sep_reduced_front__field_line` application, `nospice` and OpenMP. Its
 SHA-256 is `69d60326ad123a6df26c5cc2ca8a9cdd32086bb0af159be00fc43e5e0f055923`.
@@ -374,14 +373,14 @@ SHA-256 is `69d60326ad123a6df26c5cc2ca8a9cdd32086bb0af159be00fc43e5e0f055923`.
   Alfvén-speed perturbations breached the limit in every active channel.
   The smallest control error was `0.005331457` J, and the smallest
   backtrace support margin was `0.10086 L` against the required `0.02 L`.
-- **B7 ledger and orientation.** Omitting the cap overwrite from the
-  whole-line ledger tripped that assertion alone with residuals of
-  `1.5` J for integrated storage and `2.25` J for resolved storage on
-  both rank layouts. Reflection and cascade passed in both orientations,
-  with eight aligned/reversed trace pairs byte-identical. The native
-  runner passed 40 nominal cases and detected all 12 fault controls.
-  All 22 one-/two-rank comparisons and the nine existing compiled
-  mutation checks passed.
+- **B7 ledger and orientation.** The original accounting self-check
+  removed a ledger term in the test with the production writer intact.
+  It produced residuals of `1.5` J for integrated storage and `2.25` J
+  for resolved storage on both rank layouts. Reflection and cascade passed
+  in both orientations, with eight aligned/reversed trace pairs
+  byte-identical. The run includes 40 nominal cases, eight speed controls,
+  four accounting self-checks and 22 exact one-/two-rank comparisons.
+  The nine compiled B7 mutation checks also passed.
   [Native B7 reports](../test_output/srcSEP/b7-b8-review.ChNlfA/b7-native/results.json)
 - **B8 harmonic domain.** Strict and ASan/UBSan builds rejected the
   pure-even and mixed pitch populations as `UnsupportedConfiguration`.
@@ -404,6 +403,36 @@ SHA-256 is `69d60326ad123a6df26c5cc2ca8a9cdd32086bb0af159be00fc43e5e0f055923`.
   guards and all seven CV06–CV12 cases. The nine historical one-rank B6
   metric sets and trace digests matched the signed archive. All 244
   Routine catalog descriptors still match the fixture manifest digest.
+
+**B7 native overwrite and fixture follow-up (2026-12-02).** Built the
+`sep_reduced_front__field_line` application with `nospice` and OpenMP from
+`8d9b93e` plus the B7 review changes. Two separate variants each remove
+one production cap write. All builds use the same B7 test executable
+source and the same hashed boundary request. The unchanged test computes
+the expected signed receipt from the staged cache target and pre-write
+cap state. Omitting either write gave zero observed cap change and failed
+the whole-line ledger and direct cap readback on one and two MPI ranks.
+The ledger residual was `1.5` magnetic J for integrated storage and `2.25`
+magnetic J for resolved storage.
+
+Fixture schema 2 stores the variable-tube probe selection rule, support
+margin, speed multipliers and `0.003 J` limit. The verified receipt stores
+all 12 scored face indices. Those faces and the original continuum and
+projection reference values match the previous evidence exactly. The
+native runner passed 40 ordinary cases, eight speed controls and four
+compiled writer controls. All 22 one-/two-rank metric comparisons were
+exact, and all 40 ordinary trace sets were byte-identical to the previous
+campaign. The nominal flux error reached `0.002005525 J`. The smallest
+wrong-speed flux error was `0.005331457 J`. The B7 plan now documents the
+donor-volume stability bound computed from actual face rates. The strict
+and ASan/UBSan B7 source runs passed, along with all 23 shared turbulence
+core cases. The sanitizer run completed outside the sandbox after a
+LeakSanitizer process-inspection error in the sandbox.
+[Native reports](../test_output/srcSEP/b7-overwrite-review.Fj71HY/b7-native/results.json) ·
+[Build provenance](../test_output/srcSEP/b7-overwrite-review.Fj71HY/build-provenance.json) ·
+[Result comparison](../test_output/srcSEP/b7-overwrite-review.Fj71HY/review-summary.json) ·
+[Source results](../test_output/srcSEP/b7-overwrite-review.Fj71HY/source.log) ·
+[Sanitizer results](../test_output/srcSEP/b7-overwrite-review.Fj71HY/source-sanitized-retry.log)
 
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved

@@ -44,32 +44,6 @@ constexpr double roundoffJ = 3e-13;
 constexpr double varianceRelative = 3e-13;
 constexpr double profileRelative = 0.08;
 
-struct Input {
-  std::string mode;
-  int polarity = 0;
-  bool omitCacheOverwrite = false;
-  double speedScale = 1;
-};
-
-bool ReadInput(const std::string& path, Input& input) {
-  std::ifstream stream(path);
-  std::string schema, leftover;
-  if (!(stream >> schema >> input.mode >> input.polarity) || (stream >> leftover))
-    return false;
-  if (input.mode == "boundary-omit-overwrite") {
-    input.mode = "boundary";
-    input.omitCacheOverwrite = true;
-  }
-  if (input.mode == "varying-speed-slower" || input.mode == "varying-speed-faster") {
-    input.speedScale = input.mode == "varying-speed-slower" ? 0.9 : 1.1;
-    input.mode = "varying";
-  }
-  return schema == "srcsep-b7-native-v1" &&
-      (input.mode == "pulse" || input.mode == "varying" ||
-       input.mode == "boundary" || input.mode == "reflection" || input.mode == "cascade") &&
-      (input.polarity == 1 || input.polarity == -1);
-}
-
 bool All(bool ok) {
   int local = ok, global = 0;
   MPI_Allreduce(&local, &global, 1, MPI_INT, MPI_MIN, MPI_GLOBAL_COMMUNICATOR);
@@ -90,7 +64,7 @@ struct Profile {
   double width;
 };
 
-const std::array<Profile,4> profiles{{
+const std::array<Profile,4> isolatedOperatorProfiles{{
   {0,11,1.25,0.50,0.20},{0,29,0.75,0.43,0.16},
   {1,13,0.40,0.50,0.20},{1,52,0.60,0.57,0.16}
 }};
@@ -99,63 +73,99 @@ struct FaceProbe {
   int branch;
   int bin;
   int face;
-  double minimumBacktraceMargin;
-  double minimumSpeedControlJ;
+  double minimumBacktraceMargin = 1;
+  double minimumSpeedControlJ = 0;
   double maximumFluxErrorJ = 0;
+};
+
+struct Input {
+  std::string mode;
+  int polarity = 0;
+  double speedScale = 1;
+  double slower = 0, faster = 0;
+  double fluxToleranceJ = 0, supportMargin = 0;
+  std::array<Profile,4> profiles = isolatedOperatorProfiles;
+  std::vector<FaceProbe> probes;
 };
 
 bool ContainsChannel(const Profile& profile, int branch, int bin, int bins) {
   return profile.branch == branch && (bins == 1 || profile.spectralBin == bin);
 }
 
-double AnalyticFluxJ(int face, int branch, int bin, int bins, int direction, double tau) {
+bool ReadInput(const std::string& path, int bins, Input& input) {
+  std::ifstream stream(path);
+  std::string schema, mode, leftover;
+  if (!(stream >> schema >> mode >> input.polarity) || schema != "srcsep-b7-native-v2" ||
+      (input.polarity != 1 && input.polarity != -1)) return false;
+  if (mode == "varying" || mode == "varying-speed-slower" || mode == "varying-speed-faster") {
+    input.mode = "varying";
+    // The runner verifies the hashed fixture and serializes the exact
+    // scored probe faces and magnetic-J allowance from its receipt.
+    if (!(stream >> input.fluxToleranceJ >> input.supportMargin >> input.slower >> input.faster) ||
+        !std::isfinite(input.fluxToleranceJ) || !(input.fluxToleranceJ > 0) ||
+        !(input.supportMargin > 0 && input.supportMargin < 1) ||
+        !(input.slower > 0 && input.slower < 1 && input.faster > 1 && std::isfinite(input.faster)))
+      return false;
+    if (mode == "varying-speed-slower") input.speedScale = input.slower;
+    if (mode == "varying-speed-faster") input.speedScale = input.faster;
+    std::vector<bool> required(2*bins,false);
+    for (auto& p : input.profiles) {
+      if (!(stream >> p.branch >> p.spectralBin >> p.scale >> p.center >> p.width) ||
+          p.branch < 0 || p.branch > 1 || p.spectralBin < 0 || p.spectralBin >= nativeBins ||
+          !(p.scale > 0 && std::isfinite(p.scale)) ||
+          !(p.width > 0 && p.center-p.width > 0 && p.center+p.width < 1)) return false;
+      required[p.branch*bins+(bins == 1 ? 0 : p.spectralBin)] = true;
+    }
+    const auto count = std::count(required.begin(),required.end(),true);
+    for (int i = 0; i < count; ++i) {
+      FaceProbe probe{};
+      if (!(stream >> probe.branch >> probe.bin >> probe.face) ||
+          probe.branch < 0 || probe.branch > 1 || probe.bin < 0 || probe.bin >= bins ||
+          probe.face <= 0 || probe.face >= cells || !required[probe.branch*bins+probe.bin])
+        return false;
+      required[probe.branch*bins+probe.bin] = false;
+      input.probes.push_back(probe);
+    }
+  } else {
+    if (mode != "pulse" && mode != "boundary" && mode != "reflection" && mode != "cascade")
+      return false;
+    input.mode = mode;
+  }
+  return !(stream >> leftover) && stream.eof();
+}
+
+double AnalyticFluxJ(const Input& input, const FaceProbe& probe, int bins, int direction, double tau) {
   // Integrate the initial q=A W along the characteristic from the
   // back-traced point to the fixed face. Reversing the direction reverses
   // the orientation of that interval and hence the signed magnetic J.
-  const double x = double(face)/cells;
+  const double x = double(probe.face)/cells;
   const double departure = B7::BackTrace(x,tau,direction,true);
   double fluxJ = 0;
-  for (const auto& p : profiles)
-    if (ContainsChannel(p,branch,bin,bins))
+  for (const auto& p : input.profiles)
+    if (ContainsChannel(p,probe.branch,probe.bin,bins))
       fluxJ += p.scale*(B7::PulsePrimitive(x,p.center,p.width) -
                        B7::PulsePrimitive(departure,p.center,p.width));
   return fluxJ;
 }
 
-std::vector<FaceProbe> VariableFaceProbes(int bins, int polarity, double tau) {
-  std::vector<FaceProbe> probes;
-  for (int b = 0; b < 2; ++b) {
-    const int direction = polarity*(1-2*b);
-    for (int j = 0; j < bins; ++j) {
-      double weightedCenter = 0;
-      double weight = 0;
-      for (const auto& p : profiles)
-        if (ContainsChannel(p,b,j,bins)) {
-          weightedCenter += p.scale*p.center;
-          weight += p.scale;
-        }
-      if (weight == 0) continue;
-      // Advance each profile center under the affine-speed characteristic
-      // and snap to the closest native face. For an integrated channel
-      // the energy profile is a sum, so use the scale-weighted center.
-      const double center = weightedCenter/weight;
-      const int face = std::lround(cells*B7::BackTrace(center,tau,-direction,true));
-      const double x = double(face)/cells;
-      const double nominalJ = AnalyticFluxJ(face,b,j,bins,direction,tau);
-      double margin = 1;
-      for (double scale : {0.9,1.0,1.1}) {
-        const double departure = B7::BackTrace(x,tau*scale,direction,true);
-        for (const auto& p : profiles)
-          if (ContainsChannel(p,b,j,bins))
-            margin = std::min(margin,p.width-std::abs(departure-p.center));
-      }
-      const double slowerJ = AnalyticFluxJ(face,b,j,bins,direction,tau*0.9);
-      const double fasterJ = AnalyticFluxJ(face,b,j,bins,direction,tau*1.1);
-      probes.push_back({b,j,face,margin,std::min(std::abs(slowerJ-nominalJ),
-                                                std::abs(fasterJ-nominalJ)),0});
+void CheckVariableFaceProbes(Input& input, int bins, double tau) {
+  // Recheck support and speed sensitivity on the declared faces using
+  // the decoded native exposure. There is no native face selection.
+  for (auto& probe : input.probes) {
+    const int direction = input.polarity*(1-2*probe.branch);
+    const double x = double(probe.face)/cells;
+    for (double scale : {input.slower,1.0,input.faster}) {
+      const double departure = B7::BackTrace(x,tau*scale,direction,true);
+      for (const auto& p : input.profiles)
+        if (ContainsChannel(p,probe.branch,probe.bin,bins))
+          probe.minimumBacktraceMargin = std::min(probe.minimumBacktraceMargin,
+                                                  p.width-std::abs(departure-p.center));
     }
+    const double nominal = AnalyticFluxJ(input,probe,bins,direction,tau);
+    probe.minimumSpeedControlJ = std::min(
+        std::abs(AnalyticFluxJ(input,probe,bins,direction,tau*input.slower)-nominal),
+        std::abs(AnalyticFluxJ(input,probe,bins,direction,tau*input.faster)-nominal));
   }
-  return probes;
 }
 
 double InventoryFluxJ(const std::vector<double>& seed, const std::vector<double>& current,
@@ -242,7 +252,7 @@ std::vector<double> Seed(const Input& input, int bins) {
   std::vector<double> energy(2*cells*bins, 0);
   if (input.mode == "varying") {
     for (int i = 0; i < cells; ++i)
-      for (const auto& p : profiles) {
+      for (const auto& p : input.profiles) {
         const int j = bins == 1 ? 0 : p.spectralBin;
         energy[Index(i,p.branch,j,bins)] += B7::PulseCellJ(
             double(i)/cells,double(i+1)/cells,0,1,true,p.scale,p.center,p.width);
@@ -255,7 +265,7 @@ std::vector<double> Seed(const Input& input, int bins) {
       energy[Index(out,branch,bins==1 ? 0 : nativeBins-2,bins)] = branch+1;
     }
   } else {
-    for (const auto& p : profiles) {
+    for (const auto& p : input.profiles) {
       const int j = bins == 1 ? 0 : p.spectralBin;
       energy[Index(cells/2-1,p.branch,j,bins)] += p.scale;
     }
@@ -369,14 +379,14 @@ std::vector<double> PulseExpected(const std::vector<double>& seed, int bins,
   return answer;
 }
 
-std::vector<double> VariableExpected(int bins, int polarity, double timeS) {
+std::vector<double> VariableExpected(const Input& input, int bins, double timeS) {
   std::vector<double> answer(2*cells*bins,0);
   const double tau = timeS*speedMPerS/(cells*lengthM);
   for (int i = 0; i < cells; ++i)
-    for (const auto& profile : profiles)
+    for (const auto& profile : input.profiles)
       answer[Index(i,profile.branch,bins == 1 ? 0 : profile.spectralBin,bins)] +=
           B7::PulseCellJ(double(i)/cells,double(i+1)/cells,tau,
-                         polarity*(1-2*profile.branch),true,
+                         input.polarity*(1-2*profile.branch),true,
                          profile.scale,profile.center,profile.width);
   return answer;
 }
@@ -460,7 +470,7 @@ void Trace(std::ostream& trace, int step, FL::cFieldLine& line, int bins,
 }
 
 bool RightBoundaryCache(FL::cFieldLine& line, int bins, int step,
-                        std::ostream& trace, Result& result, bool omitOverwrite) {
+                        std::ostream& trace, Result& result) {
   // The no-coupling host run never calls the legacy fixed right-end
   // overwrite routines. Exercise each native writer separately here.
   // The resolved cache stores W_- [J/m^3], whereas the integrated cache
@@ -522,19 +532,20 @@ bool RightBoundaryCache(FL::cFieldLine& line, int bins, int step,
     maximumError = std::max(maximumError,std::abs(expected[i]-after.energies[i]));
   const double signedChange = after.ownedEnergy-before.ownedEnergy;
   const double targetChange = bins>1 ? 2.25 : 1.5;
-  // The cache owns only the terminal backward bins. Account for their
-  // measured change separately from the all-owner whole-line inventory.
-  // The negative fixture drops that one ledger entry with the actual
-  // cache operation and every owner/replica check still running.
-  double accountedJ = 0;
-  if (!omitOverwrite)
-    for (int j = 0; j < bins; ++j) {
-      const auto k = Index(cells-1,1,j,bins);
-      accountedJ += after.energies[k] - before.energies[k];
-    }
-  const double cacheLedgerError = std::abs(signedChange-accountedJ);
+  // Predict the cap receipt from captured data and geometry, independently
+  // of the writer's readback. The target is E_cached for integrated storage
+  // or E_cached V_after/V_before in each resolved bin. The observed operand
+  // is the full inventory change summed once per owner. If the writer skips
+  // its overwrite, the observed change is zero while the obligation remains.
+  double expectedCapJ = 0;
+  for (int j = 0; j < bins; ++j) {
+    const auto k = Index(cells-1,1,j,bins);
+    expectedCapJ += expected[k] - before.energies[k];
+  }
+  const double cacheLedgerError = std::abs(signedChange-expectedCapJ);
   result.metrics.emplace_back("native_initializer_projection_error_j",projectionError,roundoffJ,"<=","magnetic J");
   result.metrics.emplace_back("imposed_cache_change_j",signedChange,targetChange,"reported","magnetic J");
+  result.metrics.emplace_back("expected_cache_change_j",expectedCapJ,targetChange,"reported","magnetic J");
   result.metrics.emplace_back("imposed_cache_signed_error_j",std::abs(signedChange-targetChange),roundoffJ,"<=","magnetic J");
   result.metrics.emplace_back("imposed_cache_max_bin_error_j",maximumError,roundoffJ,"<=","magnetic J");
   result.metrics.emplace_back("cache_whole_line_ledger_error_j",cacheLedgerError,roundoffJ,"<=","magnetic J");
@@ -552,12 +563,12 @@ Result RunNative() {
     result.message = "requires the explicit process-exclusive B7 bundle";
     return result;
   }
+  const int bins = SW::IsActive() ? nativeBins : 1;
   Input input;
-  if (!All(ReadInput(context.inputPath,input) && !context.artifactDirectory.empty())) {
+  if (!All(ReadInput(context.inputPath,bins,input) && !context.artifactDirectory.empty())) {
     result.message = "invalid B7 request or missing artifact directory";
     return result;
   }
-  const int bins = SW::IsActive() ? nativeBins : 1;
   if (!All(A::CurrentRunPurpose()==A::RunPurpose::ControlledDiagnostic &&
            Background::ConfiguredProvider()==Background::Provider::Analytic &&
            FL::nFieldLine==1 && PIC::nTotalSpecies==1 && W::ActiveFlag &&
@@ -623,8 +634,7 @@ Result RunNative() {
 
   const auto seed = Seed(input,bins);
   const double tau = speedMPerS*steps*dtS/(cells*lengthM);
-  auto probes = input.mode=="varying" ? VariableFaceProbes(bins,input.polarity,tau) :
-      std::vector<FaceProbe>{};
+  CheckVariableFaceProbes(input,bins,tau);
   PublishSeed(line,bins,seed);
   std::ostringstream trace;
   trace << std::setprecision(17) << "step,cell,owner,branch,bin,actual_magnetic_j,expected_magnetic_j\n";
@@ -653,7 +663,7 @@ Result RunNative() {
 
     std::vector<double> expected;
     if (input.mode=="pulse") expected = PulseExpected(seed,bins,input.polarity,step);
-    else if (input.mode=="varying") expected = VariableExpected(bins,input.polarity,step*dtS);
+    else if (input.mode=="varying") expected = VariableExpected(input,bins,step*dtS);
     else if (input.mode=="boundary") expected = BoundaryExpected(seed,bins,input.polarity);
     else if (input.mode=="reflection") expected = ReflectionExpected(seed,bins,waves.reflectionCoefficient,dtS);
     else expected = CascadeExpected(seed,bins,waves.cascadeCoefficient/waves.perpendicularCorrelationLengthM,dtS);
@@ -684,12 +694,11 @@ Result RunNative() {
         }
       }
     }
-    for (auto& probe : probes) {
+    for (auto& probe : input.probes) {
       const int direction = input.polarity*(1-2*probe.branch);
       const double actual = InventoryFluxJ(seed,current.energies,probe.face,
                                            probe.branch,probe.bin,bins,direction);
-      const double exact = AnalyticFluxJ(probe.face,probe.branch,probe.bin,bins,direction,
-                                         tau*step/steps);
+      const double exact = AnalyticFluxJ(input,probe,bins,direction,tau*step/steps);
       probe.maximumFluxErrorJ = std::max(probe.maximumFluxErrorJ,std::abs(actual-exact));
       maxFluxErrorJ = std::max(maxFluxErrorJ,probe.maximumFluxErrorJ);
     }
@@ -702,10 +711,7 @@ Result RunNative() {
 
   const double geometryTolerance = varying ? 2e-5 : 1e-12;
   const double cellTolerance = input.mode=="reflection" ? 3e-7 : roundoffJ;
-  // A pre-scoring 128-cell donor update with exact affine geometry gives
-  // <= 0.002007 J at the selected faces over all 32 steps. The analytic
-  // +/-10% controls move the final flux by >= 0.005570 J in every channel.
-  const double fluxTolerance = input.mode=="varying" ? 0.003 : roundoffJ;
+  const double fluxTolerance = input.mode=="varying" ? input.fluxToleranceJ : roundoffJ;
   const std::uint64_t expectedSubsteps = input.mode=="boundary" ? 3 : steps;
   result.metrics = {
     {"max_relative_volume_error",geometry.maxVolumeError,geometryTolerance,"<=","dimensionless"},
@@ -728,10 +734,10 @@ Result RunNative() {
     {"substep_count",double(actualSubsteps),double(expectedSubsteps),"=","count"},
     {"limiter_or_rejection_count",double(limiterCount),0,"=","count"}
   };
-  for (const auto& probe : probes) {
+  for (const auto& probe : input.probes) {
     const std::string tag = "_b"+std::to_string(probe.branch)+"_k"+std::to_string(probe.bin);
     result.metrics.emplace_back("probe_face"+tag,probe.face,0,"reported","index");
-    result.metrics.emplace_back("backtrace_margin"+tag,probe.minimumBacktraceMargin,0.02,">=","s/L");
+    result.metrics.emplace_back("backtrace_margin"+tag,probe.minimumBacktraceMargin,input.supportMargin,">=","s/L");
     result.metrics.emplace_back("speed_control_flux_shift"+tag,probe.minimumSpeedControlJ,
                                 fluxTolerance,">","magnetic J");
     result.metrics.emplace_back("signed_flux_error"+tag,probe.maximumFluxErrorJ,
@@ -744,7 +750,7 @@ Result RunNative() {
     if (metric.comparison==">") admissible = admissible && metric.value>metric.tolerance;
   }
   if (input.mode=="boundary")
-    admissible = RightBoundaryCache(line,bins,steps+1,trace,result,input.omitCacheOverwrite) && admissible;
+    admissible = RightBoundaryCache(line,bins,steps+1,trace,result) && admissible;
 
   const auto payload = trace.str();
   Output::ArtifactMetadata metadata;
@@ -761,7 +767,6 @@ Result RunNative() {
   result.configuration = {"mode="+input.mode,"polarity="+std::to_string(input.polarity),
       "stationary-U=0","legacy-operator-verification","magnetic-storage-J",
       "host-steps="+std::to_string(steps),"host-dt-s="+std::to_string(dtS)};
-  if (input.omitCacheOverwrite) result.configuration.push_back("control=omit-cache-overwrite-ledger-entry");
   if (input.speedScale != 1) result.configuration.push_back("control=speed-scale-"+std::to_string(input.speedScale));
   result.status = All(admissible) ? Status::Pass : Status::Fail;
   result.message = result.status==Status::Pass ? "native B7 owner and analytical transport or operator agree"

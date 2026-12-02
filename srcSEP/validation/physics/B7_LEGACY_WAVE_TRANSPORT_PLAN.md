@@ -16,7 +16,7 @@ The active transport path is the common core. The standalone main also contains 
 
 ## 2. Close the projection discrepancy first
 
-For the **legacy default Kolmogorov projection**, use full logarithmic bin widths around all centers, including bins 0 and 127. For `N≥2`, use `h=ln(k_last/k_first)/(N−1)`, `k_j=k_first exp(jh)` and bin edges `k_j exp(±h/2)`. Integrating `k^(−5/3)` over each full bin gives the normalized fraction `f_j=k_j^(−2/3)/Σ k_i^(−2/3)`, since the same width factor cancels in every bin. A generic one-bin core configuration already accepted by the API assigns fraction one. The linked legacy spectral case uses the compiled 128 centers from 10⁻⁸ to 10⁻² m⁻¹. The current core uses `(j+½)/N` on that interval. Its fractions relative to the legacy center weights differ by −0.7528% in bin 0 and +6.6518% in bin 127, even though both sequences sum to one. Keep these numbers as the pre-fix signature. Use an independently normalized geometric progression to score every bin, including the terminal bin entering resolved cascade. [Legacy weights](../../turbulence_wave_number_resolved/turbulence_wave_number_resolved.cpp) · [Centered-grid resolver](../../util/sep_polarized_wave_state.cpp) · [B6 grid and support convention](B6_LEGACY_TWO_WAVE_CONTRACT.md#3-fixed-spectral-shape-and-bin-projection)
+For the **legacy default Kolmogorov projection**, use full logarithmic bin widths around all centers, including bins 0 and 127. For `N≥2`, use `h=ln(k_last/k_first)/(N−1)`, `k_j=k_first exp(jh)` and bin edges `k_j exp(±h/2)`. Integrating `k^(−5/3)` over each full bin gives the normalized fraction `f_j=k_j^(−2/3)/Σ k_i^(−2/3)`, since the same width factor cancels in every bin. A generic one-bin core configuration already accepted by the API assigns fraction one. The linked legacy spectral case uses the compiled 128 centers from 10⁻⁸ to 10⁻² m⁻¹. Before B7 the core used `(j+½)/N` on that interval. Its fractions relative to the legacy center weights differed by −0.7528% in bin 0 and +6.6518% in bin 127, even though both sequences sum to one. Keep these numbers as the pre-fix signature. Use an independently normalized geometric progression to score every bin, including the terminal bin entering resolved cascade. [Legacy weights](../../turbulence_wave_number_resolved/turbulence_wave_number_resolved.cpp) · [Centered-grid resolver](../../util/sep_polarized_wave_state.cpp) · [B6 grid and support convention](B6_LEGACY_TWO_WAVE_CONTRACT.md#3-fixed-spectral-shape-and-bin-projection)
 
 The full widths describe stored energy and default projection. The historical deposition gate `IsKResolved` separately restricts resonances to the interval between the first and last centers. Keep that selection for the B6 diagnostic. The approved B6/B8 slab uses exact integrals over the intersections with its physical support. That support occupies only bins 6–40 on the native grid, where the full and clipped grid constructions have the same edges. [Historical resonance gate](../../wave_particle_coupling_kolmogorov.cpp) · [B6 writer inventory](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#2-b61--trace-the-executable-model)
 
@@ -42,7 +42,7 @@ Use this equation for each transported bin. A background with `U_s≠0` lies out
 
 ## 4. Failure-sensitive accounting
 
-For a cell and a fixed bin, compare its decoded change to left inward minus right outward transfer. For a line sum, account once for physical cap flux, any native imposed overwrite, and any independently measured dissipation or corrections. A closure residual from the same engine is insufficient. Sum unique segment owners for whole-line quantities and compare replicated reads separately. Preserve per-stage minima, negative counts, limiter magnitudes, subcycle counts and the first offending face. Smooth admitted transport requires nonnegative energy and zero material positivity corrections. Check the outgoing donor fraction `Δt Σ_out |c_face|A_face / V_i ≤ 1` using the actual faces. The core currently estimates stability with cell lengths and speeds. Include a deliberately steep but positive area/speed profile to discriminate between a sufficient donor bound and silent clipping. Require safe subcycling or a documented pre-write rejection if the configured substep limit is exceeded.
+For a cell and a fixed bin, compare its decoded change to left inward minus right outward transfer. For a line sum, account once for physical cap flux, any native imposed overwrite, and any independently measured dissipation or corrections. A closure residual from the same engine is insufficient. Sum unique segment owners for whole-line quantities and compare replicated reads separately. Preserve per-stage minima, negative counts, limiter magnitudes, subcycle counts and the first offending face. Smooth admitted transport requires nonnegative energy and zero material positivity corrections. Check the outgoing donor fraction `Δt Σ_out |c_face|A_face / V_i ≤ 1` using the actual faces. The core limits the substep with `cflSafety × V_i / Σ_out |c_face|A_face` per cell and branch, through the same signed swept-volume rates used by advection. Include a deliberately steep but positive area/speed profile to discriminate between a sufficient donor bound and silent clipping. Require safe subcycling or a documented pre-write rejection if the configured substep limit is exceeded.
 
 Plant one defect per build. The detecting reads are (1) reversed branch/polarity → signed arrival and face, (2) omitted area or a density used as cell joules → variable-tube cell/face signature, (3) edge-based grid → per-writer endpoint fractions, (4) spectral re-projection after advection → transported one-hot profiles, (5) specified joules applied every substep → cap sum, (6) ignored overwrite or duplicated owner → whole-line ledger, (7) unreported donor clipping → positivity/correction test. Archive the first failing assertion and its two operands. A guard-only failure documents a guard and leaves its intended numerical control outstanding.
 
@@ -88,7 +88,19 @@ controls. Require at least `0.02 L` and a detectable flux shift in each
 channel. A pre-scoring 128-cell donor calculation gives a maximum flux
 error of `0.002007 J` across all 32 steps at these faces. The analytic
 10% speed controls shift the final flux by at least `0.005570 J`, so the
-revised native limit is `0.003 J`. The linked controls must also exceed
-that limit in each active channel. Check both orientations for reflection
-and cascade. Omit the native cap overwrite in a separate diagnostic
-ledger control and require failure of the whole-line residual alone.
+native limit is `0.003 J`. Fixture schema 2 freezes that limit, the
+margin, the speed multipliers, the pulse profiles and the selection rule.
+The independent receipt stores the face indices produced by that rule.
+The runner verifies the hashes and passes the values through the v2
+request. The linked controls must exceed the limit in each active
+channel. Check both orientations for reflection and cascade.
+[Versioned fixture](b7_legacy_transport_fixture.json) · [Frozen receipt](b7_legacy_transport_candidate.json)
+
+For the native overwrite control, build one variant per representation
+with the cap writer's assignment removed. Run the same boundary request
+as in the ordinary build. Predict the signed cap receipt from the
+staged target and pre-write cap energies. The target is `E_cached` in
+integrated storage and `W_cached V_after` per bin in resolved storage.
+Compare this receipt with the full unique-owner inventory change. Require
+the whole-line ledger and direct cap readback to flag the omitted write.
+[Integrated writer mutation](../../test/b7/omit_integrated_cap_overwrite.patch) · [Resolved writer mutation](../../test/b7/omit_resolved_cap_overwrite.patch)

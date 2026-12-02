@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "provenance": "B7_LEGACY_WAVE_TRANSPORT_PLAN.md, sections 2 and 3",
   "frame": "fixed straight tube, stationary plasma, magnetic energy",
   "reference_precision_decimal_digits": 45,
@@ -45,6 +45,19 @@
     "reflection_host_step_s": 40,
     "cascade_host_step_s": 1,
     "relative_profile_l2_maximum": "0.08",
-    "absolute_ledger_tolerance_magnetic_j": "3e-13"
+    "absolute_ledger_tolerance_magnetic_j": "3e-13",
+    "variable_face_probe": {
+      "selection_rule": "nearest_face_to_advected_scale_weighted_center",
+      "tie_rule": "larger_face_index",
+      "absolute_flux_tolerance_magnetic_j": "0.003",
+      "minimum_support_margin_over_l": "0.02",
+      "speed_multipliers": ["0.9", "1", "1.1"],
+      "profiles": [
+        {"branch": 0, "bin": 11, "scale_j": "1.25", "center_over_l": "0.50", "width_over_l": "0.20"},
+        {"branch": 0, "bin": 29, "scale_j": "0.75", "center_over_l": "0.43", "width_over_l": "0.16"},
+        {"branch": 1, "bin": 13, "scale_j": "0.40", "center_over_l": "0.50", "width_over_l": "0.20"},
+        {"branch": 1, "bin": 52, "scale_j": "0.60", "center_over_l": "0.57", "width_over_l": "0.16"}
+      ]
+    }
   }
 }

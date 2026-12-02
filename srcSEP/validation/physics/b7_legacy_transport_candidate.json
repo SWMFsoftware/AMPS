@@ -1,7 +1,7 @@
 {
-  "schema": 1,
-  "fixture_sha256": "5574d33370f75eefd1df1781b6cd93ebd4301f1ac9a46e6c7741b3c69d7416de",
-  "generator_sha256": "38d9d970445d67fea5a0a8692468563b74d58348cf23eeea9ad6446bee9dd037",
+  "schema": 2,
+  "fixture_sha256": "f4aa07915ba837c21a5584c59a15e685d88bf5647735241020e7d643f003c742",
+  "generator_sha256": "47bdad9a46c3b7a3b3cd77bb55dfb3a1bbb79bd04063bc5ba14d8c919dd1ee3b",
   "pulse_oracles": {
     "increasing_s": {
       "1": {
@@ -48,6 +48,104 @@
         "relative_flux_defect": "0.06060864210470120154799153451517390015307191",
         "relative_cell_defect": "0.243122354755590595342135442807853306141980150"
       }
+    }
+  },
+  "native_face_probes": {
+    "integrated": {
+      "-1": [
+        {
+          "branch": 0,
+          "bin": 0,
+          "face": 43,
+          "minimum_backtrace_margin_over_l": "0.10242328098847215616345082877656168871901552",
+          "minimum_analytic_speed_shift_magnetic_j": "0.024639910851403014761665386014427782169627322"
+        },
+        {
+          "branch": 1,
+          "bin": 0,
+          "face": 88,
+          "minimum_backtrace_margin_over_l": "0.11910519504765021101184367596939970867327432",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0125293716117854095620549789903921870575323534"
+        }
+      ],
+      "1": [
+        {
+          "branch": 0,
+          "bin": 0,
+          "face": 79,
+          "minimum_backtrace_margin_over_l": "0.1008617650120951734249099852766313585522918",
+          "minimum_analytic_speed_shift_magnetic_j": "0.024565322423394137768178701763835680760023908"
+        },
+        {
+          "branch": 1,
+          "bin": 0,
+          "face": 51,
+          "minimum_backtrace_margin_over_l": "0.11389959530528187224827071570290653235330996",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0123167568062303870079491881357088082066199985"
+        }
+      ]
+    },
+    "wave-number-resolved": {
+      "-1": [
+        {
+          "branch": 0,
+          "bin": 11,
+          "face": 46,
+          "minimum_backtrace_margin_over_l": "0.18372286710541258386240685499506544414413316",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0174080580294597855424672945053917525787820848"
+        },
+        {
+          "branch": 0,
+          "bin": 29,
+          "face": 38,
+          "minimum_backtrace_margin_over_l": "0.1428519000786661007025188393281241960278532",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0102610459640046780525872363737168238345054292"
+        },
+        {
+          "branch": 1,
+          "bin": 13,
+          "face": 82,
+          "minimum_backtrace_margin_over_l": "0.1838141430971737089017252392097057115865416",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0055713962659738080285137402960778192102671025"
+        },
+        {
+          "branch": 1,
+          "bin": 52,
+          "face": 92,
+          "minimum_backtrace_margin_over_l": "0.142115915511515202620381778522987039874085",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0084568592676309049359173016403395035109967977"
+        }
+      ],
+      "1": [
+        {
+          "branch": 0,
+          "bin": 11,
+          "face": 82,
+          "minimum_backtrace_margin_over_l": "0.1838141430971737089017252392097057115865416",
+          "minimum_analytic_speed_shift_magnetic_j": "0.017410613331168150089105438425243185032084696"
+        },
+        {
+          "branch": 0,
+          "bin": 29,
+          "face": 73,
+          "minimum_backtrace_margin_over_l": "0.14587756517145895573654758407016471595644248",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0102837688860271512903866853320528134690890750"
+        },
+        {
+          "branch": 1,
+          "bin": 13,
+          "face": 46,
+          "minimum_backtrace_margin_over_l": "0.18372286710541258386240685499506544414413316",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0055705785694271313735895342417253608252102671"
+        },
+        {
+          "branch": 1,
+          "bin": 52,
+          "face": 55,
+          "minimum_backtrace_margin_over_l": "0.14539459517200668926968760345281167117780504",
+          "minimum_analytic_speed_shift_magnetic_j": "0.0084924790705867289628812730547938968960148942"
+        }
+      ]
     }
   },
   "kolmogorov_fractions": [

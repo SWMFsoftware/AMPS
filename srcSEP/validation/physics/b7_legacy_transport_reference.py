@@ -2,7 +2,7 @@
 """Reproduce the independent B7 reference, with no native output as input."""
 
 import argparse
-from decimal import Decimal as D, localcontext
+from decimal import Decimal as D, ROUND_HALF_UP, localcontext
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -12,9 +12,64 @@ DEFAULT = HERE / "b7_legacy_transport_candidate.json"
 FIXTURE = HERE / "b7_legacy_transport_fixture.json"
 
 
+def native_face_probes(native, beta, tau):
+    """Freeze the native face indices and certify every scored channel."""
+    spec = native["variable_face_probe"]
+    if (spec["selection_rule"], spec["tie_rule"]) != (
+            "nearest_face_to_advected_scale_weighted_center", "larger_face_index"):
+        raise ValueError("unsupported B7 native face selection rule")
+    limit = D(spec["absolute_flux_tolerance_magnetic_j"])
+    margin_limit = D(spec["minimum_support_margin_over_l"])
+    slower, nominal, faster = map(D,spec["speed_multipliers"])
+    if not (limit > 0 and margin_limit > 0 and 0 < slower < nominal == 1 < faster):
+        raise ValueError("invalid B7 native face allowances or speed controls")
+
+    def flow(x, time):
+        # Exact characteristic for dx/dtau = 1 + beta*x. Its inverse
+        # sweeps the signed interval whose initial integral is the flux.
+        return ((1+beta*x)*(beta*time).exp()-1)/beta
+
+    def primitive(x, center, width):
+        y = min(D(1), max(D(-1), (x-center)/width))
+        return width*(y-y**3+3*y**5/5-y**7/7)
+
+    tables = {}
+    for model, resolved in (("integrated", False), ("wave-number-resolved", True)):
+        channels = {}
+        for p in spec["profiles"]:
+            channel = p["branch"], p["bin"] if resolved else 0
+            channels.setdefault(channel, []).append(tuple(D(p[k]) for k in
+                ("scale_j", "center_over_l", "width_over_l")))
+        tables[model] = {}
+        for polarity in native["polarity_cases"]:
+            rows = []
+            for (branch, bin_index), profiles in sorted(channels.items()):
+                direction = polarity*(1-2*branch)
+                center = sum(w*c for w,c,_ in profiles)/sum(w for w,_,_ in profiles)
+                face = int((native["cells"]*flow(center,direction*tau)).to_integral_value(
+                    rounding=ROUND_HALF_UP))
+                if not 0 < face < native["cells"]:
+                    raise ValueError("B7 variable-tube probe must be an internal face")
+                fixed = D(face)/native["cells"]
+                departures = [flow(fixed,-direction*tau*f) for f in (slower,nominal,faster)]
+                margin = min(d-abs(x-c) for x in departures for _,c,d in profiles)
+                flux = [sum(w*(primitive(fixed,c,d)-primitive(x,c,d))
+                            for w,c,d in profiles) for x in departures]
+                shift = min(abs(flux[0]-flux[1]),abs(flux[2]-flux[1]))
+                if margin < margin_limit or shift <= limit:
+                    raise ValueError(f"B7 native face {model}/{polarity}/{branch}/{bin_index} lacks sensitivity")
+                rows.append({"branch":branch,"bin":bin_index,"face":face,
+                             "minimum_backtrace_margin_over_l":str(margin),
+                             "minimum_analytic_speed_shift_magnetic_j":str(shift)})
+            tables[model][str(polarity)] = rows
+    return tables
+
+
 def make_receipt(data):
     """Evaluate pulse characteristics, mirror controls and centered projection."""
-    geometry, grid, pulse = (data[key] for key in ("geometry", "legacy_grid", "pulse"))
+    if data["schema"] != 2:
+        raise ValueError("unsupported B7 fixture schema")
+    geometry, grid, pulse, native = (data[key] for key in ("geometry", "legacy_grid", "pulse", "native"))
     with localcontext() as ctx:
         ctx.prec = data["reference_precision_decimal_digits"]
         beta = D(geometry["dimensionless_speed_slope"])
@@ -69,11 +124,14 @@ def make_receipt(data):
         fractions = [r**j/norm for j in range(count)]
         if abs(sum(fractions)-1) > D("1e-42"):
             raise ValueError("centered Kolmogorov fractions do not preserve branch energy")
+        native_tau = (D(geometry["alfven_speed_at_inner_face_m_per_s"])*native["varying_host_steps"]*
+                      D(native["varying_host_step_s"])/D(geometry["length_m"]))
         return {
-            "schema": 1,
+            "schema": 2,
             "fixture_sha256": sha256(FIXTURE.read_bytes()).hexdigest(),
             "generator_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
             "pulse_oracles": probes,
+            "native_face_probes": native_face_probes(native,beta,native_tau),
             "kolmogorov_fractions": [str(f) for f in fractions],
             "log_cell_width": str(h),
             "first_edge_per_m": str(D(grid["first_per_m"])*(-h/2).exp()),

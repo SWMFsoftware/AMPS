@@ -2426,17 +2426,37 @@ between back-traced faces. The linked fixture checks both owners, signed
 cap fluxes, native backward-reservoir restore, reflection and the retained
 integrated and resolved cascade updates. Reflection and cascade run with
 both line orientations. For each variable-tube channel the probe face is
-nearest to the characteristic image of its initial profile center.
-The back-traced point must lie at least `0.02 L` inside the support, and
-the signed flux error must be at most `0.003 J` at every host step.
+nearest to the characteristic image of its initial scale-weighted profile
+center. Fixture schema 2 declares the rule and bounds the backtrace margin
+below by `0.02 L` and the signed flux error above by `0.003 J` at every
+host step. The independent reference freezes the selected faces in its
+receipt. The runner archives both documents and checks that linked
+reports used those faces and limits.
 Both imposed 10% speed errors must fail that flux check in every active
-channel. The cap control omits the overwrite from the ledger while still
-performing it, so the whole-line residual must report the missing joules.
-The source fixture checks
+channel. The source fixture checks
 grid/time refinement and the donor-face CFL. The core tests separately
 exercise full-width centered projection in initialization, refill and
 boundary input, plus exact spectral identity and zeros under rescaling.
 [B7 verification plan](../validation/physics/B7_LEGACY_WAVE_TRANSPORT_PLAN.md)
+
+The B7 cap control skips the actual production assignment in a separate
+build for each storage representation. Apply the corresponding patch in
+each isolated checkout before the ordinary native configuration/build.
+Use the same revision and build options as the unmodified B7 executable.
+The runner supplies the same boundary request to all three builds. The
+unchanged test predicts the cap receipt from the staged cache and geometry
+and compares it with the change summed over unique segment owners. Require
+failure of the whole-line ledger and the direct cap readback. The usual B7
+run covers the unmodified executable. Include both patched executables for
+the overwrite controls.
+[Integrated patch](b7/omit_integrated_cap_overwrite.patch) · [Resolved patch](b7/omit_resolved_cap_overwrite.patch)
+
+```sh
+python3 -B srcSEP/test/run_b7_native_transport.py \
+  --amps /path/to/amps --build-revision BUILD_COMMIT --ranks 1 2 --modes boundary \
+  --overwrite-mutants /path/to/integrated-mutant/amps /path/to/resolved-mutant/amps \
+  --output-dir test_output/srcSEP/b7-cap-overwrite-control
+```
 
 **B8** keeps particle payment and other wave operators off. The native
 FTE-Dmumu mover uses `D_mumu=0` and emits its actual accepted intervals.
