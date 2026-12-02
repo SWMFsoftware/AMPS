@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "provenance": "B7_LEGACY_WAVE_TRANSPORT_PLAN.md, sections 2 and 3",
+  "frame": "fixed straight tube, stationary plasma, magnetic energy",
+  "reference_precision_decimal_digits": 45,
+  "geometry": {
+    "length_m": 128000000,
+    "area_at_inner_face_m2": 1000000000,
+    "magnetic_field_at_inner_face_t": "5e-9",
+    "alfven_speed_at_inner_face_m_per_s": 50000,
+    "dimensionless_area_slope": "0.5",
+    "dimensionless_speed_slope": "0.25"
+  },
+  "legacy_grid": {
+    "centers": 128,
+    "first_per_m": "1e-8",
+    "last_per_m": "1e-2",
+    "full_log_width_at_end_centers": true
+  },
+  "pulse": {
+    "dimensionless_duration": "0.125",
+    "center": "0.5",
+    "half_width": "0.2",
+    "speed_multipliers": ["0.9", "1", "1.1"],
+    "increasing_s": {"face": "0.56", "cell": ["0.48", "0.59"]},
+    "decreasing_s": {"face": "0.44", "cell": ["0.41", "0.52"]},
+    "minimum_dimensionless_support_margin": "0.02",
+    "minimum_relative_flux_control_change": "0.059",
+    "minimum_relative_cell_control_change": "0.237"
+  },
+  "native": {
+    "cells": 128,
+    "modes": ["pulse", "varying", "boundary", "reflection", "cascade"],
+    "polarity_cases": [-1, 1],
+    "rank_cases": [1, 2],
+    "threads": 1,
+    "pulse_host_steps": 2,
+    "pulse_host_step_s": 5,
+    "varying_host_steps": 32,
+    "varying_host_step_s": 10,
+    "boundary_host_step_s": 40,
+    "left_injection_j": 3,
+    "right_injection_w": "0.15",
+    "boundary_advection_substeps": 3,
+    "reflection_host_step_s": 40,
+    "cascade_host_step_s": 1,
+    "relative_profile_l2_maximum": "0.08",
+    "absolute_ledger_tolerance_magnetic_j": "3e-13"
+  }
+}

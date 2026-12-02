@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <array>
 #include <string>
+#include <vector>
 
 namespace SEP {
 namespace Transport {
@@ -233,7 +234,9 @@ struct CouplingRecord {
 // FlushWaveContributions() after PIC::TimeStep(), when no particle thread is
 // writing, to sort and apply them deterministically to the legacy G+/G- arrays.
 void QueueWaveContribution(const CouplingRecord& record);
-void FlushWaveContributions();
+// The B8 driver can collect the same sorted records without depositing the
+// historical G arrays. The dimensional evaluator owns that batch once.
+void FlushWaveContributions(std::vector<CouplingRecord>* dimensionalSource = nullptr);
 // Quiescent driver/checkpoint boundary only: workers must already be joined.
 bool PendingWaveContributionsEmpty();
 

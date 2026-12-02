@@ -199,6 +199,48 @@ operator but remain available for synchronization and diagnostics. An invalid
 or non-positive production CFL limit is fatal; it is never replaced by the
 remaining particle timestep.
 
+### B7 centered storage and face stability
+
+The legacy default spectrum projects a magnetic branch total onto full-width
+logarithmic bins. With endpoint centers `k_first,k_last` and
+`h=ln(k_last/k_first)/(N−1)`, bin `j` has edges
+`k_j exp(±h/2)`. Integrating a `k^(−5/3)` spectrum over each full bin
+gives fractions proportional to `k_j^(−2/3)`. The native initializer
+and core use these fractions for default projection. A nonempty spectrum
+retains its existing shape when its branch total changes, and an identity
+update retains its exact encoded bins.
+
+The advection face moves magnetic energy `c_face A_face (E_donor/V_donor) dt`
+in J. Its stability estimate uses the same outgoing face swept-volume rates
+as the update. The sum of outgoing donor fractions is at most
+`dt Σ_out |c_face| A_face/V_donor` per substep. The controller applies the
+configured CFL safety fraction and subcycles before committing a stage.
+The B7 physics tests cover stationary plasma with fixed tube geometry.
+Reflection and cascade tests verify the retained software operators. The
+integrated turnover sink and resolved terminal-bin sink give different
+dissipation histories. [B7 implementation plan](validation/physics/B7_LEGACY_WAVE_TRANSPORT_PLAN.md)
+
+### B8 controlled signed particle source
+
+The isolated B8 native diagnostic collects accepted FTE-Dmumu intervals
+from a certified stationary proton population. It splits them by the
+physical distance walked in each cell. For branch-oriented wave-frame
+pitch `μσ`, each speed panel reduces the additive quantities
+`Σ w dt′` and `Σ w μσ dt′` across workers and MPI ranks. The particle clock
+is `dt′=γ_A(dt−U dz_B/c²)` for branch velocity `U=σ v_A` along the field.
+Division by the host exposure and velocity-shell volume reconstructs
+the controlled linear pitch distribution for the signed Eq. (10) rate.
+
+The wave clock is `dt′_wave/dt_host=1/γ_A` and the wave-frame resonance
+uses `k′=k/γ_A`. The resolved owner advances each accepted physical slab
+bin with its fractional *energy* rate `g_j` in s⁻¹. The integrated owner
+uses `Σ s_j g_j` with `s_j` from the fixed slab shape and support.
+The stored increment is `ΔE_B = E_B expm1(g dt_host)` in magnetic J.
+The diagnostic traces it as external wave drive, with zero particle
+payment. Native export publishes the owner and the derived density.
+B6's historical raw G mode remains available through its own witness.
+[B6 source law and frame contract](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT.md#6-implemented-closure-reference) · [B8 implementation plan](validation/physics/B8_LEGACY_PARTICLE_RATES_PLAN.md)
+
 The following operators describe the retained software model; they do not
 qualify reflection, cascade, or limited particle exchange for the adopted
 four-spectrum closure. Reflection is an internal signed branch transfer and

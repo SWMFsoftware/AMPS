@@ -1,6 +1,6 @@
 # srcSEP development status
 
-Last updated: **2026-11-28**. This file tracks the active implementation of
+Last updated: **2026-12-02**. This file tracks the active implementation of
 both DOCX plans and their corrective proposal. **The full development and
 validation program is not complete.** A passing software or isolated-physics
 test does not qualify an unimplemented production path.
@@ -293,6 +293,117 @@ particle-driven rates are ready to start independently. The independent
 legacy physical verdict remains a B11 gate.
 [Signed closure record](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#11-closure-decision-2026-12-02) ·
 [Approved physics contract](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT.md)
+
+**B7 and B8 implementation planning (2026-12-02).** Both phases are open.
+B7 has a transport-only native test plan for the centered-grid projection,
+signed characteristics in stationary uniform and varying tubes, and
+boundary energy accounts. Its legacy default projection uses full-width
+centered storage bins. B8 has a source-only plan for exposure, signed SI
+rates, per-bin estimator accuracy and native energy readback. It now
+specifies a same-panel rate replay to resolve the wave clock and a 64-panel
+speed-error check for bin 28 before native scoring. Each phase can be
+developed on the signed B6 tree. Closing either phase requires the B6, B7
+and B8 regression results from the combined revision. Each phase supplies
+an integrated and a resolved verdict for B9.
+[B7 implementation plan](validation/physics/B7_LEGACY_WAVE_TRANSPORT_PLAN.md) ·
+[B8 implementation plan](validation/physics/B8_LEGACY_PARTICLE_RATES_PLAN.md)
+
+**B7 and B8 implemented and verified in the controlled domains
+(2026-12-02).** Both representations pass on the combined configured proton
+field-line executable built from `2f19afeb3fff` plus the B7/B8 source overlay.
+The executable SHA-256 is
+`fbd9f40a3b2d7f2932298aa4f2d8b85c86528e0d48a5fd3170295cf7823b9e2a`.
+The exact 244-entry Routine catalog still verifies. The earlier bound-MPI
+attempts timed out under contention. Independent MPI jobs completed with
+CPU binding disabled and a 420 s per-case infrastructure timeout.
+[Combined evidence and build provenance](../test_output/srcSEP/b7-b8.XldYX7/combined-provenance.json)
+
+- **B7.** The core uses full-width centered-bin Kolmogorov projection,
+  exact spectral identity, and a donor-volume CFL computed from the same
+  face fluxes as the update. It passed 32 linked stationary cases and 16
+  exact one-rank/two-rank comparisons. The maximum variable-profile relative
+  L2 error was 0.058587 and the maximum signed ledger error was
+  `1.51×10⁻¹⁴` magnetic J. The strict and ASan/UBSan transport suites
+  each passed ten cases. Six focused core assertions failed on the B6
+  core and pass with B7. Nine planted variants failed their named checks
+  across the core and transport mutation runners. Reflection and cascade
+  evidence covers the retained numerical operators.
+  [Native B7 results](../test_output/srcSEP/b7-b8.XldYX7/b7-native-final-retry/results.json)
+- **B8.** The controlled FTE-Dmumu diagnostic collects actual native path
+  records, reduces wave-frame panel moments before normalization, and
+  applies the signed magnetic-energy rate through native owner storage.
+  The 64 one-/two-rank cases and eight supplementary two-worker cases
+  passed. Thirty fixed-cell rank-pair comparisons and all 32 two-rank
+  replica comparisons agreed exactly in their moments, rates and stored
+  energies. Both crossing layouts saw contributions from the two segment
+  owners. All 13 resonant signs pass, including bin 28. The largest
+  same-panel replay difference was `1.143×10⁻¹⁴` relative against
+  `10⁻¹²`. The source suite passes strict and ASan/UBSan builds,
+  the three fixed-density populations and all three compiled mutations.
+  A separate build with B6's core passed eight cases with all 12 rank
+  traces byte-identical to the combined build.
+  [Native B8 results](../test_output/srcSEP/b7-b8.XldYX7/b8-native-unbound/results.json) ·
+  [Two-worker results](../test_output/srcSEP/b7-b8.XldYX7/b8-worker2-unbound/results.json) ·
+  [Layout comparisons](../test_output/srcSEP/b7-b8.XldYX7/b8-layout-comparison.json) ·
+  [B6-core isolation](../test_output/srcSEP/b7-b8.XldYX7/b8-b6-core-only/rebuilt/combined-comparison.json)
+- **Predecessors.** The combined executable passed all 15 B6 witnesses,
+  four B6 layout comparisons, four B6 guard cases and all seven linked
+  CV06–CV12 cases. The nine historical one-rank metric sets and traces
+  were byte-identical to the signed archive.
+  [B6 witnesses](../test_output/srcSEP/b7-b8.XldYX7/b6-native-unbound/results.json) ·
+  [B6 guards](../test_output/srcSEP/b7-b8.XldYX7/b6-guards-final/results.json) ·
+  [CV06–CV12](../test_output/srcSEP/b7-b8.XldYX7/cv-final/srcsep-tests.json)
+
+B7/B8 evidence is ready for review. B8's source admission is the certified
+stationary, one-branch proton deck and its interior path exposures. The guard
+rejects an exterior particle exit in this diagnostic. Its long frozen
+history uses the native wave operator with the particle reservoir removed.
+The finite exchange and broader feedback qualification remain B9 work.
+
+**B7/B8 code-review follow-up (2026-12-02).** All five review findings
+are addressed in the controlled test domains. The linked executable was
+rebuilt from `2f19afeb3fff` plus the reviewed source overlay with the
+`sep_reduced_front__field_line` application, `nospice` and OpenMP. Its
+SHA-256 is `69d60326ad123a6df26c5cc2ca8a9cdd32086bb0af159be00fc43e5e0f055923`.
+[Review build and run provenance](../test_output/srcSEP/b7-b8-review.ChNlfA/review-provenance.json)
+
+- **B7 flux.** Each channel uses the face nearest the transported pulse
+  center. Across the 32-step variable-tube cases the maximum nominal
+  signed face-flux error was `0.002005525` magnetic J, below the
+  `0.003` J limit set from the pre-run donor calculation. Both 10%
+  Alfvén-speed perturbations breached the limit in every active channel.
+  The smallest control error was `0.005331457` J, and the smallest
+  backtrace support margin was `0.10086 L` against the required `0.02 L`.
+- **B7 ledger and orientation.** Omitting the cap overwrite from the
+  whole-line ledger tripped that assertion alone with residuals of
+  `1.5` J for integrated storage and `2.25` J for resolved storage on
+  both rank layouts. Reflection and cascade passed in both orientations,
+  with eight aligned/reversed trace pairs byte-identical. The native
+  runner passed 40 nominal cases and detected all 12 fault controls.
+  All 22 one-/two-rank comparisons and the nine existing compiled
+  mutation checks passed.
+  [Native B7 reports](../test_output/srcSEP/b7-b8-review.ChNlfA/b7-native/results.json)
+- **B8 harmonic domain.** Strict and ASan/UBSan builds rejected the
+  pure-even and mixed pitch populations as `UnsupportedConfiguration`.
+  The admission nodes are inside a speed panel. The independent history
+  integrates the two harmonic energies at the exact B6 shell speed and
+  `k=3a` and reproduced the frozen relative excess `4.829668×10⁻⁴`.
+  [Source checks](../test_output/srcSEP/b7-b8-review.ChNlfA/source-final.log)
+- **B8 native admission.** A valid host step supplied records for
+  replay at the production queue and driver. The uncertified identity,
+  changed momentum and clipped exterior exit returned
+  `UnsupportedConfiguration`, `InvalidParticleState` and `OutOfDomain`,
+  respectively, on every rank. Each refusal preserved the published
+  authoritative and derived wave state and external drive receipt, and
+  drained the queue. Each of the 12 refusal cases changed exactly one
+  accepted mover record before replay. The native runner passed 64
+  nominal cases and all 12 refusals, with 36 exact layout pairs and 38
+  exact two-rank replica comparisons.
+  [Native B8 reports](../test_output/srcSEP/b7-b8-review.ChNlfA/b8-native/results.json)
+- **Predecessors.** The reviewed build passed 15 B6 witnesses, four B6
+  guards and all seven CV06–CV12 cases. The nine historical one-rank B6
+  metric sets and trace digests matched the signed archive. All 244
+  Routine catalog descriptors still match the fixture manifest digest.
 
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved

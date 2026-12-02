@@ -36,33 +36,37 @@ double TotalEnergy(const State& state) {
   return result;
 }
 
-// A stable, branch-major projection is used only when an integrated state is
-// promoted to the spectral authority.  The k^(-2/3) energy-per-log-k shape is
-// the Kolmogorov inertial-range convention; normalization makes the projection
-// exactly conservative apart from floating-point summation roundoff.
-void ProjectBranch(double total, const Configuration& config,
-                   std::vector<double>* spectrum, std::size_t offset) {
+// The configured endpoints are the first and last centers. Integrating
+// k^(-5/3) over the full intervals [k_j exp(-h/2), k_j exp(h/2)] gives a
+// common factor times k_j^(-2/3), including the end bins. Normalize these
+// weights to distribute a branch or boundary amount without changing units.
+// A resolved spectrum with existing shape never uses this default projection.
+double ProjectBranch(double total, const Configuration& config,
+                     std::vector<double>* spectrum, std::size_t offset) {
+  if (total == 0.0 || config.spectralBins == 1) {
+    std::fill_n(spectrum->begin() + offset, config.spectralBins, total);
+    return total;
+  }
   long double weightSum = 0.0L;
-  std::vector<long double> weights(config.spectralBins, 0.0L);
-  const long double logMin = std::log(config.spectralKMinPerM);
-  const long double dlog =
-      (std::log(config.spectralKMaxPerM) - logMin) /
-      static_cast<long double>(config.spectralBins);
+  std::vector<long double> weights(config.spectralBins);
+  const long double logSpan =
+      std::log(static_cast<long double>(config.spectralKMaxPerM)) -
+      std::log(static_cast<long double>(config.spectralKMinPerM));
+  // The first weight is scaled to one. No individual dimensional power
+  // k_j^(-2/3) or ratio between extreme endpoints is needed.
+  const long double logWeightStep = -2.0L / 3.0L * logSpan /
+                                    (config.spectralBins - 1);
   for (std::size_t k = 0; k < config.spectralBins; ++k) {
-    const long double center = std::exp(logMin + (k + 0.5L) * dlog);
-    weights[k] = std::pow(center, -2.0L / 3.0L);
+    weights[k] = std::exp(k * logWeightStep);
     weightSum += weights[k];
   }
   long double assigned = 0.0L;
-  for (std::size_t k = 0; k + 1 < config.spectralBins; ++k) {
-    const double value = static_cast<double>(total * weights[k] / weightSum);
+  for (std::size_t k = 0; k < config.spectralBins; ++k) {
+    const double value = static_cast<double>(total * (weights[k] / weightSum));
     (*spectrum)[offset + k] = value;
     assigned += value;
   }
-  // Assigning the remainder to the final bin preserves the input branch total
-  // even when a long spectrum accumulates small per-bin rounding errors.
-  (*spectrum)[offset + config.spectralBins - 1] =
-      std::max(0.0, total - static_cast<double>(assigned));
+  return static_cast<double>(assigned);
 }
 
 // When a branch-integrated source changes a spectral state, preserve the
@@ -72,23 +76,30 @@ void MatchSpectrumBranchToIntegrated(CellState* cell,
                                      const Configuration& config,
                                      bool plus) {
   const std::size_t offset = plus ? 0 : config.spectralBins;
-  const double requested = plus ? cell->ePlusJ : cell->eMinusJ;
+  double& branch = plus ? cell->ePlusJ : cell->eMinusJ;
+  const double requested = branch;
   long double oldTotal = 0.0L;
   for (std::size_t k = 0; k < config.spectralBins; ++k)
     oldTotal += cell->spectralEnergyJ[offset + k];
-  if (oldTotal > 0.0L) {
-    const double factor = requested / static_cast<double>(oldTotal);
-    long double assigned = 0.0L;
-    for (std::size_t k = 0; k + 1 < config.spectralBins; ++k) {
-      cell->spectralEnergyJ[offset + k] *= factor;
-      assigned += cell->spectralEnergyJ[offset + k];
-    }
-    cell->spectralEnergyJ[offset + config.spectralBins - 1] =
-        std::max(0.0, requested - static_cast<double>(assigned));
+  // Derived totals and owner bins are identical at a no-op stage. Rewriting
+  // the last bin as a remainder can erase a tiny, representable terminal
+  // tail even when the rounded branch total is unchanged.
+  if (requested == static_cast<double>(oldTotal)) return;
+  if (oldTotal == 0.0L) {
+    branch = ProjectBranch(requested, config, &cell->spectralEnergyJ, offset);
+    return;
   }
-  else {
-    ProjectBranch(requested, config, &cell->spectralEnergyJ, offset);
+  // E_j(new) = E_j(old) / sum(E_j(old)) * E_branch(new). Independent bin
+  // rounding preserves empty-bin support and removes the arbitrary terminal
+  // remainder. Publish the rounded sum so the next stage cannot rescale an
+  // already-applied source again. The ledger residual includes this rounding.
+  long double assigned = 0.0L;
+  for (std::size_t k = 0; k < config.spectralBins; ++k) {
+    double& energy = cell->spectralEnergyJ[offset + k];
+    energy = static_cast<double>((energy / oldTotal) * requested);
+    assigned += energy;
   }
+  branch = static_cast<double>(assigned);
 }
 
 void MatchSpectrumToIntegrated(State* state) {
@@ -181,19 +192,45 @@ double ApplyLimitedSource(const char* operatorName, double requested,
   return applied;
 }
 
-// Returns energy entering the domain.  For the outer boundary the caller
-// supplies the inward characteristic sign, so this helper has no hidden
-// orientation convention.
+// Signed volume swept per second through the same face used by transport
+// and the CFL audit: Q_f = c_f A_f [m^3/s]. A cap has a single adjacent
+// cell, passed as both arguments. SEP branches propagate relative to the
+// magnetic field, while Q_f is positive along increasing line coordinate.
+double SweptVolumeRate(const CellState& left, const CellState& right,
+                       bool plus) {
+  const double sign = plus ? 1.0 : -1.0;
+  const double leftSpeed = left.plasmaSpeedMPerS +
+      sign * left.magneticPolarityAlongLine * left.alfvenSpeedMPerS;
+  const double rightSpeed = right.plasmaSpeedMPerS +
+      sign * right.magneticPolarityAlongLine * right.alfvenSpeedMPerS;
+  const double speed = 0.5 * leftSpeed + 0.5 * rightSpeed;
+  const double area = 0.5 * (left.volumeM3 / left.lengthM) +
+                      0.5 * (right.volumeM3 / right.lengthM);
+  return speed * area;
+}
+
+// The finite-volume donor loses E * (Q dt / V) joules. Form the bounded
+// donor fraction before multiplying by E to avoid a spurious underflow
+// in E / V when the actual face transfer is representable.
+double AdvectiveTransfer(const CellState& donor, bool plus,
+                         double sweptVolumeRate, double dt) {
+  const double energy = plus ? donor.ePlusJ : donor.eMinusJ;
+  return energy * ((sweptVolumeRate / donor.volumeM3) * dt);
+}
+
+// The boundary policy returns magnetic energy entering the domain [J].
+// The adjacent-cell reservoir uses the same incoming swept volume as the
+// donor model. A specified wattage is multiplied by the substep once.
 double IncomingBoundaryEnergy(const BoundaryCondition& boundary,
-                              double reservoirEnergy, double speed,
-                              double area, double dt) {
+                              const CellState& adjacent, bool plus,
+                              double sweptVolumeRate, double dt) {
   switch (boundary.policy) {
     case BoundaryPolicy::SpecifiedIncomingEnergy:
       return boundary.value;
     case BoundaryPolicy::SpecifiedIncomingFlux:
       return boundary.value * dt;
     case BoundaryPolicy::FixedReservoir:
-      return reservoirEnergy * std::fabs(speed) * area * dt;
+      return AdvectiveTransfer(adjacent, plus, std::fabs(sweptVolumeRate), dt);
     case BoundaryPolicy::TransparentOutflow:
       return 0.0;
   }
@@ -213,18 +250,9 @@ void AdvectBranch(State* state, bool plus, double dt, EnergyLedger* ledger,
     ++diagnostics->advectionFaceUpdates;
     const CellState& left = state->cells[face];
     const CellState& right = state->cells[face + 1];
-    const double speedLeft = left.plasmaSpeedMPerS +
-        (plus ? 1.0 : -1.0)*left.magneticPolarityAlongLine*left.alfvenSpeedMPerS;
-    const double speedRight = right.plasmaSpeedMPerS +
-        (plus ? 1.0 : -1.0)*right.magneticPolarityAlongLine*right.alfvenSpeedMPerS;
-    const double speed = 0.5 * (speedLeft + speedRight);
-    const CellState& upwind = speed >= 0.0 ? left : right;
-    const double upwindEnergy = plus ? upwind.ePlusJ : upwind.eMinusJ;
-    const double density = upwindEnergy / upwind.volumeM3;
-    const double areaLeft = left.volumeM3 / left.lengthM;
-    const double areaRight = right.volumeM3 / right.lengthM;
-    const double area = 0.5 * (areaLeft + areaRight);
-    const double transfer = speed * density * area * dt;
+    const double sweptVolumeRate = SweptVolumeRate(left, right, plus);
+    const CellState& upwind = sweptVolumeRate >= 0.0 ? left : right;
+    const double transfer = AdvectiveTransfer(upwind, plus, sweptVolumeRate, dt);
     delta[face] -= transfer;
     delta[face + 1] += transfer;
   }
@@ -233,16 +261,9 @@ void AdvectBranch(State* state, bool plus, double dt, EnergyLedger* ledger,
     ++diagnostics->advectionFaceUpdates;
     const CellState& left = state->cells[n - 1];
     const CellState& right = state->cells[0];
-    const double speed = 0.5 *
-        (left.plasmaSpeedMPerS + right.plasmaSpeedMPerS +
-         (plus ? 1.0 : -1.0)*
-          (left.magneticPolarityAlongLine*left.alfvenSpeedMPerS+
-           right.magneticPolarityAlongLine*right.alfvenSpeedMPerS));
-    const CellState& upwind = speed >= 0.0 ? left : right;
-    const double energy = plus ? upwind.ePlusJ : upwind.eMinusJ;
-    const double area = 0.5 * (left.volumeM3 / left.lengthM +
-                               right.volumeM3 / right.lengthM);
-    const double transfer = speed * energy / upwind.volumeM3 * area * dt;
+    const double sweptVolumeRate = SweptVolumeRate(left, right, plus);
+    const CellState& upwind = sweptVolumeRate >= 0.0 ? left : right;
+    const double transfer = AdvectiveTransfer(upwind, plus, sweptVolumeRate, dt);
     delta[n - 1] -= transfer;
     delta[0] += transfer;
   }
@@ -250,37 +271,29 @@ void AdvectBranch(State* state, bool plus, double dt, EnergyLedger* ledger,
     diagnostics->advectionFaceUpdates += 2;
     const CellState& first = state->cells.front();
     const CellState& last = state->cells.back();
-    const double innerSpeed = first.plasmaSpeedMPerS +
-        (plus ? 1.0 : -1.0)*first.magneticPolarityAlongLine*first.alfvenSpeedMPerS;
-    const double outerSpeed = last.plasmaSpeedMPerS +
-        (plus ? 1.0 : -1.0)*last.magneticPolarityAlongLine*last.alfvenSpeedMPerS;
-    const double firstEnergy = plus ? first.ePlusJ : first.eMinusJ;
-    const double lastEnergy = plus ? last.ePlusJ : last.eMinusJ;
+    const double innerRate = SweptVolumeRate(first, first, plus);
+    const double outerRate = SweptVolumeRate(last, last, plus);
 
-    if (innerSpeed > 0.0) {
+    if (innerRate > 0.0) {
       const double incoming = IncomingBoundaryEnergy(
-          config.innerBoundary, firstEnergy / first.volumeM3, innerSpeed,
-          first.volumeM3 / first.lengthM, dt);
+          config.innerBoundary, first, plus, innerRate, dt);
       delta[0] += incoming;
       ledger->innerBoundaryJ += incoming;
     }
     else {
-      const double outgoing = innerSpeed * firstEnergy / first.volumeM3 *
-                              (first.volumeM3 / first.lengthM) * dt;
+      const double outgoing = AdvectiveTransfer(first, plus, innerRate, dt);
       delta[0] += outgoing;
       ledger->innerBoundaryJ += outgoing;
     }
 
-    if (outerSpeed < 0.0) {
+    if (outerRate < 0.0) {
       const double incoming = IncomingBoundaryEnergy(
-          config.outerBoundary, lastEnergy / last.volumeM3, outerSpeed,
-          last.volumeM3 / last.lengthM, dt);
+          config.outerBoundary, last, plus, outerRate, dt);
       delta[n - 1] += incoming;
       ledger->outerBoundaryJ += incoming;
     }
     else {
-      const double outgoing = outerSpeed * lastEnergy / last.volumeM3 *
-                              (last.volumeM3 / last.lengthM) * dt;
+      const double outgoing = AdvectiveTransfer(last, plus, outerRate, dt);
       delta[n - 1] -= outgoing;
       ledger->outerBoundaryJ -= outgoing;
     }
@@ -582,15 +595,49 @@ Transport::ScalarResult MaximumStableAdvectionStepS(const State& state) {
   Transport::ScalarResult result;
   result.status = ValidateConfiguration(state.configuration);
   if (!result.status.ok()) return result;
+  if (state.cells.empty()) {
+    result.status = Error("advection requires at least one cell");
+    return result;
+  }
+  for (const CellState& cell : state.cells) {
+    if (!(cell.lengthM > 0.0) || !std::isfinite(cell.lengthM) ||
+        !(cell.volumeM3 > 0.0) || !std::isfinite(cell.volumeM3) ||
+        !std::isfinite(cell.plasmaSpeedMPerS) ||
+        !FiniteNonNegative(cell.alfvenSpeedMPerS) ||
+        (cell.magneticPolarityAlongLine != -1 &&
+         cell.magneticPolarityAlongLine != 1)) {
+      result.status = Error("invalid geometry, velocity or field polarity for advection");
+      return result;
+    }
+  }
   result.value = std::numeric_limits<double>::infinity();
-  for (std::size_t i = 0; i < state.cells.size(); ++i) {
-    const CellState& cell = state.cells[i];
-    const double maxSpeed = std::max(
-        std::fabs(cell.plasmaSpeedMPerS + cell.alfvenSpeedMPerS),
-        std::fabs(cell.plasmaSpeedMPerS - cell.alfvenSpeedMPerS));
-    if (maxSpeed > 0.0)
-      result.value = std::min(result.value,
-          state.configuration.cflSafety * cell.lengthM / maxSpeed);
+  const std::size_t n = state.cells.size();
+  const CellState& first = state.cells.front();
+  const CellState& last = state.cells.back();
+  const bool wrap = state.configuration.periodicBoundaries && n > 1;
+  for (bool plus : {true, false}) {
+    double leftRate = SweptVolumeRate(wrap ? last : first, first, plus);
+    for (std::size_t i = 0; i < n; ++i) {
+      const CellState& cell = state.cells[i];
+      const CellState& next = i + 1 < n ? state.cells[i + 1] :
+                              (wrap ? first : last);
+      const double rightRate = SweptVolumeRate(cell, next, plus);
+      // For one forward-Euler stage the retained fraction of this branch
+      // is 1 - dt * (max(-Q_left,0) + max(Q_right,0)) / V. Bound both
+      // outflows together. Cell-center speed divided by length is only
+      // sufficient for uniform face speed and cross section.
+      const double lossRate = (std::max(-leftRate, 0.0) +
+                               std::max(rightRate, 0.0)) / cell.volumeM3;
+      if (!std::isfinite(leftRate) || !std::isfinite(rightRate) ||
+          !std::isfinite(lossRate)) {
+        result.status = Error("nonfinite swept volume or donor loss rate in advection");
+        return result;
+      }
+      if (lossRate > 0.0)
+        result.value = std::min(result.value,
+            state.configuration.cflSafety / lossRate);
+      leftRate = rightRate;
+    }
   }
   return result;
 }
@@ -831,21 +878,14 @@ StepResult Advance(State* state, double dtS) {
   state->phase = OperatorPhase::CouplingApplied;
 
   if (state->configuration.advectionEnabled) {
-    Transport::ScalarResult stable = MaximumStableAdvectionStepS(*state);
-    if (!stable.status.ok() || !(stable.value > 0.0)) {
-      ++result.diagnostics.rejectedUpdates;
-      result.status = Transport::Status::Error(
-          Transport::StatusCode::StepUnderflow,
-          "no finite positive turbulence advection stability limit");
-      return result;
-    }
-    const std::uint64_t advectionCycles = std::isfinite(stable.value) ?
-        static_cast<std::uint64_t>(std::ceil(dtS / stable.value)) : 1;
-    const std::uint64_t cycles = std::max(operatorSubsteps, advectionCycles);
-    const double substep = dtS / static_cast<double>(std::max<std::uint64_t>(1, cycles));
+    // The advection stencil depends only on the frozen geometry and
+    // background. Source stages cannot change its preflight split, so use
+    // the checked count directly before applying any boundary energy.
+    const std::uint64_t cycles = operatorSubsteps;
+    const double substep = plan.selectedSubstepS;
     const BoundaryCondition advanceInner = state->configuration.innerBoundary;
     const BoundaryCondition advanceOuter = state->configuration.outerBoundary;
-    for (std::uint64_t cycle = 0; cycle < std::max<std::uint64_t>(1, cycles); ++cycle) {
+    for (std::uint64_t cycle = 0; cycle < cycles; ++cycle) {
       // Specified energy is an amount for the complete driver update, whereas
       // specified flux is a rate multiplied by each substep in the face helper.
       if (advanceInner.policy == BoundaryPolicy::SpecifiedIncomingEnergy)
@@ -906,7 +946,7 @@ StepResult Advance(State* state, double dtS) {
     }
     state->configuration.innerBoundary = advanceInner;
     state->configuration.outerBoundary = advanceOuter;
-    result.diagnostics.advectionSubcycles = std::max<std::uint64_t>(1, cycles);
+    result.diagnostics.advectionSubcycles = cycles;
   }
   state->phase = OperatorPhase::AdvectionApplied;
 

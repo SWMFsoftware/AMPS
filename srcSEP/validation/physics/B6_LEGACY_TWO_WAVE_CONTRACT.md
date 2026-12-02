@@ -195,6 +195,28 @@ and a separate coverage calculation for the published 1 AU model.
 The dated B6 decision adopts the finite support for the controlled deck.
 The published 1 AU model remains a separate coverage case.
 
+### Stored bins and physical support for B7 and B8
+
+The legacy default projection uses full log-width storage bins centered on
+the configured first and last centers. For `N≥2`,
+`h=ln(k_last/k_first)/(N−1)` and each stored interval extends from
+`k_j exp(−h/2)` to `k_j exp(h/2)`. Adjacent bins share geometric-mean
+edges. Integrating a Kolmogorov `k^(−5/3)` density across those full
+intervals gives fractions proportional to `k_j^(−2/3)`, including the
+first and last bins. This is the B7 convention for the native-compatible
+default seed, zero-branch refill and specified boundary projection. The
+historical source's resonance gate still uses the interval
+`[k_first,k_last]`. The frozen v1 comparison also explicitly clips its
+integration band to those centers. B6's approved slab support
+`[2×10⁻⁸,8×10⁻⁷] m⁻¹` occupies only interior bins 6–40 on the compiled
+grid, so clipping the two outer storage bins makes no difference to its
+fractions, resonances or rates. B8 uses the same slab and support.
+[Native weights](../../turbulence_wave_number_resolved/turbulence_wave_number_resolved.cpp) ·
+[Historical source gate](../../wave_particle_coupling_kolmogorov.cpp) ·
+[B7 projection tests](B7_LEGACY_WAVE_TRANSPORT_PLAN.md#2-close-the-projection-discrepancy-first)
+
+### Physical seed and rate projection
+
 Seed both representations from the same physical spectrum using exact
 bin integrals, including intersections with the physical support. The
 linked diagnostic must stage the exact seeds in `SpectralWaveEnergy`

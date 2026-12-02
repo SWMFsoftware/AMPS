@@ -23,6 +23,7 @@ for target in test-cli-unit test-state-unit test-geometry-source-unit \
   test-swcme-fail-closed-unit test-swcme-configuration-unit \
   test-d03-runner-unit test-d03-native-integration \
   test-finite-wave-energy-unit test-finite-wave-energy-extended test-b6-legacy-reference \
+  test-b7-legacy-transport test-b8-legacy-rates \
   test-acceptance-unit test-documentation-unit \
   test-controlled-analytical test-scientific-validation \
   test-native-amps-validation test-swmf-validation \

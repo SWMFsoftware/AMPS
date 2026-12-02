@@ -12,6 +12,12 @@ lists the routine A4.8a and separate A4.8b W1 weight-convergence commands.
 and native publication have separate qualification gates.
 The [Phase A5 reference checks](test/README.md#phase-a5-independent-reference)
 build the continuum and finite-process references as standalone tests.
+The legacy [B7 and B8 test guide](test/README.md#b7-legacy-wave-transport-and-b8-particle-driven-rates)
+covers stationary wave transport, the centered spectral projection, and the
+signed proton resonance source through the native host in both legacy
+representations. The B8 diagnostic measures particle-driven wave rates with
+the particle-energy payment disabled. The B9 exchange gate covers payment
+and coupled feedback.
 
 ## CME shock evolution regression
 

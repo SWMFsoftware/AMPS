@@ -1,6 +1,7 @@
 #include "transport_common.h"
 #include "reduced_shock_boundary.h"
 #include "coefficient_providers.h"
+#include "legacy_b8_source.h"
 
 #include "util/sep_focused_transport_core.h"
 
@@ -182,11 +183,16 @@ int SEP::ParticleMover_FocusedTransport_Dmumu(
     context.state.vParallelMPerS = speed * mu;
     context.state.vNormalMPerS =
         speed * std::sqrt(std::max(0.0, 1.0 - mu * mu));
-    if (SEP::AlfvenTurbulence_Kolmogorov::ActiveFlag &&
+    // B8 measures count residence even when D_mumu is exactly zero.
+    // The accepted interval and its immutable coefficient identity remain
+    // available without a scattering increment or a legacy particle debit.
+    const bool dimensionalSource = SEP::Turbulence::PICAdapter::B8SourceDiagnosticActive();
+    const bool historicalSource = SEP::AlfvenTurbulence_Kolmogorov::ActiveFlag &&
         SEP::AlfvenTurbulence_Kolmogorov::ParticleCouplingMode &&
-        !identityAccumulator.Contributions().empty()) {
+        !identityAccumulator.Contributions().empty();
+    if (dimensionalSource || historicalSource) {
       PICAdapter::CouplingRecord contribution;
-      contribution.turbulenceStateIdentity =
+      contribution.turbulenceStateIdentity = dimensionalSource ? local.identity :
           identityAccumulator.Contributions()[0].turbulenceStateIdentity;
       contribution.fieldLineId = context.state.fieldLineId;
       contribution.species = context.state.species;

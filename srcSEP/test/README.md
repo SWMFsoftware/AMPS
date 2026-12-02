@@ -2396,6 +2396,87 @@ characterization PASS means the declared path and discrepancy were
 observed. B6 closure and physical scoring have their own criteria.
 [Native closure and handoff](../validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#8-exit-and-downstream-decisions)
 
+### B7 legacy wave transport and B8 particle-driven rates
+
+From the AMPS repository root, run the independent source and linked
+diagnostic suites against a fixed proton field-line build.
+
+```sh
+make -C srcSEP test-b7-legacy-transport test-b8-legacy-rates
+python3 -B srcSEP/test/run_b7_native_transport.py \
+  --amps /path/to/amps --build-revision BUILD_COMMIT --ranks 1 2 --jobs 4 \
+  --output-dir test_output/srcSEP/b7-transport
+python3 -B srcSEP/test/run_b8_native_rates.py \
+  --amps /path/to/amps --build-revision BUILD_COMMIT --ranks 1 2 --jobs 4 \
+  --output-dir test_output/srcSEP/b8-rates
+```
+
+`B7N01` and `B8N01` are Extended descriptors with explicit input protocols.
+The runners launch one fresh process per deck, check all rank traces and
+return nonzero on FAIL, ERROR or a missing required case. The source targets
+also run under `make -C srcSEP test`. Set `--timeout-s` for the available
+MPI startup budget. Record the revision and any source overlay in the native
+campaign provenance.
+
+**B7** seeds unequal magnetic branch energies in J on a static tube with
+zero plasma velocity. Both propagation senses solve
+`∂t(AW)+∂s(c AW)=0`, where `c=σ sign(B·tangent) v_A`. The independent
+reference integrates the initial magnetic energy per unit arc length
+between back-traced faces. The linked fixture checks both owners, signed
+cap fluxes, native backward-reservoir restore, reflection and the retained
+integrated and resolved cascade updates. Reflection and cascade run with
+both line orientations. For each variable-tube channel the probe face is
+nearest to the characteristic image of its initial profile center.
+The back-traced point must lie at least `0.02 L` inside the support, and
+the signed flux error must be at most `0.003 J` at every host step.
+Both imposed 10% speed errors must fail that flux check in every active
+channel. The cap control omits the overwrite from the ledger while still
+performing it, so the whole-line residual must report the missing joules.
+The source fixture checks
+grid/time refinement and the donor-face CFL. The core tests separately
+exercise full-width centered projection in initialization, refill and
+boundary input, plus exact spectral identity and zeros under rescaling.
+[B7 verification plan](../validation/physics/B7_LEGACY_WAVE_TRANSPORT_PLAN.md)
+
+**B8** keeps particle payment and other wave operators off. The native
+FTE-Dmumu mover uses `D_mumu=0` and emits its actual accepted intervals.
+For each segment and wave-frame speed panel the source reduces represented
+count-seconds and pitch-count-seconds across MPI before normalization.
+The replay evaluates the signed Eq. (10) rate from the same moments and
+compares raw rates at the frozen tolerance. A separate comparison against
+the smooth distribution scores all 13 resonant signs. The final owner is
+then compared with `E_B(t)=E_B(0) exp(g t)` for dimensional fractional
+energy rate `g` in s⁻¹. Spectral storage uses the individual bin rates,
+and integrated storage uses the prescribed slab-energy-weighted rate.
+Crossing cases score residence in both neighboring cells. The history
+cases hold the previously qualified rate after the cohort is removed.
+They call the native wave driver for the remaining exposure while the
+host sampling timestep stays fixed.
+An ordinary next step with the cohort removed instead tests that the
+queue has no replay. Both modes publish through the normal core. The
+bound and output apply to the certified stationary, linear-in-pitch
+proton deck. Finite coupled particle exchange belongs to B9.
+[B8 verification plan](../validation/physics/B8_LEGACY_PARTICLE_RATES_PLAN.md)
+
+The B8 even and mixed pitch controls are refused by the standalone
+evaluator. For the independent B6 shell at `k=3a`, the two separate
+harmonic energies satisfy `dE_h/dt=g_h E_h` and their summed history
+exceeds the equal-rate prediction by `cosh[(g_1−g_2)t/2]−1`.
+The linked negative replays begin with actual accepted host records.
+The fixture changes one record to carry an uncertified identity,
+changed momentum or a clipped exterior exit. It submits the batch
+through the native queue and calls the wave driver directly to inspect
+the typed refusal and compare the published wave state on every rank.
+
+The B7 mutation runners build isolated variants and require the named
+assertion to detect each defect. The B8 source target includes the compiled
+missing-wave-clock control and the independent high-precision replay audit.
+
+```sh
+python3 -B srcSEP/test/run_b7_core_mutations.py test_output/srcSEP/b7-core-mutants --jobs 3
+python3 -B srcSEP/test/run_b7_transport_mutations.py --output-dir test_output/srcSEP/b7-reference-mutants
+```
+
 ### Phase A5 independent reference
 
 The development check for A5.1 builds only the finite-volume reference R.

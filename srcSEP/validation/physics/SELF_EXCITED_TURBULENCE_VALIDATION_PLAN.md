@@ -727,6 +727,24 @@ the native ownership trace, SI derivation, independent reference fixtures
 and separate closure decisions for the two legacy representations.
 [Signed B6 closure record](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#11-closure-decision-2026-12-02)
 
+**Parallel implementation from B6.** Each work package has its own reference,
+native fixtures, runner and representation-specific exit criteria.
+
+| Package | Can run against B6 alone by | Output for B9 |
+|---|---|---|
+| [B7 transport and ownership plan](B7_LEGACY_WAVE_TRANSPORT_PLAN.md) | Turn particle coupling off. Prescribe cell-integrated wave profiles and advance the native transport owner. | Verified grid/projection, signed face fluxes, boundary overwrites and owner readback. |
+| [B8 particle-driven rates plan](B8_LEGACY_PARTICLE_RATES_PLAN.md) | Turn spatial wave transport off. Seed exact physical bin energies, collect real mover intervals and execute the signed source-only stage. | Admitted distribution, dimensional branch/bin rates, exposure and requested magnetic joules. |
+
+Start each implementation on the signed B6 tree and run its focused tests
+there. Each branch can add its own build target and registry descriptors.
+Keep the standalone qualification records. On integration, retain both
+sets of build and registry entries and regenerate the Routine manifest
+digest from the combined catalog. Rerun the B6, B7 and B8 suites on that
+combined revision, using the same freshly built executable for the linked
+runs. Require those results before recording either closure. Each reference
+uses its own inputs and the approved B6 contract. B9 needs the passing B7
+and B8 verdicts for the representation it consumes.
+
 **B6 — Freeze the legacy physics before scoring.** Trace a native particle's
 signed path and statistical weight through the mover queue, reduction, growth
 calculation, particle redistribution and next-step scattering read. Record
@@ -769,7 +787,7 @@ bounds at review before this proposal becomes a scoring deck.
 
 | Package | Fixture, oracle and required evidence |
 |---|---|
-| **B7. Wave transport and ownership** (B6) | Initialize unequal branch energies in a straight uniform tube. Advect each compact profile at the signed characteristic speed against independent cell averages, then test the declared variable-speed/area case with its own flux reference. Check boundary fluxes, positivity, limiter counts and spatial/time refinement. Resolve the shared core's edge-based projection against the declared centered-grid contract. Score empty storage initialization, zero-branch refill and specified incoming boundaries per bin against the reviewed projection. In spectral mode also check the native branch totals. In integrated mode check the two native energies and their density views. Test reflection and cascade separately against their frozen exchange and dissipation budgets wherever included in the claimed domain. [B6 handoff](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md) |
+| **B7. Wave transport and ownership** (B6) | With zero plasma velocity, initialize unequal branch energies in a straight uniform tube. Advect compact profiles at the signed characteristic speeds against independent cell averages. Test the variable-speed/area case against its own flux reference. Check boundary fluxes, positivity, limiter counts and spatial/time refinement. Resolve the shared core's edge-based projection against the full-width centered storage grid. Score empty storage initialization, zero-branch refill and specified incoming boundaries per bin. Read native owner energies and derived densities in both representations. Verify the retained reflection and cascade operators against their isolated exchange and dissipation budgets. Cascade physics and the difference between integrated and resolved prescriptions go to B11. [B7 plan](B7_LEGACY_WAVE_TRANSPORT_PLAN.md) |
 | **B8. Particle-driven rates** (B6) | Deposit known weighted particle paths through the actual queue, including opposite pitch signs, unequal weights, a segment crossing and an empty bin. Independently predict each affected segment, branch, bin and signed rate, including exact zero contributions. In the small-signal regime, compare frozen-rate energy histories to `E(t)=E(0) exp(2 Gamma t)` with `Gamma` derived independently from particles. Cover growth and damping wherever predicted by the reviewed closure. Also compare the initial measured slope before feedback modifies the distribution. A rate injected directly into the wave update can verify the integrator only. |
 | **B9. Closed-cell exchange and feedback** (B7–B8) | Use a positive seeded wave field, finite particle population and a window free of external work, or measure every boundary/source term. Decode native pre/post particle kinetic energies and compute `sum_i w_i [K_i(after)-K_i(before)]` in the declared frame. Compare with independently decoded wave changes, by branch and, for spectral mode, by bin and eligible particle set. Exercise empty recipients, a capacity-limited withdrawal and a second step with zero new deposition. Check floors, rejected transfer, nonnegative energy and absence of repeated debits. Compare two-way evolution with a frozen-wave one-way control that retains scattering and with an exchange-off control. Score streaming and branch energy versus the independent prediction over the frozen window. |
 | **B10. Linked workflow and persistence** (B7–B9) | Select each legacy representation through the native configuration and advance the actual host step in an isolated controlled process. Confirm that the mover reads the evolved owner on the next step, that reduction applies each contribution once, and that per-rank counters and ledgers reconcile. Compare one- and two-rank runs and supported worker layouts. Restart a fresh process at a committed step and compare against uninterrupted evolution, including spectra or branch totals, particles, stochastic state, clocks and pending contributions where applicable. Record scope separately for each tested mover and host. |

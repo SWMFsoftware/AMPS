@@ -1,5 +1,6 @@
 #include "turbulence_production_adapter.h"
 #include "polarized_wave_native_adapter.h"
+#include "legacy_b8_source.h"
 
 #include "sep.h"
 #include "transport_common.h"
@@ -300,7 +301,16 @@ Transport::Status Advance(double dtS, double shockRadiusBeforeM,
   // This is the transaction boundary for all particle records.  No mover holds
   // a live pointer in the queue, and no turbulence operator can observe a
   // partially reduced worker set.
-  Transport::PICAdapter::FlushWaveContributions();
+  const bool b8Source = B8SourceDiagnosticActive();
+  std::vector<Transport::PICAdapter::CouplingRecord> b8Records;
+  Transport::PICAdapter::FlushWaveContributions(b8Source ? &b8Records : nullptr);
+  if (b8Source) {
+    // B8 drives waves externally from a certified frozen particle exposure.
+    // Its signed magnetic-J receipt is separate from historical particle
+    // exchange. The normal transport import/export below publishes its owner.
+    const auto sourceStatus = AdvanceB8Source(dtS, b8Records);
+    if (!sourceStatus.ok()) return sourceStatus;
+  }
   gLastStepLedger = ProductionLedger();
   ClearShockContributions();
   if (!AlfvenTurbulence_Kolmogorov::ActiveFlag)

@@ -7,6 +7,8 @@
 #include "util/sep_analytic_radial_validation.h"
 #include "util/sep_host_step_native_validation.h"
 #include "util/sep_b6_native_validation.h"
+#include "util/sep_b7_native_validation.h"
+#include "util/sep_b8_native_validation.h"
 #include "util/sep_analytic_shock_epoch_validation.h"
 #include "util/sep_coefficient_radius_native_validation.h"
 #include "util/sep_wave_normalization_validation.h"
@@ -133,7 +135,7 @@ class NativeTestStateScope {
       SEP::Background::SnapshotStore::Instance().Current();
   const std::uint64_t previousCampaign=SEP::Transport::PICAdapter::CampaignRandomSeed;
   SEP::SourceLifecycle::State source;
-  bool sourceValid=false,processOwnedBirth=false,processOwnedB6=false;
+  bool sourceValid=false,processOwnedBirth=false,processOwnedLegacyWave=false;
 #if _COMPILATION_MODE_ == _COMPILATION_MODE__MPI_ && _CUDA_MODE_ == _OFF_
   const unsigned long legacySeed=RandomNumberGenerator::rndLastSeed;
   const std::mt19937 legacyEngine=RandomNumberGenerator::gen;
@@ -143,10 +145,11 @@ class NativeTestStateScope {
 #endif
   explicit NativeTestStateScope(const SEP::Testing::Descriptor& descriptor) {
     const auto& context=SEP::Testing::GetExecutionContext();
-    // The registry enforces one explicit B6 host case per fresh process.
+    // The registry enforces one explicit legacy wave host case per fresh process.
     // A stationary material owner and the real PIC clock outlive its final
     // readback. Restoring the startup fixed-line namespace would be invalid.
-    processOwnedB6=descriptor.id=="B6N01"&&!context.inputPath.empty();
+    processOwnedLegacyWave=(descriptor.id=="B6N01" || descriptor.id=="B7N01" ||
+                            descriptor.id=="B8N01")&&!context.inputPath.empty();
     const bool birthCapability=std::find(descriptor.tags.begin(),descriptor.tags.end(),
         "birth-operator-startup-v1")!=descriptor.tags.end();
     if(birthCapability&&!context.inputPath.empty()) {
@@ -189,9 +192,9 @@ class NativeTestStateScope {
       // Its final state was checked explicitly in Finish below and this is the
       // only callback before MPI_Finalize/exit. Every other fixture retains its
       // exact pre-existing source/background restoration and failure handling.
-      if(!processOwnedBirth&&!processOwnedB6)
+      if(!processOwnedBirth&&!processOwnedLegacyWave)
         SEP::Transport::PICAdapter::CampaignRandomSeed=previousCampaign;
-      if(sourceValid&&!processOwnedBirth&&!processOwnedB6) {
+      if(sourceValid&&!processOwnedBirth&&!processOwnedLegacyWave) {
         const auto restored=SEP::SourceLifecycle::RestoreNativeState(source);
         if(!restored.ok())throw std::runtime_error(restored.message);
       }
@@ -201,7 +204,7 @@ class NativeTestStateScope {
       RandomNumberGenerator::NormalSpareAvailable=legacyHasNormal;
       RandomNumberGenerator::NormalSpare=legacyNormal;
 #endif
-      if(!processOwnedBirth&&!processOwnedB6) {
+      if(!processOwnedBirth&&!processOwnedLegacyWave) {
         auto& store=SEP::Background::SnapshotStore::Instance();
         store.ResetForTests();if(background)store.Publish(*background);
       }
@@ -1014,6 +1017,8 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
     descriptors.insert(descriptors.end(),analytic_radial_descriptors.begin(),analytic_radial_descriptors.end());
     const auto host_step_descriptors=SEP::Testing::HostStepNativeDescriptors();
     descriptors.push_back(SEP::Testing::B6NativeDescriptor());
+    descriptors.push_back(SEP::Testing::B7NativeDescriptor());
+    descriptors.push_back(SEP::Testing::B8NativeDescriptor());
     descriptors.insert(descriptors.end(),host_step_descriptors.begin(),host_step_descriptors.end());
     const auto source_epoch_descriptors=SEP::Testing::AnalyticShockEpochDescriptors();
     descriptors.insert(descriptors.end(),source_epoch_descriptors.begin(),source_epoch_descriptors.end());

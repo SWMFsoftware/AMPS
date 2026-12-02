@@ -439,7 +439,7 @@ void ObserveDiagnosticWaveReduction() {
   if (gWaveReductionObserver) gWaveReductionObserver();
 }
 
-void FlushWaveContributions() {
+void FlushWaveContributions(std::vector<CouplingRecord>* dimensionalSource) {
   std::vector<CouplingRecord> merged;
   {
     // PIC::TimeStep() has joined its worker region before this call, so the
@@ -483,6 +483,12 @@ void FlushWaveContributions() {
     exit(__LINE__, __FILE__, reductionStatus.message.c_str());
 
   std::sort(merged.begin(), merged.end(), PendingLess);
+  if (dimensionalSource) {
+    if (gWaveRecordObserver)
+      for (const CouplingRecord& value : merged) gWaveRecordObserver(value);
+    dimensionalSource->swap(merged);
+    return;
+  }
   for (const CouplingRecord& value : merged) {
     if (gWaveRecordObserver) gWaveRecordObserver(value);
     if (value.pitchAngleResolved) {

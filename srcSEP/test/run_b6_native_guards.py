@@ -9,14 +9,14 @@ from pathlib import Path
 import subprocess
 
 
-def run_case(results, output, env, name, command, score):
+def run_case(results, output, env, name, command, score, timeout=120):
     log = output / (name + ".log")
     status = "ERROR"
     code = None
     try:
         with log.open("x", encoding="utf-8") as stream:
             child = subprocess.run(command, cwd=output, env=env, stdout=stream,
-                                   stderr=subprocess.STDOUT, timeout=120)
+                                   stderr=subprocess.STDOUT, timeout=timeout)
         code = child.returncode
         text = log.read_text(encoding="utf-8", errors="replace")
         # An MPI bootstrap error carries no verdict on model admission.
