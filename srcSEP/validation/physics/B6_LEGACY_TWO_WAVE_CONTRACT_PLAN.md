@@ -1,15 +1,13 @@
 # B6 implementation plan for the legacy two-wave physics contract
 
-**Status, 2026-12-01.** The user approved the updated B6 implementation
-plan, including the interior source checks and right-boundary accounting.
-B6 will freeze the equations, physical domain, input decks and independent
-references for the legacy integrated and wave-number-resolved
-representations. Each gets its own decision and evidence record. The
-proposed physical inputs and acceptance bounds are subject to the closure
-criteria in §8. Physical scoring follows in B7–B11. The four-spectrum
-production track and the B12 paired comparison have their own gates.
+**Status, 2026-12-02.** B6 is **closed** for the integrated and
+wave-number-resolved legacy representations. The user signed off on all
+four §8 items for the bounded proton reference and native audit. Physical
+scoring follows in B7–B11, with separate gates for the four-spectrum
+production track and B12 paired comparison.
+[Signed closure record](#11-closure-decision-2026-12-02) ·
 [Parent roadmap, §6.5](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#65-independent-legacy-validation-and-exit-gates)
-· [Candidate equations and native source inventory](B6_LEGACY_TWO_WAVE_CONTRACT.md)
+· [Approved contract and native source inventory](B6_LEGACY_TWO_WAVE_CONTRACT.md)
 
 ## 1. Decisions and first admitted case
 
@@ -46,7 +44,7 @@ The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) supplies a
 published spatial slab shape and proposed finite support for the first
 deck. It reports the seed and rate projections on two reference grids
 and quantifies the legacy grid's coverage of the published 1 AU model.
-The physical spectrum decision is pending review.
+The signed decision adopts the finite support for the controlled deck.
 
 ## 2. B6.1 — Trace the executable model
 
@@ -684,15 +682,16 @@ Use the four release conditions in §8. The reference and its controls must
 pass. The native audit must exercise each essential stage and account for
 its result. Retain a native FAIL with its reproducer when the historical
 implementation disagrees with the reviewed contract. Fixes and production
-qualification follow their B7–B11 dependencies. In particular, keep the
-two-rank failure visible and retain the legacy admission guards.
+qualification follow their B7–B11 dependencies. Retain the original
+two-rank fail-before traces alongside the passing MPI results and legacy
+admission guards.
 
 ### 9.1 Record the physics decisions
 
 The native proton mass and charge and the proton mass-density convention
-are already approved. Preserve the existing proton slab receipt and the
-historical AMU-based receipts. The following recommendations require
-approval before a final physical reference is frozen.
+were approved during implementation. The proton slab and AMU-based
+receipts retain their original provenance. The narrower admitted scope
+and approval of the following recommendations are recorded in §11.
 
 1. **Scope and source law.** Adopt the signed pitch-dependent resonance
    of Battarbee et al. Eq. (10) as the basis of a specified two-branch
@@ -841,10 +840,10 @@ Recommend the following bounded initial policy for approval.
   spectrum. Use owner readback and a whole-line boundary receipt where
   the manager enforces a reservoir.
 
-This policy requires a dated legacy decision under Q04. Choose a typed
-stop for this bounded verification case; a production continuation and any
-finite-particle fluctuation law need separate review. Preserve the adopted
-Track A transaction and its separate qualification.
+The dated Q04 approval in §11 selects a typed stop for this bounded
+verification case. A production continuation and any finite-particle
+fluctuation law have separate review. The Track A transaction follows its
+own qualification.
 
 ### 9.3 Implement and verify the remaining B6 evidence in order
 
@@ -992,3 +991,56 @@ changes of opposite signs and magnitudes `1.36e−5 J` and a kinetic payment
 close to `−ΔE_B` in both directions. The `+2ΔE_B` ledger records the
 deficit for the B9 regression. The original two-rank cases preserve
 fail-before evidence for the B10 source lifetime and ledger corrections.
+
+## 11. Closure decision, 2026-12-02
+
+The user signed off on all four §8 items for both legacy representations.
+The decision applies to the uniform stationary proton reference in a fixed
+straight tube, with FTE-Dmumu, one separately initialized branch per case,
+and the declared small-amplitude nondispersive scope. The linked historical
+diagnostics include separate amplified transfer and boundary witnesses.
+
+1. **Source law and scope.** Accept the signed Eq. (10) reference, SI
+   normalization, frame and clock transformations, finite physical slab
+   support, and the equal-harmonic limits in the contract. Integrated
+   storage uses the fixed-shape energy-weighted branch rate. Resolved
+   storage uses the clipped-bin rates and exact initial seed integrals.
+   The native `Jokipii1966` publication witness scores branch-total
+   coefficient readback. [Approved equations](B6_LEGACY_TWO_WAVE_CONTRACT.md#6-implemented-closure-reference)
+2. **Finite exchange under Q04.** Accept the bounded single-recipient
+   oracle with wave-frame elasticity and `ΔK_particles+2ΔE_B=0` in the
+   host plasma frame. Damping is limited by both the available total wave
+   energy and the particle's upward pitch capacity. An infeasible
+   nonzero request returns `Unresolved` before either state is written.
+   B9 owns allocation among multiple recipients and continuation beyond
+   the bounded oracle. [Finite exchange rule](#92-specify-an-independently-testable-finite-exchange-rule)
+3. **Reference and native evidence.** Accept the frozen inputs, bounds,
+   negative controls, and linked traces. The independent smooth-shell
+   reference has 13 resonant bins. The 64-speed-cell reconstruction
+   certifies 12 of their signs, with the remaining bin handed to B8.
+   All 15 native witnesses passed after the MPI fixes. All four layout
+   comparisons passed and the nine original one-rank traces remained
+   byte-identical. [Closure receipt](b6_legacy_closure_candidate.json) ·
+   [Native evidence](../../../test_output/srcSEP/b6-mpi-fix/native/results.json)
+4. **Downstream handoffs and benchmark.** Accept the documented native
+   discrepancies and the staged B11 benchmark in §9.4. B7 owns transport
+   and the centered-grid projection. B8 owns the historical source
+   sign, constants, units and estimator accuracy. B9 owns the half-payment,
+   recipient mismatch and compatible scattering and exchange path needed
+   for the coupled B11 feedback score. B10 retains the MPI fail-before and
+   post-fix evidence and covers restart and broader layout qualification.
+   [Benchmark design](#94-select-the-independent-b11-benchmark-at-b6)
+
+| Legacy representation | B6 disposition | Linked witness evidence |
+|---|---|---|
+| Integrated | **CLOSED** | Five one-rank and three two-rank witnesses pass, including crossing, amplified exchange and empty-source controls. |
+| Wave-number-resolved | **CLOSED** | Four one-rank and three two-rank witnesses pass, including both bin-15 transfers, the discordant bin and the empty-source control. |
+
+The independent closure receipt SHA-256 is
+`b9bb457786668e0f69d73facf0ae1d34fc6bc14878b739bfcbc8da88c7c7022d`.
+The native campaign executable SHA-256 is
+`b8017c76944706a773ade9f0ae6b24793163b4e79726a1ef3b3a226b4115fe03`.
+The [campaign provenance](../../../test_output/srcSEP/b6-mpi-fix/provenance.json)
+binds the source, tests, and reports. B7 and B8 are now ready to start
+independently under the roadmap. The physical benchmark verdict is issued
+at B11 and the paired verdict at B12.

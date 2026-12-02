@@ -1,14 +1,10 @@
-# B6 legacy two-wave contract candidate v1
+# B6 legacy two-wave physics contract
 
-**For review.** This candidate implements an Equation (10) reference on a
-fixed, uniform plasma in a straight tube. It proposes how to combine harmonic
-rates into two wave branches and how to reduce those rates to two integrated
-energies. The dated authorization was to develop a candidate for review.
-Both representations still need an accepted physics contract and linked
-coupling evidence. The v1 generator and receipt characterize the original
-proposal. The review requirements below define the next candidate revision
-and the additional fixtures needed before scoring.
-[B6 implementation plan](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md)
+**Approved and closed for B6, 2026-12-02.** The user accepted the
+bounded Equation (10) reference, finite exchange rule, and linked evidence
+for integrated and wave-number-resolved storage. Section 6 records the
+implemented reference. The v1 generator and receipt preserve the original
+candidate and its historical constants. [Signed closure decision](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#11-closure-decision-2026-12-02)
 
 ## 1. Native inventory and discrepancies
 
@@ -49,9 +45,8 @@ each chosen wave frame, and the other branch is exercised by reversing the
 propagation and the supplied parallel velocities together. A single native
 distribution driving both branches would need to be transformed into both
 wave frames with its number and phase-space measure. The rate derivation
-uses the wave-frame time of the one-direction calculation. A common native
-plasma clock and the transformation of grid support must be reviewed
-before applying these rates to the native source update.
+uses the wave-frame time of the one-direction calculation. Section 6
+gives the approved uniform-deck conversion to the host clock and grid.
 
 With `η=±1` the signed cyclotron harmonic for the branch-oriented
 resonance, write `k v' μ_σ + η Ω_i/γ(v')=0`. This is the zero-frequency
@@ -197,7 +192,8 @@ energy. [Battarbee et al., §2.3](https://arxiv.org/html/1303.4340v1#S2.SS3)
 The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) gives a
 candidate spatial slab shape, finite support for the controlled deck,
 and a separate coverage calculation for the published 1 AU model.
-Those choices await physics review.
+The dated B6 decision adopts the finite support for the controlled deck.
+The published 1 AU model remains a separate coverage case.
 
 Seed both representations from the same physical spectrum using exact
 bin integrals, including intersections with the physical support. The
@@ -264,23 +260,26 @@ elastic interaction in the branch wave frame satisfies
 wave velocity. This follows by setting
 `Δ[γ_U(E−U p_parallel)]=0`. A redistribution scheme must meet the
 energy account and specify how and when this momentum relation applies.
-The proposal still needs a finite-reservoir rule for an empty recipient
-set, a floor-limited donor or a change across a spectral edge. Use the
-standalone ledger control to detect the factor-one error. Native acceptance
-requires actual post-write particle readback and signed boundary accounts.
+The approved bounded rule in §6 covers empty recipients, finite budgets
+and open bin endpoints. The standalone ledger control detects the
+factor-one error. Native acceptance requires actual post-write particle
+readback and signed boundary accounts.
 
-The reference fixture uses explicit legacy constants for a reproducible
-diagnostic. The species table, mass convention and admissible wave
-amplitude and clock must be approved for a native scoring deck. The code
+The original v1 reference fixture uses explicit legacy constants for a
+reproducible diagnostic. Its code
 uses finite-bin analytic integrals and checks two representative bins
 against independent log-wavenumber Simpson integration with a composite
 fourth-derivative error bound. It also checks
 binary64 neighbors around every edge, null and mirrored rates, equality of
 the initial projected slope and the unpartitioned integral, and the
 magnetic-to-total energy factor. These runs are candidate-source evidence.
-The legacy rate verdict and the two native feedback traces remain open.
+The approved proton reference and the linked native traces are identified
+in the dated closure decision. B8 owns the historical rate discrepancy.
 
-## 5. Decisions before physical scoring
+## 5. Original review checklist
+
+The dated B6 decision records acceptance of this checklist for the
+bounded scope. Later physical scoring follows the downstream gates.
 
 1. Adopt or revise the signed-harmonic average and its domain. Review
    the equal-rate symmetry, finite-step error bound and any physical
@@ -302,7 +301,7 @@ The legacy rate verdict and the two native feedback traces remain open.
 
 ## 6. Implemented closure reference
 
-The implementation request authorizes the bounded §9 reference and
+The 2026-12-02 sign-off approves the bounded §9 reference and
 native audit. The reference uses the approved proton mass, charge, and
 mass density, with a uniform stationary plasma, nondispersive parallel
 waves, and one populated branch per fixture. The linked witnesses retain

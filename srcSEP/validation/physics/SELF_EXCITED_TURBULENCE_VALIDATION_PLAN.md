@@ -713,8 +713,10 @@ linked tests, not only these cases.
 
 ### 6.5 Independent legacy validation and exit gates
 
-**Scope and status.** B6–B12 are planned work packages. Report integrated
-and wave-number-resolved results separately. Integrated mode evolves two
+**Scope and status.** B6 closed for both legacy representations on
+2026-12-02. B7 and B8 are ready to start independently. B9–B12 follow
+their declared dependencies. Report integrated and wave-number-resolved
+results separately. Integrated mode evolves two
 cell energies and can be scored on branch totals. Spectral mode evolves
 two arrays of bin energies and must also reproduce the location and size
 of the transfers in individual bins. A passing CV case or a passing
@@ -723,6 +725,7 @@ four-spectrum case supplies only the evidence its fixture actually measures.
 The [B6 implementation plan](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md) specifies
 the native ownership trace, SI derivation, independent reference fixtures
 and separate closure decisions for the two legacy representations.
+[Signed B6 closure record](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#11-closure-decision-2026-12-02)
 
 **B6 — Freeze the legacy physics before scoring.** Trace a native particle's
 signed path and statistical weight through the mover queue, reduction, growth
@@ -837,5 +840,10 @@ legacy verdict after B11 and the paired verdict after B12.
 8. **Validate the legacy two-wave model independently (2026-12-01).**
    Apply §6.5 to both integrated and wave-number-resolved representations,
    alongside the four-spectrum production track. The legacy qualification
-   is for its reviewed physical domain and cross-model use. The B6
-   closure choices and the first scored fixtures remain open.
+   is for its reviewed physical domain and cross-model use.
+
+9. **Close B6 for both representations (2026-12-02).** The user signed
+   off on the bounded physics contract, Q04 exchange oracle, independent
+   reference and native evidence, and downstream handoffs and benchmark.
+   Record the independent physical verdict at B11 and the matched model
+   comparison at B12. [Signed B6 closure record](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#11-closure-decision-2026-12-02)

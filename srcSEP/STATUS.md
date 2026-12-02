@@ -204,7 +204,7 @@ exchange discrepancies for B9.
 [CV06–CV12 results](../test_output/srcSEP/b6-exchange-review-cv/srcsep-tests.json) ·
 [Original witness results](../test_output/srcSEP/b6-implementation.hFHJmZ/native-witness-final/results.json)
 
-Both B6 gates remain **OPEN**. The linked evidence covers the manufactured
+At this stage both B6 gates were open. The linked evidence covers the manufactured
 source-only interior and the resolved boundary overwrite. Closure requires
 the dimensional legacy rate contract and estimator accuracy domain, the
 finite-reservoir exchange rule, and an independent B11 benchmark. The full
@@ -215,7 +215,8 @@ and rates fixed in time. [Closure and handoff](validation/physics/B6_LEGACY_TWO_
 The [B6 closure proposal](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#9-closure-proposal-for-review)
 records the remaining decisions, the independent frame and finite-capacity
 references, the missing native same-bin transfer witness, and the proposed
-B11 benchmark. Review and evidence are pending for both representations.
+B11 benchmark. Review and evidence were pending for both representations
+at that stage.
 
 **B6 closure proposal review.** The independent proton slab receipt
 now records the signed relaxation budget for each propagation direction
@@ -278,6 +279,20 @@ cases pass.
 [Guard results](../test_output/srcSEP/b6-mpi-fix/guards/results.json) ·
 [CV06–CV12 results](../test_output/srcSEP/b6-mpi-fix/cv/srcsep-tests.json) ·
 [Build and test provenance](../test_output/srcSEP/b6-mpi-fix/provenance.json)
+
+**B6 signed off and closed (2026-12-02).** The user approved all four
+closure items for integrated and wave-number-resolved storage. The
+approved contract covers the bounded stationary proton source, the
+single-recipient finite exchange oracle under Q04, the frozen reference
+and native evidence, and the staged B11 benchmark and handoffs. The
+latest campaign passes all 15 native B6 witnesses and all four MPI
+layout comparisons. The 64-speed-cell estimator's uncertified bin and
+the historical rate discrepancies go to B8. The half-payment, recipient
+mismatch and compatible exchange provider go to B9. B7 transport and B8
+particle-driven rates are ready to start independently. The independent
+legacy physical verdict remains a B11 gate.
+[Signed closure record](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#11-closure-decision-2026-12-02) ·
+[Approved physics contract](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT.md)
 
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved
