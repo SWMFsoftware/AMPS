@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "scope": "B6 candidate review and legacy formula characterization",
+  "constants_si": {
+    "c_m_per_s": "299792458",
+    "charge_c": "1.602e-19",
+    "mass_kg": "1.66053906660e-27",
+    "mu0_h_per_m": "1.256637062e-6"
+  },
+  "cell": {
+    "field_t": "5e-9",
+    "number_density_per_m3": "4.792267349250855e6",
+    "volume_m3": "1e15"
+  },
+  "legacy_grid": {
+    "centers": 128,
+    "min_k_per_m": "1e-8",
+    "max_k_per_m": "1e-2",
+    "witness_indices": [15, 48]
+  },
+  "candidate_shell": {
+    "wave_frame_speed_m_per_s": "2000000",
+    "wave_frame_sep_density_per_m3": "1",
+    "pitch_anisotropy": "0.2",
+    "branch_magnetic_energy_j": "1",
+    "time_s": "0.5"
+  }
+}

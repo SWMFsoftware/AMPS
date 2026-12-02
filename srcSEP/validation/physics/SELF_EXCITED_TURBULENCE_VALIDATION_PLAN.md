@@ -11,24 +11,25 @@ relaxed because a run fails (srcSEP/AGENTS.md, "Required work sequence").
 Production preflight keeps rejecting dependent scattering and local wave
 evolution throughout this plan.
 
-The plan covers the two tracks the user selected on 2026-11-28
+The plan covers the two tracks selected on 2026-11-28 and the extension
+to independent legacy-model validation on 2026-12-01
 ([STATUS.md](../../STATUS.md#self-consistent-turbulence-decisions-2026-11-28)):
 
 - **Track A, the four-spectrum production model.** Build the independent
   stopped benchmarks of the finite-wave-energy design and then the one-bin
   constrained jump kernel they are designed to test. Complete production
   qualification through the later Track A gates.
-- **Track B, the legacy two-branch comparator.** Maintain the integrated and
-  wave-number-resolved implementations for cross-model validation. Audit
-  CV10–CV12 against their original acceptance gates as software regressions
-  and retain the scalar IV06 fixture as a diagnostic under B4. Define the
-  paired comparisons in section 6.4.
+- **Track B, the legacy two-wave model.** Validate self-excitation and particle
+  feedback independently for the integrated and wave-number-resolved forms.
+  Record a verdict for each form. Retain CV10–CV12 as software regressions
+  and scalar IV06 as an Extended diagnostic. Compare the qualified legacy
+  and four-spectrum paths over their common physical domain (§§6.4–6.5).
 
 ## 1. Position in the development roadmap
 
 | Roadmap document | Item | What this plan contributes |
 |---|---|---|
-| [development_requirements.json](../development_requirements.json) | **DEV11** "Retain, stabilize and validate self-consistent Alfvén turbulence" (partial / not-assessed) | Track A builds and qualifies the production closure. Track B maintains the legacy comparator and its software regressions. |
+| [development_requirements.json](../development_requirements.json) | **DEV11** "Retain, stabilize and validate self-consistent Alfvén turbulence" (partial / not-assessed) | Track A qualifies the four-spectrum production model. Track B verifies both legacy representations, tests their physical predictions independently, and qualifies their use in matched comparisons. |
 | same | **CP05** "Verify native particle-wave exchange and persistent turbulence ownership" (partial / not-assessed) | Track A phases A1–A2 are the first two steps of the CP05 collision sequence (design section 9 (a), (b)). |
 | same | **Q04** finite wave budgets (partially resolved 2026-11-28) | Track A implements the selected continuum-QLT treatment: feasible targets before hazards, `W=0` absorbing, typed Unresolved. |
 | same | **CP04** wave-energy meaning and normalization | Track A reuses the adopted RC normalization (`2 mu0 W_B`, one-helicity `P_h`) and does not redefine it. |
@@ -59,7 +60,13 @@ B2 make their checks able to fail where the model has the capability
 B3 record the gate items the retained cases cannot verify
 B4 IV06: move the scalar fixture to Extended diagnostic use
 B5 keep per-case metric values in the nightly archive
-   paired comparisons: prepare both paths and run a reviewed common case (section 6.4)
+B6 freeze the legacy equations, units, domain and independent references
+B7 verify two-branch wave transport and state ownership
+B8 verify particle-driven growth, damping and resonance selection
+B9 verify particle energy exchange and coupled feedback
+B10 verify linked execution, reproducibility and restart
+B11 score independent physical benchmarks for each legacy representation
+B12 compare qualified models on a common case (section 6.4)
 ```
 
 A1–A3 have passed their controlled gates. The separate A3 plan records the
@@ -68,8 +75,11 @@ plan and approval before they start. [A3 plan](A3_TWO_BIN_INTERFACE_PLAN.md)
 
 ## 2. Conventions common to every new test
 
-These follow srcSEP/AGENTS.md ("Testing interface and expectations") and the
-existing component families (RC, FCT, WN):
+Both tracks follow the registry, provenance and independent-reference
+requirements in srcSEP/AGENTS.md. The FWE IDs, stopped-process variables,
+sample sizes and convergence conventions below specify the early Track A
+tests. Section 6.5 defines the physical and statistical contracts for new
+legacy cases.
 
 - **Registry.** Each test is a `SEP::Testing::Descriptor`
   (`src/models/sep_common/sep_test_registry.h`) with a stable ID, group `FWE`
@@ -602,16 +612,13 @@ power localized to resolved resonant bins and helicities, two-way coupling
 reducing streaming against a one-way control, total-energy gate), which needs
 its own approved ID.
 
-## 6. Track B: legacy two-branch model for cross-model validation
+## 6. Track B: validation of the legacy two-wave model
 
-The 2026-11-28 plan originally scoped Track B to the retained two-branch
-regression baseline. The later direction in section 7 adds paired comparison.
-
-The legacy model retains integrated `E+/E-`, branch-major `E+/-(k)`, and
-their particle-wave coupling paths. Maintain both representations for
-software regression and controlled comparison with the four-spectrum model.
-Audit the existing cases against their **original** acceptance gates and
-record the capability or evidence missing for each open item.
+The 2026-11-28 baseline covers software regression and a paired comparison.
+The 2026-12-01 extension adds validation of each legacy representation in
+its own right. B0–B5 retain their original meanings. B6–B11 can proceed
+independently of A4–A6 using the legacy owners and managers. B12 needs
+both models qualified for the quantities and domain being compared.
 
 ### 6.1 How the cases run today (audit of 2026-11-28)
 
@@ -704,6 +711,95 @@ linked tests, not only these cases.
   choices before comparing results. The independent analytical, numerical,
   conservation, and native gates in Track A control production qualification.
 
+### 6.5 Independent legacy validation and exit gates
+
+**Scope and status.** B6–B12 are planned work packages. Report integrated
+and wave-number-resolved results separately. Integrated mode evolves two
+cell energies and can be scored on branch totals. Spectral mode evolves
+two arrays of bin energies and must also reproduce the location and size
+of the transfers in individual bins. A passing CV case or a passing
+four-spectrum case supplies only the evidence its fixture actually measures.
+
+The [B6 implementation plan](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md) specifies
+the native ownership trace, SI derivation, independent reference fixtures
+and separate closure decisions for the two legacy representations.
+
+**B6 — Freeze the legacy physics before scoring.** Trace a native particle's
+signed path and statistical weight through the mover queue, reduction, growth
+calculation, particle redistribution and next-step scattering read. Record
+the selected mover, source and representation, field-line orientation relative
+to **B**, frame and clock, species, bin centers and edges, volume, boundaries,
+rate units, and the physical meaning of the stored joules. Trace the actual
+call from `amps_time_step()` through `Turbulence::PICAdapter::Advance` and
+both `WaveParticleCouplingManager` implementations. Use a controlled native
+run with the intended owner and the supported fixed spectral grid. Check the
+normal production preflight and the guard against writing a four-spectrum
+owner as separate controls. [Host advance](../../main_lib.cpp) ·
+[PIC adapter](../../turbulence_production_adapter.cpp) ·
+[Mover queue](../../transport_common.cpp) · [Energy definition](../../TURBULENCE_MODEL.md)
+
+Three questions require a derivation or a documented physical decision at B6.
+
+| Quantity | What to resolve and how to expose an error |
+|---|---|
+| Resonance and branch sign | Pitch-resolved streaming deposits at `k = abs(Omega)/(gamma_rel abs(v_parallel - sigma v_A))`. Spectral redistribution selects recipients using `abs(Omega)/abs(v_parallel)` and a pitch-sign filter. Construct one orbit for which both expressions land well inside the same bin and another for which they land in different bins. Freeze the intended approximation, its domain and the expected donor and recipient IDs. Exercise band edges, out-of-band particles and reversed field orientation. A disagreement inside the claimed domain fails the gate. |
+| Growth-rate measure | The pitch-resolved legacy source fixes the sign of each branch irrespective of anisotropy. The integrated sum `Gamma_sigma = Delta ln k * sum_j(k_j G_sigma,j)` cancels the bin factor for unclipped deposits and carries no wave-energy weights. Derive the SI rate and branch measure from the reviewed closure. Test a wave-frame isotropic null, opposite anisotropies on the same branch, an off-resonance spectrum and separate time, volume, count-weight and bin-width effects. Compare the two representations where the reviewed closure admits a common prediction. |
+| Magnetic and particle energy | The documented linear Alfvén convention makes total wave energy twice the magnetic energy. Both managers request a particle transfer of `-Delta E_stored`. Trace the initializer, native datum, particle write and any other energy account. For magnetic storage in a closed, fixed plasma parcel, require `Delta K_particles + 2 sum Delta E_B = 0` within an operand-derived bound. If a different stored quantity or a background work term is intended, document and justify it before scoring. A numerical balance using an inconsistent energy definition fails. |
+
+These are executable-path observations. Build reference values from the
+reviewed physics and independently encoded particle/field inputs. A missing
+law, source normalization or domain bound keeps its gate open. [Integrated manager and deposition](../../wave_particle_coupling_kolmogorov.cpp) · [Spectral manager and redistribution](../../turbulence_wave_number_resolved/turbulence_wave_number_resolved.cpp)
+
+**Proposed first fixture for B7–B9.** Use a straight, fixed tube with
+uniform field and plasma, initialized protons, and an interior measurement
+cell. Select `--turbulence-model integrated` with the self-consistent
+integrated source, or `--turbulence-model wave-number-resolved` with the
+self-consistent spectral source. Run these in separate processes. Isolate
+local exchange from shock injection, reflection, cascade and transport
+through the measurement faces. Measure the boundary work if the selected
+native path enforces a reservoir. Freeze a pitch-resolved mover, both
+streaming directions, nonzero wave seeds, and weak transfers for the
+linear case. Fix the domain, closure, numerical inputs and acceptance
+bounds at review before this proposal becomes a scoring deck.
+
+**B7–B12 — Experiments and dependencies.**
+
+| Package | Fixture, oracle and required evidence |
+|---|---|
+| **B7. Wave transport and ownership** (B6) | Initialize unequal branch energies in a straight uniform tube. Advect each compact profile at the signed characteristic speed against independent cell averages, then test the declared variable-speed/area case with its own flux reference. Check boundary fluxes, positivity, limiter counts and spatial/time refinement. Resolve the shared core's edge-based projection against the declared centered-grid contract. Score empty storage initialization, zero-branch refill and specified incoming boundaries per bin against the reviewed projection. In spectral mode also check the native branch totals. In integrated mode check the two native energies and their density views. Test reflection and cascade separately against their frozen exchange and dissipation budgets wherever included in the claimed domain. [B6 handoff](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md) |
+| **B8. Particle-driven rates** (B6) | Deposit known weighted particle paths through the actual queue, including opposite pitch signs, unequal weights, a segment crossing and an empty bin. Independently predict each affected segment, branch, bin and signed rate, including exact zero contributions. In the small-signal regime, compare frozen-rate energy histories to `E(t)=E(0) exp(2 Gamma t)` with `Gamma` derived independently from particles. Cover growth and damping wherever predicted by the reviewed closure. Also compare the initial measured slope before feedback modifies the distribution. A rate injected directly into the wave update can verify the integrator only. |
+| **B9. Closed-cell exchange and feedback** (B7–B8) | Use a positive seeded wave field, finite particle population and a window free of external work, or measure every boundary/source term. Decode native pre/post particle kinetic energies and compute `sum_i w_i [K_i(after)-K_i(before)]` in the declared frame. Compare with independently decoded wave changes, by branch and, for spectral mode, by bin and eligible particle set. Exercise empty recipients, a capacity-limited withdrawal and a second step with zero new deposition. Check floors, rejected transfer, nonnegative energy and absence of repeated debits. Compare two-way evolution with a frozen-wave one-way control that retains scattering and with an exchange-off control. Score streaming and branch energy versus the independent prediction over the frozen window. |
+| **B10. Linked workflow and persistence** (B7–B9) | Select each legacy representation through the native configuration and advance the actual host step in an isolated controlled process. Confirm that the mover reads the evolved owner on the next step, that reduction applies each contribution once, and that per-rank counters and ledgers reconcile. Compare one- and two-rank runs and supported worker layouts. Restart a fresh process at a committed step and compare against uninterrupted evolution, including spectra or branch totals, particles, stochastic state, clocks and pending contributions where applicable. Record scope separately for each tested mover and host. |
+| **B11. Independent physical benchmark** (B6–B10) | For each representation freeze a benchmark applicable to its closure, for example a weak-growth streaming distribution with an independently derived linear growth rate and a resolved onset of feedback against an independent kinetic reference. Document the reference equations or external source, validity regime, inputs and uncertainties. Score early-time growth/damping, branch asymmetry, subsequent streaming and particle energy exchange with the appropriate temporal and spectral resolution. Report which observables are supported. A claim of agreement with heliospheric observations additionally requires identified data, provenance, geometry, response, uncertainty and a held-out comparison under the [external validation requirements](../EXTERNAL_VALIDATION_REQUIREMENTS.md). |
+| **B12. Paired comparison** (B11 and corresponding Track A native gates) | Run the §6.4 common case with separate owners and the same physical inputs. Match branch signs, spectral support and time/space sampling. Compare the legacy spectral bins with the sum of the corresponding four-spectrum helicities after conservative bin alignment. Compare integrated branch totals with the sum over common support under the reviewed integrated closure. Record predicted differences between closures and numerical/statistical uncertainties before interpreting residuals. Report paired agreement separately from each independent B11 verdict. |
+
+**Acceptance and closure.** Before a scored run, archive the reviewed
+closure, independent reference and input hashes, named observables, units,
+exact-zero rules, tolerances and seed/replica policy. Derive deterministic
+bounds from quadrature, arithmetic and discretization, and statistical
+bounds from the declared sampling design. Preserve the original CV10–CV12
+thresholds wherever those observables are scored. Refine time and space
+separately on at least three resolutions for convergence claims, and vary
+particle count at fixed represented density. Test the native spectral grid
+at its supported bin count. A claim of convergence in bin width needs a
+separately supported sequence of physical grids.
+Freeze the expected order or truncation bound and resolve reference error
+below the comparison budget. Keep small deterministic and linked smoke cases
+in Routine. Measure runtime before assigning convergence and ensemble cases
+to the weekly/Extended suite.
+
+Plant defects that swap branches, shift a spectral bin, count a particle
+weight twice, omit the magnetic-to-total energy conversion, or replay a
+consumed source after restart. Each compiled variant must fail its named
+observable. Preserve command, revision, build, layout, seed, native readback,
+raw time histories, per-case metrics and failing controls. Assign new test
+IDs through the registry review. CV10–CV12 and retired scalar IV06 keep
+their existing IDs and evidence scope. Record PASS/FAIL for evaluated
+criteria, ERROR for a broken run or report, and SKIP with the missing
+prerequisite for an unavailable case. Each required gate needs passing
+evidence to close the corresponding representation. Record the independent
+legacy verdict after B11 and the paired verdict after B12.
+
 ## 7. Decisions (accepted by the user, 2026-11-28)
 
 1. **Test IDs.** FWE01–FWE09 in a new group `FWE` ("finite wave energy"). No
@@ -737,3 +833,9 @@ linked tests, not only these cases.
    work. The legacy model's maintenance continues independently of the
    scalar IV06 fixture's status. Production preflight still rejects local
    evolution and particle-wave exchange pending the native closure gate.
+
+8. **Validate the legacy two-wave model independently (2026-12-01).**
+   Apply §6.5 to both integrated and wave-number-resolved representations,
+   alongside the four-spectrum production track. The legacy qualification
+   is for its reviewed physical domain and cross-model use. The B6
+   closure choices and the first scored fixtures remain open.

@@ -237,6 +237,17 @@ void FlushWaveContributions();
 // Quiescent driver/checkpoint boundary only: workers must already be joined.
 bool PendingWaveContributionsEmpty();
 
+// B6 diagnostics observe FTE-Dmumu departure, sorted records, and post-MPI
+// source arrays. Callbacks are read-only and require an isolated diagnostic.
+// Departure runs on the mover thread (the witness uses one worker); the two
+// source observations run after the workers have joined.
+using WaveDepartureObserver = void (*)(const ParticleContext&);
+using WaveRecordObserver = void (*)(const CouplingRecord&);
+using WaveReductionObserver = void (*)();
+Status SetDiagnosticWaveObservers(WaveDepartureObserver, WaveRecordObserver, WaveReductionObserver);
+void ObserveDiagnosticWaveDeparture(const ParticleContext&);
+void ObserveDiagnosticWaveReduction();
+
 // Install exact-split lifecycle callbacks before stepping. A migration/restart
 // byte clone retains history; only the explicit population-control split hook
 // creates a new representative. Begin validates current/prospective identities

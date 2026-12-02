@@ -1,0 +1,15 @@
+{
+  "schema": 2,
+  "scope": "controlled nondispersive one-branch reference for the legacy B6 review",
+  "physical_proton": {
+    "mass_kg": "1.67262192369e-27",
+    "charge_c": "1.602176565e-19",
+    "provenance": "Native H_PLUS particle table and its compiled charge constant. Use rho = n*m_p for the stationary proton plasma."
+  },
+  "band_per_m": ["2e-8", "8e-7"],
+  "bendover_m": "1e7",
+  "reference_grid": {"centers": 173, "band_per_m": ["5e-9", "2e-2"]},
+  "absolute_exposure": "0.01",
+  "quadrature_agreement": "2e-11",
+  "operator_readback_absolute_j": "1e-12"
+}

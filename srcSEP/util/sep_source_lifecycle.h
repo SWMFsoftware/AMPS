@@ -65,6 +65,10 @@ Transport::Status ReadState(FILE* file, State* state);
 // checkpoint; registering them alone cannot save field-line particle lists.
 Event BeginNativeEvent(Kind kind, int species, int line);
 Transport::Status InitializeNativeFresh();
+// An exclusive controlled host fixture may install a material identity after
+// mesh initialization. Bind the fresh namespace before any particles or
+// event counters exist. Production and continuation use the normal APIs.
+Transport::Status InitializeFreshDiagnosticLayout();
 State CaptureNativeState();
 Transport::Status RestoreNativeState(const State& state);
 Transport::Status ValidateNativeState(const State& state);

@@ -182,6 +182,7 @@ MAINLIBOBJ += reduced_shock_geometry.o util/sep_reduced_geometry.o
 MAINLIBOBJ += reduced_shock_particles.o util/sep_reduced_source.o util/sep_absorbing_bridge.o
 MAINLIBOBJ += reduced_shock_boundary.o
 MAINLIBOBJ += util/sep_host_step_native_validation.o
+MAINLIBOBJ += util/sep_b6_native_validation.o
 MAINLIBOBJ += util/sep_analytic_shock_epoch.o util/sep_analytic_shock_epoch_validation.o
 MAINLIBOBJ += util/sep_coefficient_radius_native_validation.o
 MAINLIBOBJ += util/sep_wave_normalization_validation.o
@@ -717,6 +718,15 @@ test-cv02-cv05-unit:
 # spectral turbulence evolution, and a closed particle-wave energy ledger.
 test-cv06-cv12-unit:
 	./test/run_cv06_cv12_tests.sh
+
+# B6 regenerates the analytic and smooth-shell receipts in memory. The
+# closure reference also checks frame measures, energy moments and finite
+# capacity without calling either native manager.
+.PHONY: test-b6-legacy-reference
+test-b6-legacy-reference:
+	python3 -B validation/physics/b6_legacy_reference.py verify
+	python3 -B validation/physics/b6_legacy_slab_reference.py verify
+	python3 -B validation/physics/b6_legacy_closure_reference.py verify
 
 # Integrated manufactured verification is a distinct gate because these cases
 # couple geometry/operators and remain required nightly in the campaign plan.

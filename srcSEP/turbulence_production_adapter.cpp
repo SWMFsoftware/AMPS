@@ -313,6 +313,9 @@ Transport::Status Advance(double dtS, double shockRadiusBeforeM,
         AlfvenTurbulence_Kolmogorov::G_plus_streaming);
     PIC::FieldLine::Parallel::MPIAllReduceDatumStoredAtEdge(
         AlfvenTurbulence_Kolmogorov::G_minus_streaming);
+    // The B6 witness records the reduced native operands before the
+    // managers clear them. Observation does not change queue ownership.
+    Transport::PICAdapter::ObserveDiagnosticWaveReduction();
     if (AlfvenTurbulence_Kolmogorov::WaveNumberResolved::IsActive()) {
       AlfvenTurbulence_Kolmogorov::WaveNumberResolved::
           WaveParticleCouplingManager(

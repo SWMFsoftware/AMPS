@@ -76,8 +76,74 @@ interfaces, finite-weight noise, combined event timing and physical versus
 canonical momentum must all be resolved before production qualification.
 
 [SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
-tracks the stopped FWE01–FWE03 benchmarks, the one-bin constrained kernel
-and its FWE04–FWE09 gates, and the legacy two-branch comparison work.
+tracks four-spectrum qualification from the stopped benchmarks through the
+native particle–wave transaction. Its [legacy validation gates](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#65-independent-legacy-validation-and-exit-gates)
+cover independent tests of the integrated and wave-number-resolved two-wave
+model, followed by a matched comparison with the four-spectrum model.
+The [B6 implementation plan](B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md) gives
+the first gate's resonance, rate-normalization and energy-exchange checks,
+including two reproducible orbits that distinguish the native bin rules.
+The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) specifies a
+published spatial slab shape and proposed finite support for the controlled
+deck, with separate nondispersive source tests per branch, grid-invariance
+calculations, and coverage of the full 1 AU model.
+The [B6 candidate contract](B6_LEGACY_TWO_WAVE_CONTRACT.md) gives the
+v1 signed-harmonic average and finite-band reference. The review requires
+a physical spectrum independent of the numerical grid, matched initial
+bin weights, and separate finite-time and harmonic-closure checks. In the
+candidate's wave frame `μ_* = −η Ω_p/(γ v k)`. The resonance integral
+weights `∂F/∂μ` at that root by `v³(1−μ_*²)|μ_*|`. The scalar
+`Γᴱ` is the fractional energy rate in s⁻¹. The v1 receipt is the
+grid-normalized power-law baseline. The slab receipt projects the
+same signed rate on `S(k)=[1+(kℓ)²]^(-5/6)`, normalized over the
+specified physical band in linear k. The slab reference uses
+`m_p=1.67262192369e−27 kg`, `q_p=1.602176565e−19 C` and `ρ=n m_p`.
+The original v1 and the historical wave-kernel diagnostic retain the
+legacy AMU mass and rounded charge. For each clipped bin, `s_j`
+is its fraction of the branch magnetic energy and `Γᴱ_j` is the
+`S(k)`-weighted rate within it. The integrated candidate solves
+`dE_B/dt = E_B Σ_j s_j Γᴱ_j`. The resolved candidate solves
+`dE_B,j/dt = E_B,j Γᴱ_j` independently in each bin. The energy
+ledger fixture requires `Σ_i w_i ΔK_i + 2 Σ_j ΔE_B,j = 0`.
+
+From the AMPS root, reproduce a separate receipt and verify the checked-in
+candidate with the Python 3 standard library.
+
+```sh
+python3 -B srcSEP/validation/physics/b6_legacy_reference.py generate --receipt /tmp/b6-review-candidate.json
+python3 -B srcSEP/validation/physics/b6_legacy_slab_reference.py generate --receipt /tmp/b6-slab-candidate.json
+make -C srcSEP test-b6-legacy-reference
+```
+
+Use a fresh receipt path for generation. Verification recomputes the
+values and checks the fixture and generator SHA-256 hashes in the
+[v1 receipt](b6_legacy_candidate.json) and
+[slab receipt](b6_legacy_slab_candidate.json). The source gate checks
+finite-bin integrals against independent log-wavenumber quadrature,
+binary64 support edges, wave-frame pitch moments and the magnetic energy
+ledger. The slab receipt additionally checks the two signed histories,
+grid invariance, the equal-harmonic history gap and the matched-moment
+estimator counterexample. Its signed relaxation budget flattens each
+connected resonant pitch interval at fixed wave-frame momentum and leaves
+the central gap untouched. The resulting magnetic gain is `4.77737e−4 J`
+for the 1 J monoenergetic shell. The finite-time histories hold the particle
+distribution and its rates fixed and exercise only the wave operator.
+The native witness observes the production
+queue, historical source and coefficient readback in a controlled host.
+Its run instructions and interpretation are in the
+[test README](../../test/README.md#b6-legacy-two-wave-physics-reference-and-native-witness).
+
+The [closure receipt](b6_legacy_closure_candidate.json) adds a smooth
+finite-speed source and an independent pitch-diffusion energy moment.
+It verifies exact frame and clock transformations, a two-cell exposure,
+weight and volume scaling, spectral-edge classification, and the
+speed-reconstruction error envelope. Its single-recipient oracle covers
+signed capacity, open and closed endpoints, binary64 neighbors, and the
+signed face flux of a translated characteristic. Generate to a fresh
+path with `python3 -B srcSEP/validation/physics/b6_legacy_closure_reference.py generate --receipt /tmp/b6-closure.json`.
+The read-only `test-b6-legacy-reference` target checks all three receipts.
+[Implemented equations](B6_LEGACY_TWO_WAVE_CONTRACT.md#6-implemented-closure-reference)
+
 FWE01–FWE03 exercise the independent stopped references and numerical
 harness. The FWE03 absolute time can be recomputed with
 `python3 -B srcSEP/validation/physics/recompute_fwe03_exit_time.py` from the

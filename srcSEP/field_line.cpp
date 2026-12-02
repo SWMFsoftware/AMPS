@@ -219,12 +219,30 @@ SEP::SourceLifecycle::State SEP::SourceLifecycle::CaptureNativeState() {
   return sourceScheduler.Capture();
 }
 SEP::Transport::Status SEP::SourceLifecycle::InitializeNativeFresh() {
-  if(PIC::ParticleBuffer::GetAllPartNum()!=0)return SEP::Transport::Status::Error(
+  // A fresh standalone mesh can establish the source namespace before PIC
+  // allocates its particle buffer. At that point the population is empty
+  // by construction; the hybrid count accessor needs allocated worker lists.
+  if(PIC::ParticleBuffer::ParticleDataBuffer&&PIC::ParticleBuffer::GetAllPartNum()!=0)
+    return SEP::Transport::Status::Error(
       SEP::Transport::StatusCode::InvalidParticleState,
       "fresh source scheduler initialization requires an empty native particle population");
   const auto status=sourceScheduler.Initialize(
       SEP::Transport::PICAdapter::CampaignRandomSeed,FixedNativeLineLayout());
   if(status.ok())sourceSchedulerReady=true;
+  return status;
+}
+SEP::Transport::Status SEP::SourceLifecycle::InitializeFreshDiagnosticLayout() {
+  namespace Adapter=SEP::Transport::PICAdapter;
+  if(Adapter::CurrentRunPurpose()!=Adapter::RunPurpose::ControlledDiagnostic||
+      !PIC::ParticleBuffer::ParticleDataBuffer||PIC::ParticleBuffer::GetAllPartNum()!=0||
+      !sourceSchedulerReady||!sourceScheduler.Capture().counters.empty())
+    return SEP::Transport::Status::Error(SEP::Transport::StatusCode::InvalidParticleState,
+        "diagnostic source layout requires a fresh empty host before source events");
+  // Registering a material line changes its physical source key. A new
+  // fixture owner needs its own empty namespace; no counters are migrated.
+  Scheduler staged;
+  const auto status=staged.Initialize(Adapter::CampaignRandomSeed,FixedNativeLineLayout());
+  if(status.ok())CommitNativeRestore(&staged);
   return status;
 }
 SEP::Transport::Status SEP::SourceLifecycle::RestoreNativeState(const State& state) {

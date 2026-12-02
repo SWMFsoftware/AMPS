@@ -53,10 +53,12 @@ with the constrained interacting jump approximation, the phase-population
 finite-volume system only as its independent reference, the continuum QLT
 target with per-particle residual-hazard clocks, and the Stage 12 SWCME1D
 `SHOCK_ONLY` material profile as the first coupled-case background. The
-four-spectrum model is the production target. Maintain the legacy two-branch
-model for controlled cross-model validation and software regression. The
-first paired case requires reviewed model inputs, normalization, and common
-diagnostics. The controlled stopped benchmarks and private one-bin kernel
+four-spectrum model is the production target. The legacy two-branch model
+has independent validation gates for both integrated and wave-number-resolved
+operation. Each must qualify its particle-driven rates, energy exchange and
+native feedback before a scored paired comparison over a common domain.
+The first paired case requires reviewed model inputs, normalization, and
+common diagnostics. The controlled stopped benchmarks and private one-bin kernel
 have passed A1 and A2. A3 covers the sharp two-bin interface, empty band, and
 90-degree resonance gap. Production qualification also requires A4–A6.
 [Validation plan](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)

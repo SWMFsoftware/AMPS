@@ -33,6 +33,9 @@ int SEP::ParticleMover_FocusedTransport_Dmumu(
 
   status = PICAdapter::PrepareParticleStep(&context, dtTotal, &dtTotal);
   if (!status.ok()) AbortFocusedStatus(status);
+  // With a B6 observer installed, sample the already-published departure
+  // state at fixed probe phase space without modifying the moving particle.
+  PICAdapter::ObserveDiagnosticWaveDeparture(context);
 
   double speed = std::hypot(context.state.vParallelMPerS,
                             context.state.vNormalMPerS);

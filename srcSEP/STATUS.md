@@ -40,6 +40,224 @@ scattering and local wave evolution while qualification is pending.
    under B4. The first paired comparison is pending review of the legacy
    representation, common case, and metrics.
 
+**Legacy validation extension (2026-12-01).** Track B now requires
+independent validation of particle-driven growth and feedback for both
+legacy representations. B6–B11 take each from a reviewed physical
+closure through transport, rates, energy exchange, linked restart and an
+independent physical benchmark. B12 then compares qualified paths with
+the four-spectrum model. The first open gate is the legacy resonance,
+rate-measure and energy-normalization audit. This is a planning change.
+Both legacy physical verdicts are pending. [Track B gates](validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#65-independent-legacy-validation-and-exit-gates)
+
+**B6 planning (2026-12-01).** The pitch-resolved source fixes the sign of
+each branch, and the integrated sum cancels the spectral bin factor for
+unclipped deposits. The plan now calls for a wave-frame isotropic null,
+opposite anisotropies on the same branch and an off-resonance spectrum.
+Fixed wave-frame pitch quadrature defines the null and sign-reversal
+populations.
+The legacy bin 46 versus 48 witness now specifies the native number density
+and distinguishes branch-wide integrated eligibility from bin-local spectral
+eligibility. The energy-transfer test specifies the count-weight guards
+and which limiter and subcycling activations it excludes. Selecting
+and deriving the authoritative legacy growth law and integrated spectral
+weighting remains open. Both B6 gates await implementation and review.
+[B6 implementation plan](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md)
+
+**B6 candidate and tests (2026-12-01).** The user authorized developing a
+candidate for review. The derivation starts from Battarbee Eq. (10), uses
+an equal harmonic-energy mixture per propagation branch, and proposes
+exact finite-band `k^(-5/3)` energy weights for the integrated mode.
+The native source audit, analytic generator, versioned input and hashed
+candidate receipt are available.
+[Candidate contract](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT.md) ·
+[Reference receipt](validation/physics/b6_legacy_candidate.json)
+
+| Representation | Tested | B6 exit |
+|---|---|---|
+| Integrated | Candidate projection, common initial slope, finite-time branch solution, weight guards in the formula witness and magnetic-energy ledger. Native production admission rejects active legacy evolution. | **OPEN.** Review the two-branch rate, fixed spectral shape and native particle estimator. Linked mover-to-manager and feedback trace is outstanding. |
+| Wave-number-resolved | Candidate signed/null rates, bin projection and edge controls, legacy same-bin and discordant-bin witnesses and magnetic-energy ledger. Production admission rejects active legacy evolution. PNW02 passed fixed-grid and immutable owner guards on one and two ranks. | **OPEN.** Review the two-branch rate, sub-bin shape and native particle estimator. Linked transfer and feedback trace is outstanding. |
+
+`make -C srcSEP test-b6-legacy-reference` passed. The generator reproduced
+identical bytes at 50 and 90 decimal digits with Python 3.8 and 3.14.
+Four reference controls were detected by their intended assertions
+(fixed sign, unweighted projection, magnetic factor of one, exterior bin
+clamp). Verification also rejected an altered receipt. The separate native
+guard runner passed 4/4 and linked CV06–CV12 passed 7/7 using the Nov. 30
+nightly executable at `1c8ba659`. Evidence is under
+`test_output/srcSEP/b6-native-guards-20261201-final/` and
+`test_output/srcSEP/b6-cv-native.gYLttB/` in this checkout. The initial
+attempts recorded MPI bootstrap restrictions and an omitted PNW02 fixture
+selector. The final runs used MPI socket access and the registered fixture.
+
+**B6 candidate review (2026-12-01).** The next revision must normalize on
+a provenance-backed physical spectrum, test grid invariance and seed both
+representations with the same exact bin integrals. The v1 0.5 s case
+supports an initial-slope check. A separate finite-time fixture will
+resolve the history difference above the readback bound. The plan adds a
+two-harmonic test for even pitch anisotropy and assigns the native
+half-payment discrepancy to B9. The physical spectrum and harmonic domain
+await review. Candidate v1 test receipts retain their original scope.
+[Candidate review and decisions](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT.md)
+
+**B6 plan review follow-up.** The sign fixture now derives the exact
+Eq. (10) prediction separately in each wave frame. A matched-moment
+counterexample shows why the native pitch reconstruction needs an
+accuracy bound in addition to positivity. The plan also specifies an
+owner-side exact-seed readback and distinguishes a matched initial
+slope from the fixed-shape model's representability limit. The
+provenance, conversion frame and physical lower edge of the spectrum
+remain open decisions. [B6 implementation plan](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md)
+
+**B6 handoff to B7.** The shared turbulence core uses grid limits as
+edges when projecting empty spectral storage, refilling a zero branch
+or distributing a specified boundary energy or flux. The grid contract
+defines those limits as centers. On the 128-bin grid the core weights
+differ from the legacy initializer by −0.753% in bin 0 and +6.652% in
+bin 127. B7 will resolve the convention and verify all three paths
+against the reviewed projection. [B6 source trace](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#2-b61--trace-the-executable-model)
+
+**B6 spectrum proposal (2026-12-01).** A published spatial slab shape
+with prescribed finite support is proposed for the first controlled
+deck. Two distinct numerical grids give the same projected shell rate
+in the planning calculation. The published 1 AU parameter set puts
+94.46% of the shape's magnetic energy below the legacy minimum center.
+The review revision uses separately initialized branch cases. A shared
+population needs a separate joint-run reference. The roughly 4% cold
+Hall-MHD phase-speed shift at the upper cutoff is a model limitation of
+the nondispersive test. The proposal records the SI Hall coefficient
+and the distinct forward-growth and backward-damping histories at the
+same magnitude of integrated exposure. The spectrum and linked scoring
+remain pending physics review. [Spectrum proposal and numerical checks](validation/physics/B6_LEGACY_SPECTRUM_PROPOSAL.md)
+
+**B6 boundary review (2026-12-01).** The writer audit now records the
+integrated and resolved right-boundary capture and restore. The first
+matched-seed and empty-branch assertions apply to the scored interior.
+The resolved source manager can restore the backward spectrum inside
+its source call. A whole-line ledger must record that signed overwrite
+separately from particle exchange and physical face flux.
+[Writer trace](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#2-b61--trace-the-executable-model) ·
+[Energy ledger](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#5-b64--derive-energy-exchange-and-transport-reference-budgets)
+
+**B6 plan approved (2026-12-01).** The user approved the updated
+implementation plan. Work can proceed on the independent reference and
+native witnesses for both legacy representations. The dated physics
+decisions, frozen reference and bounds, and linked traces are required
+for the separate closure records.
+[B6 implementation plan](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md) ·
+[B6 closure criteria](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#8-exit-and-downstream-decisions)
+
+**B6 implementation and exchange review (2026-12-01).** The independent
+fixed-support slab reference and the archived v1 reference both PASS
+`make -C srcSEP test-b6-legacy-reference`. The slab reference gives
+`Γᴱ_int = ±5.46227e-8 s⁻¹` on the controlled deck and separates the
+fixed-rate integrated and resolved histories for each direction. It checks
+the isotropic null, bin projection and grid invariance, harmonic averaging,
+and a counterexample to admission by the first pitch moment alone. The user
+approved the native proton mass and charge with `ρ=n m_p` for the physical
+reference. The native source diagnostic retains the historical constants,
+whose mass and charge are lower by 0.72239% and 0.01102%, respectively.
+The schema 2 slab receipt used by these linked runs has SHA-256
+`8d840011a8454bb13b5523c53eeb32725a2d776c133d0515d01753000607df1f`.
+[Reference fixture and equations](validation/physics/README.md) ·
+[Native test commands and trace fields](test/README.md#b6-legacy-two-wave-physics-reference-and-native-witness)
+
+`B6N01` runs two actual FTE-Dmumu host steps per case. The one-rank runs
+verify the observed legacy source signs, mover exposure and next
+coefficient read. The two-rank runs detect stale contributions for both
+directions. These are native characterization verdicts.
+
+| Representation | One MPI rank | Two MPI ranks | First-step interior exchange evidence |
+|---|---|---|---|
+| Integrated, 1 J | 2 PASS | 2 FAIL | Particle payments are unresolved on both steps. The apparent residuals in the original trace are below the resolution of the velocity conversion through `γ`. |
+| Integrated, 5,000 J | 2 PASS | — | Both steps in both directions resolve `Σ_i w_i ΔK_i ≈ −ΔE_B`. The measured ratio `Σ_i w_i ΔK_i/(−ΔE_B)` is 0.99989–1.00015. |
+| Wave-number-resolved | 2 PASS | 2 FAIL | Forward residual `−4.24e-6 J`. The backward source deposits in bin 34 while the particle recipient is in bin 35, and the manager suppresses growth. |
+
+All first-step source comparisons and the four one-rank second-step
+comparisons agree with the reconstructed historical deposit within
+`5.77e-16` relative. At two ranks the excess in the second reduction
+matches the previous step's reduced value to `4.07e-20` in raw G units.
+The integrated non-owner's stage ledger misses the exchange on both
+steps, with errors up to `8.81e-12` magnetic J. Both resolved ranks agree
+with pre/post readback within `4.45e-16` magnetic J in these cases. The
+resolved boundary overwrite contributes `+0.5` or `−0.5` total J as staged.
+The blocked backward case is a zero-change coefficient control. The
+largest error in the next coefficient ratio for the original 1 J cases
+is `3.34e-16`. On the forward 1 J case, the resolved magnetic change is
+`6.065e5` times the integrated change in magnitude. The two magnitudes are
+`77.62` and `1.280e-4` times the proton slab's projected `0.5 s` change,
+respectively. These measured ratios are inputs to the B8 normalization audit. The two
+legacy production admission guards and the one- and two-rank fixed-grid
+and four-spectrum ownership checks pass 4/4. The existing linked
+CV06–CV12 regression passes 7/7 on the same rebuilt executable.
+
+The standalone field-line executable was rebuilt with GCC 9.4.0, Open MPI
+4.0.3 and OpenMP enabled from `797789a7882c8dce15768d9eddd2b1eb4d37705f`
+plus the working-tree overlay. The runs used one OpenMP worker. The final
+executable SHA-256 is
+`e561e68d521d75563d310d7992cc85d9aba967ec6ccf06ae6b38796bcfb416a6`.
+The reports retain per-rank traces, exact commands, source and input
+digests, seeds, and signed operands. The named failing reduction test is
+retained for B10, the sign discrepancy for B8, and the recipient and
+exchange discrepancies for B9.
+[Witness results](../test_output/srcSEP/b6-exchange-review/results.json) ·
+[Guard results](../test_output/srcSEP/b6-exchange-review-guards/results.json) ·
+[CV06–CV12 results](../test_output/srcSEP/b6-exchange-review-cv/srcsep-tests.json) ·
+[Original witness results](../test_output/srcSEP/b6-implementation.hFHJmZ/native-witness-final/results.json)
+
+Both B6 gates remain **OPEN**. The linked evidence covers the manufactured
+source-only interior and the resolved boundary overwrite. Closure requires
+the dimensional legacy rate contract and estimator accuracy domain, the
+finite-reservoir exchange rule, and an independent B11 benchmark. The full
+residence and same-bin transfer fixtures remain to be qualified against
+those decisions. The reference history holds the particle distribution
+and rates fixed in time. [Closure and handoff](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#8-exit-and-downstream-decisions)
+
+The [B6 closure proposal](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#9-closure-proposal-for-review)
+records the remaining decisions, the independent frame and finite-capacity
+references, the missing native same-bin transfer witness, and the proposed
+B11 benchmark. Review and evidence are pending for both representations.
+
+**B6 closure proposal review.** The independent proton slab receipt
+now records the signed relaxation budget for each propagation direction
+and anisotropy sign. The monoenergetic shell's pitch gap is
+`|μ_σ|<0.29933186`; flattening the two accessible intervals releases
+`9.55474e−4 J` total (`4.77737e−4 J` magnetic) for growth. The 0.01-exposure
+wave histories remain frozen-particle operator controls. The proposal
+requires both particle and wave capacity for damping, assigns the historical
+kernel constants and unresolved raw G normalization to B8, and leaves the
+resonance-derived B11 native feedback score unavailable pending a compatible
+B9 provider. Both reference checks pass. The version 3 receipt SHA-256 is
+`1ba779d79df15ffcee61a452844cb49b0514df69652a807ada8f5a56625e9506`.
+[B11 scoring and window](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#94-select-the-independent-b11-benchmark-at-b6) ·
+[Updated receipt](validation/physics/b6_legacy_slab_candidate.json)
+
+**B6 closure implementation.** Both representations have a completed
+closure evidence package for §8 review. The independent reference
+verifies exact frame, trajectory-clock and occupancy measures; the
+sign and SI normalization of the smooth-shell wave source; and the
+single-recipient exchange and straight-tube flux budgets. The independent
+energy moment agrees with the bin-integrated source to `1.70e−14` relative.
+The integrated rate is `±5.50296e−8 s⁻¹` for the smooth shell. The
+64-cell speed estimator's conservative sign certificate covers 12 of 13
+resonant bins, with the remaining bin flagged for B8.
+
+Native **9 PASS / 4 FAIL**. The integrated crossing splits one actual
+0.5 s mover interval into `0.125036223 s` and `0.374963777 s`, with the
+two-cell historical source check agreeing within `5.41e−16` relative.
+The two resolved bin-15 cases produce measurable particle writes above
+roundoff. Both reproduce the historical `−ΔE_B` payment and retain the
+resulting total-energy deficit for B9. The original four two-rank cases
+still fail on stale G and retain their B10 handoff. All four negative
+controls fail at their intended assertions. Three reference checks, four
+admission/ownership guards, ten CLI checks and seven linked CV06–CV12
+regressions pass. The native cases use
+build `797789a` plus the working-tree overlay, GCC 9.4.0, Open MPI
+4.0.3, and one OpenMP worker per rank. The referenced reports bind the
+exact run commands, fixture hashes and executable identity.
+[Closure evidence](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#10-closure-implementation-and-evidence-for-review) ·
+[Native results](../test_output/srcSEP/b6-closure/native-review/results.json) ·
+[Build and test provenance](../test_output/srcSEP/b6-closure/closure-provenance.json)
+
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved
 the RC/FCT-derived controlled proton fixture for the one-bin reference.

@@ -40,7 +40,12 @@ Status QueryShockCrossingTime(const ParticleContext& context,double speed,double
 
 std::uint64_t CampaignRandomSeed = 0;
 
-namespace {RunPurpose gRunPurpose=RunPurpose::Production;}
+namespace {
+RunPurpose gRunPurpose=RunPurpose::Production;
+WaveDepartureObserver gWaveDepartureObserver=nullptr;
+WaveRecordObserver gWaveRecordObserver=nullptr;
+WaveReductionObserver gWaveReductionObserver=nullptr;
+}
 void SetStandaloneRunPurpose(RunPurpose purpose) {gRunPurpose=purpose;}
 RunPurpose CurrentRunPurpose() {return gRunPurpose;}
 Status ProductionClosurePreflight() {
@@ -415,6 +420,25 @@ bool PendingWaveContributionsEmpty() {
   return true;
 }
 
+Status SetDiagnosticWaveObservers(WaveDepartureObserver departure, WaveRecordObserver records,
+                                  WaveReductionObserver reduction) {
+  if ((departure || records || reduction) && CurrentRunPurpose() != RunPurpose::ControlledDiagnostic)
+    return Status::Error(StatusCode::UnsupportedConfiguration,
+                         "wave observers require an isolated controlled diagnostic");
+  gWaveDepartureObserver = departure;
+  gWaveRecordObserver = records;
+  gWaveReductionObserver = reduction;
+  return Status::Ok();
+}
+
+void ObserveDiagnosticWaveDeparture(const ParticleContext& context) {
+  if (gWaveDepartureObserver) gWaveDepartureObserver(context);
+}
+
+void ObserveDiagnosticWaveReduction() {
+  if (gWaveReductionObserver) gWaveReductionObserver();
+}
+
 void FlushWaveContributions() {
   std::vector<CouplingRecord> merged;
   {
@@ -460,6 +484,7 @@ void FlushWaveContributions() {
 
   std::sort(merged.begin(), merged.end(), PendingLess);
   for (const CouplingRecord& value : merged) {
+    if (gWaveRecordObserver) gWaveRecordObserver(value);
     if (value.pitchAngleResolved) {
       SEP::AlfvenTurbulence_Kolmogorov::IsotropicSEP::
           AccumulateParticleFluxForWaveCoupling(

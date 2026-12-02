@@ -2254,6 +2254,137 @@ Use
 to compare A1/A2 seeds, metrics, and CSV bytes across two source runs or two
 native reports of the same layout. [A3 plan](../validation/physics/A3_TWO_BIN_INTERFACE_PLAN.md)
 
+### B6 legacy two-wave physics reference and native witness
+
+From the AMPS root verify the independent receipts, then run the native
+guards and witnesses. Both linked commands take the source revision of
+the configured executable and a fresh output directory.
+
+```sh
+make -C srcSEP test-b6-legacy-reference
+python3 -B srcSEP/test/run_b6_native_guards.py \
+  --amps /path/to/amps --build-revision BUILD_COMMIT \
+  --output-dir test_output/srcSEP/b6-native-guards
+python3 -B srcSEP/test/run_b6_native_witness.py \
+  --amps /path/to/amps --build-revision BUILD_COMMIT \
+  --output-dir test_output/srcSEP/b6-native-witness
+```
+
+The candidate represents two parallel, nondispersive Alfvén directions
+`σ=±1` relative to **B** in a uniform stationary proton plasma. It uses
+the native particle-table proton mass and charge and sets `ρ=n m_p`.
+The native diagnostic retains the legacy wave kernel's AMU mass, rounded
+charge and corresponding Alfvén speed. It verifies the physical constants
+against the actual particle species and reports the two relative differences.
+The controlled cases initialize one direction per run, with equal magnetic
+energy in its two circular harmonics. In the branch wave frame the
+particle distribution is a speed shell with a linear pitch anisotropy
+`F(v',μ_σ)=n_SEP δ(v'−v₀)(1+σεμ_σ)/(4πv₀²)`. Battarbee Eq. (10)
+uses the pitch derivative at the resonant roots `μ_*=±a/k`, with
+`a=|q|B/(m γ(v₀)v₀)`. In this shell the two harmonic rates agree
+and `Γᴱ(k)=A(a/k)[1−(a/k)²]` for `k>a`, with
+`A=π |q|B n_SEP v₀ σε/(4ρv_A)`. The rate is zero below threshold.
+The fraction `Γᴱ=d ln E_B/dt` has units s⁻¹.
+
+The slab deck uses magnetic energy per unit linear k with shape
+`S(k)=[1+(kℓ)²]^(-5/6)` on its fixed physical support. In each
+clipped bin `J_j`, the energy fraction is
+`s_j=∫_Jj S(k)dk / ∫_support S(k)dk` and the fractional energy rate
+is `Γᴱ_j=∫_Jj S(k)Γᴱ(k)dk/∫_Jj S(k)dk` for a populated bin.
+The resolved equations are `dE_B,j/dt=Γᴱ_j E_B,j` and the
+integrated equation is `dE_B/dt=E_B Σ_j s_j Γᴱ_j`. The reference
+solves these exactly in time for frozen rates. It checks their common
+initial slope, different finite-time histories, and changes of
+numerical grid at fixed physical support. Independent quadratures
+cross-check the spatial integrals. The source target verifies both the
+archived v1 power-law receipt and the slab receipt with its harmonic
+and matched-pitch-moment controls.
+[Candidate equations](../validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT.md) ·
+[Slab spectrum, exposure, and validity domain](../validation/physics/B6_LEGACY_SPECTRUM_PROPOSAL.md)
+
+The native guard runner checks rejection of active production legacy
+evolution for both representations. It reuses PNW02 on one and two
+MPI ranks to check the fixed grid and the active four-spectrum owner's
+protection. It writes the executable SHA-256, declared build revision,
+each command, native logs and structured results to the requested fresh
+directory.
+
+`B6N01` runs two actual host steps in a fresh process with one
+OpenMP worker. The runner selects integrated or resolved wave storage,
+one scored direction, and one or two MPI ranks. It exports the signed
+reference bundle and stages the exact magnetic-energy fractions in
+the scored interior. The FTE-Dmumu mover produces the normal queue
+records, and the host reduces them and dispatches the legacy source
+manager. Each record's observed sign and bin are checked against the
+historical law `k=|q|B/(mγ|v_parallel−σv_A|)` and its native
+pitch-sign selection. The observer also reconstructs this step's
+unclipped raw deposit in each bin as
+`G_σj=Σ_i π³(Ω/B)² w_i p_i² v_i f_i (v_parallel,i−σv_A)/(V Δln(p) k_j)`.
+Here `Ω=|q|B/m`, `p_i=γ_i m v_i`, and the path fraction `f_i` is
+the length reconstructed from the two intra-cell coordinates divided
+by the mover's recorded path length, capped at one. Each record must
+satisfy `|2 ΔG_i Δt_i|<0.05` for this unclipped comparison. The
+`source` row lists observed, fresh, and excess raw values, the first
+step's value, and the difference between the excess and that prior
+value. The two-rank test rejects any retained contribution on the
+second step. The sign test compares against the Eq. (10) fixture.
+
+At fixed probe phase space the next mover's
+Jokipii coefficient is proportional to magnetic variance
+`δB²=2μ₀(E_B,+ + E_B,−)/V`, so the trace checks publication against
+the measured energy ratio. A sensitivity PASS requires the energy ratio
+to differ from one by more than twice the coefficient-ratio tolerance.
+The blocked resolved backward case is a zero-change control.
+
+For the energy audit, the source-stage particle kinetic change is
+decoded from pre/post velocities and statistical weights after the
+mover. Under magnetic storage the closed interior residual is
+`R=Σ_i w_i ΔK_i+2Σ_j ΔE_B,j` in joules. The runner also executes a
+separate 5,000 magnetic J integrated case in each direction on one rank.
+This gives `δB/B≈0.71`, within the provider limit. Growth source weights
+have no explicit wave-energy factor, but the larger seed changes
+scattering, so the source is reconstructed from that case's own mover
+intervals. For its single eligible branch recipient, the native request
+is `−ΔE_B`; total-energy closure requires `−2ΔE_B`. Because the velocity
+update uses `γ=1+K/(mc²)`, the scale for conversion roundoff in represented
+energy is `ε w m c²`. Require `|ΔE_B|>64 ε w m c²` before scoring.
+Report the raw operands and `unresolved` otherwise. Resolved damping with
+no eligible same-bin recipient uses the entire cohort's rest energy for a
+conservative bound. Only spectral mode reports same-bin recipients.
+
+The one-rank resolved case puts `|v_parallel|=Ω/k_15` at the historical
+recipient center and chooses `v=2|v_parallel|`. The phase-speed and
+relativistic deposition shift remains within bin 15. Both directions
+verify the actual per-bin magnetic increment against
+`E_B,j expm1(2 G_j Δt)`, require the other bins to stay fixed, and audit
+the actual kinetic write. A separate one-step integrated case crosses an
+interior face. Its `cell-residence` rows report each actual mover
+interval's duration and its length fraction in each cell. The source
+observer checks both cells before the manager consumes their buffers.
+The runner verifies and hashes the slab and closure references before
+launching native diagnostics.
+
+The second step exercises
+the host's right-boundary accounting. An externally imposed overwrite
+has total wave energy change `2Σ_j(E_B,j(after)−E_B,j(before))`.
+The resolved manager can include it in its raw magnetic source ledger,
+so the witness separates this amount from interior particle exchange. On
+both steps compare every rank's stage ledger against the interior wave
+change plus the signed magnetic overwrite. Bound double-precision subtraction
+error using the pre/post energies and the magnitudes of both contributions.
+Owner and non-owner ledger errors are reported separately.
+The `exchange` rows give magnetic joules, particle kinetic joules,
+the total residual in joules, the probe coefficient in s⁻¹, and the
+pre/post magnetic joules. The `exchange-resolution` rows indicate whether
+the residual can be interpreted. The `stage-ledger` rows give the local
+rank, interior owner, observed and expected magnetic joules, the error and
+bound, and the two signed contributions. The `boundary` rows give pre/post backward
+magnetic joules, the signed overwrite in total joules, and the native
+stage ledger in magnetic joules. A
+characterization PASS means the declared path and discrepancy were
+observed. B6 closure and physical scoring have their own criteria.
+[Native closure and handoff](../validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#8-exit-and-downstream-decisions)
+
 ### Phase A5 independent reference
 
 The development check for A5.1 builds only the finite-volume reference R.
