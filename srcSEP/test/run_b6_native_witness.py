@@ -126,10 +126,16 @@ def main():
             fixtures.append(("integrated", "self-consistent-integrated", "integrated-exchange"))
             fixtures.append(("wave-number-resolved", "self-consistent-spectral", "resolved-same-bin"))
             fixtures.append(("integrated", "self-consistent-integrated", "integrated-crossing"))
+        else:
+            # Both managers must retire the non-owner source replicas. Use
+            # forward damping so a stale source can also change a populated
+            # bin during the empty step, even with no eligible recipient.
+            fixtures.append(("integrated", "self-consistent-integrated", "no-replay"))
+            fixtures.append(("wave-number-resolved", "self-consistent-spectral", "no-replay"))
         for model, source, purpose in fixtures:
-            directions = (-1,) if purpose == "integrated-crossing" else (1, -1)
+            directions = {"integrated-crossing": (-1,), "no-replay": (1,)}.get(purpose, (1, -1))
             for direction in directions:
-                label = model if purpose == "source" else purpose
+                label = model if purpose == "source" else f"{model}-no-replay" if purpose == "no-replay" else purpose
                 name = f"{label}-{'plus' if direction > 0 else 'minus'}-n{ranks}"
                 directory = output / name
                 directory.mkdir()

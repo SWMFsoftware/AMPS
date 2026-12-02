@@ -247,7 +247,7 @@ two-cell historical source check agreeing within `5.41e−16` relative.
 The two resolved bin-15 cases produce measurable particle writes above
 roundoff. Both reproduce the historical `−ΔE_B` payment and retain the
 resulting total-energy deficit for B9. The original four two-rank cases
-still fail on stale G and retain their B10 handoff. All four negative
+failed on stale G and supply the B10 fail-before evidence. All four negative
 controls fail at their intended assertions. Three reference checks, four
 admission/ownership guards, ten CLI checks and seven linked CV06–CV12
 regressions pass. The native cases use
@@ -257,6 +257,27 @@ exact run commands, fixture hashes and executable identity.
 [Closure evidence](validation/physics/B6_LEGACY_TWO_WAVE_CONTRACT_PLAN.md#10-closure-implementation-and-evidence-for-review) ·
 [Native results](../test_output/srcSEP/b6-closure/native-review/results.json) ·
 [Build and test provenance](../test_output/srcSEP/b6-closure/closure-provenance.json)
+
+**Legacy MPI source and ledger fix (2026-12-02).** The shared adapter
+retires the consumed `G` arrays on every replica after either legacy
+manager finishes. The integrated path gathers owner magnetic energy
+before the stage ledger and core import. All **15 native B6 witnesses**
+and all **four one-vs-two-rank comparisons** pass. The nine original
+one-rank cases retain the archived metrics and byte-identical traces. Both two-rank
+empty-source cases report zero new records, zero reduced source bins and
+zero stage exchange on every rank, with exact wave-state equality.
+The three reference receipts, ten CLI checks, four admission/ownership
+guards, 23 turbulence-core cases, seven transport-common cases and seven
+linked CV06–CV12 regressions pass. The B8 rate and B9 exchange discrepancies
+retain their original evidence. This record covers the B10 source and ledger
+regressions on the tested MPI layouts. Omitting the all-replica clear
+reproduces both empty-source failures. Omitting the early integrated
+gather reproduces the integrated ledger failures while the resolved
+cases pass.
+[Native results](../test_output/srcSEP/b6-mpi-fix/native/results.json) ·
+[Guard results](../test_output/srcSEP/b6-mpi-fix/guards/results.json) ·
+[CV06–CV12 results](../test_output/srcSEP/b6-mpi-fix/cv/srcsep-tests.json) ·
+[Build and test provenance](../test_output/srcSEP/b6-mpi-fix/provenance.json)
 
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved

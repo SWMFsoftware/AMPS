@@ -10,6 +10,7 @@
 #include "adapters/swcme1d_adapter.h"
 #include "adapters/reduced_shock_background_adapter.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <sstream>
@@ -23,6 +24,23 @@ namespace {
 ProductionLedger gLastStepLedger;
 std::vector<ShockContribution> gShockContributions;
 ShockSourceDiagnostics gShockDiagnostics;
+
+void ClearConsumedLegacyStreaming() {
+  namespace Legacy = AlfvenTurbulence_Kolmogorov;
+  // The all-reduce replicates the current-step source on every segment copy.
+  // Legacy managers consume and clear only owner data. Retire the replicas
+  // too, after the last consumer and before the next worker queue is flushed.
+  // The next all-reduce must see only its own step's contributions.
+  for (int i = 0; i < PIC::FieldLine::nFieldLine; ++i) {
+    for (auto* segment = PIC::FieldLine::FieldLinesAll[i].GetFirstSegment();
+         segment; segment = segment->GetNext()) {
+      for (auto* datum : {&Legacy::G_plus_streaming, &Legacy::G_minus_streaming}) {
+        double* bins = segment->GetDatum_ptr(*datum);
+        if (bins) std::fill_n(bins, datum->length, 0.0);
+      }
+    }
+  }
+}
 
 double TotalPicWaveEnergyJ() {
   long double total = 0.0L;
@@ -327,7 +345,13 @@ Transport::Status Advance(double dtS, double shockRadiusBeforeM,
     else {
       AlfvenTurbulence_Kolmogorov::IsotropicSEP::WaveParticleCouplingManager(
           AlfvenTurbulence_Kolmogorov::CellIntegratedWaveEnergy, dtS);
+      // The integrated manager writes only the owning rank's magnetic J.
+      // Replicate that state before the ledger and core both read the full
+      // line. The spectral manager already publishes its derived totals.
+      PIC::FieldLine::Parallel::MPIAllGatherDatumStoredAtEdge(
+          AlfvenTurbulence_Kolmogorov::CellIntegratedWaveEnergy);
     }
+    ClearConsumedLegacyStreaming();
   }
   gLastStepLedger.particleExchangeJ =
       TotalPicWaveEnergyJ() - afterShockJ;

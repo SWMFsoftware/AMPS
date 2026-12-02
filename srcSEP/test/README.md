@@ -2329,6 +2329,15 @@ step's value, and the difference between the excess and that prior
 value. The two-rank test rejects any retained contribution on the
 second step. The sign test compares against the Eq. (10) fixture.
 
+The two-rank `no-replay` cases exercise both legacy representations.
+After a nonzero first-step source, the witness removes the controlled
+cohort and advances a second native host step with coupling still on.
+The `empty-source` row reports the rank, its count of nonzero reduced
+bins, its new mover-record count, native stage exchange in magnetic J,
+the exact wave-state comparison, and the number of reduction callbacks.
+The expected values are zero source bins, zero new records, zero
+exchange, an unchanged wave state, and one reduction callback.
+
 At fixed probe phase space the next mover's
 Jokipii coefficient is proportional to magnetic variance
 `δB²=2μ₀(E_B,+ + E_B,−)/V`, so the trace checks publication against
@@ -2373,6 +2382,8 @@ both steps compare every rank's stage ledger against the interior wave
 change plus the signed magnetic overwrite. Bound double-precision subtraction
 error using the pre/post energies and the magnitudes of both contributions.
 Owner and non-owner ledger errors are reported separately.
+The integrated manager publishes owner magnetic energies before this
+ledger is sampled and before the common core imports the field line.
 The `exchange` rows give magnetic joules, particle kinetic joules,
 the total residual in joules, the probe coefficient in s⁻¹, and the
 pre/post magnetic joules. The `exchange-resolution` rows indicate whether

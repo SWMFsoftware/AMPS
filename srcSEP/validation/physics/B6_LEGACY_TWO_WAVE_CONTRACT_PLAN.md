@@ -655,7 +655,7 @@ coefficient query at both departures, under the same production provider.
 | Integrated and resolved raw source has the legacy sign opposite the signed Eq. (10) expectation for the branch shell. In the forward 1 J case, the measured changes have magnitudes `1.280e−4` and `77.62` times the proton slab's projected change, respectively. The legacy source kernel uses `M=amu`, `Q=1.602e−19 C`, and `ρ=n⋅amu` in its Alfvén speed. Its mass and charge differ from the approved proton constants used for the physical reference and the native particle state. | **B8.** Retain the signed single-branch fixtures and the independent wave-frame isotropic null. Trace the `k_j Δln k` weighting and the use of species constants and density in `Ω`, `v_A`, bin membership and rate. Compare dimensional rates after review of the estimator and its accuracy domain. |
 | The resolved source deposits outside the backward particle's recipient bin in `B6N01`. The 1 J integrated fixture has unresolved particle payments. The separate 5,000 J integrated fixture tests the historical half-payment above the represented `γ` conversion roundoff. | **B9.** Retain the precision-gated `Σ_i w_i ΔK_i + 2 Σ_j ΔE_B,j` regression and the spectral recipient trace. Exercise isolated same-bin growth and damping and both signs of boundary work with the reviewed exchange rule. |
 | The legacy `Jokipii1966` coefficient reads branch totals. The resonance-derived B11 feedback target requires a compatible provider and a consistent exchange law. | **B9.** Review and qualify the provider and its energy moment, including the finite-band gap. Keep the B6 branch-total publication witness and the B11 frozen-wave scattering control. |
-| The two-rank second reduction carries the first step's raw source on both representations. The integrated non-owner's pre-publication ledger misses the exchange on both steps. | **B10.** Require each reduced bin to match the current mover intervals and its stage ledger to agree with pre/post energy readback on every rank at each step. Use the owner/non-owner ledger errors and the fresh, excess, and prior source values to localize the discrepancies. |
+| The original two-rank runs replayed the first step's raw source in both representations. The integrated non-owner's pre-publication ledger missed the exchange. | **B10 workflow correction.** Clear consumed `G` on every replica and gather integrated owner energies before the stage ledger and core import. Retain per-rank ledger and fresh-source checks, and require an exactly zero reduction on a second step with zero new mover records. |
 
 ## 8. Exit and downstream decisions
 
@@ -990,5 +990,5 @@ The one-rank crossing measured about `0.1250 s` and `0.3750 s` of
 exposure in the two cells. The resolved bin-15 cases measured magnetic
 changes of opposite signs and magnitudes `1.36e−5 J` and a kinetic payment
 close to `−ΔE_B` in both directions. The `+2ΔE_B` ledger records the
-deficit for the B9 regression. The original two-rank cases retain the
-raw-source replay failure and its B10 handoff.
+deficit for the B9 regression. The original two-rank cases preserve
+fail-before evidence for the B10 source lifetime and ledger corrections.

@@ -37,6 +37,7 @@ namespace SW = W::WaveNumberResolved;
 struct Input {
   bool amplifiedExchange = false;
   bool crossing = false;
+  bool noReplay = false;
   int sameBin = -1;
   int direction = 0;
   double field = 0, density = 0, volume = 0, speed = 0;
@@ -62,7 +63,8 @@ bool ReadInput(const std::string& path, Input& values) {
   if (purpose == "resolved-same-bin") {
     if (!(input >> values.sameBin) || values.sameBin < 0 || values.sameBin >= W::IsotropicSEP::NK)
       return false;
-  } else if (purpose != "source" && purpose != "integrated-exchange" && purpose != "integrated-crossing") return false;
+  } else if (purpose != "source" && purpose != "integrated-exchange" &&
+             purpose != "integrated-crossing" && purpose != "no-replay") return false;
   if (!(input >> values.direction >> values.field >> values.density
         >> values.volume >> values.speed >> values.count >> values.epsilon
         >> values.va >> values.initialJ >> values.dt >> values.toleranceJ
@@ -72,6 +74,7 @@ bool ReadInput(const std::string& path, Input& values) {
       (values.direction != 1 && values.direction != -1)) return false;
   values.amplifiedExchange = purpose == "integrated-exchange";
   values.crossing = purpose == "integrated-crossing";
+  values.noReplay = purpose == "no-replay";
   for (double x : {values.field, values.density, values.volume, values.speed, values.count,
                    values.epsilon, values.va, values.initialJ, values.dt, values.toleranceJ,
                    values.kMin, values.kMax, values.candidateMass, values.candidateCharge})
@@ -106,6 +109,8 @@ struct Probe {
   std::vector<double> diffusion;
   long double beforeExchange = 0;
   unsigned reductionCalls = 0;
+  bool observeEmptySource = false;
+  int nonzeroReducedBins = 0;
   std::string error;
 };
 
@@ -129,11 +134,27 @@ long double ParticleK(const Probe& probe, FL::cFieldLineSegment* cell) {
 
 void Record(const A::CouplingRecord& value) { active->records.push_back(value); }
 
+int NonzeroStreamingBins() {
+  int count = 0;
+  for (int i = 0; i < FL::nFieldLine; ++i) {
+    for (auto* segment = FL::FieldLinesAll[i].GetFirstSegment();
+         segment; segment = segment->GetNext()) {
+      for (auto* datum : {&W::G_plus_streaming, &W::G_minus_streaming}) {
+        const double* bins = segment->GetDatum_ptr(*datum);
+        if (!bins) return 1;
+        count += std::count_if(bins, bins+datum->length, [](double g) { return g != 0.0; });
+      }
+    }
+  }
+  return count;
+}
+
 void AfterReduction() {
   // G is the raw native source buffer. Its historical SI normalization is
   // unresolved. The signed/bin witness exercises the contribution before
   // the manager clears it and leaves absolute physical scoring to B8.
   ++active->reductionCalls;
+  if (active->observeEmptySource) active->nonzeroReducedBins = NonzeroStreamingBins();
   active->beforeExchange = ParticleK(*active,active->cell)+ParticleK(*active,active->adjacent);
   active->integratedRecipients = {};
   active->representedRestJ = {};
@@ -219,6 +240,61 @@ std::array<double,2> Branches(FL::cFieldLineSegment* cell) {
 }
 
 double Sum(const std::array<double,2>& energies) { return energies[0]+energies[1]; }
+
+std::vector<double> CopyWaveEnergies(FL::cFieldLine& line, bool spectral) {
+  std::vector<double> values;
+  for (auto* segment = line.GetFirstSegment(); segment; segment = segment->GetNext()) {
+    const auto branches = Branches(segment);
+    values.insert(values.end(), branches.begin(), branches.end());
+    if (spectral) {
+      const double* bins = segment->GetDatum_ptr(SW::SpectralWaveEnergy);
+      values.insert(values.end(), bins, bins+SW::SpectralWaveEnergy.length);
+    }
+  }
+  return values;
+}
+
+bool RunEmptySourceStep(FL::cFieldLine& line, Probe& probe, double endEpochS,
+                        std::ostream& trace, Result& result) {
+  // The first step has joined its workers and consumed a nonzero source.
+  // Remove the fixture cohort through the native list and particle-buffer
+  // API. Coupling stays on and injection and other wave work stay off. In
+  // the second real host step, the fresh source and exchange must be zero.
+  int removed = 0;
+  if (probe.cell->Thread == PIC::ThisThread) {
+    auto& head = probe.cell->FirstParticleIndex;
+    while (head >= 0) {
+      PB::DeleteParticle(head, head);
+      ++removed;
+    }
+  }
+  int removedTotal = 0;
+  MPI_Allreduce(&removed, &removedTotal, 1, MPI_INT, MPI_SUM, MPI_GLOBAL_COMMUNICATOR);
+  if (!All(removedTotal == 2 && PB::GetAllPartNum() == 0 && A::PendingWaveContributionsEmpty()))
+    return false;
+
+  probe.records.clear();
+  probe.reductionCalls = 0;
+  probe.observeEmptySource = true;
+  const auto before = CopyWaveEnergies(line, probe.spectral);
+  amps_time_step();
+  const auto& ledger = Turbulence::PICAdapter::LastStepLedger();
+  const bool unchanged = CopyWaveEnergies(line, probe.spectral) == before;
+  const int localRecords = static_cast<int>(probe.records.size());
+  int records = 0, nonzeroBins = 0;
+  MPI_Allreduce(&localRecords, &records, 1, MPI_INT, MPI_SUM, MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(&probe.nonzeroReducedBins, &nonzeroBins, 1, MPI_INT, MPI_MAX, MPI_GLOBAL_COMMUNICATOR);
+  trace << "1,empty-source," << PIC::ThisThread << ",0," << probe.nonzeroReducedBins << ','
+        << localRecords << ',' << ledger.particleExchangeJ << ',' << unchanged << ','
+        << probe.reductionCalls << ",\n";
+  result.metrics.push_back({"empty_step_mover_records", static_cast<double>(records), 0, "=", "count"});
+  result.metrics.push_back({"empty_step_nonzero_reduced_bins", static_cast<double>(nonzeroBins), 0, "=", "count"});
+  result.metrics.push_back({"empty_step_stage_exchange_j", ledger.particleExchangeJ, 0, "=", "magnetic J"});
+  return All(records == 0 && probe.reductionCalls == 1 && nonzeroBins == 0 && unchanged &&
+      ledger.particleExchangeJ == 0.0 && ledger.shockSourceJ == 0.0 && ledger.boundaryExchangeJ == 0.0 &&
+      ledger.advectionFaceUpdates == 0 && PB::GetAllPartNum() == 0 && A::PendingWaveContributionsEmpty() &&
+      Background::SimulationTimeSeconds() == endEpochS);
+}
 
 Result RunNative() {
   Result result;
@@ -480,7 +556,7 @@ Result RunNative() {
   const double pi = std::acos(-1.0);
   const double sourcePrefactor = pi*pi*pi*std::pow(omega/in.field,2)/(W::IsotropicSEP::DLNP*in.volume);
   int records = 0;
-  for (int step = 0; step < (in.crossing ? 1 : 2); ++step) {
+  for (int step = 0; step < ((in.crossing || in.noReplay) ? 1 : 2); ++step) {
     const std::string metric = step == 0 ? "first_step_" : "second_step_";
     probe.records.clear();
     probe.diffusion.clear();
@@ -774,6 +850,10 @@ Result RunNative() {
           << 2*magneticRestore << ',' << ledger.particleExchangeJ << ",,\n";
     okay = okay && stepOK;
   }
+  // The second step needs a different oracle once the cohort is removed.
+  // Run it even if the first ledger disagrees so source replay and owner
+  // publication can be diagnosed separately on the same executable.
+  const bool noReplayOkay = !in.noReplay || RunEmptySourceStep(line, probe, epoch+2*in.dt, trace, result);
 
   trace << "0,species,0,0," << probe.mass << ',' << charge << ',' << in.candidateMass << ','
         << in.candidateCharge << ',' << W::IsotropicSEP::M << ',' << W::IsotropicSEP::Q << '\n';
@@ -791,27 +871,30 @@ Result RunNative() {
   result.artifacts.push_back(context.artifactDirectory+"/"+name);
   const bool sourceAgrees = All(reductionOkay);
   const bool ledgerAgrees = All(ledgerOkay);
-  result.status = All(okay) && sourceAgrees && ledgerAgrees && exchangeOkay ? Status::Pass : Status::Fail;
+  result.status = All(okay) && sourceAgrees && ledgerAgrees && exchangeOkay && noReplayOkay ? Status::Pass : Status::Fail;
   result.message = result.status == Status::Pass
-      ? in.crossing ? "native mover crossing reached both historical source cells"
+      ? in.noReplay ? "native step with zero new records has zero reduced source and wave exchange"
+                : in.crossing ? "native mover crossing reached both historical source cells"
                 : sameBin ? "native resolved same-bin exchange resolves the historical half-payment"
                 : in.amplifiedExchange ? "native integrated exchange resolves the historical half-payment"
                              : "native source witness reproduced the historical growth-sign discrepancy"
       : !sourceAgrees ? "reduced legacy source disagrees with current mover intervals"
+      : !noReplayOkay ? "empty native step did not have zero source and wave exchange"
       : !ledgerAgrees ? "native source-stage ledger disagrees with energy readback on at least one rank"
       : !exchangeOkay ? "native exchange did not resolve the expected bin and historical payment"
       : !probe.error.empty() ? probe.error :
         "B6 native trace missed a source, coordinate, clock, seed, or feedback assertion";
   result.configuration = {spectral ? "representation=wave-number-resolved" : "representation=integrated",
       "scope=native-characterization;legacy-physics=OPEN;source-only-interior",
-      in.crossing ? "fixture=integrated-crossing" : sameBin ? "fixture=resolved-same-bin" :
+      in.noReplay ? "fixture=no-replay" : in.crossing ? "fixture=integrated-crossing" : sameBin ? "fixture=resolved-same-bin" :
       in.amplifiedExchange ? "fixture=integrated-amplified-exchange" : "fixture=source-and-publication",
+      in.noReplay ? "two-steps=actual-amps_time_step;second-step-empty-mover-queue" :
       in.crossing ? "one-step=actual-amps_time_step;interior-face-crossing" :
       "two-steps=actual-amps_time_step;moving-population=manufactured-cohort;boundary=step-two-overwrite-witness"};
-  result.metrics.push_back({"joined_mover_records",static_cast<double>(records),in.crossing ? 2.0 : 4.0,">=","count"});
+  result.metrics.push_back({"joined_mover_records",static_cast<double>(records),(in.crossing || in.noReplay) ? 2.0 : 4.0,">=","count"});
   result.metrics.push_back({"first_step_legacy_raw_source",firstRaw,0,in.direction>0?"<":">","native G"});
   result.metrics.push_back({"first_step_reduced_source_relative_error",firstSourceError,sourceTolerance,"<=","dimensionless"});
-  if (!in.crossing) {
+  if (!in.crossing && !in.noReplay) {
     result.metrics.push_back({"second_step_signed_boundary_restore",signedRestore,0,"reported","total J"});
     result.metrics.push_back({"second_step_reduced_source_relative_error",secondSourceError,sourceTolerance,"<=","dimensionless"});
     result.metrics.push_back({"second_step_max_reduced_source_excess",secondSourceExcess,0,"reported","native G"});
