@@ -141,6 +141,21 @@ legacy cases.
 - **Artifacts.** Each test writes its per-mesh table (state, discrete value,
   Monte-Carlo estimate, standard error, reference, error) as CSV under the
   runner's report directory and lists it in `Result::artifacts`.
+- **Automatic regression (user decision 2026-12-02).** Every test a stage
+  executes as evidence is added to the automatic testing before that stage
+  closes, in the same change that adds the test. Deterministic source
+  suites, source-level compiled mutations and native matrices on one and two
+  MPI ranks run every night as steps of the srcSEP runner
+  (`tools/sep_test_orchestrator.py`, runner `sep` in
+  `utility/nightly/runners.json`), each with a reader whose declared catalog
+  or matrix size rejects a missing case. Controls that need their own native
+  builds (compiled production defects, an OpenMP build for worker layouts)
+  and tests longer than the nightly slot run in the weekly long routine
+  (`utility/nightly/runners.long.json`, or `MakefileTest/Table` blocks with
+  `Tier=long`). Sizing pilots without a frozen pass criterion stay manual
+  until their criterion is frozen; they are then added like any other test.
+  A stage review checks this placement. The current placement of the Track A
+  and B tests is listed in [the test guide](../../test/README.md#nightly-and-weekly-placement-of-the-track-a-and-b-tests).
 
 ## 3. Phase A1: stopped references and the normal-form harness
 

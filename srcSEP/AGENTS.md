@@ -199,6 +199,7 @@ A task is complete only when:
 - new code has explanatory comments;
 - focused tests fail without the fix and pass with it, or an equivalent evidence-backed test strategy is documented;
 - relevant existing tests and the requested regression suite pass;
+- every test the task executes as verification evidence is registered in the automatic testing in the same change: a step of the nightly srcSEP runner (`tools/sep_test_orchestrator.py`, with a reader that rejects missing cases) or, for tests that need their own builds or exceed the nightly slot, the weekly long routine (`utility/nightly/runners.long.json` or a `Tier=long` Table block); sizing pilots without a frozen pass criterion are the only exception until that criterion is frozen;
 - README/CLI help/configuration documentation is current;
 - no unrelated changes or generated artifacts are included;
 - limitations, skipped tests, and environmental blockers are reported explicitly;

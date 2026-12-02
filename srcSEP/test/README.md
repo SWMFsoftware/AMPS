@@ -2199,6 +2199,61 @@ that correction and its actual re-execution in
 and [`STATUS.md`](../STATUS.md); historical six-case PASS evidence does not
 cover the added negative control.
 
+## Nightly and weekly placement of the Track A and B tests
+
+Every test that a stage of the
+[self-excited turbulence validation plan](../validation/physics/SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md)
+executes as evidence runs automatically (plan section 2, user decision
+2026-12-02). The srcSEP orchestrator `tools/sep_test_orchestrator.py` runs
+the nightly steps in the runner `sep` of `utility/nightly/runners.json`.
+Each step's reader rejects a missing case. Verdict-line suites declare their
+catalog of checks, and the strict and ASan/UBSan builds must both print
+their callback verdicts. Campaign reports must have the declared matrix
+size, and mutation runners must include every declared defect.
+
+| Stage | Nightly step | What runs |
+|---|---|---|
+| A1–A4 | `finite-wave-energy`, `run-tests` | FWE01–FWE21 and FWE23 source (strict, ASan/UBSan) and native cases (unchanged) |
+| A3 | `fwe-a3-mutations` | every compiled sharp-interface defect of `run_fwe_a3_mutations.py` fails its named assertion |
+| A4 | `fwe-a4-mutations`, `fwe22-layout-checker` | every compiled shared-cell defect of `run_fwe_a4_mutations.py`; unit tests of the FWE22 layout checker |
+| A5 | `a5-reference` | `run_a5_reference_tests.sh`: continuum R strict and ASan/UBSan, independent F2 mesh comparison, X1 strict and ASan/UBSan, simulator exact laws and depletion |
+| A6.1 | `swcme-material-routine`, `swcme-material-sanitized`, `swcme-material-mutations`, `material-background-sanitized` | SWCME R1/R3/R13 and MAT1D01–MAT1D10 (strict and ASan/UBSan), the compiled material-provider defects, MBC01–MBC20 under ASan/UBSan (the strict MBC step `material-background` already ran) |
+| B0–B5 | `run-tests` | CV06–CV12 and the retired scalar IV06 (unchanged) |
+| B6 | `b6-legacy-reference`, `b6-native-witness`, `b6-native-guards` | the three B6 reference receipts; B6N01 on one and two ranks (15 cases and their layout comparisons); the four owner/admission guards |
+| B7 | `b7-legacy-transport`, `b7-core-mutations`, `b7-transport-mutations`, `b7-native-transport` | the transport source suite; compiled core and reference defects; B7N01 nominal and speed-control matrix (48 cases, 1/2-rank comparisons, unchanged executable) |
+| B8 | `b8-legacy-rates`, `b8-native-rates` | the source suite with its three mutants; B8N01 (76 cases and layout checks) |
+| B9 | `b9-legacy-exchange`, `b9-native-exchange` | the source suite with its six mutants; B9N01 (58 cases including gap occupants and rounded resolved edges, layout agreement) |
+
+The run-tests step also lists B6N01–B9N01. Those Extended descriptors need
+the runners' fixtures, so run-tests reports them as SKIP; the native steps
+above carry their evidence.
+
+The weekly long routine (`utility/nightly/runners.long.json`, Saturday on
+passion) runs the controls that need their own native builds. Its runner
+`sep-legacy-native-controls` calls the orchestrator with `--only build --only
+legacy-native-controls`. `test/run_legacy_native_controls.py` copies the
+configured workspace once per variant and builds it with `make PTDIR=...
+MYDIR=... amps`:
+
+| Variant builds | Cases |
+|---|---|
+| B7 cap-overwrite removals (integrated, resolved; recipe in the B7 section) | 12 boundary cases; the mutants must fail the whole-line ledger and cap readback |
+| B9 compiled defects `fixed-host-momentum`, `velocity-only-edge`, `missing-particle-clock` (`b9/plant_native_mutant.py`) | 10 launches that must reach their named assertions |
+| OpenMP build (`Config.pl -openmp=on`) | 24 B9 coupled, frozen and peer-refusal cases on 1/2 ranks and 1/2 workers with exact layout agreement |
+
+FWE22 runs weekly through its `Tier=long` Table blocks (section "Phase A4
+shared cells"). The B9 feedback pilots and the A5 8,192-replica pilot are
+sizing campaigns without a frozen pass criterion. They stay manual until
+the B9 feedback gate and the A5.9 freeze define one.
+
+To add a later stage, give its source suite a make target and a nightly
+step with a reader that declares its catalog (`reader_required_verdict_lines`
+for `PASS text` lines, `reader_required_bracket_text` for `[ID] STATUS`, or
+`reader_campaign_json` with the declared matrix size). Put native matrices
+after `build`, and put controls that need their own builds in the weekly
+extended step or a `Tier=long` block. Then extend
+`tools/test_sep_test_orchestrator.py` and this table.
+
 ## Finite-wave-energy verification
 
 `make -C srcSEP test-finite-wave-energy-unit` selects FWE01–FWE21 and
@@ -2622,7 +2677,11 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/check_a5_reference_simula
   "$a5_run/simulator" "$a5_run/report" --jobs 4 --pilot
 ```
 
-Omit `--pilot` for the exact-law and depletion checks alone. A5's formal
+Omit `--pilot` for the exact-law and depletion checks alone.
+`make -C srcSEP test-a5-reference` (script `test/run_a5_reference_tests.sh`)
+runs these commands without the pilot, adds ASan/UBSan builds of R and X1,
+and prints one `PASS`/`FAIL` verdict per check; the nightly srcSEP runner
+runs it as step `a5-reference`. A5's formal
 FWE24–FWE31 qualification uses the reviewed A5.9 freeze and the layouts
 specified in the [A5 plan](../validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md).
 The F2 comparison saves per-mesh CSVs for both horizons and uses a

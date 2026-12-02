@@ -1091,5 +1091,118 @@ class Summary(Fixture):
             self.assertEqual(orch.summarize("App", runs, orch.Console(None), self.out, args, "t0"), 0)
 
 
+class TrackStageCampaigns(Fixture):
+    """Track A/B stage steps: verdict-line catalogs and campaign reports."""
+
+    REQUIRED = (("S:receipt", r"S receipt", 1), ("S:callbacks", r"S callbacks", 2),
+                ("S:mutant", r"S mutant detected by", 1))
+
+    def test_verdict_catalog_keeps_worst_and_requires_both_builds(self):
+        log = ("PASS S receipt /path/receipt.json\n"
+               "PASS S callbacks strict 1.0e-12\n"
+               "noise line\n"
+               "FAIL S callbacks sanitized 2.0e-3\n"
+               "PASS S mutant detected by named assertion\n")
+        records = {r.test_id: r for r in
+                   orch.reader_required_verdict_lines(self.REQUIRED)(self.ctx(log_text=log))}
+        self.assertEqual({k: r.status for k, r in records.items()},
+                         {"S:receipt": "PASS", "S:callbacks": "FAIL", "S:mutant": "PASS"})
+        self.assertEqual(records["S:callbacks"].line, 4)
+        self.assertEqual(records["S:callbacks"].message, "S callbacks sanitized 2.0e-3")
+
+    def test_missing_second_build_and_unlisted_failure_are_reported(self):
+        log = ("PASS S receipt r\nPASS S callbacks strict\n"
+               "FAIL B9 wrong-payment mutant survived\n")
+        records = {r.test_id: r for r in
+                   orch.reader_required_verdict_lines(self.REQUIRED)(self.ctx("src", log))}
+        self.assertEqual(records["S:callbacks"].status, "ERROR")
+        self.assertEqual(records["S:callbacks"].message, "1 of 2 required verdict line(s) found")
+        self.assertEqual(records["S:mutant"].status, "ERROR")
+        self.assertEqual(records["src:line-3"].status, "FAIL")
+        self.assertEqual(records["src:line-3"].message, "B9 wrong-payment mutant survived")
+
+    def test_campaign_rows_comparisons_flags_and_declared_size(self):
+        report = self.write_json("b7/results.json", {
+            "executable_unchanged": True,
+            "one_vs_two_rank": {"integrated-pulse-aligned": {"status": "PASS", "differences": {}},
+                                "resolved-cap": {"status": "FAIL", "differences": {"x": [1, 2]}}},
+            "results": [{"check": "a-n1", "status": "PASS", "reason": "ok", "log": "a/run.log"},
+                        {"check": "b-n1", "status": "FAIL", "reason": "ledger 1.5 J"}]})
+        reader = orch.reader_campaign_json(
+            report, expected=3, extra=orch.combine(orch.compared_pairs("one_vs_two_rank"),
+                                                   orch.true_flags("executable_unchanged")))
+        records = {r.test_id: r for r in reader(self.ctx("b7"))}
+        self.assertEqual(records["a-n1"].status, "PASS")
+        self.assertEqual(records["a-n1"].log, str(report.parent / "a/run.log"))
+        self.assertEqual(records["b-n1"].status, "FAIL")
+        self.assertEqual(records["integrated-pulse-aligned:one_vs_two_rank"].status, "PASS")
+        self.assertEqual(records["resolved-cap:one_vs_two_rank"].status, "FAIL")
+        self.assertEqual(records["report:executable_unchanged"].status, "PASS")
+        self.assertEqual(records["b7:case-count"].status, "ERROR")
+        self.assertEqual(records["b7:case-count"].message,
+                         "report has 2 cases, the declared matrix has 3")
+
+    def test_layout_extras_and_mutation_summary_lists(self):
+        b8 = self.write_json("b8/results.json", {"layouts": {"x-n2": {"metrics": True, "trace": False}},
+                                                 "results": [{"check": "x-n1", "status": "PASS"}]})
+        records = {r.test_id: r.status for r in
+                   orch.reader_campaign_json(b8, expected=1, extra=orch.b8_layouts)(self.ctx())}
+        self.assertEqual(records, {"x-n1": "PASS", "x-n2:layout": "FAIL"})
+        b9 = self.write_json("b9/results.json", {"layout_mismatches": [],
+                                                 "results": [{"check": "y", "status": "PASS"}]})
+        records = {r.test_id: r.status for r in
+                   orch.reader_campaign_json(b9, expected=1, extra=orch.b9_layouts)(self.ctx())}
+        self.assertEqual(records, {"y": "PASS", "layout-agreement": "PASS"})
+        missing = self.write_json("b9m/results.json", {"results": []})
+        records = {r.test_id: r.status for r in
+                   orch.reader_campaign_json(missing, expected=0, extra=orch.b9_layouts)(self.ctx())}
+        self.assertEqual(records, {"layout-agreement": "ERROR"})
+        summary = self.write_json("a4/summary.json", [
+            {"name": "unmutated", "detected": True}, {"name": "K1", "detected": False,
+                                                       "reason": "BUILD ERROR"}])
+        reader = orch.reader_campaign_json(
+            summary, expected=2, rows=lambda payload: payload, ident=lambda row: row["name"],
+            status=lambda row: "PASS" if row.get("detected") is True else "FAIL")
+        self.assertEqual({r.test_id: r.status for r in reader(self.ctx())},
+                         {"unmutated": "PASS", "K1": "FAIL"})
+        with self.assertRaises(orch.ResultsUnavailable):
+            orch.reader_campaign_json(self.out / "absent.json", expected=1)(self.ctx())
+
+    def test_declared_count_reads_literal_lists_without_executing(self):
+        script = self.out / "runner.py"
+        script.write_text("raise SystemExit('must not run')\n"
+                          "MUTATIONS = (('a', 1), ('b', 2), ('c', 3))\n"
+                          "MUTANTS = {'x': 1, 'y': 2}\n")
+        self.assertEqual(orch.declared_count(script, "MUTATIONS"), 3)
+        self.assertEqual(orch.declared_count(script, "MUTANTS"), 2)
+        with self.assertRaises(ValueError):
+            orch.declared_count(script, "OTHER")
+
+    def test_stage_steps_are_registered_in_order(self):
+        names = [step.name for step in orch.srcsep_steps(self.out, argparse.Namespace())]
+        source = ["fwe22-layout-checker", "fwe-a3-mutations", "fwe-a4-mutations", "a5-reference",
+                  "swcme-material-routine", "swcme-material-sanitized", "swcme-material-mutations",
+                  "material-background-sanitized", "b6-legacy-reference", "b7-legacy-transport",
+                  "b8-legacy-rates", "b9-legacy-exchange", "b7-core-mutations",
+                  "b7-transport-mutations"]
+        native = ["b6-native-witness", "b6-native-guards", "b7-native-transport",
+                  "b8-native-rates", "b9-native-exchange"]
+        for name in source + native + ["legacy-native-controls"]:
+            self.assertIn(name, names)
+        # Native matrices need the build and run before the registry sweep.
+        self.assertLess(names.index("build"), names.index("b6-native-witness"))
+        self.assertLess(names.index("b9-native-exchange"), names.index("run-tests"))
+        steps = {step.name: step for step in orch.srcsep_steps(self.out, argparse.Namespace())}
+        weekly = steps["legacy-native-controls"]
+        self.assertTrue(weekly.extended and weekly.long)
+        self.assertFalse(any(steps[name].extended for name in source + native))
+
+    def test_weekly_controls_are_a_long_routine_runner(self):
+        long = json.loads((_HERE.parent / "utility/nightly/runners.long.json").read_text())
+        runner = next(r for r in long["runners"] if r["id"] == "sep-legacy-native-controls")
+        self.assertEqual(runner["command"][-4:], ["--only", "build", "--only", "legacy-native-controls"])
+        self.assertEqual(runner["results"]["reader"], "sep-orchestrator-json")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

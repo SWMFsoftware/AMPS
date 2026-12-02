@@ -92,8 +92,10 @@ unchanged.
 `plan --routine`; `check` validates every routine file; runner ids must differ between routine files, since a
 runner's workspace is `<workdir>/<COMPILER>/<runner>`). A machine runs a routine other than the nightly only when
 its machine file enables it in `routines`, whose values (start, `time_limit_h`, lanes, compile lanes, stage time
-limits, `make_vars`) replace or extend the machine's while that routine runs. `runners.long.json` has one
-runner, `legacy-long`: the built-in makefile runner with `"manifest_target": "test_long_manifest"`; a long
+limits, `make_vars`) replace or extend the machine's while that routine runs. `runners.long.json` has the
+command runners `sep-event-inputs-long` and `sep-legacy-native-controls` (srcSEP orchestrator, `--only build
+--only legacy-native-controls`) and `legacy-long`: the built-in makefile runner with
+`"manifest_target": "test_long_manifest"`; a long
 Makefile.test test runs on its block's `Ranks=` through `$(TESTMPILAUNCH) $(TEST<name>RANKS)` (README,
 "Long tests"). A run of another routine works in `{workdir}/nights/<YYYYMMDD-HHMM>-<routine>/`, its run id ends in
 `-<routine>`, its `run.json` has `"routine": "<routine>"`, and when it starts it removes only its own runners'

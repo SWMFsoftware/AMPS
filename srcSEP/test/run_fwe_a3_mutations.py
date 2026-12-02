@@ -44,13 +44,17 @@ MUTATIONS = (
      " 2 * minus.diffusion);\n"
      "    const long double plusNumerator = std::fma(sides.atEdge ? 0 : plus.drift, hMinus,"
      " 2 * plus.diffusion);"),
+    # A4 (88df521) routed this call through the shared-budget choice. The
+    # nudge stays on the private (budget == nullptr) path the A3 fixtures use.
     ("cross-the-bin-edge", "FWE14",
      ("kernel guard", "prospective wave debit leaves its traversed bin"),
-     "const auto status = ChooseTarget(view, source, energyJ, h, plus, target);\n"
+     "const auto status = budget ? ChooseSharedTarget(view, source, *budget, h, plus, *target) :\n"
+     "      ChooseTarget(view, source, energyJ, h, plus, target);\n"
      "  if (!status.ok()) return status;",
-     "const auto status = ChooseTarget(view, source, energyJ, h, plus, target);\n"
+     "const auto status = budget ? ChooseSharedTarget(view, source, *budget, h, plus, *target) :\n"
+     "      ChooseTarget(view, source, energyJ, h, plus, target);\n"
      "  if (!status.ok()) return status;\n"
-     "  if (!target->depletion && target->pitch == "
+     "  if (!budget && !target->depletion && target->pitch == "
      "(plus ? view.upperWavePitch : view.lowerWavePitch)) {\n"
      "    target->pitch = std::nextafter(target->pitch, plus ? 1.0 : -1.0);\n"
      "    target->distance = std::fabs(static_cast<long double>(target->pitch) - source.wavePitch);\n"
@@ -201,9 +205,19 @@ def main():
             summary += f", detected by {evidence}"
         return name, summary, True
 
+    def write_summary(outcomes):
+        # Machine-readable copy of the printed verdicts for the nightly
+        # orchestrator (step fwe-a3-mutations). "detected" is True for the
+        # unmutated baseline when it PASSes and for a variant only when its
+        # declared detector produced the expected FAIL.
+        rows = [{"name": name, "summary": summary, "detected": correct}
+                for name, summary, correct in outcomes]
+        (output / "summary.json").write_text(json.dumps(rows, indent=2) + "\n")
+
     baseline = execute("unmutated", original, sorted({row[1] for row in MUTATIONS}), "PASS")
     print(f"{baseline[0]} {baseline[1]}", flush=True)
     if not baseline[2]:
+        write_summary([baseline])
         return 1
 
     def mutant(item):
@@ -216,6 +230,7 @@ def main():
         outcomes = list(pool.map(mutant, MUTATIONS))
     for name, summary, correct in outcomes:
         print(f"{name} {summary}{'' if correct else ' (expected FAIL from the declared detector)'}")
+    write_summary([baseline, *outcomes])
     return 0 if all(row[2] for row in outcomes) else 1
 
 

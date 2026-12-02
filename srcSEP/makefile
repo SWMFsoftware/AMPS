@@ -744,6 +744,16 @@ test-b8-legacy-rates:
 test-b9-legacy-exchange:
 	sh test/run_b9_legacy_exchange_tests.sh
 
+# Phase A5 development checks of the independent continuum reference R and
+# the finite-process simulator (strict and ASan/UBSan). The F2 comparison and
+# the simulator checker need NumPy, SciPy and mpmath (A5_PYTHON). The nightly
+# srcSEP orchestrator runs the same script as its step a5-reference.
+A5_PYTHON ?= /usr/bin/python3
+.PHONY: test-a5-reference
+test-a5-reference:
+	out=$$(mktemp -d "$${TMPDIR:-/tmp}/srcsep-a5.XXXXXX") && \
+	SRCSEP_A5_PYTHON="$(A5_PYTHON)" sh test/run_a5_reference_tests.sh "$$out"
+
 # Integrated manufactured verification is a distinct gate because these cases
 # couple geometry/operators and remain required nightly in the campaign plan.
 test-iv01-iv06-unit:

@@ -53,6 +53,7 @@ Requires Python 3.8 or newer and only the standard library.
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as _datetime
 import hashlib
 import importlib.util
@@ -1196,6 +1197,421 @@ def reader_make_recipe(binary_pattern: str) -> Reader:
 
 
 # ---------------------------------------------------------------------------
+# Track A/B stage campaigns of SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md
+# ---------------------------------------------------------------------------
+
+# Source suites of the legacy stages print one verdict per check as
+# ``PASS text`` (``FAIL``/``SKIP``/``ERROR`` likewise) with the numbers of
+# that check in the text, e.g. ``PASS B8 512 particles at fixed density ...``.
+_VERDICT = re.compile(r"^(PASS|FAIL|SKIP|ERROR)\b:?\s*(.*)$")
+
+# (test ID, regex matched at the start of the verdict text, minimum number
+# of verdict lines).  A minimum of 2 is used where the same callbacks run in
+# a strict and an ASan/UBSan build, so a sanitizer build that stops before
+# its verdicts cannot hide behind the strict PASS.
+Requirement = Tuple[str, str, int]
+
+
+def reader_required_verdict_lines(required: Sequence[Requirement]) -> Reader:
+    """``STATUS text`` verdict lines of a source suite with a fixed catalog.
+
+    Each requirement keeps the worst status of the verdict lines it matches.
+    Too few matching lines is an ERROR (an incomplete or truncated suite);
+    a FAIL/ERROR/SKIP line that matches no requirement is kept as its own
+    record, so a failure the catalog does not yet name is never dropped.
+    Every record points to its line in the step log."""
+    patterns = [(test_id, re.compile(pattern), minimum)
+                for test_id, pattern, minimum in required]
+
+    def read(ctx: StepContext) -> List[TestRecord]:
+        matched: Dict[str, List[TestRecord]] = {test_id: [] for test_id, _, _ in patterns}
+        unlisted: List[TestRecord] = []
+        with ctx.step_log.open(encoding="utf-8", errors="replace") as stream:
+            for number, raw in enumerate(stream, start=1):
+                verdict = _VERDICT.match(raw.rstrip("\n"))
+                if not verdict:
+                    continue
+                status, text = verdict.group(1), verdict.group(2).strip()
+                owners = [test_id for test_id, pattern, _ in patterns if pattern.match(text)]
+                if not owners:
+                    if status != "PASS":
+                        unlisted.append(ctx.record(f"{ctx.step.name}:line-{number}",
+                                                   status, text, line=number))
+                    continue
+                for test_id in owners:
+                    matched[test_id].append(ctx.record(test_id, status, text, line=number))
+        records = []
+        for test_id, _, minimum in patterns:
+            found = matched[test_id]
+            if len(found) < minimum:
+                records.append(ctx.record(
+                    test_id, "ERROR",
+                    f"{len(found)} of {minimum} required verdict line(s) found"))
+                continue
+            records.append(max(found, key=lambda record: SEVERITY[record.status]))
+        return records + unlisted
+    return read
+
+
+Extra = Callable[[dict], List[Tuple[str, str, str]]]
+
+
+def reader_campaign_json(report: Path, *, expected: Optional[int],
+                         rows: Callable[[object], list] = lambda payload: payload["results"],
+                         ident: Callable[[dict], str] = lambda row: row["check"],
+                         status: Callable[[dict], str] = lambda row: row["status"],
+                         message: Callable[[dict], str] = lambda row: row.get("reason", ""),
+                         extra: Optional[Extra] = None) -> Reader:
+    """A campaign runner's ``results.json`` (or ``summary.json``).
+
+    The B6-B9 native runners, the compiled-mutation runners and the weekly
+    native controls each write one row per launched case.  ``expected`` is
+    the size of the declared matrix: a different number of rows is an ERROR
+    record, so a runner that silently drops a case or a layout cannot pass.
+    ``extra`` turns the report's own cross-case checks (one- versus
+    two-rank comparisons, layout agreement, unchanged executables) into
+    records.  A row's ``log`` (absolute, or relative to the report) is its
+    test log; the report itself is listed as evidence."""
+    def read(ctx: StepContext) -> List[TestRecord]:
+        payload = read_json(report)
+        try:
+            items = rows(payload)
+            if not isinstance(items, list):
+                raise TypeError("rows are not a list")
+            records = []
+            for row in items:
+                log = str(row.get("log") or "") if isinstance(row, dict) else ""
+                if log and not Path(log).is_absolute():
+                    log = str(report.parent / log)
+                records.append(ctx.record(str(ident(row)), str(status(row)),
+                                          str(message(row) or ""), log=log,
+                                          evidence=[str(report)]))
+            added = extra(payload) if extra else []
+        except (KeyError, TypeError, AttributeError) as error:
+            raise ResultsUnavailable(f"malformed campaign report {report}: {error}")
+        for test_id, verdict, text in added:
+            records.append(ctx.record(test_id, verdict, text, evidence=[str(report)]))
+        if expected is not None and len(items) != expected:
+            records.append(ctx.record(f"{ctx.step.name}:case-count", "ERROR",
+                                      f"report has {len(items)} cases, the declared "
+                                      f"matrix has {expected}", evidence=[str(report)]))
+        return records
+    return read
+
+
+def compared_pairs(key: str) -> Extra:
+    """``{label: {"status": ...}}`` one- versus two-rank comparisons."""
+    def extra(payload: dict) -> List[Tuple[str, str, str]]:
+        comparisons = payload.get(key)
+        if not isinstance(comparisons, dict) or not comparisons:
+            return [(f"{key}:missing", "ERROR", f"report has no {key} comparisons")]
+        return [(f"{label}:{key}", str(item.get("status")),
+                 "" if item.get("status") == "PASS" else
+                 f"layouts differ: {sorted(item.get('differences') or item.get('different_metrics') or {})}")
+                for label, item in sorted(comparisons.items())]
+    return extra
+
+
+def true_flags(*keys: str) -> Extra:
+    """Report fields that must be exactly ``true`` (e.g. unchanged binaries)."""
+    def extra(payload: dict) -> List[Tuple[str, str, str]]:
+        return [(f"report:{key}", "PASS" if payload.get(key) is True else "FAIL",
+                 "" if payload.get(key) is True else f"{key} is {payload.get(key)!r}")
+                for key in keys]
+    return extra
+
+
+def combine(*extras: Extra) -> Extra:
+    return lambda payload: [record for extra in extras for record in extra(payload)]
+
+
+def b8_layouts(payload: dict) -> List[Tuple[str, str, str]]:
+    """run_b8_native_rates.py: ``{layout: {check: bool}}``."""
+    layouts = payload.get("layouts")
+    if not isinstance(layouts, dict) or not layouts:
+        return [("layouts:missing", "ERROR", "report has no layout comparisons")]
+    return [(f"{name}:layout", "PASS" if checks and all(checks.values()) else "FAIL",
+             "" if checks and all(checks.values()) else
+             f"failed {[check for check, ok in checks.items() if not ok]}")
+            for name, checks in sorted(layouts.items())]
+
+
+def b9_layouts(payload: dict) -> List[Tuple[str, str, str]]:
+    """run_b9_native_exchange.py: ``layout_mismatches`` must be an empty list."""
+    mismatches = payload.get("layout_mismatches")
+    if not isinstance(mismatches, list):
+        return [("layout-agreement", "ERROR", "report has no layout_mismatches list")]
+    return [("layout-agreement", "FAIL" if mismatches else "PASS",
+             f"metrics differ across layouts: {mismatches}" if mismatches else "")]
+
+
+def declared_count(script: Path, name: str) -> int:
+    """Number of entries of the literal list/tuple/dict ``name`` in a runner.
+
+    Read with ``ast`` (nothing is executed), so adding a mutant to a runner
+    updates the matrix size this orchestrator requires without a second edit."""
+    tree = ast.parse(script.read_text(encoding="utf-8"), filename=str(script))
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name):
+            if isinstance(node.value, (ast.List, ast.Tuple)):
+                return len(node.value.elts)
+            if isinstance(node.value, ast.Dict):
+                return len(node.value.keys)
+    raise ValueError(f"{script}: no literal {name} declaration")
+
+
+def source_revision() -> str:
+    """Commit of the checkout, recorded by the native campaign runners."""
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(AMPS_ROOT),
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              universal_newlines=True, timeout=30)
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
+                               cwd=str(AMPS_ROOT), stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    revision = head.stdout.strip() or "unknown"
+    return revision + ("+modified" if dirty.stdout.strip() else "")
+
+
+# Verdict catalogs of the legacy source suites (make -C srcSEP test-b<N>-...).
+# Strict and ASan/UBSan builds print the same callback verdicts (minimum 2).
+B6_SOURCE: Sequence[Requirement] = (
+    ("B6:candidate-reference", r"B6 candidate reference verify", 1),
+    ("B6:slab-reference", r"B6 slab candidate verify", 1),
+    ("B6:closure-reference", r"B6 closure reference verify", 1),
+)
+B7_SOURCE: Sequence[Requirement] = (
+    ("B7:reference-receipt", r"B7 independent receipt", 1),
+    *((f"B7:{model}-{orientation}-transport",
+       rf"{model}-{orientation} independent transport and signed-flux refinement", 1)
+      for model in ("integrated", "resolved") for orientation in ("aligned", "reversed")),
+    ("B7:integrated-reflection", r"integrated reflection", 1),
+    ("B7:integrated-cascade", r"integrated cascade and immediate sink", 1),
+    ("B7:integrated-cap-flux", r"integrated cap fixed-reservoir flux", 1),
+    ("B7:resolved-reflection", r"resolved reflection", 1),
+    ("B7:resolved-cascade", r"resolved cascade and terminal loss", 1),
+    ("B7:resolved-cap-flux", r"resolved cap fixed-reservoir flux", 1),
+)
+B8_SOURCE: Sequence[Requirement] = (
+    ("B8:reference-receipt", r"B8 rate reference verify", 1),
+    ("B8:integrated-wave-clock", r"B8 45-digit integrated wave clock", 1),
+    ("B8:bin-40-wave-clock", r"B8 45-digit bin 40 wave clock", 1),
+    ("B8:signs-null-support", r"B8 signs, null, support", 2),
+    ("B8:residence-clock", r"B8 residence clock", 2),
+    ("B8:edge-neighbors", r"B8 support and internal-edge neighbors", 2),
+    ("B8:even-harmonic-rejection", r"B8 even harmonic rejection", 2),
+    ("B8:mixed-harmonic-rejection", r"B8 mixed harmonic rejection", 2),
+    ("B8:frozen-histories", r"B8 frozen-distribution growth and damping histories", 2),
+    ("B8:fixed-density-256", r"B8 256 particles at fixed density", 2),
+    ("B8:fixed-density-512", r"B8 512 particles at fixed density", 2),
+    ("B8:fixed-density-768", r"B8 768 particles at fixed density", 2),
+    ("B8:mutant-omit-wave-clock", r"B8 omit-wave-clock mutation detected", 1),
+    ("B8:mutant-omit-represented-count", r"B8 omit-represented-count mutation detected", 1),
+    ("B8:mutant-admit-by-positivity", r"B8 admit-by-positivity mutation detected", 1),
+)
+B9_SOURCE: Sequence[Requirement] = (
+    ("B9:reference-receipt", r"B9 independent exchange receipt", 1),
+    ("B9:exchange-capacity-gap-rates", r"B9 independent signed exchange, capacity, gap", 2),
+    *((f"B9:mutant-{name}", rf"B9 {name} detected by", 1)
+      for name in ("wrong-payment", "fixed-host-momentum", "missing-particle-clock",
+                   "missing-wave-clock", "closed-open-endpoint", "missing-gap-wall")),
+)
+# run_a5_reference_tests.sh (A5.1 continuum R and A5.7 simulator checks).
+A5_SOURCE: Sequence[Requirement] = (
+    ("A5:continuum-strict", r"A5\.1 continuum reference R, strict build", 1),
+    ("A5:continuum-sanitized", r"A5\.1 continuum reference R, ASan/UBSan build", 1),
+    ("A5:continuum-mesh-comparison", r"A5\.1 independent F2 mesh comparison", 1),
+    ("A5:x1-strict", r"A5\.7 X1 standalone replay, strict build", 1),
+    ("A5:x1-sanitized", r"A5\.7 X1 standalone replay, ASan/UBSan build", 1),
+    ("A5:simulator-exact-laws", r"A5\.7 simulator exact-law and depletion checks", 1),
+)
+SWCME_MATERIAL_ROUTINE = ("R1CFG01", "R1D01", "R3D01", "R13D01",
+                          *(f"MAT1D{number:02d}" for number in range(1, 11)))
+SWCME_MATERIAL_CASES = tuple(f"MAT1D{number:02d}" for number in range(1, 11))
+
+# Declared native matrices of the B6-B9 runners in their nightly selection.
+# B7: 5 modes x 2 models x 2 orientations x 2 layouts, plus the 8 one-rank
+# Alfven-speed controls. B9: growth/damping in 4 branch/orientation signs,
+# coupled, frozen, off, peer refusal, two branches and gap occupants in both
+# models, and the resolved-only rounded internal edge, on 1 and 2 ranks.
+B6_NATIVE_WITNESS_CASES = 15
+B6_NATIVE_GUARD_CASES = 4
+B7_NATIVE_CASES = 48
+B8_NATIVE_CASES = 76
+B9_NATIVE_CASES = 58
+
+
+def stage_source_steps(out: Path) -> List[Step]:
+    """Nightly source-level Track A/B checks (no AMPS executable needed)."""
+    tests = AMPS_ROOT / "srcSEP/test"
+    a3 = tests / "run_fwe_a3_mutations.py"
+    a4 = tests / "run_fwe_a4_mutations.py"
+    b7_core = tests / "run_b7_core_mutations.py"
+    b7_transport = tests / "run_b7_transport_mutations.py"
+    material_mutations = AMPS_ROOT / "src/models/swcme/test/run_material_upstream_mutations.py"
+    sanitized_material = out / "swcme-material-sanitized" / "test_material_upstream"
+    def legacy_source(stage: str, target: str, required: Sequence[Requirement]) -> Step:
+        return Step(target[len("test-"):],
+                    f"{stage} independent reference receipts and source callbacks "
+                    f"(make -C srcSEP {target}); see srcSEP/test/README.md",
+                    [["make", "-C", "srcSEP", target]],
+                    reader=reader_required_verdict_lines(required),
+                    runner=f"srcSEP/makefile {target}",
+                    env={"TMPDIR": str(out / "tmp")}, make_dirs=[out / "tmp"])
+    return [
+        Step("fwe22-layout-checker",
+             "A4: unit tests of the FWE22 cross-layout byte-identity checker used by the long routine",
+             [[sys.executable, "-B", "-m", "unittest", "-v", "srcSEP/test/test_check_fwe22_layout.py"]],
+             reader=read_unittest, runner="srcSEP/test/test_check_fwe22_layout.py"),
+        Step("fwe-a3-mutations",
+             "A3: compiled sharp-interface kernel defects must FAIL the named FWE10-FWE16 assertion",
+             [["python3", "-B", str(a3), str(out / "fwe-a3-mutations"), "--jobs", "4"]],
+             reader=reader_campaign_json(
+                 out / "fwe-a3-mutations" / "summary.json",
+                 expected=1 + declared_count(a3, "MUTATIONS"),
+                 rows=lambda payload: payload, ident=lambda row: row["name"],
+                 status=lambda row: "PASS" if row.get("detected") is True else "FAIL",
+                 message=lambda row: row.get("summary", "")),
+             runner="srcSEP/test/run_fwe_a3_mutations.py"),
+        Step("fwe-a4-mutations",
+             "A4: compiled shared-cell engine defects must FAIL the named FWE17-FWE23 assertion",
+             [["python3", "-B", str(a4), str(out / "fwe-a4-mutations"), "--jobs", "4"]],
+             reader=reader_campaign_json(
+                 out / "fwe-a4-mutations" / "summary.json",
+                 expected=1 + declared_count(a4, "MUTATIONS"),
+                 rows=lambda payload: payload, ident=lambda row: row["name"],
+                 status=lambda row: "PASS" if row.get("detected") is True else "FAIL",
+                 message=lambda row: row.get("evidence") or row.get("reason", "")),
+             runner="srcSEP/test/run_fwe_a4_mutations.py"),
+        Step("a5-reference",
+             "A5.1 continuum reference R (strict and ASan/UBSan, independent F2 mesh "
+             "comparison) and A5.7 finite-process simulator exact laws; no sizing pilot",
+             [["sh", "srcSEP/test/run_a5_reference_tests.sh", str(out / "a5-reference")]],
+             reader=reader_required_verdict_lines(A5_SOURCE),
+             runner="srcSEP/test/run_a5_reference_tests.sh",
+             env={"SRCSEP_A5_PYTHON": sys.executable, "OPENBLAS_NUM_THREADS": "1"}),
+        Step("swcme-material-routine",
+             "A6.1: SWCME routine R1/R3/R13 and MATERIAL1D provider cases (strict build)",
+             [["python3", "-B", "src/models/swcme/test/run_tests.py", "--routine",
+               "--output-dir", str(out / "swcme-material-routine")]],
+             reader=reader_required_bracket_text(SWCME_MATERIAL_ROUTINE),
+             runner="src/models/swcme/test/run_tests.py --routine"),
+        Step("swcme-material-sanitized",
+             "A6.1: MATERIAL1D provider cases MAT1D01-MAT1D10 under ASan/UBSan",
+             [["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
+               "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+               "-isystem", "src/models/swcme", "-Isrc/models/swcme/test/core",
+               "src/models/swcme/test/core/test_material_upstream.cpp",
+               "src/models/swcme/swcme3d.cpp", "-o", str(sanitized_material)],
+              [str(sanitized_material), "--all"]],
+             reader=reader_required_bracket_text(SWCME_MATERIAL_CASES),
+             runner="src/models/swcme/test/core/test_material_upstream.cpp (ASan/UBSan)",
+             env={"ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1",
+                  "UBSAN_OPTIONS": "halt_on_error=1"},
+             make_dirs=[sanitized_material.parent]),
+        Step("swcme-material-mutations",
+             "A6.1: compiled MATERIAL1D provider defects must FAIL their named case",
+             [["python3", "-B", str(material_mutations), "--output",
+               str(out / "swcme-material-mutations"), "--jobs", "4"]],
+             reader=reader_campaign_json(
+                 out / "swcme-material-mutations" / "summary.json",
+                 expected=declared_count(material_mutations, "MUTATIONS"),
+                 ident=lambda row: row["id"],
+                 message=lambda row: f"{row.get('native_id', '')} {row.get('reason', '')}".strip(),
+                 extra=lambda payload: [("summary:status", str(payload.get("status")),
+                                         "" if payload.get("status") == "PASS" else
+                                         "the mutation campaign did not PASS as a whole")]),
+             runner="src/models/swcme/test/run_material_upstream_mutations.py"),
+        Step("material-background-sanitized",
+             "A6.1: SEP material adapter controls of material-background under ASan/UBSan",
+             [["python3", "srcSEP/test/run_material_background_tests.py", "--sanitizers",
+               "--output-dir", str(out / "material-background-sanitized")]],
+             reader=reader_material_background(out / "material-background-sanitized"),
+             runner="srcSEP/test/run_material_background_tests.py --sanitizers"),
+        legacy_source("B6", "test-b6-legacy-reference", B6_SOURCE),
+        legacy_source("B7", "test-b7-legacy-transport", B7_SOURCE),
+        legacy_source("B8", "test-b8-legacy-rates", B8_SOURCE),
+        legacy_source("B9", "test-b9-legacy-exchange", B9_SOURCE),
+        Step("b7-core-mutations",
+             "B7: compiled turbulence-core defects must FAIL their named transport assertion",
+             [["python3", "-B", str(b7_core), str(out / "b7-core-mutations"), "--jobs", "4"]],
+             reader=reader_campaign_json(
+                 out / "b7-core-mutations" / "results.json",
+                 expected=1 + declared_count(b7_core, "MUTATIONS"),
+                 ident=lambda row: row["case"],
+                 message=lambda row: row.get("reason") or ", ".join(row.get("detected_assertions", []))),
+             runner="srcSEP/test/run_b7_core_mutations.py"),
+        Step("b7-transport-mutations",
+             "B7: independent transport reference defects must FAIL its witness",
+             [["python3", "-B", str(b7_transport), "--output-dir",
+               str(out / "b7-transport-mutations")]],
+             reader=reader_campaign_json(
+                 out / "b7-transport-mutations" / "results.json",
+                 expected=declared_count(b7_transport, "MUTANTS"),
+                 ident=lambda row: row["mutant"], message=lambda row: row.get("witness", "")),
+             runner="srcSEP/test/run_b7_transport_mutations.py"),
+    ]
+
+
+def stage_native_steps(out: Path) -> List[Step]:
+    """Nightly native B6-B9 matrices against ./amps on one and two MPI ranks."""
+    revision = source_revision()
+    env = {"OMP_NUM_THREADS": "1"}
+    def native(name: str, script: str, description: str, reader: Reader,
+               *options: str) -> Step:
+        return Step(name, description,
+                    [["python3", "-B", f"srcSEP/test/{script}", "--amps", "./amps",
+                      "--build-revision", revision, "--output-dir", str(out / name), *options]],
+                    reader=reader, runner=f"srcSEP/test/{script}", env=env)
+    return [
+        native("b6-native-witness", "run_b6_native_witness.py",
+               "B6N01 historical legacy physics witness on 1 and 2 ranks",
+               reader_campaign_json(out / "b6-native-witness" / "results.json",
+                                    expected=B6_NATIVE_WITNESS_CASES,
+                                    extra=compared_pairs("one_vs_two_rank")),
+               "--ranks", "1", "2"),
+        native("b6-native-guards", "run_b6_native_guards.py",
+               "B6 production preflight and four-spectrum owner admission guards",
+               reader_campaign_json(out / "b6-native-guards" / "results.json",
+                                    expected=B6_NATIVE_GUARD_CASES)),
+        native("b7-native-transport", "run_b7_native_transport.py",
+               "B7N01 stationary transport, cap, reflection, cascade and speed controls",
+               reader_campaign_json(out / "b7-native-transport" / "results.json",
+                                    expected=B7_NATIVE_CASES,
+                                    extra=combine(compared_pairs("one_vs_two_rank"),
+                                                  true_flags("executable_unchanged"))),
+               "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
+        native("b8-native-rates", "run_b8_native_rates.py",
+               "B8N01 particle-driven rates, typed admission refusals and layouts",
+               reader_campaign_json(out / "b8-native-rates" / "results.json",
+                                    expected=B8_NATIVE_CASES, extra=b8_layouts),
+               "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
+        native("b9-native-exchange", "run_b9_native_exchange.py",
+               "B9N01 finite exchange, coupled/frozen/off controls, refusals, gap and edge states",
+               reader_campaign_json(out / "b9-native-exchange" / "results.json",
+                                    expected=B9_NATIVE_CASES, extra=b9_layouts),
+               "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
+    ]
+
+
+def legacy_native_controls_step(out: Path) -> Step:
+    """Weekly: native controls that need their own AMPS builds (long routine)."""
+    report = out / "legacy-native-controls"
+    return Step("legacy-native-controls",
+                "B7 cap-overwrite and B9 native compiled defects, and the B9 "
+                "one-/two-worker layouts in an OpenMP build; six extra native builds",
+                [["python3", "-B", "srcSEP/test/run_legacy_native_controls.py",
+                  "--amps", "./amps", "--build-revision", source_revision(),
+                  "--output-dir", str(report), "--jobs", "4"]],
+                reader=reader_campaign_json(report / "summary.json", expected=None),
+                runner="srcSEP/test/run_legacy_native_controls.py",
+                long=True, extended=True, env={"OMP_NUM_THREADS": "1"})
+
+
+# ---------------------------------------------------------------------------
 # Native build (AGENTS.md preflight + the user-specified sequence)
 # ---------------------------------------------------------------------------
 
@@ -1578,6 +1994,10 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
              reader=read_bracket_text,
              runner="srcSEP/test/run_frozen_collision_transaction_tests.sh",
              namespace="srcsep-registry"),
+        # Track A/B stage campaigns (SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md
+        # section 2: every stage adds its executed tests here or to the long
+        # routine before it closes). Source-level checks need no executable.
+        *stage_source_steps(out),
         # CP05C01--05 now require explicit material startup data. Their full
         # native coverage is owned by stage7-checkpoint-native above, together
         # with the isolated operator assertions that the old fixed-line group
@@ -1602,6 +2022,9 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
                str(out / "source-native")]],
              reader=reader_srcsep_run_tests(out / "source-native"),
              runner="srcSEP/test/run_tests.py", namespace="srcsep-registry"),
+        # Native B6-B9 matrices. Their B<N>N01 descriptors are Extended and
+        # need these runners' fixtures: run-tests below reports them as SKIP.
+        *stage_native_steps(out),
         # FWE22 (Phase A4 finite-weight ensemble, over an hour per layout) is
         # excluded here: the long routine runs it in every A4 layout through
         # the MakefileTest/Table blocks SEP--A4-FWE22--*. run_tests.py refuses
@@ -1625,6 +2048,9 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
                                     {"library": "parallel-diffusion-library"}),
              runner="srcSEP/test/run_parallel_diffusion_mover_tests.py"),
         amps_input_step(),
+        # Weekly long routine only (runners.long.json, --only): six extra
+        # native builds for compiled defects and the OpenMP worker layouts.
+        legacy_native_controls_step(out),
         Step("orchestrator-selftest",
              "self-test of this orchestrator's result readers and log extraction",
              [["python3", SELFTEST]], reader=read_unittest, runner=SELFTEST),
