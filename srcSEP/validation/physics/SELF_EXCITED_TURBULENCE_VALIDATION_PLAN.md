@@ -769,6 +769,20 @@ and per-bin work attribution, atomic native publication, and bounded
 coupled feedback experiment. It records the combined B7 and B8 evidence,
 the approved implementation scope, and the remaining feedback criteria.
 
+The [B10 workflow and restart plan](B10_LEGACY_WORKFLOW_RESTART_PLAN.md)
+specifies the committed host-step boundary, the B9 particle and wave state
+to persist, and the continuous, save-and-continue and fresh-resume tests
+for both legacy representations. The project owner approved the six design
+decisions and the save-and-continue test on 2026-12-02. The nightly MPI
+restart and weekly controls passed for integrated and resolved storage
+on the fixed stationary deck. Formal closure awaits B9's powered
+feedback comparison and refusal-probability bound.
+
+The [B11 physical benchmark plan](B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
+specifies the host-time kinetic reference, the native source, frozen-wave
+and exchange-off controls, and the coupled feedback comparison. It gives
+separate entry and closure criteria for integrated and resolved storage.
+
 **B6 — Freeze the legacy physics before scoring.** Trace a native particle's
 signed path and statistical weight through the mover queue, reduction, growth
 calculation, particle redistribution and next-step scattering read. Record

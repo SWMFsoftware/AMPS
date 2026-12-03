@@ -36,6 +36,8 @@ struct Candidate {
   long double particleJ = 0, toleranceJ = 0;
   long double opticalDepth = 0;
   long double firstParticleRatePerS = 0;
+  std::vector<E::ScatterEvent> observedEvents;
+  int worker = 0;
 };
 
 B9Diagnostic* selected = nullptr;
@@ -140,8 +142,14 @@ Candidate Propose(const A::ParticleContext& before,double durationS) {
       return result;
     }
     const int j=spectral ? found->bin : 0;
+    if (found->requestId && !found->requestConsumed &&
+        found->requestInterval!=selected->completed+1) {
+      result.status=Refuse(StatusCode::InvalidParticleState,"B9 prescribed request belongs to a different host interval");
+      return result;
+    }
+    const long double requestJ=found->requestConsumed ? 0 : found->requestTotalJ;
     const auto proposal=E::Propose(frame,initial,before.statisticalWeight,found->bin,
-                                  branch[j],found->requestTotalJ);
+                                  branch[j],requestJ);
     result.status=proposal.status;
     if (!result.status.ok()) return result;
     if (proposal.outcome==E::Outcome::Unresolved || proposal.outcome==E::Outcome::Resolution) {
@@ -175,7 +183,7 @@ Candidate Propose(const A::ParticleContext& before,double durationS) {
     result.status=A::ResumeRandomStream(before,A::StochasticOperator::Dmumu,&rng,&interval);
     if (!result.status.ok()) return result;
     const auto stepped=E::Scatter(frame,mesh,rates,pitch,before.statisticalWeight,durationS,rng,
-                                  found->opticalDepth);
+        found->opticalDepth,selected->restartEnabled?&result.observedEvents:nullptr);
     result.status=stepped.status;
     if (!result.status.ok()) return result;
     result.nextPitch=stepped.state;
@@ -235,6 +243,23 @@ Candidate Propose(const A::ParticleContext& before,double durationS) {
 } // namespace
 
 bool B9DiagnosticActive() { return selected!=nullptr; }
+const B9Diagnostic* B9CheckpointOwner() {
+  return selected && selected->restartEnabled ? selected : nullptr;
+}
+bool B9CheckpointQueuesEmpty() {
+  return std::all_of(queues.begin(),queues.end(),[](const auto& queue){return queue.empty();});
+}
+bool B9CheckpointQuiescent() {
+  return selected && selected->batchCommitted && B9CheckpointQueuesEmpty();
+}
+void CommitB9Checkpoint(B9Diagnostic& prepared) noexcept {
+  selected->particles.swap(prepared.particles);
+  selected->last=prepared.last;
+  selected->completed=prepared.completed;
+  selected->batchCommitted=true;
+  selected->observedEvents.clear();
+  selected->observedWorkers.clear();
+}
 
 Status SelectB9Diagnostic(B9Diagnostic* fixture) {
   if (!fixture) {
@@ -257,6 +282,11 @@ Status SelectB9Diagnostic(B9Diagnostic* fixture) {
     if (particles[i].id==0 || (i>0 && particles[i-1].id>=particles[i].id) ||
         particles[i].segment<=0 || particles[i].segment>=FL::FieldLinesAll[0].GetTotalSegmentNumber()-1)
       return Refuse(StatusCode::InvalidArgument,"B9 requires ordered unique identities in an interior cell");
+    if (particles[i].requestId &&
+        (!fixture->restartEnabled || fixture->mode!=B9Mode::PrescribedTransfer ||
+         particles[i].requestInterval!=1 || particles[i].requestTotalJ==0 ||
+         particles[i].requestConsumed))
+      return Refuse(StatusCode::InvalidArgument,"B9 invalid persistent prescribed request");
   }
 #ifdef _OPENMP
   queues.resize(omp_get_max_threads());
@@ -273,11 +303,17 @@ void StageB9Particle(const A::ParticleContext& before,double durationS) {
 #else
   const int worker=0;
 #endif
-  queues[worker].push_back(Propose(before,durationS));
+  auto candidate=Propose(before,durationS);
+  candidate.worker=worker;
+  queues[worker].push_back(std::move(candidate));
 }
 
 Status AdvanceB9(double durationS, double* appliedMagneticJ) {
+  // Draining staged proposals on failure does not make the host interval
+  // a valid cut. A retry can publish this same interval and request.
+  selected->batchCommitted=false;
   if (!All(Compatible() && durationS>0 && std::isfinite(durationS) &&
+           selected->completed!=std::numeric_limits<std::uint64_t>::max() &&
            A::PendingWaveContributionsEmpty()))
     return Refuse(StatusCode::UnsupportedConfiguration,"B9 wave stage is incompatible with current native operators");
   auto& line = FL::FieldLinesAll[0];
@@ -311,6 +347,8 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
     }
   }
   B9Receipt receipt;
+  std::vector<B9ObservedEvent> events;
+  std::vector<int> workers;
   for (auto& p:pending) {
     if (!local.ok()) break;
     if (!p.status.ok()) {local=p.status;break;}
@@ -331,6 +369,10 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
     receipt.toleranceJ+=p.toleranceJ;
     receipt.firstParticleRatePerS+=p.firstParticleRatePerS;
     for (int j=0;j<count;++j) changes[p.cell*count+j]+=p.magnetic[j];
+    if(selected->restartEnabled) {
+      if(std::find(workers.begin(),workers.end(),p.worker)==workers.end())workers.push_back(p.worker);
+      for(const auto& link:p.observedEvents)events.push_back({p.before.stableParticleId,link});
+    }
   }
   // A no-work direct driver interval is legal when there are no native
   // particles. A resident skipped by the mover is an explicit failure.
@@ -401,9 +443,11 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
   // Publish all accepted particle bytes and then the common wave image.
   for (const auto& p:pending) {
     A::PublishPreparedParticle(p.after,p.publication);
+    auto& particle=selected->particles[p.index];
+    if (particle.requestId && p.events) particle.requestConsumed=true;
     if (selected->mode==B9Mode::Coupled || frozen) {
-      selected->particles[p.index].pitchState=p.nextPitch;
-      selected->particles[p.index].opticalDepth=p.opticalDepth;
+      particle.pitchState=p.nextPitch;
+      particle.opticalDepth=p.opticalDepth;
     }
   }
   for (int cell=0;cell<cells;++cell) {
@@ -418,6 +462,10 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
     density[2]=total[active]>0 ? selected->frame.branch : 0;
   }
   selected->last=receipt;
+  selected->observedEvents.swap(events);
+  selected->observedWorkers.swap(workers);
+  ++selected->completed;
+  selected->batchCommitted=true;
   if (appliedMagneticJ) *appliedMagneticJ=static_cast<double>(receipt.magneticJ);
   return Status::Ok();
 }

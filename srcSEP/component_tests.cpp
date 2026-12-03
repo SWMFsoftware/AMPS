@@ -150,7 +150,8 @@ class NativeTestStateScope {
     // A stationary material owner and the real PIC clock outlive its final
     // readback. Restoring the startup fixed-line namespace would be invalid.
     processOwnedLegacyWave=(descriptor.id=="B6N01" || descriptor.id=="B7N01" ||
-                            descriptor.id=="B8N01" || descriptor.id=="B9N01")&&!context.inputPath.empty();
+                            descriptor.id=="B8N01" || descriptor.id=="B9N01" ||
+                            descriptor.id=="B10N01")&&!context.inputPath.empty();
     const bool birthCapability=std::find(descriptor.tags.begin(),descriptor.tags.end(),
         "birth-operator-startup-v1")!=descriptor.tags.end();
     if(birthCapability&&!context.inputPath.empty()) {
@@ -1021,6 +1022,7 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
     descriptors.push_back(SEP::Testing::B7NativeDescriptor());
     descriptors.push_back(SEP::Testing::B8NativeDescriptor());
     descriptors.push_back(SEP::Testing::B9NativeDescriptor());
+    descriptors.push_back(SEP::Testing::B10NativeDescriptor());
     descriptors.insert(descriptors.end(),host_step_descriptors.begin(),host_step_descriptors.end());
     const auto source_epoch_descriptors=SEP::Testing::AnalyticShockEpochDescriptors();
     descriptors.insert(descriptors.end(),source_epoch_descriptors.begin(),source_epoch_descriptors.end());

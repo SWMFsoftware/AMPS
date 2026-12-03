@@ -29,6 +29,11 @@ namespace SEP { namespace PhysicsCheckpoint {
 // remain unsupported. Earlier corrected schemas are explicitly rejected.
 // The run purpose is persisted and must match on load. Retained-operator
 // diagnostic checkpoints cannot bypass the production physical-closure gate.
+// Schema six is the stationary registered legacy diagnostic. It preserves
+// the fixed geometry/owner map, magnetic J and cached boundary values, and
+// one wave-frame history per live B9 particle. Its historical-manager
+// submode uses the B6 source lifecycle and has no B9 orbit history. Load
+// requires the original submode, MPI count, and a compatible prepared deck.
 Transport::Status SaveCollective(const std::string& path,
                                   std::uint64_t completedSteps);
 Transport::Status LoadCollective(const std::string& path,

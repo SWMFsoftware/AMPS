@@ -4,5 +4,6 @@
 #include SRCSEP_SEP_COMMON_HEADER(sep_test_registry.h)
 namespace SEP { namespace Testing {
 Descriptor B9NativeDescriptor();
+Descriptor B10NativeDescriptor();
 } }
 #endif

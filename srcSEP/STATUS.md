@@ -516,6 +516,123 @@ B9N01 is an Extended fixture.
 [Review qualification summary](../test_output/srcSEP/b9-review.gVD2J3/qualification-summary.json) ·
 [B9 exchange and feedback plan](validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
 
+**Track A/B tests in the automatic routines (2026-12-02, `1b0921d`).** On
+the user's request, every test executed so far as Track A or B evidence runs
+automatically. Later stages follow the same rule (plan section 2,
+AGENTS.md). The nightly srcSEP runner adds 19 steps: A3/A4 mutations, A5
+reference checks, the A6.1 SWCME material routine, ASan/UBSan and mutation
+steps, the B6-B9 source suites and B7 mutation runners, and the native B6-B9
+matrices on one and two MPI ranks. A copy of `161b2ed` plus the changes
+later committed as `1b0921d` was configured as on passion (SPICE, MPI-only). There the
+orchestrator ran all new steps: 438 of 439 results passed in 1917 s,
+including the 127 s build. The one FAIL was the A3 control
+`cross-the-bin-edge`. Its mutation anchor had been stale since the A4
+commit `88df521`, so manual A3 campaigns no longer exercised it. Its
+restored anchor is part of `1b0921d`, and the rerun step passed 13/13.
+The 19 steps take 1787 s, so the runner's limit rises from 210 to 240 min
+with an expected 179 min. The weekly long-routine runner
+`sep-legacy-native-controls` builds the two B7 cap-overwrite variants,
+three B9 compiled defects and an OpenMP build. In the same export it passed
+57/57 in 398 s, including 24 exact one-/two-rank and one-/two-worker B9
+layout cases. The B9 feedback and A5 sizing pilots stay manual until their
+pass criteria are frozen.
+[Placement table](test/README.md#nightly-and-weekly-placement-of-the-track-a-and-b-tests) ·
+[Validation reports](../test_output/srcSEP/nightly-stage-steps.20261202/run-nightly-steps/run_all_test.json) ·
+[Weekly controls](../test_output/srcSEP/nightly-stage-steps.20261202/run-weekly-controls/run_all_test.json)
+
+**B10 owner decisions (2026-12-02, reviewed at `1b0921d`).** The plan compares a
+continuous run, a writer that saves and continues, and a fresh reader. It
+requires equal cut states, post-cut histories and final states for each
+legacy representation. On 2026-12-02 the project owner approved the
+save-and-continue test and all six decisions covering request lifetime,
+particle storage, numeric encoding, threaded restart, historical-source
+handling and changed-rank loads. The full MPI-only
+one-/two-rank matrix is planned for nightly execution and the uninterrupted
+OpenMP comparison for the existing weekly build.
+[B10 workflow and restart plan](validation/physics/B10_LEGACY_WORKFLOW_RESTART_PLAN.md)
+
+**B10 implementation (2026-12-02).** Schema 6 saves and restores the fixed
+stationary legacy deck in either the opted-in B9 exchange mode or the
+historical B6 source mode. The B9 owner stores the exact pitch node,
+wave-frame orbit, residual hazard and consumed request independently of
+the native PIC layout. The codec preserves the cap reservoir on its
+owning rank and checks the published wave replicas. The native three-run
+comparator checks the cut, save side effects, resolved event histories
+and final state. It scores the wave-frame exchange in total particle J
+and magnetic wave J and checks the resumed rate against the actual cut
+spectrum. The latest nightly orchestrator passed 127 checks, including 36
+continuous/write/resume triplets, 86 native refusal cases, 15 layout
+pairs scored in one assertion, and the strict and ASan/UBSan source
+codec controls. The 66 load refusals were followed by a valid restore
+in the same process, with exact decoded cut state on every rank.
+The registered weekly runner passed 114 checks, including 28 B10 fault
+cases, eight B10 OpenMP cases and six schema-5 compatibility cases in
+two layout groups. The previous writer was built from `1b0921d`.
+The latest linked build passed all 229 B6–B9 regression checks and three
+fresh-process CP05F checks. All 150 B9 CSVs matched the signed
+predecessor byte for byte. CV06–CV12 passed 7/7. The
+Stage 7 schema-5 compatibility suite passed all 23 process checks on a
+clean CPU MPI build with audited PIC dependencies. It covered CP05C/O/OF/F
+and the missing-fixture refusal. The targeted material campaign passed 3/3, including Parker
+1→8-rank restart against an uninterrupted eight-rank run and corrupt-file
+refusal. The full material checkpoint campaign passed all 58 process
+checks, covering Parker, FTE-Dmumu and FTE-MFP on one, two, four and
+eight ranks, changed-rank restores, topology changes and late vetoes.
+The latest MPI-only matrix took 411 s with four concurrent
+case groups. The runner reported a maximum local child RSS of 5.86 GiB.
+[Nightly orchestrator](../test_output/srcSEP/b10-remaining-nightly-final/run_all_test.json) ·
+[Build identity](../test_output/srcSEP/b10-remaining-nightly-final/build-identity.json) ·
+[Reader and resumed-state metrics](../test_output/srcSEP/b10-remaining-nightly-final/reader-and-metrics.json) ·
+[Weekly orchestrator](../test_output/srcSEP/b10-remaining-weekly-orchestrated/run_all_test.json) ·
+[Weekly build and case details](../test_output/srcSEP/b10-remaining-weekly-orchestrated/legacy-native-controls/summary.json) ·
+[Legacy and CP05F regressions](../test_output/srcSEP/b10-remaining-regressions/run_all_test.json) ·
+[B9 trace identity](../test_output/srcSEP/b10-remaining-regressions/b9-trace-comparison.json) ·
+[Cross-model fixtures](../test_output/srcSEP/b10-remaining-cv-system-python/srcsep-tests.json) ·
+[Stage 7 compatibility](../test_output/srcSEP/b10-remaining-stage7-final/summary.json) ·
+[Targeted material compatibility](../test_output/srcSEP/b10-material-targeted/summary.json) ·
+[Full material compatibility](../test_output/srcSEP/b10-material-regression/run_all_test.json) ·
+[Source and native runner guide](test/README.md#b10-stationary-legacy-restart)
+
+| Legacy storage | MPI-only triplets and refusals | Maximum resumed rate relative error | Maximum resumed energy residual |
+|---|---|---:|---:|
+| Integrated | 17 triplets and 43 refusals PASS | `2.21e-16` | `2.69e-16 J` |
+| Wave-number-resolved | 19 triplets and 43 refusals PASS | `3.85e-17` | `2.27e-17 J` |
+
+**B10 review follow-up.** The rebuilt MPI matrix passed 126/126 native
+cases with 36 triplets and 90 refusals. The matrix, cross-layout and
+executable/fixture receipt checks all passed. The four orbit refusals
+report distinct causes. A separate numeric-format probe edits the
+schema-6 significand width with valid CRCs. All 70 load refusals restored
+the original valid cut after refusing their probe. The strict and
+sanitized codec and 65 orchestrator self-tests passed.
+
+The nominal preflight freezes the stable ID, pitch node and outgoing
+bins for both same-node hazard predictions. Its smallest separations are
+`1.19e-5` integrated and `4.37e-5` resolved against the `1e-13` relative
+rate allowance. It also freezes the 16-segment owner map and the work and
+cut bins of the 48 particles on each active owner. The writer fault
+advances the live Dmumu draw state. The restore fault must expose a lost
+consumed marker before the host's interval guard fires. A changed
+checkpoint hash is an ERROR. The B10-only weekly driver passed all 68
+build and test checks. It caught the operative save-RNG fault in all
+four layouts and the lost-consumed-marker fault in all eight prescribed
+growth and damping cases. All 36 compiled fault cases, all eight OpenMP
+layout cases and all six pinned schema-5 operator restarts passed.
+[Frozen fixture](test/b10/restart_fixture.json) ·
+[Native review verdicts](../test_output/srcSEP/b10-review-fixes.N6tWcb/native/results.json) ·
+[Weekly review verdicts](../test_output/srcSEP/b10-review-fixes.N6tWcb/weekly/summary.json) ·
+[Build identity](../test_output/srcSEP/b10-review-fixes.N6tWcb/build-identity.txt)
+
+Formal B10 closure awaits B9's powered feedback comparison and
+batch-refusal probability bound.
+
+**B11 planning, 2026-12-02.** The independent kinetic benchmark is specified
+for integrated and wave-number-resolved legacy storage. Reference development
+and bounded native controls can proceed. Each scored feedback campaign needs
+a qualified B9 experiment, its B10 disposition, and a frozen design that
+resolves the predicted effect within the available wave energy. Both B11
+verdicts are pending. [Implementation and closure plan](validation/physics/B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
+
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved
 the RC/FCT-derived controlled proton fixture for the one-bin reference.

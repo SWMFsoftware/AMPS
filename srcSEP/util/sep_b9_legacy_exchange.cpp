@@ -276,7 +276,7 @@ Status RateTable(const Frame& frame, const PitchMesh& mesh, const FrozenWaves& w
 
 ScatterStep Scatter(const Frame& frame, const PitchMesh& mesh, const std::vector<LinkRates>& rates,
                     std::size_t state, double weight, double durationS, Transport::RandomStream& random,
-                    long double opticalDepth) {
+                    long double opticalDepth,std::vector<ScatterEvent>* events) {
   ScatterStep result;
   result.state = state;
   if (!Positive(weight) || !Nonnegative(durationS) || state >= mesh.pitch.size() ||
@@ -322,6 +322,7 @@ ScatterStep Scatter(const Frame& frame, const PitchMesh& mesh, const std::vector
       return result;
     }
     result.magneticChangeJ[mesh.linkBin[link]] -= slope * (mesh.pitch[next]-mesh.pitch[i])/2;
+    if(events)events->push_back({durationS-remaining,i,next,mesh.linkBin[link]});
     result.state = next;
     ++result.events;
   }

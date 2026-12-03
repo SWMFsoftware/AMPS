@@ -86,7 +86,22 @@ buffer phase. Earlier corrected checkpoint schemas are rejected explicitly.
 See [the status report](validation/STANDALONE_INTEGRATION_STATUS.md) for actual
 executions; availability of an interface alone is not production qualification.
 
-For this material path, `--checkpoint-save PATH --checkpoint-at-step N` writes
+The stationary legacy B10 diagnostic uses schema 6 with separate B9 exchange
+and historical B6 source submodes. The field-line owner and MPI decomposition
+are fixed within a run. The B9 submode stores each live particle's wave-frame
+pitch node and residual dimensionless optical depth beside its native
+particle record and the authoritative magnetic energies. At a pitch link,
+the represented particle work is `w γ_A v_A p′ Δμ` in J, so the magnetic
+wave component receives `−w γ_A v_A p′ Δμ/2`. The clock advances in host
+seconds, and the restart cut follows collective publication of the whole
+interval. B10N01 uses the existing component-test entry point for the
+continuous, writer and fresh-reader roles. The test freezes the outgoing
+hazard operands and two-owner cut before running restore faults, and
+requires a distinct refusal for an incompatible schema-6 numeric format.
+See the linked procedure and
+admitted MPI-only layouts in the [B10 plan](validation/physics/B10_LEGACY_WORKFLOW_RESTART_PLAN.md).
+
+For the reduced material path, `--checkpoint-save PATH --checkpoint-at-step N` writes
 after complete physical step N and stops. `--resume-checkpoint PATH` restores
 before opening the next particle/sampling window. Supply the same initialization
 deck, reduced event, source, mover and intended total iteration count to both

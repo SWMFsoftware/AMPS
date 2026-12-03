@@ -1325,6 +1325,79 @@ def combine(*extras: Extra) -> Extra:
     return lambda payload: [record for extra in extras for record in extra(payload)]
 
 
+def b10_restart_evidence(payload: dict) -> List[Tuple[str, str, str]]:
+    """A passing B10 case requires all processes and exact state comparisons."""
+    required = {"writer_cut", "save_noninvasive", "reader_cut",
+                "writer_final", "reader_final", "checkpoint_unchanged"}
+    models = ("integrated", "wave-number-resolved")
+    modes = ("coupled-b1-o1", "coupled-b-1-o-1", "growth-b1-o1", "damping-b-1-o1",
+             "frozen-b1-o1", "off-b1-o1", "gap-b1-o1", "historical-b1-o1")
+    pairs = {f"{model}-{mode}" for model in models for mode in modes if not mode.startswith("historical")}
+    pairs.add("wave-number-resolved-edge-b1-o1")
+    positive = {f"{model}-{mode}-n{rank}-w1" for model in models for mode in modes for rank in (1, 2)}
+    positive.update(f"wave-number-resolved-edge-b1-o1-n{rank}-w1" for rank in (1, 2))
+    positive.update(f"{model}-both-owners-b1-o1-n2-w1" for model in models)
+    expected = set(positive)
+    expected.update(f"{model}-{kind}-n{rank}" for model in models
+                    for kind in ("rank-refusal", "late-refusal", "crc-refusal", "duplicate-refusal",
+                                 "pitch-refusal", "depth-refusal", "missing-refusal", "submode-refusal",
+                                 "save-refusal", "flux-refusal", "open-window-refusal", "pending-queue-refusal",
+                                 "moving-list-refusal", "failed-batch-refusal", "orphan-refusal", "grid-refusal",
+                                 "branch-refusal", "derived-refusal", "topology-refusal", "purpose-refusal",
+                                 "abi-refusal", "numeric-format-refusal") for rank in (1, 2))
+    expected.update(f"{model}-replica-refusal-n2" for model in models)
+    checks = [row["check"] for row in payload["results"]]
+    matrix = len(set(checks)) == len(checks) and set(checks) == expected
+    records = [("b10:matrix", "PASS" if matrix else "ERROR",
+                "requires the declared cases and rank layouts")]
+    for row in payload["results"]:
+        if row.get("status") != "PASS":
+            continue
+        if row["check"] not in positive:
+            save_probe = any(f"-{kind}-refusal-" in row["check"] for kind in (
+                "save", "open-window", "pending-queue", "moving-list", "failed-batch"))
+            if not save_probe and row.get("retry_matches_cut") is not True:
+                records.append((row["check"]+":retry", "ERROR", "missing exact valid-cut retry"))
+            continue
+        roles = row.get("roles", [])
+        comparisons = row.get("comparisons", {})
+        required_for_case = required | ({"rate_witness"} if (
+            "-coupled-" in row["check"] or "-both-owners-" in row["check"]) else set())
+        if "-both-owners-" in row["check"]:
+            required_for_case.add("owner_witness")
+        if ([role.get("role") for role in roles] != ["continuous", "write", "resume"] or
+                set(comparisons) != required_for_case or not all(value is True for value in comparisons.values()) or
+                any(role.get("status") != "PASS" for role in roles) or
+                len(row.get("checkpoint_sha256", "")) != 64):
+            records.append((row["check"]+":receipt", "ERROR",
+                            "missing restart role or matched cut/final comparison"))
+    layouts = payload.get("layout_comparisons", {})
+    records.append(("b10:cross-layout", "PASS" if set(layouts) == pairs and
+                    all(value is True for value in layouts.values()) else "FAIL",
+                    "requires all 15 matched physical layout pairs"))
+    return records
+
+
+def b10_build_evidence(revision: str, executable: Path) -> Extra:
+    """Bind the triplet report to the executable and revision for this run."""
+    def extra(payload: dict) -> List[Tuple[str, str, str]]:
+        try:
+            if payload.get("revision") != revision:
+                raise ValueError("B10 report revision differs from the requested source")
+            if Path(payload.get("executable", "")).resolve() != executable.resolve():
+                raise ValueError("B10 report names a different linked executable")
+            actual = hashlib.sha256(executable.read_bytes()).hexdigest()
+            if payload.get("executable_sha256") != actual or payload.get("executable_unchanged") is not True:
+                raise ValueError("B10 report does not match the linked executable hash")
+            fixture = AMPS_ROOT / "srcSEP/test/b10/restart_fixture.json"
+            if payload.get("fixture_sha256") != hashlib.sha256(fixture.read_bytes()).hexdigest():
+                raise ValueError("B10 report does not match the frozen restart fixture")
+        except (OSError, ValueError, TypeError) as error:
+            return [("b10:build-identity", "ERROR", str(error))]
+        return [("b10:build-identity", "PASS", "")]
+    return extra
+
+
 def b8_layouts(payload: dict) -> List[Tuple[str, str, str]]:
     """run_b8_native_rates.py: ``{layout: {check: bool}}``."""
     layouts = payload.get("layouts")
@@ -1535,6 +1608,9 @@ def stage_source_steps(out: Path) -> List[Step]:
         legacy_source("B7", "test-b7-legacy-transport", B7_SOURCE),
         legacy_source("B8", "test-b8-legacy-rates", B8_SOURCE),
         legacy_source("B9", "test-b9-legacy-exchange", B9_SOURCE),
+        legacy_source("B10", "test-b10-legacy-workflow",
+                      (("B10:extended-codec", r"B10 strict and sanitized codec", 1),
+                       ("B10:rounded-codec-mutation", r"B10 rounded codec detected", 1))),
         Step("b7-core-mutations",
              "B7: compiled turbulence-core defects must FAIL their named transport assertion",
              [["python3", "-B", str(b7_core), str(out / "b7-core-mutations"), "--jobs", "4"]],
@@ -1557,7 +1633,7 @@ def stage_source_steps(out: Path) -> List[Step]:
 
 
 def stage_native_steps(out: Path) -> List[Step]:
-    """Nightly native B6-B9 matrices against ./amps on one and two MPI ranks."""
+    """Nightly native B6-B10 matrices against ./amps on one and two MPI ranks."""
     revision = source_revision()
     env = {"OMP_NUM_THREADS": "1"}
     def native(name: str, script: str, description: str, reader: Reader,
@@ -1594,6 +1670,12 @@ def stage_native_steps(out: Path) -> List[Step]:
                reader_campaign_json(out / "b9-native-exchange" / "results.json",
                                     expected=B9_NATIVE_CASES, extra=b9_layouts),
                "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
+        native("b10-native-restart", "run_b10_legacy_workflow.py",
+               "B10 stationary legacy save-and-continue and fresh-process restart",
+               reader_campaign_json(out / "b10-native-restart" / "results.json", expected=126,
+                                    extra=combine(b10_restart_evidence,
+                                                  b10_build_evidence(revision, AMPS_ROOT / "amps"))),
+               "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
     ]
 
 
@@ -1601,8 +1683,8 @@ def legacy_native_controls_step(out: Path) -> Step:
     """Weekly: native controls that need their own AMPS builds (long routine)."""
     report = out / "legacy-native-controls"
     return Step("legacy-native-controls",
-                "B7 cap-overwrite and B9 native compiled defects, and the B9 "
-                "one-/two-worker layouts in an OpenMP build; six extra native builds",
+                "B7, B9 and B10 compiled defects, B9/B10 OpenMP layouts, "
+                "and B10 restart from a pinned schema-5 writer",
                 [["python3", "-B", "srcSEP/test/run_legacy_native_controls.py",
                   "--amps", "./amps", "--build-revision", source_revision(),
                   "--output-dir", str(report), "--jobs", "4"]],

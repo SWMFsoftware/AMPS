@@ -85,11 +85,17 @@ struct ScatterStep {
   long double remainingOpticalDepth = 0;
   WorkByBin magneticChangeJ{};
 };
+struct ScatterEvent {
+  long double elapsedS; // elapsed host time since the start of this interval
+  std::size_t from,to;   // exact wave-frame pitch nodes
+  int bin;
+};
 // A piecewise constant-velocity trajectory under a frozen wave snapshot.
 // The random stream is caller-owned scratch until the native batch commits.
 ScatterStep Scatter(const Frame& frame, const PitchMesh& mesh, const std::vector<LinkRates>& rates,
                     std::size_t state, double weight, double hostDurationS,
-                    Transport::RandomStream& random, long double opticalDepth = 0);
+                    Transport::RandomStream& random, long double opticalDepth = 0,
+                    std::vector<ScatterEvent>* events = nullptr);
 
 } } }
 #endif

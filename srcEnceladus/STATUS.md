@@ -1,6 +1,35 @@
 # Enceladus forward-model status
 
-Last updated: 2026-11-28 (America/Chicago)
+Last updated: 2026-12-02 (America/Chicago)
+
+## Plume regression reference refresh — 2026-12-02
+
+Commit `6f3fb72` taught the shared Boris mover to absorb particles at the
+first contact of their step with Enceladus, including steps that cross the
+body and end outside it. The December 2 production nightly at `d9f55e43`
+closed both plume ledgers but differed from the endpoint-only references.
+An eight-rank control that changed only the Boris contact rule recovered
+both old nightly reference products byte for byte.
+
+Using the verified `d9f55e43` production executable (GCC 9.4, Open MPI
+4.0.3, `-O3`, no SPICE, `-amps-test=off`), we ran each deck twice at eight
+MPI ranks. Each pair reproduced the observation and ledger products byte
+for byte. All eight runs passed the existing checker with empty diffs
+against the refreshed references.
+
+| Deck | Steps / windows | H2O surface losses | Ledger residual |
+|---|---:|---:|---:|
+| E3 INMS nightly | 5000 / 5 | 567 | 0 |
+| UVIS 2010 nightly | 5000 / 5 | 6134 | 0 |
+| E3 INMS long | 10000 / 10 | 1211 | 0 |
+| UVIS 2010 long | 10000 / 10 | 12375 | 0 |
+
+The eight compressed observation and ledger files are in the local
+SWMF_data checkout under `PT/AMPS/data/output/test_Enceladus/`, based on
+data revision `4688952`. The completion, rank-count, sampling-window,
+ledger and numerical comparison gates are unchanged. Build identity,
+input hashes, prior references, run logs and the verification record are
+in `test_output/enceladus-reference-refresh-20261202.gVjLnu/`.
 
 ## Merge with upstream `master` `6791b5a` — 2026-11-28 (second)
 

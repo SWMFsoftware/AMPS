@@ -3,11 +3,13 @@
 #include "sep.h"
 #include "transport_common.h"
 #include "turbulence_production_adapter.h"
+#include "legacy_b9_exchange.h"
 #include "polarized_wave_native_adapter.h"
 #include "flux_tube_checkpoint_state.h"
 #include "reduced_shock_geometry.h"
 #include "reduced_shock_particles.h"
 #include "util/sep_background_runtime.h"
+#include "util/sep_checkpoint_extended.h"
 #include "util/sep_initialization.h"
 #include "util/sep_run_configuration.h"
 #include "util/sep_source_lifecycle.h"
@@ -48,7 +50,21 @@ namespace ShockOwner=SEP::ParticleSource::ShockWave::Tenishev2005;
 namespace TurbOwner=SEP::Turbulence::PICAdapter;
 namespace FluxOwner=SEP::FieldLine::FluxTubeGeometry;
 const std::uint64_t kSchema=5;
+const std::uint64_t kLegacySchema=6;
 const std::uint64_t kMagic=UINT64_C(0x5345505048595331);
+
+enum class LegacyMode { None, Exchange, Historical };
+
+LegacyMode StationaryLegacyMode() {
+  if(A::CurrentRunPurpose()!=A::RunPurpose::ControlledDiagnostic ||
+      ReducedShock::Enabled() || FL::nFieldLine!=1 || !FL::FieldLinesAll ||
+      !FL::FieldLinesAll[0].ExternallyManagedGeometry)
+    return LegacyMode::None;
+  const auto& owner=FL::FieldLinesAll[0].GetGeometryOwnerIdentity();
+  if(owner=="b10-stationary-exchange")return LegacyMode::Exchange;
+  if(owner=="b10-stationary-source")return LegacyMode::Historical;
+  return LegacyMode::None;
+}
 
 T::Status Error(const std::string& message) {
   return T::Status::Error(T::StatusCode::InvalidParticleState,message);
@@ -96,6 +112,57 @@ struct Reader {
   }
   void End() {if(at!=bytes.size())throw std::runtime_error("trailing physics checkpoint data");}
 };
+
+using ExtendedCodec::Extended;
+using ExtendedCodec::kMinimumBinaryExponent;
+using ExtendedCodec::PutExtended;
+
+long double GetExtended(Reader& in) {return ExtendedCodec::GetExtended<Writer>(in);}
+
+void PutReceipt(Writer& out,const TurbOwner::B9Receipt& receipt) {
+  out.U(receipt.particles);out.U(receipt.events);
+  for(auto value:{receipt.particleJ,receipt.magneticJ,receipt.externalHoldingJ,
+                  receipt.toleranceJ,receipt.firstParticleRatePerS})PutExtended(out,value);
+}
+
+TurbOwner::B9Receipt GetReceipt(Reader& in) {
+  TurbOwner::B9Receipt receipt;
+  receipt.particles=in.U();receipt.events=in.U();
+  receipt.particleJ=GetExtended(in);receipt.magneticJ=GetExtended(in);
+  receipt.externalHoldingJ=GetExtended(in);receipt.toleranceJ=GetExtended(in);
+  receipt.firstParticleRatePerS=GetExtended(in);
+  return receipt;
+}
+
+struct OrbitHistory {
+  std::uint64_t id=0,segment=0,pitch=0;
+  std::string mesh;
+  long double depth=0;
+  bool consumed=false;
+};
+
+std::string EncodeOrbitContract(const TurbOwner::B9Particle& particle) {
+  Writer out;
+  out.U(particle.bin+1);out.U(particle.requestId);out.U(particle.requestInterval);
+  PutExtended(out,particle.requestTotalJ);PutExtended(out,particle.mesh.momentum);
+  out.U(particle.mesh.pitch.size());
+  for(auto node:particle.mesh.pitch)PutExtended(out,node);
+  out.U(particle.mesh.linkBin.size());
+  for(int bin:particle.mesh.linkBin)out.U(bin+1);
+  return out.bytes;
+}
+
+std::string EncodeOrbitFrame(const TurbOwner::B9Diagnostic& exchange) {
+  Writer out;
+  const auto& frame=exchange.frame;
+  out.U(static_cast<std::uint64_t>(exchange.mode));
+  out.U(frame.branch==1);out.U(frame.orientation==1);
+  for(auto value:{frame.plasma.magneticFieldT,frame.plasma.massDensityKgPerM3,
+                  frame.plasma.protonMassKg,frame.plasma.protonChargeC,
+                  frame.plasma.permeability,frame.plasma.lightSpeedMPerS})out.D(value);
+  PutExtended(out,frame.alfven);PutExtended(out,frame.gamma);
+  return out.bytes;
+}
 void PutSource(Writer& out,const SourceLifecycle::State& state) {
   out.U(state.schema);out.U(state.campaign);out.S(state.fixedLineLayout);
   out.U(state.counters.size());
@@ -211,7 +278,26 @@ struct Image {
   std::shared_ptr<const ReducedShock::Native::MaterialView> stagedView;
   SourceLifecycle::Scheduler stagedSource; // allocated before physical commit
   FluxOwner::CheckpointRestorePlan stagedFlux;
+  LegacyMode legacy=LegacyMode::None;
+  std::string orbitFrame;
+  std::vector<OrbitHistory> orbits;
+  TurbOwner::B9Diagnostic stagedExchange;
 };
+
+std::uint64_t Schema(LegacyMode mode) {
+  return mode==LegacyMode::None ? kSchema : kLegacySchema;
+}
+
+// Serialize only the named authoritative/derived wave fields for agreement.
+// Segment sampling slots and unrelated scratch data need not be replicated.
+std::string WaveBytes(const SegmentImage& segment,const PIC::Datum::cDatumStored& datum,
+                      std::size_t count) {
+  const auto bytes=count*sizeof(double);
+  if(datum.offset<0 || static_cast<std::size_t>(datum.offset)>segment.data.size() ||
+      bytes>segment.data.size()-static_cast<std::size_t>(datum.offset))
+    throw std::runtime_error("stationary legacy checkpoint is missing a native wave field");
+  return segment.data.substr(datum.offset,bytes);
+}
 
 std::string ActualConfiguration() {
   // The native adapters consume these installed typed configurations. Record
@@ -327,6 +413,26 @@ T::Status Capability() {
       "physics checkpoint does not yet serialize external particle trajectory buffers");
 #endif
   const bool material=ReducedShock::Enabled();
+  const auto legacy=StationaryLegacyMode();
+  if(TurbOwner::B9DiagnosticActive() && legacy!=LegacyMode::Exchange)
+    return Error("active B9 exchange needs a registered stationary legacy checkpoint owner");
+  if(legacy!=LegacyMode::None) {
+    const auto& wave=SEP::Turbulence::ActiveConfiguration();
+    const auto* exchange=TurbOwner::B9CheckpointOwner();
+    const bool drives=legacy==LegacyMode::Exchange;
+    if(PIC::nTotalSpecies!=1 || !W::ActiveFlag || !SEP::Turbulence::EvolvesLocally(wave.source) ||
+        wave.advectionEnabled || wave.reflectionEnabled || wave.cascadeEnabled ||
+        wave.shockInjectionEnabled || PIC::SamplingMode!=_DISABLED_SAMPLING_MODE_ ||
+        SEP::Mover::CurrentProductionMover()!=SEP::Mover::ProductionMover::FocusedTransportDiffusion ||
+        drives!=(exchange!=nullptr) || W::ParticleCouplingMode==drives)
+      return Error("stationary legacy checkpoint requires the declared quiescent operator and disabled sampling/transport");
+    // A queued pitch proposal and an empty queue after a rejected host
+    // batch both lack a committed magnetic/particle ledger for this cut.
+    if(drives && !TurbOwner::B9CheckpointQueuesEmpty())
+      return Error("stationary legacy checkpoint requires empty B9 proposal queues");
+    if(drives && !exchange->batchCommitted)
+      return Error("stationary legacy checkpoint requires a committed B9 generation");
+  }
 #if _PIC_FL_MOVER_MULTITHREAD_ == _PIC_MODE_ON_
   if(!material)return T::Status::Error(T::StatusCode::UnsupportedConfiguration,
       "retained fixed-geometry checkpoint boundary excludes native std::thread workers");
@@ -348,7 +454,7 @@ T::Status Capability() {
     return T::Status::Error(T::StatusCode::UnsupportedConfiguration,
         "material checkpoint output continuation is qualified for restart-sampling windows only");
   for(int line=0;line<FL::nFieldLine;++line)
-    if(FL::FieldLinesAll[line].ExternallyManagedGeometry!=material)
+    if(FL::FieldLinesAll[line].ExternallyManagedGeometry!=(material||legacy!=LegacyMode::None))
       return T::Status::Error(T::StatusCode::UnsupportedConfiguration,
           "fixed-geometry checkpoint schema does not encode material topology, owner identity and segment exposure; refusing incomplete continuation");
   for(int line=0;line<FL::nFieldLine;++line)
@@ -365,7 +471,11 @@ T::Status Capability() {
 }
 
 std::string Encode(const Image& image,bool commonOnly=false) {
-  Writer out;out.U(kMagic);out.U(kSchema);out.U(image.material?1:0);
+  Writer out;out.U(kMagic);out.U(Schema(image.legacy));out.U(image.material?1:0);
+  if(image.legacy!=LegacyMode::None) {
+    out.U(static_cast<std::uint64_t>(image.legacy));
+    out.U(Extended::digits);out.U(-kMinimumBinaryExponent);out.U(Extended::max_exponent);
+  }
   out.U(image.purpose); // run_purpose: Production=0, ControlledDiagnostic=1
   out.U(image.completed);out.U(image.ranks);out.U(image.mover);out.D(image.clock);
   out.S(image.runConfiguration);out.S(image.activeConfiguration);out.S(image.initialization);out.S(image.coefficientFingerprint);
@@ -379,6 +489,34 @@ std::string Encode(const Image& image,bool commonOnly=false) {
   std::string flux;const auto fluxStatus=FieldLine::FluxTubeState::Serialize(image.flux,&flux);
   if(!fluxStatus.ok())throw std::runtime_error(fluxStatus.message);
   out.S(flux);
+  if(image.legacy!=LegacyMode::None) {
+    const auto& line=image.lines.at(0);
+    out.S(line.owner);out.U(static_cast<std::uint64_t>(line.firstLabel));
+    out.D(line.epoch);out.U(line.generation);
+    if(image.legacy==LegacyMode::Exchange) {
+      out.S(image.orbitFrame);PutReceipt(out,image.stagedExchange.last);
+    }
+    if(commonOnly) {
+      // Boundary caches are owned by the last segment's rank. Each rank
+      // persists its actual incoming-condition slots below, independently
+      // of the replicated published last-cell waves compared here.
+      for(const auto& point:line.positions)for(double value:point)out.D(value);
+      for(const auto& segment:line.segments) {
+        out.U(segment.owner);
+        out.S(WaveBytes(segment,W::CellIntegratedWaveEnergy,2));
+        out.S(WaveBytes(segment,W::WaveEnergyDensity,3));
+        if(W::WaveNumberResolved::IsActive())
+          out.S(WaveBytes(segment,W::WaveNumberResolved::SpectralWaveEnergy,
+              2*SEP::Turbulence::LegacyRates::SpectralBins));
+      }
+    } else {
+      out.U(image.orbits.size());
+      for(const auto& row:image.orbits) {
+        out.U(row.id);out.U(row.segment);out.U(row.pitch);
+        out.S(row.mesh);PutExtended(out,row.depth);out.U(row.consumed);
+      }
+    }
+  }
   if(image.material) {
     // Physical particle/geometry time and the last committed front-cache
     // cadence are separate clocks. Persist the actual cache, not a newly
@@ -454,9 +592,24 @@ std::string Encode(const Image& image,bool commonOnly=false) {
 }
 Image Decode(const std::string& text) {
   Reader in(text);Image image;
-  if(in.U()!=kMagic||in.U()!=kSchema)throw std::runtime_error("incompatible corrected physics checkpoint schema");
+  const auto magic=in.U(),schema=in.U();
+  if(magic!=kMagic || (schema!=kSchema && schema!=kLegacySchema))
+    throw std::runtime_error("incompatible corrected physics checkpoint schema");
   const auto material=in.U();if(material>1)throw std::runtime_error("invalid material checkpoint capability");
   image.material=material;
+  if(schema==kLegacySchema) {
+    const auto mode=in.U();
+    if(material || (mode!=static_cast<unsigned>(LegacyMode::Exchange) &&
+                    mode!=static_cast<unsigned>(LegacyMode::Historical)))
+      throw std::runtime_error("incompatible stationary legacy checkpoint submode");
+    // The section's binary significand and exponent range describe the
+    // dimensionless optical depth and the extended-precision SI receipts.
+    // Validate them independently of the file envelope before decoding values.
+    if(in.U()!=Extended::digits || in.U()!=static_cast<unsigned>(-kMinimumBinaryExponent) ||
+        in.U()!=Extended::max_exponent)
+      throw std::runtime_error("incompatible B10 checkpoint numeric format");
+    image.legacy=static_cast<LegacyMode>(mode);
+  }
   image.purpose=in.U();
   image.completed=in.U();image.ranks=in.U();image.mover=in.U();image.clock=in.D();
   image.runConfiguration=in.S();image.activeConfiguration=in.S();image.initialization=in.S();image.coefficientFingerprint=in.S();
@@ -473,6 +626,23 @@ Image Decode(const std::string& text) {
   image.stepsInitialized=initialized;
   const auto fluxStatus=FieldLine::FluxTubeState::Deserialize(in.S(),&image.flux);
   if(!fluxStatus.ok())throw std::runtime_error(fluxStatus.message);
+  if(image.legacy!=LegacyMode::None) {
+    image.lines.resize(1);
+    auto& line=image.lines[0];
+    line.owner=in.S();const auto label=in.U();std::memcpy(&line.firstLabel,&label,sizeof label);
+    line.epoch=in.D();line.generation=in.U();
+    if(image.legacy==LegacyMode::Exchange) {
+      image.orbitFrame=in.S();image.stagedExchange.last=GetReceipt(in);
+      image.stagedExchange.completed=image.completed;
+    }
+    image.orbits.resize(in.Count(48));
+    for(auto& row:image.orbits) {
+      row.id=in.U();row.segment=in.U();row.pitch=in.U();row.mesh=in.S();
+      row.depth=GetExtended(in);const auto consumed=in.U();
+      if(consumed>1)throw std::runtime_error("invalid B10 prescribed-request state");
+      row.consumed=consumed;
+    }
+  }
   if(image.material) {
     image.coreCache.epochS=in.D();image.coreCache.validUntilS=in.D();
     image.coreCache.generation=in.U();image.coreCache.eventIdentity=in.S();
@@ -518,7 +688,8 @@ Image Decode(const std::string& text) {
   image.host.adiabaticInitialized=adiabatic;image.host.shockHistoryInitialized=history;image.host.previousShockRadiusM=in.D();
   image.turbulence=GetTurbulence(in);
   const auto lines=in.Count(16);
-  if(image.material&&lines!=image.lines.size())throw std::runtime_error("inconsistent material line tables");
+  if((image.material||image.legacy!=LegacyMode::None)&&lines!=image.lines.size())
+    throw std::runtime_error("inconsistent registered checkpoint line tables");
   image.lines.resize(lines);
   for(auto& line:image.lines) {
     const auto vertices=in.Count(32);line.vertices.resize(vertices);
@@ -682,6 +853,13 @@ T::Status Capture(std::uint64_t completed,Image* image) {
   image->mover=static_cast<std::uint64_t>(SEP::Mover::CurrentProductionMover());
   image->clock=Background::SimulationTimeSeconds();
   image->material=ReducedShock::Enabled();
+  image->legacy=StationaryLegacyMode();
+  const auto* exchange=TurbOwner::B9CheckpointOwner();
+  if(exchange) {
+    if(completed!=exchange->completed)return Error("B10 cut is not the last committed exchange interval");
+    image->orbitFrame=EncodeOrbitFrame(*exchange);
+    image->stagedExchange.last=exchange->last;
+  }
   if(image->material) {
     image->coreCache=ReducedShock::Metadata();
     image->vertexPhase=FL::cFieldLineVertex::SamplingBuffersSwapped();
@@ -712,7 +890,7 @@ T::Status Capture(std::uint64_t completed,Image* image) {
   std::set<long int> pointers;std::set<std::uint64_t> ids;
   for(int l=0;l<FL::nFieldLine;++l) {
     auto& line=FL::FieldLinesAll[l];auto& saved=image->lines[l];const int count=line.GetTotalSegmentNumber();
-    if(image->material) {
+    if(image->material || image->legacy!=LegacyMode::None) {
       saved.owner=line.GetGeometryOwnerIdentity();saved.firstLabel=line.FirstMaterialLabel;
       saved.epoch=line.GeometryEpochS;saved.generation=line.GeometryGeneration;
     }
@@ -740,6 +918,16 @@ T::Status Capture(std::uint64_t completed,Image* image) {
         if(segment->Thread!=PIC::ThisThread||!pointers.insert(p).second)return Error("checkpoint encountered non-owner or cyclic native particle list");
         std::string record(reinterpret_cast<const char*>(PB::GetParticleDataPointer(p)),PB::ParticleDataLength);
         status=ValidateRecord(record,l,s,saved.positions[s],saved.positions[s+1],A::CampaignRandomSeed,&ids);if(!status.ok())return status;
+        if(exchange) {
+          const auto id=Word<std::uint64_t>(record,SEP::Offset::StableParticleId);
+          const auto& catalog=exchange->particles;
+          const auto found=std::lower_bound(catalog.begin(),catalog.end(),id,
+              [](const TurbOwner::B9Particle& entry,std::uint64_t key){return entry.id<key;});
+          if(found==catalog.end()||found->id!=id||found->segment!=s)
+            return Error("B10 live particle lacks an authoritative orbit");
+          image->orbits.push_back({id,static_cast<std::uint64_t>(s),found->pitchState,
+              EncodeOrbitContract(*found),found->opticalDepth,found->requestConsumed});
+        }
         // Links are allocation bookkeeping, never physical particle state.
         // Fixed-line legacy operators retain their semantic traversal order;
         // material records are canonicalized by immutable identity below.
@@ -765,11 +953,144 @@ T::Status Capture(std::uint64_t completed,Image* image) {
     }
   }
   if(pointers.size()!=static_cast<std::size_t>(PB::GetAllPartNum()))return Error("checkpoint refuses unlisted or Cartesian native particles");
+  std::sort(image->orbits.begin(),image->orbits.end(),
+      [](const OrbitHistory& a,const OrbitHistory& b){return a.id<b.id;});
+  return T::Status::Ok();
+}
+
+T::Status ValidateLegacy(const Image& image) {
+  if(image.legacy==LegacyMode::None)return T::Status::Ok();
+  const auto& line=FL::FieldLinesAll[0];
+  const auto& saved=image.lines[0];
+  if(saved.owner!=line.GetGeometryOwnerIdentity()||saved.firstLabel!=line.FirstMaterialLabel||
+      saved.epoch!=line.GeometryEpochS||saved.generation!=line.GeometryGeneration||
+      image.steps[0]!=PIC::ParticleWeightTimeStep::GlobalTimeStep[0]||
+      image.weights[0]!=PIC::ParticleWeightTimeStep::GlobalParticleWeight[0])
+    return Error("B10 checkpoint disagrees with stationary geometry, timestep or weight");
+  // In the stationary deck the registered magnetic flux is an immutable
+  // physical input. V=integral(Phi/|B|) ds, so changing Phi would change
+  // both the scattering coefficients and the reconstructed boundary J.
+  FieldLine::FluxTubeState::State liveFlux;
+  const auto fluxStatus=FluxOwner::CaptureCheckpointState(&liveFlux);
+  if(!fluxStatus.ok())return fluxStatus;
+  if(liveFlux.records.size()!=1||image.flux.records.size()!=1||
+      liveFlux.records[0].magneticFluxWb!=image.flux.records[0].magneticFluxWb)
+    return Error("B10 checkpoint disagrees with stationary magnetic flux [Wb]");
+  if(saved.segments.back().owner!=image.rank) {
+    for(const auto* cache:{&image.integrated,&image.spectral})
+      if(std::any_of(cache->isSet.begin(),cache->isSet.end(),[](char value){return value!=0;}))
+        return Error("B10 incoming-wave cache has a non-owner authority");
+  }
+  const bool spectral=W::WaveNumberResolved::IsActive();
+  const auto* exchange=TurbOwner::B9CheckpointOwner();
+  for(std::size_t index=0;index<saved.segments.size();++index) {
+    const auto& segment=saved.segments[index];
+    const auto totals=WaveBytes(segment,W::CellIntegratedWaveEnergy,2);
+    const auto densities=WaveBytes(segment,W::WaveEnergyDensity,3);
+    const auto volume=FieldLine::FluxTubeGeometry::SegmentVolumeM3(
+        FL::FieldLinesAll[0].GetSegment(static_cast<int>(index)),0);
+    const auto spectrum=spectral ? WaveBytes(segment,W::WaveNumberResolved::SpectralWaveEnergy,
+        2*SEP::Turbulence::LegacyRates::SpectralBins) : std::string();
+    for(int branch=0;branch<2;++branch) {
+      const double total=Word<double>(totals,branch*sizeof(double));
+      const double density=Word<double>(densities,branch*sizeof(double));
+      if(!std::isfinite(total)||total<0||!std::isfinite(density)||density<0)
+        return Error("B10 checkpoint contains invalid magnetic energy or density");
+      if(exchange && (density!=total/volume||
+          (branch!=(exchange->frame.branch>0?0:1)&&total!=0)))
+        return Error("B10 checkpoint has an inconsistent derived legacy wave density");
+      if(spectral) {
+        long double sum=0;
+        const auto bins=SEP::Turbulence::LegacyRates::SpectralBins;
+        for(std::size_t j=0;j<bins;++j) {
+          const auto energy=Word<double>(spectrum,(branch*bins+j)*sizeof(double));
+          if(!std::isfinite(energy)||energy<0)
+            return Error("B10 checkpoint contains an invalid magnetic spectrum");
+          sum+=energy;
+        }
+        // B9 publishes the binary64 total after summing magnetic joules in
+        // bin order. Historical B6 may use a different reduction order.
+        if(std::abs(sum-total)>64*std::numeric_limits<double>::epsilon()*sum)
+          return Error("B10 checkpoint has an inconsistent derived spectral total");
+      }
+    }
+  }
+  if(!exchange)return image.orbits.empty()?T::Status::Ok():Error("historical checkpoint contains B9 orbits");
+  const auto& receipt=image.stagedExchange.last;
+  if(image.orbitFrame!=EncodeOrbitFrame(*exchange)||receipt.toleranceJ<0||
+      receipt.firstParticleRatePerS<0||(receipt.events>0&&receipt.particles==0)||
+      std::abs(receipt.particleJ+2*receipt.magneticJ-receipt.externalHoldingJ)>receipt.toleranceJ)
+    return Error("B10 exchange frame or signed receipt is incompatible");
+  for(std::size_t i=1;i<image.orbits.size();++i)
+    if(image.orbits[i-1].id>=image.orbits[i].id)return Error("duplicate or unordered B10 orbit identity");
+
+  // Join the owner histories to the actual PIC records, with velocity in
+  // m/s and wave-frame p' in kg m/s. The authoritative mesh index must
+  // survive even when binary64 velocity decodes onto the adjacent bin.
+  std::size_t matched=0,expected=0;
+  const auto& catalog=exchange->particles;
+  const auto catalogEntry=[&](std::uint64_t id) {
+    return std::lower_bound(catalog.begin(),catalog.end(),id,
+        [](const TurbOwner::B9Particle& row,std::uint64_t key){return row.id<key;});
+  };
+  // A substituted ID yields both a missing history and an orphan. Check
+  // catalog membership first so the invalid supplied record is identified.
+  for(const auto& history:image.orbits) {
+    const auto spec=catalogEntry(history.id);
+    if(spec==catalog.end()||spec->id!=history.id)
+      return Error("orphan B10 orbit is absent from the immutable catalog");
+  }
+  for(const auto& row:catalog)
+    if(saved.segments.at(row.segment).owner==image.rank)++expected;
+  const bool discrete=exchange->mode==TurbOwner::B9Mode::Coupled||
+      exchange->mode==TurbOwner::B9Mode::FrozenWaves;
+  for(std::size_t segment=0;segment<saved.segments.size();++segment) {
+    for(const auto& record:saved.segments[segment].particles) {
+      const auto id=Word<std::uint64_t>(record,SEP::Offset::StableParticleId);
+      const auto history=std::lower_bound(image.orbits.begin(),image.orbits.end(),id,
+          [](const OrbitHistory& row,std::uint64_t key){return row.id<key;});
+      if(history==image.orbits.end()||history->id!=id)
+        return Error("missing B10 orbit history for a live particle");
+      const auto spec=catalogEntry(id);
+      if(history->segment!=segment||static_cast<std::size_t>(spec->segment)!=segment)
+        return Error("B10 orbit history has the wrong owning segment");
+      if(history->mesh!=EncodeOrbitContract(*spec))
+        return Error("B10 orbit grid differs from the certified mesh or link map");
+      if(history->depth<0)
+        return Error("B10 residual optical depth is negative");
+      if(history->consumed!=(spec->requestId!=0 && image.completed>=spec->requestInterval))
+        return Error("B10 prescribed-request marker disagrees with the committed interval");
+      if(discrete) {
+        if(history->pitch>=spec->mesh.pitch.size())return Error("B10 pitch index is outside the certified mesh");
+        auto* data=reinterpret_cast<PB::byte*>(const_cast<char*>(record.data()));
+        T::OperatorRandomState dmumu;
+        constexpr auto stream=static_cast<int>(A::StochasticOperator::Dmumu);
+        std::memcpy(&dmumu,record.data()+SEP::Offset::OperatorRandomStates+stream*sizeof(dmumu),sizeof(dmumu));
+        if(dmumu.acceptedIntervals!=image.completed)
+          return Error("B10 pitch random stream has an inconsistent committed interval count");
+        SEP::Turbulence::LegacyExchange::Orbit orbit;
+        const auto status=SEP::Turbulence::LegacyExchange::Decode(exchange->frame,
+            {PB::GetVParallel(data),PB::GetVNormal(data)},&orbit);
+        constexpr auto allowance=64*std::numeric_limits<double>::epsilon();
+        if(!status.ok()||std::abs(orbit.pitch-spec->mesh.pitch[history->pitch])>allowance||
+            std::abs(orbit.momentum-spec->mesh.momentum)>allowance*spec->mesh.momentum)
+          return Error("B10 encoded particle disagrees with the wave-frame orbit");
+      } else if(history->pitch!=spec->pitchState || history->depth!=0)
+        return Error("B10 non-diffusing particle has hidden pitch history");
+      ++matched;
+    }
+  }
+  if(matched!=image.orbits.size())
+    return Error("orphan B10 orbit has no matching live owner record");
+  if(matched!=expected)
+    return Error("B10 owner catalog and live particle counts differ");
   return T::Status::Ok();
 }
 
 T::Status Validate(const Image& image,bool replacing=false) {
   const auto allowed=Capability();if(!allowed.ok())return allowed;
+  if(image.legacy!=StationaryLegacyMode())
+    return Error("checkpoint stationary legacy submode differs from requested run");
   if(image.purpose!=static_cast<std::uint64_t>(A::CurrentRunPurpose()))
     return Error("checkpoint run purpose differs; controlled diagnostics cannot become production realizations");
   if(image.rank!=static_cast<std::uint64_t>(PIC::ThisThread)||image.ranks!=static_cast<std::uint64_t>(PIC::nTotalThreads)||
@@ -882,6 +1203,22 @@ T::Status Validate(const Image& image,bool replacing=false) {
       }
       if(!image.material) {
         status=ValidateCurrentVertexPrimitives(saved.vertices[v]);if(!status.ok())return status;
+        if(image.legacy!=LegacyMode::None) {
+          // B10 admits only the stationary deck. Loading a different B, n
+          // or U would invalidate both the frozen rates and the cap geometry.
+          for(const auto* datum:{&FL::DatumAtVertexMagneticField,
+                                &FL::DatumAtVertexPlasmaVelocity,&FL::DatumAtVertexPlasmaDensity}) {
+            double actual[3]={},expected[3]={};
+            auto* vertex=line.GetVertex(v);
+            const std::string live(vertex->GetAssociatedDataBufferPointer(),vertex->AssociatedDataLength());
+            status=ReadVertexPrimitive(live,*datum,datum->length,expected);
+            if(!status.ok())return status;
+            status=ReadVertexPrimitive(saved.vertices[v],*datum,datum->length,actual);
+            if(!status.ok())return status;
+            if(!std::equal(actual,actual+datum->length,expected))
+              return Error("B10 checkpoint changes a stationary plasma primitive");
+          }
+        }
       }
     }
     status=ValidateLineFluxGeometry(image,l);if(!status.ok())return status;
@@ -916,7 +1253,7 @@ T::Status Validate(const Image& image,bool replacing=false) {
   if(occupied<0||capacity<occupied||particles>static_cast<std::size_t>(capacity)||
       (replacing&&particles>static_cast<std::size_t>(capacity-occupied)))
     return Error("checkpoint restore needs spare native capacity for a fully staged replacement population");
-  return T::Status::Ok();
+  return ValidateLegacy(image);
 }
 
 T::Status Agreed(const T::Status& local) {
@@ -995,6 +1332,15 @@ T::Status PrepareReplacement(Image* image) {
   auto status=SourceLifecycle::PrepareNativeRestore(image->source,&image->stagedSource);
   if(!status.ok())return status;
   status=FluxOwner::StageCheckpointRestore(image->flux,&image->stagedFlux);if(!status.ok())return status;
+  if(image->legacy==LegacyMode::Exchange) {
+    image->stagedExchange.particles=TurbOwner::B9CheckpointOwner()->particles;
+    for(const auto& saved:image->orbits) {
+      auto& particles=image->stagedExchange.particles;
+      auto entry=std::lower_bound(particles.begin(),particles.end(),saved.id,
+          [](const TurbOwner::B9Particle& p,std::uint64_t key){return p.id<key;});
+      entry->pitchState=saved.pitch;entry->opticalDepth=saved.depth;entry->requestConsumed=saved.consumed;
+    }
+  }
   if(image->material) {
     // Pool objects are allocated off-line; their pointers never enter the
     // live geometry/table until all ranks have validated the whole restore.
@@ -1094,6 +1440,7 @@ void Commit(Image* image) {
   W::RestoreIntegratedBoundaryCache(&image->integrated);W::WaveNumberResolved::RestoreSpectralBoundaryCache(&image->spectral);
   ShockOwner::RestoreAnalyticShockCache(&image->shock);RestoreHostStepCache(image->host);TurbOwner::RestoreCheckpointCache(&image->turbulence);
   SourceLifecycle::CommitNativeRestore(&image->stagedSource);
+  if(image->legacy==LegacyMode::Exchange)TurbOwner::CommitB9Checkpoint(image->stagedExchange);
   PIC::SimulationTime::SetInitialValue(image->clock);
   Background::SnapshotStore::Instance().RestoreCheckpoint(image->snapshot);
 }
@@ -1231,7 +1578,7 @@ T::Status SaveCollective(const std::string& path,std::uint64_t completed) {
   MPI_Gatherv(count?&bytes[0]:nullptr,count,MPI_CHAR,PIC::ThisThread==0?&gathered[0]:nullptr,
       counts.data(),offsets.data(),MPI_CHAR,0,MPI_GLOBAL_COMMUNICATOR);
   if(PIC::ThisThread==0)try {
-    Writer payload;payload.U(kMagic);payload.U(kSchema);payload.U(PIC::nTotalThreads);
+    Writer payload;payload.U(kMagic);payload.U(Schema(image.legacy));payload.U(PIC::nTotalThreads);
     for(int rank=0;rank<PIC::nTotalThreads;++rank)payload.S(gathered.substr(offsets[rank],counts[rank]));
     std::vector<unsigned char> encoded(payload.bytes.begin(),payload.bytes.end());
     const auto written=PIC::PersistentFormat::WriteAtomic(path,PIC::PersistentFormat::Kind::ParticleRestart,
@@ -1277,11 +1624,18 @@ static T::Status LoadCollectiveImpl(const std::string& path,std::uint64_t* compl
   MPI_Bcast(size?&loadedBytes[0]:nullptr,size,MPI_CHAR,0,MPI_GLOBAL_COMMUNICATOR);
   try {
     Reader input(loadedBytes);
-    if(input.U()!=kMagic||input.U()!=kSchema)throw std::runtime_error("incompatible corrected physics schema");
+    const auto expected=StationaryLegacyMode();
+    if(input.U()!=kMagic||input.U()!=Schema(expected))throw std::runtime_error("incompatible corrected physics schema");
     const auto writers=input.Count(8);
     if(writers==0||writers>static_cast<std::uint64_t>(INT_MAX))throw std::runtime_error("invalid checkpoint writer count");
+    if(expected!=LegacyMode::None&&writers!=static_cast<std::size_t>(PIC::nTotalThreads))
+      throw std::runtime_error("stationary legacy restart requires original MPI rank count");
     std::vector<Image> images;images.reserve(writers);
-    for(std::size_t rank=0;rank<writers;++rank)images.push_back(Decode(input.S()));
+    for(std::size_t rank=0;rank<writers;++rank) {
+      images.push_back(Decode(input.S()));
+      if(images.back().legacy!=expected)
+        throw std::runtime_error("checkpoint stationary legacy submode differs from requested run");
+    }
     input.End();
     if(writers!=static_cast<std::size_t>(PIC::nTotalThreads))staged=RepartitionMaterial(&images);
     else {

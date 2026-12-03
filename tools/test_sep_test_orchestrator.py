@@ -1097,6 +1097,46 @@ class TrackStageCampaigns(Fixture):
     REQUIRED = (("S:receipt", r"S receipt", 1), ("S:callbacks", r"S callbacks", 2),
                 ("S:mutant", r"S mutant detected by", 1))
 
+    def test_b10_requires_resumed_role_and_writer_final(self):
+        key = "integrated-coupled-b1-o1-n1-w1"
+        comparisons = dict.fromkeys(("writer_cut", "save_noninvasive", "reader_cut",
+                                     "writer_final", "reader_final", "checkpoint_unchanged",
+                                     "rate_witness"), True)
+        roles = [{"role": role, "status": "PASS"} for role in ("continuous", "write", "resume")]
+        for omitted in ("resume", "writer_final", "rate_witness"):
+            row = {"check": key, "status": "PASS", "checkpoint_sha256": "a"*64,
+                   "roles": [role for role in roles if role["role"] != omitted],
+                   "comparisons": {name: value for name, value in comparisons.items() if name != omitted}}
+            with self.subTest(omitted=omitted):
+                records = orch.b10_restart_evidence({"results": [row]})
+                self.assertIn((key+":receipt", "ERROR",
+                               "missing restart role or matched cut/final comparison"), records)
+
+    def test_b10_requires_exact_retry_after_load_refusal(self):
+        key = "integrated-replica-refusal-n2"
+        # A native refusal can succeed while leaving state that prevents
+        # restoration of the original cut. Require that separate readback.
+        row = {"check": key, "status": "PASS"}
+        missing = (key+":retry", "ERROR", "missing exact valid-cut retry")
+        self.assertIn(missing, orch.b10_restart_evidence({"results": [row]}))
+        row["retry_matches_cut"] = True
+        self.assertNotIn(missing, orch.b10_restart_evidence({"results": [row]}))
+
+    def test_b10_report_requires_current_binary_and_revision(self):
+        executable = self.out / "amps"
+        executable.write_bytes(b"linked executable")
+        evidence = orch.b10_build_evidence("working-tree", executable)
+        report = {"revision": "working-tree", "executable": str(executable),
+                  "executable_sha256": orch.hashlib.sha256(executable.read_bytes()).hexdigest(),
+                  "executable_unchanged": True,
+                  "fixture_sha256": orch.hashlib.sha256(
+                      (orch.AMPS_ROOT/"srcSEP/test/b10/restart_fixture.json").read_bytes()).hexdigest()}
+        self.assertEqual(evidence(report)[0][1], "PASS")
+        self.assertEqual(evidence(dict(report, fixture_sha256="0"*64))[0][1], "ERROR")
+        self.assertEqual(evidence(dict(report, revision="previous-tree"))[0][1], "ERROR")
+        executable.write_bytes(b"new linked executable")
+        self.assertEqual(evidence(report)[0][1], "ERROR")
+
     def test_verdict_catalog_keeps_worst_and_requires_both_builds(self):
         log = ("PASS S receipt /path/receipt.json\n"
                "PASS S callbacks strict 1.0e-12\n"

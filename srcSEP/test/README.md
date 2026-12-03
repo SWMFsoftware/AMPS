@@ -2223,8 +2223,9 @@ size, and mutation runners must include every declared defect.
 | B7 | `b7-legacy-transport`, `b7-core-mutations`, `b7-transport-mutations`, `b7-native-transport` | the transport source suite; compiled core and reference defects; B7N01 nominal and speed-control matrix (48 cases, 1/2-rank comparisons, unchanged executable) |
 | B8 | `b8-legacy-rates`, `b8-native-rates` | the source suite with its three mutants; B8N01 (76 cases and layout checks) |
 | B9 | `b9-legacy-exchange`, `b9-native-exchange` | the source suite with its six mutants; B9N01 (58 cases including gap occupants and rounded resolved edges, layout agreement) |
+| B10 | `b10-legacy-workflow`, `b10-native-restart` | strict and ASan/UBSan extended-value codec, rounded codec control, B10N01 MPI-only restart and refusal matrix |
 
-The run-tests step also lists B6N01–B9N01. Those Extended descriptors need
+The run-tests step also lists B6N01–B10N01. Those Extended descriptors need
 the runners' fixtures, so run-tests reports them as SKIP; the native steps
 above carry their evidence.
 
@@ -2239,7 +2240,9 @@ MYDIR=... amps`:
 |---|---|
 | B7 cap-overwrite removals (integrated, resolved; recipe in the B7 section) | 12 boundary cases; the mutants must fail the whole-line ledger and cap readback |
 | B9 compiled defects `fixed-host-momentum`, `velocity-only-edge`, `missing-particle-clock` (`b9/plant_native_mutant.py`) | 10 launches that must reach their named assertions |
-| OpenMP build (`Config.pl -openmp=on`) | 24 B9 coupled, frozen and peer-refusal cases on 1/2 ranks and 1/2 workers with exact layout agreement |
+| B10 compiled faults | 36 cases check the writer's live per-particle Dmumu stream, restore depth, stale waves, replayed work, lost consumed markers, early publication, rounded edge selection, non-root owner history and doubled wave payment |
+| OpenMP build (`Config.pl -openmp=on`) | 24 B9 layout cases and eight B10 uninterrupted/unsupported-checkpoint cases on one/two ranks and one/two workers |
+| Pinned schema-5 writer and current operator reader | CP05OF01–CP05OF03 on one and two ranks require schema 5, an unchanged cut file and byte-identical continued state |
 
 FWE22 runs weekly through its `Tier=long` Table blocks (section "Phase A4
 shared cells"). The B9 feedback pilots and the A5 8,192-replica pilot are
@@ -2640,6 +2643,63 @@ python3 -B srcSEP/test/run_b9_native_exchange.py \
 ```
 
 [B9 implementation and exit criteria](../validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
+
+### B10 stationary legacy restart
+
+`B10N01` runs in three isolated native processes per admitted case. The
+continuous run supplies the cut and the next complete host interval. The
+writer saves at the cut and continues from its live state. The reader
+starts with the stationary deck and restores the saved particles, waves
+and owner-local state before advancing. The runner compares the decoded
+live values and the post-cut event times and pitch links. It checks the
+file identity after the writer finishes and requires failed operations to
+preserve the live state and any existing image. The runner compares the
+rank snapshots it can read after a failed role. A written checkpoint
+that disappears or changes is an ERROR. The consumed-request fault must show the
+saved marker changing from one to zero on restore and the host refusing
+the request in the next interval.
+
+The nightly matrix runs 36 triplets and 90 refusal cases. Save probes
+exercise an open host window, a proposal pending on a single owner,
+unjoined mover lists and a drained but uncommitted exchange generation.
+Load probes include CRC-valid changes to the orbit records, frame, grid,
+geometry, purpose, ABI and derived wave data. The ABI probes exercise
+the outer envelope and the schema-6 significand width separately. The
+orbit probes require distinct missing-history, orphan, depth and grid
+refusals. The replica probe changes
+only the non-owner's active-cell copy on two ranks. Each load refusal
+checks that a subsequent valid restore in the same process reproduces
+the original writer's cut on every rank.
+
+The native rate check evaluates the independent B9 slab replay in host
+s⁻¹ at the resumed pitch node fixed by
+`test/b10/restart_fixture.json`. The stale-wave control changes only
+the input magnetic spectrum. The fixture records the stable ID, pitch
+index, both link bins, both rates and their separation. It also fixes
+the two-rank segment map and each owner's active IDs, magnetic bins and
+net work at the cut. For each realized link with fixed wave-frame
+momentum, the represented energy change is `w γ_A v_A p′ (μ₂−μ₁)` in J.
+Its resonant bin receives half the negative change in magnetic J. The
+independent check sums these link contributions and measures the total
+closed-cell residual `ΔK + 2ΔE_B − H` in J. Here `H` is the external
+holding work in the frozen-wave case.
+
+```sh
+make -C srcSEP test-b10-legacy-workflow
+python3 -B srcSEP/test/run_b10_legacy_workflow.py --amps ./amps \
+  --build-revision "$(git rev-parse HEAD)" --ranks 1 2 --workers 1 \
+  --output-dir test_output/srcSEP/b10-new
+```
+
+Use an MPI-only CPU build for restart. The weekly runner reuses the
+OpenMP build for uninterrupted trajectories and checks that the hybrid
+executable refuses both save and load. Its compatibility cases build the
+operator writer from the pinned predecessor in local Git history. The
+current operator reader checks the cut hash and the final continuation
+bytes. Source-level codec controls,
+decoded native snapshots, raw process reports and hashes are reported
+by the separate nightly steps in the placement table.
+[B10 plan](../validation/physics/B10_LEGACY_WORKFLOW_RESTART_PLAN.md)
 
 ### Phase A5 independent reference
 

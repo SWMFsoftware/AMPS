@@ -1,6 +1,8 @@
 #include "sep_b6_native_validation.h"
 
 #include "../coefficient_providers.h"
+#include "../physics_checkpoint.h"
+#include "../physics_checkpoint_state.h"
 #include "../sep.h"
 #include "../transport_common.h"
 #include "../turbulence_production_adapter.h"
@@ -44,6 +46,7 @@ struct Input {
   double count = 0, epsilon = 0, va = 0, initialJ = 0, dt = 0, toleranceJ = 0;
   double kMin = 0, kMax = 0, candidateRate = 0, candidateMass = 0, candidateCharge = 0;
   std::vector<double> fractions;
+  std::string restartRole, checkpoint;
 };
 
 bool All(bool accepted) {
@@ -53,13 +56,14 @@ bool All(bool accepted) {
   return global != 0;
 }
 
-bool ReadInput(const std::string& path, Input& values) {
+bool ReadInput(const std::string& path, Input& values, bool restart) {
   // Both modes consume the same reference bundle. The runner verifies its
   // digest and exports round-trippable decimals, including exact zero bins.
   std::ifstream input(path);
   std::string header, purpose, extra;
   int bins = 0;
-  if (!(input >> header >> purpose) || header != "srcsep-b6-native-v2") return false;
+  if (!(input >> header >> purpose) || header != (restart?"srcsep-b10-history-v1":"srcsep-b6-native-v2"))
+    return false;
   if (purpose == "resolved-same-bin") {
     if (!(input >> values.sameBin) || values.sameBin < 0 || values.sameBin >= W::IsotropicSEP::NK)
       return false;
@@ -87,6 +91,9 @@ bool ReadInput(const std::string& path, Input& values) {
   values.fractions.resize(bins);
   for (double& value : values.fractions)
     if (!(input >> value) || !std::isfinite(value) || value < 0.0) return false;
+  if(restart && (!values.noReplay || !(input>>values.restartRole>>values.checkpoint) ||
+      (values.restartRole!="continuous" && values.restartRole!="write" && values.restartRole!="resume")))
+    return false;
   return !(input >> extra) &&
       std::abs(std::accumulate(values.fractions.begin(), values.fractions.end(), 0.0)-1.0) < 1e-14;
 }
@@ -254,8 +261,31 @@ std::vector<double> CopyWaveEnergies(FL::cFieldLine& line, bool spectral) {
   return values;
 }
 
+bool ObserveHistorical(const std::string& label, FL::cFieldLine& line, bool spectral) {
+  const auto path=GetExecutionContext().artifactDirectory+"/b10-"+label+"-"+
+      std::to_string(PIC::ThisThread)+".txt";
+  std::ofstream out(path);
+  out<<std::setprecision(std::numeric_limits<double>::max_digits10)
+     <<Background::SimulationTimeSeconds()<<' '<<PB::GetAllPartNum()<<'\n';
+  for(double energy:CopyWaveEnergies(line,spectral))out<<energy<<'\n';
+  const auto& ledger=Turbulence::PICAdapter::LastStepLedger();
+  out<<ledger.particleExchangeJ<<' '<<ledger.shockSourceJ<<' '<<ledger.boundaryExchangeJ<<'\n';
+  // The integrated reservoir stores magnetic J. The resolved cache stores
+  // J/m^3 per bin and the cap multiplies by its current volume. Each lives
+  // on the last segment's owner even when the published waves are replicas.
+  for(const auto& cache:{W::CaptureIntegratedBoundaryCache(),SW::CaptureSpectralBoundaryCache()}) {
+    out<<cache.lineCount<<' '<<cache.components;
+    for(char set:cache.isSet)out<<' '<<static_cast<int>(set);
+    for(double energy:cache.values)out<<' '<<energy;
+    for(const auto& bins:cache.spectra)for(double value:bins)out<<' '<<value;
+    out<<'\n';
+  }
+  out.close();
+  return out.good();
+}
+
 bool RunEmptySourceStep(FL::cFieldLine& line, Probe& probe, double endEpochS,
-                        std::ostream& trace, Result& result) {
+                        std::ostream& trace, Result& result,const Input& in) {
   // The first step has joined its workers and consumed a nonzero source.
   // Remove the fixture cohort through the native list and particle-buffer
   // API. Coupling stays on and injection and other wave work stay off. In
@@ -270,9 +300,18 @@ bool RunEmptySourceStep(FL::cFieldLine& line, Probe& probe, double endEpochS,
   }
   int removedTotal = 0;
   MPI_Allreduce(&removed, &removedTotal, 1, MPI_INT, MPI_SUM, MPI_GLOBAL_COMMUNICATOR);
-  if (!All(removedTotal == 2 && PB::GetAllPartNum() == 0 && A::PendingWaveContributionsEmpty()))
+  const bool resumed=in.restartRole=="resume";
+  if (!All(removedTotal == (resumed?0:2) && PB::GetAllPartNum() == 0 && A::PendingWaveContributionsEmpty()))
     return false;
 
+  if(!in.restartRole.empty()&&!resumed) {
+    if(!All(ObserveHistorical("cut",line,probe.spectral)))return false;
+    if(in.restartRole=="write") {
+      const auto status=PhysicsCheckpoint::SaveCollective(in.checkpoint,1);
+      if(!status.ok()) {probe.error=status.message;return false;}
+      if(!All(ObserveHistorical("after-save",line,probe.spectral)))return false;
+    }
+  }
   probe.records.clear();
   probe.reductionCalls = 0;
   probe.observeEmptySource = true;
@@ -280,6 +319,7 @@ bool RunEmptySourceStep(FL::cFieldLine& line, Probe& probe, double endEpochS,
   amps_time_step();
   const auto& ledger = Turbulence::PICAdapter::LastStepLedger();
   const bool unchanged = CopyWaveEnergies(line, probe.spectral) == before;
+  if(!in.restartRole.empty()&&!All(ObserveHistorical("final",line,probe.spectral)))return false;
   const int localRecords = static_cast<int>(probe.records.size());
   int records = 0, nonzeroBins = 0;
   MPI_Allreduce(&localRecords, &records, 1, MPI_INT, MPI_SUM, MPI_GLOBAL_COMMUNICATOR);
@@ -296,7 +336,7 @@ bool RunEmptySourceStep(FL::cFieldLine& line, Probe& probe, double endEpochS,
       Background::SimulationTimeSeconds() == endEpochS);
 }
 
-Result RunNative() {
+Result RunNative(bool restart) {
   Result result;
   const auto context = GetExecutionContext();
   if (context.inputPath.empty()) {
@@ -306,11 +346,12 @@ Result RunNative() {
   }
   result.status = Status::Error;
   Input in;
-  if (!All(ReadInput(context.inputPath, in) && !context.artifactDirectory.empty())) {
+  if (!All(ReadInput(context.inputPath, in, restart) && !context.artifactDirectory.empty())) {
     result.message = "invalid B6 seed bundle or absent artifact destination";
     return result;
   }
   const bool spectral = SW::IsActive();
+  const bool resumed=in.restartRole=="resume";
   const bool sameBin = in.sameBin >= 0;
   if (sameBin && (!spectral || in.fractions[in.sameBin] == 0)) {
     result.message = "same-bin witness requires a populated native spectral bin";
@@ -423,7 +464,7 @@ Result RunNative() {
   // reference V in the scored segment and positive volumes elsewhere.
   FieldLine::FluxTubeGeometry::SetMagneticFluxWb(0, in.field*in.volume/length,
                                                "B6 static homogeneous source fixture", epoch);
-  const auto ownership = line.RegisterGeometryOwner("b6-stationary-source", epoch);
+  const auto ownership = line.RegisterGeometryOwner(restart?"b10-stationary-source":"b6-stationary-source", epoch);
   if (!All(ownership.ok())) {
     result.message = "could not register stationary B6 geometry";
     return result;
@@ -433,9 +474,11 @@ Result RunNative() {
     result.message = sourceLayout.ok() ? "B6 source layout rejected by a peer" : sourceLayout.message;
     return result;
   }
+  if(restart)PIC::SamplingMode=_DISABLED_SAMPLING_MODE_;
 
   const int branch = in.direction < 0 ? 1 : 0;
   auto* last = line.GetSegment(segments-1);
+  if(!resumed) {
   // Start with an explicit nonzero native backward reservoir. Capture it
   // before exact interior seeding, as the standalone driver does. The
   // interior stage and assertion never overwrite the last segment.
@@ -519,6 +562,7 @@ Result RunNative() {
     d[1] = e[1]/volume;
     d[2] = Sum(e) == 0 ? 0 : (e[0]-e[1])/Sum(e);
   }
+  }
 
   auto initial = Branches(probe.cell);
   const auto boundary = Branches(last);
@@ -529,7 +573,8 @@ Result RunNative() {
       okay = okay && spectrum[branch*in.fractions.size()+i] == in.initialJ*in.fractions[i]
                  && spectrum[(1-branch)*in.fractions.size()+i] == 0;
   }
-  if (!All(okay)) { result.message = "exact native B6 staged seed readback failed"; return result; }
+  if (!All(resumed||okay)) { result.message = "exact native B6 staged seed readback failed"; return result; }
+  if(resumed)okay=true;
   // U=0 at all vertices requires all nine entries of grad(U) to vanish.
   // Select the existing controlled derivative path explicitly. The normal
   // Parker radial provider correctly refuses this stationary fixture.
@@ -540,6 +585,16 @@ Result RunNative() {
   if (!All(A::SetDiagnosticWaveObservers(ObserveDeparture, Record, AfterReduction).ok())) {
     result.message = "could not install read-only B6 probes";
     return result;
+  }
+  if(resumed) {
+    Background::PrepareSnapshotForParticleStep();
+    std::uint64_t completed=0;
+    const auto status=PhysicsCheckpoint::LoadCollective(in.checkpoint,&completed);
+    if(!status.ok()||completed!=1) {
+      result.message=status.ok()?"B10 historical cut has the wrong interval":status.message;
+      return result;
+    }
+    if(!All(ObserveHistorical("loaded",line,spectral)))return result;
   }
 
   std::ostringstream trace;
@@ -556,7 +611,7 @@ Result RunNative() {
   const double pi = std::acos(-1.0);
   const double sourcePrefactor = pi*pi*pi*std::pow(omega/in.field,2)/(W::IsotropicSEP::DLNP*in.volume);
   int records = 0;
-  for (int step = 0; step < ((in.crossing || in.noReplay) ? 1 : 2); ++step) {
+  for (int step = 0; !resumed && step < ((in.crossing || in.noReplay) ? 1 : 2); ++step) {
     const std::string metric = step == 0 ? "first_step_" : "second_step_";
     probe.records.clear();
     probe.diffusion.clear();
@@ -853,7 +908,7 @@ Result RunNative() {
   // The second step needs a different oracle once the cohort is removed.
   // Run it even if the first ledger disagrees so source replay and owner
   // publication can be diagnosed separately on the same executable.
-  const bool noReplayOkay = !in.noReplay || RunEmptySourceStep(line, probe, epoch+2*in.dt, trace, result);
+  const bool noReplayOkay = !in.noReplay || RunEmptySourceStep(line, probe, epoch+2*in.dt, trace, result,in);
 
   trace << "0,species,0,0," << probe.mass << ',' << charge << ',' << in.candidateMass << ','
         << in.candidateCharge << ',' << W::IsotropicSEP::M << ',' << W::IsotropicSEP::Q << '\n';
@@ -879,7 +934,7 @@ Result RunNative() {
                 : in.amplifiedExchange ? "native integrated exchange resolves the historical half-payment"
                              : "native source witness reproduced the historical growth-sign discrepancy"
       : !sourceAgrees ? "reduced legacy source disagrees with current mover intervals"
-      : !noReplayOkay ? "empty native step did not have zero source and wave exchange"
+      : !noReplayOkay ? (probe.error.empty()?"empty native step did not have zero source and wave exchange":probe.error)
       : !ledgerAgrees ? "native source-stage ledger disagrees with energy readback on at least one rank"
       : !exchangeOkay ? "native exchange did not resolve the expected bin and historical payment"
       : !probe.error.empty() ? probe.error :
@@ -891,7 +946,8 @@ Result RunNative() {
       in.noReplay ? "two-steps=actual-amps_time_step;second-step-empty-mover-queue" :
       in.crossing ? "one-step=actual-amps_time_step;interior-face-crossing" :
       "two-steps=actual-amps_time_step;moving-population=manufactured-cohort;boundary=step-two-overwrite-witness"};
-  result.metrics.push_back({"joined_mover_records",static_cast<double>(records),(in.crossing || in.noReplay) ? 2.0 : 4.0,">=","count"});
+  result.metrics.push_back({"joined_mover_records",static_cast<double>(records),resumed ? 0 :
+      (in.crossing || in.noReplay) ? 2.0 : 4.0,">=","count"});
   result.metrics.push_back({"first_step_legacy_raw_source",firstRaw,0,in.direction>0?"<":">","native G"});
   result.metrics.push_back({"first_step_reduced_source_relative_error",firstSourceError,sourceTolerance,"<=","dimensionless"});
   if (!in.crossing && !in.noReplay) {
@@ -931,7 +987,8 @@ Descriptor B6NativeDescriptor() {
   d.seedPolicy = "canonical B6 two-node cohort; fixed keyed host streams";
   d.stateIsolation = "one selected callback per fresh process with explicit B6 input";
   d.supportedBuildModes = "fixed analytic CPU field line with one worker, MPI, integrated or legacy spectral owner";
-  d.callback = RunNative;
+  d.callback = [] {return RunNative(false);};
   return d;
 }
+Result RunB10HistoricalRestart() {return RunNative(true);}
 } }

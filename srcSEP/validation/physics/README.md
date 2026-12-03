@@ -92,6 +92,18 @@ The [B9 exchange and feedback plan](B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
 uses both results. It specifies the single-recipient energy transaction,
 the scattering and allocation decisions for a finite ensemble, and
 separate integrated and resolved native closure gates.
+The [B10 workflow and restart plan](B10_LEGACY_WORKFLOW_RESTART_PLAN.md)
+traces the stationary geometry owner, pitch state, residual optical depth
+and wave ledgers through a fresh-process restart in each representation.
+Its three roles compare a continuous run with a writer that saves and
+continues and a reader that resumes from the same cut. Section 1 records
+the project owner's 2026-12-02 approval of all six design decisions and
+the save-and-continue test.
+The [B11 physical benchmark plan](B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
+specifies how to compare native initial wave growth, damping, particle
+streaming and exchanged energy against an independent kinetic solution.
+It gives integrated and resolved storage separate feedback, statistical
+power and batch-refusal gates.
 The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) specifies a
 published spatial slab shape and proposed finite support for the controlled
 deck, with separate nondispersive source tests per branch, grid-invariance

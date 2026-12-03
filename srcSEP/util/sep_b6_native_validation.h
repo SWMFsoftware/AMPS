@@ -6,6 +6,7 @@
 
 namespace SEP { namespace Testing {
 Descriptor B6NativeDescriptor();
+Result RunB10HistoricalRestart();
 } }
 
 #endif

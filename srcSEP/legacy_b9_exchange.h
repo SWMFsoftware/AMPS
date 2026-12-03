@@ -19,6 +19,11 @@ struct B9Particle {
   LegacyExchange::PitchMesh mesh;
   std::size_t pitchState = 0;
   long double opticalDepth = 0;
+  // The opted-in restart workflow consumes this prescribed request with
+  // its energy payment. A zero request ID retains the B9 witness behavior.
+  std::uint64_t requestId = 0;
+  std::uint64_t requestInterval = 0;
+  bool requestConsumed = false;
 };
 
 struct B9Receipt {
@@ -29,15 +34,33 @@ struct B9Receipt {
   long double firstParticleRatePerS = 0; // readback from the actual frozen table
 };
 
+// A validation observer reads the last committed interval's local links.
+// These are derived observations. Resuming regenerates them for the new step.
+struct B9ObservedEvent {
+  std::uint64_t particleId;
+  LegacyExchange::ScatterEvent link;
+};
+
 struct B9Diagnostic {
   LegacyExchange::Frame frame;
   B9Mode mode = B9Mode::PrescribedTransfer;
   std::vector<B9Particle> particles;
   B9Receipt last;
+  std::uint64_t completed = 0;
+  bool restartEnabled = false;
+  bool batchCommitted = true;
+  std::vector<B9ObservedEvent> observedEvents;
+  std::vector<int> observedWorkers;
 };
 
 Transport::Status SelectB9Diagnostic(B9Diagnostic*);
 bool B9DiagnosticActive();
+// Read-only while workers are joined. The checkpoint publishes a fully
+// prepared replacement only after its all-rank readiness vote.
+const B9Diagnostic* B9CheckpointOwner();
+bool B9CheckpointQueuesEmpty();
+bool B9CheckpointQuiescent();
+void CommitB9Checkpoint(B9Diagnostic& prepared) noexcept;
 // Called by native FTE after Load/Prepare, before the conventional pitch kick.
 void StageB9Particle(const Transport::PICAdapter::ParticleContext& before, double durationS);
 // Quiescent wave driver, after PIC worker join. On refusal native particle

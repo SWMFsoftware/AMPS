@@ -27,13 +27,13 @@
     },
     {
       "id": "sep-legacy-native-controls",
-      "title": "srcSEP legacy B7/B9 native controls with their own builds (tools/sep_test_orchestrator.py)",
+      "title": "srcSEP legacy B7/B9/B10 native controls with their own builds (tools/sep_test_orchestrator.py)",
       "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
                   "--output-dir", "{out}/run", "--only", "build", "--only", "legacy-native-controls"],
       "env": {"MAKEFLAGS": "-j{jobs}"},
       "jobs": 16,
       "time_limit_min": 120,
-      "note": "the nightly srcSEP runner runs the nominal B6-B9 native matrices against its one MPI-only executable; these controls need six more native builds, each in a private copy of the configured workspace (srcSEP/test/run_legacy_native_controls.py): the two B7 cap-overwrite removals (12 cases), the three B9 compiled defects fixed-host-momentum, velocity-only-edge and missing-particle-clock (10 launches that must reach their named assertions) and an OpenMP build for the B9 one-/two-worker layouts (24 cases). Decided 2026-12-02 (SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md section 2).",
+      "note": "The nightly srcSEP runner uses one MPI-only executable for the nominal B6-B10 matrices. The weekly driver builds isolated variants for 12 B7 cap-overwrite cases, 10 B9 fault cases and 36 B10 fault cases. One OpenMP build serves 24 B9 and eight B10 layout and refusal cases. A separate operator reader restores schema-5 cuts from the pinned predecessor on one and two MPI ranks.",
       "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
       "families": "sep-long",
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
