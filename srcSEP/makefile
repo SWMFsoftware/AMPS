@@ -735,10 +735,15 @@ test-b6-legacy-reference:
 	python3 -B validation/physics/b6_legacy_closure_reference.py verify
 
 .PHONY: test-b7-legacy-transport test-b8-legacy-rates test-b9-legacy-exchange test-b10-legacy-workflow
-.PHONY: test-b11-legacy-benchmark
+.PHONY: test-b11-legacy-benchmark test-b12-paired-models
 B11_PYTHON ?= /usr/bin/python3
 test-b11-legacy-benchmark:
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B validation/physics/b11_legacy_benchmark_reference.py verify
+
+B12_REPORT_DIR ?=
+test-b12-paired-models:
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/run_b12_paired_models.py --suite source $(if $(B12_REPORT_DIR),--output-dir "$(B12_REPORT_DIR)")
+	$(B11_PYTHON) -B test/run_b12_resonance_probe.py
 
 test-b7-legacy-transport:
 	sh test/run_b7_legacy_transport_tests.sh
@@ -924,7 +929,7 @@ test-stage13-cases: require-sep-executable
 # internal parallel build through its native target.
 # These deterministic source gates run in the normal development regression.
 # The MPI matrices have separate input protocols and a compiled native model.
-test: test-b7-legacy-transport test-b8-legacy-rates test-b9-legacy-exchange test-b10-legacy-workflow test-b11-legacy-benchmark
+test: test-b7-legacy-transport test-b8-legacy-rates test-b9-legacy-exchange test-b10-legacy-workflow test-b11-legacy-benchmark test-b12-paired-models
 test: test-swcme-relocation-unit test-cli-unit test-reduced-shock-background-unit test-initialization-unit test-state-unit test-geometry-source-unit test-mover-api-unit test-field-line-scope-unit test-transport-common-unit test-parker-unit test-fte-dmumu-unit test-fte-mfp-unit test-coefficients-unit test-turbulence-core-unit test-reproducibility-unit test-wp01-wp10-unit test-wp11-wp20-unit test-wp21-wp30-unit test-wp31-wp41-unit test-python-runner-unit test-cv01-unit test-acceptance-unit test-documentation-unit require-sep-executable
 	@"$(SEP_EXECUTABLE)" --list-tests >/dev/null
 	@$(MAKE) test-stage13-cases SEP_EXECUTABLE="$(SEP_EXECUTABLE)"

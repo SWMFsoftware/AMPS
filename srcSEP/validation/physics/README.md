@@ -122,6 +122,23 @@ to pitch refinement and compares the live and frozen arm work with the
 The implicit weekly integrator uses the sparse Jacobian of the pitch and
 wave currents. The nightly source suite compares it with the explicit
 integrator on the nonlinear resolved history.
+The [B12 paired comparison plan](B12_PAIRED_MODEL_COMPARISON_PLAN.md)
+specifies a common proton shell, how to sum four-spectrum helicities on the
+legacy physical band, and how to compare signed particle work with the
+independent prediction for each model. It proposes wave-number-resolved
+legacy storage first and integrated storage second. The paired native
+scores await stationary four-spectrum admission, including thermal
+inputs and domain limits, and the corresponding independent verdicts.
+The plan derives the integrated feedback discrepancy from onset,
+sets a sizing rule for early energy or work cuts, and proposes a
+two-hour weekly limit with the powered paired row skipped pending
+feasibility. The [B12 sizing receipt](b12_paired_sizing_receipt.json)
+records the B11 values and source hashes alongside the onset quadrature.
+The [paired reference](b12_paired_reference.py) solves the one-branch
+pitch equation on a common mesh with both native wave grids represented.
+The [B12 fixture](b12_paired_model_fixture.json) pins source inputs and
+records the unresolved native prerequisites. Reproduce the source
+checks with `make -C srcSEP test-b12-paired-models`.
 The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) specifies a
 published spatial slab shape and proposed finite support for the controlled
 deck, with separate nondispersive source tests per branch, grid-invariance

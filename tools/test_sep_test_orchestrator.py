@@ -1295,10 +1295,10 @@ class TrackStageCampaigns(Fixture):
         source = ["fwe22-layout-checker", "fwe-a3-mutations", "fwe-a4-mutations", "a5-reference",
                   "swcme-material-routine", "swcme-material-sanitized", "swcme-material-mutations",
                   "material-background-sanitized", "b6-legacy-reference", "b7-legacy-transport",
-                  "b8-legacy-rates", "b9-legacy-exchange", "b7-core-mutations",
+                  "b8-legacy-rates", "b9-legacy-exchange", "b12-paired-models", "b7-core-mutations",
                   "b7-transport-mutations"]
         native = ["b6-native-witness", "b6-native-guards", "b7-native-transport",
-                  "b8-native-rates", "b9-native-exchange"]
+                  "b8-native-rates", "b9-native-exchange", "b12-smoke-readiness"]
         for name in source + native + ["legacy-native-controls"]:
             self.assertIn(name, names)
         # Native matrices need the build and run before the registry sweep.
@@ -1313,6 +1313,16 @@ class TrackStageCampaigns(Fixture):
         long = json.loads((_HERE.parent / "utility/nightly/runners.long.json").read_text())
         runner = next(r for r in long["runners"] if r["id"] == "sep-legacy-native-controls")
         self.assertEqual(runner["command"][-4:], ["--only", "build", "--only", "legacy-native-controls"])
+        self.assertEqual(runner["results"]["reader"], "sep-orchestrator-json")
+
+    def test_b12_weekly_reports_prerequisites_without_a_build(self):
+        step = orch.b12_readiness_step(self.out, "weekly", "a"*40)
+        self.assertTrue(step.extended and step.long)
+        self.assertNotIn("--amps", step.commands[0])
+        long = json.loads((_HERE.parent / "utility/nightly/runners.long.json").read_text())
+        runner = next(r for r in long["runners"] if r["id"] == "sep-b12-weekly-readiness")
+        self.assertEqual(runner["command"][-4:], ["--only", "b12-weekly-reference", "--only", step.name])
+        self.assertTrue(orch.b12_weekly_reference_step(self.out).extended)
         self.assertEqual(runner["results"]["reader"], "sep-orchestrator-json")
 
 

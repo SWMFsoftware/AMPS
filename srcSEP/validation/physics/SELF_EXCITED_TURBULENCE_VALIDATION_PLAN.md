@@ -726,6 +726,13 @@ linked tests, not only these cases.
   choices before comparing results. The independent analytical, numerical,
   conservation, and native gates in Track A control production qualification.
 
+The [B12 implementation plan](B12_PAIRED_MODEL_COMPARISON_PLAN.md) proposes
+the stationary B11 shell, first against resolved legacy storage, then against
+integrated storage. It specifies how to admit the same native background,
+align the physical band, project the four magnetic arrays and distinguish a
+predicted closure difference from an implementation error. Each pairing has
+its own predecessor and sign-off record.
+
 ### 6.5 Independent legacy validation and exit gates
 
 **Scope and status.** B6 closed for both legacy representations on

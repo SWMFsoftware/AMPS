@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "domain": "stationary-proton-slab-fte-dmumu",
+  "cell": "stationary-interior",
+  "units": {"time": "s", "energy": "magnetic J", "work": "J", "wavenumber": "rad/m"},
+  "frame": "plasma-rest",
+  "source_inputs": {
+    "b11_legacy_benchmark_fixture.json": "6b2069b2d7954fd531dfc5b6735515fc2d35cd71478a79a8d8827ec9c4167bf3",
+    "b11_legacy_benchmark_reference.json": "53aaf103b491130ae69edc55e01079bd1335b053515ee0d50d32c0445a86e7e4",
+    "b12_paired_sizing_receipt.json": "e0de80d79bd15ab985f294cde982c5007ae84c4fd9653ea2c52b5d14f7caf51b"
+  },
+  "candidate_bins": 128,
+  "reference": {
+    "density_per_m3": 250,
+    "short_cuts_s": [0.5, 1, 2],
+    "early_cuts_s": [50, 100, 400],
+    "speed_nodes": 32,
+    "pitch_subdivisions": [1, 2, 4],
+    "onset_moment_relative_allowance": 0.0002,
+    "short_time_relative_allowance": 0.004,
+    "minimum_pitch_order": 1.7,
+    "maximum_closed_ledger_j": 1e-11
+  },
+  "full_window_reference": {
+    "cuts_s": [600, 1200, 2400],
+    "pitch_subdivisions": [1, 2],
+    "legacy_reference_relative_allowance": 0.003
+  },
+  "native_layouts": [1, 2],
+  "native_cuts_s": null,
+  "native_seeds": null,
+  "thermal_state": null,
+  "wave_domain_limits": null,
+  "physical_margins": null,
+  "weekly_budget_s": 7200,
+  "weekly_slots": 8,
+  "prerequisites": {
+    "track-a-native": {"status": "open", "reason": "signed Track A native exchange, growth, localization and feedback evidence pending"},
+    "stationary-a": {"status": "open", "reason": "stationary four-spectrum native exchange and exact slab initialization unavailable"},
+    "thermal-domain": {"status": "open", "reason": "ion and electron temperatures or a qualified cold-plasma contract and wave-domain limits pending"},
+    "b11-resolved": {"status": "open", "reason": "signed B11 wave-number-resolved verdict pending"},
+    "b11-integrated": {"status": "open", "reason": "signed B11 integrated verdict pending"},
+    "paired-deck": {"status": "open", "reason": "paired native cuts, seeds and physical margins pending"},
+    "budgeted-feedback": {"status": "open", "reason": "powered paired feedback design with bounded bias and refusals within 120 minutes pending"}
+  }
+}

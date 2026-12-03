@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "scope": "B12 planning estimates from archived B11 work and independent onset quadrature",
+  "generator_sha256": "402abb5ce017fe3545eee37b69fa08e0d2566bba8b67bca761baf87b6605bb10",
+  "sources": {
+    "refinement": {
+      "local_archive": "test_output/srcSEP/b11-review/refinement-final.json",
+      "sha256": "34cf916da063691287c3b6cb1c57d0258b60796d678934075e8f5597b05d48e8"
+    },
+    "statistics": {
+      "local_archive": "test_output/srcSEP/b11-review/statistics-replay-final.json",
+      "sha256": "9a1da9e09e2c444f91af68c3f013bf8e57fe1953803e48a1fc5910b629402793"
+    }
+  },
+  "b11_refinement_dependencies_sha256": {
+    "b11_legacy_benchmark_fixture.json": "6b2069b2d7954fd531dfc5b6735515fc2d35cd71478a79a8d8827ec9c4167bf3",
+    "b6_legacy_fixture.json": "67d3886cd739e85535628110ac17aad4e2c8478daac8428e9f6d417fdcf06443",
+    "b6_legacy_slab_fixture.json": "d0b39d35e85a0a72b514f588feb371370849822fde69f2b150c06b10f97f2f0f",
+    "b6_legacy_closure_candidate.json": "b9bb457786668e0f69d73facf0ae1d34fc6bc14878b739bfcbc8da88c7c7022d",
+    "b8_legacy_rates_reference.json": "1c30766e881eadf8a61469518c1d1f5adde2e386550f82a9f0db0b5d0742ce08",
+    "b11_b9_archive_anchor.json": "0f1a5dfb3be9fb572051fa615d0b70ea408d4763ab2f62c7bf09df0f0c8a3842",
+    "b9_feedback_preflight.py": "521a72ed6c510ec4b7882e482dbf5dbcc4211d77c62b858dbb47db60e05e023e",
+    "b11_legacy_benchmark_reference.py": "bea9f2a20274b46cdf973b4c951561baf148a63ec2479c2b194f873fd355cdf1"
+  },
+  "density_per_m3": 250,
+  "duration_s": 2400,
+  "matched_native_host_step_s": 100,
+  "contrasts_live_minus_frozen_particle_work_j": {
+    "growth": {
+      "integrated_continuous_j": -0.0006314921916842006,
+      "integrated_matched_native_mesh_j": -0.0006069748426558302,
+      "resolved_128_equal_harmonic_j": -0.0026618280932526814,
+      "resolved_512_equal_harmonic_j": -0.0026797152332936197
+    },
+    "damping": {
+      "integrated_continuous_j": -0.000623476211522582,
+      "integrated_matched_native_mesh_j": -0.0005999679475036587,
+      "resolved_128_equal_harmonic_j": -0.002521720510911818,
+      "resolved_512_equal_harmonic_j": -0.002536551838702883
+    }
+  },
+  "pilot_representatives_per_node": 60,
+  "sizing_at_90_percent_upper_variance_on_eight_slots": {
+    "growth": {
+      "sample_scaled_variance_j2": 0.0001581513670855237,
+      "count_adjusted_variance_upper_j2": 9.887008987944681e-06,
+      "pairs_at_upper_variance": 369,
+      "wall_hours_at_upper_variance_on_eight_slots": 2.4852921846271103
+    },
+    "damping": {
+      "sample_scaled_variance_j2": 0.000536529702821453,
+      "count_adjusted_variance_upper_j2": 1.0455749537910724e-05,
+      "pairs_at_upper_variance": 401,
+      "wall_hours_at_upper_variance_on_eight_slots": 2.3530032478010456
+    }
+  },
+  "growth_arm_diagnostics": {
+    "accepted_pairs": 4,
+    "arms": {
+      "feedback-growth": {
+        "mean_j": -0.035753300014583135,
+        "n": 4,
+        "variance_j2": 4.9735658512432453e-05,
+        "standard_error_j": 0.0035261756377282334,
+        "matched_reference_j": -0.05346297482988426,
+        "continuum_reference_j": -0.053451256167138916,
+        "mean_minus_matched_j": 0.017709674815301127,
+        "signed_t": 5.022346200177007,
+        "conditioned_on_acceptance": false,
+        "two_sided_p": 0.015205360272073405,
+        "holm_p": 0.18246432326488085
+      },
+      "feedback-growth-frozen": {
+        "mean_j": -0.03613631854188717,
+        "n": 4,
+        "variance_j2": 5.899067984442782e-05,
+        "standard_error_j": 0.0038402695167275634,
+        "matched_reference_j": -0.05285599998722843,
+        "continuum_reference_j": -0.052819763975454716,
+        "mean_minus_matched_j": 0.016719681445341264,
+        "signed_t": 4.35377813263188,
+        "conditioned_on_acceptance": false,
+        "two_sided_p": 0.02238614595656262,
+        "holm_p": 0.24624760552218883
+      }
+    }
+  },
+  "candidate_onset": {
+    "four_spectrum_candidate": {
+      "mean_fractional_energy_rate_per_s": 1.3758867711191e-05,
+      "rate_square_mean_per_s2": 7.171015013398423e-10,
+      "feedback_rate_second_moment_ratio": 3.788045978312903
+    },
+    "legacy_resolved": {
+      "mean_fractional_energy_rate_per_s": 1.3757407024529113e-05,
+      "rate_square_mean_per_s2": 7.145035312274177e-10,
+      "feedback_rate_second_moment_ratio": 3.775123872492246
+    },
+    "legacy_integrated_ratio": 1.0
+  }
+}

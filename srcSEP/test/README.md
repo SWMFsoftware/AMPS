@@ -2225,6 +2225,7 @@ size, and mutation runners must include every declared defect.
 | B9 | `b9-legacy-exchange`, `b9-native-exchange` | the source suite with its six mutants; B9N01 (58 cases including gap occupants and rounded resolved edges, layout agreement) |
 | B10 | `b10-legacy-workflow`, `b10-native-restart` | strict and ASan/UBSan extended-value codec, rounded codec control, B10N01 MPI-only restart and refusal matrix |
 | B11 | `b11-legacy-benchmark`, `b11-native-benchmark` | independent slab power and short kinetic histories, then B11N01 one/two-rank FTE and raw particle/wave audits |
+| B12 | `b12-paired-models`, `b12-smoke-readiness` | independent paired reference, conservative readbacks, strict and ASan/UBSan RC sign/debit probes and a compiled L/R swap. Native case catalog and prerequisites checked separately. |
 
 The run-tests step also lists B6N01–B11N01. Those Extended descriptors need
 the runners' fixtures, so run-tests reports them as SKIP; the native steps
@@ -2756,6 +2757,38 @@ approved bias, refusal probability and power bounds fit the complete
 weekly invocation. Full-matrix qualification and the cascade disposition
 remain separate from these checks.
 [B11 implementation and closure criteria](../validation/physics/B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
+
+### B12 paired turbulence reference
+
+Run the independent source suite and the compiled RC control via
+`make -C srcSEP test-b12-paired-models`. Set `B12_REPORT_DIR` to retain
+the detailed source metrics. The stationary reference advances each
+connected pitch interval in host time via `∂t H = −∂μ Jμ`, with
+`Jμ = −D′ ∂μ(aH)` and `a = dt′/dt`. A link's magnetic payment is
+`−V γ_A v_A p′ Jμ Δμ/2` in J/s. A evolves an independent magnetic bin
+on each pitch side, resolved B evolves branch bins with their prescribed
+within-bin shape, and integrated B evolves one branch total. All three
+share the same pitch cut points. The suite checks initial power, the
+short-time feedback coefficient, independent work and magnetic ledgers,
+and conservative L/R projection. The native RC checks verify the selected
+helicity at edges and the actual elastic proposal's debit owner. They run
+without starting PIC.
+
+```sh
+python3 -B tools/sep_test_orchestrator.py --app srcsep \
+  --only b12-paired-models --only b12-smoke-readiness \
+  --only b12-weekly-reference --only b12-weekly-readiness \
+  --output-dir test_output/srcSEP/b12
+```
+
+The readiness reports enumerate 104 bounded cases and 16 powered cases.
+They check every key, units, frame, evidence scope and declared reason.
+Both matrices remain SKIP while the stationary Track A transaction,
+thermal domain, paired deck and signed B11 records are pending. The long
+routine runs the independent 2400 s history and the weekly prerequisite
+check without a build. The 120-minute limit applies to the future
+qualified native campaign.
+[B12 plan](../validation/physics/B12_PAIRED_MODEL_COMPARISON_PLAN.md)
 
 ### Phase A5 independent reference
 

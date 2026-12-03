@@ -52,6 +52,18 @@
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
     },
     {
+      "id": "sep-b12-weekly-readiness",
+      "title": "srcSEP B12 independent full-window reference and paired feedback prerequisite check",
+      "workspace": "plain",
+      "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
+                  "--output-dir", "{out}/run", "--only", "b12-weekly-reference", "--only", "b12-weekly-readiness"],
+      "time_limit_min": 20,
+      "note": "Runs the two-sign 2400 s independent reference and checks the complete powered case list. Reports named native SKIPs while prerequisites are open. The planned 120-minute linked campaign requires a measured and approved design.",
+      "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
+      "families": "sep-long",
+      "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
+    },
+    {
       "id": "legacy-long",
       "kind": "makefile",
       "manifest_target": "test_long_manifest",

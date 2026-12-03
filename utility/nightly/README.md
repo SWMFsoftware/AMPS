@@ -120,11 +120,12 @@ Run=
 
 **Another application's test program** joins the long routine as a runner entry in `runners.long.json` (same
 fields as in `runners.json`, ORCHESTRATOR.md section 2; runner ids must differ from the nightly's), with its
-results in a family of the group `long`. `runners.long.json` holds four runners now: `sep-event-inputs-long`
+results in a family of the group `long`. `runners.long.json` includes `sep-event-inputs-long`
 (the srcSEP event-input check), `sep-legacy-native-controls` (srcSEP orchestrator step
 `legacy-native-controls`: the legacy B7/B9/B10 native controls that need their own builds),
 `sep-b11-weekly-benchmark` (B11 independent reference refinement and MPI finite-weight sizing, with a
-120-minute end-to-end limit), and `legacy-long`: the
+120-minute end-to-end limit), `sep-b12-weekly-readiness` (independent 2400 s reference and native
+prerequisite checks, with a 20-minute limit), and `legacy-long`: the
 built-in Makefile.test runner with `"manifest_target": "test_long_manifest"`.
 
 **Where and when it runs** is the `routines` object of a machine file; a machine without it does not run the

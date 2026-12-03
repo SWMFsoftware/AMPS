@@ -1518,11 +1518,10 @@ B8_NATIVE_CASES = 76
 B9_NATIVE_CASES = 58
 
 
-def b11_contract():
-    """Import the stdlib-only manifest so listing steps needs no SciPy."""
-    name = "b11_benchmark_contract"
+def stage_contract(name: str):
+    """Import a stdlib-only campaign manifest for step discovery."""
     if name not in sys.modules:
-        path = AMPS_ROOT / "srcSEP/test/b11_benchmark_contract.py"
+        path = AMPS_ROOT / "srcSEP" / "test" / (name + ".py")
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
@@ -1530,10 +1529,39 @@ def b11_contract():
     return sys.modules[name]
 
 
+def b11_contract():
+    return stage_contract("b11_benchmark_contract")
+
+
 def b11_report(suite: str, directory: Path, revision: str) -> Reader:
     return reader_campaign_json(directory / "results.json", expected=None,
         extra=lambda payload: b11_contract().campaign_evidence(
             payload, suite, revision, AMPS_ROOT / "amps"))
+
+
+def b12_readiness_step(out: Path, suite: str, revision: str) -> Step:
+    name = f"b12-{suite}-readiness"
+    directory = out / name
+    contract = stage_contract("b12_paired_contract")
+    runner = "srcSEP/test/run_b12_paired_models.py"
+    return Step(name, f"B12 {suite} prerequisite and exact case inventory",
+                [[sys.executable, "-B", runner, "--suite", suite, "--build-revision", revision,
+                  "--output-dir", str(directory)]],
+                reader=reader_campaign_json(directory / "results.json", expected=None,
+                    extra=lambda payload: contract.check_native_report(
+                        payload, contract.FIXTURE, suite, revision, [1, 2])),
+                runner=runner, long=suite == "weekly", extended=suite == "weekly")
+
+
+def b12_weekly_reference_step(out: Path) -> Step:
+    name = "b12-weekly-reference"
+    runner = "srcSEP/test/run_b12_paired_models.py"
+    return Step(name, "B12 full-window independent wave-grid and work comparison",
+                [["/usr/bin/python3", "-B", runner, "--suite", "source",
+                  "--case", "full-window-reference", "--output-dir", str(out / name)]],
+                reader=reader_required_verdict_lines(
+                    (("B12:full-window-reference", "B12 full-window-reference$", 1),), exact=True),
+                runner=runner, long=True, extended=True, env={"OPENBLAS_NUM_THREADS": "1"})
 
 
 def stage_source_steps(out: Path) -> List[Step]:
@@ -1634,6 +1662,13 @@ def stage_source_steps(out: Path) -> List[Step]:
         legacy_source("B11", "test-b11-legacy-benchmark",
                       tuple((f"B11:{case}", rf"B11 {case}$", 1)
                             for case in b11_contract().SOURCE_CASES), exact=True),
+        Step("b12-paired-models", "B12 independent kinetic references and compiled RC probes",
+             [["make", "-C", "srcSEP", "test-b12-paired-models",
+               f"B12_REPORT_DIR={out / 'b12-paired-models'}"]],
+             reader=reader_required_verdict_lines(tuple((f"B12:{case}", rf"B12 {case}$", 1)
+                for case in (*stage_contract("b12_paired_contract").SOURCE_CASES,
+                             "rc-strict", "rc-sanitized", "rc-swap")), exact=True),
+             runner="srcSEP/makefile test-b12-paired-models"),
         Step("b7-core-mutations",
              "B7: compiled turbulence-core defects must FAIL their named transport assertion",
              [["python3", "-B", str(b7_core), str(out / "b7-core-mutations"), "--jobs", "4"]],
@@ -1707,6 +1742,7 @@ def stage_native_steps(out: Path) -> List[Step]:
                "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"]],
              reader=b11_report("smoke", b11_dir, revision),
              runner="srcSEP/test/run_b11_legacy_benchmark.py", env=env),
+        b12_readiness_step(out, "smoke", revision),
     ]
 
 
@@ -2179,6 +2215,8 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
         # native builds for compiled defects and the OpenMP worker layouts.
         legacy_native_controls_step(out),
         b11_weekly_step(out),
+        b12_weekly_reference_step(out),
+        b12_readiness_step(out, "weekly", source_revision()),
         Step("orchestrator-selftest",
              "self-test of this orchestrator's result readers and log extraction",
              [["python3", SELFTEST]], reader=read_unittest, runner=SELFTEST),

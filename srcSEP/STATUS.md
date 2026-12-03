@@ -1,6 +1,6 @@
 # srcSEP development status
 
-Last updated: **2026-12-02**. This file tracks the active implementation of
+Last updated: **2026-12-03**. This file tracks the active implementation of
 both DOCX plans and their corrective proposal. **The full development and
 validation program is not complete.** A passing software or isolated-physics
 test does not qualify an unimplemented production path.
@@ -731,6 +731,56 @@ The complete physical verdict still needs an approved powered design,
 evolved spectral-power comparison, discriminating harmonic test, compiled
 fault and sanitizer matrix, fixed-total spectral rearrangement, and the
 remaining Jokipii and stochastic-null criteria.
+
+**B12 planning, 2026-12-02.** Both native paired comparisons are pending.
+The proposed first case uses B11's stationary proton shell. A6 targets a
+moving Stage 12 tube, so the stationary four-spectrum path and slab seed
+need their own admission. The two physical band edges fall inside legacy
+bins 6 and 40. The plan proposes placing A's outer bin edges at those cuts
+and conservatively accumulating both helicities into the legacy reporting
+bins. The largest relative initial projection difference is about
+`0.0999%` in bin 39. From onset the four-spectrum feedback contrast
+is about 3.79 times the integrated contrast in the continuous equations.
+At 2400 s the B11 fine-grid proxy gives a discrepancy of about `2e−3 J`
+for integrated storage and `1.5–1.8e−5 J` for resolved storage. The plan
+sizes early energy or work cuts separately from the feedback contrast.
+The cited B11 inputs and onset moments are pinned in the
+[B12 sizing receipt](validation/physics/b12_paired_sizing_receipt.json).
+The proposed first scope scores
+deterministic onset, mapping, ledger and bounded controls. Powered
+paired feedback defaults to SKIP under the weekly two-hour limit.
+Native scoring also needs approved ion and electron temperatures or a
+qualified cold-plasma contract, quantitative wave-domain limits, and
+the corresponding signed Track A and B11 verdicts. [B12 implementation plan](validation/physics/B12_PAIRED_MODEL_COMPARISON_PLAN.md)
+
+**B12 development, 2026-12-03.** The source comparator conserves magnetic
+joules while projecting the two helicities onto the clipped legacy grid.
+It validates both wave owners' identities and reconstructs particle work
+from momenta. The deterministic reference solves the three storage laws
+on a common pitch mesh for growth and damping. The source pitch onset
+orders are 1.997–2.001 and the largest independently reconstructed
+ledger residual is below `7e−17 J`. The largest first-cut relative
+deviation from the quadratic feedback coefficient is 0.3911%.
+The strict and ASan/UBSan RC probes pass for both propagation branches,
+both line orientations, the shared and outer edges, and the gap. The
+compiled helicity-selection swap fails both branch assertions.
+The nightly source target passed 11/11 in 214 s with GCC 9.4.0 for the
+compiled checks. The nightly and weekly prerequisite reports enumerate
+104 bounded and 16 powered native rows, all SKIP. There is no stationary four-spectrum
+host exchange or slab seed admission, and the thermal/domain, native
+deck and predecessor decisions are open.
+The independent 2400 s reference passed in 118 s under Python 3.8.10
+and SciPy 1.10.1. The A-minus-legacy feedback contrasts were
+`−1.727e−5 / −1.424e−5 J` for resolved storage and
+`−2.047e−3 / −1.912e−3 J` for integrated storage (growth / damping).
+The largest relative legacy contrast difference against the archived
+B11 reference was 0.0672%. These are predictions for deck review.
+The B6–B11 source regression passed 46/46 and the orchestrator self-tests
+passed 70/70 on the development tree based on `c18cb63`.
+[Nightly source and prerequisite evidence](../test_output/srcSEP/b12-development/nightly-final/run_all_test.json) ·
+[Weekly reference and prerequisite evidence](../test_output/srcSEP/b12-development/weekly-final/run_all_test.json) ·
+[Predecessor source regression](../test_output/srcSEP/b12-development/predecessor-source/run_all_test.json) ·
+[Test commands](test/README.md#b12-paired-turbulence-reference)
 
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved
