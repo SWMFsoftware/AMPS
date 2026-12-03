@@ -49,18 +49,57 @@ def request(directory,role,prefix,operator=False):
     path=directory/'fixture.args';path.write_text(text);return path
 
 
+# utility/CheckMacro.pl (enabled by default, ampsConfig.pl) copies application
+# sources into build/main and inserts, before each preprocessor line that
+# tests macros, a guard block of exactly this form (generate_check_block):
+#   <indent>/* AMPS_CHECKMACRO_BEGIN */
+#   <indent>#ifndef MACRO
+#   <indent>#error "AMPS: MACRO is used in a preprocessor expression but is not defined"
+#   <indent>#endif                                   (repeated per macro, >= 1)
+#   <indent>/* AMPS_CHECKMACRO_END */
+# with the indentation and newline style of the line it precedes. Such a
+# block can only stop compilation; it defines nothing and emits no code. The
+# pattern ties each #error to its own #ifndef macro and one indent/newline.
+CHECKMACRO_GUARD_BLOCK=re.compile(
+    rb'^(?P<i>[ \t]*)/\* AMPS_CHECKMACRO_BEGIN \*/(?P<n>\r?\n)'
+    rb'(?:(?P=i)#ifndef (?P<m>[A-Za-z_][A-Za-z0-9_]*)(?P=n)'
+    rb'(?P=i)#error "AMPS: (?P=m) is used in a preprocessor expression but is not defined"(?P=n)'
+    rb'(?P=i)#endif(?P=n))+'
+    rb'(?P=i)/\* AMPS_CHECKMACRO_END \*/(?P=n)',re.M)
+
+
+def without_checkmacro_guards(generated):
+    """Return generated source bytes with only CheckMacro guard blocks removed.
+
+    The identity gate below must hold for a default (CheckMacro-on) build, as
+    the nightly makes; it previously demanded raw byte equality and so could
+    never run there (nightly 2026-11-22 onwards). Nothing else is normalized:
+    no whitespace, prefix or token rewriting (unlike the broader sibling
+    runner normalization). Any marker text that is not part of an exact guard
+    block remains a mismatch, so a hand-edited or malformed block, or code
+    placed between markers, still fails.
+    """
+    stripped=CHECKMACRO_GUARD_BLOCK.sub(b'',generated)
+    demand(b'AMPS_CHECKMACRO' not in stripped,'generated source has a CheckMacro marker outside an exact guard block')
+    return stripped
+
+
 def build_identity(build):
     """Audit the real PIC consumer closure and the changed application units.
 
     PIC template definitions may come from any archive member. Checking just
     a selected mover misses a stale weak pool method; reuse the complete MMD
     audit and additionally compare the exact newly modified generated sources.
+    The generated copy must equal the checked-out file byte for byte after
+    removing only CheckMacro guard blocks; both unmodified files are hashed.
     """
     files=pic_dependency_closure(build)
     for name in ('main.cpp','physics_checkpoint.cpp','physics_checkpoint.h',
                  'util/sep_checkpoint_native_validation.cpp','util/sep_checkpoint_native_validation.h'):
         primary=REPO/'srcSEP'/name;generated=build/'build/main'/name
-        demand(primary.read_bytes()==generated.read_bytes(),'generated checkpoint source differs: '+str(generated))
+        source=primary.read_bytes()
+        demand(b'AMPS_CHECKMACRO' not in source,'checked-out source contains CheckMacro marker text: '+str(primary))
+        demand(without_checkmacro_guards(generated.read_bytes())==source,'generated checkpoint source differs: '+str(generated))
         files += [primary,generated]
     files += [build/'amps',build/'build/libAMPS.a',build/'build/main/main.a',build/'Makefile.conf',
               build/'Makefile.def',build/'Makefile.local',build/'build/pic/picGlobal.dfn']

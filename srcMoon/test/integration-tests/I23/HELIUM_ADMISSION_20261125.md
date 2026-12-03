@@ -35,6 +35,18 @@ from pinned sources and the approval record. Each I23 run regenerates them and
 requires byte equality with the frozen copies pinned in
 [`reference/helium_case.json`](reference/helium_case.json).
 
+Each file's `sources` map records identity → SHA-256. External inputs keep
+the absolute host paths pinned by the case file; the approval record, a
+repository file, is identified by its checkout-relative path
+(`srcMoon/test/integration-tests/I23/reference/helium_admission_approval_20261125.json`,
+SHA-256 `8301e28f…`). The first frozen copies used its absolute path in the
+checkout that froze them, so any other clone, including the nightly, failed
+the byte gate. On 2026-12-03 (approved) the generator was corrected and both
+files regenerated with it: only that one provenance key changed; every
+derived value is byte-identical and the byte-equality gate is unchanged. A
+U16 control regenerates the files from a relocated copy and requires the same
+bytes.
+
 | File | Content | Value |
 | --- | --- | --- |
 | [`helium_state_crosswalk.json`](reference/helium_state_crosswalk.json) | Source threshold difference | 0.012611 eV |

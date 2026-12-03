@@ -136,8 +136,17 @@ def _derive(case, approval, profile_path, data_root):
         raise ValueError('approved recoil tolerances are below the composer upper-end bound; no relaxation')
     if lower_mean < physical_threshold_j:
         raise ValueError('admitted slope error reaches below the physical helium threshold')
+    # Provenance map: identity -> SHA-256. External inputs (the state profile,
+    # D05 and the case-pinned Kim/CCC records) keep the absolute host paths
+    # pinned by helium_case.json. The approval record is a repository file, so
+    # its identity is its path relative to the AMPS checkout root, as in
+    # common['approval'] below. An absolute checkout path here made the frozen
+    # evidence depend on where AMPS was cloned: every checkout other than the
+    # one that froze it failed the byte-equality gate (nightly U16, 2026-11-25
+    # onwards) although every derived value was identical. The SHA-256 still
+    # binds the approval content; the byte-equality gate is unchanged.
     sources = {str(Path(profile_path).resolve()): sha(profile_path), **hashes,
-               str(APPROVAL): sha(APPROVAL),
+               str(APPROVAL.relative_to(ROOT)): sha(APPROVAL),
                case['kim_comparison']['path']: case['kim_comparison']['sha256'],
                case['ccc_diagnostic']['path']: case['ccc_diagnostic']['sha256']}
     common = dict(approval={'path': str(APPROVAL.relative_to(ROOT)), 'sha256': sha(APPROVAL),

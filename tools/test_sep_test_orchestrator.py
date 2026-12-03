@@ -894,6 +894,41 @@ class UnittestText(Fixture):
         for text in (lines(methods[:-1]),lines(methods,skip=True)):
             self.assertTrue(any(r.status=='ERROR' for r in step.reader(self.ctx(log_text=text))))
 
+    def test_stage7_identity_step_requires_every_control_and_rejects_missing_or_skip(self):
+        # The identity gate's controls run before the Stage-7 campaign; every
+        # unittest method in the file must be required, so dropping or
+        # skipping one (e.g. no perl for the real CheckMacro case) is ERROR.
+        steps=orch.srcsep_steps(self.out,argparse.Namespace())
+        names=[s.name for s in steps]
+        step=steps[names.index('stage7-generated-source-identity')]
+        self.assertLess(names.index('stage7-generated-source-identity'),names.index('stage7-checkpoint-native'))
+        source=ast.parse((_HERE.parent/'srcSEP/test/test_stage7_generated_source_identity.py').read_text())
+        methods=[node.name for owner in source.body if isinstance(owner,ast.ClassDef)
+                 for node in owner.body if isinstance(node,ast.FunctionDef) and node.name.startswith('test_')]
+        self.assertEqual(len(methods),5)
+        def lines(selected,skip=False):
+            return ''.join(f"{name} (__main__.GeneratedSourceIdentity.{name}) ... " +
+                ("skipped 'perl or utility/CheckMacro.pl unavailable'" if skip and index==0 else 'ok')+'\n'
+                for index,name in enumerate(selected))
+        records=step.reader(self.ctx(log_text=lines(methods)))
+        self.assertEqual({r.test_id for r in records},{'GeneratedSourceIdentity.'+m for m in methods})
+        self.assertTrue(all(r.status=='PASS' for r in records))
+        for text in (lines(methods[:-1]),lines(methods,skip=True)):
+            self.assertTrue(any(r.status=='ERROR' for r in step.reader(self.ctx(log_text=text))))
+
+    def test_b8_source_requires_the_native_scorer_ulp_verdict(self):
+        # A missing ulp verdict (script stopped, test removed) is an ERROR and
+        # a failing unittest "FAIL:" block line is kept as its own FAIL.
+        step=next(s for s in orch.srcsep_steps(self.out,argparse.Namespace()) if s.name=='b8-legacy-rates')
+        def statuses(text):
+            return {r.test_id:r.status for r in step.reader(self.ctx('b8-legacy-rates',text))}
+        verdict="PASS B8 native-rate scorer binary64 ulp equals math.ulp\n"
+        self.assertEqual(statuses('')['B8:native-scorer-ulp'],'ERROR')
+        self.assertEqual(statuses(verdict)['B8:native-scorer-ulp'],'PASS')
+        failed=statuses("FAIL: test_equals_math_ulp (__main__.Binary64Ulp)\n")
+        self.assertEqual(failed['B8:native-scorer-ulp'],'ERROR')
+        self.assertIn('FAIL',failed.values())
+
     def test_verbose_lines_docstrings_and_failure_blocks(self):
         text = ("test_a (test_mod.Viewer) ... ok\n"
                 "test_b (test_mod.Viewer)\nDocstring first line. ... FAIL\n"

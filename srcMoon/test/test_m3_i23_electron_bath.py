@@ -11,6 +11,8 @@ absent on this host.
 import copy
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -66,6 +68,36 @@ class AdmissionGenerator(unittest.TestCase):
             for key in ('crosswalk', 'model_error'):
                 frozen = I23 / CASE['admission_files'][key]['path']
                 self.assertEqual((Path(work) / 'out' / frozen.name).read_bytes(), frozen.read_bytes())
+
+    def test_frozen_evidence_does_not_depend_on_checkout_location(self):
+        # The nightly clones AMPS elsewhere than the checkout that froze the
+        # evidence. Regenerate from a relocated copy of only the generator's
+        # own inputs (a path with a space, a different depth) in a separate
+        # process and require the same byte equality as above. The approval
+        # record is identified by its checkout-relative path; external inputs
+        # keep the absolute host paths that helium_case.json pins.
+        relative = 'srcMoon/test/integration-tests/I23/reference/helium_admission_approval_20261125.json'
+        root = TEST.parents[1]
+        with tempfile.TemporaryDirectory() as work:
+            copy = Path(work) / 'relocated checkout' / 'AMPS'
+            for part in ('integration-tests/I23', 'U16_electron_impact'):
+                shutil.copytree(TEST / part, copy / 'srcMoon/test' / part,
+                                ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copy2(TEST / 'chemical_database_build.py', copy / 'srcMoon/test/chemical_database_build.py')
+            out = Path(work) / 'out'
+            process = subprocess.run(
+                [sys.executable, '-B', str(copy / 'srcMoon/test/integration-tests/I23/prepare_helium_admission.py'),
+                 '--profile', CASE['profile_path'], '--data-root', str(DATA_ROOT), '--output-dir', str(out)],
+                cwd=work, capture_output=True, text=True, timeout=300)
+            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+            for key in ('crosswalk', 'model_error'):
+                frozen = I23 / CASE['admission_files'][key]['path']
+                generated = (out / frozen.name).read_bytes()
+                self.assertEqual(generated, frozen.read_bytes())
+                sources = json.loads(generated)['sources']
+                self.assertEqual(sources.get(relative), tool.sha(I23 / 'reference/helium_admission_approval_20261125.json'))
+                for checkout in (str(root), str(copy)):
+                    self.assertFalse([k for k in sources if k.startswith(checkout + '/srcMoon/')], checkout)
 
     def test_central_recoil_tolerance_is_refused_without_relaxation(self):
         # The composer evaluates the bound at the upper slope. A tolerance at

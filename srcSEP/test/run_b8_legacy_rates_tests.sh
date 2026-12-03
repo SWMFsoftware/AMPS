@@ -70,3 +70,10 @@ run_mutant omit-represented-count \
 run_mutant admit-by-positivity \
     's/if (domain != PopulationDomain::ControlledLinearPitch)/if (false \&\& domain != PopulationDomain::ControlledLinearPitch)/' \
     'admitted nonempty input solely by nonnegative reconstructed distribution'
+
+# The native-rate scorer (run_b8_native_rates.py) also runs on Python 3.8,
+# which lacks math.ulp. Its replacement must equal math.ulp bit for bit, so
+# no ulp allowance is widened or narrowed. A failing case prints "FAIL:" and
+# set -e stops here; keep this last so it cannot hide the verdicts above.
+python3 -B "$src_dir/test/test_b8_native_rates_ulp.py"
+echo "PASS B8 native-rate scorer binary64 ulp equals math.ulp"

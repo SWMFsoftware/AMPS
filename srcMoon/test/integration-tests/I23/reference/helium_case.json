@@ -22,8 +22,8 @@
   "time_scale": "SPICE-ET-TDB-seconds-past-J2000",
   "admission_files": {
     "note": "frozen outputs of prepare_helium_admission.py; each run regenerates them and requires byte equality",
-    "crosswalk": {"path": "reference/helium_state_crosswalk.json", "sha256": "598659f3f4557ffb21ff9923a09cb033f7427ed507adbe4c2193bb1f313e985a"},
-    "model_error": {"path": "reference/helium_model_error.json", "sha256": "3d1570b561a8fccad65efb24e11dd14737fae26149ef13dec09d284d6202c677"}
+    "crosswalk": {"path": "reference/helium_state_crosswalk.json", "sha256": "4d404d56aaa3b15ecc0fd70edb03aac5a4a5abda1ef45c8b7effddb68dff753c"},
+    "model_error": {"path": "reference/helium_model_error.json", "sha256": "cd224e1299f5c8fac338b8c0515a420da4ffe5717278ddd1a38895fb60a025a3"}
   },
   "ensemble": {
     "cohort": "I23-D05-4He-10eV-electron-bath-v1",

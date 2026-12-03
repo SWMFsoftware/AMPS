@@ -2478,6 +2478,16 @@ also run under `make -C srcSEP test`. Set `--timeout-s` for the available
 MPI startup budget. Record the revision and any source overlay in the native
 campaign provenance.
 
+The B8 scorer's ulp allowances (`2*ulp(1.0)` on the host wave clock and
+`4*ulp(seed) + rtol*|change|` per wave increment) use `binary64_ulp`, an exact
+bit-stepping port of `math.ulp`, because the nightly and HPC hosts run Python
+3.8 where `math.ulp` does not exist (the step stopped with AttributeError on
+2026-12-02). `test_b8_native_rates_ulp.py`, run at the end of
+`test-b8-legacy-rates` and required by the nightly as
+`B8:native-scorer-ulp`, checks bit-for-bit equality with an independent
+`frexp` spacing formula and, on Python >= 3.9, with `math.ulp` itself, so no
+allowance is widened or narrowed.
+
 **B7** seeds unequal magnetic branch energies in J on a static tube with
 zero plasma velocity. Both propagation senses solve
 `∂t(AW)+∂s(c AW)=0`, where `c=σ sign(B·tangent) v_A`. The independent
@@ -3440,6 +3450,28 @@ AMPS_FIELD_LINE_THREAD4_BUILD=/path/to/thread4 \
 make -C srcSEP test-stage7-checkpoint-native \
   STAGE7_CHECKPOINT_OUTPUT=/path/to/FRESH/stage7
 ```
+
+Before any job starts, the build-identity gate requires every generated
+`build/main` checkpoint source (`main.cpp`, `physics_checkpoint.cpp/.h`,
+`util/sep_checkpoint_native_validation.cpp/.h`) to equal the checked-out
+`srcSEP` file byte for byte after removing **only** exact
+`utility/CheckMacro.pl` guard blocks (`#ifndef M` / `#error "AMPS: M is used
+in a preprocessor expression but is not defined"` / `#endif` between the
+`AMPS_CHECKMACRO_BEGIN/END` markers, one indentation and newline style per
+block). These blocks can only stop compilation; nothing else is normalized,
+and marker text anywhere else, or in the checked-out file, is an ERROR. Raw
+equality made the gate fail on every default, CheckMacro-on build, so the
+nightly never started this campaign (2026-11-22 onwards). The nightly step
+`stage7-generated-source-identity` runs the controls in
+`test_stage7_generated_source_identity.py`, including the real CheckMacro.pl
+output for the five files.
+
+Known nightly limitation: the nightly `stage7-checkpoint-native` step passes
+only `--build-root .`. Without `--thread-build2/--thread-build4` (or the
+environment variables above) preparation stops with "supply both actual
+two- and four-thread builds", so the 44-job campaign, including the MCP13
+refusal control, remains unavailable (ERROR) there until those builds are
+provided. The identity fix removes the first blocker only.
 
 The `physics-checkpoint-native` Python **suite** alias selects this maintained
 gate. The obsolete bare-group orchestrator launch is replaced by

@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import struct
 import sys
 
 from run_b6_native_guards import run_case
@@ -18,6 +19,34 @@ sys.path.insert(0, str(PHYSICS))
 import b8_legacy_rates_reference as oracle
 
 ADMISSION_CONTROLS = ("guard-uncertified", "guard-momentum", "guard-exit")
+
+
+def binary64_ulp(value):
+    """Exact replacement for ``math.ulp`` (Python >= 3.9) on Python 3.8.
+
+    The nightly and HPC hosts run this scorer with Python 3.8, which has no
+    ``math.ulp``; the step then stopped with AttributeError before scoring
+    (nightly 2026-12-02). This follows CPython's ``math_ulp`` exactly: NaN
+    returns itself, +-inf returns +inf, otherwise the gap from |value| to
+    the next binary64 value toward +inf, or toward zero for the largest
+    finite double. Stepping the IEEE-754 bit pattern of a nonnegative double
+    by one gives the adjacent representable value, so no tolerance is
+    widened or narrowed: the result equals ``math.ulp(value)`` bit for bit,
+    including 0.0 (smallest subnormal) and subnormal arguments.
+    test_b8_native_rates_ulp.py checks this against an independent frexp
+    formula and, where available, against ``math.ulp`` itself.
+    """
+    value = float(value)
+    if math.isnan(value):
+        return value
+    value = abs(value)
+    if math.isinf(value):
+        return value
+    bits = struct.unpack(">Q", struct.pack(">d", value))[0]
+    above = struct.unpack(">d", struct.pack(">Q", bits + 1))[0]
+    if math.isinf(above):
+        return value - struct.unpack(">d", struct.pack(">Q", bits - 1))[0]
+    return above - value
 
 
 def write_input(path, experiment, branch, orientation, slope, base, slab, ref):
@@ -129,7 +158,7 @@ def score_trace(records, case_dir, spec, base, ref):
         moments = [r for r in first if r["kind"] == "moment"]
         by_bin = [r for r in first if r["kind"] == "rate"]
         if (len(moments) != 64 or len(by_bin) != 128 or
-                abs(float(cell["operand3"])-ref["host_wave_clock"]) > 2*math.ulp(1.0)):
+                abs(float(cell["operand3"])-ref["host_wave_clock"]) > 2*binary64_ulp(1.0)):
             raise ArithmeticError("frozen panel, bin, or host wave-clock readback does not match")
         moment_file = case_dir / f"moment-replay-rank-{rank}.csv"
         with moment_file.open("x", newline="") as stream:
@@ -203,7 +232,7 @@ def score_trace(records, case_dir, spec, base, ref):
                 raise ArithmeticError(f"owner {index}: staged seed differs from the frozen seed")
             change = seed*math.expm1(gamma*exposure)
             observed = float(item["value"])-seed
-            allowance = 4*math.ulp(seed) + rtol*abs(change)
+            allowance = 4*binary64_ulp(seed) + rtol*abs(change)
             if abs(observed-change) > allowance or (abs(change) > allowance and observed*change <= 0):
                 raise ArithmeticError(f"owner {index}: wave increment differs from independent rate replay")
         metrics[f"rank_{rank}_maximum_same_panel_relative_error"] = maximum_error

@@ -36,7 +36,6 @@
   "source_threshold_difference_J": "0.00000000000000000000202050324870121171382181000",
   "source_threshold_difference_eV": "0.01261098936174606397250585543",
   "sources": {
-    "/data/vtenishe/Moon-test/AMPS/srcMoon/test/integration-tests/I23/reference/helium_admission_approval_20261125.json": "8301e28f9b71626739a719a2c0ba2621982478489d32c2d4336dc7f9095f20f2",
     "/data/vtenishe/Moon-test/AMPS/test_output/srcMoon/m3-followup-MfThQfny/atomic-family/profile.json": "42943c73a5e26a4a6ad4c8fbf146bc2a8ada2004e439d06fb2c884763b2f71df",
     "/data/vtenishe/Moon-test/AMPS/test_output/srcMoon/m3-i22-i23-E1QrJUHL/helium-final/kim_model_comparison.json": "fc1cc2d9ade770cc488d7d9bf7a20c9c442e882c931e42be667f3c41d9a9b3a0",
     "/data/vtenishe/Moon-test/AMPS/test_output/srcMoon/m3-source-search-9wqcZyI0/audit_native.json": "41ab6b0e86016a67609540ca96c8195eb30a9cffe03866f1f45abeb59d3fb429",
@@ -51,7 +50,8 @@
     "/data/vtenishe/moon_validation_data/photochemistry/raw/electron_impact/voronov/cfit.f": "7fe7d78c25166084041bea58bb55c2fcc6ad724fba8432c167cf044e6eb1bcc1",
     "/data/vtenishe/moon_validation_data/photochemistry/raw/electron_impact/voronov/cfit.f.metadata.json": "bb58673390c30e8467d96ef259daaf4ce07dfc5a6f2be69569311e6a412ba78a",
     "/data/vtenishe/moon_validation_data/photochemistry/raw/electron_impact/voronov/cfit.txt": "5b12dc3b4b546ef863216d57df7d64c81a553cc5eb32a8cf2d3d275d4158f9ef",
-    "/data/vtenishe/moon_validation_data/photochemistry/raw/electron_impact/voronov/cfit.txt.metadata.json": "41df3eac9a2a2f8c8d5946e8c62d217650cb5a06e5f9c7b39782421c3bab6d49"
+    "/data/vtenishe/moon_validation_data/photochemistry/raw/electron_impact/voronov/cfit.txt.metadata.json": "41df3eac9a2a2f8c8d5946e8c62d217650cb5a06e5f9c7b39782421c3bab6d49",
+    "srcMoon/test/integration-tests/I23/reference/helium_admission_approval_20261125.json": "8301e28f9b71626739a719a2c0ba2621982478489d32c2d4336dc7f9095f20f2"
   },
   "time_scale": "SPICE-ET-TDB-seconds-past-J2000"
 }

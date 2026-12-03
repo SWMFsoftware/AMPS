@@ -1442,6 +1442,10 @@ The I23 owner accepts `--i23-helium-profile`, `--i23-pic-producer` and
 10 eV bath as two supporting children, an MPI provider ensemble and a linked
 PIC matrix, while formal I23 remains SKIPPED. The admission and protocol
 controls (`test_m3_i23_electron_bath.py`) run inside the registered U16
-orchestration battery. The He/He⁺ `.in` key controls run in
+orchestration battery. They include regenerating the frozen admission files
+from a relocated copy of the generator, which must reproduce them byte for
+byte: the evidence may not depend on where AMPS is checked out (the nightly
+clone failed U16 from 2026-11-25 until the approval record was identified by
+its checkout-relative path, 2026-12-03). The He/He⁺ `.in` key controls run in
 `test_m3_runtime_configuration.py`. [Contract](integration-tests/I23/ELECTRON_BATH_COUPLING_CONTRACT.md) ·
 [Approval record](integration-tests/I23/HELIUM_ADMISSION_20261125.md)

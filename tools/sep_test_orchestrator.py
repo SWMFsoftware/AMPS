@@ -1485,6 +1485,10 @@ B8_SOURCE: Sequence[Requirement] = (
     ("B8:mutant-omit-wave-clock", r"B8 omit-wave-clock mutation detected", 1),
     ("B8:mutant-omit-represented-count", r"B8 omit-represented-count mutation detected", 1),
     ("B8:mutant-admit-by-positivity", r"B8 admit-by-positivity mutation detected", 1),
+    # run_b8_native_rates.py replaced math.ulp (absent on the Python 3.8
+    # nightly) by binary64_ulp; srcSEP/test/test_b8_native_rates_ulp.py
+    # requires bit-for-bit equality, so no ulp allowance changes silently.
+    ("B8:native-scorer-ulp", r"B8 native-rate scorer binary64 ulp equals math\.ulp$", 1),
 )
 B9_SOURCE: Sequence[Requirement] = (
     ("B9:reference-receipt", r"B9 independent exchange receipt", 1),
@@ -1909,6 +1913,20 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
                str(out/"material-checkpoint-native"/"native"/"prepared.json"),"--output",str(out/"material-checkpoint-native"/"campaign")]],
              reader=reader_material_checkpoint(out/"material-checkpoint-native"/"campaign"),
              runner="srcSEP/test/run_material_checkpoint_tests.py"),
+        # Bounded software control of the identity gate that opens the Stage-7
+        # campaign below: a generated build/main checkpoint source must equal
+        # the checkout after removing only exact CheckMacro guard blocks. Each
+        # control is required, so a missing or skipped case is an ERROR.
+        Step("stage7-generated-source-identity",
+             "Stage-7 build identity ignores only exact CheckMacro guard blocks; real CheckMacro.pl output and rejected edits",
+             [["python3", "-B", "srcSEP/test/test_stage7_generated_source_identity.py"]],
+             reader=reader_required_unittest([
+                 "GeneratedSourceIdentity.test_real_checkmacro_output_recovers_each_checked_out_file",
+                 "GeneratedSourceIdentity.test_indented_multi_macro_and_crlf_blocks_are_removed_exactly",
+                 "GeneratedSourceIdentity.test_whitespace_or_code_change_outside_a_block_is_still_a_mismatch",
+                 "GeneratedSourceIdentity.test_code_or_mismatched_macro_inside_markers_is_refused",
+                 "GeneratedSourceIdentity.test_build_identity_rejects_marker_text_in_checked_out_source"]),
+             runner="srcSEP/test/test_stage7_generated_source_identity.py"),
         Step("stage7-checkpoint-native",
              "material CP05 compatibility, isolated wave/codec assertions, and two-/four-thread fresh production restart; real MPI including eight ranks",
              [["python3","srcSEP/test/run_stage7_checkpoint_tests.py","--build-root",".",
