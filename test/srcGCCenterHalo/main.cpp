@@ -192,7 +192,10 @@ int main(int argc, char** argv) {
   }
   const bool field_fixture = mode == "--faraday" || mode == "--faraday-double" || mode == "--quiet";
   const bool case_l = mode == "--case-l" || mode == "--case-l-double";
-  physical_smoke = mode == "--physical-production" || case_l || (si && (field_fixture || wall_probe));
+  const bool case_s = mode == "--case-s";
+  const bool folded_work = mode == "--folded-work";
+  physical_smoke = mode == "--physical-production" || case_l || case_s || folded_work
+                   || (si && (field_fixture || wall_probe || amr_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
                           || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
   if (argc != 1 && !production) Fail("unknown centre halo witness mode");

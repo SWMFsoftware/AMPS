@@ -14,13 +14,12 @@ def parameters(text):
             if (tokens := line.split("#", 1)[0].split())}
 
 
-def plan(output, unit, level_count):
+def plan(output, unit, level_count, seed=100, polarization="on"):
     fixture = Path(__file__).resolve().parents[1] / f"gcv05v3_params_{unit}_c2.txt"
     text = fixture.read_text()
     original = parameters(text)
     initial_dt = Decimal(original["dt"][0])
     base_steps = 8
-    seed = 100
     temperature_factors = (1, 1)
     result = {
         "scope": "declared development U preflight, one seed and no order gate",
@@ -39,7 +38,7 @@ def plan(output, unit, level_count):
     for level in range(level_count):
         n_steps = base_steps * 2**level
         dt = initial_dt / Decimal(2**level)
-        replacements = {"case": "U", "n_steps": str(n_steps), "dt": str(dt), "polarization": "on"}
+        replacements = {"case": "U", "n_steps": str(n_steps), "dt": str(dt), "polarization": polarization}
         lines = []
         for line in text.splitlines():
             words = line.split("#", 1)[0].split()
@@ -65,8 +64,12 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("unit", choices=("norm", "si"))
     parser.add_argument("--levels", type=int, choices=range(1, 5), default=1)
+    parser.add_argument("--seed", type=int, default=100)
+    parser.add_argument("--polarization", choices=("on", "off"), default="on")
     args = parser.parse_args()
-    plan(args.output, args.unit, args.levels)
+    if not 0 <= args.seed < 2**64:
+        parser.error("the thermal seed must fit an unsigned 64-bit integer")
+    plan(args.output, args.unit, args.levels, args.seed, args.polarization)
 
 
 if __name__ == "__main__":

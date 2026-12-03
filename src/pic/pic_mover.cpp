@@ -576,14 +576,23 @@ void PIC::Mover::SetBlock_B(double *B_C,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *
 
 #if  _PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CENTER_BASED_ 
   //  if (node == PIC::Mover::lastNode_B_center[threadId]) return;
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && !defined(__CUDA_ARCH__)
+  const bool filterParticleFields=SpatialFilter::IsEnabled();
+#endif
 
   for (int k=-_GHOST_CELLS_Z_;k<_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;k++) {
     for (int j=-_GHOST_CELLS_Y_;j<_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;j++)  {
       for (int i=-_GHOST_CELLS_X_;i<_BLOCK_CELLS_X_+_GHOST_CELLS_X_;i++) {
         int LocalCenterId = _getCenterNodeLocalNumber(i,j,k);
         if (!node->block->GetCenterNode(LocalCenterId)) continue; 
-        char *offset=node->block->GetCenterNode(LocalCenterId)->GetAssociatedDataBufferPointer()+MagneticField_RelativeOffset;
-        double * ptr =  (double*)(offset+PrevBOffset);
+        const char* associated=node->block->GetCenterNode(LocalCenterId)->GetAssociatedDataBufferPointer();
+        const double* ptr=reinterpret_cast<const double*>(associated+MagneticField_RelativeOffset+PrevBOffset);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && !defined(__CUDA_ARCH__)
+        // Lapenta reads the previous magnetic buffer (B^n) after Faraday
+        // rotates the offsets. Filter this level, without changing the
+        // trilinear centre gather or the mover's velocity update.
+        if (filterParticleFields) ptr=SpatialFilter::Magnetic(associated,PrevBOffset);
+#endif
         memcpy(&B_C[LocalCenterId*3],ptr,3*sizeof(double));
       }
     }
@@ -636,13 +645,21 @@ void PIC::Mover::SetBlock_E(double *E_Corner,cTreeNodeAMR<PIC::Mesh::cDataBlockA
   if (!node->block) return;
 
 #if _PIC_FIELD_SOLVER_MODE_==_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && !defined(__CUDA_ARCH__)
+  const bool filterParticleFields=SpatialFilter::IsEnabled();
+#endif
   for (int k=-_GHOST_CELLS_Z_;k<=_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;k++) {
     for (int j=-_GHOST_CELLS_Y_;j<=_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;j++)  {
       for (int i=-_GHOST_CELLS_X_;i<=_BLOCK_CELLS_X_+_GHOST_CELLS_X_;i++) {
         int LocalCornerId = _getCornerNodeLocalNumber(i,j,k);
         if (!node->block->GetCornerNode(LocalCornerId)) continue;
-        char *offset=node->block->GetCornerNode(LocalCornerId)->GetAssociatedDataBufferPointer()+ElectricField_RelativeOffset;
-        double * ptr =  (double*)(offset+OffsetE_HalfTimeStep);
+        const char* associated=node->block->GetCornerNode(LocalCornerId)->GetAssociatedDataBufferPointer();
+        const double* ptr=reinterpret_cast<const double*>(associated+ElectricField_RelativeOffset+OffsetE_HalfTimeStep);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && !defined(__CUDA_ARCH__)
+        // The mover interpolates F E^{n+theta} with its ordinary CIC shape;
+        // the field solve applies the corresponding F^T to its moment.
+        if (filterParticleFields) ptr=SpatialFilter::Electric(associated,OffsetE_HalfTimeStep);
+#endif
         memcpy(&E_Corner[LocalCornerId*3],ptr,3*sizeof(double));
       }
     }

@@ -177,3 +177,814 @@ The prior pause snapshot and WI-2 merge base are preserved under `test_output/gc
 - The completed owner-copy matrix has 156 PASS and eight C3 four-rank FN/FM failures. The old-point parallel update agrees with the oracle. The R1 predictor enters a remote block and samples stale \(B\) past the one-centre-plane send mask. In the SI FN/B1 witness, old endpoint discrepancies reach 0.0708 cells. Replaying the stale mask reproduces the 77 selected divergent endpoints within \(2.1\times10^{-15}\) cells. The bounded GC exchange now packs all real centres of each routed block at the existing exchange point, with both \(B\) time levels. These large-response C3 boundary controls test discrete arithmetic and include SI parallel velocities above the nonrelativistic regime.
 - The repaired source passed all eight exact C3 replays and both four-rank C1 FD/B0 controls. The post-repair SI witness matched every one of 3,652 endpoints to \(2.36\times10^{-15}\) cells. The eight replay maxima for M1, M2, M3 and S1 prediction closure were \(8.35\times10^{-16}\), \(1.02\times10^{-15}\), \(9.74\times10^{-16}\), and \(2.25\times10^{-15}\). Together the two staged L1 sources provide passing evidence for all 164 planned cases. See `test_output/gc_pic/GCV-19/20261130T103756Z-transport-halo-recheck.NTSrfS/`.
 - The bounded SI S₂ four-rank exchange witness passed ten steps. All 20,480 rank-local views matched both owner magnetic time levels bitwise, all in-domain centre alias checks passed, and 2,160 deep-centre records changed. This qualifies the field exchange in the uniform fixture. See `test_output/gc_pic/GCV-19/20261130T104421Z-s2-bounded-witness.6pl7Dg/result.json`.
+
+## Phase 2 roadmap gate closeout
+
+The closeout campaign pins AMPS production to
+`d9f55e43db106166f71576b8a07c9f3420538634`. The archive includes the
+source and checker hashes, the shared library and reference revisions,
+the local linker settings, generated configurations and executable
+identities. Case S and the dilute slab pilot use tracked test-fixture
+changes over that production source and record their additional hashes.
+The first scripted attempt put several opt-in macros in the application
+block. Its LAGGED compilation errors and mismatched S₂ configurations
+are retained. The successful rebuilds put these switches in
+`#General` and record the resulting global macros.
+[Campaign artifacts](../../../test_output/gc_pic/phase2-roadmap-closeout.htgL06SB/) ·
+[Scores and coverage](../../../test_output/gc_pic/phase2-roadmap-closeout.htgL06SB/roadmap-summary.json)
+
+| Roadmap §1.4 gate | Evidence and qualification status |
+|---|---|
+| GCV-02 | P passed 10 runs, B passed six quiet and six folded-work runs, L passed eight, and S passed six at the existing limits. Folded-work error was at most `1.11e-16`, including all six faces, twelve edges and eight vertices. The worst case-S current and layout differences were `1.30e-15` and `6.19e-16`, with support `7.36e-14` and `2.99e-14`. Both planted faults were rejected. All twelve N-AMR matrix, rebuild and gather guard runs returned the expected typed result. |
+| GCV-10 | Both prescribed mirrors passed all five levels in each unit system. All 24 linked thermal U runs passed the development channel checks across three seeds and four levels, with closure at most `1.05e-17 W0`. The measured betatron order is 0.51–0.59 on the coarsest pair and 0.96–0.97 on the finest pair. The diagnostic with the polarization model terms subtracted has orders 0.99–1.11. The two coupled W-db development runs passed their direct channel checks. Formal U, W, W-db and G require fixture-specific independent remainder predictions. Case G requires SLAB-EQ. |
+| SLAB-EQ and GCV-12 | The original two-stream load is unstable and the warm Gaussian-bin replacement at that sizing also grows in the reduced screen. The candidate `beta=1e-5`, `rho_e/h=0.06` preserves `T_parallel = p_mean/n`. Its four-rank 1,024-step null pilot stayed below `2.51e-14` in `max|E|/(c B_ref)`. The linked GC profiles have `e_J=0.161%` and `e_B=0.0602%` in both units. At a fixed short duration, halvings of `abs(Omega_e) dt` from 0.05 to 0.025 to 0.0125 change the averaged full-orbit current by 0.375% and 0.185% of the analytic peak. The alternate gyrophase changed it by `3.27e-11` of the peak at the coarsest step. Formal qualification needs a null-evolution bound and the five-ion-period, eight-seed reference with at most 0.2% support error. |
+| GCV-17 | The approved quarter-turn card passed all 16 unit, mode and level runs. LAGGED endpoint order is at least 1.878, the OFF controls expose the missing drift, and all 18 history and restart controls passed. The complementary nonuniform replay has a first-order signal and distinguishes a predictor-point rate. Its full-orbit discrepancy is `8.86e-4` for a GC direction signal of `4.56e-6`. General-lag coverage still needs supported fixture inputs and linked stage probes. |
+| GCV-19 | All 164 cases of the frozen L1 matrix passed. An additional 164 runs on the same inputs with the S₂ pair passed the existing scorer. The two matrices retain separate scores and build receipts. |
+| GCV-22 | All 64 linked runs completed, and all 32 fixed-layout comparisons matched physical bits. The separately checked cross-residual arithmetic passed in both units. Measured first-step differences include `1.26e-14` at the midpoint velocity scale and `4.71e-16 h` in marker position. Formal part (b) requires independent deposition and cancellation bounds, a propagated solve and push budget, and a per-metric freeze. |
+| GCV-24 | All eight bounded and periodic linked layouts at one, two, four and eight ranks pass the existing comparisons. |
+
+Phase 2 gate completion remains open. D1 still requires the full
+same-revision release gate set and the guard-removal decision.
+
+The [release closure plan](PHASE2_GATE_COMPLETION_PROPOSAL.md#8-release-closure-after-development)
+starts with the 24-target baseline and the matched-time slab mode study.
+GCV-10 U/W/W-db, GCV-22(b) and the GCV-13 A support budget can proceed
+in parallel. A whole-horizon SLAB-EQ PASS unblocks GCV-10 G and the formal
+GCV-12 work. The long full-orbit campaign also requires the reference
+budget, comparator decision and compute allocation.
+
+The completion proposal gives the implementation order, independent
+reference work, error budgets and freeze packets for the open gates.
+The W/W-db proposal specifies the discrete circular R seed and a bound on
+L-branch leakage. SLAB-EQ needs a drift budget through the longest
+consumer run. The archived GCV-12 first-order signal closely follows the
+full-orbit launch-offset prediction, reproduced by the proposal's check
+script from the archived scores. The corrected-launch refinement will
+set the timestep and cost. The proposed comparator uses the continuous
+slab profiles and includes both S₂ scatter and the discrete curl in
+the GC current's spatial bias.
+[Phase 2 gate completion proposal](PHASE2_GATE_COMPLETION_PROPOSAL.md)
+
+With the new solved-current profile diagnostics enabled, all 257
+field and solver log records per 128-step GC run are identical to
+the corresponding run without those diagnostics in each of the four
+unit and layout combinations. The new observer uses the mass response
+and the canonical half-step corner field at each solve. It records
+the spatial and temporal average required by GCV-12.
+[Linked profile records](../../../test_output/gc_pic/phase2-roadmap-closeout.htgL06SB/runs/slab-solved-profile/)
+
+### Completion proposal implementation and development evidence
+
+The closeout work added opt-in diagnostics and test-side fixtures on
+AMPS `d9f55e4`. The following results qualify specific development
+checks. Formal GCV-10, SLAB-EQ, GCV-12 and GCV-22(b) still use their
+card and freeze requirements.
+
+| Work | Implemented and checked | Support still open |
+|---|---|---|
+| Shared solve capture and GCV-22(b) | The sidecar records the exact returned increment, assembled row taps, RHS and production residual under the physical corner and deposit keys. With capture on and off, eight NORM/SI C2/U pairs at one and four MPI ranks produced byte-identical existing traces and diagnostics. The exact dyadic checker certified all 35 captured solves, including first steps from all eight MPI, native-thread and OpenMP layouts in each unit and case. The largest first-step relative residual was `4.0124e-14` against its `4.2e-14` limit. The largest relative raw-unknown layout change was `3.98e-14`. The independent contribution planner obtains 128 CIC and 216 S₂ contributors per physical site and quiet mass conditions 2.060 and 2.226. | The conservative summation term assumes formed contributions. Actual stage formation, local and MPI reduction trees, field and push arithmetic, and all layout-specific bounds belong in the freeze packet. The layout propagation tool accepts independently supported bounds. [Capture summary](../../../test_output/gc_pic/phase2-completion.NKMKxAab/capture-summary.json) |
+| GCV-10 U | The independent fixed-time replay completed 24 polarization-ON starts and two OFF controls. For the ON starts, the largest relative discrepancy against archived linked magnitudes was `2.66e-13` for betatron, `2.47e-7` for transport and `3.69e-12` for polarization. Omitting mirror work or polarization spatial transport separated the corresponding point orders by at least `0.915` and `0.973`. | The order-support tool records 54 undecidable order entries while the coefficient, trajectory and remainder enclosures are open. [Replay and order records](../../../test_output/gc_pic/phase2-gcv10-u-order.b6lqi7fy/) |
+| GCV-10 W/W-db | The diagonal circular R fixture, independent discrete eigensystem, modal projection and lagged trajectory replay are implemented. The cold linked W runs in NORM and SI complete with closure at most `5.24e-17 W0`. The NORM 224-step W and W-db pilots each cover about 1.005 measured warm R periods. Peak projected L leakage is below 1.24%. The one-rank and four-rank W-db projectors agree within about `1e-15` on the short paired pilot. The one-rank energy checker streams transition records. Its legacy U and direction-witness scores reproduce their earlier metrics. | The companion fixture, interval bounds on how L leakage affects scored channels, and all planted-fault sensitivities need support before freeze. [Wave development](../../../test_output/gc_pic/gcv10-diagonal-wave-development/) |
+| SLAB-EQ and GCV-12 | The test fixture supports the staggered launch, 4/8/16 phase loads, signed first-solve current audit and named diagnostic windows. In both units, linked reconstructed midpoint current matches the first solve within `1.70e-13` of the tangential peak. In the NORM `TΩ=26` pilot at `abs(Ω) dt=0.05`, the old radial peak `0.016913` decreases to `1.57e-5` with the corrected launch. Removing the exact left-endpoint averaging difference in a separate diagnostic changes the short magnetic refinement discrepancy from `3.05e-7` to `2.44e-9` of ripple. The proposed comparator implements separate deterministic GC and FO bounds and a simultaneous seed term. | All four whole-horizon null development runs show growth after the initial 1,024-step window. In the one-rank NORM run, `max|E|/(c B_ref)` reached `1.54e-7` by step 8,585. The full coupled amplification and nonlinear budget, seeded-gain controls and O-6 support remain open. GCV-10 G and the long GCV-12 reference need a qualified SLAB-EQ state. [Slab development, builds and timing](../../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/) |
+
+The generated-tree check caught an initial incremental MPI build
+that reused the earlier main sources. Those runs are retained under
+`initial-stale-generated`. The reported capture trials used regenerated
+trees with the new trace symbols verified in both linked executables.
+The checksum receipts, compiler settings and exact MPI commands are
+in the campaign. The standard sandbox disallows the sockets needed by
+local Open MPI, so the linked runs used approved local execution.
+The separate storage check matched the captured RHS and residual and
+both stored electric levels in all 32 first-step runs. The refreshed
+linked U polarization-OFF controls passed their energy checks in
+both unit systems.
+[First-step storage checks](../../../test_output/gc_pic/phase2-completion.NKMKxAab/field-storage-check.log) · [NORM U OFF](../../../test_output/gc_pic/phase2-completion.NKMKxAab/thermal-off-norm/result.json) · [SI U OFF](../../../test_output/gc_pic/phase2-completion.NKMKxAab/thermal-off-si/result.json)
+
+The slab mode study finds growth in oblique sectors of the NORM
+fixture. Early unseeded and localized-seed windows both emphasize
+\((|k_x|,|k_y|,|k_z|)=(23,1,1)\). Toward step 5,632 the largest
+unseeded bins have \((|k_x|,|k_y|,|k_z|)=(32,0,1)\) and
+\((31,1,1)\). These are Fourier lattice indices. The largest late
+log growth rates in those sectors are about 0.0027 and 0.0023 per
+step. The reduced axial screen only covers \(k_x=k_y=0\).
+At the observed x-Nyquist bin the staggered Maxwell derivative
+has \(d_zh=0\) by the transverse average, even though \(k_zh=\pi/2\).
+The follow-up must retain both the actual Maxwell symbol and the
+particle shape response at those bins.
+In a localized-seed control over the common physical window
+\(4096\le t|\Omega_e|\le8192\), halving the step from 4 to 2
+reduced the \((k_y,k_z)=(1,\pm1)\) net gains from 1.82 and
+2.12 to 1.14 in each sector. The \((0,1)\) gain increased from
+1.11 to 1.28. The half-step run establishes timestep sensitivity
+over that window. SLAB-EQ still needs the full-duration bound.
+[Matched half-step spectrum](../../../test_output/gc_pic/phase2-completion.NKMKxAab/mode-dt2-late-matched-time.json)
+
+The uniform-volume ideal operator is coercive in the declared
+periodic S₂ fixture. This bounds the amplification of a single
+solve residual. The coupled trajectory propagation still needs
+the measured oblique sectors and piecewise interpolation terms.
+[Unseeded mode fit](../../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/unseeded-mode-final.json) · [Seeded mode fit](../../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/seeded-mode-final.json) · [Null growth](../../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/null-growth.png) · [Coercivity derivation](../../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/null-solve-bound.md)
+
+All four null runs completed 14,320 steps, in NORM and SI at one
+and four ranks. Relative to the independent discrete launch, the
+final-tenth current drift was **3.40–4.11%** of the analytic peak
+and the magnetic drift was **0.401–0.777%** of the peak-to-peak
+ripple. The proposal allocates **0.020%** per profile. In the
+one-rank NORM control the first-half drift fractions were
+\(1.13\times10^{-10}\) and \(2.22\times10^{-10}\).
+The final-tenth analytic current error was **3.55–3.99%** in
+the four runs against the card's **2%** O1 limit. The full window
+rules out this candidate for SLAB-EQ.
+[Profile drift](../../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/null-profile-drift.json)
+
+The linked W-db commit-stage check measures the recorded unpolarized
+transport against the independently evaluated predictor response.
+The NORM baseline error is at most `1.30e-17 c`. The isolated linked
+retained-polarization control produces `6.67e-4 c` at that stage.
+Its existing energy-only comparison still passes. The isolated
+lag-sign reversal gives `3.26e-10 W0` closure error and the isolated
+moving-current omission gives `5.73e-10 W0` at amplitude 0.005.
+Both fail the existing energy check. At amplitude 0.02 the
+moving-current omission gives `1.92e-9 W0` deposit-work error.
+The stage result and per-step work results supply distinct
+sensitivity evidence for the formal warm-wave packet.
+[Wave checks](../../../test_output/gc_pic/gcv10-diagonal-wave-development/summary.json)
+
+The initial campaign also retains the uniform-mesh N-AMR attempts,
+which stop at mesh construction, and the unscaled SI N-AMR attempts,
+which stop at fixture setup. The scored guard runs use an actual
+nonuniform mesh and physically scaled SI fields.
+
+### SLAB-EQ timestep and fixed-box grid study
+
+The NORM study uses paired signed Fourier seeds and an unseeded control
+on the 64×4×4 and 128×8×8 grids. The refined setup holds the original
+physical box, block boundaries, field, density, parallel speed and
+gyroradius. It doubles the cells per block in each axis so the periodic
+mesh builder realizes the requested half-cell width. An initial
+refined attempt with the coarse block shape produced \(h=1/3\) and
+failed before the first deposit. Its logs are retained alongside the
+rebuilt runs.
+
+For the completed coarse \(|\Omega_e|\Delta t=4\) comparison, the
+\((23,\pm1,1)\) sectors grew by 5.83× and 6.54× over
+\(4096\le t|\Omega_e|\le8192\). The directly seeded \((32,0,1)\)
+amplitude fell by about 1.3%. The relative even-in-seed residual is
+below \(3.7\times10^{-4}\) of the signed response across the reported
+sectors and windows. The coarse independent planner reproduces the
+archived plan byte for byte. Its refined counterpart reduces the
+initial spatial current error from 0.1605% to 0.04015%.
+
+All six grid/timestep groups completed both signed runs and the unseeded
+control through \(t|\Omega_e|=8192\). The two refined Nyquist runs also
+completed. On the coarse grid, the late-window gains for
+\((23,\pm1,1)\) were 1.004 and 0.783 at step 2 and 0.986 and 0.777 at
+step 1. In the coarse step-1 run the directly seeded \((32,0,1)\)
+amplitude grew 1.54× over that window. [Campaign receipts](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/progress.json) ·
+[Coarse step 2](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/grid1-dt2.json) ·
+[Coarse step 1](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/grid1-dt1.json)
+
+The refined step-4 \((64,0,1)\) Nyquist seed gained only 1.0013×
+directly over the late window. The largest bins of the refined oblique
+signed differences were at \(|k_x|=46\)–63 across timesteps. The
+even-in-seed residual in the refined oblique cases can exceed the
+signed difference itself, so those large ratios cannot certify a
+linear response at the original wavelengths. The unseeded refined
+step-2 run also drifted by 0.632% in current and 0.139% in magnetic
+ripple, above the proposed 0.020% null budget. Refined step 1 and 4
+drifts are below that allocation during this shorter diagnostic.
+The unseeded refined spectra at \(t|\Omega_e|=8192\) are strongest
+at \((|k_x|,|k_y|,|k_z|)=(58,3,3),(63,3,3),(64,3,3)\) for
+steps 4, 2 and 1, respectively. The \((64,0,1)\) control probes a
+different transverse sector. The next diagnostic is to seed the
+observed oblique modes individually and compare the field and particle
+responses, including a moment-preserving parallel-loading control,
+before deciding on a stencil change. The whole-consumer SLAB-EQ
+qualification remains open.
+[Refined Nyquist](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/grid2-nyquist-dt4.json) ·
+[Refined step 4](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/grid2-dt4.json) ·
+[Refined step 2](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/grid2-dt2.json) ·
+[Refined step 1](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/grid2-dt1.json) ·
+[Unseeded spectra](../../../test_output/gc_pic/phase2-grid-study.wQCM0wl9/unseeded-late-spectra.json)
+
+The linked isolated-mode campaign compares \((63,-3,3)\) and
+\((64,-3,3)\) at \(|\Omega_e|\Delta t=2\) on the same refined grid.
+Both velocity loads use the same 65,536 electron markers, equal
+weights, sites and perpendicular moments. The linked zero mean and
+parallel second moments agree to round-off. The new trace records
+the solved current and the old GC scalar streaming moment. Its
+first-solve Ampère identity closes within \(3.80\times10^{-15}\)
+of the sum-of-term norms for both smoke runs. The primary signed,
+half-amplitude and unseeded comparisons and the matching oblique
+Nyquist control make up the remaining diagnostic matrix.
+[Diagnostic campaign](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/README.md) ·
+[Linked smoke check](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/modal-ampere-smoke.json)
+
+The provisional \((63,-3,3)\) signed response through
+\(t|\Omega_e|=320\) gives field-sector gains of 1.0033 for paired
+beams and 0.9999 for four streams. The four-stream load lowers the
+peak solved-current response about 15.2-fold and the peak GC
+streaming response about 15.4-fold over that prefix. The half-amplitude
+and later-window results are needed to assess the growth mechanism.
+[Matched current prefix](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/modal-prefix-320.json)
+
+At the next matched checkpoint, \(t|\Omega_e|=704\), the same
+field-sector gains are 1.4830 and 0.9997. The paired-beam peak
+solved current and GC streaming responses are both about 25 times
+the four-stream peaks over this prefix. The zero-run even-in-seed
+check on the field is below \(1.3\times10^{-7}\) for both loads.
+The half-amplitude comparison remains pending.
+[Current prefix through 704](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/modal-prefix-704.json)
+
+Through \(t|\Omega_e|=1216\), the provisional gains are 10.629 for
+paired beams and 0.9957 for four streams. The paired-beam growth
+is concentrated at the seeded x bin 63. The peak solved-current
+and GC streaming responses are both about 76 times the four-stream
+peaks over this interval. The field even-in-seed discrepancy
+is below \(1.7\times10^{-7}\) for both loads. The full-amplitude
+prefix provides evidence of load dependence while the half-amplitude
+and exact oblique Nyquist comparisons run.
+[Current prefix through 1216](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/modal-prefix-1216.json)
+
+The independent-review packet retains the common prefix through
+\(t|\Omega_e|=1472\), selected completed grid controls, source copies,
+linked configuration, and a standalone NumPy recomputation. It
+reproduces field gains of 33.9553 and 0.9926 for the two loads over
+that prefix. The positive half-amplitude consistency check is included.
+[Independent review packet](../../../test_output/gc_pic/phase2-slab-independent-review.QM0Ed40F/REVIEW.md)
+
+Both full-amplitude signed pairs and their zero runs finished at
+\(t|\Omega_e|=3072\). The field-sector gain at \((63,-3,3)\) is
+\(3.9624\times10^4\) for paired beams and 1.03235 for four streams.
+The paired-beam result stays concentrated at bin 63. Through the
+last modal sample at 3040 the paired-beam peak solved and
+pre-push streaming currents are both about 2,587 times the
+four-stream peaks. The two-sided half-amplitude modal comparison
+through 1728 agrees within \(3.8\times10^{-7}\) of the peak
+full-amplitude response.
+[Paired-beam field score](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/full-amplitude-3072-paired-beams.json) ·
+[Four-stream field score](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/full-amplitude-3072-four-stream.json) ·
+[Two-sided half-amplitude prefix](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/modal-signed-half-prefix-1728.json)
+
+All ten \((63,-3,3)\) runs completed. Over the later window
+\([1024,3072]\), the paired-beam half-amplitude difference reaches
+0.621 of the peak full-amplitude solved-current response. The
+four-stream value is \(1.68\times10^{-8}\). For the paired beams,
+the corresponding maximum field difference is 0.166 of the peak
+full-amplitude sector response. The completed responses clearly
+distinguish the two loads. Linear interpretation of the paired
+late response requires a further amplitude or time-window check.
+The exact oblique Nyquist \((64,-3,3)\) matrix is advancing.
+[Completed mode score](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/mode-63-m3-3.json) ·
+[Live run receipts](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/progress.json)
+
+At the common exact oblique Nyquist checkpoint \(t|\Omega_e|=1792\),
+the field-sector gains for \((64,-3,3)\) are 226.216 for paired
+beams and 0.9808 for four streams. The paired-beam peak solved
+and GC streaming current responses are about 215 times the
+four-stream peaks. The full signed half-amplitude comparison is
+still pending for this mode.
+[Paired-beam Nyquist prefix](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/nyquist-prefix-1792-paired-beams.json) ·
+[Four-stream Nyquist prefix](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/nyquist-prefix-1792-four-stream.json) ·
+[Nyquist current scores](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/nyquist-modal-prefix-1792.json)
+
+The full-amplitude \((64,-3,3)\) signed pairs, zero runs and
+positive half-amplitude runs completed. The full-amplitude sector
+gains at \(t|\Omega_e|=3072\) are 48,725.68 for paired beams and
+1.20912 for four streams. The paired-beam growth stays in the
+seeded Nyquist bin. Through 1792, the paired-beam two-sided
+half-amplitude discrepancies are \(5.03\times10^{-7}\) in
+the modal half-step field and \(1.36\times10^{-6}\) in the solved
+current, relative to the corresponding peak. The two negative
+half-amplitude runs were the remaining executions at that checkpoint.
+[Paired-beam Nyquist score](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/full-amplitude-3072-nyquist-paired-beams.json) ·
+[Four-stream Nyquist score](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/full-amplitude-3072-nyquist-four-stream.json) ·
+[Half-amplitude prefix](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/nyquist-modal-full-and-half-prefix-1792.json)
+
+All 20 isolated-mode runs have now completed with zero exit codes.
+With the same stencil, grid, timestep, density and parallel
+pressure, changing the parallel velocity distribution suppresses
+the large response at both \((63,-3,3)\) and \((64,-3,3)\) in
+the tested window. At \(t|\Omega_e|=1024\), the paired-beam field
+gains are 5.03 and 7.14, and the four-stream gains are 0.999 and
+0.994. The two-sided half-amplitude comparisons support the early
+response. Later, the paired-beam normalized solved-current
+discrepancies reach 62% and 92% of the respective peak responses,
+so linear interpretation of the late amplification is unresolved.
+Growth in the \(k_x=63\) bin establishes that the exact Nyquist
+zero is unnecessary for this observed growth. The data leave open
+the contribution of weak transverse coupling at near-grid-scale
+wavelengths. Advance the four-stream candidate to the full-duration
+SLAB-EQ stability comparison on the required mesh and layouts.
+[Completed near-Nyquist score](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/mode-63-m3-3.json) ·
+[Completed exact-Nyquist score](../../../test_output/gc_pic/phase2-oblique-study.jub6YhqJ/mode-64-m3-3.json)
+
+### Unseeded four-stream SLAB-EQ endurance tests
+
+The endurance campaign uses the required 64×4×4 mesh, the existing
+ECSIM stencil, \(\beta=10^{-5}\), \(\rho_e/h=0.06\), and
+\(|\Omega_{e,\mathrm{ref}}|\Delta t=4\). The four NORM/SI and np 1/4
+pilots completed at 1,024 steps. The actual marker moments, zero
+startup E and the matched physical parameters passed the pilot
+checks. The largest peak \(E/(c B_{\rm ref})\) was
+\(2.58\times10^{-14}\). Final-tenth profile drifts were at most
+\(1.46\times10^{-10}\) of the current peak and
+\(1.87\times10^{-10}\) of the magnetic ripple. Independent
+profile scores use the same discrete initial balance as the
+original two-beam control. All four 14,320-step runs have started
+through the same consumer horizon of 5.001 reference ion periods.
+[Campaign and numerical scope](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/README.md) ·
+[Pilot scores](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/pilot-score.json) ·
+[Live progress](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/progress.json)
+
+The endurance runs reproduce all 2,052 setup, physical and solver
+records of their matching pilots through step 1,024. The four-rank
+prefix from step 2,048 to 3,200 already shows renewed oblique
+growth. The strongest mode has \((|k_x|,|k_y|,|k_z|)=(31,1,1)\)
+in both unit systems. Its amplitude grows from \(1.95\times10^{-14}\)
+to \(6.72\times10^{-12}\) in NORM and from \(2.38\times10^{-14}\)
+to \(7.22\times10^{-12}\) in SI. The fitted log gains are
+approximately \(0.0051\) and \(0.0050\) per step. These are
+measured prefix gains. The full-run profile comparison is pending.
+[Pilot replay](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/pilot-prefix-parity.json) ·
+[Four-rank prefix spectra](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/spectra-np4-2048-3200.json)
+
+The same \((31,1,1)\) absolute-index family leads on one rank in
+both units. Over steps 2,048–2,816 its fitted log gains are
+0.00499 per step in NORM and 0.00503 in SI. On four ranks,
+the longer 2,048–5,632 fit gives 0.00504 and 0.00503 per step.
+This reproduces the oblique instability across the declared
+unit systems and MPI layouts at the original timestep.
+[One-rank spectra](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/spectra-np1-2048-2816.json) ·
+[Four-rank spectra](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/spectra-np4-2048-5632.json)
+
+Both four-rank runs reached step 14,320 with exit code zero. In
+the final tenth, the NORM and SI current drifts from the discrete
+start were 9.073% and 7.034% of the analytic peak. The magnetic
+drifts were 0.279% and 0.216% of the analytic peak-to-peak ripple.
+All four values exceed the proposed 0.020% profile allowance.
+The analytic current errors were 9.120% and 7.187%, above the
+existing 2% limit.
+[Completed four-rank scores](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/completed-four-rank-score.json)
+
+All four endurance runs completed 14,320 steps with exit code
+zero. The final-tenth scores are percentages of the analytic
+current peak and magnetic peak-to-peak ripple, respectively.
+
+| Case | Current drift from discrete start | Magnetic drift from discrete start | Analytic current error |
+|---|---:|---:|---:|
+| NORM np 1 | 10.432% | 0.264% | 10.592% |
+| NORM np 4 | 9.073% | 0.279% | 9.120% |
+| SI np 1 | 11.368% | 0.358% | 11.470% |
+| SI np 4 | 7.034% | 0.216% | 7.187% |
+
+The peak \(E/(cB_{\rm ref})\) ranges from \(2.77\times10^{-4}\) to
+\(2.99\times10^{-4}\). The reported relative solve residuals stay
+below \(10^{-12}\). The four-stream candidate fails the full-duration
+profile comparison at \(|\Omega_e|\Delta t=4\) in both unit
+systems and both MPI layouts. SLAB-EQ remains open.
+[Complete endurance score](../../../test_output/gc_pic/phase2-slab-four-stream.7wkbMYfT/full-score.json)
+
+## Phase 3 development
+
+Development campaign `phase3-dev.ClA3tIAE` used AMPS `d9f55e4`, the
+installed SWMF share library and normal NORM/SI ECSIM configs in private
+source copies. The changes affect only the development driver, independent
+oracles and documentation. The Phase 2 qualification requirements in
+[Phase 3 §1.1](PHASE3_DESIGN.md#11-entry-conditions) are still open. All formal
+Phase 3 cards remain pending. [Build and replay instructions](../../../test/srcECSIMSolverControl/README.md#20-phase-3-development-matrix-replay)
+
+- **P3-WI-4 periodic matrix replay.** All 16 linked jobs completed at one or
+  four MPI ranks with one OpenMP thread. The existing GCV-11 check passed
+  12/12 case a–c runs, 20 steps each. Four separate two-step jobs used the
+  archived GCV-06 r10 k0.1 w10 initial geometry and load, with a development
+  Krylov budget of 200 iterations per call and two refinement restarts.
+  The adapter verified all owned and halo column IDs in 32 dumped systems.
+  The initial MPI probe hit the sandbox's socket restriction. The first
+  four-rank implementation also failed its column check because the
+  diagnostic used local-owner indices for compact receive slots. The
+  corrected test-only adapter verifies the sender's slot map.
+- **Residual oracle.** Exact rational re-evaluation of the stored binary64
+  matrix, RHS and returned solution found six strict tolerance misses among
+  the 32 solves. The original solver report already shows the misses under
+  its report-only policy. Five are in case b at τ = 1e−14, with the worst
+  relative residual 6.66e−14. One is in SI case c at τ = 1e−13, with residual
+  1.107e−13. The values quantify the difference between the existing GCV-11
+  checker and the proposed v3 certification. The linked solver and its
+  stopping policy were unchanged.
+- **Preconditioner replay.** The averaged assembled periodic stencil
+  inverse reached the requested tolerance in all 32 NumPy replays with
+  2–4 total operator applications per solve. It used 4 for each of the
+  eight whistler startup matrices. Unpreconditioned replay on those eight
+  needed 18–32 and the mass-block baseline needed 20–33. Counts include
+  original-system residual verification. This supports evaluating C3
+  first on the declared periodic class. Later whistler states, the density
+  hole and bounded wake/body systems remain open. G-3c still selects the
+  production method.
+- **GCV-07.** The cold perpendicular oracle passed the independent
+  continuum determinant, energy, midpoint phase and spatial-order checks
+  for both S_e values with polarization ON and OFF. For the illustrative
+  offsets, 16 cells per wavelength exceeds the 0.2% frequency support
+  budget. At 64 cells the deterministic combined shifts are −0.0767% and
+  −0.0714%. The linked GCV-07 fixture and solver pilot remain open.
+  [GCV-07 oracle](proposal_checks/phase3_checks/gcv07_cold_oracle.py)
+
+Campaign artifacts are under `test_output/gc_pic/phase3-dev.ClA3tIAE/`.
+Build logs and executable hashes are at the campaign root. The `v2/`
+directory holds per-run inputs and manifests, the exact residual reports,
+`summary.json`, and the launch and replay scripts. No external data were used.
+
+### Compensated residuals and evolved whistler matrices
+
+Development campaign `test_output/gc_pic/phase3-residual-dev.3CwjDn2E/` used
+the archived AMPS `d9f55e4` NORM and SI matrix-dump executables. It ran three
+historical whistler loads through the production timestep with 200 GMRES
+applications per call, two permitted refinements and report-only residual
+policy. A local sandbox launcher failed to open MPI sockets. The subsequent
+MPI campaign completed all **12 jobs**, 40 steps per job, at one and four
+ranks. It retained the start and steps 20 and 40 for the r10 k0.1 w10,
+r10 k0.1 w100, and polarization-OFF E-only cases. Their original case
+tolerances were used. These are development systems for G-3c.
+
+- The native Dot2 certifier enclosed the independent dyadic interval and
+  matched its verdict on all **68** linked solution dumps. The archived
+  sample contained 26 certified and six definite misses. The evolved
+  campaign contained 24 certified and 12 definite misses. Four misses
+  were in w10 and eight in w100. The linked driver recorded its original
+  report-only behavior. Compensated verification ran offline.
+- Under compensated stopping, C3 certified every replay in **2–4
+  original-row passes** including one compensated verification per call.
+  It used four for every w10 and w100 sample. The unpreconditioned replay
+  exhausted its 603-pass budget on 12 of the 36 new systems and the
+  mass-block replay did so on 14. The vacuum inverse exhausted it on all
+  12 w100 samples. This supports taking C3 into the next periodic
+  development evaluation. The limited 40-step window, bounded matrices,
+  density-hole case and linked setup/communication cost remain open.
+- The periodic signed field-update witness evaluated the rounding term
+  from the original solver unknown and the stored field endpoints. Its
+  divergence norm was **20.95** and **19.52** times the solver term in the
+  two step-20 case-a witnesses. In the case-c witness the ratio was
+  1.60×10⁻⁶. A manufactured test checked the sign, spatial operator and
+  Gaussian conversion for both terms. The complete GCV-14 ledger
+  remains open.
+- Six native certificate and two existing matrix replay controls passed.
+  The build rejected the fast-math negative control. The campaign directory
+  contains the commands, solver settings, executable and test-source
+  hashes, reports and verification script. [Build and replay instructions](../../../test/srcECSIMSolverControl/README.md#201-compensated-stopping-and-the-periodic-field-update-witness)
+
+Formal GCV-11 v3 requires the opt-in production E and Poisson
+certification, MPI enclosure reductions and the higher-precision path.
+Formal Phase 3 qualification follows same-source Phase 2 closure.
+
+## Periodic application screen, Stage 0
+
+The SW-1 Stage 0 adapter, local reference, scorer and frozen case
+generator are implemented. The private NORM, periodic S₂ build used
+AMPS revision `d9f55e4` with the saved source overlay, four MPI ranks
+and one thread per rank. The app build and case schemas are documented
+in the linked README. Seven stand-alone tests passed, and the archived
+slab scorer reproduced all ten original H1–H6, N1 and M1 verdicts.
+[Build and test instructions](../../../test/srcGCUniformOscillation/README.md#periodic-application-screen-stage-0) ·
+[Campaign evidence](../../../test_output/gc_pic/application-screen-stage0.jCv1uu0J/README.md)
+
+- At 45°, the rest run passed the startup and solve checks through all
+  32 steps. Its initial load defect was at most \(6.67\times10^{-16}\)
+  and its largest independently bounded residual was \(9.89\times10^{-13}\).
+  The moving run completed 12 steps and stopped on a typed GC predictor
+  NonPositiveBstarPar error in step 13. That step's solve had a residual
+  upper bound of \(9.72\times10^{-13}\). Both unseeded starts had zero
+  measured discrete Gauss and magnetic-divergence defects at startup.
+  [Failed moving trace](../../../test_output/gc_pic/application-screen-stage0.jCv1uu0J/native/smoke-moving/stdout.log) ·
+  [Rest score](../../../test_output/gc_pic/application-screen-stage0.jCv1uu0J/native/smoke-rest/result.json)
+- In a 12-base/24-half-step same-box comparison the moving magnetic
+  high-pass RMS was \(0.592/0.626\,B_0\) at
+  \(|\Omega_i|t=0.18288\). The GC parallel temperature rose by
+  62.6%/65.8%. The rest magnetic values were \(0.140/0.148\,B_0\).
+  Shorter timesteps did not reduce the moving-run signal over this
+  interval. A fixed-box mesh comparison and loading sensitivity remain
+  needed for attribution.
+  [Timestep diagnostic](../../../test_output/gc_pic/application-screen-stage0.jCv1uu0J/timestep-diagnostic.json)
+- The five eight-step rest-frame wave cases passed startup and solve
+  checks. The even/odd and half-amplitude ratios were below
+  \(6\times10^{-5}\). The mode fit is INCONCLUSIVE over that short
+  window, with a zero-seed signal 9.24 times the seeded response.
+  Full wave and moving-wind qualification, loading sensitivity, and
+  cluster preflight remain open.
+  [Signed-wave score](../../../test_output/gc_pic/application-screen-stage0.jCv1uu0J/native/wave-result.json)
+
+### Nightly registration
+
+The `gc-ecsim-stage0` runner is registered under **PIC Field Solver
+(GC + ECSIM)**. It builds one private NORM/S₂ executable and uses
+four ranks with one OpenMP thread per rank. It reports the two
+32-step smokes, five 8-step wave cases, signed-wave linearity, and
+seven reference and scorer controls. The existing Table and core
+acceptance criteria are unchanged. Full physical wave calibration
+and the mesh and loading attribution studies remain separate.
+[Nightly instructions](../../../test/srcGCUniformOscillation/README.md#stage-0-nightly-regression)
+
+A local run of the new nightly command on `d9f55e4` plus the recorded
+source changes returned **8 PASS and 1 ERROR**. The reader reports
+the moving-smoke ERROR as FAILED with `NonPositiveBstarPar` in the
+transport predictor at step 13. The rest run completed all 32 steps.
+All five wave launches and the linearity check passed. The even/odd
+and full/half response differences were \(5.91\times10^{-5}\) and
+\(5.86\times10^{-5}\), below \(10^{-3}\). The physical wave fit
+remains INCONCLUSIVE. The nightly configuration check and dry run
+passed. The installed scheduler will use the new runner when the
+changes reach the nightly branch.
+[Nightly rows](../../../test_output/gc_pic/application-screen-nightly.08Nthnsj/stage0/results.jsonl) ·
+[Wave score](../../../test_output/gc_pic/application-screen-nightly.08Nthnsj/stage0/wave-linearity.json)
+
+### SW-1 failure investigation
+
+The step-13 failure replays from the canonical integer-time \(B\)
+field with an independent S₂ gather and analytic derivatives. In
+code units \(B^*_\parallel=0.00474306-0.00505103=-0.00030797\).
+The second term is the magnetic-direction torsion times \(m_ev_\parallel/q_e\).
+The one-rank replay stops at the same marker and step. A different
+seed and antithetic electron parallel load also stop, during deposition.
+
+At fixed box and \(c\Delta t/h=5\), halving both cell width and step
+increases the moving magnetic high-pass RMS from \(0.159 B_0\) to
+\(0.295 B_0\) at \(|\Omega_i|t=0.06096\). The peak moves from
+\(k d_i=6.49\) to \(15.17\). On the fine mesh, 97.8% of the
+moving-minus-rest magnetic power lies outside the strict common
+Fourier box. The excess spans a broad range of compact-curl
+responses. The origin of the growth and the role of the curl
+stencil remain open.
+
+A purely perpendicular flow at the original speed reaches the
+deposition guard after 10 complete steps. The speed-matched
+parallel-only flow completes its short run and heats the parallel
+electrons by 66.4% at step 8. Similar production settings require
+qualification of both flow orientations, including magnetic
+fluctuation growth and parallel electron heating. The 15 runs gave
+eight diagnostic completions and seven typed runtime errors. The
+campaign did not alter production solver code or the nightly gate.
+[Reproduction, metrics and raw evidence](../../../test_output/gc_pic/smoke-moving-investigation.1rYPbr3V/README.md)
+
+The external review packet contains the failure replay, source and
+case receipts, selected canonical snapshots, and the proposed matched
+spatial filter with its work and Gauss ledgers. The portable replay
+verifies all 15 run receipts, selected spectra, and three predictor
+failures. The independent lattice check verifies the proposed operator
+identities. AMPS linked tests of the filtered operator remain proposed.
+[Review document](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4/REVIEW.md) ·
+[Portable evidence archive](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.tar.gz)
+
+The external review revision adds short-window secular fits, grid-frame
+phase and the measured ion flow-energy loss of 1.37–1.49% by
+\(\lvert\Omega_i\rvert t=0.183\). The proposed Stage 0 controls vary
+marker count and field angle with a grid-aligned wind. The filter phase
+scores both species’ energy exchange, science-passband fidelity and a
+population-scaled GC margin. The four
+deposit aborts need newly captured terminal fields for replay. Linked
+filter and Stage 0 runs remain proposed.
+[Review response](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v2/RESPONSE.md) ·
+[Revised proposal](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v2/REVIEW.md)
+
+The second-round review puts the combined electric and magnetic filter
+first for both species. The species-selective controls now measure
+the artificial co-drift current throughout the run. The complete
+logged species and field energies leave a residual of 0.27–3.01%
+of the ion energy loss in the three reviewed cases. The updated
+packet includes a gathered four-rank FFT reference design and
+offline checks for the proposed identities. Linked filter tests
+remain proposed.
+[Updated review response](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v3/RESPONSE.md) ·
+[Revised proposal and evidence](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v3.tar.gz)
+
+The third-round revision adds an unfiltered Stage 0 baseline
+for the actual ion CIC and GC S₂ magnetic gathers, the motional
+force residual, and the production Faraday phase advance at
+long, transition and near-grid-scale wavelengths. The combined
+filter repeats these measurements in Stage 3. Offline checks
+reproduced the 4.1–10.0% axial mean transfer gap and both
+prescribed induction models. The observed phase spread leaves
+the mechanism open. Linked gather, induction and filter tests
+remain planned.
+[Third-round response](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v4/RESPONSE.md) ·
+[Revised proposal and evidence](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v4.tar.gz)
+
+The fourth-round revision adds a linked Stage 0 plan to measure
+the solved motional electric field from signed moving and rest
+comparisons. The compact-curl factor \(T_1\), measured complex
+closure and nonmotional remainder will inform the Stage 3
+follow-up choice. The \(g=1\) predictions and actual time-step
+phase are distinguished. Offline stencil and measurement-algebra
+checks passed. The production closure measurement and filtered
+repeat remain planned.
+[Fourth-round response](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v5/RESPONSE.md) ·
+[Revised proposal and evidence](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v5.tar.gz)
+
+The fifth-round revision defines the motional closure against the
+rest response translated at the actual solve time, with a separate
+translated magnetic endpoint defect. The comparison includes the
+reference-translation term in Faraday’s ledger, matched electric
+seeds, both axial polarizations and a half-step repeat. Offline
+checks passed for the translated gain, ledger and time-centre
+normalization. The linked measurements remain planned.
+[Fifth-round response](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v6/RESPONSE.md) ·
+[Revised proposal and evidence](../../../test_output/gc_pic/sw1-stabilization-external-review.d9f55e4.v6.tar.gz)
+
+### SW-1 v6 implementation and local verification
+
+The workstation prototype adds the combined compact filter to the
+periodic CPU GC+ECSIM path. It uses filtered E and B for both movers and
+the matching transpose scatter in the Maxwell solve. The assembled
+vacuum rows, matrix-free \(F^T M F\), exact wrapped mass diagonal,
+and separate old, midpoint, new and deposit-snapshot fields preserve
+the ECSIM time levels. The MPI reference path replicates canonically
+owned numerical vectors. Large-grid communication and bounded
+geometry remain separate qualification work.
+[Filter equations and limits](../ecsim/README.md#experimental-combined-compact-filter)
+
+The working-tree builds used base revision `d9f55e4`, GCC 9.4, Open MPI
+4.0.3, one OpenMP thread per rank, and the SW-1 NORM/S₂ configuration.
+The evidence folder holds the separate source and executable hashes,
+build commands, raw logs and result receipts. The larger particle
+buffer was used only in private test decks.
+[Local evidence](../../../test_output/gc_pic/sw1-v6-implementation.iuZzitDF/README.md)
+
+| Local check | Outcome |
+|---|---|
+| Unfiltered marker-count scan | 12 launches. Eleven reached step 12 and seed 102 with 16 markers stopped after step 10 at a typed GC guard. At the common step 8, moving ion speed loss across the two seeds was 0.291–0.293%, 0.0684–0.0692%, and 0.0170–0.0171% at 16, 64 and 256 markers per species per cell. |
+| Unfiltered direction and saturation | Moving 0°, 45°, and 90° cases reached 17, 12, and 13 steps before a GC guard. The aligned rest run also hit a guard after 62 steps. Other rest runs reached their 16-step horizons. The planned 200-step saturation estimate remains unavailable. |
+| Prescribed gather and induction | Both one and four ranks passed the full-grid Faraday check for five modes and three imposed closure models. The largest normalized pointwise update defect was below \(3\times10^{-13}\). For \((15,1,1)\), the prescribed \(g=1\) midpoint phase was \(-0.47646\) rad per step, with rigid phase \(-0.73631\). The oblique gather residual is measured over diagonal subcell samples. |
+| End-of-step deposition replay | Four cases and six printed marker errors reproduced the negative Jacobian using the canonical terminal fields, independent S₂ derivatives, and the corresponding full-precision production geometry. The ratio \(B^*_\parallel/|B|\) ranged from \(-0.3402\) to \(-0.03490\). |
+| Unfiltered signed closure quick | All 12 launches passed the numerical checks. The translated Faraday identity closed within \(4.1\times10^{-21}\) in code field units. For axial mode 8, polarization 1, the full-step complex gain was \(0.98017+0.20949i\). |
+| Combined periodic operator | Four-rank moving/rest probes passed independent residual and wrapped diagonal checks. The largest seam-diagonal error of the two probes was \(1.89\times10^{-15}\), with all nine entries inside the arithmetic enclosure. |
+| Whole-grid RHS and transpose work | Four solves in the final 45° moving/rest audit passed both checks. The maximum RHS difference was \(1.37\times10^{-17}\). The unfiltered particle-source control misses by at least \(1.39\times10^{-2}\). The work identity defect was at most \(8.49\times10^{-23}\), while omitting the current transpose introduces at least \(1.76\times10^{-5}\) in code work-rate units. The vacuum RHS supports are shared with production. |
+| Unchanged nightly with filter off | Eight PASS and the previously recorded moving-smoke ERROR. The five signed/zero wave launches and their linearity row pass. Against the prior nightly the compared particle-moment values differ by at most \(7.55\times10^{-15}\) in absolute logged units. The full legacy field-solver nightly is a separate campaign. |
+| Legacy full-orbit AVX regression | `magnetic-reconnection_avx256` passed its original Table acceptance on four ranks through step 200. The suffixed reference \([6]\) produced an empty diff. |
+| Combined base-grid 45° pair, original solver target | Both completed 16 steps. At step 12 the moving ion speed loss was 0.050% versus 0.691% in the matched unfiltered run. The minimum sampled GC ratio was 0.932 versus 0.187. The filtered rest case's independent residual upper bound exceeded \(10^{-12}\) at steps 6 and 13. The moving case certified every step. |
+| Combined fine-grid 45° pair, original solver target | Both completed two steps. The first step took 526 GMRES iterations in both arms and exceeded the independent \(10^{-12}\) residual bound. The nominal-target receipts remain part of the evidence. |
+| Axial signed closure, one and four ranks | Unfiltered 30 PASS. Combined at the original GMRES target 20 PASS and 10 FAIL. Every full-step launch passed. Each half-step launch missed only the independent residual enclosure, by 0.09–0.28%. |
+| Internal GMRES headroom | A separate target of \(9\times10^{-13}\) certified all ten failed half-step witnesses, all 32 solves in the repeated 16-step base pair, and both fine-grid first solves. The original \(10^{-12}\) independent acceptance bound and nominal-target failures are retained. The largest tighter-target bounds were \(9.06\times10^{-13}\) in the base pair and \(8.87\times10^{-13}\) in the fine pair. |
+| Oblique signed closure | Six launches per arm passed the linked arithmetic checks for \((15,1,1)\). The raw moving seed has \(h\|\operatorname{div}_h E\|_\infty/B_0=2.12\times10^{-6}\) with neutral charge. The translated Faraday ledger closes within \(5.27\times10^{-21}\) in code field units. Physical attribution remains SKIPPED. |
+
+The combined filter changes the solve cost materially. At the unseeded
+base moving first step, the number of GMRES iterations was 73 with
+filter off and 440 with the combined filter and the same mass-block
+preconditioner. Separate one-step trials gave 410 with full-block
+Jacobi and 477 with no preconditioner. Use the observed solve counts
+and site timings for cluster budgeting.
+
+At axial mode 8 the combined full-step translated magnetic endpoint
+defect fell by 10.3% and 7.7% for the two polarizations, respectively.
+At the oblique stopband mode its norm rose from
+\(8.07\times10^{-7}\) to \(2.07\times10^{-6}\) in code field units.
+There \(F(k)=0.01822\). The resting magnetic amplitude projected onto
+its initial direction changed sign with a ratio of \(-0.917\), close
+to the vacuum midpoint prediction \(-0.919\). For a transverse
+Fourier mode with initial \(E=0\) that vacuum ratio is
+\((1-\xi^2)/(1+\xi^2)\), with \(\xi=c\Delta t|D_h(k)|/2\).
+The combined oblique magnetic midpoint produces a motional
+normalizer of \(6.53\times10^{-9}\), down from \(1.20\times10^{-7}\).
+The large measured complex gain \(34.62+2.01i\) divides by that
+small midpoint. This result calls for interpreting the gain together
+with the unnormalized electric difference and endpoint defect.
+[Matched axial panels](../../../test_output/gc_pic/sw1-v6-implementation.iuZzitDF/closure-comparison.json) ·
+[Oblique diagnostics](../../../test_output/gc_pic/sw1-v6-implementation.iuZzitDF/oblique-diagnostic.json)
+
+Stage 0 local evidence supports a strong early sampling contribution
+to drag and measures spatial transport loss separately from the particle
+response. The shorter combined runs support a reduction in early drag
+and improve the sampled GC margin. The production population margin,
+long-time behaviour, and physical wave accuracy remain unqualified.
+The next qualification requires a finite-light-speed and oblique-launch
+reference, independent energy/charge ledgers, passband and physical-mode
+verification, and an application error and population-risk budget.
+Species-selective diagnostics, a physically matched fine cutoff, the
+scalable field halo, and nonperiodic boundary support remain open.
+
+### SW-1 modal current review and final-source closure sweep
+
+The version-2 closure scorer requires both species' midpoint push
+currents and the raw magnetization-current record at each mode and
+step. Their sum is checked against the solver's current before the
+transpose. The pre-existing transfer check verifies
+\(J_{\rm field}(k)=F(k)J_{\rm raw}(k)\) for the combined arm. A private
+negative build fed raw midpoint E to the production full-orbit push.
+It failed the modal current check by \(2.99\times10^7\) times its
+allowance while the current-transfer and independent residual checks
+passed.
+
+The combined filter now sets a production cap of \(9\times10^{-13}\)
+on the effective GMRES target and honors stricter requests. The
+independent acceptance bound remains \(10^{-12}\). The fixture records
+the actual target each step and the scorer requires that receipt. The
+prior nominal-target failures remain archived.
+
+On the final binary, the normal combined and unfiltered configurations
+each passed all 106 launches, 25 linked panels and seven common-endpoint
+checks. The sweep covers axial indices 1, 5, 8 and 13 in both transverse
+polarizations at the full step, the oblique \((15,1,1)\) mode, and the
+declared half-step subset. The largest independently enclosed residual
+was \(9.057\times10^{-13}\) with the filter and \(9.899\times10^{-13}\)
+without it. The unfiltered nightly retained eight passes and the
+known moving-smoke guard error. Independent physical attribution
+and application qualification remain SKIPPED.
+[Final-source campaign](../../../test_output/gc_pic/sw1-code-review.a8Y9QVfF/README.md)
+### SW-1 interior-only matched filter prototype
+
+The opt-in filter uses separate electric-corner and magnetic-centre
+masks, with identity in a three-cell outer band and an optional static
+exclusion box. The solve retains the native ECSIM Maxwell and boundary
+rows, and adds the masked particle-response correction. Deposition
+places the magnetic adjoint on the centre moment before its transpose
+curl. This ordering is necessary at the mask transition.
+
+The four-rank, 45° moving SW-1 case used the same base mesh, timestep,
+seed and 16-step horizon for all arms. The result is a development
+comparison, with the existing \(10^{-12}\) independent solve limit.
+
+| Arm | Moving steps completed | Ion speed loss at step 12 | Sampled minimum \(B^*_\parallel / \lvert B\rvert\) at step 12 |
+|---|---:|---:|---:|
+| Filter off | 12/16 | 0.691% | 0.187 |
+| Periodic combined | 16/16 | 0.050% | 0.932 |
+| Interior with outer band | 13/16 | 0.539% | 0.051 |
+| Interior with outer band and exclusion box | 13/16 | 0.573% | 0.053 |
+
+The unfiltered case stops in the transport predictor on step 13.
+Both interior arms solve step 14 and then stop with
+\(\mathrm{NonPositiveBstarPar}\) during deposition in the outer band.
+All four rest cases complete 16 steps. Both interior arms reduce
+bulk ion deceleration modestly, with a smaller minimum GC validity
+margin at the shared step. These results leave the moving-flow failure
+open for a bounded application.
+
+On a real static-Dirichlet outer boundary, the two-step reduced-timestep
+probe completes with the mask and exclusion box on one and four MPI
+ranks. The four-rank filter-off pair completes as well. The masked runs
+exercise independent solve and RHS replay, the electric gather, the
+midpoint current including prescribed high-face columns, and the change
+in field-to-particle work. The reference detects the
+incorrect periodic magnetization ordering when applied to a mask.
+The exclusion box contains plasma. Actual absorbing surfaces and
+driven boundary fluxes remain outside the implemented scope.
+
+The existing filter-off GC+ECSIM nightly reports eight PASS entries and
+one ERROR, the same moving-smoke predictor stop. The acceptance limits
+are unchanged.
+
+[Builds, paired results and replay logs](../../../test_output/gc_pic/sw1-interior.0pz6VTyw/README.md)
+
+### SW-1 flat-seam experiment
+
+**PASS on the 16-step development screen.** Four-rank moving and rest runs with the flat partial-cube filter completed 16/16 steps on the original 45° SW-1 decks. At step 12 the moving streamwise ion speed loss was **0.050225%** (limit 0.20%) and the minimum sampled GC validity ratio was **0.920482** (floor 0.5). Across the run, the lowest production predictor ratio was 0.929014 at 0.0403 cell from the cut. All 32 seam solves passed independent residual, RHS and work checks. The largest relative residual upper bound was 9.087e-13 and the moving run required 458–485 GMRES iterations per step.
+
+All three comparison arms were rebuilt into and rerun with the same executable. The full periodic filter completed with 0.049785% moving speed loss. Filter off reproduced its step-13 predictor ERROR and the three-cell guard reproduced its step-14 deposit ERROR. All rest controls completed. The filter cut is normal to y and both adjacent plasma rows are active. Particle transport and Maxwell fields remain periodic. Physical boundaries, absorbing surfaces and long-duration stability remain open. [Run report, exact gates and spatial diagnostics](../../../test_output/gc_pic/sw1-plane-seam.AmlZA9KI/README.md)
+
+### ECSIM spatial-filter library
+
+The opt-in library exposes `full-periodic` and `flat-seam` through a typed C++ API and the generic AMPS `field_solver: ecsim` runtime block. The configured normal can be x, y or z. The default remains off. Four-rank, 16-step SW-1 moving/rest tables selected both filters from files on the source based on `d9f55e4`. All 64 returned solves passed the independent residual, RHS and work checks. The largest residual upper bound was 9.087e-13. At step 12, moving speed loss and minimum GC margin were 0.049785% and 0.931867 for full periodic, and 0.050225% and 0.920482 for the y seam. Both moving mean-speed histories reproduced the earlier screen exactly in the reported values.
+
+Single-rank file and direct selections gave bit-identical terminal fields and science records. Explicit off agreed with the no-selection control. Four-rank one-step x- and z-normal cuts passed the independent partial-cube checks. Six invalid-input or MPI disagreement launches stopped before the first field solve. The two runtime filter cases now have their own GC+ECSIM nightly entries. These results cover the fixed uniform periodic pilot. [Library and usage](../ecsim/README.md#spatial-filter-library) · [Run packet](../../../test_output/gc_pic/filter-library.PVAsOqlI/README.md)
+
+The full GC+ECSIM nightly family on this build recorded **10 PASS and 1 ERROR**. Both new filter rows passed. The existing filter-off moving smoke reproduced the step-13 `NonPositiveBstarPar` predictor error. [Nightly receipts](../../../test_output/gc_pic/filter-library.PVAsOqlI/nightly/results.jsonl)
+
+### Non-periodic filter with an absorbing sphere
+
+`bounded-body` is implemented in the runtime and C++ filter catalogue.
+Its supported configuration is a stationary spherical particle boundary,
+a filled uniform Maxwell grid and six static Dirichlet outer faces. Both
+staggered filter graphs clip the complete segment against the sphere.
+The existing GC and full-orbit movers handle contact. This remains an
+experimental application capability. [Operator, boundary treatment and API](../ecsim/README.md#bounded-box-with-a-spherical-particle-boundary)
+
+The standalone geometry and library tests passed. In the two-step, moving
+45° SW-1 case, the one-rank and four-rank runs each loaded 261,502 electron–ion
+pairs outside the sphere. Cumulative collections were 11 electrons and 8 ions
+at step 1, then 21 and 15 at step 2. The per-species count balances closed
+exactly. Both layouts met the original RHS/work gates and the independent
+linear residual bound. The worst upper bound was $9.245\times10^{-13}$.
+The four-rank empty box passed both steps as well. The new
+`gc-ecsim-bounded-body` nightly entry was built from its own input deck and
+rerun locally. All three cases passed again with the same certified residuals
+and contact counts. [Nightly test receipt](../../../test_output/gc_pic/bounded-body.bsmaETm6/nightly/results.jsonl)
+
+The first fixture attempt
+stopped before solving because it registered the sphere after mesh initialization.
+The final fixture registers before `mesh->init()`, as the production registry requires.
+These short runs cover contact and particle-field coupling. Longer wake runs,
+conducting-body physics, and driven or open boundaries remain unqualified.
+[Linked measurements](../../../test_output/gc_pic/bounded-body.bsmaETm6/verification/result.json) · [First fixture error](../../../test_output/gc_pic/bounded-body.bsmaETm6/coupled/result.json) · [Reproduction and nightly runner](../../../test/srcGCUniformOscillation/README.md#non-periodic-bounded-body-filter-check)
+
+### GC+ECSIM Table filter cases
+
+`gc-filter-periodic` and `gc-filter-bounded` are registered in
+`MakefileTest/Table` under `pic-field-solver-gc-ecsim`. On the working
+tree based on `d9f55e4`, both targets completed the compile, rundir, MPI
+run and check stages in isolated configured checkouts. Both produced empty
+diff files. All eight two-step launches met the original residual and
+applicable RHS/work gates; the largest certified residual was
+$9.488\times10^{-13}$. On the bounded sphere, native and filtered four-rank
+runs each collected 21 GC electrons and 15 ions, and the filtered one-
+and four-rank contact counts agreed at every step. Missing and unknown
+case selection and both incompatible filter/topology combinations stopped
+before the first solve. The checker rejected four deliberate corruptions
+of copies of a successful log. These short tests cover named case selection
+and numerical coupling. The original Stage 0 moving smoke remains open.
+[Usage](../../../test/srcGCUniformOscillation/README.md#table-tests-for-the-gcecsim-filter-library) · [Run evidence](../../../test_output/gc_pic/filter-table.rWlHMj3c/README.md)

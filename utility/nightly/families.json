@@ -9,6 +9,8 @@
   ],
   "families": [
     {"id": "pic-field-solver", "group": "legacy", "title": "PIC field solver (ECSIM)"},
+    {"id": "pic-field-solver-gc-ecsim", "group": "legacy", "title": "PIC Field Solver (GC + ECSIM)",
+     "runner": "MakefileTest/Table and SW-1 application runners"},
     {"id": "sep", "group": "legacy", "title": "SEP field-line & focused transport"},
     {"id": "sep-swmf", "group": "legacy", "title": "SEP coupled with SWMF"},
     {"id": "earth", "group": "legacy", "title": "Earth & Geospace"},

@@ -143,6 +143,59 @@ python3 test/srcGCCenterHalo/check_faraday.py /path/to/campaign/faraday-np4 peri
   --compare-np1 /path/to/campaign/faraday-np1
 ```
 
+### GCV-02 folded work in case B
+
+Use the bounded S₂ build with `--folded-work --physical-unit norm` or
+`--folded-work --physical-unit si`. Load one equal-weight marker a
+quarter-cell inside each box vertex and deposit the centre moment in the
+uniform initial field. Then place a unit trial magnetic increment in each
+of the six boundary layers, the twelve intersections forming edges, and
+the eight intersections forming vertices. Use the production B gather
+on each trial and the stored production moment for the grid work.
+
+A marker next to all $d$ selected walls gathers $(31/32)^d$. Each other
+marker gathers zero. The independent scorer checks both work sums
+against the analytic value as well as against each other at the existing
+$10^{-10}$ I3 limit. Every trial includes a high or low wall. Markers,
+trial masks and ownership are recorded separately.
+
+### GCV-02 case S
+
+The bounded S₂ build accepts `--case-s` at one, two and four MPI ranks
+in NORM and SI. The 8³ cell box has two 4³ blocks per axis. The initial
+state has $E=0$, $v_\parallel=0$, one guiding-centre species, and
+eight equal-weight markers per cell at quarter-cell offsets. In fixture
+coordinates the magnetic field is $B_{\rm ref}\hat z$ and
+$\mu=\mu_{\rm ref}[1+\sin(2\pi x/L)\cos(2\pi y/L)/2]$.
+The right-handed coordinate map $(x,y,z)=(Z,Y,L-X)$ places the fixture's
+$x=L/2$ plane on the actual two-rank Morton split along the mesh $Z$
+axis. The scorer verifies the split from the recorded block owners.
+
+The driver calls the production `UpdateJMassMatrix` and reads its final
+centre moments, diagnostic curl, stored `CornerJ`, and actual Ampère
+current taps. It records the rank and a rank-local object ID for each
+corner view. The scorer verifies one object per physical corner per
+rank and reports physical boundary and interior errors separately by
+one, two, four or eight block views, including cross-rank replicas.
+The full curl applies to interior rows. The physical-face comparison
+uses the declared scatter from real centres only.
+
+The independent oracle evaluates the sinusoidal load, D25 fold and
+quadratic spline, and applies the centre-to-corner curl. The spatially
+constant B has zero analytic gradient. The score includes an absolute
+bound on the remaining velocity current from gather round-off, using
+the uniform-field `grad-B` drift and charge cancellation in $qv_{\nabla B}$.
+The normalized forward bound is $7.36\times10^{-14}$ for the current
+oracle and $2.99\times10^{-14}$ for the layout comparison. Both precede
+the existing $10^{-12}$ comparisons.
+
+```sh
+python3 test/srcGCCenterHalo/run_center_halo.py bounded 2 /path/to/amps \
+  /path/to/gc-center-halo-bounded.input /path/to/np2 --case-s \
+  --physical-unit norm --compare-np1 /path/to/np1 \
+  --build-source-tree /path/to/build-checkout
+```
+
 ### GCV-02 case L
 
 Build the periodic NORM and SI decks with

@@ -281,6 +281,9 @@
 
 
 #include "../pic.h"
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
+#include "spatial_filter.h"
+#endif
 
 double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs(int iVar,
               cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_,_PIC_STENCIL_NUMBER_+1,16,1,1>::cRhsSupportTable* RhsSupportTable_CornerNodes,int RhsSupportLength_CornerNodes,
@@ -294,6 +297,24 @@ double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs(int iVar,
   for (auto& el : support_center_vector) {
     res+=el.coeff * PIC::FieldSolver::Electromagnetic::ECSIM::SampleRhsScalar(el);
   }
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
+  if (SpatialFilter::IsEnabled()) {
+    using Quantity=RhsEntry::Quantity;
+    const bool interior=SpatialFilter::IsInteriorMatched();
+    for (auto& el : support_corner_vector) {
+      // Leave the unfiltered Maxwell old-field terms unchanged. The one
+      // current support carries -4*pi*theta*dt and now supplies the complete
+      // filtered particle term F^T[Jhat + M F E^n_G] in Gaussian units.
+      if (el.quantity==Quantity::J) res+=el.coeff*SpatialFilter::RhsCurrent(el.corner,el.component);
+      // For the interior arm the returned current is a correction to the
+      // native J and M E^n, including their original boundary handling.
+      if (interior || (el.quantity!=Quantity::J && el.quantity!=Quantity::MassMatrix))
+        res+=el.coeff*SampleRhsScalar(el);
+    }
+    return res;
+  }
+#endif
 
   for (auto& el : support_corner_vector) {
     res+=el.coeff * PIC::FieldSolver::Electromagnetic::ECSIM::SampleRhsScalar(el);

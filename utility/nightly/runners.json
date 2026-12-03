@@ -27,6 +27,47 @@
       "requires_vars": ["core_profile"]
     },
     {
+      "id": "gc-ecsim-stage0",
+      "title": "Periodic GC-electron / full-orbit-ion ECSIM Stage 0 regression",
+      "prepare": [
+        ["./Config.pl", "-application=test/gc-application-screen-norm", "-amps-test=off",
+         "-spice-path=nospice", "-spice-kernels=nospice", "-link-option=./share/lib/libSHARE.a"],
+        ["make", "-j{jobs}", "amps"]
+      ],
+      "command": ["{python}", "-B", "test/srcGCUniformOscillation/oracle/run_application_nightly.py",
+                  "{ws}/amps", "{out}/stage0", "--launcher", "{mpiexec}"],
+      "env": {"OPENBLAS_NUM_THREADS": "1"},
+      "jobs": 12,
+      "time_limit_min": 40,
+      "note": "One SPICE-free NORM/S2 build in the configured SWMF workspace. Seven reference/scorer controls, two runtime-selected filter moving/rest pairs (one step), two 32-step smoke runs, and five 8-step wave launches. Each linked run uses four MPI ranks. The 45-degree moving smoke currently stops on the GC predictor guard and reports FAILED. The signed-wave check scores linearity only. The fine-grid, timestep and full wave campaigns remain separate.",
+      "families": "pic-field-solver-gc-ecsim",
+      "results": {"reader": "amps-results", "file": "{out}/stage0/results.jsonl"},
+      "logs": ["{out}/stage0/results.jsonl", "{out}/stage0/reference-tests.log",
+               "{out}/stage0/frozen/*", "{out}/stage0/wave-linearity.json",
+               "{out}/stage0/*/run_manifest.json", "{out}/stage0/*/result.json",
+               "{out}/stage0/*/stdout.log", "{out}/stage0/*/stderr.log",
+               "{out}/stage0/filter-*/*/stdout.log", "{out}/stage0/filter-*/*/stderr.log"]
+    },
+    {
+      "id": "gc-ecsim-bounded-body",
+      "title": "Non-periodic ECSIM filter with an absorbing sphere",
+      "prepare": [
+        ["./Config.pl", "-application=test/gc-application-screen-bounded", "-amps-test=off",
+         "-spice-path=nospice", "-spice-kernels=nospice", "-link-option=./share/lib/libSHARE.a"],
+        ["make", "-j{jobs}", "amps"]
+      ],
+      "command": ["{python}", "-B", "test/srcGCUniformOscillation/oracle/test_bounded_body.py",
+                  "{ws}/amps", "{out}/bounded-body", "--launcher", "{mpiexec}"],
+      "env": {"OPENBLAS_NUM_THREADS": "1"},
+      "jobs": 12,
+      "time_limit_min": 30,
+      "note": "Static Dirichlet NORM/S2 box. Verify the matched RHS, work and residual for two steps, real sphere contact on one and four ranks, and an empty-box control.",
+      "families": "pic-field-solver-gc-ecsim",
+      "results": {"reader": "amps-results", "file": "{out}/bounded-body/results.jsonl"},
+      "logs": ["{out}/bounded-body/results.jsonl", "{out}/bounded-body/result.json",
+               "{out}/bounded-body/*/stdout.log", "{out}/bounded-body/*/stderr.log"]
+    },
+    {
       "id": "enceladus",
       "title": "srcEnceladus forward-model tests",
       "workspace": "plain",

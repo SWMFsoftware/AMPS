@@ -666,3 +666,235 @@ with no allocated corner magnetic vector. That invocation has
 reads the magnetic allocation at `CurrentBOffset` as selected by the
 caller. Electric reports use `CurrentEOffset` or `OffsetE_HalfTimeStep`
 according to the callback stage.
+
+## Experimental combined compact filter
+
+For the runtime input block, direct C++ API, seam selection and instructions for adding an operator, see the [spatial filter library](#spatial-filter-library).
+
+The standalone periodic pilot enables the shared field filter by calling
+`ECSIM::SpatialFilter::EnableCombinedCompact()` on all participating ranks
+before the first deposit. It requires a fixed, uniform, three-dimensional
+periodic grid, midpoint ECSIM, centre magnetic fields, S₂ GC coupling, one
+global time step, and a non-AVX CPU build. Both Gauss correction mechanisms
+must be off. The driver completes initial marker and field setup before
+enabling the filter. The first deposit builds the canonical lattice and
+publishes the initial filtered field histories.
+
+The spatial operator is \(F=2S-S^2\), where \(S\) applies the symmetric
+\((1/4,1/2,1/4)\) stencil on each axis. Its Fourier multiplier is
+\(1-(1-s)^2\), with \(s=\prod_d\cos^2(k_dh_d/2)\). Every species uses the
+same operator on the electric and magnetic lattices. The existing CIC
+electric gather, trilinear ion magnetic gather, and S₂ electron magnetic
+gather and derivative then read the corresponding filtered lattice.
+The raw Maxwell updates still read the original field levels.
+
+The filter caps the effective GMRES relative target at \(9\times10^{-13}\)
+to leave arithmetic headroom below the SW-1 independent residual limit
+of \(10^{-12}\). Tighter caller tolerances remain in effect. The first
+filtered solve logs its effective target, and each solve reports that
+value through `LinearSolverReport.Tol`.
+
+For the Gaussian solver increment \(x=E_{\rm conv}(E^{n+\theta}-E^n)\), the
+matvec uses the existing Maxwell matrix and adds
+\(4\pi\theta\Delta t\,F^{T} M F x\). The right-hand side has the full
+particle term \(-4\pi\theta\Delta t\,F^{T}(\widehat J+M F E^n_G)\).
+\(\widehat J\) contains the centre-moment curl. The periodic staggered
+curl commutes with the translationally invariant filter on its input and
+output lattices, so the final \(F^T\) also implements the transpose
+magnetization scatter. The block preconditioners contract the actual
+deposited mass entries onto the diagonal of \(F^T M F\), including
+wrapped corner columns and all nine entries of each block.
+
+The pilot replicates canonical scratch vectors through MPI collectives.
+A physical centre and its lower corner each have one sender. The
+collectives carry field vectors, solver vectors, current vectors, and
+the separate contracted diagonal. The deposited mass rows and node
+associated data stay in their normal storage. This reference path is
+intended for the small periodic campaign. A scalable implementation
+requires the dedicated radius-two halo and a measured communication
+budget.
+
+### Interior-only matched filter prototype
+
+`EnableInteriorMatched(3)` uses the same binomial operator in the bulk
+and leaves an identity band at the six outer faces. A caller can also
+pass a stationary exclusion box in mesh coordinates. Electric corners
+and magnetic centres each receive a mask at their own physical locations.
+Remove an edge if either endpoint lies in the protected region and move
+its weight to the diagonal of \(S\). Then \(F=2S-S^2\) preserves constants,
+has identity rows and columns on protected sites, and uses the same operator
+for gather and scatter on each uniform-volume lattice. A three-cell band
+keeps both gathers, the centre-moment curl and the mass correction clear
+of physical constraint rows.
+
+The bounded prototype accepts fixed uniform CPU grids with static
+Dirichlet fields and the same midpoint, S₂ and Gauss settings as the
+periodic prototype. It rejects actual internal boundaries and cut-cell
+surfaces. The exclusion-box test exercises mask geometry in plasma.
+
+Let \(M\) be the electric particle response, \(m\) the reduced GC centre
+moment density and \(C\) the existing corner-to-centre curl. The masks
+break curl commutation. The field sees
+
+\[
+J_{\mathrm{field}}=F_E^T(\widehat J_v+M F_E E^\theta_G)+c C^T F_B^T m.
+\]
+
+The implementation retains native sparse rows. It adds
+\(4\pi\theta\Delta t(F_E^T M F_E-M)x\) to the native matvec and the
+matching current correction to the existing RHS. Magnetization is
+corrected with \(c C^T(F_B^T-I)m\) from the owner-reduced centre moments.
+The native block-Jacobi approximation serves as the preconditioner.
+MPI scratch collectives carry numeric field, moment, current and solver
+vectors. The prototype retains the periodic filter's solver tolerance
+cap and the baseline filter-off path. It is sized for workstation
+verification. Driven boundaries, AMR, absorbing-body fluxes and the
+charge and energy budgets of a bounded application require separate tests.
+
+For the SW-1 seam experiment, `EnablePlaneSeamMatched(axis)` cuts the filter between canonical indices $N-1$ and 0 on a uniform periodic grid. On both sides the first free row of the normal pass has coefficients $3/4$ on self and $1/4$ on its inward neighbour. The two tangential passes keep the usual binomial coefficients. This is the exact equal-volume specialization of partial-cube averaging on a plane. Applying $F=2S-S^2$ uses the same matched mass and ordered magnetic-current assembly as the guarded arm. The Maxwell stencil and the particle boundary crossing retain their periodic definitions. The SW-1 fixture selects the $y$-normal seam with the wind parallel to it. [Test contract and diagnostics](../../../test/srcGCUniformOscillation/README.md#sw-1-flat-filter-seam)
+
+### Spatial filter library
+
+The library provides three matched particle–field operators for fixed, uniform
+GC-electron/full-orbit-ion meshes. An application can choose
+the operator at startup. The default is `off`. Both species use the same
+grid filter on E and B, followed by their respective native interpolation.
+The GC magnetic derivative comes from that same filtered magnetic gather.
+The ordinary Maxwell fields supply the Faraday update. The field solve
+responds to the filtered particle current.
+
+| Runtime `filter` | C++ kind | Connectivity and assembly |
+|---|---|---|
+| `off` | `Kind::Off` | Native ECSIM. Explicit off is also supported in a build without GC. |
+| `full-periodic` | `Kind::FullPeriodic` | Both staggered lattices wrap in x, y and z. Translation invariance permits the periodic current and preconditioner shortcut. |
+| `flat-seam` | `Kind::FlatSeam` | `seam_axis` chooses the plane normal. Cut filter links across the last/first index on that axis. Both free rows stay active. The centre magnetization receives the magnetic filter before the transpose curl. |
+| `bounded-body` | `Kind::BoundedBody` | Non-periodic static Dirichlet box, either empty or containing one stationary spherical particle boundary on a filled Maxwell mesh. Uses separate geometry graphs on both lattices. |
+
+**Runtime.** For the SW-1 application executable, keep the usual
+`application-screen.params` in the run directory and run
+`mpiexec -n 4 ./amps -input filter.in`. For a flat seam use the block below.
+For full periodic use `filter = full-periodic` and omit `seam_axis`.
+The grammar supports relative includes. Parse errors identify the input file
+and line. [Flat-seam input](../../../test/srcGCUniformOscillation/filters/flat-seam.in) · [Full-periodic input](../../../test/srcGCUniformOscillation/filters/full-periodic.in)
+
+```text
+#begin field_solver: ecsim
+  filter = flat-seam
+  seam_axis = y
+#end field_solver
+```
+
+**C++ startup.** All ranks of the PIC communicator call the same entry point.
+For direct configuration, install the selection after allocating the mesh and
+initializing ECSIM fields, immediately before the first deposit. For a standalone
+filter document, all ranks can read the selection after `PIC::InitMPI()`
+and install it at the same point. Rank zero expands the document and distributes
+the typed settings. Direct API calls also check rank agreement.
+
+```cpp
+#include "ecsim/filter_library.h"
+namespace Filter = PIC::FieldSolver::Electromagnetic::ECSIM::SpatialFilter;
+
+// Install a y-normal seam after initializing the ECSIM mesh and fields.
+Filter::Configure({Filter::Kind::FlatSeam, Filter::Axis::Y});
+// For the periodic operator use Filter::Configure({Filter::Kind::FullPeriodic}).
+```
+
+```cpp
+// Runtime selection. Every rank enters both collective calls.
+auto selected = Filter::ReadInputFile("filter.in");
+// Initialize the ECSIM mesh and fields here.
+Filter::Configure(selected);
+```
+
+An application that already parses a larger AMPS document can include
+`ecsim/filter_input.h` and call `Filter::ParseBlock(block, selected)` on its
+resolved `field_solver: ecsim` block. Check the returned `AMPS::Input::Status`
+before using the settings. Parse the same block on each rank or distribute
+the selection with the application's existing broadcast. Other blocks
+belong to their respective owners. In the SW-1 driver, `-input` and
+the historical `AMPS_SCREEN_SPATIAL_FILTER` fixture switch are mutually exclusive.
+
+**Operator and time levels.** Write one scalar grid pass as
+$S=S_z S_y S_x$. Each bulk row in one direction is $[1/4,1/2,1/4]$.
+Apply $F=2S-S^2$ componentwise. Its periodic amplitude multiplier is
+$2s-s^2$, where $s=\prod_d\cos^2(k_d h_d/2)$. The gain at zero wavenumber
+is one. A Nyquist mode in any periodic direction has zero gain. At a flat
+seam the first normal row is $[3/4,1/4]$ (self and inward neighbour).
+A partial cube has only its same-side vertices, so the tangential
+passes retain their full weights. Both $S$ and $F$ are self-adjoint in the
+uniform cell-volume inner product. The compensated filter can locally
+overshoot despite its energy-norm contraction.
+
+Let $M$ be the deposited electric response, $m$ the reduced centre
+magnetization, and $C$ the corner-to-centre Faraday curl. For midpoint
+Gaussian electric field $E^\theta_G$ the source is
+$F_E^T(\widehat J_v+M F_E E^\theta_G)+c C^T F_B^T m$. This pairing makes the
+field work on the scattered velocity current equal the particle work on the
+gathered field. Every GMRES matrix–vector product evaluates $F_E^T M F_E x$
+on its trial increment. After convergence the particle push reads filtered
+midpoint E and the required magnetic and electric history levels. The
+filtered GMRES request is capped at $9\times10^{-13}$ for the current screen.
+Its independent acceptance bound is $10^{-12}$.
+
+**Extending the library.** Add a `Kind` and an entry in the catalogue.
+The entry supplies the input name, axis requirement, grid kernel and assembly
+choice. The kernel receives a canonical x-fastest grid with three components
+per site, distinct input and output, and two reusable work arrays. MPI
+ownership, per-level caches, and the native species interpolation stay in
+the ECSIM integration. Use `OrderedAdjoint` for a new self-adjoint,
+uniform-volume filter. It keeps the native sparse operator and adds
+$F_E^T M F_E-M$, and puts $F_B^T$ on the moment before $C^T$.
+`PeriodicCompact` uses the exact mass diagonal derived for the existing periodic
+taps. A different kernel needs its own diagonal derivation to use that
+shortcut. A non-self-adjoint or volume-weighted kernel first needs an
+explicit work-adjoint interface. Verify constants, mode gain, boundary
+rows, the adjoint, the independently replayed solve and the particle work
+before making a new entry available. [Library and API](filter_library.h) · [Catalogue and kernels](filter_library.cpp) · [Runtime block owner](filter_input.h)
+
+All three active entries use a CPU, non-AVX, standalone NEW ECSIM, S₂-centre
+GC build, one global timestep, midpoint fields, both Gauss corrections off,
+and fixed mesh ownership. Scratch field/current vectors are replicated for
+this prototype. The flat seam models a cut in filtering connectivity on a
+periodic domain. The earlier three-cell guard experiment retains its separate API.
+
+#### Bounded box with a spherical particle boundary
+
+Select `filter = bounded-body` alone in the ECSIM block or call
+`SpatialFilter::Configure({SpatialFilter::Kind::BoundedBody})` collectively.
+Use a non-periodic build and set all six physical field faces to static
+Dirichlet values. Register the stationary sphere and its particle callback
+before `mesh->init()`, then allocate the full uniform Maxwell lattice. The application supplies its centre
+and radius through the normal AMPS sphere registration. The filter reads
+that descriptor on each rank. In a fixed-target build its geometry must
+agree with the compiled mover target. An empty registry selects a bounded
+box without a body. The linked example uses AMPS's keep-blocks configuration for the
+field-through mesh. [Runtime file](../../../test/srcGCUniformOscillation/filters/bounded-body.in)
+
+On each staggered lattice, every free site contributes one eighth of its
+volume to each incident cube. A cube with $m$ free vertices shares its
+contribution equally, giving a pair weight $1/(8m)$. For each pair the
+builder tests the minimum distance from the entire segment to the centre.
+Links entering or touching the sphere are removed and their weight returned
+to the two diagonal entries. Surface and interior sites retain their native
+field values. No link wraps around the box. The one-cell outer collar
+protects the prescribed rows and their native mass and curl supports.
+Tangential smoothing continues on visible links near the sphere.
+
+Writing the resulting average as $S$, the actual particle-facing operator
+is $F=2S-S^2$. Each cube contributes a positive semidefinite averaging
+matrix. Deleting a link with diagonal compensation adds a positive
+semidefinite edge Laplacian. The nonnegative, symmetric, unit-sum rows
+then give $0\le S\le I$. Consequently $F$ preserves constants and is
+self-adjoint and contractive in the uniform-volume norm. A two-hop
+contribution follows two exterior links and can travel around the body.
+The electric mass response uses $F_E^T M F_E$ and the centre magnetization
+current uses $c C^T F_B^T m$. Each species keeps its native gather of the
+filtered grid fields. A particle stencil overlapping the surface can sample
+interior Maxwell values, with the matching scatter to those sites.
+
+This is a particle-absorbing, field-through-body model. Conducting-surface
+conditions, surface charging, Neumann or driven outer faces, adaptive
+refinement and excised field volumes require additional operators and
+verification. Each MPI rank currently holds the global smoothing graphs and
+scratch numeric vectors. [Graph construction](bounded_filter_graph.h) · [Reproducible linked test](../../../test/srcGCUniformOscillation/oracle/test_bounded_body.py)

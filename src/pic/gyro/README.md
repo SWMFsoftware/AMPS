@@ -329,3 +329,64 @@ energy conservation of the coupled system. The GC + ECSIM capability remains
 - **Unit use at production sites.** With the same audit macro, `AMPS_ECSIM_UNIT_USES=1` records the charge and mass read by scalar or AVX `ProcessCell`, the coefficient placed in the mass-matrix setup and net-charge tables, and the stored and converted GC moment at either deposit site. Each record identifies the actual site, species and rank and uses hexadecimal floating-point values. The conversions are \(q_G=q_{\rm SI}c_G/10\), \(m_G=10^3m_{\rm SI}\) and \(\mu_G=10^3\mu_{\rm SI}\) for SI inputs. In NORM the field solver and mover use the configured particle normalization, and the moment already has solver units. The audit identifies which sites actually ran. Assess the declared AVX, scalar, net-charge and moment cases separately. [ECSIM particle units](../ecsim/particle_units.h)
 - The [Phase 2 derivations](PHASE2_DERIVATIONS.md) give the moving magnetization and polarization displacement used by the later design gates.
 - The [Phase 2 closure proposal](PHASE2_GAP_CLOSURE.md) maps the implementation review to the remaining transport, boundary, units, lag, energy and application work. It records the acceptance evidence, dependencies and decisions for each work package.
+
+The current Phase 2 gate results, source identity and open qualification
+items are listed in the [roadmap closeout status](STATUS.md#phase-2-roadmap-gate-closeout).
+The bounded S₂ fixtures directly compare folded virtual work and the
+current supplied to the Ampère rows. The coupled energy fixtures report
+the polarization model terms and the fixed-duration remainders.
+[Centre-halo fixtures](../../../test/srcGCCenterHalo/README.md) ·
+[Energy and slab fixtures](../../../test/srcGCUniformOscillation/README.md)
+
+The completion proposal covers the discrete R-mode wave and fault
+controls, the full-duration SLAB-EQ stability budget, the corrected
+full-orbit launch and spatial error budget for GCV-12, and the
+GCV-22(b) first-step layout bounds.
+[Phase 2 gate completion proposal](PHASE2_GATE_COMPLETION_PROPOSAL.md)
+
+The closeout test tools now include the opt-in raw ECSIM solve capture,
+independent thermal and diagonal-wave replays, and the corrected
+full-orbit slab timing fixture. Their linked and arithmetic evidence,
+with the remaining qualification support, is recorded in
+[the Phase 2 closeout status](STATUS.md#completion-proposal-implementation-and-development-evidence).
+
+## Phase 3 development
+
+The [design](PHASE3_DESIGN.md) records entry conditions and the work that may
+start before Phase 2 closes. The periodic [matrix replay](../../../test/srcECSIMSolverControl/README.md#20-phase-3-development-matrix-replay)
+uses systems assembled by the existing solver. The [cold GCV-07 oracle](proposal_checks/phase3_checks/gcv07_cold_oracle.py)
+evaluates the perpendicular electromagnetic branch with the discrete curl,
+particle shapes and midpoint update. Run its `--self-check` with NumPy.
+The [native Dot2 development check](../../../test/srcECSIMSolverControl/README.md#201-compensated-stopping-and-the-periodic-field-update-witness)
+certifies archived and evolved matrix solves and can replay the signed
+solver and field-storage terms of the periodic Gauss ledger.
+See [implementation status](STATUS.md#phase-3-development) for linked
+development results and the [completion proposal](PHASE3_COMPLETION_PROPOSAL.md)
+for the implementation order and test milestones.
+
+### SW-1 periodic solver stabilization
+
+An experimental combined periodic filter and separate development
+adapters implement the first v6 intervention. The same compact
+\(F=2S-S^2\) acts on both species' particle-facing electric and magnetic
+fields. Transpose coupling applies \(F^T\) to the particle current
+and uses \(F^T M F\) in the midpoint solve. The periodic staggered
+curl commutes with this filter, including the magnetization source.
+The canonical scratch collectives are a small-grid reference. Larger
+production meshes need a separately qualified field-only halo implementation. The existing SW-1 nightly retains the
+unfiltered configuration and original acceptance.
+
+The [fixture guide](../../../test/srcGCUniformOscillation/README.md#sw-1-stabilization-development-tests)
+describes the prescribed induction, translated-rest closure, population
+scan and typed deposition replay. The
+[ECSIM guide](../ecsim/README.md#experimental-combined-compact-filter)
+specifies the supported configuration and equations.
+[STATUS.md](STATUS.md#sw-1-v6-implementation-and-local-verification)
+records the scope of the linked evidence and remaining qualification.
+
+For a non-periodic box with a spherical particle absorber, the library
+also provides `bounded-body`. It uses separate, visibility-tested graphs
+for the staggered E and B lattices, including the transpose magnetic-current
+scatter. The field-through model keeps Maxwell fields inside the sphere.
+The new geometry/solver test has its own bounded build in the GC+ECSIM
+nightly family. [Setup, supported boundaries and equations](../ecsim/README.md#bounded-box-with-a-spherical-particle-boundary) · [Verification procedure](../../../test/srcGCUniformOscillation/README.md#non-periodic-bounded-body-filter-check)

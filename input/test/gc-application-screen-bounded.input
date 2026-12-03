@@ -1,0 +1,8 @@
+! Use the same species, movers, units, cell counts and solver settings as
+! SW-1. Only the physical topology changes. The test sets the six Dirichlet
+! faces and registers its optional sphere before initializing the mesh.
+#include input/test/gc-application-screen-norm.input
+
+#General
+  define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_OFF_
+#endGeneral

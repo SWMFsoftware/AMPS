@@ -1,0 +1,5 @@
+! Non-periodic, static Dirichlet box. The optional particle-absorbing
+! sphere is taken from the AMPS mesh registry on each rank.
+#begin field_solver: ecsim
+  filter = bounded-body
+#end field_solver

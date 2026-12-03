@@ -6,6 +6,7 @@
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
 #include "../gyro/gc_bm_stencil.h"
 #include "gc_center_halo.h"
+#include "spatial_filter.h"
 #if _PIC_GC_INLET_MODE_ == _PIC_MODE_ON_
 #include "gc_inlet.h"
 #endif
@@ -190,8 +191,14 @@ inline void Gather(const Stencil& stencil,int offset,double* B,double (*gradB)[3
   for (int j=0;j<3;++j) B[j]=0.0;
   if (gradB) for (int d=0;d<3;++d) for (int j=0;j<3;++j) gradB[d][j]=0.0;
   const int components[3]={BxOffsetIndex,ByOffsetIndex,BzOffsetIndex};
+  const bool filterParticleFields=SpatialFilter::IsEnabled();
   for (int n=0;n<stencil.size;++n) {
-    const auto* data=reinterpret_cast<const double*>(stencil.center[n]->GetAssociatedDataBufferPointer()+field);
+    const char* associated=stencil.center[n]->GetAssociatedDataBufferPointer();
+    const auto* data=reinterpret_cast<const double*>(associated+field);
+    // Both the field and its analytic S2 derivative use the same filtered
+    // centre sample. The corresponding adjoint is applied after the
+    // magnetization curl, which commutes with F on the pilot mesh.
+    if (filterParticleFields) data=SpatialFilter::Magnetic(associated,offset);
     const auto& w=stencil.entry[n];
     for (int j=0;j<3;++j) B[j]+=w.weight*data[components[j]];
     if (gradB) for (int d=0;d<3;++d) for (int j=0;j<3;++j) gradB[d][j]+=w.derivative[d]*data[components[j]];
@@ -299,6 +306,9 @@ inline void DepositAndScatter(const CenterMagnetizationHalo& halo) {
     }
   }
   halo.ReduceAndForward(CenterMomentOffset,MomentComponents);
+  // A spatial mask makes F_B C != C F_E. Capture the owner-reduced
+  // moment before the curl so the filter can put its adjoint on centres.
+  if (SpatialFilter::IsInteriorMatched()) SpatialFilter::CaptureMagnetization(CenterMomentOffset,MomentComponents);
 
   // J_M=c_G C_1^T M. Each real centre contributes once. Corner
   // copies get their full value from the regular current reduction.

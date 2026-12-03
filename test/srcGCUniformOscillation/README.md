@@ -1062,6 +1062,72 @@ item pass.
 
 ## Phase 2 slab equilibrium planner
 
+The [Phase 2 release closure plan](../../src/pic/gyro/PHASE2_GATE_COMPLETION_PROPOSAL.md#8-release-closure-after-development)
+specifies the next full-mesh slab controls, reference budget and release
+matrix. The 14,320-step dilute null runs reject the current candidate
+for SLAB-EQ. Use the short pilots for development and retain the
+whole-horizon qualification before GCV-10 G or formal GCV-12.
+
+For a fixed-box spatial diagnostic, build the periodic S₂ fixture with
+`BlockCells=64,4,4` in place of `32,2,2`. The physical grid becomes
+128×8×8 at \(h=0.5\) with the same box and physical block boundaries.
+Generate the 128 centre fields with `slab_eq_plan.py --cells-x 128` and
+use `rho_e/h=0.12` to match the coarse physical radius at `0.06`.
+`SLAB_EQ_GRID_FACTOR=2` checks the build configuration. The default
+build and input still use the 64×4×4 fixture.
+
+`SLAB_EQ_FOURIER_MODES` accepts whitespace-separated integer triples
+for corner E seeds proportional to
+\(E_{\rm ref}\epsilon(1,-1/2,1/4)\sum_m\cos(2\pi\sum_d m_d i_d/N_d)\).
+Use equal and opposite amplitudes in the optional seed input with
+identical fields, particles and numerical configuration. Keep an
+unseeded run at the same settings. Use a field-trace stride giving
+the same sample times across the timestep ladder.
+`oracle/slab_grid_compare.py` checks the actual initial seed and
+scores the normalized signed response, its even-in-amplitude control,
+fixed-index amplitudes and the full transverse-sector spectrum.
+Keeping the physical box fixed makes the same integer triple refer
+to the same physical wavelength across grids. The x-Nyquist index
+changes from 32 to 64. A matched-time growth test can distinguish
+those two comparisons. Retain both in the diagnostic record.
+
+### Isolated oblique seed and parallel load diagnostic
+
+On the refined periodic grid, set `SLAB_EQ_FOURIER_MODES` to one
+resolved triple. Use `SLAB_EQ_STREAM_LOAD=paired-beams` or `four-stream`.
+The paired beams contain two identical copies of each velocity
+\(\pm v_t\) at each transverse quiet-lattice site and x sample. The
+four-stream case places the same four markers at the same positions
+and gives them velocities \(\pm v_t/2,\pm\sqrt{7}\,v_t/2\). All four
+have equal weights. Both cases have zero mean, second moment
+\(v_t^2\), and the same \(\mu(X)\), density, and perpendicular pressure.
+The extra streams provide a controlled change to the shape of the
+parallel distribution. Their discrete stability must be measured.
+
+`SLAB_EQ_MODAL_STRIDE` samples the production solve before its push.
+It reports the complex corner Fourier coefficients of
+\(E^{n+\theta}/E_{\rm ref}\), \(\widehat J\),
+\(J^{n+\theta}=\widehat J+M E^{n+\theta}\) and the separate GC
+streaming moment \(\sum_p q_p w_p v_{\parallel,p}^{n}\widehat
+S_{\mathbf k}(X_p^{n+1/2})\) divided by the physical box volume.
+The J coefficients use \(c_GB_{\rm ref,G}/(4\pi h_G)\) as the unit.
+The modal timestamp is the integer transition \(n\). The electric
+and solved current coefficients belong to its half step. The
+particle streaming coefficient uses the deposit position and
+pre-push scalar velocity. It excludes ion, drift and magnetization
+currents. `SLAB_EQ_LOAD` records the actual weighted first and
+second moments from the linked particles before the first push.
+
+Compare isolated \((63,-3,3)\) and \((64,-3,3)\) at identical
+\(|\Omega_e|\Delta t=2\) and physical duration. This tests the
+near-edge mode from the unseeded spectrum and the exact x-Nyquist
+mode in the same transverse sector. For each load and mode keep
+the zero run and both signed pairs at the principal and half
+amplitudes. Score with `oracle/slab_oblique_response.py`. Check the
+even-in-seed term and agreement between amplitudes before
+interpreting the odd response as linear. The joint field and
+current records support a comparison of the coupled response.
+
 Run `python3 oracle/slab_eq_plan.py --beta 0.05 --out slab.json` from
 this directory to compute an independent one-dimensional candidate for
 SLAB-EQ. Use the field reference \(B_0\) and a length unit equal to the
@@ -1109,6 +1175,14 @@ its support across a y/z block edge. Compare both the electric and
 mass-matrix RHS entries against the lower corner of the block that
 owns each physical field sample.
 
+A third optional value after the seed amplitude sets the maximum
+perpendicular gyroradius in cell widths. The driver retains the
+GCV-12 ordering $\rho_e/L\le0.01$, with $L=1/k_x$, and still computes
+$T_\parallel=\bar p_\perp/n$. Pass the same radius to the independent
+full-orbit launch planner with `--rho-over-h`. Select pressure and
+cyclotron-step cases with `--beta` and `--omega-dt`. The default radius
+is $1/64$ of a cell.
+
 Run `python3 oracle/slab_eq_fo_load.py --out fo-launch.json` for the
 independent initial-load check for GCV-12. Each four-phase ring uses
 one random phase and equally spaced companions. Averaging perpendicular
@@ -1141,6 +1215,104 @@ seed is one axial Fourier mode. Run `oracle/slab_eq_parallel.py` on the
 four result directories. The scorer reports the measured mode and the
 independent continuum cold-beam roots. The two controls diagnose the
 development load and do not freeze a replacement thermal distribution.
+
+The independent NumPy tool `oracle/slab_parallel_screen.py` screens replacements
+before the full linked slab test. It uses equal-weight Gaussian bins
+represented by their conditional means, pairs the velocities, and
+rescales them to preserve $T_\parallel/m_e$. Its continuous model
+diagonalizes the cold-stream equations, including the cold ion stream.
+Its separate finite-grid model advances perturbations with the
+longitudinal `theta=1/2` step and recomputes the corner CIC weights as
+each stream translates. A displacement perturbation changes the
+deposited streaming current through the shape derivative. The screen
+compares both axial modes, $kh=\pi/2$ and $kh=\pi$.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python3 -B test/srcGCUniformOscillation/oracle/slab_parallel_screen.py \
+  NORM_SLAB_STDOUT --steps 14317 --streams 16 32 64 128 --out screen.json
+```
+
+At the original `beta=0.05` and $\rho_e/h=1/64$, the 128-stream load
+gave peak linear amplification of 3.07 over the initial 128 steps, and
+\(\log_{10}\) peak amplification of 251.88 over five reference ion
+periods. These are reduced-model linear gains. Large values diagnose
+the growth of an infinitesimal seed before nonlinear saturation. The
+cold parallel control kept the field bounded and changes the temperature
+required by the accepted slab card. The full test still requires a
+thermal load with a supported round-off null bound on the linked
+64×4×4 mesh and a full-orbit reference error at most 0.2% of the profile
+amplitude.
+
+Set `SLAB_EQ_PROFILE_TRACE=1` to record the transverse and time averages
+over the final tenth of a linked run in `slab-profile.dat`. The
+diagnostic samples each solved transition before either field advance
+or the particle push. It evaluates
+$J_c=\hat J_c+\sum_d M_{cd}E_d^{n+\theta}$ using the stored mass response
+and the canonical owner value of the half-step field. The output has
+$J_x$ and $J_y$ at $x=ih$ in units $c_G B_{\rm ref,G}/(4\pi h_G)$ and
+$(B_z-B_{\rm ref})/B_{\rm ref}$ at $x=(i+1/2)h$. Exact ownership and
+sample-count checks apply on every layout.
+
+```sh
+python3 -B test/srcGCUniformOscillation/oracle/slab_profiles.py RUN \
+  --compare REFINED_RUN --out profile-comparison.json
+```
+
+The scorer compares both profiles with the analytical pressure-balance
+profile. It reports time-step and gyrophase sensitivity against the
+same physical-duration input. A short pilot can measure transient
+and discretization sensitivity. GCV-12 scores the matched long runs.
+
+### Corrected full-orbit startup and timing audit
+
+The slab driver accepts `SLAB_EQ_ORBIT_LAUNCH=staggered` when
+`SLAB_EQ_ORBIT_SEED` selects a full-orbit electron load. The archived
+launch remains the default. The staggered option stores
+\(x^{1/2}=r^0+\tfrac{\Delta t}{2}v^0\) using the initialized full
+velocity. The Lapenta2017 update then gives
+\(r^{n+1}=r^n+\Delta t(v^n+v^{n+1})/2\), where
+\(r^n=x^{n+1/2}-\Delta t\,v^n/2\). In uniform \(B\), this is the exact
+startup stagger for the discrete orbit. The prescribed slab orbit and
+coupled timing tests evaluate its remaining error on the nonuniform
+slab. Set `SLAB_EQ_ORBIT_PHASES` to 4, 8 or 16 to refine the ring phase
+quadrature at fixed represented weight.
+
+`SLAB_EQ_ORBIT_AUDIT=1` records the first solve current and the ensuing
+pushes under their shared deposit key. `oracle/slab_timing_audit.py
+current RECORDS` independently scatters \(q_p w_p \bar v_p\) using the
+old-position CIC weights and checks the reconstructed current against
+\(\hat J+M E^{n+\theta}\). The `launch ARCHIVED STAGGERED` command
+compares signed profiles and the predicted midpoint launch term. Use
+`SLAB_EQ_PROFILE_WINDOWS=windows.input` for predetermined development
+windows. Each line gives a name and zero-based half-open start/end step
+indices. The final-tenth profile remains the scoring input. Run the
+prescribed-orbit and piecewise CIC oracles for independent timestep and
+interpolation support. The CIC bound is conditional on the supplied
+perturbation box. [Timing and null development runs](../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/)
+
+For a magnetic timing diagnostic, use sampled field endpoints and
+`oracle/slab_magnetic_average.py`. For the half-open window
+\([a,b)\) of \(N=b-a\) steps the exact difference between the
+trapezoidal and the stored left-endpoint average is
+\((B^b-B^a)/(2N)\) at each centre. The sampled NORM
+`TΩ=26` corrected-launch pair at steps 0.05 and 0.025 gives
+a final-tenth magnetic refinement difference of \(3.05\times10^{-7}\)
+of the analytic ripple before this diagnostic correction and
+\(2.44\times10^{-9}\) after it. The scoring input still uses
+its declared \(B^n\) samples. [Averaging decomposition](../../test_output/gc_pic/phase2-slab-closeout.NRJIBfWH/B-averaging-final.json)
+
+`oracle/gcv12_comparison.py` implements the proposed common-slab
+profile envelope. It takes one GC run and two arguments for each
+`--fo SEED RUN` option, with at least eight distinct seeds. The
+`--contract` JSON declares `family_points`, `alpha`, `calibration`
+and `seed_law_evidence`. The `current` and `magnetic` maps give
+`fo_bias`, `gc_bias` and optional `model_allowance`, supplied
+as a scalar or one value per profile sample in the O1 normalized units.
+Choose `student-t` for an independently supported marginal Student
+calibration or `bounded` with `seed_lower` and `seed_upper` in
+the corresponding normalized profile units. The comparator checks the
+existing O-6 ceiling separately and records development scores pending
+the reviewed fixture and comparator.
 
 ## Phase 2 C2 thread preflight
 
@@ -1186,6 +1358,16 @@ This ordering removes only the scheduling order of independent trace
 writes. The raw traces are retained alongside the per-stage comparison
 hashes.
 
+For the first-step planner, run
+`oracle/gcv22_first_step.py RUN_ROOT norm --out observed-stages.json`
+with NumPy. It joins marker records within a run by the stored snapshot
+ID and across runs by the initial species and quiet-lattice position.
+It reports the separate deposit, field and push differences. The
+midpoint electric difference is taken from the stored field, with
+storage-rounding support required to compare the solver unknown.
+The measured differences help diagnose the layout stages. The
+GCV-22(b) acceptance uses independent forward bounds.
+
 ```sh
 python3 -I test/srcGCUniformOscillation/gcv22_repeat.py sealed-builds new-output --unit norm
 ```
@@ -1219,6 +1401,67 @@ This check uses the measured changes in the assembled matrices and
 right-hand sides. The formal GCV-22(b) acceptance still requires
 independent deposition and push perturbation bounds.
 [NORM cross residuals](../../test_output/gc_pic/GCV-22/20261130T225852Z-owner-corner-repeat.ZrPNzt/norm-runs/first-step-row-check.json) · [SI cross residuals](../../test_output/gc_pic/GCV-22/20261130T225852Z-owner-corner-repeat.ZrPNzt/si-runs/first-step-row-check.json)
+
+### Phase 2 exact solve capture and layout-bound tools
+
+For a periodic S₂ build with `AMPS_GCV10_PREFLIGHT`, set
+`AMPS_PHASE2_SOLVE_TRACE=first` for one transition or `all` to capture
+every transition. Enable `AMPS_GCV22_FIXTURE` for the C2/U MPI-layout
+driver. The capture requires \(\theta=1/2\), `corrCoeff=0` and Gauss
+correction disabled. Each rank writes `phase2-solve-rank-*.trace`.
+Unsetting the environment variable leaves the existing traces and
+solver calls in their usual paths.
+
+The sidecar records \(A\hat x=b\) in Gaussian solver units. It reads the
+returned \(\hat x\) from the buffer retained by `SolveControlled`.
+`ProcessFinalSolution` reads that buffer to store
+\(E^{n+\theta}=E^n+\hat x/E_{\rm conv}\). The sidecar uses the retained
+binary64 values of \(\hat x\), \(b\) and the assembled coefficients
+directly. Columns use wrapped physical corner IDs and vector component
+indices. The first frame records the column layout and fixed curl term.
+Each solve records the rounded full coefficient. Separate records
+identify the completed deposit, assembly and half-step field
+publication. `phase2_solve_certificate.py` streams the capture by
+transition. It sums the dyadic products and compares the exact squared
+norms \(\|b-A\hat x\|_2^2\) and \(\tau^2\|b\|_2^2\). A reference run
+also gives \(b_A-A_A\hat x_B\) and the difference of the two raw
+increments.
+
+```sh
+python3 -B test/srcGCUniformOscillation/oracle/phase2_solve_certificate.py MPI_NP4 \
+  --reference MPI_NP1 --out residual-certificate.json
+OPENBLAS_NUM_THREADS=1 python3 -B \
+  test/srcGCUniformOscillation/oracle/gcv22_deposit_plan.py MPI_NP1 --out deposit-plan.json
+OPENBLAS_NUM_THREADS=1 python3 -B \
+  test/srcGCUniformOscillation/oracle/phase2_closeout_checks.py --captured-run MPI_NP1
+```
+
+The deposit planner uses long-double contributions from the sealed first
+marker states. It reports cancellation scales, contribution counts, the
+conditional reordering term and a Fourier condition estimate for the
+quiet lattice. Use `--entries entries.npz` for the signed and absolute
+contribution sums by physical key. The production term formation,
+local/MPI reduction tree and rounding bounds still need support.
+`gcv22_layout_budget.py MPI_NP1 MPI_NP4 --support support.json --out budget.json`
+propagates the supplied independent upper bounds. Its JSON input has
+`kappa`, `epsilon_A`, `epsilon_b`, `b_update_arithmetic`,
+`midpoint_arithmetic`, `endpoint_arithmetic` and `parallel_arithmetic`.
+The last four are absolute two-layout bounds in mover units. Use a field
+2-norm for the magnetic update and per-marker maxima for the push
+quantities. The output applies the first-step Faraday, CIC predictor and
+transport bounds, so a supported arithmetic input is required before
+using the output to freeze a limit.
+
+The paired MPI capture trials completed at one and four ranks in NORM
+and SI for C2 and U. All eight pairs retained byte-identical existing
+diagnostics and legacy traces. All 35 captured solves met the declared
+residual tolerances under exact evaluation. This includes all eight
+layouts in each case and unit at step one and a three-step capture with
+changing deposit keys. The largest first-step cross-layout raw-unknown
+difference was \(3.98\times10^{-14}\) relative. These
+results exercise the capture and certificate. Formal GCV-22(b) awaits
+the independent reduction and propagation packet.
+[Builds, paired runs and certificates](../../test_output/gc_pic/phase2-completion.NKMKxAab/)
 
 ## GCV-10 periodic energy-channel preflight
 
@@ -1318,10 +1561,24 @@ for the cumulative transport remainder. An observed rate also depends
 on loading and cancellation.
 
 The campaign reports measured refinement without a formal order
-criterion. In particular, raw $\sum R_{\rm polB}$ is a model-remainder
-quantity. Qualifying the card's $S_{\rm pol}$ needs its continuous
-model-term subtraction. The one-seed development run also leaves the
-thermal statistical inputs and wave fixture open for the GCV-10 freeze.
+criterion. Select additional declared loads with `--seed` and use
+`--polarization off` for the control that excludes the polarization
+energy. Use the same seed through the time-step ladder.
+
+Pass `--polarization-defect` to `oracle/gcv10_preflight.py` to report
+$S_{\rm pol}$. The oracle differentiates
+$K_E=wm|P_bE|^2/(2|B|^2)$ with respect to the change of the magnetic
+field at the fixed old marker position and to the spatial shift
+$\Delta t\,\overline V$. It evaluates the shift with analytic
+derivatives of the independent CIC and S₂ interpolants. Both terms
+use $E^{n+1}$, the electric sample held fixed across the two energies
+in $R_{\rm polB}$. The output lists the two signed contributions,
+the subtracted remainder, and the number of start-to-end CIC cell
+crossings. The crossings inform the order analysis because the CIC
+gradient can jump at a cell face. The linked channel comparisons
+still use the exact discrete energy identity. Formal GCV-10 requires
+an independent prediction of the remainder orders and the coupled
+wave fixture.
 
 ### Periodic direction-lag development witness
 
@@ -1371,3 +1628,493 @@ residual is below $1.73\times10^{-21}W^0$. [Build inputs, logs and independent s
 
 The rebuild with canonical periodic RHS electric support repeats both
 levels with byte-for-byte identical traces. [Updated periodic assembly results](../../test_output/gc_pic/GCV-10/w-db-post-periodic.hkcBi7)
+
+### Independent thermal replay and diagonal R-mode development fixture
+
+`oracle/gcv10_replay.py PARAMS --out replay.json` independently builds
+the uniform periodic quiet load and advances the CIC response, S₂
+magnetization, field solve, GC R1 transport and full-orbit ions. The
+replay reports the signed remainder channels. The linked trace supplies
+the separate production ledger. `oracle/gcv10_order_support.py` reads
+the coarse-to-fine replay ladder, any linked observations and
+independently supplied amplitude intervals. It applies the card's
+order and planted-fault separation rules to those intervals. Point
+predictions are retained with their undecidable support status until the
+intervals are available. [Independent U campaign](../../test_output/gc_pic/phase2-gcv10-u-order.b6lqi7fy/)
+
+Build with `AMPS_GCV10_WAVE` and `AMPS_GCV10_PREFLIGHT` for the
+diagonal W candidate. W-db also uses the LAGGED magnetic-direction
+build and `AMPS_GCV10_DBDT_WITNESS`. Initialize the discrete
+right-hand circular eigenmode at lattice index \((1,1,1)\), parallel
+to \(\mathbf B_0\). The initialization includes the accepted field
+time levels and ion velocity components of the eigenmode. The
+consistent mass uses the actual quiet-start gather times its adjoint
+scatter at each marker site. The modal projection measures R and L
+content against an independently seeded spectrum and, for warm runs,
+can subtract a paired unseeded control. The independent energy ledger
+continues to use the full fields and particle records.
+
+```sh
+oracle=test/srcGCUniformOscillation/oracle
+python3 -B "$oracle/gcv10_wave.py" make NEW_W norm --case W --levels 4
+python3 -B "$oracle/gcv10_replay.py" LINKED_W/gcv05.params --out replay.json
+python3 -B "$oracle/gcv10_wave.py" project LINKED_W --control UNSEEDED_W \
+  --replay replay.json --out modes.json
+```
+
+The W-db trace can record the committed GC transport at each actual
+endpoint. The `--direction-witness --require-committed-transport`
+energy-checker options require these records and reconstruct the
+predictor position and polarization drift. In the NORM pilot, the
+error in \(V_{\rm commit}=V_t-V_{\rm pol}\) was at most
+\(1.30\times10^{-17}c\). A private linked build that retained polarization
+produced a \(6.67\times10^{-4}c\) discrepancy. This stage diagnostic is
+separate from the signed-work metrics used in the fixture freeze.
+
+The warm diagonal fixture and its work-sensitivity bounds are in
+development. [Wave runs and projections](../../test_output/gc_pic/gcv10-diagonal-wave-development/)
+
+## Periodic application screen, Stage 0
+
+The SW-1 adapter uses the NORM, periodic, S₂ production ECSIM path with
+guiding-centre electrons and full-orbit protons. It executes
+`PIC::TimeStep()` for every transition. The application deck selects the
+adapter independently of the existing GCV-05, GCV-10 and slab drivers.
+The first cases are the 45° moving wind and its matched rest load. Both
+use the same seed, initial thermal draws, weights, field orientation,
+physical box and timestep. The rest run sets the bulk velocity and the
+motional field to zero.
+
+The equivalent Gaussian calculation uses
+$d_i=c_{\rm sim}=1$, $4\pi n q_i^2/m_i=1$,
+$\Omega_i=q_iB_0/m_i=v_A/c_{\rm sim}$, and
+$\mathbf E_0=-\mathbf U\times\mathbf B_0$.
+The adapter sets the experimental electron mass to $m_i/100$ and reads
+the represented deposit weights and production charge conversion.
+It centres and whitens the ion draws in each cell to obtain the
+specified pressure tensor. GC draws independently match the parallel
+mean and variance and mean perpendicular energy $\langle\mu|B|\rangle$.
+Co-located initial electron and ion draws cancel local charge through
+the same production charge stencil. Their later charge separation is
+measured. This paired-position load is part of the baseline definition.
+Random versus low-discrepancy loading and higher marker counts are
+separate comparisons.
+
+The base mesh needs **16×16×8 cells per block** to obtain the requested
+32×32×16 physical mesh on the $16\times 16\times 8\,d_i$ box. The
+periodic mesh builder adds its own boundary blocks. A block setting of
+8×8×4 produced a different mesh in the initial probe. The adapter
+checks cell width, bounds and unique physical ownership before loading.
+For a fine pilot build use 32×32×16 per block in a private deck and size
+the per-rank particle buffer for the selected layout. Both levels hold
+the physical box fixed.
+
+Build in an isolated, installed AMPS tree with the site's MPI-matched
+SWMF share library. Use the normal configuration and build commands.
+
+```sh
+./Config.pl -application=test/gc-application-screen-norm -spice-path=nospice
+make -j8 amps
+```
+
+For the local machine, the build used the site variables
+`EXTRALINKEROPTIONS=./share/lib/libSHARE.a` and
+`EXTRALINKEROPTIONS_F=-lmpi++`. Scope those flags to the build site.
+Regenerate the private build tree when changing source or block shape.
+
+Run these commands from the AMPS root with a fresh campaign path and
+the absolute path of the executable. Replace the paths before running.
+
+```sh
+oracle=test/srcGCUniformOscillation/oracle
+/usr/bin/python3 -B "$oracle/test_application_screen.py" -v
+/usr/bin/python3 -B "$oracle/application_screen.py" freeze "$campaign/frozen"
+/usr/bin/python3 -B "$oracle/application_screen.py" run "$app_executable" \
+  "$campaign/frozen/predictions.json" smoke-moving "$campaign/smoke-moving" --ranks 4
+/usr/bin/python3 -B "$oracle/application_screen.py" run "$app_executable" \
+  "$campaign/frozen/predictions.json" smoke-rest "$campaign/smoke-rest" --ranks 4
+/usr/bin/python3 -B "$oracle/application_screen.py" score "$campaign/smoke-moving"
+```
+
+A handoff packet includes the directory written by `freeze`, with
+hashes of the parameter files, predictions and scoring code. The run
+wrapper accepts a site MPI launcher and records inputs, executable
+hash, MPI layout, runtime and process status. For an exported tree
+without Git metadata, pass the archived source revision with
+`--revision`.
+
+The assembled current diagnostic records $\widehat J$ and $J_\theta=\widehat J+M E^{n+\theta}$.
+The first-push sum uses each
+marker's represented weight and the production midpoint velocity,
+matched to the solve by deposit generation. The periodic
+magnetization curl contributes zero to this **volume integral**.
+Each solve is also checked by an independent extended-precision
+evaluation of $b-A\hat x$ on the assembled coefficients and returned
+unknown. This audit exchanges the original unknowns in the solver's
+halo order. It bounds row and norm rounding for the SW-1 range and
+requires FE_TONEAREST and at least 64 long-double significand bits.
+The production solver report is recorded separately. Field snapshots
+contain background-subtracted corner E and centre B. The scorer
+checks physical ownership and reports absolute high-pass RMS,
+high-pass fraction when resolvable, and the largest near-Nyquist bin.
+Gauss uses the average of the charge deposits bracketing each integer
+field time after startup. Gauss correction stays disabled.
+
+The independent parallel reference keeps the cold-electron GC Hall
+and polarization response and the warm FO ion susceptibility. Its
+Landau function uses the [Weideman rational approximation](https://epubs.siam.org/doi/10.1137/0731077),
+checked against quadrature and the imaginary-axis closed form. It
+produces the prospective right-hand rest mode and a field-aligned
+drifting comparison. The wave seed uses the transverse continuum
+polarization and a cold ion velocity phasor, so branch purity and
+the effects of the thermal launch still need the signed-wave
+calibration. The alias tool nominates bins using the periodic compact
+curl, the CIC alias weights and the vacuum midpoint frequency. Its
+output has no application stability verdict without a linked warm
+branch comparison.
+
+A startup/solve PASS applies to that run only. The scorer retains
+short-run heating and drift, charge residual, spectra and signed
+complex pole fits as development observations. The full-duration
+classification, model uncertainty and ensemble power requirements
+are in the application-screen plan.
+
+### Stage 0 nightly regression
+
+The nightly runner `gc-ecsim-stage0` reports to **PIC Field Solver
+(GC + ECSIM)**. It uses a private NORM/S₂ build, the site's configured
+MPI and SWMF share library, Python with NumPy, and four MPI ranks and
+one OpenMP thread per rank for each linked run. It publishes one row
+for the seven reference/scorer controls and one row per linked run.
+The linked matrix has two 32-step SW-1 smoke cases (45° rest/moving) and
+five 8-step aligned rest-frame wave cases (zero, both signs at full and
+half amplitude). Each must reach its declared horizon and meet the
+startup and independently evaluated solve bounds in the frozen case
+packet.
+
+The signed-wave row requires all five linked checks. It compares the
+maximum even/odd and full/half response discrepancies to the
+packet's existing $10^{-3}$ linearity limit. The physical fit and
+zero-seed baseline are retained as diagnostics. Production aborts and
+unusable traces are recorded as ERROR in the case receipt and FAILED
+on the nightly page. The moving-smoke predictor failure is visible in
+its own row. Full wave calibration, fixed-box mesh and timestep
+comparisons, and the earlier slab replay remain separate campaigns.
+Numerical tolerances of the existing Table and core tests are unchanged.
+
+To list the configured command, or run it as an isolated nightly,
+use the repository orchestrator.
+
+```sh
+utility/nightly/amps-nightly run --dry-run --only gc-ecsim-stage0
+utility/nightly/amps-nightly run --no-upload --only gc-ecsim-stage0
+```
+
+For current uncommitted sources, build the private executable as
+described above and run the same command adapter directly. The output
+directory must be new and its parent must exist.
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/run_application_nightly.py \
+  "$app_executable" "$campaign/nightly" --launcher mpiexec
+```
+
+The adapter writes `results.jsonl`, the frozen packet, each run's
+manifest and score, and MPI stdout/stderr. The nightly archives those
+records. The per-rank field snapshots stay in the local output
+directory. Earlier saved packets are paired with the scorer versions
+whose SHA-256 hashes they contain.
+
+The follow-up SW-1 study independently replayed the GC guard from
+stored fields and tested mesh, timestep, MPI layout, parallel loading
+and flow direction in the same periodic box. The resulting case
+packets and raw spectra are available with the
+[failure investigation](../../test_output/gc_pic/smoke-moving-investigation.1rYPbr3V/README.md).
+
+### SW-1 stabilization development tests
+
+The v6 stabilization packet adds a diagnostic adapter and an opt-in
+combined filter. The existing `AS_PERIODIC_1` input and nightly gate
+retain their defaults. The test driver enables the filter before the first
+deposit only when `AMPS_SCREEN_SPATIAL_FILTER=combined`. Use the periodic
+NORM, S₂, non-AVX CPU deck and an MPI-matched SWMF share library.
+A test receipt records the executable hash and input hash.
+
+- `oracle/sw1_baseline.py` runs the unfiltered direction and population
+  discriminators and short paired filter screens. The wind is along grid
+  \(x\) and the magnetic field angles are 0°, 45° and 90°. The marker
+  scan keeps density and temperature fixed at 16, 64 and 256 markers
+  per species per cell with seeds 101 and 102. Use a 3-million-slot
+  buffer per rank for the 256-marker, four-rank base case. The count
+  scan uses counter stride 8192 and the direction run uses the historical
+  512 stride. The fit interval is frozen to full-step times 2 through 8
+  and may be truncated by a hard guard. Each fit records its actual
+  interval. Spectral excess from the selected bins can be negative, and
+  the scorer reports that excess without a square-root growth fit.
+- `AMPS_SW1_PRESCRIBED_INDUCTION=baseline` with an unseeded moving
+  `AS_PERIODIC_1` packet executes `FS::UpdateB` with a prescribed
+  midpoint electric field. The analytical per-mode matrix is the
+  staggered, face-averaged curl symbol. It compares full-grid update
+  error, discrete divergence, phase and amplitude. `SW1_GATHER`
+  reports the signed motional force residual at equal time and at the
+  mover's staggering, ordered ion-equal, ion-staggered,
+  electron-equal, electron-staggered. For oblique modes the RMS is
+  over four positions on each cell's diagonal.
+- `oracle/sw1_closure.py` freezes, runs and scores `AS_PERIODIC_2`
+  signed magnetic seeds and a shared zero seed. It retains the
+  solver's raw midpoint electric field, the stored magnetic levels
+  and velocity and magnetization current records. The reference
+  shifts the measured rest-frame wave by
+  \(P(t)=\exp[-i\mathbf k\cdot\mathbf U(t-t_0)]\) at every field time.
+  The scorer verifies the translated Faraday identity, compares
+  one full step with two half steps at the same endpoint, and reports
+  complex motional gain and the nonmotional electric remainder. It
+  compares actual filtered particle inputs and field-visible current
+  to the analytic filter multiplier. At each sampled mode and step,
+  the scorer also checks that the two independently projected mover
+  midpoint velocity currents plus the unfiltered magnetization
+  scatter equal the solver's current before the final transpose.
+  In the combined arm it separately checks
+  \(J_{\rm field}(k)=F(k)J_{\rm raw}(k)\).
+  The multiplier is \(0.75\) for axial mode 8 on the base mesh.
+  The independent residual replay
+  uses the returned Gaussian increment, literal filter taps, deposited
+  raw mass and assembled vacuum rows. The wrapped diagonal check
+  contracts all nine entries at the periodic origin. These checks
+  leave physical attribution open pending a supported finite-light-speed
+  reference, loading uncertainty and temporal comparison.
+- `AMPS_SCREEN_GC_POPULATION=1` reports the post-deposit marker
+  minimum of \(B^*_\parallel/|B|\), the corresponding marker position,
+  velocity, field strength and torsion, and threshold counts for
+  \(v_c/v_{te}<4,5,6\) and
+  \(B^*_\parallel/|B|\le0,0.1,0.5,0.9\). These are samples at the
+  completed integer field level. Predictor visits, unsampled positions
+  and production-size event probabilities require separate evidence.
+- `AMPS_SCREEN_TERMINAL_FIELDS=1` captures the canonical field levels
+  after `AfterNewE` and before the next particle deposit can fail. Use
+  `AMPS_SW1_DEPOSIT_FAILURE_WITNESS=1` to emit the exact failed marker's
+  geometry, torsion, ratio and buffer offsets. The replay reconstructs
+  the S₂ field and its analytic gradient independently, including the
+  periodic fold. The diagnostic leaves the typed guard in force.
+
+Example local commands with `campaign` an existing output directory and
+`app_executable` the matching periodic build.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+oracle=test/srcGCUniformOscillation/oracle
+/usr/bin/python3 -B "$oracle/sw1_baseline.py" "$campaign/direction" \
+  --executable "$app_executable" --profile direction --ranks 4
+/usr/bin/python3 -B "$oracle/sw1_baseline.py" "$campaign/counts" \
+  --executable "$app_executable" --profile counts --ranks 4
+/usr/bin/python3 -B "$oracle/sw1_baseline.py" "$campaign/filter-screen" \
+  --executable "$app_executable" --profile screen --arm combined --angles 45 --horizon 16
+/usr/bin/python3 -B "$oracle/sw1_closure.py" freeze "$campaign/closure" \
+  --profile smoke --ranks 1 4 --arm combined
+/usr/bin/python3 -B "$oracle/sw1_closure.py" run "$app_executable" "$campaign/closure"
+/usr/bin/python3 -B "$oracle/sw1_closure.py" score "$campaign/closure" \
+  --out "$campaign/closure-result.json"
+```
+
+The `quick` closure profile runs one wavelength and one polarization.
+`smoke` adds the second polarization. Use `full` for all registered axial
+and oblique modes and `--sensitivity` for the secondary electric and
+half-amplitude seeds. The oblique panel records the initial Gauss defect
+for the magnetic seed and paired motional E. Its physical reference
+requires a supported charge initialization or an independently bounded
+launch correction. The neutral axial cases retain the original Gauss
+bound. Keep site-specific MPI commands and their receipts with any
+cluster result.
+
+The combined filter caps the production GMRES target at \(9\times10^{-13}\)
+and honors tighter requests. The fixture records the realized target
+from the solver report in `APP_SOLVE_TARGET` at each solve. The independent
+residual acceptance stays at \(10^{-12}\). The version-2 closure packet
+requires the target and both current witnesses. Archived earlier
+closure packets retain their original scorer and dispositions.
+
+The combined screen's `--audit-coupling` option adds a read-only check
+of every right-hand-side row. It uses the production vacuum supports
+and a direct, independent convolution for
+\(F^T[\widehat J+M F E_G^n]\). It measures the discrepancy from a planted
+unfiltered particle source on the same raw deposits. The same observer
+compares \(\langle E_\theta,J_{\rm field}\rangle\) with
+\(\langle F E_\theta,J_{\rm raw}\rangle\) and measures the negative
+control that omits the current transpose. Both inner products include
+the assembled magnetization current. The field-coupling work identity
+has its own numerical bound. The full GC energy ledger additionally
+requires particle terms and time-level field differences.
+
+AMPS caches the generated source tree by input-deck modification time.
+After changing canonical sources in a private configured tree, refresh
+the generated tree through the normal configuration path. A fresh
+timestamp on the private active input deck triggers regeneration.
+
+### Interior-only matched-filter development runs
+
+`oracle/sw1_baseline.py --profile screen --arm interior` protects the
+three-cell outer band. `--arm interior-box` also protects a central box
+of side \(d_i\) enlarged by that band. Both use the production GC and
+full-orbit movers, deposit and solve. Compare to `--arm unfiltered` and
+`--arm combined` with the same seed, grid, angle and duration. The old
+single-mode closure scorer assumes a spatially invariant periodic filter.
+Use `--audit-coupling` on a short guarded run to check the actual masked
+RHS, solve residual, electric gather, midpoint current and work. The RHS audit requires that
+commuting the electric filter through the magnetization curl gives a
+resolvably wrong result. The independent solve limit remains \(10^{-12}\).
+
+For a bounded wiring probe, use a private copy of the application deck
+with `_PIC_BC__PERIODIC_MODE_` set to `_PIC_BC__PERIODIC_MODE_OFF_` and
+rebuild through the normal configuration path. The driver sets static
+Dirichlet fields and centres the particles in their outermost cell along
+each normal, leaving room for a short push without an inflow reservoir.
+Use `--step-scale .125 --horizon .25` for two steps. This is a test of the
+filter with real outer constraints. The exclusion box exercises the mask
+with no body-surface callback. Neither case qualifies absorbing-body or
+reservoir physics.
+
+### SW-1 flat filter seam
+
+Run `oracle/sw1_baseline.py OUTPUT --executable AMPS --profile screen --arm seam-y --angles 45 --horizon 16 --ranks 4 --jobs 2 --audit-coupling` with the periodic NORM/S₂ application binary. The moving and rest decks have the same particle loading as the existing 45° screen. Both field lattices have one artificial filter cut across the periodic lower $y$ face. An independent extended-precision reference averages eligible vertices over each of the eight incident cubes. The field residual, right-hand side and work checks use that reference on the linked solve.
+
+The stdout records `SW1_SEAM_MARGIN` contain step, kernel site, deposit generation, successful sample count, minimum $B^*_{\parallel}/|B|$, its three code coordinates and distance to the periodic cut in cells. The startup deposit has its own generation. `SW1_SEAM_IONS` gives the weight, weighted velocity sum and weighted squared-speed sum for each $y$ layer. `SW1_SEAM_PLANE` gives the integer-time mean perturbations in the three electric and three magnetic components on planes perpendicular to $x$ and $y$.
+
+Use `oracle/sw1_seam.py PACKET` after placing the four same-binary campaigns in `PACKET/{unfiltered,combined,interior,seam-y}`. It checks the two original input hashes, the moving step-12 thresholds (0.20% speed loss, minimum GC margin 0.5), both 16-step endpoints and the $10^{-12}$ residual limit. The two spatial NPZ files contain weighted ion layer moments and complex Fourier coefficients indexed by integer step, axis (tangential $x$, normal $y$), mode and vector component. The normalized magnetic coefficients carry their centre offset. Long-wave phase advances in the summary use the phase of the vector cross power between successive samples of mode 1. The physical mesh is periodic throughout this experiment.
+
+### Runtime/API filter verification
+
+The application-screen build accepts `-input FILE` (alias `-i`) for a generic
+AMPS filter document. The existing particle packet still controls seed, mesh,
+field orientation, timestep and duration. Without a file or API selection
+the screen uses native ECSIM. See the [library design and C++ startup](../../src/pic/ecsim/README.md#spatial-filter-library).
+
+To repeat the four-rank y-seam moving/rest comparison from an AMPS checkout:
+
+```bash
+python3 -B test/srcGCUniformOscillation/oracle/sw1_baseline.py /tmp/new-sw1-seam \
+  --executable ./amps --profile screen --arm seam-y --angles 45 --horizon 16 \
+  --ranks 4 --jobs 2 --audit-coupling \
+  --filter-input test/srcGCUniformOscillation/filters/flat-seam.in
+```
+
+For full periodic select `--arm combined` with `filters/full-periodic.in`.
+The expected arm is passed to the scorer. The executable independently reads
+the file and reports the installed selection. Omitting `--filter-input`
+selects through the driver's C++ path. The cube-enumeration RHS, residual
+and work oracle supports all three cut normals. The dedicated layer, phase
+and GC-extrema observations belong to the y-normal SW-1 experiment.
+
+The small library test compiles the production kernels and AMPS parser
+with a standard C++17 compiler. It checks parser diagnostics, transactional
+parsing, the periodic Fourier multiplier, the cosine modes of each cut,
+three-component constant reproduction, adjointness and exact boundary rows.
+
+```bash
+c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Isrc/pic \
+  src/pic/ecsim/filter_library.cpp test/srcGCUniformOscillation/oracle/test_filter_library.cpp \
+  -o /tmp/amps-filter-test
+/tmp/amps-filter-test
+```
+
+The GC+ECSIM nightly runs one step in the moving and rest frames for each
+example file, checks the selected arm, and scores the independently replayed
+linear solve, RHS and work. The existing unfiltered moving-smoke gate retains
+its original inputs and bounds.
+
+### Non-periodic bounded-body filter check
+
+The linked check uses the existing two-step moving 45° SW-1 packet
+(seed 101, 32 × 32 × 16 physical cells, 16 markers per species per cell
+before removing body-interior pairs). The `gc-ecsim-bounded-body` nightly runner in the PIC Field Solver
+(GC + ECSIM) family builds `test/gc-application-screen-bounded`. This deck
+inherits the periodic SW-1 configuration and selects non-periodic transport.
+Keep the internal sphere facility enabled.
+From the repository root run
+
+```bash
+python3 test/srcGCUniformOscillation/oracle/test_bounded_body.py /path/to/amps /new/output/directory
+```
+
+The driver runs the same off-centre absorbing sphere on one and four MPI
+ranks, followed by a four-rank empty box. The sphere straddles the grid's
+block decomposition planes. Both species start in the plasma. The test
+checks the radius at each callback, surviving positions, the per-species
+identity `initial = surviving + absorbed`, nonzero collections by both
+movers, and layout-independent counts. An independent row-by-row cube sum
+uses the quadratic segment/sphere intersection to replay the RHS, full
+particle mass response, prescribed electric columns and ordered
+magnetization scatter. Every solve must meet the existing independent
+$10^{-12}$ bound and the unchanged work checks. The wrong-order
+magnetization scatter must exceed 100 times the RHS roundoff bound. Output
+includes the inputs, per-rank-layout logs, executable hash and a JSON
+summary. The standalone library check also tests an exterior-to-exterior
+chord, exact tangency, a near miss and a protected solid site on each lattice.
+
+### Table tests for the GC+ECSIM filter library
+
+The two nightly Table rows compile one SW-1 executable per physical boundary
+topology. Each executable selects its filter at startup with the usual
+`-i FILE -case NAME` syntax. The shared `sw1-filter-cases.in` uses the AMPS
+named-case overlay and includes the production filter blocks. The application
+owns the `body` setting and registers the sphere before mesh initialization.
+Each run reads the same two-step, 45° moving SW-1 particle packet with seed
+101. Named active-filter cases automatically enable the existing C++ coupling
+audits. The commands need an installed AMPS checkout with its matching SWMF
+`share` and MPI tools. [Named inputs](filters/sw1-filter-cases.in) · [Shared particle packet](filters/application-screen.params)
+
+| Make target | CLI cases | MPI layouts in the Table |
+|---|---|---|
+| `test_gc-filter-periodic` | `off`, `full-periodic`, `flat-seam` (normal along y) | Four ranks each |
+| `test_gc-filter-bounded` | `off`, `bounded-empty`, `bounded-sphere`, `off-sphere` | Four ranks each, plus one rank for `bounded-sphere` |
+
+Run both from the AMPS root, sequentially because configuration and compilation
+use the checkout's shared build directory. Refresh the generated targets after
+changing the Table or on an older installation.
+
+```bash
+PATH="$PWD:$PATH" ./Config.pl -test-blocks=2
+make test_gc-filter-periodic TESTCOMPILEJOBS=8
+make test_gc-filter-bounded TESTCOMPILEJOBS=8
+```
+
+The Table uses the standard compile, rundir, run and check stages. It retains
+`amps.log` and the MPI exit status in each case directory. An empty
+`test_gc-filter-periodic.diff` or `test_gc-filter-bounded.diff` indicates
+success for its target. Override `TESTMPIRUN4` and `TESTMPIRUN1` for a site
+launcher; their commands must start four and one rank respectively. For a
+single selected case, the usual Table `OUTFILES` override also works, e.g.
+`make test_gc-filter-bounded TESTgc-filter-boundedOUTFILES=bounded-sphere`.
+The cross-layout comparison runs when both sphere layouts are selected.
+
+To change only the filter after a build, start the executable in a fresh case
+directory containing `application-screen.params`. For example, after the
+bounded target above, run from the AMPS root:
+
+```bash
+(
+  cd run_test_gc-filter-bounded
+  mkdir -p manual-sphere/PT/plots
+  cp application-screen.params manual-sphere/
+  cd manual-sphere
+  OMP_NUM_THREADS=1 mpiexec -n 4 ../amps -i ../sw1-filter-cases.in -case bounded-sphere
+)
+```
+
+Use `-case bounded-empty` for the same filter without the sphere or
+`-case off-sphere` for native ECSIM with the absorber. For the periodic
+executable use the `run_test_gc-filter-periodic` directory and select
+`-case full-periodic` or `-case flat-seam`. A named case supplies the
+geometry itself. The single-block `-i filter.in` interface also remains
+available. [Standalone runtime input](filters/bounded-body.in)
+
+For each launch the check requires the expected production filter/axis
+receipt, the configured body and rank count, completion of both steps and
+two independent relative residual bounds at or below $10^{-12}$. For active
+filters it requires the RHS and work witnesses on both steps and resolution
+of the planted RHS error above 100 times the roundoff bound. In sphere
+runs the fixture checks surface radius, surviving positions and exact
+per-species particle balances, and the Table requires nonzero collections
+by both movers. The one- and four-rank filtered sphere contact histories
+must agree at each step. These checks use the existing numerical observers
+and standard make, MPI, awk and diff. [Table checker](filters/check_case.awk)

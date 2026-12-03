@@ -1,0 +1,1243 @@
+# Setting up an ECSIM or GC+ECSIM model in AMPS
+
+This guide is a complete walk-through for setting up, building and running a simulation with the ECSIM implicit
+field solver. It covers two models:
+- **ECSIM:** all particles are full-orbit.
+- **GC+ECSIM:** some species, normally the electrons, are guiding centres.
+
+It covers every setting the user controls, where each one is made, the required order of calls in the driver
+program, and the checks that stop a misconfigured run.
+
+Companion documents:
+- [README.md](README.md): the discrete equations (§1), internal units (§2), the deposit contract and the GC
+  response (§3), the linear-solver control (§5), and the theory of the spatial filters;
+- [../gyro/README.md](../gyro/README.md) and [../gyro/STATUS.md](../gyro/STATUS.md): the guiding-centre model and
+  its verification status.
+
+Notation: `ECSIM::` stands for `PIC::FieldSolver::Electromagnetic::ECSIM::`. File references are relative to the
+AMPS root unless they start with a name from this directory (for example `spatial_filter.cpp`) or from `src/pic`
+(for example `pic_field_solver_ecsim.cpp`).
+
+> **Status.** Full-orbit ECSIM on a uniform mesh is the production configuration. GC+ECSIM is **experimental**:
+> - a run with a GC species stops at its first deposit unless the coupling is explicitly allowed (section 10.3);
+> - its results are not physically qualified (section 15).
+
+## Contents
+
+1. [The model](#1-the-model)
+2. [Workflow at a glance](#2-workflow-at-a-glance)
+3. [Where each setting lives](#3-where-each-setting-lives)
+4. [The application input file](#4-the-application-input-file)
+5. [The application source directory](#5-the-application-source-directory)
+6. [Configuring and building](#6-configuring-and-building)
+7. [The driver program, step by step](#7-the-driver-program-step-by-step)
+8. [Guiding-centre species](#8-guiding-centre-species)
+9. [What one time step does](#9-what-one-time-step-does)
+10. [Running](#10-running)
+11. [Output and diagnostics](#11-output-and-diagnostics)
+12. [Optional GC features: lagged dB/dt, inlet, marker identifiers](#12-optional-gc-features-lagged-dbdt-inlet-marker-identifiers)
+13. [Coupled operation (FLUID coupler)](#13-coupled-operation-fluid-coupler)
+14. [Checks that stop a run](#14-checks-that-stop-a-run)
+15. [Limitations and status](#15-limitations-and-status)
+16. [Checklists and common mistakes](#16-checklists-and-common-mistakes)
+17. [Reference set-ups](#17-reference-set-ups)
+
+---
+
+## 1. The model
+
+ECSIM solves the θ-implicit Maxwell system for the electric field at t^{n+θ}, using a current and a mass matrix
+deposited from the particles ([README.md](README.md) §1).
+
+**Grid:** E lives on cell corners and B on cell centres (centre-based B is the default and is required for GC).
+
+**One time step** (section 9 gives the exact order):
+1. Solve for E^{n+θ} with GMRES.
+2. Advance B to B^{n+1}, then E to E^{n+1}.
+3. Push the particles with E^{n+θ} and B^n.
+4. Deposit the new current Ĵ and mass matrix M for the next step.
+
+**Two kinds of species:**
+
+| Species kind | Marker state | Push | Deposit |
+|---|---|---|---|
+| Full-orbit | x, v (x half a step ahead of v) | `PIC::Mover::Lapenta2017` | the rotation α of that push |
+| Guiding centre (GC) | X, v∥, μ | `PIC::GYROKINETIC::Mover_ECSIM_Implicit` | the implicit GC response V̂ + A·E^{n+θ} ([README.md](README.md) §3.1) |
+
+**What makes a run GC+ECSIM.** GC+ECSIM is the same ECSIM solver in a build that compiles the GC code
+(`_PIC_GYROKINETIC_MODEL_MODE_` ON), with one or more species flagged as GC. The flag of a species selects both its
+push and its deposit, so for GC species the two always match. For full-orbit species, the push comes from the input
+file and must be `Lapenta2017` (section 4.2).
+
+---
+
+## 2. Workflow at a glance
+
+1. **Write or copy an application input file** `input/test/<name>.input` (section 4). It selects ECSIM, the units,
+   the domain topology, the mover, the species and, for GC, the GC build options.
+2. **Write the application source directory** named by `ProjectSourceDirectory=` (section 5): a `makefile`,
+   `main.cpp` (the driver), `main_lib.cpp` and an optional `.dfn` header.
+3. **Configure and build** (section 6):
+   ```bash
+   ./Config.pl -application=test/<name> -amps-test=off -spice-path=nospice -spice-kernels=nospice \
+               -link-option=./share/lib/libSHARE.a
+   make share_lib
+   make -j16 amps
+   ```
+4. **In the driver** (section 7): build the mesh; set the time step, the boundaries and the particle weights; choose
+   the GC species; set the solver options; set the initial fields; load the particles; optionally install a spatial
+   filter; then call `PIC::TimeStep()` in a loop.
+5. **Run** from a separate run directory (section 10): `mpiexec -n 4 ./amps`. For GC, allow the experimental
+   coupling.
+6. **Check the start-up lines and the per-step output** (section 11).
+
+The quickest start is to copy a reference set-up (section 17) and change it.
+
+---
+
+## 3. Where each setting lives
+
+**Kinds of setting.** Settings come in five kinds:
+- **application input file:** applied when the code is configured; changing one needs a re-configure and rebuild;
+- **`Config.pl` options:** also applied at configure time;
+- **driver code:** needs a rebuild;
+- **run-time filter file:** read by a driver that supports it;
+- **environment variables.**
+
+**Model settings:**
+
+| Setting | Where | Default |
+|---|---|---|
+| ECSIM field solver | input file: `define _PIC_FIELD_SOLVER_MODE_ _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_` | field solver off |
+| Storage units (SI or normalized) | input file: `define _PIC_FIELD_SOLVER_INPUT_UNIT_ …` | SI |
+| Periodic or bounded domain | input file: `define _PIC_BC__PERIODIC_MODE_ …` | — |
+| Full-orbit mover | input file, `#main`: `MoverIntegratorMode=` | `Direct` (field-free) |
+| Time-step mode | input file, `#main`: `TimeStepMode=` | species-dependent **local** step |
+| Species and their masses and charges | input file, `#main`: `SpeciesList=`; `input/species.input` | — |
+| Mesh block size, ghost cells, mesh type | input file, `#General`: `BlockCells=`, `GhostCells=`, `MeshType=` | 5 cells, 2 ghost cells, non-uniform |
+| GC code compiled in | input file: `define _PIC_GYROKINETIC_MODEL_MODE_ _PIC_MODE_ON_` | OFF |
+| GC magnetic pair, lagged dB/dt, inlet, marker IDs | input file: `define _PIC_GC_BM_PAIR_MODE_ …`, `_PIC_GC_DBDT_MODE_`, `_PIC_GC_INLET_MODE_`, `_PIC_GC_MARKER_ID_MODE_` | `PHASE1_P1_E`, OFF, OFF, OFF |
+| ECSIM assembly, B location, grad-div stencil | input file: `define _PIC_ECSIM_MODE_ …`, `define _PIC_FIELD_SOLVER_B_MODE_ …`, `DivEDiscretization=`, `CorrectionFactorDivE=` | NEW assembly, centre B, 81-point stencil, `corrCoeff = 0` |
+
+**Build settings:**
+
+| Setting | Where | Default |
+|---|---|---|
+| AVX, CUDA, OpenMP (hybrid) | `Config.pl`: `-avx=`, `-cuda`, `-openmp=` | none, none, MPI only |
+
+**Driver settings:**
+
+| Setting | Where | Default |
+|---|---|---|
+| Domain, resolution, time step, particle weights | driver | — |
+| Field boundary conditions (bounded domain) | driver: `PIC::FieldSolver::Electromagnetic::DomainBC`, `ECSIM::set*_BC` callbacks | faces unspecified, no callbacks |
+| Initial fields | driver: `ECSIM::SetIC` callback | zero fields |
+| Which species are GC | driver: `PIC::GYROKINETIC::SetGuidingCenterSpecies` | in a GC build: the electron species |
+| GC polarization term | driver: `PIC::GYROKINETIC::Implicit::PolarizationEnabled` | `true` |
+| θ | driver: `ECSIM::theta` | 0.5 |
+| Linear solver (tolerance, iterations, restarts, preconditioner, residual policy) | driver: `ECSIM::LinearSolverSettings` | GMRES, 1e-6, 200, 0, none, report |
+| div E correction | driver: `ECSIM::DoDivECorrection`. **FLUID coupler only**; it stops any other run | `false` |
+| Permission for GC with ECSIM | driver: `ECSIM::AllowExperimentalGuidingCenterCoupling`, or environment `AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1` | not allowed |
+| Spatial filter | driver: `ECSIM::SpatialFilter::Configure`; a run-time file only if the driver reads one | `off` |
+
+**Fixed in the code:**
+
+| Setting | Value |
+|---|---|
+| Spatial order of the field stencils | second order; cannot be selected (section 4.5) |
+| Particle shape | cloud-in-cell corner weights; with `S2_CENTRE`, quadratic B-spline for the GC magnetic gather |
+
+---
+
+## 4. The application input file
+
+### 4.1 How the file is found and processed
+
+- **Selection and copying.** `./Config.pl -application=test/<name>` selects `input/test/<name>.input`.
+  - The name is **lower-cased** (`Config.pl:185`), so use lower-case file names.
+  - `Config.pl` copies `input/test/<name>.*` and `input/species.input` into the AMPS root (`Config.pl:220`). The
+    build reads those root copies.
+  - Edit the files under `input/`, not the root copies, which are overwritten.
+- **Assembly.** `make amps` runs `ampsConfig.pl`. It assembles the input, resolving `#include`, and writes the
+  result to `<name>.input.Assembled` in the root. Read that file to see exactly what was parsed.
+- **`#include <path>`** opens the path relative to the AMPS root, not relative to the including file
+  (`ampsConfig.pl:555-563`). For example, `#include input/test/gc-application-screen-norm.input`.
+- **Section order.** `#main` must come first, then `#include species.input`, then `#General` and the other
+  blocks. Several `#General` blocks are allowed; later `define` lines win.
+- **Syntax.** Keys are case-insensitive, `!` starts a comment, and in `#General` the characters `= , : ( )` act
+  as separators. An unrecognized key in `#main` or `#General` stops configuration.
+
+### 4.2 `#main` keys
+
+| Key | Values | Notes for ECSIM |
+|---|---|---|
+| `SpeciesList=` | species names from `species.input`, comma-separated | The position becomes the species index `_<NAME>_SPEC_`. In a GC build only the species named `ELECTRON` is GC by default |
+| `MoverIntegratorMode=` | `Direct`, `ForceFreeCutSurface`, `ForceCutSurfaceFirstOrder`, `ForceCutSurfaceSecondOrder`, `Boris`, `Boris-relativistic`, **`Lapenta2017`**, `Markidis2010`, `GuidingCenter`, `FieldLine` | **Use `Lapenta2017`.** The full-orbit deposit is built for that push (comment at `pic_field_solver_ecsim.cpp:2569`). Nothing checks this: another mover builds and runs, but its current no longer matches the one the field solve used. `GuidingCenter` is the legacy explicit GC mover, **not** the ECSIM GC push |
+| `TimeStepMode=` | `SingleGlobalTimeStep`, `SpeciesGlobalTimeStep`, `SingleLocalTimeStep`, `SpeciesLocalTimeStep` | **Use `SingleGlobalTimeStep`.** The default is species-dependent local stepping. The GC push requires its interval to equal `ECSIM::dtTotal` (`gyro/gyro_mover.cpp:1156-1160`); the spatial filter and the threaded and GPU movers require one global step |
+| `ParticleWeightMode=` | `SingleGlobalParticleWeight`, `SpeciesGlobalParticleWeight`, `SingleLocalParticleWeight`, `SpeciesLocalParticleWeight` | `SpeciesGlobalParticleWeight` (the default) is used by all ECSIM decks |
+| `ParticleWeightCorrectionMode=` | `on`, `off` | `on` (the default) enables per-marker weight corrections; the GC inlet requires it |
+| `CouplerMode=` | `off`, `fluid`, `swmf`, … | `off` for stand-alone runs. `fluid` is the SWMF fluid–PIC coupling (section 13) |
+| `ProjectSourceDirectory=` | path from the AMPS root | the application source directory (section 5). A missing directory is copied silently as nothing |
+| `makefile VAR=value` | any `Makefile.local` variable | The decks use `SOURCES`, `RUNDIR`, `MPIRUN` and `LINK_SWMF_SHARED_LIB=on`. Existing values are **not** overwritten, so they persist from earlier applications |
+| `ExcludeModule=` | `ELECTRON_IMPACT`, `SPUTTERING`, `DUST`, `CHARGE_EXCHANGE`, `PHOTOLYTIC_REACTIONS`, `EXOSPHERE`, `SURFACE`, `RESONANCE_FLUORESCENCE` | The ECSIM decks exclude all physics modules they do not use |
+| `DebuggerMode=` | `on`, `off` | `off` for production runs |
+| `ForceRepeatableSimulationPath=` | `on`, `off` | `on` fixes the particle exchange order and the load balancing for reproducible runs |
+| `ErrorLog=`, `Prefix=`, `DiagnosticStream=`, `OutputDirectory=` | file and directory names | error-log file, message prefix, log directory (`PT` in the decks) and output directory (`PT/plots`). **The contents of the log and output directories are deleted at start-up** (section 10.1) |
+| `StdoutErrorLog=` | `on`, `off` | print error messages on the screen |
+| `TrajectoryIntersectionWithBlockFaces=` | `on`, `off` | the decks set `on` |
+| `WorkingSourceDirectory=`, `SourceDirectory=` | — | **ignored**. The build tree is always `build/` (`ampsConfig.pl:23`, `:917-931`) |
+
+### 4.3 `species.input`: masses and charges
+
+`input/species.input` holds one block per species:
+
+```text
+#species
+#component=ELECTRON
+  mass=_ELECTRON__MASS_        ! C++ expression in kg; _AMU_ and _ELECTRON__MASS_ are predefined
+  charge=-1                    ! in elementary charges
+...
+#endspecies
+```
+
+- Names are matched to `SpeciesList` without regard to case.
+- A listed species without a block stops configuration ("Cannot find physical parameters").
+- To add a species, add a block to `input/species.input` and re-run `Config.pl -application`. An example is
+  `25thELECTRON` (mass `0.04*_AMU_`), used by `input/test/fast-wave.input`.
+- A driver may still change a mass at run time with `PIC::MolecularData::SetMass(m, spec)` before
+  `PIC::Mover::Init()`. The SW-1 driver does this to set a reduced mass ratio.
+- In a GC build only the species named `ELECTRON` is GC by default. A differently named electron species is
+  full-orbit unless the driver flags it.
+
+### 4.4 `#General` keys
+
+| Key | Values | Notes |
+|---|---|---|
+| `define MACRO VALUE` | any macro of `src/pic/picGlobal.dfn` | appends `#undef/#define` (`ampsConfig.pl:2119`). **Names are not checked**: a misspelled macro is accepted silently and the intended switch keeps its default |
+| `MeshType=` | `uniform`, `non_uniform` | **Use `uniform`.** The deck comment `!uniform,non-uniform` is wrong; `non-uniform` stops configuration. Default: non-uniform |
+| `BlockCells=x,y,z` | cells per block per axis | default 5. Each must be even when `#interface` sets `cell_centered_linear_interpolation_mode=amps`. Choose it so that the domain is 2 blocks per axis (section 7.2) |
+| `GhostCells=x,y,z` | ghost cells per side | the decks use `1,1,1`; `S2_CENTRE` needs at least 1 |
+| `MaxMeshRefinmentLevel=` | integer | the decks use 12 |
+| `EnforceRequestedMeshResolution=` | `on`, `off` | the decks use `off` |
+| `RequestedParticleBufferLength=` | markers per rank | the per-rank particle buffer. **It must hold every marker of the rank**; the decks use 200000–600000 |
+| `DivEDiscretization=` | `default`, `YuXi` | the grad-div stencil: 81 or 375 points (`_PIC_STENCIL_NUMBER_`) |
+| `CorrectionFactorDivE=` | number in [0,1] | sets `ECSIM::corrCoeff`, the weight of the 375-point grad-div taps. Default 0. With the 81-point layout a nonzero value uses the taps truncated to 3×3×3; nothing checks this in stand-alone runs |
+| `MultiThread ThreadNumber=N` | integer | `_PIC_NUMBER_STD_THREADS_` (default 4) for the threaded mover and deposit |
+| `DomainBoundaryParticleIntersection=` | `delete`, `SpecularReflection`, `PeriodicCondition`, `user-defined` | what happens to a particle leaving a bounded domain. **Keep `delete`** (the default): `Lapenta2017` and the GC push accept only deletion (section 7.10) |
+| `InitialSampleLength=`, `FirstPrintedOutputFile=` | integers | sampling-cycle length and the first output file written (section 11.3) |
+| `ReferenceInjectionParticleNumber=`, `TestRunTotalIteration=` | integers | not used by ECSIM drivers |
+
+### 4.5 Field-solver macros (`define` in `#General`)
+
+| Macro | Values (default first) | Meaning |
+|---|---|---|
+| `_PIC_FIELD_SOLVER_MODE_` | `_PIC_FIELD_SOLVER_MODE__OFF_`, `_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_` | selects ECSIM |
+| `_PIC_FIELD_SOLVER_INPUT_UNIT_` | `_PIC_FIELD_SOLVER_INPUT_UNIT_SI_`, `_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_` | storage units (section 7.3) |
+| `_PIC_BC__PERIODIC_MODE_` | `_PIC_BC__PERIODIC_MODE_ON_`, `_PIC_BC__PERIODIC_MODE_OFF_` | periodic or bounded domain |
+| `_PIC_ECSIM_MODE_` | `_PIC_ECSIM_MODE_NEW_`, `_PIC_ECSIM_MODE_LEGACY_` | matrix and RHS assembly. NEW is required by the spatial filter. LEGACY exists for comparison (`input/test/fast-wave--legacy-ecsim.input`) |
+| `_PIC_FIELD_SOLVER_B_MODE_` | `_PIC_FIELD_SOLVER_B_CENTER_BASED_`, `_PIC_FIELD_SOLVER_B_CORNER_BASED_` | where particles read B. GC and `S2_CENTRE` require centre-based B. The fluid-coupler decks use corner-based B |
+| `_PIC_MOVER__MPI_MULTITHREAD_` | `_PIC_MODE_OFF_`, `_PIC_MODE_ON_` | threaded mover (section 7.10) |
+| `_PIC_UPDATE_JMASS_MATRIX__MPI_MULTITHREAD_` | `_PIC_MODE_OFF_`, `_PIC_MODE_ON_` | threaded deposit; uniform mesh only |
+| `_PIC_MATMUL_MPI_MULTITHREAD_` | `_PIC_MODE_OFF_`, `_PIC_MODE_ON_` | threaded matrix–vector product |
+| `_PIC_PARTICLE_MOVER_LEGACY_SETTINGS_` | `_PIC_MODE_ON_`, `_PIC_MODE_OFF_` | ON: the full-orbit mover is the `MoverIntegratorMode` macro. OFF: the driver installs a mover callback |
+| `_PIC_FIELD_SOLVER_SAMPLE_SPECIES_ON_CORNER_` | `_PIC_MODE_OFF_`, `_PIC_MODE_ON_` | per-species corner moments (used by the fluid decks) |
+| `_PIC_SAMPLING_MODE_` | ON, OFF | the ECSIM decks turn the generic sampling OFF; it is needed for the automatic field output (section 11.3) |
+| `_PIC_EMERGENCY_LOAD_REBALANCING_MODE_` | ON, OFF | the decks turn it OFF to keep the decomposition fixed. GC centre halos and the spatial filter assume a fixed decomposition |
+| `_PIC_LINEAR_SOLVER_MODE_` | — | **no effect** (its only use is commented out). The decks set it ON; it can be omitted |
+
+**The spatial order cannot be selected.** The field operator uses the compact second-order Laplacian and grad-div
+stencils, optionally blended with the 375-point grad-div stencil, and a face-averaged curl. The higher-order stencil
+files in this directory (`curl_b_*_order.cpp`, `grad_div_e_*_order.cpp`, `laplacian_all_orders.cpp`) are built
+but used only by `test/srcStencilTest`.
+
+### 4.6 GC macros
+
+**Required for GC+ECSIM:**
+
+```text
+  define _PIC_GYROKINETIC_MODEL_MODE_ _PIC_MODE_ON_
+  define _USE_PARTICLE_V_PARALLEL_NORM_ _PIC_MODE_ON_
+  define _USE_MAGNETIC_MOMENT_ _PIC_MODE_ON_
+```
+
+- `_PIC_GYROKINETIC_MODEL_MODE_` compiles the GC branches. When it is OFF, every species is full-orbit.
+- Without the v∥ slot, compilation stops with an `#error` (`pic_field_solver_ecsim.cpp:2252`). Without the μ slot,
+  the GC push stops the run (`gyro/gyro_mover.cpp:1114-1117`).
+
+**`_PIC_GC_BM_PAIR_MODE_`** selects how GC markers see B and how their magnetization current is deposited:
+
+| Value | Magnetic gather at the marker | Magnetization current | Use |
+|---|---|---|---|
+| `_PIC_GC_BM_PAIR_MODE__PHASE1_P1_E_` (default) | trilinear B from centres; ∇B by centred half-cell differences, one-sided at domain faces | corner cloud-in-cell dipole deposit inside `ProcessCell` | Phase-1 legacy pair. ∇B is not the adjoint of the deposit, so the pointwise work mismatch is first order in h |
+| `_PIC_GC_BM_PAIR_MODE__S2_CENTRE_` | quadratic B-spline on the 27 nearest centres, with its exact derivative (`gyro/gc_bm_stencil.h`) | the same weights deposit the centre moment −μwb; a centre halo reduces it, and J_M = c Cᵀ M is scattered to corners (`gc_magnetization.h`) | Second order and energy-consistent. **Required** by every active spatial filter, by lagged dB/dt and by the inlet |
+
+`S2_CENTRE` requires:
+- a 3-D mesh;
+- at least one ghost cell per side;
+- centre-based B;
+- no CUDA;
+- the GC model;
+- a uniform mesh with equal-width blocks (`gc_magnetization.h:85-88`, `pic_field_solver_ecsim.cpp:31`).
+
+The design documents recommend S₂ on uniform meshes, and the GCV-02, GCV-01 v2 and GCV-04 gates pass with it. The
+default remains the legacy pair until a decision changes it (`gyro/PHASE2_DESIGN.md`, `gyro/STATUS.md`). **For new
+GC runs use `S2_CENTRE`.**
+
+**Optional GC macros:**
+
+| Macro | Values | Section |
+|---|---|---|
+| `_PIC_GC_DBDT_MODE_` | `_PIC_GC_DBDT_MODE__OFF_` (default), `_PIC_GC_DBDT_MODE__LAGGED_` | 12.1. Needs `S2_CENTRE` and the host deposit without AVX |
+| `_PIC_GC_INLET_MODE_` | `_PIC_MODE_OFF_` (default), `_PIC_MODE_ON_` | 12.2. Needs a bounded domain and `S2_CENTRE` |
+| `_PIC_GC_MARKER_ID_MODE_` | `_PIC_MODE_OFF_` (default), `_PIC_MODE_ON_` | 12.3 |
+
+### 4.7 `#interface` and `#block`
+
+The ECSIM decks contain:
+
+```text
+#interface
+  cell_centered_linear_interpolation_mode=amps
+  cell_centered_linear_interpolation_src=default
+#endinterface
+
+#block ../exosphere.pl
+  SPICE=off
+  define _TARGET_ _TARGET_NONE_
+  addPhysicalModelHeader=<Application>.dfn
+#endblock
+```
+
+- `addPhysicalModelHeader=` inserts `#include "<Application>.dfn"` at the end of `pic.h`, so every source file
+  sees the application macros (section 5).
+- `define` lines inside this block go to the exosphere model header, not to `picGlobal.dfn`.
+- `_TARGET_NONE_` means no planetary target. With it, `Lapenta2017` uses the first registered internal sphere for
+  particle absorption (section 7.9).
+
+### 4.8 Complete examples
+
+**Example A: full-orbit ECSIM, periodic, normalized units.**
+[input/test/ecsim-uniform-oscillation-norm.input](../../../input/test/ecsim-uniform-oscillation-norm.input), driver
+`test/srcECSIMUniformOscillation/`:
+
+```text
+#main
+SpeciesList=H_PLUS,ELECTRON
+DebuggerMode=off
+ForceRepeatableSimulationPath=on
+MoverIntegratorMode=Lapenta2017
+
+makefile  SOURCES=src
+makefile  RUNDIR=run
+makefile  MPIRUN=mpirun -np 4
+makefile LINK_SWMF_SHARED_LIB=on
+
+ExcludeModule=ELECTRON_IMPACT
+ExcludeModule=SPUTTERING
+ExcludeModule=DUST
+ExcludeModule=CHARGE_EXCHANGE
+ExcludeModule=PHOTOLYTIC_REACTIONS
+ExcludeModule=EXOSPHERE
+ExcludeModule=SURFACE
+
+ProjectSourceDirectory=test/srcECSIMUniformOscillation
+TrajectoryIntersectionWithBlockFaces=on
+
+ErrorLog=PT/amps_error.log
+Prefix=AMPS
+DiagnosticStream=PT
+OutputDirectory=PT/plots
+StdoutErrorLog=off
+
+TimeStepMode=SingleGlobalTimeStep
+ParticleWeightMode=SpeciesGlobalParticleWeight
+ParticleWeightCorrectionMode=on
+CouplerMode=off
+#endmain
+
+#include species.input
+
+#General
+  RequestedParticleBufferLength=200000
+  FirstPrintedOutputFile=1000000
+  define _PIC_SAMPLING_MODE_ _PIC_MODE_OFF_
+  define _PIC_EMERGENCY_LOAD_REBALANCING_MODE_ _PIC_MODE_OFF_
+  define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_ON_
+
+  MeshType=uniform
+  BlockCells=4,4,4
+  GhostCells=1,1,1
+  MaxMeshRefinmentLevel=12
+  EnforceRequestedMeshResolution=off
+
+  define _TEST_MESH_MODE_ _UNIFORM_MESH_
+  define _PIC_FIELD_SOLVER_MODE_ _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  define _PIC_FIELD_SOLVER_INPUT_UNIT_ _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+#endGeneral
+
+#interface
+  cell_centered_linear_interpolation_mode=amps
+  cell_centered_linear_interpolation_src=default
+#endinterface
+
+#block ../exosphere.pl
+  SPICE=off
+  define _TARGET_ _TARGET_NONE_
+  addPhysicalModelHeader=ECSIMUniformOscillation.dfn
+#endblock
+```
+
+For SI storage units, change only the `_PIC_FIELD_SOLVER_INPUT_UNIT_` line (as in
+`input/test/ecsim-uniform-oscillation-si.input`). The original deck also contains a few unused keys
+(`WorkingSourceDirectory`, `SourceDirectory`, Nastran and trajectory settings) that are omitted here.
+
+**Example B: GC electrons and full-orbit protons, periodic.**
+[input/test/gc-application-screen-norm.input](../../../input/test/gc-application-screen-norm.input) is Example A
+with its own source directory (`test/srcGCUniformOscillation`, header `GCUniformOscillation.dfn`), a larger
+buffer, larger blocks, and these lines in `#General`:
+
+```text
+  RequestedParticleBufferLength=600000
+  define _PIC_GC_BM_PAIR_MODE_ _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+  define _USE_MAGNETIC_MOMENT_ _PIC_MODE_ON_
+  define _USE_PARTICLE_V_PARALLEL_NORM_ _PIC_MODE_ON_
+  define _PIC_GYROKINETIC_MODEL_MODE_ _PIC_MODE_ON_
+  BlockCells=16,16,8             ! 2 blocks per axis: 32 x 32 x 16 cells
+```
+
+`MoverIntegratorMode=Lapenta2017` stays: it pushes the protons, and the GC electrons are routed to their own push.
+
+**Example C: the same model in a bounded box.**
+[input/test/gc-application-screen-bounded.input](../../../input/test/gc-application-screen-bounded.input):
+
+```text
+#include input/test/gc-application-screen-norm.input
+
+#General
+  define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_OFF_
+#endGeneral
+```
+
+The driver then sets the field boundary conditions (section 7.5).
+
+---
+
+## 5. The application source directory
+
+`ProjectSourceDirectory=` names a directory that `ampsConfig.pl` copies into `build/main`. It holds:
+
+| File | Required | Content |
+|---|---|---|
+| `makefile` | yes | Builds `mainlib.a` from `main_lib.o` (default target `lib`) and `main.a` from `main.o` (target `amps`); the top `Makefile` links `amps` from `main.a` and the AMPS library. It includes `../../Makefile.conf`. Add further `.cpp` files to its object lists; headers need nothing. Per-file flags are possible (`main.o: FLAGC_EXTRA += …`) |
+| `main.cpp` | yes | the driver, with `main()` (section 7) |
+| `main_lib.cpp` | yes (the makefile archives it) | In the ECSIM examples it holds only `Exosphere::` stub functions, which nothing links when `ExcludeModule=EXOSPHERE`. Copy it from an example |
+| `<Application>.dfn` | if `addPhysicalModelHeader=` names it | application macros visible to every source file, for example `_UNIFORM_MESH_` and `_TEST_MESH_MODE_` in `ECSIMUniformOscillation.dfn` |
+| other headers | no | included by `main.cpp`; found through `-I build/main` |
+
+**Start from a copy** of `test/srcECSIMUniformOscillation/` (full-orbit) or `test/srcGCUniformOscillation/` (GC):
+rename the `.dfn`, and keep the `makefile` and `main_lib.cpp`.
+
+**Driver switches through the input file.** A `define NAME VALUE` line in `#General` can select code in the driver,
+for example `define AMPS_APPLICATION_SCREEN 1`, which makes `test/srcGCUniformOscillation/main.cpp` run the SW-1
+application screen.
+
+---
+
+## 6. Configuring and building
+
+### 6.1 Commands
+
+```bash
+cd <AMPS root>
+./Config.pl -install -compiler=gfortran,gcc        # once per checkout: Makefile.conf, Makefile.def, Makefile.test
+./Config.pl -application=test/<name> -amps-test=off -spice-path=nospice -spice-kernels=nospice \
+            -link-option=./share/lib/libSHARE.a
+make share_lib                                     # share/lib/libSHARE.a
+make -j16 amps                                     # writes ./amps in the AMPS root
+```
+
+### 6.2 `Config.pl` options
+
+| Option | Effect |
+|---|---|
+| `-application=test/<name>` | selects and copies the input file (section 4.1) and writes `.amps.conf` and `Makefile.local` |
+| `-amps-test=off` | normal build. `on` compiles in the nightly-test mode, which forces the debugger on |
+| `-spice-path=nospice -spice-kernels=nospice` | no SPICE library; required unless SPICE is installed |
+| `-link-option=./share/lib/libSHARE.a` | extra link input (the default value already) |
+| `-avx=256`, `-avx=512`, `-avx=off` | AVX kernels. **GC runs need `off`**: the AVX deposit stops a run with GC species. `-no-avx-mover` disables only the AVX `Lapenta2017` path |
+| `-cuda` | CUDA build. **Not for GC**: the device deposit and the GPU mover stop a run with GC species |
+| `-openmp=on`, `-openmp=off` | hybrid MPI+OpenMP or MPI only (the default) |
+| `-cpp-compiler=…`, `-compiler-option=…` | C++ compiler and extra compiler options |
+
+### 6.3 What persists between configurations
+
+- **`.general.conf`** (AMPS root) is an append-only list of macro overrides written by `-avx`, `-cuda` and similar
+  options; the last definition wins. **A stale `-avx=256` from an earlier configuration stays in effect.**
+  Inspect the file before building a GC application, or pass `-avx=off`.
+- **`Makefile.local`** collects `makefile VAR=value` lines and option values. Existing values are not overwritten.
+- **`make allclean`** removes `build/`, `amps`, the root input copies, `Makefile.local`, `Makefile.test`,
+  `.amps.conf` and `.general.conf`. After it, run `./Config.pl -install` again.
+
+### 6.4 When the build tree is regenerated
+
+- `make amps` regenerates `build/` (fresh copy of `src/` and of the application source directory, full input parse)
+  **only** when `build/` or `.last_input_info` is missing, or when the root input file's name or modification time
+  changed (`ampsConfig.pl:49-67`, `:152-172`).
+- **Edits to `input/test/<name>.input`** take effect only after `Config.pl -application` copies the file again.
+- **Edits to `src/`, to included input files or to the application source directory** are not propagated into an
+  existing `build/`. Remove it (`rm -rf build amps`) or re-run `Config.pl -application` and touch the input file.
+- **Several applications from one checkout:** the tree holds one configuration at a time. Each
+  `Config.pl -application=…` followed by `make amps` replaces `build/` and `./amps`.
+
+---
+
+## 7. The driver program, step by step
+
+### 7.1 The complete call order
+
+Lines marked `[GC]` are needed only for GC+ECSIM; `[bounded]` and `[periodic]` mark topology-specific calls.
+Everything else applies to both models.
+
+```cpp
+#include "pic.h"
+namespace ECSIM = PIC::FieldSolver::Electromagnetic::ECSIM;
+
+double Resolution(double* x) { return 1.05*sqrt(3.0)*h; }    // requested cell diagonal (section 7.2)
+double TimeStep(int spec, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node) { return dt; }
+void SetIC();                                                // initial fields (section 7.6)
+
+int main(int argc, char** argv) {
+  // 0. Optional, before Init_BeforeParser: a user normalization (section 7.3)
+  // PIC::Units::Factors = picunits::build({L0_m, U0_mps, M0_kg});
+
+  // 1. Start AMPS. Init_BeforeParser also initializes ECSIM (buffer offsets) and,
+  //    in a GC build, makes the ELECTRON species GC by default.
+  PIC::InitMPI();
+  PIC::Init_BeforeParser();
+
+  // 2. [bounded] Register an internal sphere here, before mesh->init (section 7.9)
+
+  // 3. Mesh (section 7.2)
+  PIC::Mesh::mesh->AllowBlockAllocation=false;
+  PIC::BC::ExternalBoundary::Periodic::Init(xmin,xmax,Resolution);     // [periodic]
+  // PIC::Mesh::mesh->init(xmin,xmax,Resolution);                      // [bounded]
+  if (PIC::ThisThread==0) { PIC::Mesh::mesh->buildMesh(); PIC::Mesh::mesh->saveMeshFile("run.mesh"); }
+  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
+  if (PIC::ThisThread!=0) PIC::Mesh::mesh->readMeshFile("run.mesh");
+  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
+  PIC::Mesh::initCellSamplingDataBuffer();
+  PIC::Mesh::mesh->CreateNewParallelDistributionLists();
+  PIC::Mesh::mesh->AllowBlockAllocation=true;
+  PIC::Mesh::mesh->AllocateTreeBlocks();
+  PIC::Mesh::mesh->InitCellMeasure();
+
+  // 4. Particle machinery
+  PIC::Init_AfterParser();
+  // PIC::MolecularData::SetMass(m,spec);                    // optional mass change, before Mover::Init
+  PIC::Mover::Init();
+
+  // 5. [GC] Choose the GC species (section 8.1)
+  PIC::GYROKINETIC::SetGuidingCenterSpecies(iElectron,true);
+  PIC::GYROKINETIC::SetGuidingCenterSpecies(iIon,false);
+  PIC::GYROKINETIC::Implicit::PolarizationEnabled=true;
+
+  // 6. Time step, boundaries, particle weights (sections 7.4, 7.5)
+  PIC::ParticleWeightTimeStep::LocalTimeStep=TimeStep;
+  PIC::ParticleWeightTimeStep::initTimeStep();
+  PIC::BC::ExternalBoundary::Periodic::InitBlockPairTable();          // [periodic]
+  // PIC::FieldSolver::Electromagnetic::DomainBC.SetAll(PIC::Mesh::BCTypeDirichlet);   // [bounded]
+  // PIC::FieldSolver::Electromagnetic::DomainBC.RecomputeBCType();                    // [bounded]
+  for (int s=0;s<PIC::nTotalSpecies;s++)
+    PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,n0*h*h*h/markersPerCell);
+  PIC::DomainBlockDecomposition::UpdateBlockTable();
+  PIC::BC::ExternalBoundary::UpdateData();                            // [periodic]
+
+  // 7. Field-solver settings (section 7.11). Fix them now; do not change them later.
+  ECSIM::theta=0.5;
+  ECSIM::LinearSolverSettings.Tol=1e-10;
+  ECSIM::AllowExperimentalGuidingCenterCoupling=true;                 // [GC] section 10.3
+
+  // 8. Initial fields. Init_IC fixes dtTotal from the time step set in step 6.
+  ECSIM::SetIC=SetIC;
+  ECSIM::Init_IC();
+  // PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(dt);              // [GC, lagged dB/dt] section 12.1
+
+  // 9. Load particles (sections 7.7, 8.2). [GC] All GC markers must exist before the first time step.
+  LoadParticles();
+  PIC::BC::ExternalBoundary::UpdateData();                            // [periodic]
+
+  // 10. Optional: spatial filter (section 10.2) and GC inlet (section 12.2), on every rank
+  // ECSIM::SpatialFilter::Configure(selection);
+
+  // 11. Time loop
+  for (int n=1;n<=nSteps;n++) {
+    PIC::TimeStep();
+    // Diagnostics(n);                                               // section 11
+  }
+
+  MPI_Finalize();
+  return EXIT_SUCCESS;
+}
+```
+
+### 7.2 Mesh
+
+- **Periodic:** `PIC::BC::ExternalBoundary::Periodic::Init(xmin, xmax, Resolution)`.
+  - It adds a layer of image blocks around the box `[xmin, xmax]` and builds the mesh on the extended box. It stops
+    if it cannot find a consistent refinement level.
+  - The examples use **2 real blocks per axis**: choose `BlockCells` as half the wanted cell count per axis, for
+    example 16,16,8 for 32×32×16 cells.
+  - Call `InitBlockPairTable()` after `initTimeStep()`, and `UpdateData()` after `UpdateBlockTable()`, after
+    `SetIC` and after the particle load. `UpdateData()` exchanges periodic particles and refreshes the image
+    blocks.
+- **Bounded:** `PIC::Mesh::mesh->init(xmin, xmax, Resolution)`. Register any internal sphere before this call.
+- **Resolution callback.** `double Resolution(double* x)` returns the requested cell diagonal √(dx²+dy²+dz²)
+  at x. A block is refined while the request is smaller than its cell diagonal. For a uniform mesh with cell size h,
+  return slightly more than √3·h; the examples return `1.05*sqrt(3.0)*h`.
+- **Mesh files.** Rank 0 builds and saves the mesh; the other ranks read the file.
+- **Real and image blocks.** In periodic runs, image blocks are marked by `node->IsGhostNodeFlag`. Load particles
+  and compute diagnostics only on real blocks owned by the rank (`node->Thread==PIC::ThisThread`).
+- **Uniform meshes only.**
+  - Full-orbit ECSIM on meshes with refinement jumps is not verified: the field operator assumes neighbours of the
+    same resolution.
+  - In any GC build, `BuildMatrix` stops on a refinement jump ("GC ECSIM NonUniformResolution").
+  - The drivers check after the build that every cell has the declared size and that each cell is owned once.
+
+### 7.3 Units and normalization
+
+| Quantity the driver supplies | SI build (`_SI_`, default) | NORM build (`_NORM_`) |
+|---|---|---|
+| positions, cell size | m | code length |
+| velocities | m/s | code velocity (c = 1) |
+| time step | s | code time |
+| E, B | V/m, T | normalized E, B |
+| number density (for the weights) | m⁻³ | per code volume |
+| particle charge and mass | C, kg (from `species.input`) | `species.input` values converted with `PIC::Units::Factors` |
+| magnetic moment μ = m v⊥²/(2|B|) | J/T | code units |
+
+- **Inside the solver.** ECSIM works in Gaussian units. In SI builds `LightSpeed` = 2.99792458e10 cm/s and fixed
+  conversions apply; in NORM builds `LightSpeed` = 1 and the conversions are 1 ([README.md](README.md) §2).
+  **Do not change `ECSIM::LightSpeed`.** A reduced speed of light is obtained through the normalization.
+- **Code charge and mass.** `ECSIM::Units::ParticleChargeMass(spec)` returns `qCode`, `mCode`, `qGaussian` and
+  `mGaussian`. In NORM builds `qCode` and `mCode` are the normalized charge and mass to use in the driver's plasma
+  formulas.
+- **Normalization factors (NORM builds).**
+  - The default is set by `PIC::Units::InitializeAMUChargeNormalization()`: charge in elementary charges, mass in
+    atomic mass units.
+  - A user normalization is set with `PIC::Units::Factors = picunits::build({L0_m, U0_mps, M0_kg});`, either
+    before `Init_BeforeParser()` (`test/srcGCCenterHalo/main.cpp:48-54`) or after it
+    (`test/srcGCMagnetizationCurrent/main.cpp:568`).
+  - In normalized units c = 1 represents U0, so U0 below the physical c gives a reduced speed of light. Declare and
+    justify that per run ([README.md](README.md) §2).
+- **Recipe: ion inertial length as the length unit** (SW-1 driver, `test/srcGCUniformOscillation/application_screen.h:1627-1641`):
+
+  ```cpp
+  const auto p=ECSIM::Units::ParticleChargeMass(iIon);
+  n0 = p.mCode/(4*pi*p.qCode*p.qCode);   // d_i = 1:  4 pi n q^2 / m = 1
+  omegaI = vA_over_c;                    // Omega_i = v_A/d_i with c = 1
+  b0 = omegaI*p.mCode/p.qCode;           // Omega_i = q B / m
+  dt = dtOmega/omegaI;                   // time step as a fraction of 1/Omega_i
+  E0 = b0*cross(b, U);                   // E0 = -U x B0 for a plasma flowing at U
+  ```
+
+- **Recipe: given densities and fields.** With the default normalization, choose n, |B| and dt so that
+  ω_p² = 4πnq²/m and Ω = qB/m (code charge and mass) give the wanted ω_p·dt and Ω·dt. See
+  `test/srcECSIMUniformOscillation/gcv03a_params_norm.txt`.
+
+### 7.4 Time step and particle weights
+
+- **`PIC::ParticleWeightTimeStep::LocalTimeStep`** has the signature
+  `double (*)(int spec, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node)`. Return the same dt everywhere.
+- **`initTimeStep()`** evaluates it. With `SingleGlobalTimeStep` the step is `GlobalTimeStep[0]`.
+- **`ECSIM::Init_IC()`** copies that step into `ECSIM::dtTotal` and sets `cDt = LightSpeed·dtTotal`. So call
+  `initTimeStep()` before `Init_IC()`, and **keep dt fixed for the whole run**. The matrix built at the first step
+  freezes θ, c·dt and `corrCoeff`, and the GC push stops when its interval differs from `dtTotal`.
+- **`SetGlobalParticleWeight(spec, w)`** sets the physical particles per marker, w = n·h³ / (markers per cell). It
+  only **lowers** an existing weight, so set it once, after `Init_AfterParser()`.
+
+### 7.5 Field boundary conditions (bounded domain)
+
+**Face types.** Set every face of `PIC::FieldSolver::Electromagnetic::DomainBC`, then call `RecomputeBCType()`:
+
+```cpp
+auto& bc=PIC::FieldSolver::Electromagnetic::DomainBC;
+bc.SetAll(PIC::Mesh::BCTypeDirichlet);           // or per face: bc.SetFace(f,type)
+bc.RecomputeBCType();                            // faces 0..5 = -x,+x,-y,+y,-z,+z
+```
+
+| Type | E (corner rows) | B (centres) |
+|---|---|---|
+| `PIC::Mesh::BCTypeDirichlet` (1) | the increment is zero: E keeps the values written by `SetIC` and the callbacks | B^{n+1} := B^n in the first cell layer at the face |
+| `PIC::Mesh::BCTypeNeumann` (0) | zero normal derivative of the increment | copied from the inner cells |
+| unset (−1) | treated as a prescribed row; the application must supply the values | — |
+
+**Boundary callbacks.** These are optional `void (*)()` functions, called only in bounded builds. Each loops over
+its own boundary nodes:
+
+| Callback | Called (inside `ECSIM::TimeStep`) | Sets |
+|---|---|---|
+| `ECSIM::setB_center_BC` | at the start (B^n), and after `UpdateB` (B^{n+1}) | centre B on the faces |
+| `ECSIM::setB_corner_BC` | at the start, and after the B update | corner B (corner-B builds) |
+| `ECSIM::setE_curr_BC` | at the start (E^n), and after `UpdateE` (E^{n+1}) | corner E |
+| `ECSIM::setE_half_BC` | after the solve, and before `UpdateE` | E^{n+θ} |
+| `ECSIM::setParticle_BC` (returns `long`) | after the particle exchange, before the deposit | inject or remove particles |
+
+**Without callbacks.** A Dirichlet box keeps the static initial fields on its faces; this is what the SW-1 bounded
+runs do. Examples with callbacks: `test/srcGCBoundaryConsistency/main.cpp`, `test/srcCDAP/main.cpp`.
+
+### 7.6 Initial fields
+
+`ECSIM::SetIC` is a `void (*)()` callback that writes four buffers. The default writes zero fields.
+
+| Node | Buffer | Holds at start-up |
+|---|---|---|
+| corner | `CurrentEOffset` | E⁰ |
+| corner | `OffsetE_HalfTimeStep` | E at −Δt/2 (overwritten by the first solve) |
+| centre | `CurrentBOffset` | B⁰ |
+| centre | `PrevBOffset` | B at −Δt (read at the first deposit only with lagged dB/dt) |
+
+For a static start, write the same E to both E buffers and the same B to both B buffers. Pattern from
+`test/srcECSIMUniformOscillation/main.cpp:229-263`:
+
+```cpp
+void SetIC() {
+  using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+  for (int nb=0;nb<PIC::DomainBlockDecomposition::nLocalBlocks;nb++) {
+    auto* node=PIC::DomainBlockDecomposition::BlockTable[nb];
+    if (node->block==NULL) continue;
+    // corners: -G..N+G inclusive
+    for (int k=-_GHOST_CELLS_Z_;k<=_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;k++)
+    for (int j=-_GHOST_CELLS_Y_;j<=_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;j++)
+    for (int i=-_GHOST_CELLS_X_;i<=_BLOCK_CELLS_X_+_GHOST_CELLS_X_;i++) {
+      auto* c=node->block->GetCornerNode(PIC::Mesh::mesh->getCornerNodeLocalNumber(i,j,k));
+      if (c==NULL) continue;
+      char* p=c->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+      for (int d=0;d<3;d++) ((double*)(p+CurrentEOffset))[d]=((double*)(p+OffsetE_HalfTimeStep))[d]=E0[d];
+    }
+    // centres: -G..N+G-1
+    for (int k=-_GHOST_CELLS_Z_;k<_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;k++)
+    for (int j=-_GHOST_CELLS_Y_;j<_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;j++)
+    for (int i=-_GHOST_CELLS_X_;i<_BLOCK_CELLS_X_+_GHOST_CELLS_X_;i++) {
+      auto* c=node->block->GetCenterNode(PIC::Mesh::mesh->getCenterNodeLocalNumber(i,j,k));
+      if (c==NULL) continue;
+      char* p=c->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset;
+      double* b=(double*)(p+CurrentBOffset); double* bp=(double*)(p+PrevBOffset);
+      b[BxOffsetIndex]=bp[BxOffsetIndex]=B0[0];
+      b[ByOffsetIndex]=bp[ByOffsetIndex]=B0[1];
+      b[BzOffsetIndex]=bp[BzOffsetIndex]=B0[2];
+    }
+  }
+  PIC::BC::ExternalBoundary::UpdateData();       // [periodic]
+}
+```
+
+- **Units.** Values are in the storage units: V/m and T in SI builds, normalized in NORM builds.
+- **Validity of the offsets.** The offsets are byte offsets, valid after `PIC::Init_BeforeParser()`.
+  `CurrentBOffset` and `PrevBOffset` are **swapped every step**, so never cache them.
+- **`Init_IC()`** fixes `dtTotal`, invalidates any lagged-dB/dt history and calls `SetIC()`. It does not call the
+  boundary callbacks.
+- **Bad example.** `test/srcFastWave/main.cpp:408-410` writes `ExOffsetIndex` three times on the half-step buffer;
+  do not copy that.
+
+### 7.7 Loading full-orbit particles
+
+- **Time levels.** ECSIM stores positions half a step ahead of velocities. At load, give **x at t^{1/2} and v at
+  t⁰**. Each push reads E^{n+θ} and B^n at x^{n+1/2}, then sets x^{n+3/2} = x^{n+1/2} + Δt·v^{n+1}.
+- **Creation:**
+
+  ```cpp
+  long ptr=PIC::ParticleBuffer::InitiateParticle(x,v,NULL,&spec,NULL,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,(void*)node);
+  ```
+
+  - `node` must be the block that contains x.
+  - **Do not use `_PIC_INIT_PARTICLE_MODE__MOVE_`**: it pushes the particle over a random fraction of a step.
+- **Quiet start.** `PrepopulateDomain()` in `test/srcECSIMUniformOscillation/main.cpp:265-303` places a regular
+  lattice of markers per cell with a fixed velocity.
+
+### 7.8 Particle exits at the domain boundary
+
+- **Default.** A particle leaving a bounded domain is deleted (`DomainBoundaryParticleIntersection=delete`).
+- **Restrictions.** `Lapenta2017` accepts only deletion; reflection ends in "not implemented". The GC push accepts
+  deletion or a user function, and that function must delete the marker.
+- **No reservoir.** There is no default injection at the faces. Inject through `ECSIM::setParticle_BC`
+  (full-orbit), or through the GC inlet (section 12.2).
+- **Load margin.** The SW-1 bounded runs load markers with a half-cell margin at the outer faces.
+
+### 7.9 An absorbing internal sphere
+
+Register the sphere **before** `mesh->init()` (SW-1 driver, `application_screen.h:315-327`):
+
+```cpp
+cInternalSphericalData::SetGeneralSurfaceMeshParameters(8,16);
+PIC::BC::InternalBoundary::Sphere::Init();
+auto d=PIC::BC::InternalBoundary::Sphere::RegisterInternalSphere();
+auto* s=(cInternalSphericalData*)d.BoundaryElement;
+s->SetSphereGeometricalParameters(center,R);
+s->ParticleSphereInteraction=Absorb;        // int Absorb(int spec,long ptr,double* x,double* v,double& dt,void* node,void* sphere)
+s->InjectionRate=nullptr; s->InjectionBoundaryCondition=nullptr; s->localResolution=nullptr;
+```
+
+- **Callback.** It must return `_PARTICLE_DELETED_ON_THE_FACE_`; GC markers stop the run otherwise.
+- **Contact test.** With `_TARGET_NONE_`, `Lapenta2017` tests the whole step segment against the first registered
+  sphere. A GC marker is absorbed when its guiding centre touches the sphere; finite Larmor radius is not modelled.
+- **Fields.** Blocks inside the body are kept, so the fields are solved through it. This is a particle-absorbing,
+  field-through-body model, not a conductor.
+- **Loading.** Do not load markers inside the sphere.
+
+### 7.10 The particle mover loop
+
+`PIC::Mover::MoveParticles()` (`pic_mover.cpp:1456`) uses the first case that applies:
+
+| Condition | Loop | Full-orbit push | GC push |
+|---|---|---|---|
+| driver set `PIC::Mover::UserDefinedMoverManager` | the driver's loop | — | — |
+| `-cuda` build | `LapentaMultiThreadedMoverGPU` | `Lapenta2017` | stops the run |
+| `_PIC_MOVER__MPI_MULTITHREAD_` ON | `LapentaMultiThreadedMover` | always `Lapenta2017` | `Mover_ECSIM_Implicit` |
+| default | `DispatchParticleMover` per particle (`pic_mover.cpp:450`) | the `MoverIntegratorMode` macro, or the callback from `SetUserDefinedParticleMover` when `_PIC_PARTICLE_MOVER_LEGACY_SETTINGS_` is OFF | `Mover_ECSIM_Implicit` |
+
+### 7.11 Field-solver settings
+
+Set these before the first `PIC::TimeStep()` and do not change them afterwards:
+
+| Setting | Default | Notes |
+|---|---|---|
+| `ECSIM::theta` | 0.5 | implicitness. With GC species it must lie in [1/2, 1]; the spatial filter requires 0.5 |
+| `ECSIM::LinearSolverSettings.Tol` | −1, meaning `PIC::CPLR::FLUID::EFieldTol` = 1e-6 | relative GMRES tolerance. An active filter caps it at 9e-13 |
+| `ECSIM::LinearSolverSettings.MaxIterPerCall` | −1, meaning `EFieldIter` = 200 | iterations per GMRES call |
+| `ECSIM::LinearSolverSettings.MaxRestarts` | 0 | extra GMRES calls (iterative refinement) |
+| `ECSIM::LinearSolverSettings.Preconditioner` | `None` | `BlockJacobiMass` (recommended for GC) or `BlockJacobiFull` (diagnostic) |
+| `ECSIM::LinearSolverSettings.ResidualPolicy` | `Report` | `Warn` prints, `Error` stops when a solve ends above `Tol` |
+| `ECSIM::DoDivECorrection` | `false` | **Only with `CouplerMode=fluid`**; any other run stops ("the divE correction is implemented for the FLUID coupler only", `pic_field_solver_ecsim.cpp:954-958`) |
+| `ECSIM::corrCoeff` | 0 | set through `CorrectionFactorDivE=` (section 4.4). The spatial filter requires 0 |
+
+- **Details.** The linear-solver settings are described in [README.md](README.md) §5.2. The older
+  `PIC::CPLR::FLUID::EFieldTol` and `EFieldIter` still work when `Tol` and `MaxIterPerCall` are left at −1.
+- **Complete GC example.** The SW-1 driver (`application_screen.h:1668-1679`) uses θ = 0.5, no div E correction,
+  `BlockJacobiMass`, policy `Error`, 3 restarts, tolerance 1e-12 and 200 iterations per call.
+
+### 7.12 Between time steps
+
+- **Exchanges.** `PIC::TimeStep()` exchanges periodic particles and publishes the B and E halos itself. Older
+  drivers also call `PIC::BC::ExternalBoundary::UpdateData()` after each step. This is harmless, but it can hide
+  halo defects; the SW-1 driver omits it on purpose.
+- **State after step n:** `CurrentEOffset` holds Eⁿ, `OffsetE_HalfTimeStep` holds E^{n−1+θ}, `CurrentBOffset` holds
+  Bⁿ, `PrevBOffset` holds B^{n−1}. Particles hold x^{n+1/2} and vⁿ.
+
+---
+
+## 8. Guiding-centre species
+
+### 8.1 Choosing the GC species
+
+- **Default.** In a GC build, `PIC::GYROKINETIC::Init()` (called at the end of `PIC::Init_BeforeParser()`) makes
+  every species full-orbit except `ELECTRON`, which becomes GC (`src/pic/pic_gyrokinetic.cpp:41-48`).
+- **Override.** Call `PIC::GYROKINETIC::SetGuidingCenterSpecies(spec, flag)` or `SetGuidingCenterAllSpecies(flag)`
+  after `PIC::Init_BeforeParser()` and before loading particles. There is no input-file key for this choice.
+- **One flag selects both halves:** the deposit (`use_gc_species` in `ProcessCell`,
+  `pic_field_solver_ecsim.cpp:2480`) and the push (`pic_mover.cpp:466`, `:781`).
+- **Full-orbit electrons from a GC build:** call `SetGuidingCenterSpecies(iElectron,false)`. With no GC species
+  the coupling guard does not apply. The SLAB-EQ fixture switches this way
+  (`test/srcGCUniformOscillation/slab_eq_fixture.h:719`).
+- **Polarization.** `PIC::GYROKINETIC::Implicit::PolarizationEnabled` (default `true`) switches the polarization
+  term of the GC response. Change it only before the first deposit or between complete steps.
+
+### 8.2 Loading GC markers
+
+A GC marker stores its guiding-centre position X, v∥ and μ:
+
+```cpp
+// X: guiding-centre position at t^{1/2}
+// v: the stored velocity v_par*b + E x B/|B|^2 (used only by diagnostics and moments)
+long ptr=PIC::ParticleBuffer::InitiateParticle(X,v,NULL,&iElectron,NULL,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,(void*)node);
+auto* data=PIC::ParticleBuffer::GetParticleDataPointer(ptr);
+PIC::ParticleBuffer::SetVParallel(vParallel,data);          // required: v_par at t^0
+PIC::ParticleBuffer::SetMagneticMoment(mu,data);            // required: mu = m v_perp^2/(2|B|) >= 0
+PIC::ParticleBuffer::SetVNormal(sqrt(2*mu*B/m),data);       // optional (diagnostics)
+// [lagged dB/dt] PIC::GYROKINETIC::Dbdt::CommitGCVelocity(data,v);   section 12.1
+```
+
+- **Rules:**
+  - Use the build's code units, for example `mCode` from `ParticleChargeMass`.
+  - μ < 0 stops the run.
+  - `InitiateParticle` already zeroes the drift slot in GC builds.
+- **All GC markers must be created before the first time step.** Creating a GC marker after time advance has
+  started stops the run with "GC inlet LateLegacyCreation". The only exception is the GC inlet (section 12.2).
+- **Complete example:** `Load()` in `test/srcGCUniformOscillation/application_screen.h:329-419` loads a drifting
+  Maxwellian.
+
+### 8.3 Time-step limits for GC markers
+
+- **No stability limit, but checks that stop the run.** The implicit GC push has no ω_pe·dt or Ω_e·dt stability
+  limit and no automatic CFL check. The run stops when:
+  - the predictor or end point of a GC push falls in a block that is not allocated on the rank ("most probably the
+    time step is too large"), so keep |V|·Δt well inside one block layer;
+  - B*∥ ≤ 0 at a marker (status `NonPositiveBstarPar`). This is a physical validity limit of the GC model, and SW-1
+    reached it without a filter.
+- **Monitor.** The per-step line `max cfl number for spec N` (section 11.1) uses the GC transport speed and is the
+  practical monitor of v·Δt/Δx.
+
+### 8.4 GC energy and moments
+
+- **Energy.** A GC marker contributes w(½ m v∥² + μ|B|) to "Total Particle Energy". With polarization on it also
+  contributes ½ m |v_E|², where v_E = Eⁿ×b/|B|.
+- **Moments.** The corner density and flux moments use the stored velocity. The second moments add the gyrotropic
+  part wμ|B|(I−bb).
+
+---
+
+## 9. What one time step does
+
+Order inside `PIC::TimeStep()` for ECSIM (`pic_time_step.cpp:523-691`, `ECSIM::TimeStep` in
+`pic_field_solver_ecsim.cpp:7743-7922`):
+
+1. **Periodic only:** exchange particles and refresh the image blocks.
+2. **Field solve, `ECSIM::TimeStep`:**
+   1. **First step only:** deposit (`UpdateJMassMatrix`), then build the matrix (`BuildMatrix`). The matrix is
+      rebuilt only when the mesh changes.
+   2. **Bounded only:** `setB_center_BC`, `setB_corner_BC`, `setE_curr_BC`.
+   3. **Assemble and solve:** assemble the right-hand side, update the mass-matrix coefficients, then solve with
+      GMRES from a zero initial guess. E^{n+θ} = Eⁿ + x goes to `OffsetE_HalfTimeStep`.
+   4. **Advance B:** `setE_half_BC`, then `UpdateB`, which writes B^{n+1} and swaps `CurrentBOffset` and
+      `PrevBOffset`. Then `setB_center_BC`, the B exchange and `setB_corner_BC`.
+   5. **Advance E:** `setE_half_BC`, then `UpdateE`: E^{n+1} = (E^{n+θ} − (1−θ)Eⁿ)/θ goes to `CurrentEOffset`.
+      Then `setE_curr_BC`.
+3. **Push:** `MoveParticles` (section 7.10), with E^{n+θ} and Bⁿ.
+4. **Particle exchange** between ranks.
+5. **After the exchange:** the GC inlet resolution (if configured), `setParticle_BC` (bounded runs), and the div E
+   correction (FLUID coupler only).
+6. **Periodic only:** exchange particles again.
+7. **Deposit:** `UpdateJMassMatrix`, with B^{n+1} at the new positions. In GC builds it first saves E^{n+1} for the
+   next GC push, checks the coupling guard and θ, and records the start of time advance.
+8. **Output:** coupler output and the per-step diagnostics (section 11.1).
+
+---
+
+## 10. Running
+
+### 10.1 Run directory and launch
+
+```bash
+mkdir -p run && cp amps run/ && cd run
+# copy the driver's own input files here (for example application-screen.params)
+OMP_NUM_THREADS=1 mpiexec -n 4 ./amps
+```
+
+- **Start-up deletes old output.** At start-up the executable creates the log directory (`DiagnosticStream`, `PT`
+  in the decks) and the output directory. **It deletes their contents unless `PT/restartIN` or `PT/restartOUT`
+  exists** (`pic.cpp:2081-2087`). Do not keep results in `PT/`.
+- **Logs.** Per-rank logs go to `PT/thread=<rank>.log`, and errors to the `ErrorLog` file.
+- **Settings are compiled in.** Nothing generic is read at run time: species and build settings are fixed in the
+  executable. Each driver reads its own parameter files, for example `gcv03a.params` or `application-screen.params`.
+- **Mesh files.** Rank 0 writes the mesh file named by the driver; the other ranks read it.
+
+### 10.2 Spatial filter
+
+The spatial filter is chosen at run time, through the driver.
+
+- **Choosing it in the driver.** Call `Configure` on every rank, after `Init_IC()` and the particle load and
+  before the first `PIC::TimeStep()`:
+
+  ```cpp
+  #include "ecsim/filter_library.h"
+  namespace Filter = PIC::FieldSolver::Electromagnetic::ECSIM::SpatialFilter;
+  Filter::Configure({Filter::Kind::FlatSeam, Filter::Axis::Y});   // or {Filter::Kind::FullPeriodic}, {Filter::Kind::BoundedBody}
+  ```
+
+- **Reading it from a file.** Call `ReadInputFile` on every rank after `PIC::InitMPI()`, and pass the result to
+  `Configure` at the same point:
+
+  ```cpp
+  auto selected = Filter::ReadInputFile(path);
+  Filter::Configure(selected);
+  ```
+
+  The file grammar:
+
+  ```text
+  #begin field_solver: ecsim
+    filter = flat-seam          ! off | full-periodic | flat-seam | bounded-body
+    seam_axis = y               ! x | y | z; only for flat-seam
+  #end field_solver
+  ```
+
+- **Generic AMPS start-up never reads such a file.** The SW-1 driver does: `./amps -i FILE`, or
+  `./amps -i sw1-filter-cases.in -case NAME` (files in `test/srcGCUniformOscillation/filters/`).
+- **An active filter requires** (`spatial_filter.cpp:214`, `:491-527`; `pic_field_solver_ecsim.cpp:152`):
+  - ECSIM with the NEW assembly, centre-based B and `CouplerMode=off`;
+  - `SingleGlobalTimeStep`;
+  - `S2_CENTRE`;
+  - a host build without AVX or CUDA;
+  - a 3-D GC build with at least one GC species and at least one full-orbit species;
+  - θ = 0.5, `corrCoeff` = 0 and no div E correction;
+  - `full-periodic` or `flat-seam` only in a periodic build, `bounded-body` only in a bounded one;
+  - the same selection on every rank, installed once, after the field initialization and before the first
+    deposit;
+  - a mesh and decomposition that do not change during the run.
+
+  `filter = off` is accepted in any build.
+- **Theory.** The operators are described in the "Spatial filter library" section of [README.md](README.md).
+
+### 10.3 Allowing the GC coupling
+
+At every deposit, `UpdateJMassMatrix()` calls `CheckGuidingCenterCouplingAllowed()`
+(`pic_field_solver_ecsim.cpp:4054`). If any species is GC, the run stops ("guiding-centre species with ECSIM are
+blocked") unless one of these is set:
+- `ECSIM::AllowExperimentalGuidingCenterCoupling=true` in the driver;
+- `AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1` in the environment.
+
+An allowed run prints one `WARNING: EXPERIMENTAL guiding-centre + ECSIM coupling explicitly allowed` line.
+
+### 10.4 Environment variables read by production code
+
+| Variable | Effect |
+|---|---|
+| `AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1` | allows GC species with ECSIM |
+| `AMPS_ECSIM_SURFACE_LOSS=1` | prints the per-step GC surface-loss ledger (section 11.4) |
+| `AMPS_ECSIM_BOUNDARY_REPORT=1` | prints the per-step report of field changes made by the boundary callbacks |
+| `AMPS_SW1_DEPOSIT_FAILURE_WITNESS=1` | dumps the fields when a GC deposit fails with B*∥ ≤ 0 |
+| `AMPS_PERIODIC_EXCHANGE_REFERENCE` (any value) | forces the unbatched periodic exchange (diagnostic) |
+| `AMPS_PERIODIC_EXCHANGE_DIAGNOSTICS` | prints periodic-exchange statistics once |
+| `AMPS_INTERPOLATION_STENCIL_CACHE=0` | disables the interpolation stencil cache |
+
+---
+
+## 11. Output and diagnostics
+
+### 11.1 Per-step lines on rank 0
+
+Every step prints:
+- the line `---------------Solving E field-----------`;
+- the energies: `Total Wave Energy`, `Total Particle Energy` and `Total Energy`;
+- the line `max cfl number for spec N`;
+- the timers of `ECSIM::CumulativeTiming`.
+
+The energies are also available in the driver, on rank 0, after each step:
+
+```cpp
+extern double TotalParticleEnergy, TotalWaveEnergy;   // defined in pic_field_solver_ecsim.cpp
+```
+
+The units are Gaussian in SI builds and normalized in NORM builds.
+
+### 11.2 Linear-solver report
+
+`ECSIM::LinearSolverReport` is identical on every rank.
+- **Last solve:** `Status`, `nGmresIterations`, `nGmresCalls`, `RelativeResidual`, `RhsNorm`, `ResidualNorm`,
+  `Tol`.
+- **Whole run:** `nSolves`, `MaxRelativeResidual`, `nNotConverged`.
+
+The full list is in [README.md](README.md) §5.3. Non-default solver settings are printed once at the first solve.
+
+### 11.3 Field and particle output
+
+- **Automatic output.** ECSIM registers centre B and corner E with the AMPS Tecplot writers. They are written at
+  the end of each sampling cycle (`InitialSampleLength=` steps) to the output directory, but only when
+  `_PIC_SAMPLING_MODE_` is ON and the file number is at least `FirstPrintedOutputFile=`. The ECSIM decks turn
+  sampling off.
+- **On demand.** A driver can call `PIC::Mesh::mesh->outputMeshDataTECPLOT(fname, spec)` at any time (see
+  `test/srcFastWave/main.cpp`).
+- **Reading particles.** Walk `node->block->FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)]` with
+  `PIC::ParticleBuffer::GetNext`, `GetV`, `GetI` and `GetX`, over real blocks only.
+- **Reading fields.** Use the buffers of section 7.6.
+
+### 11.4 GC-specific diagnostics
+
+- **Surface loss.** The surface-loss ledger (`gc_surface_loss.h`) is always compiled into GC+ECSIM builds. It
+  books every GC marker absorbed by the sphere: charge, energy and momentum per stage.
+  - Print it with `AMPS_ECSIM_SURFACE_LOSS=1`.
+  - Read it with `SurfaceLoss::StepReport()` and `CumulativeReport()`.
+  - Face exits and full-orbit losses are not booked.
+- **Magnetization current.** `ECSIM::Magnetization::KeepMagnetizationCurrent=true`, set before
+  `PIC::Init_BeforeParser()`, keeps a diagnostic copy of the GC magnetization current per corner.
+- **Optional observers.** The hooks in `boundary_diagnostics.h` are used by the tests.
+
+---
+
+## 12. Optional GC features: lagged dB/dt, inlet, marker identifiers
+
+### 12.1 Lagged dB/dt (`_PIC_GC_DBDT_MODE__LAGGED_`)
+
+- **What it adds.** The tangent rate of the magnetic direction, ṡ = P_b[bⁿ − b^{n−1}]/Δt, to the GC response,
+  together with the moving magnetization it implies.
+- **Requirements.**
+  - At build time: `S2_CENTRE` and the host deposit without AVX or CUDA (`#error` in `gyro/gyro_mover.h:44-48`).
+  - In the driver:
+    1. `SetIC` writes both B levels.
+    2. After `Init_IC()`, call `PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(dt)`.
+    3. For every GC marker, call `PIC::GYROKINETIC::Dbdt::CommitGCVelocity(data, V)`. Otherwise the deposit stops
+       with "MissingCommittedVelocity".
+- **dt is fixed.** A time step that differs by more than 1e-12 relative from the declared one stops the run.
+- **Status.** Experimental; only the planar GCV-17 case passes.
+
+### 12.2 GC inlet (`_PIC_GC_INLET_MODE_`)
+
+The inlet injects GC markers across the outer faces of a bounded domain after time advance has started.
+
+- **Requirements.**
+  - A bounded build with `S2_CENTRE` and no CUDA.
+  - Individual particle weights (`ParticleWeightCorrectionMode=on`).
+  - The v∥ and μ slots.
+  - `CouplerMode=off` and no div E correction.
+- **Driver order** (from `test/srcGCInletStatistics/main.cpp:457-485`):
+  1. Mesh, `Init_AfterParser`, `Mover::Init`, `UpdateBlockTable`.
+  2. With marker IDs: `ECSIM::Inlet::SetIdentifierRanges(locations, steps, ordinals)` once, on every rank.
+  3. GC species, time step, `DomainBC`, `SetIC`, `Init_IC()`; with lagged dB/dt, `DeclareMagneticHistory(dt)`.
+  4. `ECSIM::Inlet::Configure(scope, callback, B0)` on every rank, with the same scope everywhere. A rank without
+     inlet faces may pass a null callback.
+  5. Inside the callback only: `GatherFace(x, outward, block)` on an owned face block, then
+     `Submit(Crossing{…}, faceBlock)` exactly once per event.
+- **Scopes:**
+  - `Inlet::Scope::StaticMatchingFields`: static fields;
+  - `Inlet::Scope::HomogeneousFdB0`: all six faces Dirichlet, uniform nonzero `B0` and zero E on the faces.
+- **Sampling.** `gyro/gc_inlet_sampler.h` samples crossings from a joint (v∥, μ) law.
+- **Status.** Experimental. Application driving and the GCV-18 statistical gate are open.
+
+### 12.3 Marker identifiers (`_PIC_GC_MARKER_ID_MODE_`)
+
+- **What it provides.** One persistent 64-bit identifier per marker, carried through exchange and restart. It has
+  no effect on the physics.
+- **API** (`gc_inlet.h`):
+  - `Inlet::SetIdentifierRanges(...)` once;
+  - `Inlet::MakeIdentifier(Origin::Initial, location, 0, ordinal)`;
+  - `Inlet::SetIdentifier(data, id)`;
+  - `Inlet::Identifier(data)`.
+- **Tagging.** Inlet births are tagged automatically. Initially loaded markers must be tagged by the driver.
+
+---
+
+## 13. Coupled operation (FLUID coupler)
+
+**Selection.** `CouplerMode=fluid` couples ECSIM to an SWMF fluid model. Examples:
+- `input/fluid-pic-coupler.input` (corner B, species moments on corners);
+- `input/fluid-pic-coupler-with-correction.input` (375-point grad-div);
+- `input/fluid-pic-coupler-dynamic.input` (dynamically allocated blocks).
+
+**`PARAM.in` commands.** In this mode the solver settings come from `PARAM.in` (`PIC::CPLR::FLUID::read_param`,
+`src/pic/pic_fluid.cpp`):
+
+| Command | Parameters | Sets |
+|---|---|---|
+| `#DISCRETIZATION` | θ, gradRhoRatio, cDiff, ratioDivC2C | `ECSIM::theta` and `ECSIM::corrCoeff` (ratioDivC2C in [0,1]; above 1e-6 requires the 375-point stencil). gradRhoRatio and cDiff are read but unused |
+| `#DIVE` | divECleanType | `F` turns the div E correction off; any other value turns it on |
+| `#EFIELDSOLVER` | EFieldTol, EFieldIter | the GMRES tolerance and iteration limit |
+| `#TIMESTEPPING` | useSWMFDt, useFixedDt, fixedDt (s) | the PIC time step `FLUID::dt` |
+| `#PARTICLES` | particles per cell per direction | the particle numbers |
+| `#ELECTRON` | qom | the electron charge-to-mass ratio |
+| `#RESTART` | IsRestart | restart from files |
+| `#SAVEIDL`, `#SAVEBINARY` | output settings | coupled-mode output |
+
+**Constraints.**
+- Exactly two species are supported.
+- The spatial filter and the GC inlet are not available with the coupler.
+- GC species have not been qualified in coupled runs.
+
+---
+
+## 14. Checks that stop a run
+
+| Condition | Where | Effect |
+|---|---|---|
+| GC+ECSIM build without `_USE_PARTICLE_V_PARALLEL_NORM_` | `pic_field_solver_ecsim.cpp:2252` | compile error |
+| `S2_CENTRE` without the GC model | `pic_field_solver_ecsim.cpp:31` | compile error |
+| `S2_CENTRE` in 2-D, without ghost cells, with corner B, or with CUDA | `gc_magnetization.h:85-88` | compile error |
+| lagged dB/dt without `S2_CENTRE` on the host deposit without AVX | `gyro/gyro_mover.h:46` | compile error |
+| unknown input key, `MeshType` value or `MoverIntegratorMode` value | `ampsConfig.pl` | configuration stops |
+| GC push without the μ and v∥ slots | `gyro/gyro_mover.cpp:1114-1117` | run stops |
+| a GC species present and the coupling not allowed | `pic_field_solver_ecsim.cpp:4054` | run stops at the first deposit |
+| a GC species with the AVX deposit, the CUDA deposit or the GPU mover | `pic_field_solver_ecsim.cpp:4152`, `:5265`; `pic_mover.cpp:849` | run stops |
+| a GC species with θ outside [1/2, 1] | `CheckGuidingCenterTheta` | run stops |
+| a refinement jump in a GC build | `pic_field_solver_ecsim.cpp:7524`; `gc_magnetization.h` | run stops ("NonUniformResolution") |
+| a GC push over an interval other than `ECSIM::dtTotal` | `gyro/gyro_mover.cpp:1156-1160` | run stops |
+| a GC marker created after time advance started (without the inlet) | `gc_inlet.cpp:444-447` | run stops ("LateLegacyCreation") |
+| an invalid GC response (|B| = 0, B*∥ ≤ 0, non-finite values, μ < 0) | GC deposit and push | run stops |
+| a GC push whose end point is outside the rank's allocated blocks | `gyro/gyro_mover.cpp` | run stops ("most probably the time step is too large") |
+| a sphere callback that does not delete a GC marker | `gyro/gyro_mover.cpp:1053-1087` | run stops |
+| a domain-boundary rule that keeps a GC marker | `gyro/gyro_mover.cpp:1484-1499` | run stops |
+| `DoDivECorrection=true` without the FLUID coupler | `pic_field_solver_ecsim.cpp:954-958` | run stops |
+| an active filter in an unsupported build, species mix or solver setting | `spatial_filter.cpp:214`, `:491-527` | run stops |
+| an active filter installed after the first deposit or before the fields exist | `pic_field_solver_ecsim.cpp:152` | run stops |
+| linear-solver residual above `Tol` with `ResidualPolicy=Error` | `pic_field_solver_ecsim.cpp` | run stops |
+
+**Not checked:**
+- the full-orbit mover is not verified to be `Lapenta2017`;
+- misspelled `define` names are accepted;
+- a nonzero `CorrectionFactorDivE` with the 81-point stencil is accepted in stand-alone runs.
+
+---
+
+## 15. Limitations and status
+
+- **Mesh.**
+  - Uniform meshes only. ECSIM on meshes with refinement jumps is not verified; GC builds stop on them.
+  - 3-D only: the ECSIM stencils, `UpdateE` and `ProcessCell` stop in 1-D and 2-D builds.
+- **Hardware.** GC requires the host deposit without AVX, with no CUDA.
+- **Linear solver.** GMRES starts from zero with no restart inside a call. The block-Jacobi preconditioners cover
+  only the 3×3 self block ([README.md](README.md) §5.4).
+- **div E correction.** FLUID coupler only.
+- **GC+ECSIM is experimental.** The coupling guard stays until every roadmap gate passes on one revision.
+  - Phase 1 passed K1, GCV-01, GCV-03a, GCV-03, GCV-04, the GCV-05 Phase-1 gate and GCV-11. GCV-06 (whistler)
+    failed and moved to Phase 3.
+  - Phase 2 passed GCV-02, GCV-19 and GCV-24.
+  - Open: GCV-10, SLAB-EQ, GCV-12, general lag in GCV-17, GCV-22(b), GCV-13 A and the formal GCV-18.
+  - The SW-1 moving smoke stops with `NonPositiveBstarPar` at step 13 without a filter. The filter Table tests
+    cover short runs only.
+  - There is no GC validity monitor yet.
+
+  Details: [../gyro/STATUS.md](../gyro/STATUS.md), [../gyro/README.md](../gyro/README.md).
+
+---
+
+## 16. Checklists and common mistakes
+
+**Full-orbit ECSIM input file:**
+- [ ] `define _PIC_FIELD_SOLVER_MODE_ _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_`
+- [ ] `define _PIC_FIELD_SOLVER_INPUT_UNIT_ …` chosen deliberately
+- [ ] `define _PIC_BC__PERIODIC_MODE_ …`
+- [ ] `MoverIntegratorMode=Lapenta2017`
+- [ ] `TimeStepMode=SingleGlobalTimeStep`
+- [ ] `MeshType=uniform`, `BlockCells` for 2 blocks per axis, `GhostCells=1,1,1`
+- [ ] `RequestedParticleBufferLength` at least the markers per rank
+- [ ] `ProjectSourceDirectory=` with `makefile`, `main.cpp`, `main_lib.cpp` and the `.dfn`
+
+**Additional for GC+ECSIM:**
+- [ ] `_PIC_GYROKINETIC_MODEL_MODE_`, `_USE_PARTICLE_V_PARALLEL_NORM_`, `_USE_MAGNETIC_MOMENT_` ON
+- [ ] `define _PIC_GC_BM_PAIR_MODE_ _PIC_GC_BM_PAIR_MODE__S2_CENTRE_`
+- [ ] no `-avx=256|512` or `-cuda` in `.general.conf`
+- [ ] driver: GC species chosen explicitly; markers loaded with v∥ and μ before the first step; coupling allowed;
+      θ in [1/2, 1]
+
+**Common mistakes:**
+
+| Mistake | Consequence |
+|---|---|
+| no `MoverIntegratorMode` | `Direct` mover, which ignores the fields; nothing reports it |
+| no `TimeStepMode` | species-dependent local steps; GC pushes and the filter stop the run |
+| `MeshType=non-uniform` (hyphen) | configuration stops; the valid spelling is `non_uniform` |
+| editing `input/test/<name>.input` without re-running `Config.pl -application` | the old configuration is built |
+| editing source files with an existing `build/` | the edits are not compiled; remove `build/` |
+| `DoDivECorrection=true` in a stand-alone run | the run stops |
+| GC macros added but the driver unchanged | electrons become GC by default and the run stops at the coupling guard |
+| GC markers added after the first step | "LateLegacyCreation" |
+| filter with the default `PHASE1_P1_E` pair, or θ ≠ 0.5 | the filter refuses to install |
+| results kept in `PT/` | deleted at the next start-up |
+| `SetGlobalParticleWeight` called twice with a larger value | the larger value is ignored |
+| changing dt, θ or c after the first step | inconsistent matrix; GC pushes stop |
+
+---
+
+## 17. Reference set-ups
+
+| Model | Input file | Driver |
+|---|---|---|
+| Full-orbit ECSIM, periodic, normalized or SI units, quiet start | `input/test/ecsim-uniform-oscillation-norm.input`, `-si.input` | `test/srcECSIMUniformOscillation/main.cpp` |
+| Full-orbit ECSIM, fast wave, cached mesh, Tecplot output | `input/test/fast-wave.input` | `test/srcFastWave/main.cpp` |
+| Full-orbit ECSIM, LEGACY assembly | `input/test/fast-wave--legacy-ecsim.input` | `test/srcFastWave/main.cpp` |
+| Bounded GC+ECSIM with field boundary callbacks | `input/test/gc-boundary-consistency-norm.input` | `test/srcGCBoundaryConsistency/main.cpp` |
+| GC electrons and full-orbit protons, periodic, spatial filters, `S2_CENTRE` | `input/test/gc-application-screen-norm.input` | `test/srcGCUniformOscillation/application_screen.h` |
+| The same in a bounded box with an optional absorbing sphere | `input/test/gc-application-screen-bounded.input` | the same driver |
+| GC magnetization current, user normalization | `input/test/gc-magnetization-norm.input` | `test/srcGCMagnetizationCurrent/main.cpp` |
+| GC inlet | — | `test/srcGCInletStatistics/main.cpp` |
+| FLUID-coupled ECSIM | `input/fluid-pic-coupler.input` | `srcFluidPicCoupler/` |
+
+**Table tests** (`MakefileTest/Table`): `test/gc-filter-library`, `test/gc-filter-periodic` and
+`test/gc-filter-bounded` build and run the GC filter set-ups; `make test_<name>` from the AMPS root.

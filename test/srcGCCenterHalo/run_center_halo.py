@@ -30,13 +30,15 @@ def main():
     test.add_argument("--quiet", action="store_true")
     test.add_argument("--field-refresh", action="store_true")
     test.add_argument("--case-l", action="store_true")
+    test.add_argument("--case-s", action="store_true")
+    test.add_argument("--folded-work", action="store_true")
     parser.add_argument("--physical-unit", choices=("norm", "si"))
     test.add_argument("--amr-probe", action="store_true")
     test.add_argument("--amr-rebuild-probe", action="store_true")
     test.add_argument("--amr-direct-probe", action="store_true")
     test.add_argument("--wall-probe", choices=("decimal", "translated"))
     parser.add_argument("--baseline", type=Path, help="matching unscaled --faraday or --case-l run")
-    parser.add_argument("--compare-np1", type=Path, help="matching one-rank --case-l run")
+    parser.add_argument("--compare-np1", type=Path, help="matching one-rank case L or S run")
     parser.add_argument("--build-source-tree", type=Path,
                         help="AMPS source checkout used to build the supplied executable")
     args = parser.parse_args()
@@ -49,8 +51,14 @@ def main():
         parser.error("--case-l requires periodic NORM or SI, one or two ranks, and --physical-unit")
     if args.case_l and args.ranks == 2 and args.compare_np1 is None:
         parser.error("two-rank --case-l requires --compare-np1")
-    if args.compare_np1 is not None and not (args.case_l and args.ranks == 2):
-        parser.error("--compare-np1 requires two-rank --case-l")
+    if args.case_s and (args.boundary != "bounded" or args.ranks not in (1, 2, 4) or not args.physical_unit):
+        parser.error("--case-s requires bounded NORM or SI, one, two or four ranks, and --physical-unit")
+    if args.case_s and args.ranks != 1 and not args.compare_np1:
+        parser.error("multi-rank --case-s requires --compare-np1")
+    if args.folded_work and (args.boundary != "bounded" or not args.physical_unit):
+        parser.error("--folded-work needs a bounded build and --physical-unit")
+    if args.compare_np1 is not None and not (args.case_l and args.ranks == 2 or args.case_s and args.ranks != 1):
+        parser.error("--compare-np1 requires a multi-rank case L or S run")
     if args.field_refresh and (args.boundary != "periodic" or args.physical_unit):
         parser.error("--field-refresh requires the periodic NORM executable")
     if args.wall_probe and args.boundary != "bounded":
@@ -79,6 +87,14 @@ def main():
         command.append("--case-l-double" if args.baseline else "--case-l")
         scorer = app / "check_case_l.py"
         scope = "GCV-02 case L periodic LAGGED deposit and current"
+    elif args.case_s:
+        command.append("--case-s")
+        scorer = app / "check_case_s.py"
+        scope = "GCV-02 case S bounded shared corner storage"
+    elif args.folded_work:
+        command.append("--folded-work")
+        scorer = app / "check_folded_work.py"
+        scope = "GCV-02 case B folded virtual work"
     elif args.faraday or args.quiet:
         command.append("--quiet" if args.quiet else "--faraday-double" if args.baseline else "--faraday")
         scorer = app / "check_faraday.py"
@@ -126,6 +142,12 @@ def main():
         manifest["additional_driver_sha256"] = sha256(build_root / "test/srcGCCenterHalo/case_l.h")
         manifest["particle_source"] = "one electron per cell centre with deterministic parallel sine profile"
         manifest["magnetic_history_source"] = "prescribed identical old and current B buffers"
+    if args.case_s:
+        manifest["additional_driver_sha256"] = sha256(build_root / "test/srcGCCenterHalo/case_s.h")
+        manifest["particle_source"] = "quiet lattice of eight equal-weight markers per cell with sinusoidal moment"
+    if args.folded_work:
+        manifest["additional_driver_sha256"] = sha256(build_root / "test/srcGCCenterHalo/folded_work.h")
+        manifest["particle_source"] = "one equal-weight marker h/4 inside each box vertex"
     if args.faraday:
         manifest["random_seed"] = hex(0x8b972c40d63f2985)
     if args.physical_unit:
@@ -191,6 +213,14 @@ def main():
             verify += ["--baseline", args.baseline.resolve(strict=True)]
         if args.compare_np1:
             verify += ["--layout", args.compare_np1.resolve(strict=True)]
+        return subprocess.run(verify).returncode
+    if args.case_s:
+        verify += [str(args.ranks), "--physical-unit", args.physical_unit, "--out", directory / "result.json"]
+        if args.compare_np1:
+            verify += ["--compare-np1", args.compare_np1.resolve(strict=True)]
+        return subprocess.run(verify).returncode
+    if args.folded_work:
+        verify += [str(args.ranks), args.physical_unit, "--out", directory / "result.json"]
         return subprocess.run(verify).returncode
     if not args.field_refresh:
         verify.append(args.boundary)

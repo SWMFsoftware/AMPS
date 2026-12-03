@@ -34,11 +34,13 @@ def derivative(distance):
     return ZERO
 
 
-def read_run(directory, ranks, periodic, physical_unit=None):
+def read_run(directory, ranks, periodic, physical_unit=None, storage=None):
     constants = None
     markers, moments, currents, gathers, rows = {}, {}, {}, {}, {}
     configs = {"P": (1, 5, markers), "G": (1, 6, gathers), "M": (6, 3, moments),
                "J": (6, 6, currents), "R": (5, 1, rows)}
+    if storage is not None:
+        configs["S"] = (6, 2, storage)
     for rank in range(ranks):
         path = directory / f"center-production-rank-{rank:03}.txt"
         with path.open() as file:
@@ -69,7 +71,10 @@ def read_run(directory, ranks, periodic, physical_unit=None):
                     key = tuple(axis % SIDE for axis in key[:3]) + key[3:]
                 if key in table:
                     raise ValueError(f"duplicate {tag} record at {key}")
-                table[key] = numbers(words[key_count:])
+                values = numbers(words[key_count:])
+                if tag == "S" and values[0] != rank:
+                    raise ValueError(f"corner storage rank disagrees with {path.name}")
+                table[key] = values
     return constants, markers, moments, currents, gathers, rows
 
 

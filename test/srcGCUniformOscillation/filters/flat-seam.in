@@ -1,0 +1,6 @@
+! The seam normal is a mesh axis. Both first plasma layers are active.
+! Particles and Maxwell fields cross this plane periodically.
+#begin field_solver: ecsim
+  filter = flat-seam
+  seam_axis = y
+#end field_solver

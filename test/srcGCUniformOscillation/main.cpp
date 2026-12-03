@@ -77,6 +77,14 @@
 #include <algorithm>
 #include <iostream>
 #include <fstream>
+#ifdef AMPS_GCV10_WAVE
+#ifndef AMPS_GCV10_PREFLIGHT
+#error "AMPS_GCV10_WAVE also requires AMPS_GCV10_PREFLIGHT."
+#endif
+#include <array>
+#include <complex>
+#include <limits>
+#endif
 
 #include "meshAMRcutcell.h"
 #include "cCutBlockSet.h"
@@ -200,8 +208,16 @@ namespace GCV05 {
     P.case_label=get("case",1)[0];
 #ifdef AMPS_GCV10_PREFLIGHT
     P.thermal=P.case_label=="U";
+#ifdef AMPS_GCV10_WAVE
+    const bool wave=P.case_label=="W" || P.case_label=="W-db";
+    P.thermal=P.thermal || wave;
+#endif
     const bool thermalKeys=kv.count("gcv10_thermal_seed") || kv.count("gcv10_temperature_factors");
+#ifdef AMPS_GCV10_WAVE
+    if (P.thermal!=thermalKeys) Fatal(__LINE__,"thermal inputs must match the declared case");
+#else
     if (P.thermal!=thermalKeys) Fatal(__LINE__,"thermal inputs are required only for case U");
+#endif
     if (P.thermal) {
       const auto &seed=get("gcv10_thermal_seed",1)[0];
       if (seed.find_first_not_of("0123456789")!=std::string::npos)
@@ -213,6 +229,11 @@ namespace GCV05 {
       const auto &factors=get("gcv10_temperature_factors",2);
       for (int s=0;s<2;++s) {
         P.thermalFactor[s]=num(factors[s]);
+#ifdef AMPS_GCV10_WAVE
+        // The wave fixture also exposes a zero-temperature, cold
+        // eigenmode control. The legacy warm U input still requires T>0.
+        if (wave && P.thermalFactor[s]==0.0) continue;
+#endif
         if (!(P.thermalFactor[s]>0)) Fatal(__LINE__,"thermal temperature factor must be positive");
       }
     }
@@ -300,12 +321,20 @@ namespace GCV05 {
     nGlobalCorners=P.cells_per_dim*P.cells_per_dim*P.cells_per_dim;
   }
 
+#ifdef AMPS_GCV10_PREFLIGHT
+  int GlobalCornerIndex(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,int i,int j,int k);
+#endif
+
   //---------------------------------------------------------------------------------------------
   //'ghost' blocks of the periodic boundary conditions are the blocks at the boundary of the extended domain
   bool IsPeriodicGhostBlock(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node) {
     for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) return true;
     return false;
   }
+
+#ifdef AMPS_GCV10_WAVE
+#include "gcv10_wave_seed.h"
+#endif
 
   //the periodic mesh generator makes 4 blocks per direction in the extended domain, i.e. 2x2x2 real blocks
   //of _BLOCK_CELLS_^3 cells with cell size h (as test/srcECSIMUniformOscillation; verified in CheckMesh())
@@ -362,6 +391,12 @@ namespace GCV05 {
         if (CornerNode==NULL) continue;
 
         char *offset=CornerNode->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+#ifdef AMPS_GCV10_WAVE
+        if (WaveSeed::Enabled()) {
+          WaveSeed::SetCorner(offset,GlobalCornerIndex(node,i,j,k));
+          continue;
+        }
+#endif
         for (int d=0;d<3;d++) {
           ((double*)(offset+CurrentEOffset))[d]=0.0;
           ((double*)(offset+OffsetE_HalfTimeStep))[d]=0.0;
@@ -373,6 +408,12 @@ namespace GCV05 {
         if (CenterNode==NULL) continue;
 
         char *offset=CenterNode->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset;
+#ifdef AMPS_GCV10_WAVE
+        if (WaveSeed::Enabled()) {
+          WaveSeed::SetCentre(offset,GlobalCornerIndex(node,i,j,k));
+          continue;
+        }
+#endif
         double *Bc=(double*)(offset+CurrentBOffset),*Bp=(double*)(offset+PrevBOffset);
         Bc[BxOffsetIndex]=P.B0[0],Bc[ByOffsetIndex]=P.B0[1],Bc[BzOffsetIndex]=P.B0[2];
         Bp[BxOffsetIndex]=P.B0[0],Bp[ByOffsetIndex]=P.B0[1],Bp[BzOffsetIndex]=P.B0[2];
@@ -393,7 +434,6 @@ namespace GCV05 {
   }
 
 #ifdef AMPS_GCV10_PREFLIGHT
-  int GlobalCornerIndex(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node,int i,int j,int k);
 #include "gcv10_thermal_load.h"
 #endif
 
@@ -441,7 +481,16 @@ namespace GCV05 {
             }
 #endif
 
+#ifdef AMPS_GCV10_WAVE
+            const bool seededIon=(s==1 && WaveSeed::Enabled());
+            const int waveCell=seededIon ? GlobalCornerIndex(node,ic,jc,kc) : 0;
+            const int waveSite=a+Nl*(b+Nl*c);
+            if (seededIon) WaveSeed::SeedIonVelocity(waveCell,waveSite,vp);
+#endif
             long int ptr=PB::InitiateParticle(x,vp,NULL,&spec,NULL,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,(void*)node);
+#ifdef AMPS_GCV10_WAVE
+            if (seededIon) WaveSeed::TagIon(ptr,waveCell,waveSite);
+#endif
 
             if (s==0) {
               PB::byte *pd=PB::GetParticleDataPointer(ptr);
@@ -1261,8 +1310,16 @@ using namespace GCV05;
 #ifdef AMPS_SLAB_EQ_FIXTURE
 #include "slab_eq_fixture.h"
 #endif
+#ifdef AMPS_APPLICATION_SCREEN
+// This opt-in deck owns initialization and diagnostics for the periodic
+// application screen. Its adapter advances the normal PIC::TimeStep path.
+#include "application_screen.h"
+#endif
 
 int main(int argc,char **argv) {
+#ifdef AMPS_APPLICATION_SCREEN
+  return ApplicationScreen::Run(argc,argv);
+#endif
 #ifdef AMPS_SLAB_EQ_FIXTURE
   return SlabEquilibrium::Run();
 #endif
@@ -1276,6 +1333,9 @@ int main(int argc,char **argv) {
   // Read the GCV-13 normalization before AMPS installs its default factors.
   const char *fparams=getenv("GCV05_PARAMS");
   ReadParams((fparams!=NULL) ? fparams : "gcv05.params");
+#ifdef AMPS_GCV10_WAVE
+  if (WaveSeed::Enabled()) WaveSeed::Read();
+#endif
 #ifdef AMPS_GCV10_PREFLIGHT
   PIC::FieldSolver::Electromagnetic::ECSIM::Magnetization::KeepMagnetizationCurrent=true;
 #endif
@@ -1369,7 +1429,11 @@ int main(int argc,char **argv) {
 
   PIC::BC::ExternalBoundary::UpdateData();
 #ifdef AMPS_GCV10_DBDT_WITNESS
-  DirectionWitness::Prepare();
+#ifdef AMPS_GCV10_WAVE
+  if (WaveSeed::Enabled()) DirectionWitness::CommitTransport();
+  else
+#endif
+    DirectionWitness::Prepare();
 #endif
 
   WriteManifest();
@@ -1399,7 +1463,13 @@ int main(int argc,char **argv) {
     fprintf(fdiag,"#  9 <v_par> (GC electrons)   10 max_p|v_par-<v_par>|   11 sum_p v_par^2\n");
     fprintf(fdiag,"# 12-14 <V'> (stored GC transport velocity)   15 max_p|V'-<V'>|\n");
     fprintf(fdiag,"# 16-18 <v_i>   19 max_p|v_i-<v_i>|   20 sum_p |v_i|^2\n");
-    fprintf(fdiag,"# 21-23 <E^theta> (OffsetE_HalfTimeStep = E^{n-1+theta}; 0 at n=0)   24 max_c|E^theta_c-<E^theta>|\n");
+#ifdef AMPS_GCV10_WAVE
+    if (WaveSeed::Enabled()) {
+      fprintf(fdiag,"# 21-23 <E^theta> (OffsetE_HalfTimeStep = E^{n-1+theta}; seeded from the previous wave half-step at n=0)   24 max_c|E^theta_c-<E^theta>|\n");
+    }
+    else
+#endif
+      fprintf(fdiag,"# 21-23 <E^theta> (OffsetE_HalfTimeStep = E^{n-1+theta}; 0 at n=0)   24 max_c|E^theta_c-<E^theta>|\n");
     fprintf(fdiag,"# 25 N_e  26 N_i  27 particles in periodic ghost blocks  28 real corners  29 markers with a wrong GC flag\n");
     fprintf(fdiag,"# 30 max|B-B0| (CurrentB)  31 max|B-B0| (PrevB) over real centre nodes  32 max_p|mu-mu0| (GC electrons)\n");
     fprintf(fdiag,"# 33 TotalParticleEnergy  34 TotalWaveEnergy as reported by ECSIM on rank 0 (information only; 0 at n=0)\n");
@@ -1418,6 +1488,9 @@ int main(int argc,char **argv) {
 
   //time level 0
   Diagnostics(0);
+#ifdef AMPS_GCV10_WAVE
+  if (WaveSeed::Enabled()) WaveSeed::Observe(0);
+#endif
 
   //GCV-03, transition 0 -> 1: the deposit that ECSIM::TimeStep makes in its first call, obtained with the same
   //production calls in the same order as PIC::TimeStep (periodic particle exchange, ghost-block update, deposit)
@@ -1444,6 +1517,9 @@ int main(int argc,char **argv) {
     WriteGCV03v2Row(n-1); //v2: per-marker push current (marker snapshot before this step + state after it)
     WriteSolverRow(n);    //v3: true residual and iterations of the field solve of this step (read-only)
     Diagnostics(n);
+#ifdef AMPS_GCV10_WAVE
+    if (WaveSeed::Enabled()) WaveSeed::Observe(n);
+#endif
 #ifdef AMPS_GCV10_PREFLIGHT
     EnergyTrace::State(n);
 #endif

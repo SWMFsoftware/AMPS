@@ -1,0 +1,4 @@
+! Runtime settings for the SW-1 executable, selected with -input.
+#begin field_solver: ecsim
+  filter = full-periodic
+#end field_solver

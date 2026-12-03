@@ -40,7 +40,7 @@ double MomentReference() {
   return std::ldexp(si ? 1.0e3 : 1.0, -60);
 }
 
-void SetSmokeFields() {
+void SetUniformSmokeFields(int field_axis, double field_sign) {
   for (unsigned int b = 0; b < PIC::DomainBlockDecomposition::nLocalBlocks; ++b) {
     auto* block = PIC::DomainBlockDecomposition::BlockTable[b]->block;
     if (block == nullptr) continue;
@@ -61,15 +61,22 @@ void SetSmokeFields() {
           char* data = center->GetAssociatedDataBufferPointer() + PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset;
           for (const auto offset : {Solver::CurrentBOffset, Solver::PrevBOffset}) {
             auto* field = reinterpret_cast<double*>(data + offset);
-            field[0] = 0.0;
-            field[1] = 0.0;
-            field[2] = FieldReference();
+            std::fill_n(field, 3, 0.0);
+            field[field_axis] = field_sign * FieldReference();
           }
         }
   }
   if (periodic) PIC::Parallel::UpdateGhostBlockData();
   else PIC::Mesh::mesh->ParallelBlockDataExchange();
 }
+
+void SetSmokeFields() { SetUniformSmokeFields(2, 1.0); }
+
+// Morton ordering splits two ranks at the physical z mid-plane. Case S
+// uses the right-handed fixture axes (x,y,z)=(Z,Y,L-X) so that the declared
+// fixture x mid-plane is that rank face. B_ref e_z is -B_ref e_X on the
+// simulation mesh. The checker maps records back to the fixture axes.
+void SetSharedStorageFields() { SetUniformSmokeFields(0, -1.0); }
 
 void SeedProduction(FILE* output, int electron) {
   for (std::size_t id = 0; id < std::size(production_particles); ++id) {
@@ -317,9 +324,12 @@ void RunAmrProbe(FILE* output, int electron, bool rebuild) {
 
 #include "field_refresh.h"
 #include "case_l.h"
+#include "case_s.h"
+#include "folded_work.h"
 
 void RunProductionSmoke(std::string_view mode) {
   const bool case_l = mode == "--case-l" || mode == "--case-l-double";
+  const bool case_s = mode == "--case-s";
   if (Magnetization::CenterMomentOffset < 0 || Magnetization::CornerCurrentOffset < 0) {
     Fail("production magnetization slots are not allocated");
   }
@@ -339,7 +349,7 @@ void RunProductionSmoke(std::string_view mode) {
   Solver::AllowExperimentalGuidingCenterCoupling = true;
   Solver::DoDivECorrection = false;
   Solver::theta = 0.5;
-  Solver::SetIC = case_l ? CaseL::Prescribe : SetSmokeFields;
+  Solver::SetIC = case_l ? CaseL::Prescribe : case_s ? SetSharedStorageFields : SetSmokeFields;
   Solver::Init_IC();
 
   char path[64];
@@ -352,6 +362,10 @@ void RunProductionSmoke(std::string_view mode) {
   if (physical_smoke) std::fprintf(output, "U %.17g %.17g\n", Solver::dtTotal, FieldReference());
   if (case_l) {
     CaseL::Run(output, electron, mode == "--case-l-double");
+  } else if (case_s) {
+    RunSharedStorage(output, electron);
+  } else if (mode == "--folded-work") {
+    RunFoldedWork(output, electron);
   } else if (mode == "--field-refresh") {
     RunRefreshFixture(output);
   } else if (wall_probe) {

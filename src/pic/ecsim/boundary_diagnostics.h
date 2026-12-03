@@ -86,6 +86,13 @@ enum class PushKind { GuidingCenter, FullOrbit };
 using PushObserver = void (*)(std::uint64_t deposit,PushKind kind,long int ptr,int species,
     const double *x,const double *midpointVelocity,const cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* block);
 extern PushObserver ObservePush;
+// Successful GC responses already contain the signed phase-space Jacobian
+// and |B| at the actual gather. An opt-in host observer can sample their
+// ratio without another interpolation, field exchange, or particle update.
+// The same callback can run concurrently on different particle threads.
+enum class MarginSite { Deposit, Predictor };
+using MarginObserver = void (*)(MarginSite,const double* position,double ratio);
+extern MarginObserver ObserveMargin;
 extern std::uint64_t SolveDeposit;
 
 void Notify(Stage stage);

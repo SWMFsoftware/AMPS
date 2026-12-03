@@ -1350,6 +1350,10 @@ int PIC::GYROKINETIC::Mover_ECSIM_ImplicitWithStencilCache(long int ptr,double d
     // kernel at X* with v_par_n := v_par^{n+1}
     GCI::cResponse rStar;
     const GCI::Status statusStar=GCI::ComputeImplicitResponse(BStar,gradBStar,vparFinal,mu,q,m,dt,theta,EnStarPtr,polarization,rStar,sdot);
+    // Sample the actual off-centre predictor with its advanced v_parallel.
+    // A completed-position resample can miss this minimum near a seam.
+    if (FS::BoundaryDiagnostics::ObserveMargin && statusStar==GCI::Status::Success)
+      FS::BoundaryDiagnostics::ObserveMargin(FS::BoundaryDiagnostics::MarginSite::Predictor,xStar,rStar.Bstar_par/rStar.geo.absB);
 
     if (statusStar!=GCI::Status::Success) {
       snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): invalid GC response at the transport predictor, status=%s (%d), species %d "

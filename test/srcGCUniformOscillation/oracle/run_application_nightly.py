@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Run the bounded-cost SW-1 Stage 0 checks for the AMPS nightly."""
+import argparse
+import importlib.util
+import json
+from pathlib import Path
+import re
+import shutil
+import time
+import unittest
+
+
+# Keep this runtime contract tied to the four-rank base-grid campaign.
+# The short wave window exercises the launcher, sample alignment and seed
+# linearity. The reference frequency and damping need a separate campaign.
+RANKS = 4
+SMOKE_STEPS = 32
+WAVE_STEPS = 8
+SEED = 101
+REFERENCE_TEST = "SW-1 Stage 0 reference and scorer"
+LINEARITY_TEST = "SW-1 Stage 0 signed-wave linearity"
+FILTER_INPUTS = {"combined": "full-periodic", "seam-y": "flat-seam"}
+
+
+def report(receipt, test, status, *, reason="", stage="", log="", duration=None):
+    # Append complete rows so the nightly can retain finished checks if the
+    # runner reaches its outer time limit. The amps-results reader uses the
+    # same shared format for other runners.
+    with receipt.open("a") as stream:
+        stream.write(json.dumps(dict(test=test, status=status, reason=reason, stage=stage,
+                                     log=str(log), duration_s=duration)) + "\n")
+    print(f"{test}  {status}  {reason}".rstrip(), flush=True)
+
+
+def mpi_error(directory, code):
+    # Preserve the actual AMPS guard in the dashboard as well as the raw
+    # logs. A generic MPI abort message usually omits the physical cause.
+    output = (directory / "stdout.log").read_text(errors="replace")
+    match = re.search(r"AMPS: exit: [^\n]+?message=(.*?)(?:, species |\n|$)", output)
+    if match:
+        return f"AMPS exit {code}: {match[1]}"
+    error = (directory / "stderr.log").read_text(errors="replace").strip().splitlines()
+    return f"MPI exit {code}" + (f": {error[0]}" if error else "")
+
+
+def check_filter_inputs(executable, output, launcher, receipt):
+    """One real solve and push in each frame through each runtime operator.
+
+    The periodic oracle directly convolves the FIR. The seam oracle sums
+    partial cubes. The baseline reader verifies the selected arm, solver
+    setting, independent residual and matched RHS/work at every step.
+    """
+    import sw1_baseline
+    passed = True
+    for arm, name in FILTER_INPUTS.items():
+        case = output / f"filter-{name}"
+        config = Path(__file__).resolve().parents[1] / "filters" / f"{name}.in"
+        start = time.monotonic()
+        try:
+            code = sw1_baseline.run(case, executable, "screen", RANKS, launcher, 1, arm, 1,
+                                    1.0, (45,), 1, True, config)
+            score = json.loads((case / "result.json").read_text())
+            if score["errors"] or len(score["runs"]) != 2:
+                raise ValueError(f"incomplete filter witnesses: {score['errors']}")
+            if any(r["returncode"] or r["last_completed_step"] != 1 for r in score["runs"].values()):
+                raise ValueError("a moving or rest frame failed to complete its solve and push")
+            status = "FAIL" if code else "PASS"
+            reason = "independent residual exceeds 1e-12" if code else "moving and rest RHS, work and residual checked"
+        except (OSError, ValueError, KeyError) as exc:
+            status, reason = "ERROR", str(exc)
+        report(receipt, f"SW-1 filter {name}", status, reason=reason, stage="check",
+               log=case / "result.json", duration=time.monotonic() - start)
+        passed = passed and status == "PASS"
+    return passed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("output", type=Path, help="new directory for the packet, traces and nightly receipt")
+    parser.add_argument("--launcher", default="mpiexec")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    output.mkdir()
+    receipt = output / "results.jsonl"
+    if importlib.util.find_spec("numpy") is None:
+        report(receipt, "SW-1 Stage 0", "SKIPPED", reason="Python NumPy is required for the SW-1 oracle and scorer")
+        return 0
+
+    from numpy.linalg import LinAlgError
+
+    import application_screen as screen
+    import test_application_screen
+
+    # Run the exact same stand-alone controls used during reference
+    # development. Exercise the linked cases independently of their result
+    # so that the two sets of evidence survive separately.
+    start = time.monotonic()
+    unit_log = output / "reference-tests.log"
+    with unit_log.open("x") as stream:
+        suite = unittest.defaultTestLoader.loadTestsFromModule(test_application_screen)
+        reference = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+    reference_pass = reference.testsRun > 0 and reference.wasSuccessful() and not reference.skipped
+    report(receipt, REFERENCE_TEST, "PASS" if reference_pass else "FAIL", log=unit_log, stage="check",
+           reason=f"{reference.testsRun} unit checks executed", duration=time.monotonic() - start)
+
+    cases = ("smoke-rest", "smoke-moving", *(f"wave-{name}" for name in screen.SEED_FACTORS))
+    if shutil.which(args.launcher) is None:
+        for test in (*cases, LINEARITY_TEST, *(f"SW-1 filter {name}" for name in FILTER_INPUTS.values())):
+            report(receipt, test, "SKIPPED", reason=f"MPI launcher {args.launcher} is unavailable")
+        return 0 if reference_pass else 1
+
+    frozen = output / "frozen"
+    try:
+        screen.freeze(frozen, SMOKE_STEPS, SEED, WAVE_STEPS)
+    except (OSError, ValueError, LinAlgError) as exc:
+        report(receipt, "SW-1 Stage 0 case packet", "ERROR", stage="check", reason=str(exc))
+        return 1
+    predictions = frozen / "predictions.json"
+    filters_pass = check_filter_inputs(args.executable.resolve(), output, args.launcher, receipt)
+    passed = {}
+    for case in cases:
+        start = time.monotonic()
+        directory = output / case
+        result = {"case": case, "startup_and_solve_status": "ERROR", "application_status": "ERROR"}
+        stage = "run"
+        try:
+            code = screen.run_case(args.executable, predictions, case, directory, RANKS, args.launcher, None)
+            if code:
+                result["reason"] = mpi_error(directory, code)
+            else:
+                stage = "check"
+                result = screen.score_run(directory)
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            result["reason"] = str(exc)
+        if not directory.exists():
+            directory.mkdir()
+        score = directory / "result.json"
+        screen.write_json(score, result)
+        passed[case] = result["startup_and_solve_status"] == "PASS"
+        report(receipt, case, result["startup_and_solve_status"], stage=stage,
+               reason=result.get("reason") or ", ".join(result.get("violations", ())),
+               log=score, duration=time.monotonic() - start)
+
+    # Require all signs and magnitudes, including zero. A failed launch
+    # already has its own failing row and leaves this comparison unscored.
+    if not all(passed[case] for case in cases if case.startswith("wave-")):
+        report(receipt, LINEARITY_TEST, "SKIPPED", reason="requires all five signed and zero wave startup/solve checks")
+        return 1
+    wave_score = output / "wave-linearity.json"
+    start = time.monotonic()
+    try:
+        packet, _ = screen.read_packet(predictions, "wave-zero")
+        wave = screen.wave_score(output, 1, WAVE_STEPS + 1, 1)
+        limit = packet["validity"]["modal_linearity_relative"]
+        # The zero baseline divided by the response and the fitted
+        # physical poles remain diagnostics. Only the two signed-amplitude
+        # symmetry checks are evaluated against the frozen linearity limit.
+        metrics = wave["linearity"]
+        linear = max(metrics["even_over_odd"], metrics["half_amplitude_difference"]) <= limit
+        wave.update(linearity_status="PASS" if linear else "FAIL", linearity_limit=limit)
+        screen.write_json(wave_score, wave)
+        report(receipt, LINEARITY_TEST, wave["linearity_status"], stage="check", log=wave_score,
+               reason=f"even/odd={metrics['even_over_odd']:.3g}, half-amplitude difference="
+                      f"{metrics['half_amplitude_difference']:.3g}, limit={limit:g}. Physical fit is INCONCLUSIVE.",
+               duration=time.monotonic() - start)
+    except (OSError, ValueError, KeyError, IndexError, LinAlgError) as exc:
+        report(receipt, LINEARITY_TEST, "ERROR", stage="check", reason=str(exc))
+        return 1
+    return 0 if reference_pass and filters_pass and all(passed.values()) and linear else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

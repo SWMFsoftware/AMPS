@@ -2,8 +2,8 @@
 
 | Item | Value |
 |---|---|
-| Date | 2026-11-28 |
-| Status | **Planning document.** It changes no production code, test file or threshold. Each acceptance rule proposed here is frozen in `test/srcGCWhistler/README.md` (a new section 18 or later, "definition v4") **before** the first v4 calibration or acceptance run, per AGENTS.md |
+| Revision | 2026-12-01, following review of the Phase-3 numerical design. Original plan dated 2026-11-28. |
+| Status | **Design only.** Freeze the calibration matrix, error model, thresholds, selection algorithm and exclusion procedure before the first calibration run. Freeze the resulting amplitudes, membership, source and artifact hashes before the first acceptance run (§§7–8, 12). |
 | Decision basis | User decision of 2026-11-28: Phase 1 closed with the GCV-06 v3 FAIL kept on record, and the F5 redesign moved to Phase 3 |
 | Parent documents | `PHASES_2_5_ROADMAP.md` §3c (preconditioner), §3e (summary of this plan), §1.4 (guard); `GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md` §16.3 (diagnosis) and §17 (closure); `test/srcGCWhistler/README.md` §1–17 (definitions v1–v3, results, disposition) |
 | Evidence used | The v3 campaign `test_output/gc_pic/GCV-06/20261128T094702Z/`. It is **prior evidence**: it may suggest hypotheses and show feasibility. It never sets a v4 number, because the source changes in Phases 2–3 and because v4 must not be tuned on a failed acceptance set. v3 used v2 in the same limited way, for its C2 table |
@@ -68,7 +68,7 @@ The normaliser is **per quantity**. For a slow wave, E is small compared with c�
 What these numbers establish:
 
 - **Solver residuals are small in scale, but not yet bounded in effect** (corrected 2026-11-29 after the external review; proposal §16.3, §18).
-  - The Hermitian part of A is ≥ I, so the error of one solve is ≤ ‖r‖₂ = ρ‖b‖₂.
+  - If the Hermitian part of the original A is bounded below by I in the stated norm, then ‖A⁻¹‖₂ ≤ 1. Verify this bound for the actual species response, boundary rows and switches on the gated source, or supply another certified inverse bound.
   - For gc r10 k0.1 w10, the median ρ‖b‖ is 6.1e-21. The sum of the per-step residual norms is 3.7e-18; the reviewer recomputed 3.65e-18 over 603 steps. That is 12 % of the observed 3.07e-17.
   - This is a **scale comparison**. It assumes that every per-step solve error reaches the final state with gain ≤ 1, and it compares a residual 2-norm with the per-quantity plane-deviation norm of F5. Neither is established, so the solver's share of the floor is **not bounded**. §6 must propagate the per-step solve errors through the exact coupled propagator, in the norm of each F5 quantity (H5 below), before H5 can be excluded.
 - **Accumulation, not an instability.** The growth is sub-linear (p = 0.62–0.70), and the G1 diagnostic shows 0.26–0.68 e-folds over the second half.
@@ -90,7 +90,7 @@ Every deposit, RHS and update of an x–y-uniform state is then built from plane
 
 So a zero-amplitude ("null") run must give exactly 0 non-uniformity. **It cannot measure the floor.** It is a structural check that no background source of non-uniformity exists (§6.2). The ε-independent part Φ of the floor appears only when ε > 0. The roadmap §3e text of 2026-11-28 said otherwise (a null run giving "the amplitude-independent floor"); this is corrected there.
 
-The ρ convention at ‖b‖ = 0 is `RelativeResidual = 0 if both are 0` (`srcInterface/LinearSystemCornerNode.h` l. 1718). The SWMF GMRES behaviour at b = 0 still has to be verified on the Phase-3 source (§6.2).
+For b = 0, `cLinearSystemCornerNode::SolveControlled` reports ρ = 0 for zero residual and infinity for a nonzero residual. The SWMF GMRES behaviour at b = 0 still has to be verified on the Phase-3 source (§6.2).
 
 ---
 
@@ -108,9 +108,9 @@ Fields and velocities in the exact solution are plane-identical. The candidates:
 |---|---|---|---|---|
 | H1 | **Storage rounding of total fields.** B is stored as a total (Bz = B0 + ΔBz, `UpdateB` stores `CurrentPtr + tempB/B_conv`). E, v and v∥ are stored likewise. A non-uniform increment below ½ulp(stored value) is lost, and one near a rounding boundary is quantized to ±1 ulp | `UpdateB`, `UpdateE`, the movers' velocity stores | for Bz: ulp(B0)-quantized, ε-independent once ε > 0. For B⊥, E and v: ulp of their own magnitude (∝ ε, i.e. relative u) | non-uniform Bz deviations that are exact small multiples of ulp(B0) after `UpdateB`; B⊥ and E deviations far above their own ulp would rule H1 out for those components |
 | H2 | **Position rounding of x–y drifting markers.** X ← X + ΔtV̄⊥ is rounded to ulp(X). This depends on \|X\|, so it differs between cells. The lattice stops being a rigid shift, and the CIC partition-of-unity cancellation of README §3.1 is broken at δX/h | GC push `Mover_ECSIM_Implicit` (R1), FO push `Lapenta2017` | per-step δX ~ ½ulp(X_max), independent of ε (given V̄⊥ ≠ 0). Random walk: δX(N) ~ √N ulp(X)/√12. Effect on fields ∝ (δX/h) × (local deposit amplitude) | marker deviation from the rigid lattice, measured in ulp(X), growing ~√N; a field floor proportional to it |
-| H3 | **Cancellation in the RHS and deposit.** −4πθΔt(Ĵ + M Eⁿ) cancels terms up to (ε⊥ − 1)\|E\| ≤ 10⁴\|E\| (README §7), with CIC weights that differ per cell at relative u\|x\|/h | `ProcessCell` GC branch, `UpdateRhs` | relative ~ γ_m (ε⊥ − 1)(\|x\|/h)u per step; ∝ ε in absolute terms | non-uniform part of b (the RHS) at that level before the solve |
+| H3 | **Cancellation in the RHS and deposit.** −4πθΔt(Ĵ + M Eⁿ) cancels terms up to (ε⊥ − 1)\|E\| ≤ 10⁴\|E\| (README §7), with CIC weights that differ per cell at relative u\|x\|/h | `ProcessCell` GC branch, `UpdateRhs` | estimate dot-product error as γ_m times the sum of absolute terms and propagate the separately bounded CIC-weight errors through the same sum; ∝ ε in absolute terms | non-uniform part of b (the RHS) at that level before the solve |
 | H4 | **Summation order of corner Ĵ/M from neighbouring cells, blocks and periodic images** (and ranks at np 4) | corner exchange (`PIC::Parallel` corner routines, ECSIM `ExchangeJMassMatrix`, as read before use) | relative ~ (number of summands)·u; ∝ ε | non-uniformity concentrated on block-boundary or periodic-image corners; np-1 vs np-4 difference |
-| H5 | **Solver residual** | GMRES + iterative refinement (Phase 1b) | per-step solve error ≤ ρ_n‖b_n‖ (σ_min(A) ≥ 1); its effect on the final state is ≤ Σ_n ‖G_{N←n}‖ ρ_n‖b_n‖, where G_{N←n} is the coupled field–particle propagator from step n to the end, measured in the F5 norm of each quantity; ∝ ε | not bounded yet: the v3 scale comparison Σρ‖b‖ = 12 % of the floor assumed ‖G‖ ≤ 1 (corrected 2026-11-29). The gain ‖G_{N←n}‖ is computed with the §6 propagator |
+| H5 | **Solver residual** | GMRES and iterative refinement | In step n the field error is bounded by K_n ‖r_n‖₂ with K_n ≥ ‖A_n⁻¹‖₂ for the original matrix. Use the certified upper residual and its map into the step state, then propagate to each F5 observable at every recorded step. | The v3 sum of residual norms was 12% of one observed floor. Section 6.1 derives the missing gains. |
 | H6 | **Gauss/GL correction** (Phase 3a, if enabled): marker displacements computed from a residual that has non-uniform round-off | `CorrectParticleLocation`-type routine of 3a (not yet written) | new; depends on the 3a design | marker deviations created at the correction call |
 
 **Why the absolute floor need not scale with ε.** The v3 numbers suggest an ε-independent part (Φ > 0). H1 for Bz and H2 are the two mechanisms in the table whose rounding quantum is set by a background value: B0, or a position |X| ~ O(L). For both, the per-step rounding is independent of ε once ε > 0. H3–H5 are ∝ ε and give an ε-independent *relative* contribution, the R_q of §7.
@@ -125,7 +125,7 @@ None of this is established. Work package A decides it.
 A  identification (diagnostics; development runs allowed on any source)  ──┐
 B  a-priori floor model (oracle extension)                                ├─► C  calibration set (declared; Phase-3 source)
                                                                           │        └─► D  amplitude window + decidability list
-Phase 2 gates (GCV-02, -17, -19) + §3c preconditioner + GCV-11 + GCV-05 ──┘                 └─► E  v4 freeze ─► F  v4 campaign
+Phase 2 gates + periodic GCV-25 + GCV-11 v3 + GCV-05 ──┘                 └─► E  v4 freeze ─► F  v4 campaign
 ```
 
 - A and B may start before the Phase-3 source exists, as development information. They are not formal results.
@@ -145,7 +145,7 @@ Phase 2 gates (GCV-02, -17, -19) + §3c preconditioner + GCV-11 + GCV-05 ──�
 | D2 | max\|X − ⟨X⟩_sub-lattice plane − lattice offset\| for GC markers and for ions, in units of ulp(X) and of h | particle buffers | H2 |
 | D3 | max\|b − ⟨b⟩_plane\| / max\|⟨b⟩\| of the solve RHS, before the solve | `Solver->SubdomainPartialRHS` after `Solve`. It still holds b (`ecsim/README.md` §5.3; used by GCV-11) | H3, H4 |
 | D4 | Non-uniform part of the corner Ĵ and of the stored mass-matrix rows (M·Eⁿ evaluated in the adapter from the stored rows) | corner J and mass-matrix buffers. **Their read-only accessibility must be verified first** (OPEN-A1); if they are not accessible, D3 alone is used | H3, H4 |
-| D5 | Solver: ρ_n‖b_n‖ and its cumulative sum (already in `gcv06_solver.dat`), each term weighted by the propagator gain ‖G_{N←n}‖ of §6 in the F5 norm of each quantity | `LinearSolverReport`; §6 propagator | H5 |
+| D5 | Store each certified absolute residual bound, inverse bound and propagated contribution to the maximum for each observable and step (§6.1). | Original matrix, solver report and coupled propagator | H5 |
 | D6 | Corner location class of the maximum of D3/D4: interior, block boundary or periodic image | node geometry | H4 |
 
 **Development runs** (not formal results; artifacts under `test_output/gc_pic/GCV-06/dev_v4A_<UTC>/`):
@@ -160,12 +160,12 @@ Phase 2 gates (GCV-02, -17, -19) + §3c preconditioner + GCV-11 + GCV-05 ──�
    - H1 if the non-uniform Bz is quantized at 1–2 ulp(B0) and the E/v floors follow it through the field response;
    - H2 if D2 grows ~√N in ulp(X) and the field floor tracks D2·(deposit amplitude)/h;
    - H3/H4 if D3/D4 carry the non-uniformity before the solve;
-   - H5 is excluded only if the propagated sum Σ_n ‖G_{N←n}‖ ρ_n‖b_n‖ (D5, §6) stays below the floor. The unweighted Σρ‖b‖ is not sufficient.
+   - Test H5 with the full gains, inverse bounds and recomputed residuals (§6.1). For pre-run certification, bound every solve using its declared τ and an upper bound on its RHS. A posteriori tracing is a separate diagnostic.
 4. Record the result in the v4 README section as "mechanism identification (development)".
 
 **Exit criteria.**
 - One mechanism, or a sum of mechanisms, explains ≥ 80 % of the floor of every diagnosed quantity, with the attribution reproduced in NORM and SI. Then B uses it.
-- Otherwise: "mechanism not identified". B falls back to the empirical floor of §6.4, which is level 5 of the AGENTS.md oracle hierarchy, and the v4 README states this.
+- If attribution remains incomplete, calibration can inform diagnosis. A deterministic bound must still cover every contributing operation, including unattributed errors. Apply §8.4 if that support is missing.
 
 ---
 
@@ -173,59 +173,48 @@ Phase 2 gates (GCV-02, -17, -19) + §3c preconditioner + GCV-11 + GCV-05 ──�
 
 ### 6.1 Formulation
 
-**The linear system.** Linearize the production step about the exact x–y-uniform k-mode solution X̄_n. The non-uniform perturbation y_n (all grid wave vectors k⊥ ≠ 0, on the fields and on every marker sub-lattice) obeys
+On the finite-amplitude, x–y-uniform trajectory, let y_n contain the transverse nonuniform perturbation of the fields and all relevant marker state, including positions. Write
 
 ```
-y_{n+1} = T_⊥ y_n + s_n ,
+y_{n+1} = T_n y_n + s_n + e_n ,
+P_{j,i} = T_{j−1} … T_i,     P_{i,i} = I.
 ```
 
-- T_⊥ is the one-step propagator restricted to the non-uniform modes. With |λ| = 1 for every mode (README §3.4), ‖T_⊥ⁿ‖_W = 1.
-- s_n is the per-step rounding injection of the mechanisms identified in A.
+Here T_n is the Jacobian of the configured step, s_n encloses local arithmetic and solve errors, and e_n encloses the linearization remainder. A varying wave can couple longitudinal harmonics. Freeze a constant equilibrium symbol only if its difference from T_n times the admissible perturbations is bounded over the whole run. Include initial rounding, shape-knot crossings and any enabled correction or clipping. If a branch lacks a differentiable map, enclose its actual finite displacement or declare the case uncertified.
 
-**Injection models** (probabilistic rounding: each rounding error is an independent random variable, uniform on [−½ulp, ½ulp], variance ulp²/12; the model is an assumption that C validates):
+For the plane-deviation operator C_q, derive finite-time gains in the input and output norms of each channel. For every j ≤ N bound the numerator by the initial term ‖C_q P_{j,0}y₀‖ plus Σ_{n<j} ‖C_q P_{j,n+1}(s_n+e_n)‖. Take the maximum over j and physical points as the checker does. For H5 include the map from a residual through the original solver inverse and the field update into the state. Use outward error bounds for numerical gain calculations. A positive-definite W with T_n* W T_n = W would give a unit gain in that norm only. Prove it on the state actually used and bound its conversion to each C_q. Energy can leave marker positions uncontrolled. Unit-modulus eigenvalues alone allow transient or polynomial growth, as the Jordan matrix [[1,1],[0,1]] demonstrates.
+
+**Exploratory injection models.** Independent uniform rounding with variance ulp²/12 is a statistical hypothesis. Use it to diagnose scaling alongside deterministic per-operation enclosures. AMPS operations and reductions can have correlated errors.
 
 ```
 H1 (Bz storage):  s_n[Bz, centre c]  = δ_c,n,          δ ~ U(−½ulp(B0), ½ulp(B0))  where the exact increment is ≠ 0
 H2 (positions):   s_n[X_p]           = δ_p,n,          δ ~ U(−½ulp(X_p), ½ulp(X_p)) per x, y; the field part
-                  follows through the deposit linearization  δĴ_c = q w (V̄·∇S_c) δX_p,  δM_cd = (q²Δt/2m)·∇(S_c S_d)·δX_p /V
+                  enters the weight as δS_c = ∇S_c·δX_p away from knots. Differentiate the full deposited
+                  current vector and response tensor, including volume, charge, weights and response
+                  changes at the shifted gather point. Retain a remainder bound before using the linearization.
 H3 (RHS):         s_n[b, corner c]   = Σ_terms δ_t,    |δ_t| ≤ u|t|, summed over the terms t of row c (deterministic bound γ_m Σ|t|,
                   probabilistic √m·u·rms(t))
 H4 (summation):   as H3, with m = the number of cell contributions summed per corner
 ```
 
-**Accumulated floor.** y_N = Σ_{n<N} T_⊥^{N−1−n} s_n. For independent injections the energy-norm variance adds:
+With independent centred sources and a proved W-isometry, variance can add as a sum of source variances. For diagnosis, draw at least 200 declared sequences, propagate them and report the 95th percentile of the maximum plane deviation. This estimates a quantile under the assumed distribution. It supplies neither a guaranteed worst-case numerator nor simultaneous coverage of the cases, steps and quantities.
 
-```
-E‖y_N‖²_W = Σ_n E‖s_n‖²_W        (T_⊥ is W-unitary)     ⇒   rms ∝ √N
-```
+**Certificate used by D18(a).** For each ε, layout, case and quantity compute an upper bound U_q(ε) on the maximum plane deviation above. Independently compute a **positive lower bound** L_q(ε) on the checker’s maximum plane-averaged perpendicular amplitude. For example use a verified lower bound on the oracle amplitude at a declared time/plane, less an upper bound on the errors there (nonlinear, solver, rounding and normalization). Then F5_q ≤ U_q/L_q. A nonpositive L_q or an unsupported numerator goes to §8.4. If verified constants yield L_q ≥ s_q ε > 0 and U_q ≤ Φ_q + s_q ε R_q on a whole interval, §8.1 gives its simpler formula. The weak ion signal in the polarization-OFF control needs its own bounds.
 
-The F5 numerator is a max over grid points and over steps, so it is not the energy norm. The model therefore computes the statistic directly. It runs Monte Carlo over M_MC independent injection sequences (seeds declared, M_MC ≥ 200) through the exact T_⊥, and records
-
-```
-Φ_q(N) = the 95th percentile over sequences of  max_{n≤N} max_points |q − ⟨q⟩_plane|      (q ∈ {E, B, v_ion, v_e})
-```
-
-**Relative part.** R_q is the ∝ ε part: H3, H4, H5 and the relative-u storage of E, B⊥ and v. It is computed the same way, with injections scaled by ε.
-
-The model F5 bound of a case at amplitude ε is then
-
-```
-F5_q,model(ε) = Φ_q(N)/(s_q ε) + R_q
-s_q = the normaliser of §2.1 per unit ε, from oracle A: (max_z |q⊥| of the declared initial state, propagated by T_A over N steps) / ε
-```
+A statistical acceptance rule would require a separate user decision, a stated model of dependence, coverage and failure probability across all scored quantities and cases, quantile uncertainty and independent out-of-sample checks. Under the accepted D18(a), percentiles and fitted safety factors are diagnostic only.
 
 ### 6.2 Implementation (oracle extension; independent of AMPS)
 
-- **Propagator.** `oracle/gcv06_oracle.py full_grid_propagator(model)`: the one-step propagator for every grid wave vector of the 8×8×32 periodic grid.
-  - The quiet-start lattice (1 ppc in x and y, 2 z-planes) is commensurate with the grid, so the linearized system is block-circulant over the grid wave vectors.
-  - Each block holds the corner E, the centre B and the marker sub-lattice states (GC: X⊥, v∥ = 0 at this order; FO: v, x⊥), including the CIC aliasing between k⊥ and k⊥ + 2π/h.
+- **Propagator.** `oracle/gcv06_oracle.py full_grid_propagator(model)`: the coupled discrete linearization on the 8×8×32 periodic grid with the mode coupling of §6.1.
+  - Verify translation symmetry for the actual lattice and base state. Use blocks or supercells only in directions with that symmetry, retaining coupled harmonics or a bounded approximation in the remaining directions.
+  - Include corner E, centre B and all coupled position/velocity components for GC and FO sub-lattices, including aliasing. Eliminate a component only with a proof of decoupling or an error budget for that observable.
   - It extends the existing `full_grid_symbol`, which covers the LHS at t = 0 only, to the full step in the code order of oracle A (README §4).
-- **Floor model.** `oracle/gcv06_v4_floor_model.py`: injection models H1–H4 (only those retained by A), Monte Carlo, and the Φ_q(N) and R_q tables (JSON with hashes).
+- **Floor model.** `oracle/gcv06_v4_floor_model.py` produces certified numerator, normalizer and gain enclosures for every scored quantity. Archive diagnostic Monte Carlo and calibration estimates separately from the quantities used in the gate.
 - **Self-tests** (an oracle self-test failure is an ERROR of the whole campaign, README §4.1):
-  - **V14:** restricted to k⊥ = 0, `full_grid_propagator` equals T_A to 1e-12;
-  - **V15:** |λ| = 1 for every block, to 1e-13;
+  - **V14:** at the uniform equilibrium, the k⊥ = 0 reference-mode block equals T_A to 1e-12. Verify the finite-amplitude extension separately;
+  - **V15:** compare projected finite-time gains with independent direct propagation, including non-normal/Jordan and position-only controls. Where the equilibrium oracle predicts neutral modes, retain the 1e-13 spectral check. If a W-isometry is invoked, verify positive definiteness, the identity and the observable norm constants with numerical enclosures.
   - **V16:** the injection-free propagation of a uniform state gives exactly zero non-uniformity (the analogue of §2.3);
-  - **V17:** Monte Carlo convergence: Φ_q changes by ≤ 10 % between M_MC and 2M_MC;
+  - **V17:** verify normalization and window decisions with exact controls, including a zero signal and an interior feasible point with infeasible smaller and larger amplitudes. For the Monte Carlo diagnostic retain the ≤ 10% change check on doubling the sample and report its uncertainty.
   - **V18:** for H2, the deposit linearization δĴ, δM agrees with a finite difference of the production CIC formula, evaluated independently in the oracle, to 1e-8 relative.
 - **Phase-2/3 dependence.** The propagator must be rebuilt for the gated source:
   - 2a: magnetization deposit (μ = 0 here, so no change is expected; check);
@@ -241,7 +230,7 @@ s_q = the normaliser of §2.1 per unit ε, from oracle A: (max_z |q⊥| of the d
 ## 7. Work package C — calibration set (declared; gated Phase-3 source)
 
 ### 7.1 Purpose and status semantics
-- Calibration runs **validate the floor model** of B, or supply an empirical floor if A/B failed.
+- Calibration tests the predicted scaling and can falsify the certificate when observations exceed it. Agreement is supporting evidence for the mechanism.
 - They evaluate **no acceptance criterion** and are never reported as PASS or FAIL.
 - Their status is COMPLETE or ERROR (build, run or manifest failure). Output: `calibration.json`.
 - The set below is frozen in the v4 README before the first calibration run.
@@ -263,15 +252,13 @@ That is 114 runs.
 ### 7.3 Rules
 - **Amplitude grid.** The grid {0, 1e-6, 1e-5, 1e-4, 1e-3} is fixed **before** any v4 run. The acceptance amplitude ε* of §8 must not lie on it (a tolerance of 1 % in ε). Runs are deterministic, so an acceptance run at a calibration amplitude would reproduce a result already seen.
 - **Diagnostics.** D1–D6 are on in every calibration run.
-- **C-null criterion (structural check, not acceptance).** Over all steps, every plane deviation of E, B, v and X is **exactly 0**, and E = 0, B = B0 ẑ and v = 0 hold bit for bit. The solver report must show ‖b‖ = 0 and status Converged with ρ = 0, per the convention of `LinearSystemCornerNode.h` l. 1718. If GMRES treats b = 0 otherwise, record it and drop the solver part of the check (OPEN-C2). A non-zero deviation means a background source of non-uniformity exists: an ERROR of the calibration that blocks v4 until it is explained.
+- **C-null criterion (structural check, not acceptance).** Over all steps, every plane deviation of E, B, v and X is **exactly 0**, and E = 0, B = B0 ẑ and v = 0 hold bit for bit. The solver report must show ‖b‖ = 0 and status Converged with ρ = 0, per `LinearSystemCornerNode.h::SolveControlled`. Confirm the solver branch on the gated source (OPEN-C2). A contradictory solver record is a calibration ERROR and is retained. A non-zero deviation means a background source of non-uniformity exists: an ERROR of the calibration that blocks v4 until it is explained.
 
-### 7.4 Model validation and the floor used by the window
+### 7.4 Calibration checks
 
-For each class and quantity, fit the measured floor to F_q(ε) = Φ_q^meas(N) + R_q^meas·s_q·ε over the three amplitudes.
+Fit Φ and R to the measured calibration amplitudes as diagnostic parameters. Report the original factor-3 model comparison and factor-1.5 fit checks, plus the measured amplitude in each denominator. An empirical 2× envelope over three amplitudes can miss a fourth. Keep the fit separate from the propagated certificate of §6.1.
 
-- **Model validated:** Φ_q^meas ≤ 3 Φ_q,model and R_q^meas ≤ 3 R_q,model in every class, and the two-term form fits the three points within a factor 1.5. Then use **Φ_q = max(Φ_q,model, Φ_q^meas)** and likewise for R_q.
-- **Model not validated, or A did not identify the mechanism:** use the **empirical envelope**, Φ_q = 2·Φ_q^meas and R_q = 2·R_q^meas. This is a reviewed calibration (oracle level 5) and is labelled as such in every v4 result.
-- **Form not supported** (the three points do not fit the two-term form within a factor 1.5): the class is **undecidable a priori** (§8.4).
+If any calibration measurement exceeds a claimed deterministic enclosure, preserve the evidence and stop. Revisit the bound or classify the case as undecidable. Archive any revised derivation and calibration definition before a new separate campaign. No fitted factor can promote a case to D18(a) acceptance.
 
 ---
 
@@ -281,34 +268,35 @@ For each class and quantity, fit the measured floor to F_q(ε) = Φ_q^meas(N) + 
 
 ```
 F5_q,bound(ε) = Φ_q(N)/(s_q ε) + R_q ≤ T5/10        for every q of the case
-⇒  ε_min = max_q  Φ_q(N) / ( s_q (T5/10 − R_q) ),     which requires R_q < T5/10 for every q
+For positive Φ_q and R_q < T5/10:
+    ε_min = max_q  Φ_q(N) / ( s_q (T5/10 − R_q) )
 ```
 
-### 8.2 Upper bound on ε from the nonlinear criteria (existing bounds, recomputed on the Phase-3 source)
+For general U_q and L_q use their ratio directly. In particular Φ_q = 0 imposes only R_q ≤ T5/10 in the simplified form, with a positive denominator still required.
+
+### 8.2 Feasible amplitudes from the other criteria (existing bounds, recomputed on the Phase-3 source)
 
 ```
 F3_bound(ε) = N e1(τ) + roundoff_B(ε) + C2 ε²            ≤ T3/10 = 1e-7     (eigenmode runs)
 F4_bound(ε) = 2 (N e1(τ) + roundoff_B(ε)) + 10 ε²        ≤ T4/10 = 1e-8     (all runs)
 S2_bound(ε) = N e1(τ) + roundoff_B(ε) + C2,S2 ε²          ≤ T_S2/10 = 1e-7   (E-only runs)
 F1_bound(ε) = e1/|ω_AΔt| + roundoff_B/(N|ω_AΔt|) + 3 C2 ε²/(N|ω_AΔt|) ≤ T1/10 = 1e-5
-⇒  ε_max = the largest ε satisfying all applicable bounds
+Retain every interval satisfying every applicable inequality, including its lower edge.
 ```
 
 - **C2 and C2,S2** are re-derived on the Phase-3 source. They come from the C-main and C-pol calibration runs at ε_c = 1e-4 and 1e-5, by the d_n ∝ ε² collapse rule of README §14.5, which the calibration runs check again. The v3 table `NONLINEAR_C2_V3` is not reused.
-- **roundoff_B(ε)** = 2√N u/ε (README §7) is replaced by the validated H1 term of the floor model if A identifies it.
+- Record the status of every term. Where the frozen v3 support calculation uses roundoff_B(ε) = 2√N u/ε, retain that criterion and its assumptions. An alternative bound needs a reviewed derivation. An F5 certificate must cover the actual rounding errors (§6.1).
 
-### 8.3 Choice
+### 8.3 Choose ε from the joint feasible set
 
-```
-if ε_min ≤ ε_max / 1.2:   ε* = sqrt(ε_min · ε_max)   (geometric mean, then shifted by ≤ 5 % if needed to stay off the calibration grid)
-else:                      the case is undecidable a priori (§8.4)
-```
+Intersect the F5 inequalities U_q(ε)/L_q(ε) ≤ T5/10 with **all** applicable §8.2 inequalities over ε > 0. A term a/ε + bε² + c can exclude both small and large amplitudes. An F5 lower limit and the largest feasible nonlinear amplitude alone do not define the window. Enclose roots or verify intervals, including effects of rounded inputs. For a shared np-1/np-4 amplitude intersect both layouts’ constraints.
 
-- **L1 linearity pairs:** keep ε ∈ {1e-3, 5e-4} as in v3. F1–F5 stay information-only for them, and they are not on the calibration grid.
-- **np-4 repeats:** at the ε* of their np-1 case.
+Freeze a deterministic choice before calibration. For example, among connected positive intervals [l,h] with h/l ≥ 1.2 choose the largest logarithmic width, breaking ties by smaller l, and start at √(lh). Use the predeclared off-grid rule (more than 1% from a calibration amplitude, movement at most 5%). Specify candidate order and rounding in the frozen selector. Re-evaluate every inequality, denominator and layout at the **final represented amplitude**. Try the other eligible intervals in the declared order if necessary. Record each active constraint, both edges, slack, grid separation and the final decision. If no admissible choice survives, use §8.4.
+
+The fixed L1 pair {1e-3, 5e-4} remains governed by the existing L1 criterion, with F1–F5 informational for that pair. Check disjointness of complete calibration and acceptance cases, including L1, before calibration. Use disjoint realizations for stochastic checks. The deterministic np-4 repeats use the certified shared amplitude.
 
 ### 8.4 Undecidable cases
-- A case with an empty window, or with an unsupported floor form (§7.4), is listed in the v4 README **before any acceptance run**, with its numbers. Its classification is "ERROR — not decidable at double precision under the support rule".
+- A case with an empty certified window or insufficient evidence for its numerator or denominator, is listed in the v4 README **before any acceptance run**, with its numbers. Its classification is "ERROR — not decidable at double precision under the support rule".
 - It is **run anyway**, and reported as information.
 - It is **excluded from the gate only with the user's explicit approval**, the GCV-05 C4 precedent. Without approval the gate is ERROR.
 
@@ -321,14 +309,14 @@ The illustration uses the v3 values. It assumes Φ dominates (F5 ∝ 1/ε, R ≈
 | GC r10 k0.1 w10, q = E | 1.56e-6 × 5e-6 = 7.8e-12 | 7.8e-5 | √(1e-7/75) = 3.7e-5 | 3.2e-5 | **empty** |
 | GC r10 k0.3 w10, q = E | 9.65e-7 × 5e-6 = 4.8e-12 | 4.8e-5 | √(1e-7/201) = 2.2e-5 | 3.2e-5 | **empty** |
 | pol-OFF E-only r10 k0.3 w1, q = v_ion | 1.0e-5 × 2e-5 = 2.0e-10 | 2.0e-3 | — (S2: C2,S2 unknown) | 3.2e-5 | **empty** |
-| GC r10 k0.1 w1, q = E | 5.6e-8 × 2e-5 = 1.1e-12 | 1.1e-5 | √(1e-7/1.08) = 3.0e-4 | 3.2e-5 | [1.1e-5, 3.2e-5], ε* ≈ 1.9e-5 |
+| GC r10 k0.1 w1, q = E | 5.6e-8 × 2e-5 = 1.1e-12 | 1.1e-5 | √(1e-7/1.08) = 3.0e-4 | 3.2e-5 | [1.1e-5, 3.2e-5], illustrative ε ≈ 1.9e-5 |
 
 **Reading.**
 - Under the existing support rule (bound ≤ T/10), F5 with a per-quantity normaliser is very likely **not decidable at double precision** for:
   - the slow-phase-speed |Ω_e|Δt = 10 GC classes;
   - the pol-OFF E-only ion velocity;
   - unless the Phase-2/3 floor is lower than the v3 floor.
-- The |Ω_e|Δt ≤ 1 classes are decidable, with a narrow window bounded by F4.
+- Some lower-frequency examples leave room in this partial calculation. The full joint feasibility calculation determines their status.
 - This result, from prior evidence, is the reason the plan includes decision D18 and floor-reduction options (§10). It does not decide anything for v4.
 
 ---
@@ -368,7 +356,7 @@ Recommendation: R2 together with D18(a) and R5 for what remains. R3 and R4 are d
 | Item | v4 | v3 |
 |---|---|---|
 | Solver | Phase-3 preconditioner (§3c; **OPEN-E1**: name, settings and the API value of `LinearSolverPreconditioner`), restarts and iteration budget from a pre-run model of the preconditioned full-grid system, `ResidualPolicy` Error | None, 1000 × 4, Error |
-| τ rule | v3 §14.3 rule recomputed with the preconditioned conditioning; τ ≥ τ0 = 1e-13 | §14.3 |
+| τ rule | retain v3 §14.3 and τ ≥ τ0 = 1e-13, with the original-system residual certified and its forward-error gain bounded. Use the preconditioned system for convergence sizing | §14.3 |
 | Amplitudes | per case, ε* of §8.3; L1 pairs unchanged | 5e-6 at \|Ω_e\|Δt ≥ 10, else 2e-5 |
 | F5 | per D18, with an a-priori bound and the support rule | no bound |
 | Bounds | F1, F3, F4 and S2 recomputed with the C2 re-derived on the Phase-3 source; support rule unchanged | v3 §14.5 |
@@ -390,17 +378,17 @@ Recommendation: R2 together with D18(a) and R5 for what remains. R3 and R4 are d
 | Production entry points | `PIC::TimeStep()` → `ECSIM::TimeStep` (`UpdateJMassMatrix` → non-AVX `ProcessCell` GC branch; `UpdateRhs`; `SolveControlled`; `UpdateB`; `UpdateE`); `Mover_ECSIM_Implicit`; `Lapenta2017` (README §2) |
 | Configuration | `input/test/gc-whistler-{norm,si}.input` (unchanged); run-time `gcv06.params` from `gcv06_oracle.py make-case --definition v4`; solver settings per §11 (OPEN-E1); Phase-2/3 switches (2b ∂b/∂t, 2d Eⁿ buffer, 3a GL correction) declared ON/OFF in the v4 README (**OPEN-E2**) |
 | Inputs | the declared case parameters (README §5, §6); ε* per §8; the calibration tables (§7) with hashes |
-| Independent oracle | A: exact one-step propagator of the k mode (README §4). B: continuum cold-plasma dispersion. Floor model: the full-grid propagator plus injection model (§6). Hierarchy: closed form and independent numerical reference for A and B; the floor model is an independent numerical model validated by declared calibration (level 2), or else an empirical calibration envelope (level 5, labelled) |
+| Independent oracle | A: exact one-step propagator of the k mode (README §4). B: continuum cold-plasma dispersion. Floor certificate: deterministic observable and denominator enclosures on the full coupled step (§6). Store the calibration fits and Monte Carlo predictions separately |
 | Units | code units of each build; NORM and SI as README §4–5 |
 | Frame / time | box Cartesian frame; row n = state after n calls of `PIC::TimeStep()` |
 | Deterministic controls | quiet start, no random numbers, `ForceRepeatableSimulationPath=on`. Monte Carlo seeds of the floor model are declared. np 1 plus np-4 repeats. OMP_NUM_THREADS = 1 |
-| Procedure | 1. provenance; 2. oracle self-tests V1–V18; 3. build NORM/SI; 4. calibration set (§7) → `calibration.json`; 5. window and decidability (§8) → `window.json`, then freeze the README; 6. acceptance campaign; 7. check and summary |
+| Procedure | 1. Freeze thresholds, scope, model, calibration cases/realizations, selector and exclusion procedure. 2. Record provenance, run V1–V18, build NORM/SI. 3. Run declared calibration, archive results. 4. Compute and hash the joint windows, exact ε*, exclusions/decisions and acceptance membership on the same source. 5. Run untouched acceptance cases and archive every result. |
 | Metrics | F1–F7, B1, S1–S3, L1 (README §8); F5 per D18; G1 (information); solver reports; D1–D6 (information) |
 | Acceptance criteria | every applicable criterion PASS at the unchanged thresholds on every gate member; every gate member converged; the bounds meet the support rule |
 | Expected PASS result | F1 ≤ ~1e-10; F3, F4 and S2 below their bounds; F5 below its a-priori bound by construction where the floor model holds; NORM vs SI and np 1 vs np 4 at round-off |
-| Expected failure modes | README §9 list, plus: preconditioner non-convergence (ERROR); floor above the model (F5 FAIL, then the model is revisited, never the threshold); a new non-uniformity source from 2a/2b/2d/3a (D1–D6 attribute it) |
+| Expected failure modes | Non-convergence gives ERROR. A measured F5 above T5 is FAIL. If the measurement exceeds its certified envelope, also record a certificate/model ERROR and withhold qualification, even when F5 is below T5. Preserve both results. |
 | Required data / hashes | none external. Calibration and window JSON hashed in the README |
-| Predecessor gates | GCV-05 on the Phase-3 source (gate scope declared for that campaign); GCV-11; the §3c preconditioner card; GCV-02, GCV-17, GCV-19 (the Phase-2 operator changes) |
+| Predecessor gates | GCV-05 on the Phase-3 source (gate scope declared for that campaign); GCV-11 v3; periodic GCV-25; GCV-02, GCV-17, GCV-19 (the Phase-2 operator changes) |
 | Artifacts | `test_output/gc_pic/GCV-06/<UTC>_v4calib/`, `…/<UTC>_v4/` with the README §10 layout plus `calibration.json`, `window.json`, `gcv06_v4diag.dat`, `floor_model.json` |
 | Status semantics | PASS, FAIL, ERROR and SKIPPED as in README §9. Calibration runs: COMPLETE or ERROR only. Undecidable cases: ERROR, excluded only with user approval. Formal status = measured status only if the predecessors are PASS on the same source; otherwise SKIPPED / NOT QUALIFIED |
 
@@ -412,12 +400,12 @@ Recommendation: R2 together with D18(a) and R5 for what remains. R3 and R4 are d
 |---|---|
 | `test/srcGCWhistler/main.cpp` | D1–D6 diagnostics under `-D_GCV06_V4_DIAG_`; Phase-3 solver settings via the production settings object; v3 behaviour byte-identical without the flag |
 | `oracle/gcv06_oracle.py` | `--definition v4`, `v4calib`; `full_grid_propagator`; sets `v4_calib`, `v4`; self-tests V14–V18; per-case ε* from `window.json` |
-| `oracle/gcv06_v4_floor_model.py` (new) | injection models, Monte Carlo, Φ_q and R_q tables |
+| `oracle/gcv06_v4_floor_model.py` (new) | finite-time gain, numerator and denominator enclosures, diagnostic rounding distributions and tables |
 | `oracle/gcv06_v4_window.py` (new) | §8 window and decidability list from the model and calibration JSON |
 | `oracle/gcv06_check.py` | v4 criteria (F5 per D18 with its bound); calibration status COMPLETE/ERROR; no non-convergence exclusion |
 | `oracle/gcv06_summary.py` | v4 gate (§11); a-priori exclusions only from the approved list |
 | `run_gcv06.sh` | `GCV06_DEFINITION=v4calib` and `v4` |
-| `README.md` | new sections: v4 definition (frozen before calibration), mechanism identification (development), calibration result, window, v4 results. Sections 1–17 unchanged |
+| `README.md` | new sections: calibration specification and selection algorithm frozen before calibration, development evidence, calibration result, windows and acceptance membership frozen before acceptance, v4 results. Sections 1–17 unchanged |
 | `V4_FREEZE_SHA256.txt` (new) | hashes of every test file at the v4 freeze |
 
 ---
@@ -430,7 +418,7 @@ Recommendation: R2 together with D18(a) and R5 for what remains. R3 and R4 are d
 | B floor model and self-tests | A | 2–3 | minutes to hours (Monte Carlo) |
 | C calibration | the gated Phase-3 source (Phase-2 gates, §3c preconditioner, GCV-11, GCV-05) | 1–2 | 15–20 h (or 10–14 h reduced) |
 | D window and decidability list | C | 0.5 | minutes |
-| User decisions (D18; approval of a-priori exclusions; OPEN items) | D | — | — |
+| Decisions on a-priori exclusions and remaining open items | D | — | — |
 | E freeze | the decisions | 0.5 | — |
 | F campaign, check, report | E | 1–2 | ~10 h |
 | **Total** | | **6–10** (the roadmap §7.5 row is updated) | |
@@ -443,7 +431,7 @@ A and B can run early in Phase 2 as development work. That reduces the risk that
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| The floor mechanism stays unidentified | the model cannot be validated | empirical envelope (§7.4), labelled level 5 |
+| The floor mechanism stays unidentified | the model cannot be validated | bound all remaining sources or classify the case as undecidable (§7.4) |
 | The windows are empty for many classes | many a-priori undecidable cases | D18 options; R5; the user decides on exclusions |
 | The Phase-3 preconditioner does not converge at \|Ω_e\|Δt = 100 | ERROR inside the gate | blocks GCV-06 v4 and the D1 guard removal (roadmap §1.4); the §3c design is revisited |
 | A Phase-2/3 change adds a non-uniform source (H6, or the 2d buffer) | the floor rises | D1–D6 attribute it; it is fixed in production if it is a defect |
@@ -461,7 +449,7 @@ A and B can run early in Phase 2 as development work. That reduces the risk that
 | OPEN-C2 | SWMF GMRES behaviour at b = 0 (C-null) | implementer (Phase-3 source) |
 | OPEN-E1 | Phase-3 preconditioner: name, settings, budget | Phase 3 §3c |
 | OPEN-E2 | ON/OFF of 2b ∂b/∂t, 2d Eⁿ buffer and 3a GL correction in this fixture | Phase 2/3 designs; user |
-| D18 | F5 form: (a) / (b) / (c) | user |
+| D18 | Decided 2026-11-30, per-quantity (a), support factor ten. Individual exclusions still need approval. | user |
 | — | Approval of each a-priori undecidable exclusion (§8.4) | user |
 
 ---

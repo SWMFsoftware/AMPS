@@ -7802,6 +7802,228 @@ executables in the run directory; the oracle and the checks need only the Python
 guard cases PASS; otherwise one line per failing criterion (a missing result is never empty).
 ==============================================================================
 
+==============================================================================
+GC+ECSIM spatial-filter library, stand-alone unit test (Table row added 2026-12-03; no permanent test ID yet).
+Builds the production filter library (src/pic/ecsim/filter_library.cpp) and the AMPS input parser together with
+the library's own checks (test/srcGCUniformOscillation/oracle/test_filter_library.cpp) using the README command
+(c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic), then runs the program as one process without MPI (about
+1 s). No AMPS configuration or build tree is used, so the configured application and its amps are untouched.
+Checks, against closed-form values and exact identities:
+    input grammar   ten malformed filter blocks are rejected with their source line and assign nothing;
+                    invalid typed settings are rejected; the input and the typed API agree for every entry
+    off             no filter kernel (native ECSIM)
+    full-periodic,  gain 2s - s^2 on a three-axis eigenmode (s = product of cos^2(k h/2)), gather/scatter
+    flat-seam x,y,z transpose, uniform fields unchanged; at the cut, the exact dyadic rows of the cube closure
+    bounded-body    bulk link weight 1/16 on both staggerings; a link through, tangent to and clear of a small
+                    sphere is removed, removed and kept; outer boundary rows and sites inside the sphere stay
+                    unfiltered; links symmetric and positive, row sums <= 1
+Result: empty test_gc-filter-library.diff only when the program exits 0 and prints its PASS line; otherwise its
+exit status and last output lines (it stops at the first failed check and names it). A failed compile leaves
+the diff at "test_gc-filter-library_compile...". The linked tests of the same library are test/gc-filter-periodic
+and test/gc-filter-bounded.
+Description: test/srcGCUniformOscillation/README.md, "Runtime/API filter verification".
+==============================================================================
+
+#>
+Name=test/gc-filter-library
+Family=pic-field-solver-gc-ecsim
+Time=1
+
+Compile=
+>>>@echo "test_gc-filter-library_compile..." > test_gc-filter-library.diff
+>>>@# stand-alone build into the run directory; no Config.pl, no AMPS build tree, no MPI
+>>>rm -rf $(TESTgc-filter-libraryDIR); mkdir -p $(TESTgc-filter-libraryDIR)
+>>>c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Isrc/pic src/pic/ecsim/filter_library.cpp                \
+>>>  test/srcGCUniformOscillation/oracle/test_filter_library.cpp -o $(TESTgc-filter-libraryDIR)/test_filter_library
+>>>@echo "test_gc-filter-library_compile... done" >> test_gc-filter-library.diff
+
+Rundir=
+>>>@echo "test_gc-filter-library_rundir..." >> test_gc-filter-library.diff
+>>>@# the compile stage made the run directory and the executable; no amps is moved
+>>>@test -x $(TESTgc-filter-libraryDIR)/test_filter_library ||                                                \
+>>>  { echo "$(TESTgc-filter-libraryDIR)/test_filter_library is missing: run the compile stage first"; exit 1; }
+>>>@echo "test_gc-filter-library_rundir... done" >> test_gc-filter-library.diff
+
+Run=
+>>>@echo "test_gc-filter-library_run..." >> test_gc-filter-library.diff
+>>>@echo Test test_gc-filter-library has started: `date`
+>>>@# The output goes to test.log and the exit code to exit.status; the check stage scores them, so a failing
+>>>@# program does not stop the stage. The log is also printed here.
+>>>@cd $(TESTgc-filter-libraryDIR) || exit 1; rm -f test.log exit.status;                                     \
+>>>./test_filter_library > test.log 2>&1; s=$$?; echo $$s > exit.status; cat test.log;                         \
+>>>if [ $$s != 0 ]; then echo "test_filter_library exited with status $$s"; fi
+>>>@echo "test_gc-filter-library_run... done" >> test_gc-filter-library.diff
+
+Check=
+>>>@# empty result file only when the program exited 0 and printed its PASS line
+>>>@d=$(TESTgc-filter-libraryDIR); f=test_gc-filter-library.diff; : > $$f; s=`cat $$d/exit.status 2>/dev/null`; \
+>>>if [ -z "$$s" ]; then echo "test_filter_library: not run" >> $$f;                                           \
+>>>elif [ "$$s" != 0 ]; then echo "test_filter_library: exited with status $$s; end of $$d/test.log:" >> $$f;    \
+>>>  tail -5 $$d/test.log >> $$f;                                                                                 \
+>>>elif ! grep -q '^PASS ' $$d/test.log; then echo "test_filter_library: no PASS line in $$d/test.log" >> $$f; fi
+>>>@ls -l test_gc-filter-library.diff
+>>>@echo Test test_gc-filter-library has finished: `date`
+>>>@test ! -s test_gc-filter-library.diff
+<#
+
+==============================================================================
+GC+ECSIM spatial-filter library, periodic build (Table rows added 2026-12-03; no permanent test ID yet).
+One SW-1 executable (test/gc-application-screen-norm: periodic 32 x 32 x 16 cells, h = 0.5, full-orbit protons
+and guiding-centre electrons, midpoint ECSIM) runs the two-step moving 45-degree SW-1 particle packet
+(test/srcGCUniformOscillation/filters/application-screen.params, seed 101) once per case. Each case selects its
+filter at start-up through the production input grammar:
+    amps -i sw1-filter-cases.in -case <case>          (files in test/srcGCUniformOscillation/filters/)
+Cases (Outs), each on 4 MPI ranks:
+    off            native ECSIM without a filter (control)
+    full-periodic  F = 2S - S^2 with S the periodic binomial [1/4,1/2,1/4]^3 (PeriodicCompact assembly)
+    flat-seam      the same F with its links cut between sites N-1 and 0 normal to y (OrderedAdjoint
+                   assembly); Maxwell fields and particles stay periodic across the cut
+Oracles, computed in the executable independently of the production filter code
+(test/srcGCUniformOscillation/application_screen.h): an extended-precision replay of ||b - A x||/||b|| for the
+returned solve, with A including beta F^T M F; for active filters a replay of the filtered right-hand side
+(direct 125-tap filter for full-periodic, cube construction for flat-seam) and of the field-particle work
+identity. A planted control (the unfiltered RHS for full-periodic, the wrong-order magnetization scatter for
+flat-seam) must differ from the stored RHS by more than 100 times the roundoff bound.
+Acceptance per case (test/srcGCUniformOscillation/filters/check_case.awk): the expected case, filter, seam axis,
+body and rank-count receipt and one production "ECSIM spatial filter:" line; APP_RESIDUAL <= 1e-12 at steps 1
+and 2; for active filters APP_FILTER_RHS and APP_FILTER_WORK within their bounds at both steps and the planted
+RHS control resolved; APP_COMPLETE 2.
+Result: empty test_gc-filter-periodic.diff only when every case passes; otherwise one line per failing case and
+criterion. Every case runs, also after another one failed; <case>/amps.log and <case>/exit.status stay in
+run_test_gc-filter-periodic. Screen output: after each case, the filter that the production code reports it
+installed ("<case>: filter=<name> seam_axis=<axis>"). Launcher: $(TESTMPIRUN4) (default mpiexec -n 4), which
+must start 4 ranks.
+Description: test/srcGCUniformOscillation/README.md, "Table tests for the GC+ECSIM filter library".
+==============================================================================
+
+#>
+Name=test/gc-filter-periodic
+Family=pic-field-solver-gc-ecsim
+Time=3
+Outs=off full-periodic flat-seam
+
+Compile=
+>>>@echo "test_gc-filter-periodic_compile..." > test_gc-filter-periodic.diff
+>>>@# one executable for all cases of this block; each case selects its filter at run time
+>>>./Config.pl -application=test/gc-application-screen-norm -amps-test=off -spice-path=nospice -spice-kernels=nospice -link-option=./share/lib/libSHARE.a
+>>>$(MAKE) share_lib
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps
+>>>@echo "test_gc-filter-periodic_compile... done" >> test_gc-filter-periodic.diff
+
+Run=
+>>>@echo "test_gc-filter-periodic_run..." >> test_gc-filter-periodic.diff
+>>>@echo Test test_gc-filter-periodic has started: `date`
+>>>cp test/srcGCUniformOscillation/filters/*.in test/srcGCUniformOscillation/filters/application-screen.params $(TESTgc-filter-periodicDIR)/
+>>>@# Each case runs in a new directory <case>/ and records amps.log and exit.status, also after another case
+>>>@# failed; the check stage scores them. A case name ending in -1r runs that case on one rank. The launchers
+>>>@# are expanded in place, so a site launcher may contain shell syntax ("export X=...; mpirun -np 4").
+>>>@# After each run, the filter the production code installed (its "ECSIM spatial filter:" line) is printed.
+>>>@cd $(TESTgc-filter-periodicDIR) || exit 1; for c in $(TESTgc-filter-periodicOUTFILES); do               \
+>>>  rm -rf $$c; mkdir -p $$c/PT/plots; cp application-screen.params $$c/; echo "Running case $$c";          \
+>>>  (cd $$c || exit 1; export OMP_NUM_THREADS=1; case $$c in                                                 \
+>>>    *-1r) $(or $(TESTMPIRUN1),mpiexec -n 1) ../amps -i ../sw1-filter-cases.in -case $${c%-1r};;            \
+>>>    *)    $(or $(TESTMPIRUN4),mpiexec -n 4) ../amps -i ../sw1-filter-cases.in -case $$c;;                  \
+>>>  esac) > $$c/amps.log 2>&1; s=$$?; echo $$s > $$c/exit.status;                                           \
+>>>  used=`awk '/^ECSIM spatial filter:/ {print $$4, $$5; exit}' $$c/amps.log`;                               \
+>>>  echo "  $$c: $${used:-no production filter line in amps.log}";                                           \
+>>>  if [ $$s != 0 ]; then echo "case $$c exited with status $$s:"; tail -15 $$c/amps.log; fi; done
+>>>@echo "test_gc-filter-periodic_run... done" >> test_gc-filter-periodic.diff
+
+Check=
+>>>@# One line per failing case and criterion; check_case.awk derives the expected filter, seam axis, body and
+>>>@# rank count from the case name and prints the criteria a log fails.
+>>>@d=$(TESTgc-filter-periodicDIR); f=test_gc-filter-periodic.diff; : > $$f;                                  \
+>>>for c in $(TESTgc-filter-periodicOUTFILES); do s=`cat $$d/$$c/exit.status 2>/dev/null`;                    \
+>>>  if [ -z "$$s" ]; then echo "$$c: not run" >> $$f;                                                         \
+>>>  elif [ "$$s" != 0 ]; then echo "$$c: the MPI run exited with status $$s (see $$d/$$c/amps.log)" >> $$f;   \
+>>>  elif ! awk -v label=$$c -f test/srcGCUniformOscillation/filters/check_case.awk $$d/$$c/amps.log >> $$f 2>&1; \
+>>>  then echo "$$c: rejected by check_case.awk" >> $$f; fi; done
+>>>@ls -l test_gc-filter-periodic.diff
+>>>@echo Test test_gc-filter-periodic has finished: `date`
+>>>@test ! -s test_gc-filter-periodic.diff
+<#
+
+==============================================================================
+GC+ECSIM spatial-filter library, bounded build (Table rows added 2026-12-03; no permanent test ID yet).
+The SW-1 executable and packet of test/gc-filter-periodic, built for non-periodic transport
+(test/gc-application-screen-bounded: six static Dirichlet faces). A case may register an off-centre absorbing
+sphere (centre (8.125, 7.875, 4.125), R = 1.0625, crossing the block decomposition planes) before mesh
+initialization; the Maxwell fields are solved through it.
+Cases (Outs):
+    off                native ECSIM, empty box (control)                     4 ranks
+    bounded-empty      bounded-body filter, empty box                        4 ranks
+    bounded-sphere     bounded-body filter with the sphere                   4 ranks
+    off-sphere         native ECSIM with the sphere (control)                4 ranks
+    bounded-sphere-1r  bounded-sphere on one rank (layout control)           1 rank
+The bounded-body filter smooths only corners at least 2 cells and centres at least 1.5 cells inside every wall
+and outside the sphere, and removes each link whose segment meets the sphere; all other sites keep raw fields.
+Oracles: as for test/gc-filter-periodic, with the bounded graph rebuilt independently (equal cube shares among
+the free vertices of each cube, quadratic segment-sphere test); the planted control is the wrong-order
+magnetization scatter. In sphere cases the executable also checks every contact radius and the per-species
+balance initial = surviving + absorbed.
+Acceptance: as for test/gc-filter-periodic; in sphere cases also APP_SPHERE records at steps 0, 1 and 2, no
+contact at step 0 and contacts from both species by step 2; the APP_SPHERE histories of bounded-sphere and
+bounded-sphere-1r must be identical (compared when both runs exited normally).
+Result: empty test_gc-filter-bounded.diff only when every case passes; otherwise one line per failing case and
+criterion. Screen output: after each case, the filter that the production code reports it installed
+("<case>: filter=<name> seam_axis=<axis>"). Launchers: $(TESTMPIRUN4) (default mpiexec -n 4) and
+$(TESTMPIRUN1) (default mpiexec -n 1).
+Description: test/srcGCUniformOscillation/README.md, "Table tests for the GC+ECSIM filter library".
+==============================================================================
+
+#>
+Name=test/gc-filter-bounded
+Family=pic-field-solver-gc-ecsim
+Time=3
+Outs=off bounded-empty bounded-sphere off-sphere bounded-sphere-1r
+
+Compile=
+>>>@echo "test_gc-filter-bounded_compile..." > test_gc-filter-bounded.diff
+>>>@# one executable for all cases of this block; each case selects its filter and body at run time
+>>>./Config.pl -application=test/gc-application-screen-bounded -amps-test=off -spice-path=nospice -spice-kernels=nospice -link-option=./share/lib/libSHARE.a
+>>>$(MAKE) share_lib
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps
+>>>@echo "test_gc-filter-bounded_compile... done" >> test_gc-filter-bounded.diff
+
+Run=
+>>>@echo "test_gc-filter-bounded_run..." >> test_gc-filter-bounded.diff
+>>>@echo Test test_gc-filter-bounded has started: `date`
+>>>cp test/srcGCUniformOscillation/filters/*.in test/srcGCUniformOscillation/filters/application-screen.params $(TESTgc-filter-boundedDIR)/
+>>>@# as in test/gc-filter-periodic: every case runs in a new <case>/; -1r runs on one rank; after each run,
+>>>@# the filter the production code installed is printed
+>>>@cd $(TESTgc-filter-boundedDIR) || exit 1; for c in $(TESTgc-filter-boundedOUTFILES); do                 \
+>>>  rm -rf $$c; mkdir -p $$c/PT/plots; cp application-screen.params $$c/; echo "Running case $$c";          \
+>>>  (cd $$c || exit 1; export OMP_NUM_THREADS=1; case $$c in                                                 \
+>>>    *-1r) $(or $(TESTMPIRUN1),mpiexec -n 1) ../amps -i ../sw1-filter-cases.in -case $${c%-1r};;            \
+>>>    *)    $(or $(TESTMPIRUN4),mpiexec -n 4) ../amps -i ../sw1-filter-cases.in -case $$c;;                  \
+>>>  esac) > $$c/amps.log 2>&1; s=$$?; echo $$s > $$c/exit.status;                                           \
+>>>  used=`awk '/^ECSIM spatial filter:/ {print $$4, $$5; exit}' $$c/amps.log`;                               \
+>>>  echo "  $$c: $${used:-no production filter line in amps.log}";                                           \
+>>>  if [ $$s != 0 ]; then echo "case $$c exited with status $$s:"; tail -15 $$c/amps.log; fi; done
+>>>@echo "test_gc-filter-bounded_run... done" >> test_gc-filter-bounded.diff
+
+Check=
+>>>@# one line per failing case and criterion, as in test/gc-filter-periodic
+>>>@d=$(TESTgc-filter-boundedDIR); f=test_gc-filter-bounded.diff; : > $$f;                                    \
+>>>for c in $(TESTgc-filter-boundedOUTFILES); do s=`cat $$d/$$c/exit.status 2>/dev/null`;                      \
+>>>  if [ -z "$$s" ]; then echo "$$c: not run" >> $$f;                                                         \
+>>>  elif [ "$$s" != 0 ]; then echo "$$c: the MPI run exited with status $$s (see $$d/$$c/amps.log)" >> $$f;   \
+>>>  elif ! awk -v label=$$c -f test/srcGCUniformOscillation/filters/check_case.awk $$d/$$c/amps.log >> $$f 2>&1; \
+>>>  then echo "$$c: rejected by check_case.awk" >> $$f; fi; done
+>>>@# layout control, when both sphere layouts are selected and ran: their contact histories must be identical
+>>>@d=$(TESTgc-filter-boundedDIR); f=test_gc-filter-bounded.diff; a=$$d/bounded-sphere; b=$$d/bounded-sphere-1r; \
+>>>if [ -n "$(filter bounded-sphere,$(TESTgc-filter-boundedOUTFILES))" ] &&                                    \
+>>>   [ -n "$(filter bounded-sphere-1r,$(TESTgc-filter-boundedOUTFILES))" ] &&                                 \
+>>>   [ "`cat $$a/exit.status 2>/dev/null`" = 0 ] && [ "`cat $$b/exit.status 2>/dev/null`" = 0 ]; then        \
+>>>  grep '^APP_SPHERE ' $$a/amps.log > $$a/contacts.dat; grep '^APP_SPHERE ' $$b/amps.log > $$b/contacts.dat;  \
+>>>  cmp -s $$b/contacts.dat $$a/contacts.dat ||                                                              \
+>>>  { echo "bounded-sphere: contact history differs between 1 rank (<) and 4 ranks (>):" >> $$f;              \
+>>>    diff $$b/contacts.dat $$a/contacts.dat >> $$f; }; fi
+>>>@ls -l test_gc-filter-bounded.diff
+>>>@echo Test test_gc-filter-bounded has finished: `date`
+>>>@test ! -s test_gc-filter-bounded.diff
+<#
+
 #>
 Name=test/gc-magnetization-current
 Family=pic-field-solver

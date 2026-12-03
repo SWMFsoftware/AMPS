@@ -37,6 +37,7 @@ The Maple script used for calculating the lookup tables for the previous impleme
 #include "gyro/gc_implicit_response.h"
 #include "ecsim/boundary_diagnostics.h"
 #include "ecsim/gc_magnetization.h"
+#include "ecsim/spatial_filter.h"
 #include "ecsim/gc_surface_loss.h"
 #include "ecsim/gc_inlet.h"
 #include <mutex>
@@ -146,6 +147,12 @@ namespace {
   bool gcDepositElectricFieldCaptured=false;
   bool gcTransportFieldsReady=false;
   unsigned long gcTransportMeshGeneration=0;
+}
+
+void PIC::FieldSolver::Electromagnetic::ECSIM::SpatialFilter::CheckEnableStage() {
+  if (CurrentEOffset<0 || CurrentBOffset<0 || !Mesh::mesh || !Mesh::mesh->rootTree ||
+      gcDepositElectricFieldCaptured || LinearSolverReport.nSolves!=0)
+    exit(__LINE__,__FILE__,"ECSIM compact filter: enable after field initialization and before the first deposit");
 }
 #endif
 int PIC::FieldSolver::Electromagnetic::ECSIM::CurrentBOffset=-1;
@@ -2274,6 +2281,9 @@ bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCell
   // Device/independent callers use their original local neighborhoods.
   double** B_corner=DataIn.CornerFieldNodes!=NULL ? DataIn.CornerFieldNodes:B_CornerStorage;
   bool res=false;
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && !defined(__CUDA_ARCH__)
+  const bool filterParticleFields=SpatialFilter::IsEnabled();
+#endif
 
 
   const int IndexMatrix[8][8]={{0,2,8,6,18,20,26,24},{1,0,6,7,19,18,24,25},{4,3,0,1,22,21,18,19},
@@ -2496,7 +2506,8 @@ pthread_setaffinity_np(current_thread,sizeof(cpu_set_t),&cpuset);
         int *LocalCellID_table=MagneticFieldStencil.LocalCellID;
 
         for (int iStencil=0;iStencil<Length;iStencil++) {
-          double *B_temp,Weight=Weight_table[iStencil];
+          const double *B_temp;
+          double Weight=Weight_table[iStencil];
           int LocalCellID=LocalCellID_table[iStencil];
 
 #if _PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CENTER_BASED_
@@ -2516,6 +2527,13 @@ pthread_setaffinity_np(current_thread,sizeof(cpu_set_t),&cpuset);
           // Storage: centre node, MagneticField.RelativeOffset + CurrentBOffset = B^n (code units).
           (void)LocalCellID;
           B_temp=(double*)(MagneticFieldStencil.cell[iStencil]->GetAssociatedDataBufferPointer()+MagneticField_RelativeOffset+CurrentBOffset);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && !defined(__CUDA_ARCH__)
+          // The Lapenta mover uses the same filtered B^n at the same time
+          // level through its block cache. Leave the trilinear shape intact.
+          if (filterParticleFields)
+            B_temp=SpatialFilter::Magnetic(MagneticFieldStencil.cell[iStencil]->GetAssociatedDataBufferPointer(),
+                CurrentBOffset);
+#endif
 #elif _PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CORNER_BASED_
           // The corner stencil (CornerBased::InitStencil) uses only the corners of node->block that bound the
           // particle's cell, all of which are in the cache built above.
@@ -2863,10 +2881,34 @@ double Braw[3] = {B[0], B[1], B[2]};
           const PIC::GYROKINETIC::Implicit::Status gc_status=PIC::GYROKINETIC::Implicit::ComputeImplicitResponse(
               gc_B,gc_gradB,gc_vpar,gc_mu,gc_q,gc_m,dtTotal,theta,gc_En,
               PIC::GYROKINETIC::Implicit::PolarizationEnabled,gc_r,gc_sdot);
+          if (BoundaryDiagnostics::ObserveMargin && gc_status==PIC::GYROKINETIC::Implicit::Status::Success)
+            BoundaryDiagnostics::ObserveMargin(BoundaryDiagnostics::MarginSite::Deposit,xInit,gc_r.Bstar_par/gc_r.geo.absB);
 
           if (gc_status!=PIC::GYROKINETIC::Implicit::Status::Success) {
             // Phase 1: an invalid GC state (|B| = 0, B*_par <= 0, non-finite data, invalid arguments) stops the run;
             // deletion with accounting is Phase 5 (proposal D4).
+            const auto* witness=std::getenv("AMPS_SW1_DEPOSIT_FAILURE_WITNESS");
+            if (witness && std::strcmp(witness,"1")==0 &&
+                gc_status==PIC::GYROKINETIC::Implicit::Status::NonPositiveBstarPar) {
+              // At this status the response computed valid magnetic geometry
+              // and a finite parallel Jacobian. Emit the exact fields read by
+              // this deposit, before the collective abort can discard output.
+              // tau = b · curl b and B*_parallel/|B| = 1 + (m v_parallel/q)
+              // tau/|B| in mover code units. The nine derivatives are ordered
+              // d_i B_j, with the direction of differentiation outermost.
+              const auto& geo=gc_r.geo;
+              const double tau=geo.b[0]*geo.curl_b[0]+geo.b[1]*geo.curl_b[1]+geo.b[2]*geo.curl_b[2];
+              std::fprintf(stderr,
+                  "SW1_GC_DEPOSIT_FAILURE %d %llu %d %d"
+                  " %a %a %a %a %a %a %a %a %a %a %a %a %a %a %a %a %a %a\n",
+                  PIC::ThisThread,static_cast<unsigned long long>(BoundaryDiagnostics::SolveDeposit),
+                  CurrentBOffset,OffsetE_DepositSnapshot,
+                  xInit[0],xInit[1],xInit[2],gc_B[0],gc_B[1],gc_B[2],
+                  gc_gradB[0][0],gc_gradB[0][1],gc_gradB[0][2],
+                  gc_gradB[1][0],gc_gradB[1][1],gc_gradB[1][2],
+                  gc_gradB[2][0],gc_gradB[2][1],gc_gradB[2][2],gc_vpar,tau,gc_r.Bstar_par/geo.absB);
+              std::fflush(stderr);
+            }
             char msg[1000];
 
             snprintf(msg,sizeof(msg),"Error: ECSIM::ProcessCell: implicit GC response failed: status=%d (%s), species=%d (%s), "
@@ -4140,6 +4182,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
       }
     }
     CaptureDepositElectricField();
+#if _MESH_DIMENSION_ == 3
+    if (SpatialFilter::IsEnabled()) SpatialFilter::BeforeDeposit();
+#endif
     break;
   }
   BoundaryDiagnostics::Notify(BoundaryDiagnostics::Stage::DepositSnapshot);
@@ -7313,6 +7358,15 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateE() {
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateMatrixElement(cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_,_PIC_STENCIL_NUMBER_+1,16,1,1>::cMatrixRow* row){
   double fourPiDtTheta=4*Pi*dtTotal*theta;
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  // The filter composes its own F^T M F action around the sparse
+  // deposit. Keep only the Maxwell coefficients in this matrix.
+  // The interior arm appends F^T M F - M, retaining the native mass
+  // matrix and all boundary/constraint coefficients in the sparse rows.
+  const bool addSparseMass=!SpatialFilter::IsEnabled() || SpatialFilter::IsInteriorMatched();
+#else
+  constexpr bool addSparseMass=true;
+#endif
 
   for (int iElement=0; iElement<row->nNonZeroElements;iElement++){
     cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_,_PIC_STENCIL_NUMBER_+1,16,1,1>::cStencilElement* el=row->Elements+iElement;
@@ -7320,7 +7374,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateMatrixElement(cLinearSystem
 
     el_data->MatrixElementValue=el->MatrixElementParameterTable[0];
 
-    if (el->MatrixElementSupportTable[0]!=NULL)
+    if (addSparseMass && el->MatrixElementSupportTable[0]!=NULL)
       el_data->MatrixElementValue+=*((double *)el->MatrixElementSupportTable[0])*fourPiDtTheta;
     
     //printf("iElement:%d,const:%f,matrixvalue:%f\n",iElement,el->MatrixElementParameterTable[0],el->MatrixElementValue);
@@ -7537,6 +7591,7 @@ namespace BoundaryDiagnostics {
 
 FieldObserver ObserveField=nullptr;
 PushObserver ObservePush=nullptr;
+MarginObserver ObserveMargin=nullptr;
 std::uint64_t SolveDeposit=0;
 namespace {
 std::uint64_t CompletedDeposit=0;
@@ -7763,6 +7818,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   */
 
   ECSIM_OBSERVE_BOUNDARY(BeforeAssembly);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
+  if (SpatialFilter::IsEnabled()) SpatialFilter::PrepareSolve();
+#endif
   switch (_PIC_ECSIM_MODE_) {   
   case _PIC_ECSIM_MODE_NEW_ : Solver->UpdateRhs(UpdateRhs);break;
   case _PIC_ECSIM_MODE_LEGACY_: Solver->UpdateRhs(UpdateRhs_Legacy_Wrapper);break;
@@ -7785,6 +7843,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   //  Solver->Solve(SetInitialGuess,ProcessFinalSolution,PIC::CPLR::FLUID::EFieldTol,PIC::CPLR::FLUID::EFieldIter,PackBlockData_E,UnpackBlockData_E);
   //plus the read-only residual evaluation.
   SolveFieldLinearSystem();
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
+  if (SpatialFilter::IsEnabled()) SpatialFilter::AfterSolve();
+#endif
   ECSIM_OBSERVE_BOUNDARY(AfterSolve);
 
   CumulativeTiming::SolveTime.UpdateTimer();
@@ -7847,6 +7908,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   }
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   if (publishBoundaryE) SynchronizeBoundedGCElectric(); // Next deposit snapshots this E^{n+1}.
+#if _MESH_DIMENSION_ == 3
+  if (SpatialFilter::IsEnabled()) SpatialFilter::AfterFieldUpdate();
+#endif
 #endif
   ECSIM_OBSERVE_BOUNDARY(AfterNewE);
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
@@ -7979,6 +8043,22 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
   default:
     exit(__LINE__,__FILE__,"Error: invalid ECSIM::LinearSolverSettings.Preconditioner");
   }
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
+  if (SpatialFilter::IsEnabled()) {
+    // Keep a stricter tolerance requested by the caller. The opt-in
+    // filter changes the matrix action and its rounding, so give the
+    // filtered solve headroom before the independent residual audit.
+    Control.Tol=std::min(Control.Tol,SpatialFilter::MaxSolveTolerance);
+    if (LinearSolverReport.nSolves==0 && PIC::ThisThread==0)
+      std::printf("$PREFIX: ECSIM combined compact filter: effective solve target %.17g\n",Control.Tol);
+    // The masked pilot keeps the native block-Jacobi approximation. Its
+    // preconditioner does not alter the assembled equations or residual.
+    if (!SpatialFilter::IsInteriorMatched() && S.Preconditioner!=LinearSolverPreconditioner::None) {
+      Control.Preconditioner=cSystem::cBlockJacobiMode::UserBlock;
+      Control.fBlockElement=SpatialFilter::DiagonalElement;
+    }
+  }
+#endif
 
   switch (S.ResidualPolicy) {
   case LinearSolverResidualPolicy::Report: case LinearSolverResidualPolicy::Warn: case LinearSolverResidualPolicy::Error:
@@ -8238,6 +8318,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::output::PrintCornerNodeData(FILE*
 void PIC::FieldSolver::Electromagnetic::ECSIM::matvec(double* VecIn, double * VecOut, int n){
   CumulativeTiming::TotalMatvecTime.Start();
   Solver->MultiplyVector(VecOut,VecIn,n);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
+  if (SpatialFilter::IsEnabled()) SpatialFilter::AddMassAction(VecIn,VecOut,n);
+#endif
   CumulativeTiming::TotalMatvecTime.UpdateTimer();
 }
 
@@ -9498,9 +9581,17 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::GetGCElectricField(double E[3],do
     exit(__LINE__,__FILE__,msg);
   }
 
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  const bool filterParticleFields=SpatialFilter::IsEnabled();
+#endif
   for (int iStencil=0;iStencil<Stencil.Length;iStencil++) {
-    const double *t=(const double*)(Stencil.cell[iStencil]->GetAssociatedDataBufferPointer()+
-                                    PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset+EOffset);
+    const char* associated=Stencil.cell[iStencil]->GetAssociatedDataBufferPointer();
+    const double *t=(const double*)(associated+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset+EOffset);
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+    // Filter E on the lattice before the production CIC gather. Preserve
+    // the snapshot, theta, and endpoint levels selected by the GC caller.
+    if (filterParticleFields) t=SpatialFilter::Electric(associated,EOffset);
+#endif
     const double w=Stencil.Weight[iStencil];
 
     E[0]+=w*t[ExOffsetIndex];

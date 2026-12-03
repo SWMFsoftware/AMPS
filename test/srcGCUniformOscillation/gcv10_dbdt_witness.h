@@ -12,6 +12,8 @@ namespace FS=PIC::FieldSolver::Electromagnetic::ECSIM;
 namespace PB=PIC::ParticleBuffer;
 namespace GC=PIC::GYROKINETIC;
 
+void CommitTransport();
+
 // A transverse periodic corner E on the C2 quiet lattice. The prior
 // centre magnetic field is one negative Faraday interval from B^0,
 // holding this initial E fixed. The test subsequently solves both
@@ -57,13 +59,17 @@ void Prepare() {
         }
   }
   PIC::BC::ExternalBoundary::UpdateData();
-  GC::Dbdt::DeclareMagneticHistory(P.dt);
+  CommitTransport();
+}
 
-  // Initialize D34 using E^0, B^0 and the same gathered tangent history
-  // the first deposit will use. With E^0 perpendicular to B^0 and no
-  // spatial B^0 gradients, the startup parallel force vanishes.
+// Both direction-lag fixtures prepare E^0, B^0, and B^-1 before calling
+// this routine. Initialize D34 from the GC-only response with the same
+// S2/CIC gathers the first deposit will use. Keep the direction lag and
+// exclude electric polarization in the committed transport.
+void CommitTransport() {
+  GC::Dbdt::DeclareMagneticHistory(P.dt);
   const double mass=CodeMass(iElectron);
-  const double charge=picunits::si2no_q(PIC::MolecularData::GetElectricCharge(iElectron),PIC::Units::Factors);
+  const double charge=CodeCharge(iElectron);
   for (int n=0;n<PIC::DomainBlockDecomposition::nLocalBlocks;++n) {
     auto* node=PIC::DomainBlockDecomposition::BlockTable[n];
     if (!node->block || IsPeriodicGhostBlock(node)) continue;

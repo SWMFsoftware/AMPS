@@ -1,0 +1,36 @@
+! Select one case with ./amps -i sw1-filter-cases.in -case NAME.
+! "body" configures the particle fixture before mesh initialization; the
+! nested ECSIM block uses the production filter names and validation.
+#begin application: sw1
+  body = none
+
+  #begin case: off
+    #begin field_solver: ecsim
+      filter = off
+    #end field_solver
+  #end case
+
+  #begin case: full-periodic
+    #include full-periodic.in
+  #end case
+
+  #begin case: flat-seam
+    #include flat-seam.in
+  #end case
+
+  #begin case: bounded-empty
+    #include bounded-body.in
+  #end case
+
+  #begin case: bounded-sphere
+    body = sphere
+    #include bounded-body.in
+  #end case
+
+  #begin case: off-sphere
+    body = sphere
+    #begin field_solver: ecsim
+      filter = off
+    #end field_solver
+  #end case
+#end application

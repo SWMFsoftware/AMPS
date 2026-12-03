@@ -534,3 +534,80 @@ runs and is marked `ABORTED.txt`; it is not evaluated. The fix (explicit PIDs) i
 * **Verdicts.** (iv) v1: FAIL (campaign 20261128T094305Z, on record). (iv) v2 = v1 np 1 (6/6 PASS) + v2 np 4 (6/6 PASS):
   **PASS**. GCV-11 v1 verdict: FAIL. **GCV-11 v2 verdict: PASS** (all other criteria PASS in campaign
   20261128T094305Z).
+
+## 20. Phase 3 development matrix replay
+
+The development adapter records A, the vacuum contribution A_vac, b and the
+returned x for the assembled Gaussian field equation A x = b. It uses the
+existing GCV-11 geometry map and validates each column against the production
+solver's local index or MPI halo send slot. One file per rank and selected
+`dump_steps` preserves all three components and the binary64 values at
+round-trip decimal precision. The current contract covers compact, uniform
+periodic systems with `corrCoeff=0`.
+
+Start from a private, configured AMPS source copy whose Makefile paths refer to
+that copy. Run from the original AMPS root and set `phase3_tree` and
+`phase3_out` to absolute paths for the private copy and new artifact directory.
+
+```sh
+tool_dir=test/srcECSIMSolverControl/tools
+runner=test/srcECSIMSolverControl/run_gcv11.sh
+mkdir -p "$phase3_out"
+/usr/bin/python3 -I "$tool_dir/enable_phase3_matrix_dump.py" "$phase3_tree"
+"$runner" build "$phase3_tree" norm PHASE1B "$phase3_out/amps" "$phase3_out/build.log"
+/usr/bin/python3 -I "$tool_dir/gcv11_tool.py" compose \
+  --base test/srcECSIMSolverControl/params/gcv11_norm_c.params \
+  --case c --config D --out "$phase3_out/c.params"
+GCV11_MPIRUN_OPTS="--bind-to none --tag-output" "$runner" run \
+  "$phase3_out/amps" "$phase3_out/c.params" 4 "$phase3_out/c-np4" "$phase3_tree"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -I "$tool_dir/phase3_matrix_replay.py" \
+  "$phase3_out/c-np4" --step 1 --exact-residual
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 "$tool_dir/test_phase3_matrix_replay.py" -v
+```
+
+The replay uses right-preconditioned GMRES with modified Gram–Schmidt, Givens
+rotations, the recorded Krylov limit and the linked solver's iterative-refinement
+policy. It measures original-system residuals and counts the verification
+matvecs in addition to Krylov work. It reports its own NumPy arithmetic counts
+alongside the linked report. Each FFT inverse acts on the vacuum stencil or
+the translation average of the full assembled stencil. The replay applies the
+original A for all Krylov and residual operations and reports the maximum
+relative row-sum defect of the averaged model. Use `--exact-residual` to check
+the linked solution's tolerance using exact dyadic products and outward
+binary64 bounds. NumPy and the serial replay are small-system development tools.
+Formal GCV-11 v3 and GCV-25 additionally require their linked production gates.
+
+### 20.1 Compensated stopping and the periodic field-update witness
+
+The optional native certifier evaluates all terms of the original row
+`r_i = b_i − Σ_j A_ij x_j` together using Dot2. The compensated remainder
+and an outward-bounded absolute row sum give each signed component an
+absolute enclosure. A scaled, outward-rounded norm pass bounds
+`||r||₂/||b||₂`. The native code uses FMA for the exact product remainder.
+Build with strict arithmetic and implicit contraction disabled. The
+development backend checks rounding mode and gradual underflow and has a
+documented exponent range for its row operands.
+
+```sh
+c++ -std=c++17 -O3 -fPIC -shared -fno-fast-math -ffp-contract=off \
+  "$tool_dir/phase3_residual_certificate.cpp" -o "$phase3_out/certifier.so"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -I -B "$tool_dir/phase3_matrix_replay.py" \
+  "$phase3_out/c-np4" --step 1 --certificate-library "$phase3_out/certifier.so" \
+  --exact-residual --field-update-witness
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B "$tool_dir/test_phase3_residual_certificate.py" -v
+```
+
+With the library enabled the replay takes the returned solver unknown
+directly from the dump. Candidate replay accepts a solve only if the
+upper bound meets the requested tolerance. A definite miss uses the
+remaining recorded refinement calls. An overlap or unsupported arithmetic
+has its own status. Use the independent rational oracle to score these
+controls. The production refinement of an uncertain certificate is still
+P3-WI-1 work.
+
+The optional field-update witness reads the original `x`, stored old and
+new fields, spacing and conversion. It forms the two signed numerical
+Gauss sources at the periodic centres using rational arithmetic and
+propagates the component error through the four-corner face divergence.
+This measures the solver and field-storage terms. The full GCV-14 charge,
+current and event ledger needs additional production records.

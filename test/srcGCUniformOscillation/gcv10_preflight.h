@@ -15,6 +15,8 @@ int step=0;
 std::uint64_t solvedDeposit=0;
 std::mutex markerLock;
 
+#include "gcv10_solve_trace.h"
+
 void Vector(const double *v) {
   std::fprintf(file," %a %a %a",v[0],v[1],v[2]);
 }
@@ -66,6 +68,7 @@ void State(int n) {
 }
 
 void Solve(Observe::Stage stage,std::uint64_t deposit) {
+  LinearStage(stage,deposit);
   if (stage!=Observe::Stage::AfterSolve) return;
   solvedDeposit=deposit;
   // Gather physical IDs for row and column pointers, including periodic
@@ -83,16 +86,22 @@ void Solve(Observe::Stage stage,std::uint64_t deposit) {
           Fatal(__LINE__,"energy trace a corner pointer has multiple periodic IDs");
       }
   };
-#ifdef AMPS_GCV22_FIXTURE
   // Remote matrix columns can use an allocated boundary-layer replica
   // absent from the local calculation table. Map the corners of every
   // allocated leaf, but keep scientific field rows owner-only.
-  for (auto *block=PIC::Mesh::mesh->BranchBottomNodeList;block;block=block->nextBranchBottomNode)
-    mapBlock(block,_GHOST_CELLS_X_,_GHOST_CELLS_Y_,_GHOST_CELLS_Z_);
+#ifdef AMPS_GCV22_FIXTURE
+  const bool useReplicas=true;
 #else
-  for (int n=0;n<PIC::DomainBlockDecomposition::nLocalBlocks;++n)
-    mapBlock(PIC::DomainBlockDecomposition::BlockTable[n],0,0,0);
+  const bool useReplicas=PIC::nTotalThreads>1;
 #endif
+  if (useReplicas) {
+    for (auto *block=PIC::Mesh::mesh->BranchBottomNodeList;block;block=block->nextBranchBottomNode)
+      mapBlock(block,_GHOST_CELLS_X_,_GHOST_CELLS_Y_,_GHOST_CELLS_Z_);
+  }
+  else {
+    for (int n=0;n<PIC::DomainBlockDecomposition::nLocalBlocks;++n)
+      mapBlock(PIC::DomainBlockDecomposition::BlockTable[n],0,0,0);
+  }
   auto idOf=[&](const Corner *corner) {
     const auto id=ids.find(corner);
     if (id==ids.end()) Fatal(__LINE__,"energy trace could not map a solver corner");
@@ -101,6 +110,7 @@ void Solve(Observe::Stage stage,std::uint64_t deposit) {
   const auto &residual=FS::Solver->ControlResidual;
   if (residual.size()!=static_cast<size_t>(FS::Solver->MatrixRowTableLength))
     Fatal(__LINE__,"energy trace missing the production residual");
+  RecordLinearSolve(deposit,idOf);
   for (int i=0;i<FS::Solver->MatrixRowTableLength;++i) {
     const auto *row=FS::Solver->MatrixRowTable[i];
     const int corner=idOf(row->CornerNode);
@@ -187,25 +197,43 @@ void Push(std::uint64_t deposit,Observe::PushKind kind,long int ptr,int species,
 void EndMarker(int id,int species,const double *x,PB::byte *data,const Block *block) {
   MarkerState('N',id,species,x,data,block);
   std::fputc('\n',file);
+#if defined(AMPS_GCV10_WAVE) && defined(AMPS_GCV10_DBDT_WITNESS)
+  if (P.case_label=="W-db" && species==iElectron) {
+    // D34 publishes V_gc^lag = V_t - V_pol(X*) after the push. The N
+    // record above retains V_t, allowing a separate commit-stage check.
+    double committed[3];
+    PIC::GYROKINETIC::Dbdt::ReadCommittedGCVelocity(data,committed);
+    std::fprintf(file,"T %d %d",step,id);
+    Vector(committed);
+    std::fputc('\n',file);
+  }
+#endif
 }
 
 void Open() {
+  bool accepted=P.case_label=="C2" || P.case_label=="U";
+#if defined(AMPS_GCV10_WAVE) && !defined(AMPS_GCV22_FIXTURE)
+  const bool wave=P.case_label=="W" || P.case_label=="W-db";
+  accepted=accepted || wave;
+#elif !defined(AMPS_GCV22_FIXTURE)
+  const bool wave=false;
+#endif
+  if (!accepted || FS::theta!=0.5 || FS::Magnetization::CornerCurrentOffset<0)
+    Fatal(__LINE__,"energy trace requires an enabled theta=1/2 S2 fixture");
+  char name[64];
 #ifdef AMPS_GCV22_FIXTURE
-  if ((P.case_label!="C2" && P.case_label!="U") || FS::theta!=0.5 || FS::Magnetization::CornerCurrentOffset<0)
-    Fatal(__LINE__,"GCV-22 trace needs the theta=1/2 S2 C2 or U fixture");
   // The solver writes only its owned rows and the mover writes only its
   // starting rank's markers. Separate streams avoid an MPI file race.
-  char name[64];
   std::snprintf(name,sizeof name,"gcv22-rank-%03d.trace",PIC::ThisThread);
-  file=std::fopen(name,"w");
 #else
-  if ((P.case_label!="C2" && P.case_label!="U") || FS::theta!=0.5 || PIC::nTotalThreads!=1 ||
-      FS::Magnetization::CornerCurrentOffset<0)
-    Fatal(__LINE__,"energy trace needs the one-rank, theta=1/2 S2 C2 or U fixture");
-  file=std::fopen("gcv10_preflight.trace","w");
+  if (PIC::nTotalThreads==1) std::snprintf(name,sizeof name,"gcv10_preflight.trace");
+  else if (wave) std::snprintf(name,sizeof name,"gcv10-rank-%03d.trace",PIC::ThisThread);
+  else Fatal(__LINE__,"C2 and U energy preflight use one rank");
 #endif
+  file=std::fopen(name,"w");
   if (!file) Fatal(__LINE__,"could not create gcv10_preflight.trace");
   std::fprintf(file,"# GCV10_PREFLIGHT 1\n");
+  OpenLinearTrace();
   Observe::ObserveField=Solve;
   Observe::ObservePush=Push;
 }
@@ -213,6 +241,7 @@ void Open() {
 void Close() {
   Observe::ObserveField=nullptr;
   Observe::ObservePush=nullptr;
+  CloseLinearTrace();
   std::fprintf(file,"# GCV10_COMPLETED %d\n",P.n_steps);
   std::fclose(file);
 }

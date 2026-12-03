@@ -71,7 +71,7 @@ Phase 1 closed 2026-11-28 (user decision; GCV-06 moved to Phase 3 §3e; 24-test 
  └────────────────► Phase 3: residual check (F9, GCV-11) ──► preconditioner ◄────┘
                         ├─► Gauss/GL with GC + polarization charge (F8, GCV-14)
                         ├─► GCV-06 v4: F5 redesign + whistler re-run (§3e)
-                        └─► GCV-07, GCV-08, GCV-09, GCV-13
+                        └─► GCV-07, GCV-08, GCV-09 (GCV-13 B deferred)
                                    │
                Phase 4 (optional): discrete-gradient + outer iteration ─► GCV-10 (nonlinear)
                         └─► sub-cycling derivation ─► GCV-20
@@ -99,7 +99,7 @@ Phase 1 closed 2026-11-28 (user decision; GCV-06 moved to Phase 3 §3e; 24-test 
 | D6 | GC equation form; ∂b/∂t | Littlejohn form (done in Phase 1). ∂b/∂t: **re-decided as D22** (2026-11-29) | Phase 2b |
 | D7 | Magnetization/∇\|B\| pair | **Re-decided as D19** (2026-11-29). The S₂ pair (option b) is adopted on uniform meshes. Option D/a, the earlier recommendation, fails the frozen GCV-04 (c) C3, (d1) and (d2) criteria a priori: the exact derivative of S₁ is only first-order accurate pointwise (`PHASE2_DESIGN.md` §5.2, `phase2_checks/gcv04_replica_options.out.txt`) | Phase 2a |
 | D8 | Electron polarization | Required (done in the response, Phase 1); polarization charge in Gauss, Phase 3 | Phase 3 |
-| D9 | Solver control | Residual check; P0 = local mass-block preconditioner first; H(curl)-multigrid-class preconditioner if the near-vacuum iteration counts require it (Appendix A.3) | Phase 3 |
+| D9 | Solver control | Phase 1b supplies true-residual monitoring and P0. Phase 3 certifies the residual and qualifies the periodic and bounded preconditioners separately under D38. | Phase 3 |
 | D10 | AVX `ProcessCell` | Keep the GC exit (done); port only if AVX production builds are required | any |
 | D11 | Physics GC cannot provide | Separate capabilities with data packages (collision operator, dust, surface sheath) | Phase 6 |
 | D12 | Electron sub-cycling | Derivation first (Phase 4); no code before the derivation is reviewed | Phase 4 |
@@ -108,7 +108,7 @@ Phase 1 closed 2026-11-28 (user decision; GCV-06 moved to Phase 3 §3e; 24-test 
 | **D15** | E^n at the push (polarization) | Store E^n in a dedicated corner buffer **when the deposit reads it** (start of `UpdateJMassMatrix`), so that the push uses exactly the deposit's E^n even if a boundary callback changes E afterwards (finding F25, review 2026-11-29). Exact everywhere and removes θ < 1, instead of reconstructing E^n from E^{n+θ} and E^{n+1}. **First Phase-2 work item** | Phase 2d |
 | **D16** | Transport geometry | R1 explicit midpoint (adopted 2026-11-28); R2 implicit midpoint only if a later gate requires it (replica: no gain at 3–5× cost) | done (review) |
 | **D17** | Full-orbit electron species for hand-off | (i) Lapenta α at global Δt, gyro-aliased but in the mass matrix today; or (ii) an AP mover with sub-steps, which needs a sub-cycling response derivation. Recommendation: (i) first as a mechanism test, (ii) for science | Phase 5 |
-| **D18** | GCV-06 v4 F5 form (§3e item 5; `GCV06_V4_PLAN.md` §9) | (a) per-quantity F5 with an a-priori bound under the existing support rule (recommended; weakens nothing). (b) support factor 3 for F5 only. (c) energy-norm structural criterion. (b) and (c) need explicit approval | before the GCV-06 v4 freeze (Phase 3) |
+| **D18** | GCV-06 v4 F5 | Accepted 2026-11-30, per-quantity F5 with an a-priori bound and the existing factor-ten support rule. An undecidable exclusion needs explicit user approval. | 3e |
 | **D19** (re-decision of D7) | GC B/M pair | **S₂ quadratic B-spline pair** (27 centres) for the GC B interpolant, its exact gradient and the centre-M deposit; J_M = c C₂ M. Uniform meshes only (typed exit otherwise). **Accepted by the user, 2026-11-29** (`PHASE2_DESIGN.md` §5) | WI-3 (2a) |
 | **D20** | GCV-01 definition after 2a | **GCV-01 v2.** Same fixture, cases, moment and guard criteria and thresholds. The option-E discrete oracle is replaced by the exact oracle of the new composition (A1′, A3′, A3″). Any centre deposit spreads the periodic sheet, so v1 cannot pass. **Accepted 2026-11-29** (§5.8.2) | first GCV-01 run on the WI-3 source |
 | **D21** | K1 contract with polarization | **K1 v2:** θ = 1 is accepted with polarization once the push reads the E^n snapshot. The kernel's θ < 1 check (`gc_implicit_response.h`) and the K1 case change with D15. The supported solver range is ½ ≤ θ ≤ 1 (the field step grows for θ < ½), enforced by a GC-build guard; θ > 0 is only the kernel's algebraic domain (design §3.3, third review). **Accepted 2026-11-29** (§3.3) | WI-1 (2d) |
@@ -127,13 +127,17 @@ Phase 1 closed 2026-11-28 (user decision; GCV-06 moved to Phase 3 §3e; 24-test 
 | **D35** | Marker identity for the GCV-18/GCV-23 subset references | A dedicated immutable test tag (optional particle-data field, set at creation, carried by the exchange), with a with/without-tag bitwise check; production tracking unchanged. **Accepted 2026-11-29** (third record; design O-13). **Amended by D37:** the tag is the persistent marker identifier | GCV-18, GCV-23 coding |
 | **D36** | Validation of a routable-remote injection endpoint | **Owner-side final validation:** the injecting rank routes the endpoint and forwards every geometrically routable remote attempt as pending; its own field check is a diagnostic and cannot stop the attempt (twenty-sixth review). Right after the particle exchange, before the boundary callback and the deposit, the owner repeats the field, D32 and response checks with its own fields, and its verdict is authoritative. No field exchange is added. **Accepted 2026-11-30** (fourth record; design §9.3) | G-2c, WI-7 (2c) |
 | **D37** | Persistent marker identifier (amends D35) | **One 64-bit particle-data field** for the Phase-5 gyrophase key and the D35 test tag: required with the hand-off, optional otherwise, registered only in builds that need it; set once from layout-independent data, carried by exchange and restart, inherited by children through the parent's identifier and the child index; the restart reader refuses a mismatched layout, through a field-specific schema discriminator and not the record length alone (twenty-sixth review; design §9.7). **Accepted 2026-11-30** (fourth record) | WI-7 (the field), Phase 5 (the rule in detail) |
+| **D38** | Preconditioner classes | Accepted 2026-11-30. Periodic first, convergence to each declared τ within its budget. Bounded target ≤ 100 operator applications per solve. Select each candidate from production matrices at G-3c. | 3c |
+| **D39** | Species displaced with GC electrons | Provisionally accepted: full-orbit ions. Compare GC displacement in a controlled fixture and measure transport. Confirm at G-3a. | 3a |
+| **D40** | Boundary condition for the correction potential | Provisionally accepted: pinned boundary-cell layer. Test the proposed consistent standalone gradient, first-layer response, component anchoring and unmasked physical residual. Confirm at G-3a. | 3a |
+| **D41** | Reduced-c study | Accepted 2026-11-30. Defer GCV-13 B until requested by an application. | Future application |
 | **D27** | GCV-10 acceptance structure | **Channel closure:** exact-channel identities, closure against the predicted remainders, and orders per remainder. The total-order criterion "≥ 1.8" is not supported a priori, because the betatron remainder is ≥ 0 every step and the polarization model has a Δt-independent defect. **Accepted 2026-11-29** (§8.2) | GCV-10 freeze |
 
 ### 1.4 Criteria for removing the D1 guard
 The guard (`ECSIM::CheckGuidingCenterCouplingAllowed`) stays until **all** of the following PASS on one source revision, each with registered artifacts:
 - Phase 1: K1 v2 and GCV-01 v2, which **supersede** K1 and GCV-01 on the release candidate (the v1 results stay on record as historical evidence and do not count toward release), GCV-03/05, GCV-04, plus the 24-test regression;
 - Phase 2: GCV-02, GCV-10 (semi-implicit), GCV-12 (with its fixture qualification SLAB-EQ), GCV-17, GCV-19, GCV-22 (added by the user decision of 2026-11-29, edit E-9), and GCV-24 for the multi-rank bounded class below;
-- Phase 3: GCV-11 (no silent non-convergence), GCV-14 (Gauss residual bounded) and **GCV-06 v4** (§3e; moved from Phase 1 by the user decision of 2026-11-28).
+- Phase 3: GCV-11 v3 (certified solves), GCV-14 C (Gauss residual bounded after M and G-3a) and **GCV-06 v4** (§3e; moved from Phase 1 by the user decision of 2026-11-28).
 
 After removal, the guard message is replaced by a run-manifest record that names:
 - the GC model version;
@@ -434,61 +438,23 @@ Common to all cards:
 
 ## 3. Phase 3 — field-solve robustness and charge
 
+Formal entry requires same-source Phase-2 qualification and user go-ahead. The analytical derivations, oracle development and matrix-evaluation harness may proceed as development work under the detailed design. [Entry conditions and dependencies](PHASE3_DESIGN.md#22-what-may-start-before-phase-2-closes)
+
 ### 3a. Gauss's law with GC and polarization charge (F8)
 
-ECSIM is not charge-conserving, so Gauss's law drifts. The GL-ECSIM correction of Chen & Tóth 2019 (J. Comput. Phys. 386, 632; verified in this session) corrects particle positions so that the Gauss residual is removed. Today AMPS enables it only with the FLUID coupler (`CheckDivECorrectionSupported`).
+Measure the discrete Gauss defect before enabling the standalone particle-position correction. D29 uses the actual full-orbit ion positions and guiding-centre electron positions, including their polarization displacements. Deposit each represented charge once. The Phase-2 path-sum, reservoir and initial-load derivations specify the charge at births and along partial trajectories. [Phase-2 derivations](PHASE2_DERIVATIONS.md#g-2c-discrete-polarization-displacement-and-inlet-limits)
 
-Extension to GC markers (Gaussian units; decision D29, 2026-11-29; the markers carry the polarization displacement):
+**GCV-14 M.** Use Gaussian units internally (electric field in statV/cm, lengths in cm and charge in statC/cm³). At fixed Eⁿ⁺¹, use old and new charges from the two bracketing half steps. Record Rγ = div_h E − 4π[(1−γ)ρ_old + γρ_new] and R½ = Rγ + 4π(γ−½)(ρ_new−ρ_old). The legacy Poisson RHS is Rγ/γ with γ = 0.51. Keep raw boundary-layer records before the legacy zeroing. With corrCoeff = 0, keep three consecutive half-step charges and pair the two-push centred difference with the current assembled in the intervening solve. Close the change of R½ against the sum of those defects, the signed −div_h(b−A x̂)/θ, and the signed divergence of the rounded field-update defect. In Gaussian units the latter uses E_conv(E_storeⁿ⁺¹−E_storeⁿ)−x̂/θ, with the original solver unknown x̂. Average the two pushes’ event and relocation records consistently, and separately account for constrained field rows and callbacks at bounded faces. The one-push quantity diagnoses transport. [Measurement contract](PHASE3_DESIGN.md#44-p3-wi-2-the-measurement-stage-no-particle-is-moved)
 
-```
-rho_i       = sum_i q w S(x_i)                  (full-orbit ions at their positions)
-rho_markers = sum_e q w S(X_e)                  (GC markers at their actual positions, which include the v_pol displacement)
-Gauss:      div E = 4 pi (rho_i + rho_markers)            residual R = div_h E - 4 pi (rho_i + rho_markers)
-```
+**G-3a and GCV-14 C.** Until qualification, guard the production GC correction and exercise experimental variants only in declared test configurations. Derive the actual charge-deposit response to the potential and verify its reduction of both residuals. Check periodic net charge against the event ledger before projecting the compatible RHS, then fix the potential gauge. Use the current correcting-species charge, gather it to the marker with the deposit weights, and test the density limiter, clipping, routing and particle preservation. At G-3a calibrate axial, oblique and boundary-layer gains using the measured markerwise strengths, their spatial distribution, mode leakage and forced pre/post residuals. Freeze the gain and residual envelopes before scoring independent loadings against the physical ceilings. The (π,π,π) steady multipliers assume coherent forcing and constant strength. Test the finite-duration response on noisy loadings. Under the standalone D40(a) candidate keep the solved Dirichlet values when taking the gradient, test first-layer response and component anchoring, and compare with the legacy mixed fill. Compare provisional ion-only correction (D39) with the GC alternative and with the ion-density evolution in a paired uncorrected run. Preserve both physical residuals and separate ion transport/heating from the instantaneous correction energy W_GL recorded in GCV-10. Confirm D39/D40 from measurements at G-3a. [Correction contract](PHASE3_DESIGN.md#45-p3-wi-3-the-correction)
 
-The earlier form ∇·(E + 4πP_pol) = 4π(ρ_i + ρ_gc), with a separately deposited P_pol, is **retired**: it would count the polarization displacement twice (design §9.5, §12). Before the correction is designed, two things are measured (fourth review):
-- the actual path sum of the polarization displacement, which does not telescope in general (K_n = (m/(q|B|²))(I − bb), the sampling point and the boundary field levels vary; design §9.5);
-- the discrete continuity defect of the GC markers. The mover transports with V_t(X*), while the current ECSIM uses comes from V̄ at X^{n+1/2}. So Δρ from the actual marker end points and −Δt div_h J of the deposited current differ, in addition to ECSIM's known non-conservation for full-orbit particles. GCV-14 reports it per species and step (design §12).
+### 3b. Convergence control (F9, GCV-11)
 
-**Correction.** Solve for a correction potential with the residual as source, then displace the markers:
-- full-orbit ions as in GL-ECSIM;
-- GC markers by δX ∝ −∇φ_c along all directions.
-
-The displacement is a numerical correction, not drift-kinetic motion, and its size is bounded by the residual.
-
-**Open questions** (derivation before coding):
-0. **Does a separate P_pol belong in Gauss's law at all?** **Decided 2026-11-29 (D29): no.** Markers carry v_pol, and Gauss's law is ∇·E = 4π(ρ_i + ρ_markers); the formula above is superseded, and the derivation precedes G-2c. (Design O-12, second review 2026-11-29.) The Phase-1 markers are displaced by v_pol: the transport velocity contains P(E^{n+θ} − E^n). Their deposited charge therefore already carries the polarization displacement, and the Gauss form above would count it twice. The derivation must decide between "markers carry v_pol, no P_pol in Gauss" and "markers without v_pol, P_pol in Gauss" before the rest of 3a is designed.
-1. *(Superseded by D29: no separate P_pol.)* The GC markers are displaced by the correction like any other marker; how the correction interacts with the polarization displacement already carried by the markers is part of the D29 derivation.
-2. The energy change caused by the correction must be accounted for in GCV-10.
-3. Standalone boundary conditions (periodic, Dirichlet, Neumann) for the correction potential.
-
-**Prerequisite:** F15. The current `q_I` uses `charge_conv`, which is inconsistent with `si2no_q` for non-default factors.
-
-**Prerequisite: an explicit SI-to-Gaussian contract for the divE correction** (fifth review). F15 fixes the charge conversion but not a dimensional mismatch in the existing path:
-- `ComputeDivE` differences the stored electric field (SI V/m in SI builds) over cell sizes in centimetres (dx·`length_conv`);
-- `ComputeNetCharge` deposits `q_I` (statC) into cells whose size is taken in metres (no `length_conv`);
-- `PoissonUpdateRhs` combines −4π·(net charge) and divE directly.
-
-In NORM every factor is 1 and the path is consistent; in SI it is not. Before the particle correction is tested, both operands are put in one unit system (Gaussian: E·E_conv over cm, charge in statC per cm³). The residual is then verified with a manufactured field and charge density in matched SI and NORM builds, with the same physical fixture and exact expected values. The SI divE path has never run: today it is enabled only with the FLUID coupler, which is NORM.
-
-**Files:** `pic_field_solver_ecsim.cpp` (divE path, `PoissonUpdateRhs`, `CheckDivECorrectionSupported`, net-charge routines), the GC marker charge deposit (no P_pol deposit, D29), the continuity-defect measurement, `ecsim/` stencils for div. Gate: GCV-14.
-
-### 3b. Convergence control (F9; GCV-11)
-
-**Status 2026-11-28: implemented in Phase 1b** (`src/pic/ecsim/README.md` §5; GCV-11 v2 PASS). Implemented: true residual, restart by iterative refinement, residual policy and `LinearSolverReport`. **Remaining here:** the automatic floor rule below (τ ≥ C·κ_est·ε, from a κ estimate), which today is applied by each test's a-priori τ rule.
-
-- **True residual:**
-  - after `Solve`, compute r = b − A x with one extra matvec in `srcInterface/LinearSystemCornerNode.h` (AMPS side; the SWMF library is untouched);
-  - record ‖r‖/‖b‖ and the iteration count per step in the run manifest;
-  - classify a step as ERROR when ‖r‖/‖b‖ > τ, with τ declared per run.
-- **Attainable precision.** GCV-05 C4 found unpreconditioned GMRES stalling at 1e-14 to 3.8e-13. The replica (A.3) gives κ·ε of the same order for that operator. Rules:
-  - τ must be declared ≥ C·κ_est·ε with C ≥ 10;
-  - κ_est from a cheap estimate (a few Lanczos/Arnoldi steps, or the analytic uniform-plasma bound of A.3);
-  - a requested τ below that floor is a configuration ERROR, not a silent pass.
+Phase 1b supplies the recomputed residual, iterative refinement, residual policy and solver report (GCV-11 v2). Phase 3 uses compensated Dot2 for the first certification pass on the original assembled system. Use the solver unknown returned after undoing right preconditioning and enclose row evaluation, global norms and reduction error. Accept an upper endpoint ≤ the declared τ, apply the non-convergence policy for a lower endpoint > τ, and refine an overlapping interval or report it uncertified. Handle zero RHS explicitly. Add the production record and the compatible gauge-fixed Poisson check. Keep scan counts separate from GCV-25’s class-specific performance gate. A forward-error claim additionally needs an inverse bound. [Solver contract](PHASE3_DESIGN.md#32-certifying-the-residual-of-the-original-assembled-system)
 
 ### 3c. Preconditioning at true c (D9)
 
-**Replica sizing** (A.3, uniform plasma Fourier symbols, true c, θ = ½, nominal regimes):
+**Lumped-mass replica sizing** (A.3, uniform plasma Fourier symbols, true c, θ = ½, nominal regimes):
 
 | Regime | n/n0 = 1: κ(L) | spread(P0⁻¹L) | n/n0 = 10⁻³: κ(L) | n/n0 = 0 (vacuum): κ(L) |
 |---|---|---|---|---|
@@ -500,22 +466,15 @@ In NORM every factor is 1 and the path is consistent; in SI it is not. Before th
 - Including the curl-curl stencil diagonal (P1) did **not** help in any case; at Enceladus density it was worse (spread 2.2e3).
 
 **Interpretation:**
-- In dense plasma the GC response dominates, and the operator is well conditioned at the Moon.
+- In this lumped model the two dense Moon matrices are well conditioned. With the consistent mass symbol on the uniform Moon solar-wind replica, P0 needs 111 applications for the expected uniform-offset loading and exhausts 2000 for a cell-centre quiet lattice. Use the actual species, positions and off-diagonal response to size the periodic GCV-06 solve.
 - In near-vacuum, the lunar wake core, L → I + (θcΔt)²∇×∇× with κ ≈ 1 + 4(θcΔt/h)². No point-block preconditioner helps.
 
 **Measured in Phase 1b (2026-11-28).** P0 is implemented as `BlockJacobiMass`.
 - It was adequate for GCV-05 v3 (uniform dense GC plasma).
 - On the GCV-06 quiet-start whistler fixture it was **worse** than no preconditioner (v3b): the mass symbol nearly vanishes at the x/y Nyquist modes of the 1-ppc lattice.
-- Every |Ω_e|Δt ≥ 10 GCV-06 case (except r10 k0.3 w10) did not converge within 4 × 1000 iterations without it.
+- At |Ω_e|Δt = 10 the GC r10 k0.1 w10 and r10 k0.3 w10 runs converged unpreconditioned. In the full v3 gate-relevant set, 16 of 46 runs exhausted the budget of four calls of 1000 iterations.
 
-The curl-curl-class preconditioner of step 3 is therefore **required** (no longer conditional) for GCV-06 v4 (§3e).
-
-**Plan:**
-1. P0 (right-preconditioning in the AMPS matvec wrapper): cheap, and effective where n is high. Done in Phase 1b.
-2. Measure GCV-11 iteration counts on a density-hole (wake-like) configuration.
-3. If the counts exceed a declared target, implement a preconditioner for the shifted curl-curl operator. Candidates: geometric multigrid, or an auxiliary-space (H(curl)) method. Those references are standard literature, **not verified in this session**; a literature check comes before the design.
-
-The iteration-count target is a **user decision**; suggested starting point ≤ 100 matvecs per solve at production resolution.
+**G-3c and GCV-25.** Freeze representative production matrices and RHS, compare candidates per class and present the choice at G-3c before production implementation. For the compact uniform periodic vacuum operator the real-space numerator is r − a² grad(div r) with dimensionless derivatives. Test longitudinal, transverse, constant and Nyquist modes against the assembled rows. The gradient vanishes at 46 Nyquist wave vectors plus the constant on 16³. Evaluate C3 first for periodic GCV-06, using its actual quiet-start symbol and C1 as a baseline. Verify the sub-lattice translation symmetry for the Fourier reference inverse and the compatibility of any auxiliary space for bounded rows. Ordinary right-preconditioned GMRES requires a fixed linear map. Record setup, memory, communication, applications and certified original-system residuals. Periodic GCV-25 must meet every whistler case’s τ and budget. The separate D38 bounded target is ≤ 100 operator applications per solve. The matrices, replica comparisons and reference rules are in the design. [Preconditioner qualification](PHASE3_DESIGN.md#55-route-decision-d38-accepted-2026-11-30)
 
 ### 3e. GCV-06 v4: F5 redesign and whistler re-run (moved from Phase 1, user decision 2026-11-28)
 
@@ -528,7 +487,7 @@ The iteration-count target is a **user decision**; suggested starting point ≤ 
    - 2f changes the summation order (WI-4 caching).
 
    The preconditioner then changes how solver error enters. An F5 design calibrated before those changes would not apply to the source it gates.
-3. **Rules.** A v4 definition must be declared and frozen before any v4 run (AGENTS.md). It must not be derived from the v3 acceptance results, because that would amount to tuning the fixture after a failure. The calibration below therefore uses separate, declared calibration runs on the Phase-3 source.
+3. **Freeze order.** Before calibration, freeze the calibration cases, evidence rules, thresholds and amplitude-selection algorithm. Before acceptance, freeze the derived window, exact amplitudes, source hashes, decisions on exclusions and disjoint membership. Retain the v3 results.
 
 **Preparation that may start earlier, without production changes:** the floor model and its tools (items 1–2), on the Phase-1 source, as development information only.
 
@@ -542,24 +501,16 @@ The iteration-count target is a **user decision**; suggested starting point ≤ 
    - H6, the Phase-3a GL correction.
 
    Plan §3, §5.
-2. **A-priori floor model.** Propagate the identified rounding injections through the exact full-grid one-step propagator (a block-circulant extension of `full_grid_symbol`), with Monte Carlo, to get the floor Φ_q(N) and the relative part R_q. New self-tests V14–V18. Plan §6.
+2. **A-priori F5 bound.** Propagate deterministic per-channel errors to every measured step through the full coupled dynamics. Certify a positive denominator per quantity. Independent-rounding Monte Carlo and calibration fits diagnose scaling. [Whistler error model](GCV06_V4_PLAN.md#61-formulation)
 3. **Calibration set** (declared; gated Phase-3 source; no acceptance criterion evaluated): 114 runs at ε ∈ {1e-6, 1e-5, 1e-4} (E-only also 1e-3), NORM and SI.
    - Zero-amplitude runs are a **structural check only**: at ε = 0 the fixture is exactly static, so its non-uniformity must be exactly 0. The floor appears only for ε > 0. This corrects the "null run gives the amplitude-independent floor" wording of the first version of this section.
-   - Model validation: within a factor 3; otherwise an empirical envelope (oracle level 5, labelled).
+   - Compare calibration to the certified envelope and preserve violations. A percentile or empirical inflation factor alone cannot qualify a case.
    - Plan §7.
 4. **Amplitude window per case**, under the existing support rule (bound ≤ threshold/10):
-   - ε_min = max_q Φ_q/(s_q(T5/10 − R_q)) from F5;
-   - ε_max from the F3, F4, S2 and F1 bounds, with C2 re-derived on the Phase-3 source;
-   - ε* = √(ε_min ε_max), off the calibration grid;
-   - an empty window means the case is undecidable a priori: listed before the run, run as information, excluded only with the user's approval.
-   - A feasibility illustration with v3 numbers (not a v4 input) shows empty windows for the GC |Ω_e|Δt = 10 classes and for pol-OFF E-only, and open windows at |Ω_e|Δt ≤ 1.
-   - Plan §8.
-5. **F5 form, decision D18** (plan §9):
-   - (a) per-quantity, support rule 10 (recommended; weakens nothing);
-   - (b) support factor 3 for F5 only (a rule change);
-   - (c) energy-norm structural criterion (a criterion change).
+   - Intersect the allowed amplitudes of all applicable F1/F3/F4/S2 and per-quantity F5 bounds, across the required layouts. Retain both interval edges, the 1.2 width ratio and the calibration separation. Verify the final represented amplitude against every inequality after any off-grid shift.
+   - Declare unsupported cases before acceptance. Run them as information. Exclusion requires user approval.
+5. **D18(a), accepted 2026-11-30.** Use the original per-quantity F5 threshold and support factor ten.
 
-   (b) and (c) need explicit approval.
 6. **v4 definition and campaign** (plan §11–12):
    - the Phase-3 preconditioner;
    - the τ rule recomputed;
@@ -568,12 +519,12 @@ The iteration-count target is a **user decision**; suggested starting point ≤ 
 
    Keep the v3 results unchanged. Everything else (thresholds, criteria, case grid, step counts, oracles) is unchanged.
 
-**Gate.** GCV-06 v4 PASS: every gated criterion of v3 §8/§14 (F1, F3–F7, B1, L1, S-type), with thresholds unchanged, on every decidable acceptance case.
+**Gate.** GCV-06 v4 PASS: every gated criterion of v3 §8/§14 (F1–F7, B1, L1, S-type), with thresholds unchanged, on every decidable acceptance case.
 
 **Predecessors:**
 - GCV-05 (re-run on the Phase-3 source, with the gate scope declared for that campaign);
-- GCV-11;
-- the §3c preconditioner;
+- GCV-11 v3;
+- GCV-25 for the periodic class;
 - the Phase-2 gates that change the operator (GCV-02, GCV-17, GCV-19).
 
 **Effort (estimate):** 6–10 agent-days in total (plan §14):
@@ -587,13 +538,14 @@ The iteration-count target is a **user decision**; suggested starting point ≤ 
 
 | Card | Purpose | Oracle | Proposed acceptance | Predecessors |
 |---|---|---|---|---|
-| GCV-07 | Lower-hybrid oscillation (k⊥B electrostatic) and injection moments | analytic ω_LH for full-orbit cold ions + GC electrons with polarization; drifting-Maxwellian moments | ω within 2%; moments within 3σ | GCV-06, GCV-18 |
-| GCV-08 | Thermal noise / finite-grid heating | energy budget (GCV-10); fluctuation spectrum reported | Δx/λ_De ∈ {1, 10, 100}: no secular heating beyond the GCV-10 budget over ≥ 10⁴ steps | GCV-10 |
-| GCV-09 | Ion acoustic with electron Landau damping along B | kinetic dispersion (plasma dispersion function Z), independent root finder | T_e/T_i ∈ {1, 5, 10}; frequency and damping within max(5%, 3σ) for k v_te Δt ≤ a declared limit; the limit itself is reported | GCV-05 |
-| GCV-06 v4 | Whistler k ∥ B0 re-run with the F5 redesign (§3e) | exact discrete propagator (oracle A), continuum dispersion (B1), a-priori floor model | v3 criteria and thresholds unchanged; amplitude window and decidability declared before the run; every acceptance case converged | GCV-05 (Phase-3 source), GCV-11, §3c preconditioner, GCV-02/17/19 |
-| GCV-11 | Solver control | true residual | residual ≤ τ every step, else ERROR; iteration counts vs ω_peΔt, Ω_eΔt, cΔt/Δx, density hole (reported; target per D9) | — |
-| GCV-13 | SI vs NORM; c_sim | physics invariance | identical dimensionless observables to round-off-scaled tolerance; c_sim trend reported | 2e |
-| GCV-14 | Gauss residual control | discrete Gauss residual | residual bounded at a declared level with the correction; the correction's energy change within the GCV-10 budget | 3a, GCV-10 |
+| GCV-07 | Lower-hybrid branch across B | Coupled discrete electromagnetic symbol, cold Maxwell root and electrostatic limit | Retain the 2% electrostatic frequency check for polarization ON. At kc/ω_pe = 40 and ω_EM Δt = 0.05 the midpoint and finite-c shifts together use up to 0.0521% of the 0.2% support budget. Include spatial, loading, fit and solve errors. Compare the separately sized polarization-OFF control with its discrete electromagnetic oracle and resolve the declared ON/OFF separation. Before the physics freeze, run the actual perpendicular fixture at both S_e values and for the separately sized OFF control. Record work and the achieved certified residual against the predeclared allowances. | GCV-05, GCV-06 v4 (includes GCV-11 v3 and periodic GCV-25), and the [GCV-07 solver pilot](PHASE3_DESIGN.md#71-test-card-gcv-07-roadmap-label--lower-hybrid-oscillation) |
+| GCV-08 | Finite-grid heating over ≥ 10⁴ steps at Δx/λ_De ∈ {1, 10, 100} | GCV-10 channels and independently evaluated species thermal energies | Meet closure and separately reviewed physical heating limits with uncertainty. | GCV-10, GCV-14 M, also C when correction is ON |
+| GCV-09 | Ion acoustic, T_e/T_i ∈ {1, 5, 10} | Maxwellian kinetic and discrete roots, Boltzmann-electron negative control | Retain max(5%, 3σ) with a separate pre-run precision/power prerequisite and frozen k v_te Δt range. | GCV-05 |
+| GCV-06 v4 | Parallel whistler (§3e) | Discrete propagator, continuum dispersion, per-observable F5 certificate | Original thresholds on every gate member, certified amplitudes and solver convergence. | GCV-05, GCV-11 v3, periodic GCV-25, Phase-2 operator gates on the same source |
+| GCV-11 v3 | E and Poisson solver control | Independent residual enclosure and exact controls | Certify declared τ, type unresolved/non-converged cases, verify records. | GCV-11 v2 |
+| GCV-13 | Unit invariance (A), reduced-c sensitivity (B) | Matched physical fixtures | A has its Phase-2 scope. B deferred by D41. | 2e for A |
+| GCV-14 M/C | Gauss measurement, then correction | Independent charge, solve-current and event ledgers, two residuals, displacement and W_GL | M closes the signed two-push R½ increment including the solve residual and the signed stored-field update defect. C qualifies mode and boundary-layer gains, both residuals, species redistribution, validity and energy. | WI-2, GCV-10, GCV-19, GCV-11 v3 residual capture. C also needs M and G-3a |
+| GCV-25 | Preconditioner qualification by class | Original-system residual and independently bounded reference solution | Meet D38’s class target and solution bound even where the unpreconditioned baseline exhausted its budget. | G-3c, D38, GCV-11 v3 |
 
 ---
 
@@ -814,7 +766,7 @@ With the amended GC → FO map of D31, the μ that this map recovers per particl
 - **Unit-level kernels** (e.g. discrete-gradient helpers, monitor quantities) go into the `src/test` registry with complete registration: manifest, inventory, traceability, catalog, harness pins.
 
 ### 7.2 Regression gates for every production change
-1. The 24 nightly ECSIM tests, with **byte identity of the NORM full-orbit outputs** against the archived baseline (`test_output/ecsim_regression/baseline_outputs/`, to be archived after Phase 1). Two Periodic-BC tracker `.pt` files are excluded; they are nondeterministic run to run, as shown pristine-vs-pristine.
+1. Run every current `pic-field-solver` Table entry (26 at merge `1bae220`) with its existing criterion. Retain byte comparisons of the NORM full-orbit products against the applicable reviewed baseline, including refreshed four-rank references at SWMF_data `4688952`. The two nondeterministic periodic tracker `.pt` exclusions remain as documented. [Merge baseline](../../test/STATUS.md)
 2. GCV-01, GCV-03a, GCV-04, GCV-05, GCV-11, and every later GCV card that is already PASS.
    - GCV-06 v3 is run as **information** until v4 passes: the 26 v3 gate members that passed should still pass, and the F5 values are reported.
 3. The `src/test` suites: deposition, K1, ECSIM operators and boundaries, field solver, harness.
@@ -859,11 +811,12 @@ For every change:
 | 6 | WI-5: 2b ∂_t b A2 (D22) + G-2b + GCV-17 | 3–4 |
 | 7 | WI-7: 2c injection (D26) + G-2c + GCV-18 | 3–4 |
 | | Phase-2 total (`PHASE2_DESIGN.md` §2.3) | 19–28 |
-| 8 | 3b residual check + GCV-11; 3c P0 (done in Phase 1b; remaining: the automatic τ-floor rule) | 0.5–1 |
-| 9 | 3a Gauss/GL for GC + GCV-14 (derivation first) | 4–6 |
-| 10 | GCV-07, GCV-08, GCV-09, GCV-13 | 4–6 |
-| 11 | 3c multigrid-class preconditioner (required for GCV-06 v4, §3c) | 5–10 |
-| 11a | 3e GCV-06 v4: identification, floor model, calibration, window, v4 definition and campaign (`GCV06_V4_PLAN.md`) | 6–10 |
+| 8 | P3-WI-1, residual certification, E/Poisson records and GCV-11 v3 | 1–1.5 |
+| 9 | P3-WI-2/3, Gauss measurement then G-3a and correction | 2–3 + 3–4 |
+| 10 | P3-WI-7, GCV-07/08/09 after their respective predecessors | 4–6 |
+| 11 | P3-WI-4/5, G-3c selection then GCV-25 per class | 2–3 + 3–10 |
+| 11a | P3-WI-6, GCV-06 v4 after periodic GCV-25 | 6–10 |
+| | Initial Phase-3 estimate, excluding deferred GCV-13 B. Re-estimate after derivation/selection. | 21–38 |
 | 12 | Phase 4 (optional) | 10+ |
 | 13 | Phase 5 monitor + GCV-15 | 2–3 |
 | 14 | Phase 5 hand-off (D17) + GCV-21, GCV-16 | 8–15 |
@@ -878,11 +831,14 @@ For every change:
 | F3 field time levels | GC path uses L1 (explicit levels); legacy accessors remain for diagnostics | Phase 1 (GC); 2e documents the legacy accessors | GCV-04 |
 | F4 legacy dispatcher | ECSIM routes GC to the implicit push; legacy kept for non-ECSIM applications | Phase 1 | GCV-04/05 |
 | F6 polarization | in the response (Phase 1); polarization charge open | Phase 3 | GCV-06, GCV-07, GCV-14 |
+| P3-F1–F8 | Measurement and correction contracts defined in Phase-3 design §§3–4. Operator, boundary, unit and transport qualification outstanding. | 3a/3b | GCV-11 v3, GCV-14 M/C |
+| P3-F9–F13 | Compact periodic symbol, residual enclosure and class-specific solver selection specified. Production-matrix gates outstanding. | 3b/3c | GCV-11 v3, GCV-25 |
+| P3-F14–F17 | Wave/noise contracts, whistler coverage, deferred GCV-13 B and roadmap reconciled. Linked qualification outstanding. | 3d/3e | GCV-06 v4, GCV-07/08/09 |
 | F8 Gauss only for FLUID | open | Phase 3 | GCV-14 |
 | F9 GMRES unpreconditioned / unchecked | partly closed in Phase 1b: residual check, restart and P0 done; a preconditioner effective at \|Ω_e\|Δt ≥ 10 is open | Phase 3 (3c) | GCV-11, GCV-06 v4 |
 | F22 reported GMRES residual ≠ true residual | closed in Phase 1b as a detection problem (true residual after every solve) | Phase 1b | GCV-11 |
 | GCV-06 F5 at small amplitude (round-off floor, pol-OFF normaliser; proposal §16.3) | v3 FAIL on record; moved by the user decision of 2026-11-28 | Phase 3 (3e) | GCV-06 v4 |
-| F10 reduced c | D2 pending | Phase 2e / 3 | GCV-13 |
+| F10 reduced c | SI/true c under D2. Sensitivity study deferred under D41. | Upon application request | GCV-13 B |
 | F11 ∇B not adjoint to the deposit | open; route D19 (S₂ pair) | Phase 2a (WI-3) | GCV-02, GCV-10 |
 | Option-E O(h) energy-exchange mismatch (new in this roadmap) | open | Phase 2a | GCV-02 |
 | F12 silent zero-B / validity | typed exits now; monitor open | Phase 5 | GCV-15 |
@@ -909,7 +865,7 @@ For every change:
 | D6 (∂b/∂t route) | re-decided as D22 | 2b | GCV-17 |
 | D7 | re-decided as D19 | 2a | GCV-02/04/10 |
 | D8 | done (response); charge in Phase 3 | 3a | GCV-14 |
-| D9 | P0 then measured | 3c | GCV-11 |
+| D9 | Phase 1b control/P0 plus D38 class-specific qualification | 3b/3c | GCV-11 v3, GCV-25 |
 | D10 | GC exit in AVX (done) | — | compile |
 | D11 | capability gaps | Phase 6 | application roadmaps |
 | D12 | derivation first | Phase 4 | GCV-20 |
@@ -918,7 +874,7 @@ For every change:
 | D15 | recommendation: E^n buffer | 2d | GCV-19 |
 | D16 | R1 adopted | done | GCV-04 |
 | D17 | (i) then (ii) | Phase 5 | GCV-21 |
-| **D18** (new) | GCV-06 v4 F5 form: (a) per-quantity with an a-priori bound (recommended), (b) support factor 3, (c) energy norm | 3e | GCV-06 v4 |
+| **D18** | Accepted per-quantity F5, factor-ten support | 3e | GCV-06 v4 |
 | D19 S₂ pair | accepted 2026-11-29 | 2a (WI-3) | GCV-02, GCV-01 v2, GCV-04 |
 | D20 GCV-01 v2 | accepted 2026-11-29 | 2a (WI-3) | GCV-01 v2 |
 | D21 K1 v2 | accepted 2026-11-29 | 2d (WI-1) | K1 v2 |
@@ -995,4 +951,4 @@ Location: `src/pic/gyro/proposal_checks/roadmap_checks/`. Hashes are in `SHA256S
 
 **A.3 `preconditioner_spectrum.py`.** Fourier symbols of I + (θcΔt)²K + 4πθΔt(M_e + M_i) on a 16³ periodic grid, uniform B, Phase-1 GC response, ions with α ≈ I. Nominal regimes of the proposal Table 2 at true c. The values are in the §3c table.
 - The κ·ε estimate for the dense Enceladus case (7.8e-13) is of the same order as the GMRES floor observed in GCV-05 C4.
-- Limitations: uniform plasma; k-space symbols of the composed curl, not the production curl-curl stencil; non-normal operator, so the eigenvalue spread is indicative only.
+- The compact composed curl is exact in the uniform periodic interior at corrCoeff = 0. The plasma mass in A.3 is lumped. Neither this approximation nor the eigenvalue spread of a non-normal operator determines iteration counts on a production loading.

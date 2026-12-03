@@ -16,11 +16,11 @@ Q = -float.fromhex('0x1.fffffffffffffp-1')
 RHO = 1 / 64
 
 
-def plan(beta, step, seeds):
+def plan(beta, step, seeds, rho_over_h=RHO):
     # Code length is one cell. T_parallel = pmean/n and beta=8*pi*pmean/B0^2.
     pmean = beta * B0**2 / (8 * math.pi)
     omega0 = abs(Q) * B0 / M
-    speed = RHO * omega0 * math.sqrt((1-beta*A)/(2*(1+A)))
+    speed = rho_over_h * omega0 * math.sqrt((1-beta*A)/(2*(1+A)))
     density = pmean / (M * speed**2)
     dt = step / omega0
 
@@ -88,6 +88,15 @@ def plan(beta, step, seeds):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--out', required=True, type=Path)
+    cli.add_argument('--beta', action='append', type=float)
+    cli.add_argument('--omega-dt', action='append', type=float)
+    cli.add_argument('--rho-over-h', type=float, default=RHO)
     args = cli.parse_args()
-    data = [plan(beta,step,8) for beta in (.01,.05) for step in (.2,.1,.05)]
+    betas = args.beta or (.01, .05)
+    steps = args.omega_dt or (.2, .1, .05)
+    if not 0 < args.rho_over_h*K <= .01 or any(not 0 < beta*A < 1 for beta in betas):
+        cli.error('rho_e/L must be in (0, 0.01] and beta*a in (0, 1)')
+    if any(not 0 < step <= .2 for step in steps):
+        cli.error('use reference cyclotron steps in (0, 0.2]')
+    data = [plan(beta, step, 8, args.rho_over_h) for beta in betas for step in steps]
     args.out.write_text(json.dumps(data,indent=2)+'\n')

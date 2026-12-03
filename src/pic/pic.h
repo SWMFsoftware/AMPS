@@ -80,6 +80,7 @@
 
 #include "units/pic_units_normalization.h"
 #include "ecsim/particle_units.h"
+#include "ecsim/filter_library.h"
 #include "parallel/parallel_affinity.h"
 
 using namespace std;
@@ -10582,6 +10583,34 @@ namespace FieldSolver {
     namespace Electromagnetic {
         //Energy conserving field solver (same as used in the IPIC3D)
         namespace ECSIM {
+
+          namespace SpatialFilter {
+            // Collective opt-in before the first deposit. The combined compact
+            // pilot keeps the original Maxwell field representation.
+            void EnableCombinedCompact();
+            // Fixed-grid prototype. Exclude the outer band and optionally
+            // a stationary box (mesh coordinates) expanded by the same band.
+            void EnableInteriorMatched(int guardCells,const double* boxMin=nullptr,const double* boxMax=nullptr);
+            // Truncate the two staggered filter graphs between indices N-1
+            // and 0 along axis on a physical periodic grid. Both adjacent
+            // rows stay active. There is one canonical electric site at 0.
+            void EnablePlaneSeamMatched(int axis);
+            bool IsEnabled();
+            // Spatially varying arms require the ordered magnetic transpose
+            // c C^T F_B^T and the native-plus-correction mass assembly.
+            bool IsInteriorMatched();
+            // These accessors select the filtered particle inputs for the
+            // requested production field level. Null means the pilot is off.
+            const double* Electric(const char* associatedData,int offset);
+            const double* Magnetic(const char* associatedData,int offset);
+            // Gaussian current densities at the most recently solved midpoint.
+            // Raw means before the adjoint scatter, with the filtered gather.
+            bool RawMidpointCurrent(Mesh::cDataCornerNode* corner,double current[3]);
+            bool FieldVisibleCurrent(Mesh::cDataCornerNode* corner,double current[3]);
+            // Row-major unscaled diagonal block (F^T M F)_{gg}.
+            // Available after assembly when a block preconditioner is selected.
+            bool MassDiagonal(Mesh::cDataCornerNode* corner,double block[9]);
+          }
 
           //stencils
 	  namespace Stencil { 

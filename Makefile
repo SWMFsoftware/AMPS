@@ -12,7 +12,7 @@ OPENMP=off
 EXTRACOMPILEROPTIONS= 
 
 #extra linker options specific for fortran and c++ linker
-EXTRALINKEROPTIONS_F= 
+EXTRALINKEROPTIONS_F=-lmpi++
 EXTRALINKEROPTIONS_CPP= 
 
 #Compiling with the CCMC's Kameleon
@@ -122,7 +122,7 @@ CWD=${MYDIR}
 
 AMPSLINKLIB= 
 
-EXTRALINKEROPTIONS=
+EXTRALINKEROPTIONS=./share/lib/libSHARE.a
 
 ifeq ($(LINK_SWMF_SHARED_LIB),on)
 	AMPSLINKER=${LINK.f90}

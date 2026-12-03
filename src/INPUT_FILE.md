@@ -526,12 +526,41 @@ ignored (`AMPS::Input::RequireOnlyBlocks`).
 |---|---|---|
 | `run` | AMPS core / application | time stepping, stop condition, random seed; nested `restart` |
 | `mesh` | AMPS core mesh / application | AMR levels and cell sizes; nested `domain`, `field_line`, `refinement: NAME`, `active_region`, `memory` |
+| `field_solver: ecsim` | ECSIM spatial-filter library | `filter` and, for the flat seam, its Cartesian `seam_axis` |
 | `species` | AMPS core | runtime settings of compiled species (e.g. statistical weight) |
 | `body: NAME` | core or the planet/moon model | internal bodies (radius, surface model, boundary condition) |
 | `physics: NAME` | the shared library in `src/models/...` | background plasma/field, collisions, chemistry, photolysis, turbulence, parallel diffusion, CME/shock models |
 | `source: NAME` | core injection plus the supplying model | surface, boundary, shock or plume injection |
 | `observer: NAME`, `output` | core sampling | observers/detectors, output cadence and files |
 | `application: NAME` | `srcSEP/`, `srcSEP3D/`, ... | only what one application knows (mover numerics, population control) |
+
+**ECSIM spatial filtering.** The GC/ECSIM application screen accepts
+`./amps -input filter.in` alongside its usual particle case packet. The
+standalone file contains one block. Other applications can dispatch this
+same block from a larger runtime document. Values are case-sensitive.
+An explicit block requires `filter`. The flat seam requires one Cartesian
+normal (`x`, `y` or `z`). The `off`, `bounded-body` and `full-periodic` choices accept only
+the `filter` key. Applications that omit selection retain native ECSIM.
+
+```text
+#begin field_solver: ecsim
+  filter = flat-seam
+  seam_axis = y
+#end field_solver
+```
+
+The full-periodic and flat-seam filters use physically periodic uniform
+meshes. The flat seam cuts smoothing connections on one axis. The bounded-body
+filter supports six static Dirichlet faces and one optional registered
+stationary spherical particle absorber on a filled uniform Maxwell mesh. [Solver configuration, theory and C++ API](pic/ecsim/README.md#spatial-filter-library)
+
+The SW-1 Table cases use an outer `#begin application: sw1` block.
+Its named cases set `body = none` or `body = sphere` and include one
+`field_solver: ecsim` block. Select one with
+`./amps -i sw1-filter-cases.in -case bounded-sphere` on a bounded
+executable or `-case full-periodic` on a periodic executable. Each case
+reads `application-screen.params` from its working directory.
+[Complete case file](../test/srcGCUniformOscillation/filters/sw1-filter-cases.in)
 
 **Model blocks.** A `physics:` (or `source:`) block selects its model and holds
 only that model's parameters.  A model library keeps its own key vocabulary:

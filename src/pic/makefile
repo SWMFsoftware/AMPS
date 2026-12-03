@@ -102,6 +102,9 @@ PICOBJ = pic.o \
 	ecsim/laplacian_all_orders.o \
 	ecsim/curl_curl_e_all_orders.o \
 	ecsim/update_rhs.o \
+	ecsim/filter_library.o \
+	ecsim/filter_runtime.o \
+	ecsim/spatial_filter.o \
 	ecsim/get_stencil.o \
 	ecsim/get_stencil_legacy_wrapper.o \
 	ecsim/domain_bc.o \

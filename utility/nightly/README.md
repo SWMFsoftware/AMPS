@@ -38,6 +38,21 @@ What runs where is decided by these files:
 | `MakefileTest/Table` | the Makefile.test tests, which machines run them (`@@(...)`), their family (`Family=`), their tier (`Tier=long`, `Ranks=`) |
 | `families.json` | the rows of the report |
 
+The **PIC Field Solver (GC + ECSIM)** family uses the `gc-ecsim-stage0`
+command runner. Its results cover the periodic SW-1 reference/scorer
+checks, four-rank startup and midpoint solve checks, and signed-wave
+linearity. Two additional rows exercise the runtime-selected full periodic and flat-seam filters through one moving and one rest step, with independent residual, RHS and work checks. The failed moving smoke has its own dashboard row.
+[Fixture, limits and commands](../../test/srcGCUniformOscillation/README.md#stage-0-nightly-regression)
+
+The Table rows `gc-filter-periodic` and `gc-filter-bounded` also belong to
+this family. The nightly report groups the family under the Table tests.
+Use `utility/nightly/amps-nightly run --only legacy --test 'gc-filter-*' --no-upload`
+to select the two rows on an installed nightly workspace. [Make targets and CLI examples](../../test/srcGCUniformOscillation/README.md#table-tests-for-the-gcecsim-filter-library)
+
+The same family includes `gc-ecsim-bounded-body`. It builds a separate
+non-periodic executable and checks the matched field solve and absorption
+of GC electrons and full-orbit ions on one and four ranks.
+
 ## Adding and removing machines
 
 **Add a machine** (no other file needs to change):

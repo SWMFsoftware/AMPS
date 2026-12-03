@@ -766,13 +766,50 @@ WI-3 changes the floor-relevant operations of `GCV06_V4_PLAN.md` §3: H3 (deposi
 | Procedure | run every layout for 50 steps twice; compare the dumps |
 | Metrics | (a) same layout, two runs: bitwise equality of all dumps. (b) layout A vs B at step 1, **per stage** (ninth review R9-3: a deposit summation bound covers only the deposit):<br>• (b1) the deposit outputs (Ĵ, M, J_M, centre M) and the right-hand side b: max\|Δ\|/max\|·\| per quantity;<br>• (b2) the solved increment x and E^{n+θ}, E^{n+1}, B^{n+1}: ‖Δ‖₂/‖·‖₂. A max-norm ratio of a near-uniform field can exceed the 2-norm ratio by √N, 39 for the 1536 unknowns of C2. Also recorded: the true residuals ρ_A, ρ_B of both solves from `LinearSolverReport`, and the cross residual ρ_× = ‖b_A − A_A x_B‖₂/‖b_A‖₂ of layout B's solution in layout A's system, through the GCV-11 thin adapter on the stored rows;<br>• (b3) the marker states after the step-1 push: max_p\|ΔV̄_p\|/max\|V̄\|, max\|ΔX\|/h, max\|Δv∥\|/max\|v∥\|.<br>Later steps are reported |
 | Acceptance (proposed) | (a) bitwise; (b1) ≤ 1e-12 where its derived bound allows it (otherwise fixed like (b2)); (b2) and (b3) at most a threshold that the planner fixes before the freeze at ≥ 10× its a-priori bound (below). ERROR "not decidable" if a bound, re-evaluated in-run from the recorded ρ_A, ρ_B (never from the error), exceeds its threshold/10 |
-| A-priori support | (b1) is a reordering of finite sums. **The criterion (b) is applied to the first step only**, where the initial marker states are identical; later steps are reported. Two summation orders of one entry with n_c summands differ by at most 2γ_{n_c−1}Σ\|x_i\|, i.e. 2γ_{n_c−1}R_c relative to the entry, with R_c = Σ\|x_i\|/\|Σx_i\| ≥ 1 (tenth review R10-4). The earlier text took n ≤ 4e4 (γ = 4.44e-12) and then claimed ≤ 1e-13 after multiplying by a ratio ≥ 1, which is impossible: 1e-13 needs n_c R_c ≲ 451 (`review10_checks.out.txt` (6)). So the planner derives n_c and R_c for C2 and U from the actual assembly:<br>  – the marker contributions per corner (adjacent cells × markers per cell × species);<br>  – the additions of the blocks that share a corner object, and the cross-rank reductions of the layout;<br>  – the cancellation in the fixture's step-1 contributions (R_c from the deposit-hook records of all markers).<br>Entries whose exact sum is zero are tested absolutely. The entrywise bounds give δA and δb, including the assembly of the right-hand side; their 2-norms enter (b2) and (b3). (b1) keeps 1e-12 where the derived bound is ≤ 1e-13; otherwise its threshold is fixed like (b2) before the freeze.<br>(b2) The solve adds its own term (ninth review R9-3). For one matrix, A(x_A − x_B) = r_B − r_A and ‖b‖ ≤ ‖A‖‖x‖ give ‖x_A − x_B‖₂/‖x‖₂ ≤ κ₂(A)(ρ_A + ρ_B). The deposit perturbation (δA, δb, bounded by (b1)) adds κ₂(A)(‖δA‖/‖A‖ + ‖δb‖/‖b‖)/(1 − κ₂(A)‖δA‖/‖A‖). With the GCV-05 v3 values for C2 (τ_v3 = 4.2e-14 / 4.5e-14, cond(A) = 2.06 / 2.23, NORM / SI), the solve term alone is ≤ 1.7e-13 / 2.0e-13 (`review9_checks.out.txt` (5)). That is above 1e-13, so the earlier 1e-12 on the solved field was not decidable. κ₂(A) comes from the oracle's conditioning evaluation (as in the information columns of GCV-05 §21.2); for U the planner computes it. The cross residual has the κ-free bound ρ_× ≤ ρ_B‖b_B‖/‖b_A‖ + (‖δA‖‖x_B‖ + ‖δb‖)/‖b_A‖.<br>(b3) is propagated from (b2). At step 1 the push reads the same B^n and E^n in both layouts, so \|ΔV̄_p\| ≤ ‖A_p‖₂ max_c\|ΔE_c^{n+θ}\|, with A_p the marker's response matrix (push record) and max_c\|ΔE_c\| ≤ ‖ΔE‖₂. The position adds the transport's dependence on X*, which is zero in the uniform C2 field.<br>(a) needs no bound |
+| A-priori support | (b1) is a reordering of finite sums. **The criterion (b) is applied to the first step only**, where the initial marker states are identical; later steps are reported. Two summation orders of one entry with n_c summands differ by at most 2γ_{n_c−1}Σ\|x_i\|, i.e. 2γ_{n_c−1}R_c relative to the entry, with R_c = Σ\|x_i\|/\|Σx_i\| ≥ 1 (tenth review R10-4). The earlier text took n ≤ 4e4 (γ = 4.44e-12) and then claimed ≤ 1e-13 after multiplying by a ratio ≥ 1, which is impossible: 1e-13 needs n_c R_c ≲ 451 (`review10_checks.out.txt` (6)). So the planner derives n_c and R_c for C2 and U from the actual assembly:<br>  – the marker contributions per corner (adjacent cells × markers per cell × species);<br>  – the additions of the blocks that share a corner object, and the cross-rank reductions of the layout;<br>  – the cancellation in the fixture's step-1 contributions (R_c from the deposit-hook records of all markers).<br>Entries whose exact sum is zero are tested absolutely. The entrywise bounds give δA and δb, including the assembly of the right-hand side; their 2-norms enter (b2) and (b3). (b1) keeps 1e-12 where the derived bound is ≤ 1e-13; otherwise its threshold is fixed like (b2) before the freeze.<br>(b2) The solve adds its own term (ninth review R9-3). For one matrix, A(x_A − x_B) = r_B − r_A and ‖b‖ ≤ ‖A‖‖x‖ give ‖x_A − x_B‖₂/‖x‖₂ ≤ κ₂(A)(ρ_A + ρ_B) on the scale of the exact solution x. Use the forward solve bound below for the comparison normalized by the returned iterate. The deposit perturbation (δA, δb, bounded by (b1)) adds κ₂(A)(‖δA‖/‖A‖ + ‖δb‖/‖b‖)/(1 − κ₂(A)‖δA‖/‖A‖). With the GCV-05 v3 values for C2 (τ_v3 = 4.2e-14 / 4.5e-14, cond(A) = 2.06 / 2.23, NORM / SI), the solve term alone is ≤ 1.7e-13 / 2.0e-13 (`review9_checks.out.txt` (5)). That is above 1e-13, so the earlier 1e-12 on the solved field was not decidable. κ₂(A) comes from the oracle's conditioning evaluation (as in the information columns of GCV-05 §21.2); for U the planner computes it. The cross residual has the κ-free bound ρ_× ≤ ρ_B‖b_B‖/‖b_A‖ + (‖δA‖‖x_B‖ + ‖δb‖)/‖b_A‖.<br>(b3) is propagated from (b2). At step 1 the push reads the same B^n and E^n in both layouts, so \|ΔV̄_p\| ≤ ‖A_p‖₂ max_c\|ΔE_c^{n+θ}\|, with A_p the marker's response matrix (push record) and max_c\|ΔE_c\| ≤ ‖ΔE‖₂. The position adds the transport's dependence on X*, which is zero in the uniform C2 field.<br>(a) needs no bound |
 | Expected PASS | (a) bitwise for every layout with the deterministic exchange order; (b1) ≤ 1e-14 at step 1; (b2) and (b3) below their bounds, with ρ_A, ρ_B ≤ τ |
 | Failure modes | data race in a new pass (non-reproducible (a)); missing halo for a layout (b at block faces); a solver tolerance left at the default (b2 at the 1e-6 level); a variant of `UpdateJMassMatrix` that bypasses the capture or the M pass (b, and a missing snapshot exit) |
 | Data / hashes | none / n/a |
 | Predecessors | GCV-02, GCV-19 |
 | Artifacts | `test_output/gc_pic/GCV-22/<UTC>/`, plus the profiling report (§6.4) |
 | Status | AGENTS.md |
+
+**Forward solve bound for (b2).** Normalize the reported solve difference
+by $\|\hat x_A\|_2$, where $\hat x_A$ is the returned solver unknown.
+Let $r_A=b_A-A_A\hat x_A$, $\rho_A=\|r_A\|_2/\|b_A\|_2$, and use the
+same definitions for layout B. Define independent deposit bounds
+$\epsilon_A\ge\|A_B-A_A\|_2/\|A_A\|_2$ and
+$\epsilon_b\ge\|b_B-b_A\|_2/\|b_A\|_2$. The two returned iterates satisfy
+
+$$
+ A_A(\hat x_B-\hat x_A)=b_B-b_A+r_A-r_B-(A_B-A_A)\hat x_B.
+$$
+
+Use $(1-\rho_A)\|b_A\|_2\le\|A_A\|_2\|\hat x_A\|_2$,
+$\|b_B\|_2\le(1+\epsilon_b)\|b_A\|_2$, and
+$\|\hat x_B\|_2\le\|\hat x_A\|_2+\|\hat x_B-\hat x_A\|_2$. With
+$\kappa_A\ge\kappa_2(A_A)$, the resulting budget is
+
+$$
+ \frac{\|\hat x_B-\hat x_A\|_2}{\|\hat x_A\|_2}
+ \le
+ \frac{\kappa_A}{1-\kappa_A\epsilon_A}
+ \left[\epsilon_A+
+   \frac{\rho_A+(1+\epsilon_b)\rho_B+\epsilon_b}{1-\rho_A}\right].
+$$
+
+The denominators must be positive. The planner uses the declared solver
+tolerance, then checks the budget in-run with the recorded residual
+enclosures. Use the analytic spectrum of the periodic quiet-start mass
+symbol for conditioning support. At the first step of C2 and U, the same
+quiet positions, weights and uniform field give the same mathematical
+mass symbol because the response derivative at uniform $B$ is independent
+of the initial velocities. Account for assembly and gather round-off before
+applying the condition estimate to either matrix. Propagate the solve bound
+through the field unit conversion and the Faraday stencil before applying
+the push budget. A cross-residual comparison with measured $\delta A$
+and $\delta b$ checks the algebra of the trace. The forward bound uses the
+independent deposition limits.
 
 ### 6.4 Profiling (reported, no gate)
 Per GC marker per step, after WI-3/WI-4: deposit, push and M-pass times, against Lapenta2017 per particle; field-solve share separately. The roadmap's planning target (GC cost per marker ≤ 3× Lapenta2017) is a target to measure against, not an acceptance criterion.
@@ -1057,7 +1094,7 @@ This replaces the roadmap's "exact channels ≤ 1e-10 relative per step; total \
 | Procedure | Start from the qualified SLAB-EQ state (§8.4) for the GC run; the analytic O1 comparison keeps the continuous profile. Run N steps covering ≥ 5 ion gyroperiods; dump J_y(x), B_z(x); compare with O1 and O2 |
 | Metrics | e_J = max_x \|J_y − J_y,or\|/max\|J_y,or\|; e_B = max_x \|B_z − B_z,or\|/(B_max − B_min); d_FO = \|profile_GC − ⟨profile_FO⟩\|/σ_FO |
 | Acceptance (proposed, roadmap values) | e_J ≤ 2 %, e_B ≤ 2 %; d_FO ≤ 3 (combined statistical error) |
-| A-priori support | S₂ smoothing (kh)²/8 = 4.8e-3 for kh = 2π/32 but 1.2e-3 for kh = 2π/64 ≤ 2e-3 ✓ (hence 64 cells); the O(h³) term of §5.3, (kh)³·(3/64)/6 = (kh)³/128 = 7.4e-6 ✓; CIC current deposit (kh)²/12 = 8e-4 ✓; GC model error vs FO O((ρ_e/L)²) = 1e-4 ✓; deterministic GC run, no noise. **Open item O-6:** the a-priori error of the FO reference (finite Ω_eΔt, gyrophase noise per seed) must be bounded by its planner to ≤ 0.2 % of the profile amplitude before the freeze; otherwise d_FO is not decidable |
+| A-priori support | For the dominant harmonic, let s_h = sinc(kh/2). S₂ magnetization scatter gives s_h³ and the centre-to-corner curl gives s_h relative to the continuous derivative. The GC current attenuation 1 − s_h⁴ ≈ (kh)²/6 gives 6.41e-3 at 32 cells and 1.605e-3 at 64 cells, within the 2e-3 spatial sizing target at 64 cells. Discrete Ampère balance gives GC magnetic ripple bias (1 − s_h³)/2 ≈ 6.02e-4 of peak-to-peak at 64 cells. The O(h³) pointwise term of §5.3 is (kh)³/128 = 7.4e-6. FO CIC current attenuation 1 − s_h² ≈ (kh)²/12 is about 8.03e-4, with magnetic bias (1 − s_h)/2 ≈ 2.01e-4 of peak-to-peak. These harmonic estimates size the spatial terms. The planner bounds the full sampled profiles. GC model error vs FO O((ρ_e/L)²) = 1e-4. The GC run is deterministic. **Open item O-6:** the a-priori error of the FO reference (finite Ω_eΔt, gyrophase noise per seed) must be bounded by its planner to ≤ 0.2 % of the profile amplitude before the freeze; otherwise d_FO is not decidable |
 | Expected PASS | e_J, e_B ≈ 0.1–0.3 %; d_FO ≤ 1 |
 | Failure modes | missing or wrong-sign J_M (e_J ≈ 100 %, cf. F2); option-E vs S₂ mismatch at the profile extrema; non-equilibrium drift of E (E growth reported) |
 | Data / hashes | none / n/a |
