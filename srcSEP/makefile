@@ -743,7 +743,7 @@ test-b11-legacy-benchmark:
 B12_REPORT_DIR ?=
 test-b12-paired-models:
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/run_b12_paired_models.py --suite source $(if $(B12_REPORT_DIR),--output-dir "$(B12_REPORT_DIR)")
-	$(B11_PYTHON) -B test/run_b12_resonance_probe.py
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/run_b12_resonance_probe.py $(if $(B12_REPORT_DIR),--output-dir "$(B12_REPORT_DIR)/rc")
 
 test-b7-legacy-transport:
 	sh test/run_b7_legacy_transport_tests.sh

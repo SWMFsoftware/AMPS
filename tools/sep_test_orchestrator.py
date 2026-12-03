@@ -1667,7 +1667,8 @@ def stage_source_steps(out: Path) -> List[Step]:
                f"B12_REPORT_DIR={out / 'b12-paired-models'}"]],
              reader=reader_required_verdict_lines(tuple((f"B12:{case}", rf"B12 {case}$", 1)
                 for case in (*stage_contract("b12_paired_contract").SOURCE_CASES,
-                             "rc-strict", "rc-sanitized", "rc-swap")), exact=True),
+                             "rc-strict", "rc-sanitized", "rc-swap", "rc-cell-onset",
+                             "rc-a-normalization", "rc-b-half", "rc-b-clock")), exact=True),
              runner="srcSEP/makefile test-b12-paired-models"),
         Step("b7-core-mutations",
              "B7: compiled turbulence-core defects must FAIL their named transport assertion",

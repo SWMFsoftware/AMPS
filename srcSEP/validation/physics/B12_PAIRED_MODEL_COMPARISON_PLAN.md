@@ -69,6 +69,37 @@ Use a pointwise normalization check before integrating the initial powers. Write
 
 Use the independent A phase-population equations with independently evolving helicities and the B11 fixed-shape or 128-bin kinetic equations. Compare their initial diffusion and weak power on the same physical nodes, signs, band and host time. A uses the fixed-wave partial drift at fixed spectrum and subsequently updates shared finite resources. B9 freezes the wave coefficients over a host interval. Verify the B6 initial signed magnitude near `5.50296e−8 s⁻¹` at base density for the legacy preparation, including its norm and energy-versus-amplitude convention. The B11 storage references share the same continuous initial shape and therefore the same initial power. At the proposed finite A grid, piecewise-constant power changes the weak integral slightly. A sizing quadrature for the 1 J, 1 m⁻³ growth case gives approximately `5.50355e−8 J/s` on A's grid and `5.50296e−8 J/s` for the continuous legacy seed, a difference of about `+5.84e−12 J/s` (0.0106%). Damping reverses the sign. Recompute each expected initial power on the frozen grids and the actual native cohorts. Score the generator deterministically, in J/s. A finite stochastic first increment alone cannot resolve a weak slope. [A continuum and finite-energy law](FINITE_WAVE_ENERGY_COLLISION_DESIGN.md) · [B11 kinetic reference](b11_legacy_benchmark_reference.py)
 
+For the coefficient check, call RC's `EvaluateResonance` and B9's
+`RateTable` using the same field-relative branches, pitches and local
+`P_h`. A has flat power inside its bin. Choose each legacy branch
+energy to match the same per-helicity power at the link midpoint
+while retaining B9's native slab shape. Compute
+`D_A=(1−ζ²)ν/(2Γ_A²)` from the frequency, and recover B's midpoint
+host diffusion from each endpoint rate using the link and dual widths
+and the local time dilation. Compare both kernels against the §4
+closed form to `1e−12` relative. Compile independent mutations in the
+actual frequency and B9 link coefficients to exercise the factor two
+and wave clock. The RC check takes field-aligned momentum directly.
+Native conversion of a reversed line remains a linked acceptance item.
+
+Use three distinct quantities for A's onset. The weak integral is
+its continuum target. The cell-centred expectation integrates the
+initial phase density over the actual pitch cells and reconstructs
+the flux through each pair of neighbouring centres with conductance
+`1/∫(JD)⁻¹ dζ`. The compiled RC generator supplies the discrete
+readback for comparison with that expectation. A resonance wall
+prevents flux across the gap, and the cell-centred moment excludes
+the half-cell paths next to the wall. Report the cell-to-continuum
+deficit at every refinement level. A native onset claim needs its
+own actual generator, discrete expectation and continuum error
+budget. Refer any change to wall treatment to the Track A owner.
+
+Set early **resolved** margins from the full paired histories. On the
+finest common pitch mesh the initial power difference alone predicts
+`+6.2e−8 J` at 50 s in the growth case. The same mesh's finite-time
+history gives about `−7.4e−8 J` as the pitch profiles relax across the
+differing wavenumber edges.
+
 ### 4.2 Histories and energy
 
 Freeze an exchange-off arm, a resonant frozen-wave arm that continues to scatter with its initial wave coefficient, and a fully coupled arm for each model. Record magnetic branch totals, resolved bins, independently decoded particle work `W=Σ_i w_i [K_i(t)−K_i(0)]` in J and initial absolute field streaming `Σ_i w_i v_{B,i}/V` in m⁻² s⁻¹. Decode kinetic energy stably as `K=p²c²/(E+mc²)`. Require `W+2ΣΔE_B−Q_ext=0` with `Q_ext` signed total joules entering the scored system. Closed and off arms require zero external terms. Audit every frozen-wave holding term against decoded work and its independent evolution. Keep the per-particle invariant and gap counts. Finite changes of streaming and wave energy that measure the same work are consistency checks. Define the feedback contrast `Q=W_live(T)−W_frozen(T)` in J.
@@ -96,7 +127,7 @@ Integrated storage evolves one energy and has `R=1`. Independent onset quadratur
 
 For an approved fractional margin `f` on the **branch-energy change**, use `t ≤ f/(1.39 |g|)` as an initial ceiling. An illustrative 1% margin allows about 520 s at `|g|≈1.376e−5 s⁻¹`. The ceiling sizes the feedback term. For the actual cut, account for the unequal projected onset rates in §4.1, any different frozen-arm relaxation, higher-order evolution and measurement uncertainty. Use the part of the margin left for feedback, and check both signs against the full independent histories before freezing cuts or scoring. In the closed cell score branch energy or particle work as one independent observable. [Onset sizing receipt](b12_paired_sizing_receipt.json)
 
-**Full-window sizing.** B11's equal-harmonic fine reference is a proxy for sizing the difference between the models. A's proposed log spacing `0.02882` is close to the `0.02720` spacing of B11's 512-bin refinement. The two have different edges and within-bin power laws. B12.2 must recompute `g_i`, `R` and the reference histories on the frozen A grid with its own harmonic evolution. Verify the approach to the short-time coefficient on at least three refined cuts. The following values use the B11 common-pitch-mesh receipt at `250 m⁻³` and `2400 s`.
+**Full-window sizing.** B11's equal-harmonic fine reference is a proxy for sizing the difference between the models. A's proposed log spacing `0.02882` is close to the `0.02720` spacing of B11's 512-bin refinement. The two have different edges and within-bin power laws. B12.2 must recompute `g_i`, `R` and the reference histories on the frozen A grid with its own harmonic evolution. Extrapolate `−Q/t²` to zero using the constant, `√t` and `t` terms on two short cut ranges and at two solver tolerances. Compare the intercepts against the independent quadrature value and include their spread. At the full window require the paired gap to exceed its change under common pitch refinement. The following values use the B11 common-pitch-mesh receipt at `250 m⁻³` and `2400 s`.
 
 | Legacy pairing | Legacy contrast `Q_B`, growth / damping (J) | B11 512-bin minus legacy contrast, growth / damping (J) | Proposed first-deck verdict |
 |---|---:|---:|---|
@@ -197,3 +228,15 @@ B11 acceptance for each pairing. This supplies the entry conditions for
 native readbacks, paired controls and the production fault matrix. The
 reference cuts in the development fixture carry no authorization as
 native scoring cuts. [Execution commands](../../test/README.md#b12-paired-turbulence-reference)
+
+## 8. Code review follow-up, 2026-12-03
+
+The coefficient probe now compares the linked RC frequency and both
+B9 storage laws with the same prescribed local variance. The cell-centred
+onset probe compares the compiled RC forward equation with an independent
+cell integral. Measure the corresponding continuum deficit separately.
+Track A must decide whether to develop and qualify a wall-inclusive pitch
+scheme or budget the cell-centred error through refinement. Neither choice
+has been frozen for native B12. The bounded source now extrapolates the
+feedback coefficient to zero, and the full-window test checks the common
+pitch sensitivity of each paired gap. [Verification and numerical results](../../STATUS.md#self-consistent-turbulence-decisions-2026-11-28)

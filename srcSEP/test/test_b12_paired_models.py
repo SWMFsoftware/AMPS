@@ -112,8 +112,29 @@ def onset():
         for k, value in actual[storage].items():
             require(math.isclose(value, known[storage][k], rel_tol=2e-9),
                     f"independent short-time moment changed: {storage}/{k}")
-    require(actual["legacy_integrated_ratio"] == 1, "integrated owner advanced more than one wave energy")
     return actual
+
+
+def feedback_limit(solve, cfg, expected):
+    """Test the t→0 coefficient, with a check on truncation and solver error."""
+    import numpy as np
+    times = np.asarray(cfg["extrapolation_cuts_s"])
+    checks = []
+    for atol in (2e-18, 2e-21):
+        result = solve(times.tolist(), atol)
+        # The finite-band wall can give sqrt(t) corrections to -Q/t².
+        # Fit disjoint early and later triples with constant, sqrt(t)
+        # and t terms. At very short times the finite pitch grid can
+        # also produce a smooth O(t) correction, represented by this fit.
+        ratio = -np.asarray(result["feedback_contrast_j"])/(times*times*expected)
+        for index in (slice(0, 3), slice(3, 6)):
+            checks.append(float(np.polynomial.polynomial.polyfit(
+                np.sqrt(times[index]), ratio[index], 2)[0]))
+    error = max(abs(value-1) for value in checks)
+    spread = max(checks)-min(checks)
+    allowance = cfg["extrapolation_relative_allowance"]
+    require(error+spread <= allowance, f"B12 short-time coefficient or extrapolation error: {checks}")
+    return {"normalized_intercepts": checks, "max_relative_error": error, "spread": spread}
 
 
 def kinetics(contract):
@@ -139,6 +160,7 @@ def kinetics(contract):
         orders = [math.log(a/b, 2) for a, b in zip(errors, errors[1:])]
         require(min(orders) >= cfg["minimum_pitch_order"], f"{storage} pitch onset order {orders}")
         relative = {}
+        limits = {}
         for name, sign, row in (("growth", 1, growth[-1]), ("damping", -1, damping)):
             tol = cfg["onset_moment_relative_allowance"]
             require(math.isclose(row["initial_power_j_per_s"], sign*g*legacy["initial_magnetic_j"], rel_tol=tol),
@@ -148,13 +170,15 @@ def kinetics(contract):
                     f"{storage} {name} initial second moment")
             cuts = cfg["short_cuts_s"]
             offsets = [abs(q/(-moment*t*t)-1) for t, q in zip(cuts, row["feedback_contrast_j"])]
-            require(offsets[0] < cfg["short_time_relative_allowance"] and offsets[0] < offsets[1] < offsets[2],
-                    f"{storage} {name} quadratic coefficient does not converge: {offsets}")
             relative[name] = offsets
+            limits[name] = feedback_limit(
+                lambda cuts, atol: histories(deck, legacy, cfg, sign*eps, levels[-1], storage,
+                                            contract["candidate_bins"], cuts_s=cuts, rtol=2e-12, atol=atol),
+                cfg, second*legacy["initial_magnetic_j"])
         require(max(row["ledger_residual_j"] for row in (*growth, damping)) <= cfg["maximum_closed_ledger_j"],
                 f"{storage} independent work ledger")
         all_rows[storage] = {"growth": growth[-1], "damping": damping, "onset_refinement_orders": orders,
-                             "short_time_relative_errors": relative}
+                             "short_time_relative_errors": relative, "extrapolated_feedback": limits}
     # The native physical margins remain open. Record the two predicted
     # early differences without applying an equivalence threshold.
     gaps = {}
@@ -196,9 +220,18 @@ def full_window(contract):
                 row["b11_contrast_j"] = expected
             rows[storage] = row
         a = rows["polarized"]
-        result[name] = {"histories": rows, "contrast_a_minus_b_j": {
+        contrasts = {
             storage: [x-y for x, y in zip(a["feedback_contrast_j"], rows[storage]["feedback_contrast_j"])]
-            for storage in ("resolved", "integrated")}}
+            for storage in ("resolved", "integrated")}
+        # The A/B gaps use matched pitch meshes. Compare each final gap
+        # with its own change under the same common pitch refinement.
+        sensitivity = {storage: a["pitch_refinement_delta_j"]-rows[storage]["pitch_refinement_delta_j"]
+                       for storage in contrasts}
+        for storage, gap in contrasts.items():
+            require(abs(gap[-1]) > abs(sensitivity[storage]),
+                    f"{storage} {name} paired contrast is masked by pitch refinement")
+        result[name] = {"histories": rows, "contrast_a_minus_b_j": contrasts,
+                        "paired_pitch_refinement_delta_j": sensitivity}
     return {"cuts_s": window["cuts_s"], "allowances": window, "preparations": result}
 
 

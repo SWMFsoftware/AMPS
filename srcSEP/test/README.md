@@ -2225,7 +2225,7 @@ size, and mutation runners must include every declared defect.
 | B9 | `b9-legacy-exchange`, `b9-native-exchange` | the source suite with its six mutants; B9N01 (58 cases including gap occupants and rounded resolved edges, layout agreement) |
 | B10 | `b10-legacy-workflow`, `b10-native-restart` | strict and ASan/UBSan extended-value codec, rounded codec control, B10N01 MPI-only restart and refusal matrix |
 | B11 | `b11-legacy-benchmark`, `b11-native-benchmark` | independent slab power and short kinetic histories, then B11N01 one/two-rank FTE and raw particle/wave audits |
-| B12 | `b12-paired-models`, `b12-smoke-readiness` | independent paired reference, conservative readbacks, strict and ASan/UBSan RC sign/debit probes and a compiled L/R swap. Native case catalog and prerequisites checked separately. |
+| B12 | `b12-paired-models`, `b12-smoke-readiness` | independent paired reference and conservative readbacks. Strict and ASan/UBSan RC/B9 coefficient probes, RC cell-centred onset, and compiled normalization, clock and helicity faults. Native case catalog and prerequisites checked separately. |
 
 The run-tests step also lists B6N01–B11N01. Those Extended descriptors need
 the runners' fixtures, so run-tests reports them as SKIP; the native steps
@@ -2770,9 +2770,20 @@ on each pitch side, resolved B evolves branch bins with their prescribed
 within-bin shape, and integrated B evolves one branch total. All three
 share the same pitch cut points. The suite checks initial power, the
 short-time feedback coefficient, independent work and magnetic ledgers,
-and conservative L/R projection. The native RC checks verify the selected
-helicity at edges and the actual elastic proposal's debit owner. They run
-without starting PIC.
+and conservative L/R projection. The feedback check extrapolates
+`−Q/t²` to zero on two sets of cuts and repeats the fit at tighter
+solver tolerance. The weekly reference requires each paired contrast
+gap to exceed its shift under common pitch refinement.
+
+The compiled checks exercise RC's frequency and B9's link rates at
+matched local `P_h` on both pitch signs and branches. They verify RC
+helicity and the elastic proposal's debit owner, and detect variants
+with swapped helicities, doubled A frequency, a missing B9 factor
+of one half, or a missing B9 wave clock. An independent cell-centred
+integral predicts the initial power of RC's discrete generator. The
+continuum integral measures its pitch discretization deficit. These
+source probes start from field-aligned momentum. Native line-to-field
+conversion is scored by the future linked path.
 
 ```sh
 python3 -B tools/sep_test_orchestrator.py --app srcsep \

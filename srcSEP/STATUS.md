@@ -762,7 +762,8 @@ orders are 1.997–2.001 and the largest independently reconstructed
 ledger residual is below `7e−17 J`. The largest first-cut relative
 deviation from the quadratic feedback coefficient is 0.3911%.
 The strict and ASan/UBSan RC probes pass for both propagation branches,
-both line orientations, the shared and outer edges, and the gap. The
+the shared and outer edges, and the gap. The probes receive field-aligned
+momentum. The native line-to-field conversion belongs to the linked test. The
 compiled helicity-selection swap fails both branch assertions.
 The nightly source target passed 11/11 in 214 s with GCC 9.4.0 for the
 compiled checks. The nightly and weekly prerequisite reports enumerate
@@ -781,6 +782,33 @@ passed 70/70 on the development tree based on `c18cb63`.
 [Weekly reference and prerequisite evidence](../test_output/srcSEP/b12-development/weekly-final/run_all_test.json) ·
 [Predecessor source regression](../test_output/srcSEP/b12-development/predecessor-source/run_all_test.json) ·
 [Test commands](test/README.md#b12-paired-turbulence-reference)
+
+**B12 code review follow-up, 2026-12-03.** The compiled RC and B9
+coefficient probes agree with the independent host-time formula within
+`1.46e−13` relative on both pitch signs and branches. Both B9 storage
+laws are tested with matched local helicity power. The compiled RC
+cell-centred onset matches the independent discrete expectation.
+Relative to the continuum it is low by 0.777%, 0.668%, 0.438% and 0.231%
+at 50, 100, 200 and 400 requested cells. Even the finest deficit is
+about 22 times the 0.0106% continuum onset difference. The linked onset
+score needs an explicit Track A wall treatment and mesh budget.
+
+The short-time intercept error plus fit spread is at most `4.94e−5`
+against the `2e−4` quadrature gate. The resolved 2400 s paired gap changes
+by `3.24e−7 J` for growth and `2.75e−7 J` for damping under common pitch
+refinement, under 2% of either gap. On the finest common pitch mesh the
+50 s resolved growth energy difference is about `−7.4e−8 J` even though
+the onset rates alone give `+6.2e−8 J`. The plan uses full histories for
+those margins.
+The revised nightly target passed 15/15 in 314 s, including the strict
+and ASan/UBSan probes and all four compiled mutants. The weekly reference
+passed in 88 s. The RC and B9 regression suites passed 14/14 and the
+orchestrator self-tests passed 70/70. Native readiness retained all
+120 SKIP verdicts.
+[Bounded source evidence](../test_output/srcSEP/b12-code-review/nightly/b12-paired-models/results.json) ·
+[Compiled probes](../test_output/srcSEP/b12-code-review/nightly/b12-paired-models/rc/results.json) ·
+[Weekly reference](../test_output/srcSEP/b12-code-review/weekly/b12-weekly-reference/results.json) ·
+[RC and B9 regression](../test_output/srcSEP/b12-code-review/regression/run_all_test.json)
 
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved

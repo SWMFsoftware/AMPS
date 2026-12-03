@@ -27,6 +27,69 @@ def projected_bands(deck, bins, flat):
     return np.r_[left, right[-1]], areas
 
 
+def shell_ordinates(deck, fixture, cfg):
+    """Momentum and represented density at each wave-frame speed node."""
+    nodes, weights = np.polynomial.legendre.leggauss(cfg["speed_nodes"])
+    speed = fixture["wave_frame_speed_m_per_s"]+fixture["speed_half_width_m_per_s"]*nodes
+    counts = weights*speed**2*np.exp(-1/(1-nodes**2))
+    counts *= cfg["density_per_m3"]/counts.sum()
+    momentum = deck.mass*speed/np.sqrt(1-(speed/deck.c)**2)
+    return momentum, counts
+
+
+def polarized_cell_onset(deck, epsilon, edges, energy, momentum, density, requested, branch):
+    """Compute initial magnetic power for A's cell-centred RC discretization.
+
+    The spectrum and pitch partition are frozen. Adjacent cell centres
+    exchange probability with conductance 1/∫(J D)^(-1) dzeta. The
+    resonance wall stops the current, leaving its outermost half-cell
+    without a centre-to-centre kinetic moment. This is an independent
+    discrete expectation for the RC witness, in magnetic J/s.
+    """
+    total = []
+    # In each bin J D = C_k (1-zeta²)/|zeta| with P_h in T² m.
+    # rho*v_A²=B²/mu0 for this common deck.
+    mu0 = deck.field**2/(deck.rho*deck.alfven**2)
+    coefficient = np.pi*deck.charge**2*mu0*energy/(deck.volume*np.diff(edges))
+    gamma_a = deck.gamma_a
+    for p, weight in zip(momentum, density):
+        eprime = math.hypot(deck.mass*deck.c**2, p*deck.c)
+        scale = gamma_a*deck.charge*deck.field/p
+        mapped = scale/edges
+        mapped = mapped[(mapped > 0) & (mapped < 1)]
+        physical = np.unique(np.r_[-1., -mapped, 0., mapped, 1.])
+        uniform = -1+2*np.arange(1, requested)/requested
+        # Physical cuts own the edge when an optional uniform cut rounds
+        # too close. Distinct physical cuts retain their own cells.
+        uniform = uniform[np.min(np.abs(uniform[:, None]-physical), axis=1) >
+                          8*np.finfo(float).eps]
+        cuts = np.sort(np.r_[physical, uniform])
+        h = np.diff(cuts)
+        center = cuts[:-1]+h/2
+        k = scale/np.abs(center)
+        band = np.searchsorted(edges, k, side="right")-1
+        active = (band >= 0) & (band < len(energy))
+        at = np.flatnonzero(active[:-1] & active[1:])
+        # Every physical interface is a cell edge, so a face resistance
+        # has exactly two portions. The primitive is -log(1-zeta²)/2
+        # with a separate sign on each side of the nontransmitting gap.
+        primitive = -np.log1p(-center**2)/2
+        face = -np.log1p(-cuts[at+1]**2)/2
+        resistance = (np.abs(face-primitive[at])/coefficient[band[at]]+
+                      np.abs(primitive[at+1]-face)/coefficient[band[at+1]])
+        u = branch*deck.alfven
+        alpha = u*p/eprime
+        slope = branch*epsilon
+        # Integrate the linear initialized F times J, then divide by the
+        # exact cell measure. The finite-width correction is α ε h²/12.
+        phase = (weight*deck.c**2/(2*gamma_a*p*eprime) *
+                 (1+slope*(center+alpha*h*h/(12*(1+alpha*center)))))
+        current = (phase[at]-phase[at+1])/resistance
+        total.append(-deck.volume*gamma_a*u*p/2 *
+                     float(current @ (center[at+1]-center[at])))
+    return math.fsum(total)
+
+
 def build(deck, fixture, cfg, epsilon, subdivisions, storage, bins):
     """Build the pitch fluxes and their conservative magnetic payments.
 
@@ -38,7 +101,6 @@ def build(deck, fixture, cfg, epsilon, subdivisions, storage, bins):
     """
     edges_a, areas_a = projected_bands(deck, bins, True)
     edges_b, areas_b = projected_bands(deck, bins, False)
-    density = cfg["density_per_m3"]
     seed_j = fixture["initial_magnetic_j"]
     edges, areas = (edges_a, areas_a) if storage == "polarized" else (edges_b, areas_b)
     if storage == "integrated":
@@ -50,15 +112,12 @@ def build(deck, fixture, cfg, epsilon, subdivisions, storage, bins):
     # Hold the same pitch mesh across A, resolved B and integrated B. Inserting
     # both sets of cuts lets every link use one spectral owner throughout.
     all_edges = np.union1d(edges_a, edges_b)
-    nodes, weights = np.polynomial.legendre.leggauss(cfg["speed_nodes"])
-    speeds = fixture["wave_frame_speed_m_per_s"]+fixture["speed_half_width_m_per_s"]*nodes
-    counts = weights*speeds**2*np.exp(-1/(1-nodes**2))
-    counts *= density/counts.sum()
+    momenta, counts = shell_ordinates(deck, fixture, cfg)
     initial, moment, clock_per_dual = [], [], []
     before, after, owners, rates_per_j, magnetic_per_link = [], [], [], [], []
-    for speed, count in zip(speeds, counts):
-        gamma = 1/math.sqrt(1-(speed/deck.c)**2)
-        momentum = gamma*deck.mass*speed
+    for momentum, count in zip(momenta, counts):
+        gamma = math.hypot(1, momentum/(deck.mass*deck.c))
+        speed = momentum/(gamma*deck.mass)
         scale = deck.gamma_a*deck.charge*deck.field/momentum
         low = scale/deck.band[1]
         high = min(1., scale/deck.band[0])
@@ -125,7 +184,8 @@ def build(deck, fixture, cfg, epsilon, subdivisions, storage, bins):
     return seed, initial, moment, owners, incidence, gradient, magnetic
 
 
-def histories(deck, fixture, cfg, epsilon, subdivisions, storage, bins, cuts_s=None):
+def histories(deck, fixture, cfg, epsilon, subdivisions, storage, bins, cuts_s=None,
+              rtol=2e-9, atol=2e-14):
     seed, initial, moment, owners, incidence, gradient, magnetic = build(
         deck, fixture, cfg, epsilon, subdivisions, storage, bins)
     n = len(initial)
@@ -154,7 +214,7 @@ def histories(deck, fixture, cfg, epsilon, subdivisions, storage, bins, cuts_s=N
         # flux. In the frozen arm it is diagnostic and never affects D'.
         # Solve for changes from the initial state to resolve small work.
         solution = solve_ivp(rhs, (0, times[-1]), np.zeros(n+len(seed)), t_eval=times,
-                             jac=jac, method="BDF", rtol=2e-9, atol=2e-14)
+                             jac=jac, method="BDF", rtol=rtol, atol=atol)
         if not solution.success or not np.isfinite(solution.y).all():
             raise ValueError("B12 independent pitch advance failed: "+solution.message)
         if (np.any(initial[:, None]+solution.y[:n] < 0) or
