@@ -2224,8 +2224,9 @@ size, and mutation runners must include every declared defect.
 | B8 | `b8-legacy-rates`, `b8-native-rates` | the source suite with its three mutants; B8N01 (76 cases and layout checks) |
 | B9 | `b9-legacy-exchange`, `b9-native-exchange` | the source suite with its six mutants; B9N01 (58 cases including gap occupants and rounded resolved edges, layout agreement) |
 | B10 | `b10-legacy-workflow`, `b10-native-restart` | strict and ASan/UBSan extended-value codec, rounded codec control, B10N01 MPI-only restart and refusal matrix |
+| B11 | `b11-legacy-benchmark`, `b11-native-benchmark` | independent slab power and short kinetic histories, then B11N01 one/two-rank FTE and raw particle/wave audits |
 
-The run-tests step also lists B6N01–B10N01. Those Extended descriptors need
+The run-tests step also lists B6N01–B11N01. Those Extended descriptors need
 the runners' fixtures, so run-tests reports them as SKIP; the native steps
 above carry their evidence.
 
@@ -2700,6 +2701,61 @@ bytes. Source-level codec controls,
 decoded native snapshots, raw process reports and hashes are reported
 by the separate nightly steps in the placement table.
 [B10 plan](../validation/physics/B10_LEGACY_WORKFLOW_RESTART_PLAN.md)
+
+### B11 stationary legacy benchmark
+
+`B11N01` advances the existing FTE-Dmumu mover through
+`amps_time_step()` in a stationary single-branch proton slab. The short
+suite checks both wave representations on one and two MPI ranks. It
+audits coupled, frozen, exchange-off and mirrored preparations, and the
+ordinary frozen Jokipii mover. The host-time initial count follows
+`H=F/a` with `a=1/[γ_A(1+v_A v′μ/c²)]`. Disconnected particles are
+included with their host weights and keep their initial velocities.
+
+The scorer computes each kinetic increment from raw velocities, checks
+`ΔK=σ v_A Δp_B` path by path, and independently assigns magnetic work
+`−w γ_A v_A p′ Δμ/2` to the bin selected by the midpoint of each marked
+link. The frozen-wave holding account is compared against the decoded
+kinetic work. The ordinary kick changes pitch at fixed plasma-frame
+energy. Its coefficient and pitch derivative are compared to the
+finite-band Jokipii law using the measured 1 J branch-total seed.
+It reads both wave branches at each cut and checks the inactive branch
+against zero. It checks the initial absolute streaming against the
+closed full-shell integral with separate speed and pitch quadrature
+corrections. The nominal Jokipii control also reads the regularization
+counter and records the realized pitch RMS.
+
+`b11-weekly-benchmark` runs in the weekly long routine as
+`sep-b11-weekly-benchmark`. It runs independent speed, time, pitch and
+spectral refinements, including split harmonics, and measures integrated
+growth/damping pairs at 3, 15 and 60 representatives per stratum. It
+uses at most eight MPI slots and gives the native sizing run 30 minutes
+inside the 120-minute runner limit. A reported finite-weight budget
+refusal contributes to sizing and has no scored paired contrast.
+The numerical comparison uses one pitch mesh for all wave resolutions
+and checks both arm histories and their contrast against the archived
+B9 solution. The near-symmetric shell's harmonic difference is a
+diagnostic with insufficient sensitivity for a harmonic verdict.
+The report includes matched per-arm work diagnostics and an upper-variance
+cost projection conditional on pooled `Var=A/N` scaling. The weekly
+deadline starts before the build, and `progress.json` preserves partial
+native results ahead of the final exact-matrix report.
+
+```sh
+make -C srcSEP test-b11-legacy-benchmark
+/usr/bin/python3 -B srcSEP/test/run_b11_legacy_benchmark.py --amps ./amps \
+  --build-revision "$(git rev-parse HEAD)" --output-dir test_output/srcSEP/b11-smoke
+/usr/bin/python3 -B srcSEP/test/run_b11_legacy_benchmark.py --amps ./amps \
+  --build-revision "$(git rev-parse HEAD)" --suite controls --jobs 8 \
+  --output-dir test_output/srcSEP/b11-weekly
+```
+
+The B8-dependent source and native initial-slope rows stay `SKIP`
+until predecessor acceptance. Powered histories stay `SKIP` until the
+approved bias, refusal probability and power bounds fit the complete
+weekly invocation. Full-matrix qualification and the cascade disposition
+remain separate from these checks.
+[B11 implementation and closure criteria](../validation/physics/B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
 
 ### Phase A5 independent reference
 

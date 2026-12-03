@@ -183,7 +183,8 @@ Candidate Propose(const A::ParticleContext& before,double durationS) {
     result.status=A::ResumeRandomStream(before,A::StochasticOperator::Dmumu,&rng,&interval);
     if (!result.status.ok()) return result;
     const auto stepped=E::Scatter(frame,mesh,rates,pitch,before.statisticalWeight,durationS,rng,
-        found->opticalDepth,selected->restartEnabled?&result.observedEvents:nullptr);
+        found->opticalDepth,(selected->restartEnabled||selected->observeEvents)?
+            &result.observedEvents:nullptr);
     result.status=stepped.status;
     if (!result.status.ok()) return result;
     result.nextPitch=stepped.state;
@@ -369,8 +370,9 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
     receipt.toleranceJ+=p.toleranceJ;
     receipt.firstParticleRatePerS+=p.firstParticleRatePerS;
     for (int j=0;j<count;++j) changes[p.cell*count+j]+=p.magnetic[j];
-    if(selected->restartEnabled) {
-      if(std::find(workers.begin(),workers.end(),p.worker)==workers.end())workers.push_back(p.worker);
+    if(selected->restartEnabled && std::find(workers.begin(),workers.end(),p.worker)==workers.end())
+      workers.push_back(p.worker);
+    if(selected->restartEnabled||selected->observeEvents) {
       for(const auto& link:p.observedEvents)events.push_back({p.before.stableParticleId,link});
     }
   }

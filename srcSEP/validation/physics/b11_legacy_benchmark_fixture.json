@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "scope": "Stationary one-branch nondispersive proton shell with cascade off",
+  "wave_frame_speed_m_per_s": 2000000,
+  "speed_half_width_m_per_s": 200000,
+  "anisotropy": 0.2,
+  "initial_magnetic_j": 1,
+  "reference_density_per_m3": 250,
+  "reference_duration_s": 2400,
+  "confining_segment_length_m": 20000000000,
+  "source_exposure_s": 0.5,
+  "b6_quadrature_relative_allowance": 2e-7,
+  "power_relative_allowance": 2e-9,
+  "bin_28_sign_allowance_per_s": 8.281e-13,
+  "minimum_onset_order": 1.8,
+  "onset_relative_allowance": 3e-5,
+  "reference_axes": {
+    "speed_nodes": [24, 32, 48],
+    "pitch_max_width": 0.04,
+    "pitch_subdivisions": [1, 2, 4],
+    "spectral_quadrature_nodes": [8, 16, 32],
+    "time_relative_tolerance": [1e-7, 1e-9, 1e-11],
+    "wave_bins": [128, 256, 512]
+  },
+  "smoke": {
+    "density_per_m3": 1,
+    "host_step_s": 100,
+    "host_steps": 2,
+    "representatives": 1,
+    "seed": 1111101,
+    "layouts": [1, 2]
+  },
+  "weekly_preflight": {
+    "density_per_m3": 250,
+    "host_step_s": 100,
+    "host_steps": 24,
+    "representatives": [3, 15, 60],
+    "pairs_per_preparation": 4,
+    "first_seed": 1111201,
+    "layout": 1,
+    "preflight_limit_s": 1800,
+    "invocation_limit_s": 7200,
+    "max_allocated_ranks": 8
+  }
+}

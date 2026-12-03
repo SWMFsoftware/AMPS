@@ -1,5 +1,6 @@
 #include "sep_b9_native_validation.h"
 #include "sep_b6_native_validation.h"
+#include "../coefficient_providers.h"
 #include "../legacy_b9_exchange.h"
 #include "../physics_checkpoint.h"
 #include "../test/b9/legacy_exchange_oracle.h"
@@ -10,12 +11,14 @@
 #include "sep_transactional_output.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <map>
+#include <optional>
 #include <sstream>
 #ifdef _OPENMP
 #include <omp.h>
@@ -139,12 +142,58 @@ bool Observe(const std::string& directory,const std::string& name,
   return ids.empty()&&out.good();
 }
 
-Result RunNative(bool checkpoint) {
+// Score the B11 shell with independently decoded binary64 particle velocities
+// and SI weights. The mesh pitch is retained only for the initialization
+// quadrature and zero-flux interval audit. It is not an energy operand.
+bool ObserveB11(std::ostream& out,int cut,const D::B9Diagnostic& diagnostic,
+                const std::vector<long>& localParticles,double globalWeight) {
+  for (long particle:localParticles) {
+    std::uint64_t id=0;
+    if (!A::ReadParticleIdentity(PB::GetParticleDataPointer(particle),&id).ok() ||
+        id<90010 || id-90010>=diagnostic.particles.size()) return false;
+    const auto& orbit=diagnostic.particles[id-90010];
+    const auto index=orbit.pitchState;
+    const auto& mesh=orbit.mesh;
+    const bool resonant=(index>0 && mesh.linkBin[index-1]>=0) ||
+                        (index<mesh.linkBin.size() && mesh.linkBin[index]>=0);
+    out<<cut<<','<<id<<','<<PB::GetFieldLineCoord(particle)<<','
+       <<PB::GetVParallel(particle)<<','<<PB::GetVNormal(particle)<<','
+       <<globalWeight*PB::GetIndividualStatWeightCorrection(particle)<<','
+       <<mesh.momentum<<','<<mesh.pitch[index]<<','<<resonant<<'\n';
+  }
+  return out.good();
+}
+
+std::ostream* b11Coefficients=nullptr;
+
+void ObserveB11Jokipii(const A::ParticleContext& particle) {
+  A::LocalBackground background;
+  if (!A::EvaluateLocalBackground(particle,&background).ok()) {
+    b11Coefficients->setstate(std::ios::failbit);
+    return;
+  }
+  const auto& state=particle.state;
+  const double speed=std::hypot(state.vParallelMPerS,state.vNormalMPerS);
+  const double beta=speed/SpeedOfLight;
+  const double momentum=state.massKg*speed/std::sqrt(1-beta*beta);
+  const double mu=state.vParallelMPerS/speed;
+  const A::PICPitchAngleDiffusionProvider provider(particle,background.identity);
+  const auto sample=provider.Evaluate(0.0,momentum,mu);
+  if (!sample.status.ok()) {
+    b11Coefficients->setstate(std::ios::failbit);
+    return;
+  }
+  *b11Coefficients<<particle.stableParticleId<<','<<speed<<','<<mu<<','
+                  <<sample.dMuMuPerS<<','<<sample.dDmuMuDmuPerS<<'\n';
+}
+
+Result RunNative(bool checkpoint,bool benchmark=false) {
   Result result;
   const auto context=GetExecutionContext();
   if (context.inputPath.empty()) {
     result.status=Status::Skip;
-    result.message="B9N01 requires an explicit B9 native fixture";
+    result.message=benchmark ? "B11N01 requires an explicit benchmark fixture" :
+                               "B9N01 requires an explicit B9 native fixture";
     return result;
   }
   std::ifstream in(context.inputPath);
@@ -184,27 +233,39 @@ Result RunNative(bool checkpoint) {
   const bool hybrid=role=="openmp"||role=="thread-refusal";
   const bool twoOwners=checkpoint&&mode=="both-owners";
   const bool workerCells=checkpoint&&mode=="worker-cells"&&hybrid;
+  const bool ordinary=benchmark && mode=="jokipii";
   const bool feedback=mode=="feedback-growth" || mode=="feedback-damping" ||
-      mode=="feedback-growth-frozen" || mode=="feedback-damping-frozen";
+      mode=="feedback-growth-frozen" || mode=="feedback-damping-frozen" ||
+      (benchmark && (mode=="feedback-off" || mode=="feedback-null-frozen"));
   const bool gap=mode=="gap", edge=mode=="edge";
   const bool spectral=SW::IsActive();
   double hostDt=0;
   double sepDensity=250;
   int replicasPerNode=0;
+  int hostSteps=0;
   std::uint64_t seedId=0;
-  const bool feedbackInputs=!feedback || (bool(in>>hostDt>>replicasPerNode>>seedId) &&
+  // B11 uses a separate request version. Its smoke uses the physical 1/m³
+  // shell; the weekly sizing-only deck uses the inherited 250/m³ window.
+  // B9's archived layouts, controls and keys keep their original parser.
+  const bool feedbackInputs=benchmark ? (bool(in>>hostDt>>hostSteps>>replicasPerNode>>seedId>>sepDensity) &&
+      seedId!=0 && replicasPerNode>0 && replicasPerNode<=60 &&
+      ((ordinary && hostDt==0.5 && hostSteps==2 && sepDensity==1 && replicasPerNode==1) ||
+       (feedback && hostDt==100 && ((hostSteps==2 && sepDensity==1) ||
+                                    (hostSteps==24 && sepDensity==250))))) :
+      !feedback || (bool(in>>hostDt>>replicasPerNode>>seedId) &&
       (schema=="srcsep-b9-native-v1" || bool(in>>sepDensity)) &&
       (hostDt==100 || hostDt==50 || hostDt==25) && replicasPerNode>0 &&
       replicasPerNode<=32 && seedId!=0 && (sepDensity==250 || sepDensity==600));
   if (!All(header && feedbackInputs && !(in>>extra) &&
       (checkpoint ? schema=="srcsep-b10-native-v1" && !feedback &&
           (role=="continuous"||write||resume||refusal||hybrid) :
+          benchmark ? schema=="srcsep-b11-native-v1" :
           schema=="srcsep-b9-native-v1" || (feedback && schema=="srcsep-b9-native-v2")) &&
       (branch==1 || branch==-1) &&
       (orientation==1 || orientation==-1) &&
       (mode=="growth" || mode=="damping" || mode=="coupled" || mode=="frozen" || mode=="off" ||
        (!checkpoint&&(mode=="peer-refusal" || mode=="two-branches")) ||
-       gap || (edge && spectral) || feedback || twoOwners || workerCells) &&
+       gap || (edge && spectral) || feedback || ordinary || twoOwners || workerCells) &&
       FL::nFieldLine==1 && PIC::nTotalSpecies==1 && PB::GetAllPartNum()==0 &&
       A::PendingWaveContributionsEmpty())) {
     result.message="B9 requires an empty controlled analytic proton executable and a valid request";
@@ -214,7 +275,7 @@ Result RunNative(bool checkpoint) {
   constexpr int cells=16;
   constexpr int target=10;
   constexpr double fieldT=5e-9, numberDensity=4.792267349250855e6, volume=1e15;
-  const double lengthM=feedback ? 2e10 : 1e9;
+  const double lengthM=(benchmark||feedback) ? 2e10 : 1e9;
   if (!All(line.GetTotalSegmentNumber()>=cells && !line.ExternallyManagedGeometry)) {
     result.message="B9 fixture does not have an unclaimed native line";
     return result;
@@ -227,7 +288,7 @@ Result RunNative(bool checkpoint) {
     return cell==target || ((peer||twoOwners)&&cell==other) ||
         (workerCells&&std::find(workerSegments.begin(),workerSegments.end(),cell)!=workerSegments.end());
   };
-  const double dt=feedback ? hostDt : prescribed ? 0.5 : 100;
+  const double dt=(benchmark || feedback) ? hostDt : prescribed ? 0.5 : 100;
   const int active=branch>0 ? 0 : 1, stride=spectral ? R::SpectralBins : 1;
   const double mass=PIC::MolecularData::GetMass(0);
   R::Background background;
@@ -239,7 +300,9 @@ Result RunNative(bool checkpoint) {
   background.lightSpeedMPerS=SpeedOfLight;
   D::B9Diagnostic diagnostic;
   diagnostic.restartEnabled=checkpoint;
-  diagnostic.mode=prescribed ? D::B9Mode::PrescribedTransfer : mode=="off" ? D::B9Mode::ExchangeOff :
+  diagnostic.observeEvents=benchmark && !ordinary && hostSteps==2;
+  diagnostic.mode=prescribed ? D::B9Mode::PrescribedTransfer :
+      (mode=="off" || mode=="feedback-off") ? D::B9Mode::ExchangeOff :
       mode.find("frozen")!=std::string::npos ? D::B9Mode::FrozenWaves : D::B9Mode::Coupled;
   if (!All(E::PrepareFrame(background,branch,orientation,&diagnostic.frame).ok())) return result;
 
@@ -269,10 +332,17 @@ Result RunNative(bool checkpoint) {
   wave.coupling=Turbulence::CouplingPolicy::Disabled;
   auto& coefficient=configuration.coefficients;
   coefficient.source=C::SourceMode::SelfConsistent;
-  coefficient.pitchAngle=C::PitchAngleKind::Constant;
+  coefficient.pitchAngle=ordinary ? C::PitchAngleKind::Jokipii1966 : C::PitchAngleKind::Constant;
   coefficient.constantDmumuPerS=0;
   coefficient.meanFreePath=C::MeanFreePathKind::FromSpatial;
   coefficient.amplitudePolicy=C::TurbulenceAmplitudePolicy::Reject;
+  if (ordinary) {
+    coefficient.spectrum.spectralIndex=5.0/3.0;
+    coefficient.spectrum.kMinAtReferencePerM=2e-8;
+    coefficient.spectrum.kMaxAtReferencePerM=8e-7;
+    coefficient.spectrum.kMinRadialExponent=0;
+    coefficient.spectrum.kMaxRadialExponent=0;
+  }
 
   if (!All(Run::InstallActive(configuration).ok() && C::SetActiveConfiguration(coefficient).ok() &&
            Turbulence::SetActiveConfiguration(wave).ok())) return result;
@@ -280,7 +350,7 @@ Result RunNative(bool checkpoint) {
   AccountAdiabaticCoolingFlag=false;
   // Freeze the pilot seed before the native source layout binds campaign
   // identity. The two paired arms then initialize identical keyed streams.
-  if (feedback) A::CampaignRandomSeed=seedId;
+  if (feedback || ordinary) A::CampaignRandomSeed=seedId;
   const double epoch=Background::SimulationTimeSeconds();
   FieldLine::FluxTubeGeometry::SetMagneticFluxWb(0,fieldT*volume/lengthM,
       "B9 stationary interior proton oracle",epoch);
@@ -385,7 +455,9 @@ Result RunNative(bool checkpoint) {
           return result;
         }
       } else {
-        const long double p=gap ? 0 : 0.4L+0.5L*i/(smokeParticles-1);
+        // The ordinary kick starts well inside its own physical support.
+        // Its plasma-frame momentum stays fixed while pitch changes.
+        const long double p=gap ? 0 : ordinary ? 0.6L : 0.4L+0.5L*i/(smokeParticles-1);
         plan.pitchState=std::lower_bound(grid.begin(),grid.end(),p)-grid.begin();
       }
       pitch=grid[plan.pitchState];
@@ -407,7 +479,8 @@ Result RunNative(bool checkpoint) {
       radial[i]=v*v*std::exp(-1/(1-x*x));
       radialTotal+=radial[i];
     }
-    const long double anisotropy=mode.find("damping")!=std::string::npos ? -0.2L : 0.2L;
+    const long double anisotropy=mode=="feedback-null-frozen" ? 0 :
+        mode.find("damping")!=std::string::npos ? -0.2L : 0.2L;
     std::uint64_t id=90010;
     for (int i=0;i<speedCells;++i) {
       const long double c=SpeedOfLight;
@@ -415,14 +488,40 @@ Result RunNative(bool checkpoint) {
       const long double p=mass*v/std::sqrt(1-(v/c)*(v/c));
       E::PitchMesh mesh;
       if (!All(E::BuildPitchMesh(diagnostic.frame,p,0.025,&mesh).ok())) return result;
+      std::map<std::size_t,long double> passiveWidths;
+      if (benchmark) {
+        // Two Gauss nodes integrate (1+epsilon*mu)/a exactly on each
+        // disconnected free-streaming interval. Both inserted links
+        // remain nonresonant. The reachable wall keeps its original node.
+        E::PitchMesh full;
+        full.momentum=mesh.momentum;
+        full.pitch.push_back(mesh.pitch.front());
+        for (std::size_t j=0;j<mesh.linkBin.size();++j) {
+          const auto lo=mesh.pitch[j], hi=mesh.pitch[j+1];
+          if (mesh.linkBin[j]<0) {
+            const auto half=(hi-lo)/2;
+            for (const int sign:{-1,1}) {
+              passiveWidths.emplace(full.pitch.size(),half);
+              full.pitch.push_back((lo+hi)/2+sign*half/std::sqrt(3.0L));
+              full.linkBin.push_back(-1);
+            }
+          }
+          full.pitch.push_back(hi);
+          full.linkBin.push_back(mesh.linkBin[j]);
+        }
+        mesh=std::move(full);
+      }
       for (std::size_t j=0;j<mesh.pitch.size();++j) {
         const auto mu=mesh.pitch[j];
         const long double left=j>0 && mesh.linkBin[j-1]>=0 ? mu-mesh.pitch[j-1] : 0;
         const long double right=j+1<mesh.pitch.size() && mesh.linkBin[j]>=0 ? mesh.pitch[j+1]-mu : 0;
-        if (left+right==0) continue;
+        const auto passive=passiveWidths.find(j);
+        if (left+right==0 && passive==passiveWidths.end()) continue;
+        const long double dualWidth=passive==passiveWidths.end() ? (left+right)/2 : passive->second;
         const long double jacobian=diagnostic.frame.gamma*(1+diagnostic.frame.alfven*v*mu/(c*c));
-        const double correction=radial[i]/radialTotal*(left+right)*(1+anisotropy*mu)*jacobian/
-            (4*replicasPerNode);
+        const double correction=benchmark ?
+            radial[i]/radialTotal*dualWidth*(1+anisotropy*mu)*jacobian/(2*replicasPerNode) :
+            radial[i]/radialTotal*(left+right)*(1+anisotropy*mu)*jacobian/(4*replicasPerNode);
         const auto velocity=E::Encode(diagnostic.frame,p,mu);
         for (int k=0;k<replicasPerNode;++k) {
           D::B9Particle plan;
@@ -458,7 +557,7 @@ Result RunNative(bool checkpoint) {
   };
   Scope scope;
   PIC::BC::UserDefinedParticleInjectionFunction=NoInjection;
-  if (!All(D::SelectB9Diagnostic(&diagnostic).ok())) return result;
+  if (!All(D::SelectB9Diagnostic(ordinary?nullptr:&diagnostic).ok())) return result;
   const auto stageLocal=[&](bool firstOnly) {
     auto phase=Background::SnapshotStore::Instance().BeginParticleRead(epoch);
     for(auto id:localParticles) {
@@ -763,7 +862,7 @@ Result RunNative(bool checkpoint) {
   }
   const long double initialK=particleK(), initialWave=magnetic();
   const long double initialStreaming=streaming();
-  const int steps=feedback ? static_cast<int>(2400/dt) : prescribed ? 1 : 2;
+  const int steps=benchmark ? hostSteps : feedback ? static_cast<int>(2400/dt) : prescribed ? 1 : 2;
   long double holding=0, budget=0;
   std::uint64_t events=0;
   bool pass=true, ratesPass=true;
@@ -771,14 +870,53 @@ Result RunNative(bool checkpoint) {
   std::ostringstream trace;
   trace<<std::setprecision(19)<<"interval,particle_change_total_j,wave_change_magnetic_j,holding_total_j,events,streaming_change_per_m2_s,first_particle_rate_per_s,reference_first_particle_rate_per_s\n";
   std::ostringstream binTrace;
-  binTrace<<std::setprecision(19)<<"interval,bin,magnetic_j_before,magnetic_j_after\n";
+  binTrace<<std::setprecision(19)<<"interval,bin,magnetic_j_before,magnetic_j_after";
+  if (benchmark) binTrace<<",inactive_j_before,inactive_j_after";
+  binTrace<<'\n';
+  const auto initialRegularizations=A::GetCoefficientProviderDiagnostics().amplitudeRegularizations;
+  std::ofstream particleTrace, eventTrace, coefficientTrace;
+  // U=0 in the stationary slab implies the zero Cartesian gradient tensor.
+  // The ordinary mover queries this existing explicit diagnostic provider.
+  std::optional<A::ScopedVelocityGradientFixture> velocityGradient;
+  if (ordinary) velocityGradient.emplace(std::array<double,9>{});
+  if (benchmark) {
+    const auto suffix=std::to_string(PIC::ThisThread)+".csv";
+    const auto path=context.artifactDirectory+"/b11-particles-"+std::to_string(PIC::ThisThread)+".csv";
+    particleTrace.open(path);
+    particleTrace<<std::setprecision(std::numeric_limits<long double>::max_digits10)
+        <<"cut,id,line_coordinate,v_line_m_per_s,v_normal_m_per_s,weight,primed_momentum,pitch,resonant\n";
+    if (!All(ObserveB11(particleTrace,0,diagnostic,localParticles,globalWeight))) return result;
+    result.artifacts.push_back(path);
+    if (diagnostic.observeEvents) {
+      const auto eventsPath=context.artifactDirectory+"/b11-events-"+suffix;
+      eventTrace.open(eventsPath);
+      eventTrace<<std::setprecision(std::numeric_limits<long double>::max_digits10)
+          <<"interval,id,mu_from,mu_to,reported_bin\n";
+      result.artifacts.push_back(eventsPath);
+    }
+    if (ordinary) {
+      const auto coeffPath=context.artifactDirectory+"/b11-coefficients-"+suffix;
+      coefficientTrace.open(coeffPath);
+      coefficientTrace<<std::setprecision(std::numeric_limits<double>::max_digits10)
+          <<"id,speed_m_per_s,pitch,diffusion_per_s,derivative_per_s\n";
+      b11Coefficients=&coefficientTrace;
+      if (!All(A::SetDiagnosticWaveObservers(ObserveB11Jokipii,nullptr,nullptr).ok())) return result;
+      result.artifacts.push_back(coeffPath);
+    }
+  }
+  const auto beforeHost=std::chrono::steady_clock::now();
   for (int step=0;step<steps;++step) {
     E::FrozenWaves snapshot;
     snapshot.resolved=spectral;
     snapshot.volumeM3=FieldLine::FluxTubeGeometry::SegmentVolumeM3(segment,0);
     std::copy_n(Waves(segment,spectral)+active*stride,stride,snapshot.magneticJ.begin());
+    // Retain the unselected branch separately, including a bin that
+    // appears only in that branch. The B11 scorer reads both owners
+    // before and after every host interval in magnetic joules.
+    std::array<double,R::SpectralBins> inactiveBefore{};
+    if (benchmark) std::copy_n(Waves(segment,spectral)+(1-active)*stride,stride,inactiveBefore.begin());
     long double rate=0;
-    if (diagnostic.mode==D::B9Mode::Coupled || diagnostic.mode==D::B9Mode::FrozenWaves) {
+    if (!ordinary && (diagnostic.mode==D::B9Mode::Coupled || diagnostic.mode==D::B9Mode::FrozenWaves)) {
       const auto& first=diagnostic.particles.front();
       const bool owns=segment->Thread==PIC::ThisThread;
       if (owns) {
@@ -799,9 +937,20 @@ Result RunNative(bool checkpoint) {
     const long double rateError=std::abs(receipt.firstParticleRatePerS-rate);
     ratesPass=ratesPass && rateError<=B9Oracle::RateRelativeTolerance*rate;
     if (rate>0) maxRateRelativeError=std::max(maxRateRelativeError,rateError/rate);
-    pass=pass && receipt.particles==static_cast<std::uint64_t>(particles) &&
-        A::PendingWaveContributionsEmpty() &&
-        std::abs(kinetic-initialK+2*(magnetic()-initialWave)-holding)<=budget;
+    const long double arithmetic=64*std::numeric_limits<double>::epsilon()*(kinetic+initialK);
+    pass=pass && A::PendingWaveContributionsEmpty() &&
+        (ordinary ? std::abs(kinetic-initialK)<=arithmetic && magnetic()==initialWave :
+         receipt.particles==static_cast<std::uint64_t>(particles) &&
+         std::abs(kinetic-initialK+2*(magnetic()-initialWave)-holding)<=budget);
+    if (benchmark && (hostSteps<=2 || step==steps-1) &&
+        !All(ObserveB11(particleTrace,step+1,diagnostic,localParticles,globalWeight))) return result;
+    if (diagnostic.observeEvents) {
+      for (const auto& event:diagnostic.observedEvents) {
+        const auto& mesh=diagnostic.particles.at(event.particleId-90010).mesh;
+        eventTrace<<step+1<<','<<event.particleId<<','<<mesh.pitch.at(event.link.from)<<','
+                  <<mesh.pitch.at(event.link.to)<<','<<event.link.bin<<'\n';
+      }
+    }
     if (gap) {
       // Gap occupants may stream. Their velocity, wave energy, and
       // accumulated resonant work must remain unchanged at each step.
@@ -814,12 +963,17 @@ Result RunNative(bool checkpoint) {
     trace<<step<<','<<receipt.particleJ<<','<<receipt.magneticJ<<','<<receipt.externalHoldingJ
          <<','<<receipt.events<<','<<flux-initialStreaming<<','<<receipt.firstParticleRatePerS<<','<<rate<<'\n';
     const auto* updated=Waves(segment,spectral)+active*stride;
+    const auto* inactive=Waves(segment,spectral)+(1-active)*stride;
     for (int j=0;j<stride;++j) {
       if (prescribed && spectral && j!=bin) pass=pass && updated[j]==snapshot.magneticJ[j];
       if (gap) pass=pass && updated[j]==snapshot.magneticJ[j];
-      pass=pass && updated[j]>=0 && Waves(segment,spectral)[(1-active)*stride+j]==0;
-      if (snapshot.magneticJ[j]!=0 || updated[j]!=0)
-        binTrace<<step<<','<<(spectral ? j : -1)<<','<<snapshot.magneticJ[j]<<','<<updated[j]<<'\n';
+      pass=pass && updated[j]>=0 && inactive[j]==0;
+      if (snapshot.magneticJ[j]!=0 || updated[j]!=0 ||
+          (benchmark && (inactiveBefore[j]!=0 || inactive[j]!=0))) {
+        binTrace<<step<<','<<(spectral ? j : -1)<<','<<snapshot.magneticJ[j]<<','<<updated[j];
+        if (benchmark) binTrace<<','<<inactiveBefore[j]<<','<<inactive[j];
+        binTrace<<'\n';
+      }
     }
   }
   const long double particleChange=particleK()-initialK;
@@ -827,7 +981,11 @@ Result RunNative(bool checkpoint) {
   const long double streamingChange=streaming()-initialStreaming;
   if (prescribed) pass=pass && std::abs(particleChange+request)<=budget &&
       std::abs(2*waveChange-request)<=budget && events==1;
-  else if (mode=="off" || gap) pass=pass && particleChange==0 && waveChange==0 && holding==0 && events==0;
+  else if (ordinary) {
+    pass=pass && waveChange==0 && holding==0 &&
+        std::abs(particleChange)<=128*std::numeric_limits<double>::epsilon()*initialK;
+  } else if (diagnostic.mode==D::B9Mode::ExchangeOff || gap)
+    pass=pass && particleChange==0 && waveChange==0 && holding==0 && events==0;
   else pass=pass && events>0 && (diagnostic.mode==D::B9Mode::FrozenWaves ?
       waveChange==0 : waveChange!=0 && holding==0);
   const long double residual=particleChange+2*waveChange-holding;
@@ -850,6 +1008,30 @@ Result RunNative(bool checkpoint) {
   result.metrics.push_back({"events",static_cast<double>(events),0,"reported","count"});
   result.metrics.push_back({"streaming_change_per_m2_s",static_cast<double>(streamingChange),0,"reported","m^-2 s^-1"});
   result.metrics.push_back({"particles",static_cast<double>(particles),0,"reported","count"});
+  if (benchmark) {
+    const std::chrono::duration<double> hostElapsed=std::chrono::steady_clock::now()-beforeHost;
+    particleTrace.close();
+    if (diagnostic.observeEvents) eventTrace.close();
+    if (ordinary) {
+      const auto cleared=A::SetDiagnosticWaveObservers(nullptr,nullptr,nullptr);
+      b11Coefficients=nullptr;
+      coefficientTrace.close();
+      if (!All(cleared.ok()&&coefficientTrace.good())) return result;
+    }
+    if (!All(particleTrace.good()&&(!diagnostic.observeEvents||eventTrace.good()))) return result;
+    result.metrics.push_back({"host_stepping_and_cut_io_s",hostElapsed.count(),0,"reported","s"});
+    result.metrics.push_back({"segment_owner_rank",static_cast<double>(segment->Thread),0,"reported","rank"});
+    result.metrics.push_back({"segment_volume_m3",
+        FieldLine::FluxTubeGeometry::SegmentVolumeM3(segment,0),volume,"reported","m^3"});
+    result.metrics.push_back({"alfven_speed_m_per_s",static_cast<double>(diagnostic.frame.alfven),0,"reported","m/s"});
+    if (ordinary) {
+      unsigned long long regularizations=A::GetCoefficientProviderDiagnostics().amplitudeRegularizations-
+          initialRegularizations;
+      MPI_Allreduce(MPI_IN_PLACE,&regularizations,1,MPI_UNSIGNED_LONG_LONG,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+      result.metrics.push_back({"amplitude_regularizations",static_cast<double>(regularizations),0,"=","count"});
+      pass=pass && regularizations==0;
+    }
+  }
   result.metrics.push_back({"independent_rate_relative_error",static_cast<double>(maxRateRelativeError),
       static_cast<double>(B9Oracle::RateRelativeTolerance),"<=","1"});
   result.configuration={spectral ? "representation=wave-number-resolved" : "representation=integrated",
@@ -866,7 +1048,7 @@ Result RunNative(bool checkpoint) {
   }
   result.artifacts.push_back(context.artifactDirectory+"/"+artifact);
   const auto binPayload=binTrace.str();
-  metadata.schemaVersion="srcsep-b9-native-bins-v1";
+  metadata.schemaVersion=benchmark ? "srcsep-b11-native-bins-v1" : "srcsep-b9-native-bins-v1";
   metadata.recordCount=std::count(binPayload.begin(),binPayload.end(),'\n')-1;
   const auto binArtifact="b9-native-bins-rank-"+std::to_string(PIC::ThisThread)+".csv";
   const auto binIo=Output::WriteTransactional(context.artifactDirectory,binArtifact,binPayload,metadata);
@@ -915,6 +1097,16 @@ Descriptor B10NativeDescriptor() {
     if(input>>schema && schema=="srcsep-b10-history-v1")return RunB10HistoricalRestart();
     return RunNative(true);
   };
+  return descriptor;
+}
+
+Descriptor B11NativeDescriptor() {
+  auto descriptor=B9NativeDescriptor();
+  descriptor.id="B11N01";
+  descriptor.name="Stationary legacy proton-shell benchmark";
+  descriptor.description="Advance an isolated stationary proton cohort with the production FTE host.";
+  descriptor.stateIsolation="fresh process and explicit B11 fixture";
+  descriptor.callback=[] {return RunNative(false,true);};
   return descriptor;
 }
 

@@ -29,6 +29,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -118,6 +119,77 @@ class SharedWaveReportGate(Fixture):
             orch.main(["--app", "srcsep", "--only", "finite-wave-energy-extended", "--quick",
                        "--skip-build", "--dry-run"])
         self.assertIn("(--quick)", output.getvalue())
+
+
+class B11CampaignGate(Fixture):
+    """A complete signed matrix and explicit incomplete statistical gates."""
+
+    def campaign(self, suite):
+        contract = orch.b11_contract()
+        executable = self.out / "amps"
+        executable.write_bytes(b"B11 test fixture")
+        cases = contract.matrix(suite, contract.fixture())
+        rows = [{"check": case.key, "case": vars(case), "status": "PASS",
+                 "outcome": "completed", "exit_code": 0} for case in cases]
+        rows.extend({"check": key, "status": "SKIP", "reason": reason}
+                    for key, reason in contract.pending(suite).items())
+        extras = ["B11:native-symmetry"] if suite == "smoke" else [
+            "B11:refined-reference", "B11:finite-weight-preflight"]
+        rows.extend({"check": key, "status": "PASS"} for key in extras)
+        payload = {"schema": 1, "suite": suite, "results": rows, "revision": "1234",
+                   "source_sha256": contract.native_hashes(), "omp_threads": 1,
+                   "fixture_sha256": contract.digest(contract.FIXTURE),
+                   "executable_sha256": contract.digest(executable)}
+        return payload, lambda: contract.campaign_evidence(payload, suite, "1234", executable)[0][1]
+
+    def test_missing_damping_and_duplicate_replacement(self):
+        payload, score = self.campaign("smoke")
+        self.assertEqual(score(), "PASS")
+        rows = payload["results"]
+        removed = next(i for i, row in enumerate(rows) if ":feedback-damping:" in row["check"])
+        rows.pop(removed)
+        self.assertEqual(score(), "ERROR")
+        rows.append(rows[0].copy())
+        self.assertEqual(score(), "ERROR")
+
+    def test_wrong_seed_and_fixture(self):
+        payload, score = self.campaign("smoke")
+        operand = payload["results"][0]["case"]
+        seed = operand["seed"]
+        operand["seed"] = seed + 1
+        self.assertEqual(score(), "ERROR")
+        operand["seed"] = seed
+        payload["fixture_sha256"] = "0" * 64
+        self.assertEqual(score(), "ERROR")
+
+    def test_preflight_cannot_mask_a_refusal(self):
+        payload, score = self.campaign("controls")
+        first = payload["results"][0]
+        first.update(status="SKIP", outcome="budget-refusal", exit_code=1)
+        self.assertEqual(score(), "PASS")
+        first["status"] = "PASS"
+        self.assertEqual(score(), "ERROR")
+
+    def test_weekly_deadline_uses_clock_before_build(self):
+        """The real dispatcher passes one monotonic origin across both steps."""
+        build = orch.Step("build", "build", [], kind="check")
+        weekly = orch.Step("b11-weekly-benchmark", "weekly", [], extended=True)
+        times = {}
+
+        def execute(step, index, out, console, args):
+            if step is build:
+                times["at_build"] = time.monotonic()
+            else:
+                times["weekly_origin"] = float(step.env["SRCSEP_B11_INVOCATION_START"])
+            return orch.StepRun(step, "PASS", 0, 0., "")
+
+        console = orch.Console(None)
+        with patch.dict(orch.APPS, {"srcsep": ("srcSEP", lambda *_: [build, weekly])}), \
+             patch.object(orch, "execute", execute), patch.object(orch, "Console", return_value=console), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(orch.main(["--app", "srcsep", "--only", "build",
+                                       "--only", weekly.name, "--output-dir", str(self.out)]), 0)
+        self.assertLessEqual(times["weekly_origin"], times["at_build"])
 
 
 class SharedInitializerAudit(Fixture):

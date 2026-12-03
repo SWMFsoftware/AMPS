@@ -782,6 +782,9 @@ The [B11 physical benchmark plan](B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
 specifies the host-time kinetic reference, the native source, frozen-wave
 and exchange-off controls, and the coupled feedback comparison. It gives
 separate entry and closure criteria for integrated and resolved storage.
+The plan identifies the owner decisions for the B9/B11 powered experiment
+and the B7 cascade handoff. Each source, nightly and weekly test group is
+registered when its evidence is added.
 
 **B6 — Freeze the legacy physics before scoring.** Trace a native particle's
 signed path and statistical weight through the mover queue, reduction, growth

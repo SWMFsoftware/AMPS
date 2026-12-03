@@ -39,6 +39,19 @@
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
     },
     {
+      "id": "sep-b11-weekly-benchmark",
+      "title": "srcSEP B11 stationary legacy wave benchmark and finite-weight study",
+      "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
+                  "--output-dir", "{out}/run", "--only", "build", "--only", "b11-weekly-benchmark"],
+      "env": {"MAKEFLAGS": "-j{jobs}"},
+      "jobs": 8,
+      "time_limit_min": 120,
+      "note": "Includes the build, independent 128/256/512-bin reference, and a native variance and refusal study capped at 30 minutes on eight MPI slots. Powered feedback rows report SKIP pending a feasible design and the recorded B11 prerequisites.",
+      "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
+      "families": "sep-long",
+      "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
+    },
+    {
       "id": "legacy-long",
       "kind": "makefile",
       "manifest_target": "test_long_manifest",

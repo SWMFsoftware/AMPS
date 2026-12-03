@@ -626,12 +626,111 @@ layout cases and all six pinned schema-5 operator restarts passed.
 Formal B10 closure awaits B9's powered feedback comparison and
 batch-refusal probability bound.
 
-**B11 planning, 2026-12-02.** The independent kinetic benchmark is specified
-for integrated and wave-number-resolved legacy storage. Reference development
-and bounded native controls can proceed. Each scored feedback campaign needs
-a qualified B9 experiment, its B10 disposition, and a frozen design that
-resolves the predicted effect within the available wave energy. Both B11
-verdicts are pending. [Implementation and closure plan](validation/physics/B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
+**B11 plan review, 2026-12-02.** The plan records separate prerequisites
+for integrated and resolved storage. B7 and B8 acceptance, B9 powered
+feedback and refusal evidence, and formal B10 closure remain open for both.
+B10's implementation is committed as `661c4d2`. Independent reference and
+bounded control development can proceed. B8-dependent scores remain SKIP
+until accepted. The pilot arm means are consistent with sampling
+noise, and the bias and refusal allowances remain unresolved. Scoring
+uses signed work in J, with independent kinematic and ledger checks.
+The first new pilot measures variance and cost versus particle count.
+At the archived spreads the conservative case sizes exceed the weekly
+slot. The B11 plan caps the complete test at two hours on eight allocated
+MPI slots. A bounded preflight will measure variance reduction and
+startup reuse, and evaluate a per-bin resource bound. Each native
+comparison reports storage modeling error against a shared fine-grid
+reference. Assign the B9/B11 powered experiment and review the B7 cascade
+disposition before the scored campaign.
+[Implementation and closure plan](validation/physics/B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
+
+**Initial B11 development evidence, 2026-12-02.** The independent source route passed
+all six checks. The B11 power is `5.50296326035e-8 J/s` for the 1 J seed.
+The pitch and wavenumber integrals agree at rounding precision and are
+about `8.2e-8` above the earlier B6 quadrature in relative units. The
+partially resonant bin 28 gives `1.4272e-12 s^-1` and exceeds its absolute
+sign allowance. All 32 bounded native processes passed on one and two
+MPI ranks. The layout and orientation comparison also passed. The
+largest independently reconstructed magnetic payment error was
+`4.16e-17 J` or less. These runs used the source overlay on
+`661c4d2`, GNU 9.4.0 and Open MPI 4.0.3 with one worker.
+[Source verdicts](../test_output/srcSEP/b11-development/source-final/run_all_test.json) ·
+[Native verdicts](../test_output/srcSEP/b11-development/nightly/results.json) ·
+[Build identity](../test_output/srcSEP/b11-development/build-identity.txt)
+
+The B6–B10 source regression targets passed. The same linked build
+passed all 58 B9 native layout cases, all 90 B10 quick restart and
+refusal cases and both layout comparisons, and all seven CV06–CV12
+cases. The orchestrator self-test passed all 68 checks.
+[Predecessor source log](../test_output/srcSEP/b11-development/predecessor-source.log) ·
+[B9 linked results](../test_output/srcSEP/b11-development/b9-regression/results.json) ·
+[B10 restart results](../test_output/srcSEP/b11-development/b10-regression/results.json) ·
+[CV06–CV12 results](../test_output/srcSEP/b11-development/cv-system-python/srcsep-tests.json)
+
+The configured weekly runner has a 120-minute end-to-end limit and
+uses up to eight MPI slots. Its trial took 362 s after the native build.
+All 48 finite-weight processes completed and the reference and sizing
+checks passed. The separate integrated, 128-bin and 512-bin growth
+contrasts at 250 m⁻³ were `−6.30e-4`, `−2.66e-3` and `−2.68e-3 J`.
+The original report used a separate four-pair variance for each cost
+projection. The review below supersedes that comparison of individual
+strata. Four pairs per stratum cannot establish the refusal
+probability bound even though the study recorded zero refusals.
+[Weekly runner](../utility/nightly/runners.long.json) ·
+[Sizing results](../test_output/srcSEP/b11-development/weekly/results.json) ·
+[Refinement and storage differences](../test_output/srcSEP/b11-development/weekly/refinement.json)
+
+Both representation verdicts remain open. The four B8-dependent nightly
+rows and the two powered weekly rows retain `SKIP`. The weekly cascade
+row records the pending owner decision. The bounded development evidence
+does not yet cover the full branch and orientation matrix, the fixed-total
+spectral rearrangement, the additional Jokipii amplitude and edge
+controls, or a frozen bias and modelling-error budget.
+
+**B11 code review follow-up.** The source suite passed all seven checks,
+including the new flux-onset convergence test. The wall-inclusive nodal
+links recovered the signed onset in both representations at an observed
+order near 2 and a finest relative error of `2.48e-5` or less. Bin 28's
+fractional rate uses its seed energy in joules. The nightly suite passed
+all 76 native cases and the layout audit, including both coupled and frozen
+signs across both branches and both line orientations. The checks read
+the inactive branch, compare absolute initial streaming with the full-shell
+integral and its quadrature correction, and verify zero nominal Jokipii
+regularizations. The four B8-dependent rows retain `SKIP`.
+[Source results](../test_output/srcSEP/b11-review/source-final/run_all_test.json) ·
+[Native results](../test_output/srcSEP/b11-review/smoke/results.json) ·
+[Build identity](../test_output/srcSEP/b11-review/build-identity.txt)
+
+The corrected weekly reference ran in 129 s. The 128-, 256- and
+512-bin runs used identical pitch nodes at 250 m⁻³ through 2400 s.
+For growth, the resolved 128-minus-512 feedback contrast was
+`1.789e-5 J` and halving the common pitch spacing changed that
+difference by `1.34e-8 J`. For damping the corresponding magnitudes
+were `1.483e-5 J` and `9.18e-9 J`. Both coupled and frozen work and their
+contrasts agreed with the archived B9 solutions within the numerical
+comparison envelopes. Sparse BDF and explicit DOP853 agreed within
+`9.5e-15 J` on the nightly nonlinear control. All 58 linked B9 cases
+and 69 orchestrator self-tests also passed on the review changes.
+[Weekly reference](../test_output/srcSEP/b11-review/refinement-final.json) ·
+[Reference timing](../test_output/srcSEP/b11-review/reference-time.txt) ·
+[B9 regression](../test_output/srcSEP/b11-review/b9-native-regression/results.json)
+
+Reanalysis of the 48 archived native runs against the matched host-batch
+reference gives Student statistics of 5.02 and 4.35 for the 60-representative
+growth coupled and frozen arms. The Holm-adjusted probabilities over
+the 12 arm means are 0.182 and 0.246. The conditional pooled `Var=A/N`
+projection at 60 representatives takes about 2.49 h for one growth
+preparation and 2.35 h for one damping preparation on eight slots, before
+the additional campaign gates. The weekly deadline now starts before
+build and retains a partial native report. The expired-budget control
+wrote the incomplete report and returned ERROR without launching MPI.
+[Sizing reanalysis](../test_output/srcSEP/b11-review/statistics-replay-final.json) ·
+[Deadline control](../test_output/srcSEP/b11-review/expired-invocation/results.json)
+
+The complete physical verdict still needs an approved powered design,
+evolved spectral-power comparison, discriminating harmonic test, compiled
+fault and sanitizer matrix, fixed-total spectral rearrangement, and the
+remaining Jokipii and stochastic-null criteria.
 
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved

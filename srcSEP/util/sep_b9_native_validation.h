@@ -5,5 +5,6 @@
 namespace SEP { namespace Testing {
 Descriptor B9NativeDescriptor();
 Descriptor B10NativeDescriptor();
+Descriptor B11NativeDescriptor();
 } }
 #endif

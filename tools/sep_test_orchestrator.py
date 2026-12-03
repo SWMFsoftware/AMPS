@@ -1212,7 +1212,7 @@ _VERDICT = re.compile(r"^(PASS|FAIL|SKIP|ERROR)\b:?\s*(.*)$")
 Requirement = Tuple[str, str, int]
 
 
-def reader_required_verdict_lines(required: Sequence[Requirement]) -> Reader:
+def reader_required_verdict_lines(required: Sequence[Requirement], *, exact: bool = False) -> Reader:
     """``STATUS text`` verdict lines of a source suite with a fixed catalog.
 
     Each requirement keeps the worst status of the verdict lines it matches.
@@ -1234,16 +1234,17 @@ def reader_required_verdict_lines(required: Sequence[Requirement]) -> Reader:
                 status, text = verdict.group(1), verdict.group(2).strip()
                 owners = [test_id for test_id, pattern, _ in patterns if pattern.match(text)]
                 if not owners:
-                    if status != "PASS":
+                    if exact or status != "PASS":
                         unlisted.append(ctx.record(f"{ctx.step.name}:line-{number}",
-                                                   status, text, line=number))
+                                                   "ERROR" if status == "PASS" else status,
+                                                   text, line=number))
                     continue
                 for test_id in owners:
                     matched[test_id].append(ctx.record(test_id, status, text, line=number))
         records = []
         for test_id, _, minimum in patterns:
             found = matched[test_id]
-            if len(found) < minimum:
+            if len(found) < minimum or (exact and len(found) != minimum):
                 records.append(ctx.record(
                     test_id, "ERROR",
                     f"{len(found)} of {minimum} required verdict line(s) found"))
@@ -1517,6 +1518,24 @@ B8_NATIVE_CASES = 76
 B9_NATIVE_CASES = 58
 
 
+def b11_contract():
+    """Import the stdlib-only manifest so listing steps needs no SciPy."""
+    name = "b11_benchmark_contract"
+    if name not in sys.modules:
+        path = AMPS_ROOT / "srcSEP/test/b11_benchmark_contract.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def b11_report(suite: str, directory: Path, revision: str) -> Reader:
+    return reader_campaign_json(directory / "results.json", expected=None,
+        extra=lambda payload: b11_contract().campaign_evidence(
+            payload, suite, revision, AMPS_ROOT / "amps"))
+
+
 def stage_source_steps(out: Path) -> List[Step]:
     """Nightly source-level Track A/B checks (no AMPS executable needed)."""
     tests = AMPS_ROOT / "srcSEP/test"
@@ -1526,12 +1545,13 @@ def stage_source_steps(out: Path) -> List[Step]:
     b7_transport = tests / "run_b7_transport_mutations.py"
     material_mutations = AMPS_ROOT / "src/models/swcme/test/run_material_upstream_mutations.py"
     sanitized_material = out / "swcme-material-sanitized" / "test_material_upstream"
-    def legacy_source(stage: str, target: str, required: Sequence[Requirement]) -> Step:
+    def legacy_source(stage: str, target: str, required: Sequence[Requirement], *,
+                      exact: bool = False) -> Step:
         return Step(target[len("test-"):],
                     f"{stage} independent reference receipts and source callbacks "
                     f"(make -C srcSEP {target}); see srcSEP/test/README.md",
                     [["make", "-C", "srcSEP", target]],
-                    reader=reader_required_verdict_lines(required),
+                    reader=reader_required_verdict_lines(required, exact=exact),
                     runner=f"srcSEP/makefile {target}",
                     env={"TMPDIR": str(out / "tmp")}, make_dirs=[out / "tmp"])
     return [
@@ -1611,6 +1631,9 @@ def stage_source_steps(out: Path) -> List[Step]:
         legacy_source("B10", "test-b10-legacy-workflow",
                       (("B10:extended-codec", r"B10 strict and sanitized codec", 1),
                        ("B10:rounded-codec-mutation", r"B10 rounded codec detected", 1))),
+        legacy_source("B11", "test-b11-legacy-benchmark",
+                      tuple((f"B11:{case}", rf"B11 {case}$", 1)
+                            for case in b11_contract().SOURCE_CASES), exact=True),
         Step("b7-core-mutations",
              "B7: compiled turbulence-core defects must FAIL their named transport assertion",
              [["python3", "-B", str(b7_core), str(out / "b7-core-mutations"), "--jobs", "4"]],
@@ -1633,7 +1656,7 @@ def stage_source_steps(out: Path) -> List[Step]:
 
 
 def stage_native_steps(out: Path) -> List[Step]:
-    """Nightly native B6-B10 matrices against ./amps on one and two MPI ranks."""
+    """Nightly native legacy matrices against ./amps on one and two MPI ranks."""
     revision = source_revision()
     env = {"OMP_NUM_THREADS": "1"}
     def native(name: str, script: str, description: str, reader: Reader,
@@ -1642,6 +1665,8 @@ def stage_native_steps(out: Path) -> List[Step]:
                     [["python3", "-B", f"srcSEP/test/{script}", "--amps", "./amps",
                       "--build-revision", revision, "--output-dir", str(out / name), *options]],
                     reader=reader, runner=f"srcSEP/test/{script}", env=env)
+    b11_name = "b11-native-benchmark"
+    b11_dir = out / b11_name
     return [
         native("b6-native-witness", "run_b6_native_witness.py",
                "B6N01 historical legacy physics witness on 1 and 2 ranks",
@@ -1676,6 +1701,12 @@ def stage_native_steps(out: Path) -> List[Step]:
                                     extra=combine(b10_restart_evidence,
                                                   b10_build_evidence(revision, AMPS_ROOT / "amps"))),
                "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
+        Step(b11_name, "B11 native bounded one-branch proton shell and FTE controls",
+             [[sys.executable, "-B", "srcSEP/test/run_b11_legacy_benchmark.py",
+               "--amps", "./amps", "--build-revision", revision, "--output-dir", str(b11_dir),
+               "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"]],
+             reader=b11_report("smoke", b11_dir, revision),
+             runner="srcSEP/test/run_b11_legacy_benchmark.py", env=env),
     ]
 
 
@@ -1690,6 +1721,20 @@ def legacy_native_controls_step(out: Path) -> Step:
                   "--output-dir", str(report), "--jobs", "4"]],
                 reader=reader_campaign_json(report / "summary.json", expected=None),
                 runner="srcSEP/test/run_legacy_native_controls.py",
+                long=True, extended=True, env={"OMP_NUM_THREADS": "1"})
+
+
+def b11_weekly_step(out: Path) -> Step:
+    """Full B11 numerical refinement and capped, unscored native sizing."""
+    name = "b11-weekly-benchmark"
+    directory = out / name
+    revision = source_revision()
+    return Step(name, "B11 independent kinetic refinement and native finite-weight study",
+                [[sys.executable, "-B", "srcSEP/test/run_b11_legacy_benchmark.py",
+                  "--amps", "./amps", "--build-revision", revision, "--output-dir", str(directory),
+                  "--suite", "controls", "--jobs", "8", "--timeout-s", "420"]],
+                reader=b11_report("controls", directory, revision),
+                runner="srcSEP/test/run_b11_legacy_benchmark.py",
                 long=True, extended=True, env={"OMP_NUM_THREADS": "1"})
 
 
@@ -2133,6 +2178,7 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
         # Weekly long routine only (runners.long.json, --only): six extra
         # native builds for compiled defects and the OpenMP worker layouts.
         legacy_native_controls_step(out),
+        b11_weekly_step(out),
         Step("orchestrator-selftest",
              "self-test of this orchestrator's result readers and log extraction",
              [["python3", SELFTEST]], reader=read_unittest, runner=SELFTEST),
@@ -2551,6 +2597,7 @@ def make_parser(app: Optional[str]) -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    invoked = time.monotonic()
     argv = list(sys.argv[1:] if argv is None else argv)
     # Pre-scan --app so --help can describe that application's steps.
     app = None
@@ -2600,6 +2647,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             runs.append(StepRun(step, "DRY", None, 0.0, ""))
             continue
         index += 1
+        if step.name == "b11-weekly-benchmark":
+            step.env["SRCSEP_B11_INVOCATION_START"] = str(invoked)
         runs.append(execute(step, index, out, console, args))
     return summarize(label, runs, console, out, args, started_utc)
 

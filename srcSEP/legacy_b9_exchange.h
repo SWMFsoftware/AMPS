@@ -48,6 +48,9 @@ struct B9Diagnostic {
   B9Receipt last;
   std::uint64_t completed = 0;
   bool restartEnabled = false;
+  // B11's short independent bin audit uses the same read-only event
+  // receipts without opting in to restart or changing the transaction.
+  bool observeEvents = false;
   bool batchCommitted = true;
   std::vector<B9ObservedEvent> observedEvents;
   std::vector<int> observedWorkers;

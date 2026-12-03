@@ -102,8 +102,26 @@ the save-and-continue test.
 The [B11 physical benchmark plan](B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
 specifies how to compare native initial wave growth, damping, particle
 streaming and exchanged energy against an independent kinetic solution.
-It gives integrated and resolved storage separate feedback, statistical
-power and batch-refusal gates.
+It records separate representation prerequisites, a pilot discrepancy
+gate, measured-cost planning, and independent frozen-wave work checks.
+The coupled score uses signed work in joules. A shared fine wave grid
+quantifies each storage model's approximation.
+The powered campaign and cascade dispositions require recorded owner
+decisions.
+The [B11 reference implementation](b11_legacy_benchmark_reference.py)
+integrates the same weak-form power in wavenumber and pitch and checks
+the normalization against B6. Its wall-inclusive nodal mesh evolves
+conservative pitch counts and magnetic energies in host time. The
+[versioned fixture](b11_legacy_benchmark_fixture.json) sets the
+short and weekly development matrices.
+The [source receipt](b11_legacy_benchmark_reference.json) records the
+unrounded anchors and hashes. The weekly comparison uses one pitch mesh
+across the nested 128-, 256- and 512-bin wave grids. It reports sensitivity
+to pitch refinement and compares the live and frozen arm work with the
+[archived B9 pilot extract](b11_b9_archive_anchor.json).
+The implicit weekly integrator uses the sparse Jacobian of the pitch and
+wave currents. The nightly source suite compares it with the explicit
+integrator on the nonlinear resolved history.
 The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) specifies a
 published spatial slab shape and proposed finite support for the controlled
 deck, with separate nondispersive source tests per branch, grid-invariance

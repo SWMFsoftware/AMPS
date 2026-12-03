@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "archive": "test_output/srcSEP/b9-exchange.br1eK3/feedback-preflight.json",
+  "archive_sha256": "d8272bbae4a5182292b2a69c0b5bce6a235df89898da0dd5eadb09103ed2805f",
+  "input_sha256": {
+    "b6_legacy_fixture.json": "67d3886cd739e85535628110ac17aad4e2c8478daac8428e9f6d417fdcf06443",
+    "b6_legacy_slab_fixture.json": "d0b39d35e85a0a72b514f588feb371370849822fde69f2b150c06b10f97f2f0f",
+    "b9_feedback_preflight.py": "ddb3166f2eb36ef9f3b5e964f8e442fe532dad5e3c0771e44116fc8afc7d6a44"
+  },
+  "density_per_m3": 250.0,
+  "duration_s": 2400.0,
+  "cases": {
+    "integrated-damping": [
+      {
+        "pitch_cells_per_side": 32,
+        "speed_nodes": 12,
+        "coupled": 0.052089691827967056,
+        "frozen": 0.052710724772332254
+      },
+      {
+        "pitch_cells_per_side": 64,
+        "speed_nodes": 18,
+        "coupled": 0.05215299388549191,
+        "frozen": 0.052775443885723076
+      },
+      {
+        "pitch_cells_per_side": 128,
+        "speed_nodes": 26,
+        "coupled": 0.05216882291137809,
+        "frozen": 0.05279162766332107
+      }
+    ],
+    "integrated-growth": [
+      {
+        "pitch_cells_per_side": 32,
+        "speed_nodes": 12,
+        "coupled": -0.05333972936917313,
+        "frozen": -0.05271072477233215
+      },
+      {
+        "pitch_cells_per_side": 64,
+        "speed_nodes": 18,
+        "coupled": -0.05340588994018334,
+        "frozen": -0.052775443885722494
+      },
+      {
+        "pitch_cells_per_side": 128,
+        "speed_nodes": 26,
+        "coupled": -0.05342243458433701,
+        "frozen": -0.05279162766332039
+      }
+    ],
+    "resolved-damping": [
+      {
+        "pitch_cells_per_side": 32,
+        "speed_nodes": 12,
+        "coupled": 0.050191060795209144,
+        "frozen": 0.052710724772291544
+      },
+      {
+        "pitch_cells_per_side": 64,
+        "speed_nodes": 18,
+        "coupled": 0.05025110456663183,
+        "frozen": 0.05277544388572273
+      },
+      {
+        "pitch_cells_per_side": 128,
+        "speed_nodes": 26,
+        "coupled": 0.050272969533439585,
+        "frozen": 0.0527916276633208
+      }
+    ],
+    "resolved-growth": [
+      {
+        "pitch_cells_per_side": 32,
+        "speed_nodes": 12,
+        "coupled": -0.055369566983538406,
+        "frozen": -0.05271072477229091
+      },
+      {
+        "pitch_cells_per_side": 64,
+        "speed_nodes": 18,
+        "coupled": -0.05544019649870957,
+        "frozen": -0.05277544388572281
+      },
+      {
+        "pitch_cells_per_side": 128,
+        "speed_nodes": 26,
+        "coupled": -0.05544983492147153,
+        "frozen": -0.052791627663320816
+      }
+    ]
+  }
+}
