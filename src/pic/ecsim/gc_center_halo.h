@@ -38,8 +38,10 @@ class CenterMagnetizationHalo {
   using Block = cTreeNodeAMR<Mesh::cDataBlockAMR>;
 
  public:
-  explicit CenterMagnetizationHalo(MPI_Comm communicator = MPI_GLOBAL_COMMUNICATOR)
-      : communicator_(communicator), mesh_version_(Mesh::mesh->nMeshModificationCounter) {
+  explicit CenterMagnetizationHalo(MPI_Comm communicator = MPI_GLOBAL_COMMUNICATOR,
+                                   bool with_support_mask = false)
+      : communicator_(communicator), mesh_version_(Mesh::mesh->nMeshModificationCounter),
+        with_support_mask_(with_support_mask) {
     int relation = MPI_UNEQUAL;
     MPI_Comm_compare(communicator_, MPI_GLOBAL_COMMUNICATOR, &relation);
     if (relation != MPI_IDENT && relation != MPI_CONGRUENT) {
@@ -113,6 +115,18 @@ class CenterMagnetizationHalo {
     for (int vectors = 1; vectors <= 2; ++vectors) {
       outgoing_layout_[vectors - 1] = Layout(outgoing_counts, 3 * vectors);
       incoming_layout_[vectors - 1] = Layout(incoming_counts, 3 * vectors);
+      // The sparse bulk smoother publishes (chi*u_x,chi*u_y,chi*u_z,chi).
+      // Its stride-two relay needs two such records per centre. Construct
+      // these larger MPI counts only for callers that actually use them.
+      if (with_support_mask_) {
+        // counts[] is measured in sites, while MPI counts are doubles.
+        // One support value per vector keeps numerator and denominator at
+        // the same stencil time. Stride two relays the left AND right
+        // (three velocity components, one occupancy) through a one-cell
+        // ghost layer before the next directional convolution.
+        outgoing_layout_[vectors + 1] = Layout(outgoing_counts, 4 * vectors);
+        incoming_layout_[vectors + 1] = Layout(incoming_counts, 4 * vectors);
+      }
     }
   }
 
@@ -140,9 +154,22 @@ class CenterMagnetizationHalo {
   template<class Access>
   void ExchangeValues(int components, bool add_partials, Access slot) const {
     CheckMeshVersion();
-    if (components != 3 && components != 6) Fail("centre halo requires 3 or 6 doubles");
-    const Layout& outgoing = outgoing_layout_[components / 3 - 1];
-    const Layout& incoming = incoming_layout_[components / 3 - 1];
+    // Reverse/add is for additive particle moments (sum over all markers
+    // contributing to the same physical node). Forward/copy is for the
+    // owner-evaluated field. Copy both F(chi*u) and F(chi) before the next
+    // pass; adding either again here would bias U=F(chi*u)/F(chi) at a
+    // rank boundary. The packing layout contains only these named doubles.
+    int layout;
+    switch (components) {
+      case 3: layout=0; break;
+      case 6: layout=1; break;
+      case 4: layout=2; break;
+      case 8: layout=3; break;
+      default: Fail("unsupported centre halo scratch record width");
+    }
+    if (layout >= 2 && !with_support_mask_) Fail("support-mask halo layout was not requested");
+    const Layout& outgoing = outgoing_layout_[layout];
+    const Layout& incoming = incoming_layout_[layout];
     std::vector<double> partial(outgoing.total), owner_values(incoming.total);
 
     // Pack every replica before modifying any owners. An owner's local
@@ -345,11 +372,12 @@ class CenterMagnetizationHalo {
 
   MPI_Comm communicator_;
   long mesh_version_;
+  bool with_support_mask_;
   std::array<double, 3> lower_, upper_, width_;
   Key domain_cells_;
   std::vector<Block*> physical_blocks_;
   std::vector<Center*> objects_, outgoing_centres_, incoming_owners_;
-  std::array<Layout, 2> outgoing_layout_, incoming_layout_;
+  std::array<Layout, 4> outgoing_layout_, incoming_layout_;
 };
 
 }  // namespace PIC::FieldSolver::Electromagnetic::ECSIM

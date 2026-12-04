@@ -1,11 +1,10 @@
 /*
 ================================================================================
- pic_units_normalization.h — SI↔PIC unit normalization (FLEKS/fluid compatible)
+ pic_units_normalization.h — SI↔PIC unit normalization
 ---------------------------------------------------------------------------------
 PURPOSE
-  Provide a single, self‑contained implementation of the normalization scheme
-  used in your PIC stack (FLEKS + fluid couplers). Converts between physical SI
-  units and the dimensionless PIC units built from three input SI scales:
+  Convert between physical SI and the dimensionless PIC units used by the
+  particle solver and its fluid coupler. Three input SI scales set the units:
     • ℓ_SI  [m] — characteristic length
     • u_SI  [m/s] — characteristic speed
     • m_SI  [kg] — characteristic mass
@@ -51,9 +50,9 @@ HOW TO CHOOSE M_SI (NORMALIZATION MASS)
         M_SI   = ρ0_cgs * L0^3              [g]
       This anchors the normalization to a physical density.
 
-  (B) From the FLEKS/MHD‑EPIC “proton constraint”:  
+  (B) From the normalized proton charge-to-mass ratio
       Many couplers choose M_SI so that q̄/(m̄ c̄)=1 for a proton in normalized
-      variables. Algorithm.tex derives the normalization mass in SI (kg):
+      variables. Solving this constraint gives the normalization mass in kg:
         m*_SI(kg) = 1e7 * ℓ_SI(m) * (m_p/q_p)^2 * (ScalingFactor)^2
       The CGS mass in grams used here is:
         M_SI(g)   = 1000 * m*_SI(kg)

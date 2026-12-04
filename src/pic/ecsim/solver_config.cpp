@@ -1,0 +1,132 @@
+#include "../pic.h"
+#include "comoving_current.h"
+#include "solver_config.h"
+#include "spatial_filter.h"
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig {
+namespace {
+bool enabled=false;
+unsigned long long solveCount=0;
+std::string previous;
+
+// External couplers can supply fields, a global dt and a grad-div blend.
+// A standalone taper oracle assumes the uncoupled values. Reporting the
+// actual compiled source of those data catches a build that happens to
+// print the expected initial fields while using another coupling path.
+const char* CouplerName() {
+  switch (_PIC_COUPLER_MODE_) {
+    case _PIC_COUPLER_MODE__OFF_: return "off";
+    case _PIC_COUPLER_MODE__SWMF_: return "SWMF";
+    case _PIC_COUPLER_MODE__DATAFILE_: return "datafile";
+    case _PIC_COUPLER_MODE__FLUID_: return "FLUID";
+    case _PIC_COUPLER_MODE__GEOPACK_: return "geopack";
+    case _PIC_COUPLER_MODE__T96_: return "T96";
+    case _PIC_COUPLER_MODE__T05_: return "T05";
+    case _PIC_COUPLER_MODE__T01_: return "T01";
+    case _PIC_COUPLER_MODE__TA15_: return "TA15";
+    case _PIC_COUPLER_MODE__TA16_: return "TA16";
+    case _PIC_COUPLER_MODE__KMAG_: return "KMAG";
+    default: exit(__LINE__,__FILE__,"unknown ECSIM receipt coupler"); return nullptr;
+  }
+}
+// The current response contains q_s*dt_s/(2*m_s*c) in its magnetic rotation.
+// A local or species-dependent step can change that response even if the global
+// field step printed below has the value expected by the fixture.
+const char* StepMode() {
+  switch (_SIMULATION_TIME_STEP_MODE_) {
+    case _SINGLE_GLOBAL_TIME_STEP_: return "single-global";
+    case _SINGLE_LOCAL_TIME_STEP_: return "single-local";
+    case _SPECIES_DEPENDENT_GLOBAL_TIME_STEP_: return "species-global";
+    case _SPECIES_DEPENDENT_LOCAL_TIME_STEP_: return "species-local";
+    default: exit(__LINE__,__FILE__,"unknown ECSIM receipt timestep mode"); return nullptr;
+  }
+}
+}
+void Enable() { enabled=true; }
+bool Enabled() { return enabled; }
+
+void ObserveSolve() {
+  if (!enabled) return;
+  ++solveCount;
+  // AMPS increments nMeshModificationCounter for rank-local construction
+  // work, so the raw integers need not agree on a valid distributed mesh.
+  // Publish a global epoch: first observed mesh is 1; a change on any rank
+  // advances it once at the next solve. Keep the local counters for detecting
+  // events rather than taking a maximum that could hide another rank's change.
+  static const void* lastMesh=nullptr;
+  static unsigned long lastCounter=0, epoch=0;
+  const unsigned long localCounter=Mesh::mesh->nMeshModificationCounter;
+  int meshChanged=lastMesh!=Mesh::mesh || lastCounter!=localCounter;
+  MPI_Allreduce(MPI_IN_PLACE,&meshChanged,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (meshChanged) ++epoch;
+  lastMesh=Mesh::mesh;
+  lastCounter=localCounter;
+  // The coefficient here was recorded by BuildMatrix. Reading the public
+  // requested value would mislabel an old matrix after a parameter change.
+  // theta fixes E^(n+theta)=(1-theta)E^n+theta E^(n+1) and dtTotal is the
+  // increment used by the field solve. The A.1 card sets dtTotal directly
+  // to 1/4 in its normalized units. A non-finite coefficient or nonpositive
+  // dt cannot describe the operator that the scorer is meant to qualify.
+  const double coefficient=AssembledCorrectionFactorDivE();
+  if (!std::isfinite(dtTotal) || dtTotal<=0 || !std::isfinite(coefficient) || !std::isfinite(theta))
+    exit(__LINE__,__FILE__,"invalid ECSIM solver configuration receipt");
+  const auto estimator=ComovingCurrent::Selection();
+  using Mode=ComovingCurrent::Mode;
+  // F is the corner smoothing operator and chi is one at a corner with
+  // represented plasma mass. Zero fill uses F(chi*u). Normalized support
+  // divides by F(chi) where it is positive. Advective and support-normalized
+  // share this velocity construction but have different prepared currents.
+  // The estimator name and the dry-corner policy identify those two choices.
+  const char* mask=estimator==Mode::Laboratory ? "none" :
+      estimator==Mode::LocalSmoothed ? "require-positive" :
+      estimator==Mode::ZeroFilled ? "zero-fill" : "normalize-support";
+  // The explicit EMF diffusion experiment is unimplemented. gauss_correction
+  // denotes the displacement switch; corrCoeff is the assembled grad-div
+  // blend. These can change independently in supported coupled applications.
+  // Stencil and assembly identify the matrix rows used by GMRES. The mover,
+  // B location and spatial filter specify which E and B the particles see.
+  // An implicit current comparison assumes that push and solve use compatible
+  // fields. Unit system and relativistic mode determine how the stored charge,
+  // mass and velocity enter the rotation. Keep 17 significant decimal digits
+  // so that every finite binary64 input round-trips through the JSON scorer.
+  std::array<char,1024> payload{};
+  const int n=std::snprintf(payload.data(),payload.size(),
+      "\"mesh_generation\":%lu,\"estimator\":\"%s\",\"mask_policy\":\"%s\","
+      "\"magnetic_emf\":\"off\",\"gauss_correction\":\"%s\",\"theta\":%.17g,"
+      "\"corrCoeff\":%.17g,\"stencil\":%d,\"full_orbit_mover\":\"%s\","
+      "\"mesh_type\":\"%s\",\"b_location\":\"%s\",\"time_step_mode\":\"%s\","
+      "\"ecsim_assembly\":\"%s\",\"unit_system\":\"%s\",\"relativistic_push\":%s,"
+      "\"coupler\":\"%s\",\"spatial_filter\":\"%s\",\"dt\":%.17g",
+      epoch,ComovingCurrent::Name(estimator),mask,
+      DoDivECorrection ? "on" : "off",theta,coefficient,(int)_PIC_STENCIL_NUMBER_,
+      Mover::EffectiveECSIMFullOrbitMover(),
+      _AMR_MESH_TYPE_==_AMR_MESH_TYPE__UNIFORM_ ? "uniform" : "non_uniform",
+      _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_ ? "center" : "corner",
+      StepMode(),_PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ ? "NEW" : "LEGACY",
+      _PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_ ? "NORM" : "SI",
+      _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_ON_ ? "true" : "false",
+      CouplerName(),SpatialFilter::EffectiveName(),dtTotal);
+  if (n<0 || n>=static_cast<int>(payload.size()))
+    exit(__LINE__,__FILE__,"ECSIM solver configuration receipt overflow");
+  // Compare every round-trippable value on every solve. Checking only when
+  // rank zero sees a change would silently miss a stale configuration on a
+  // non-root rank. MPI transfers only this short audit record in opted-in runs.
+  auto root=payload;
+  MPI_Bcast(root.data(),root.size(),MPI_CHAR,0,MPI_GLOBAL_COMMUNICATOR);
+  int different=std::strcmp(root.data(),payload.data())!=0;
+  MPI_Allreduce(MPI_IN_PLACE,&different,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (different) exit(__LINE__,__FILE__,"ECSIM solver configuration disagreement across ranks");
+  // The solve number belongs to the emitted event, outside the compared
+  // payload. Putting it inside would print a new configuration every step
+  // and would break the one-record-per-change scoring rule.
+  if (previous!=payload.data()) {
+    if (!ThisThread) std::printf("ECSIM_SOLVER_CONFIG_V1 {\"step\":%llu,%s}\n",solveCount,payload.data());
+    previous=payload.data();
+  }
+}
+}

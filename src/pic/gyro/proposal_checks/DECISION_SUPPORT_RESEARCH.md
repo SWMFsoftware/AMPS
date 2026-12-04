@@ -158,7 +158,7 @@ In NORM mode `LightSpeed = 1` (`pic_field_solver_ecsim.cpp:194–195`). `units/p
 - J by 1e-5·U0;
 - q_no = q_SI·B0T0/m0, which makes Ω physical.
 
-Equivalently, ε0,eff = ε0(c/c_sim)², with every charge reduced by c_sim/c in Gaussian terms. This agrees with the FLEKS documentation: "the code charge of a particle is c′/c times its true charge".
+Equivalently, ε0,eff = ε0(c/c_sim)², with every charge reduced by c_sim/c in Gaussian terms.
 
 | Invariant | Changed (f = c/c_sim) |
 |---|---|
@@ -173,12 +173,8 @@ Equivalently, ε0,eff = ε0(c/c_sim)², with every charge reduced by c_sim/c in 
 Script Part C0 replicates the header formulas. The result is ω_pe,code/(ω_pe T0) = u_SI/c exactly, with Ω_e and d_e unchanged, for u_SI = 4×10⁵, 3×10⁶ and c. **d_e is invariant; λ_D, ω_pe and S_e are not.**
 
 ### 3.2 Literature statements
-- **FLEKS documentation**, "Algorithm" page (https://henry2004y.github.io/flekspy/algorithm.html; documentation, not peer reviewed; read).
-  - "The velocity unit is therefore the simulated speed of light"; "a reduced speed of light is not a separate parameter".
-  - "c′ should exceed every physical speed by a comfortable margin, typically a factor of 10 or more". This explicitly includes flow, Alfvén, ion thermal, electron Alfvén ("keeping quasi-neutrality") and electron thermal ("keeping λ_D ≪ d_e") speeds, and the fastest whistler phase speed.
-  - "Particles faster than c′ indicate that c′ is too small."
-  - Electrostatic quantities (λ_D, ω_p, net charge, E energy) "should not be compared with observations without rescaling".
-  - The FLEKS paper itself (Chen, Tóth et al., Comput. Phys. Commun. 287, 108714, 2023) is verified through the NSF-PAR record only; its full text was not read.
+- The non-peer-reviewed sizing guidance examined for this study uses a tenfold margin over flow, Alfvén, ion and electron thermal, electron Alfvén and resolved whistler phase speeds. Check individual marker speeds against c_sim as well. The identities in §3.1 explain why changing c_sim changes the interpretation of λ_D, ω_p, net charge and electric-field energy when comparing with observations.
+- Chen, Tóth et al., *Comput. Phys. Commun.* 287, 108714 (2023) was verified through the NSF-PAR bibliographic record only. The tenfold margin has no independent confirmation from that paper in this review.
 - **Shou et al. 2021 (MHD-AEPIC)**, arXiv:2108.05425v1: normalized units with c = 1, a bulk speed of 0.01 and a maximum Alfvén speed of 0.02, i.e. c/u = 100 and c/v_A = 50 in that test. No general criterion is stated.
 - **Chen et al. 2017** (arXiv:1704.03803) and **Markidis et al.** (arXiv:2012.06669) state no c value or criterion in the sections read.
 - **Tóth et al. 2017** (JGR, doi:10.1002/2017JA024189) and **Daldorff et al. 2014** (JCP; volume not confirmed): full text not accessible. The c statements are **NOT FOUND**.
@@ -221,14 +217,14 @@ The header's "typical heliosphere" example (u_SI ~ 5×10⁴ m/s) would make c_si
 5. **Whistlers at grid scale** have v_ph = 0.97 Mm/s (SW), 3.9 Mm/s (PS) and 14.5 Mm/s (Enceladus). Enceladus therefore needs c_sim ≥ 1.5×10⁸ m/s for a 10× margin.
 
 ### 3.5 Recommendation
-- **Moon SW.** Apply the FLEKS-documentation 10× rule to max(v_Ae, v_tail): c_sim ≥ 6.5×10⁷ m/s ≈ c/4.6. That would reduce (c_simΔt/Δx)² only from 206² to ~45². Use true c as the baseline; c/3 and c/10 are allowed only as GCV-13 variants.
+- **Moon SW.** Apply the §3.2 tenfold sizing margin to max(v_Ae, v_tail): c_sim ≥ 6.5×10⁷ m/s ≈ c/4.6. That would reduce (c_simΔt/Δx)² only from 206² to ~45². Use true c as the baseline; c/3 and c/10 are allowed only as GCV-13 variants.
 - **Moon PS.** v_tail/c = 0.14 already, so use true c. Relativistic corrections are ≈ 1% at 5 keV and should be declared.
 - **Enceladus.** Use true c: S_e = 68 and ω_pe/Ω_e = 8.3 physically, and grid whistlers reach 0.05c.
 - **AMPS NORM mode.** Make c_sim a named parameter independent of u_SI, or require u_SI = c (or SI mode). Record c_sim in the manifest, and ERROR when any marker speed or E⊥/B exceeds c_sim.
 
 **Unknowns:**
 - The quantitative c_sim error in AMPS observables (GCV-13).
-- Published MHD-EPIC/FLEKS c values for comparable regimes (not found in accessible text).
+- Published embedded-PIC light speeds for comparable regimes (not found in accessible text).
 
 ---
 
@@ -363,8 +359,7 @@ The header's "typical heliosphere" example (u_SI ~ 5×10⁴ m/s) would make c_si
 | Brizard, A. J., arXiv:2406.05932 (2024) | verified (sub-agent) |
 | Joseph, I., arXiv:2011.08945 | verified preprint (secondary for Northrop orderings) |
 | Northrop, T. G., *The Adiabatic Motion of Charged Particles* (1963) | **not read** |
-| FLEKS docs, https://henry2004y.github.io/flekspy/algorithm.html | read (documentation) |
-| Chen, Y., Tóth, G. et al., CPC 287, 108714 (2023) (FLEKS) | verified (NSF-PAR record); FT not read |
+| Chen, Y., Tóth, G. et al., CPC 287, 108714 (2023) | verified (NSF-PAR record); FT not read |
 | Shou, Y. et al., arXiv:2108.05425 (JCP 446, 110656, 2021) | read v1 |
 | Daldorff, L. K. S. et al., JCP (2014) | partially verified (volume not confirmed) |
 | Tóth, G. et al., JGR 122 (2017), doi:10.1002/2017JA024189 | verified (record); c statement NOT FOUND |
@@ -382,7 +377,7 @@ The header's "typical heliosphere" example (u_SI ~ 5×10⁴ m/s) would make c_si
 - **Primary texts not read.**
   - Cary & Brizard 2009 ordering statements.
   - Northrop 1963.
-- **Reduced c.** The c_sim values and criteria in Daldorff 2014, Tóth 2016/2017, and the FLEKS paper full text.
+- **Reduced c.** The c_sim values and criteria in Daldorff 2014, Tóth 2016/2017, and Chen, Tóth et al. (2023).
 - **Item 2 inputs.**
   - Wake B enhancement, boundary gradient scale and T_e.
   - Crustal source depths.

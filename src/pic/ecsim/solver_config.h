@@ -1,0 +1,20 @@
+#ifndef AMPS_ECSIM_SOLVER_CONFIG_H
+#define AMPS_ECSIM_SOLVER_CONFIG_H
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig {
+// A study driver calls Enable() on every rank before ECSIM::Init_IC().
+// Init_IC then checks the full-orbit mover, and the first real field solve
+// can identify the assembled operator. The application owns run intent
+// (its input manifest). This interface reports the effective operator for
+// comparison with that intent, including overrides made through the API.
+void Enable();
+bool Enabled();
+// ECSIM::TimeStep calls this collectively after mesh/matrix initialization
+// and before preparing the current for A x = b. The solver unknown is
+// x = E_conv (E^{n+theta} - E^n) for AMPS's stored field values. Rank zero
+// writes the first receipt, then another when a setting or mesh epoch changes.
+// All participating ranks must enter the same sequence of solves. With
+// auditing disabled this call returns before any MPI operation.
+void ObserveSolve();
+}
+#endif

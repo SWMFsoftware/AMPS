@@ -162,7 +162,17 @@ at the end of each time step
 // request it before ParticleBuffer initialization; default applications reserve
 // nothing and retain their original mover/list/exchange path.
 #define _PIC_FORCE_CUT_SURFACE_MODE_ _PIC_MODE_OFF_
-#define _PIC_PARTICLE_MOVER__MOVE_PARTICLE_TIME_STEP_(ptr,LocalTimeStep,node) PIC::Mover::UniformWeight_UniformTimeStep_noForce_TraceTrajectory_SecondOrder(ptr,LocalTimeStep,node);
+// The integrator family (_PIC_MOVER_INTEGRATOR_MODE_) groups several distinct
+// pushes. Name the actual legacy callee too: even without a deck setting the
+// compiled mover has a well-defined identity. The ordinary host dispatch and
+// its ECSIM consistency check share this definition.
+// For the study use MoverIntegratorMode=Lapenta2017 in the main input
+// section. A deck omitting the key uses the force-free callee below on
+// this legacy path. Applications registering callbacks or using the
+// specialized parallel movers have separate dispatch paths checked by
+// MoveParticles' full-orbit resolver.
+#define _PIC_PARTICLE_MOVER__COMPILED_INTEGRATOR_ PIC::Mover::UniformWeight_UniformTimeStep_noForce_TraceTrajectory_SecondOrder
+#define _PIC_PARTICLE_MOVER__MOVE_PARTICLE_TIME_STEP_(ptr,LocalTimeStep,node) _PIC_PARTICLE_MOVER__COMPILED_INTEGRATOR_(ptr,LocalTimeStep,node)
 
 #define _PIC_PARTICLE_MOVER__MOVE_PARTICLE_BOUNDARY_INJECTION_(ptr,LocalTimeStep,node,FirstBoundaryFlag) PIC::Mover::UniformWeight_UniformTimeStep_noForce_TraceTrajectory_BoundaryInjection_SecondOrder(ptr,LocalTimeStep,node,FirstBoundaryFlag);
 #define _PIC_PARTICLE_MOVER__MOVE_PARTICLE_BOUNDARY_INJECTION_FACE_(ptr,LocalTimeStep,node,FirstBoundaryFlag,InjectionFace) PIC::Mover::UniformWeight_UniformTimeStep_noForce_TraceTrajectory_BoundaryInjection_SecondOrder(ptr,LocalTimeStep,node,FirstBoundaryFlag,InjectionFace);

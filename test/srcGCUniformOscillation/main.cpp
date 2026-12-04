@@ -120,7 +120,18 @@
 // Independent compile-time control. Share the launch and grid setup and
 // advance the ordinary GC-disabled production timestep on the same state.
 #include "application_screen.h"
-int main(int argc,char** argv) { return ApplicationScreen::Run(argc,argv); }
+#include "fo_sparse_current.h"
+#include "fo_configuration_guards.h"
+int main(int argc,char** argv) {
+  // All three entry points use the linked full-orbit mover and ECSIM
+  // deposit. The configuration fixture isolates operator dispatch. The
+  // cold fixture prescribes the staggered particle state before inspecting
+  // the assembled first-solve RHS; the wind screen evolves the plasma.
+  if (argc>1 && !std::strcmp(argv[1],"--fo-guard")) return FullOrbitGuards::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-charge-advection"))
+    return FullOrbitSparse::Run(argc,argv);
+  return ApplicationScreen::Run(argc,argv);
+}
 #else
 #if _PIC_GYROKINETIC_MODEL_MODE_ != _PIC_MODE_ON_ || _USE_MAGNETIC_MOMENT_ != _PIC_MODE_ON_ || _USE_PARTICLE_V_PARALLEL_NORM_ != _PIC_MODE_ON_
 #error "GCV-05: the build must enable _PIC_GYROKINETIC_MODEL_MODE_, _USE_MAGNETIC_MOMENT_ and _USE_PARTICLE_V_PARALLEL_NORM_"

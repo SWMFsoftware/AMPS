@@ -42,6 +42,7 @@
 #include "linear_solver_wrapper_c.h"
 
 #include "PeriodicBCTest.dfn"
+#include "electric_ic_check.h"
 
 #if _CUDA_MODE_ == _ON_
 #include "cuda_runtime.h"
@@ -405,9 +406,15 @@ void SetIC() {
               ((double*)(offset+CurrentEOffset))[EyOffsetIndex]=0.0;
               ((double*)(offset+CurrentEOffset))[EzOffsetIndex]=0.0;
 	  
+              // This periodic launch prescribes E^0=0 at the corners and
+              // B_y=(0.04+0.004 sin(k_x(x-xmin))) Bfactor at cell centres.
+              // Initialize each component in the midpoint work buffer too.
+              // Later the field solve overwrites it with E^(n+theta) and
+              // Faraday advances B using its curl. Looking only after that
+              // overwrite hides an uninitialized midpoint component.
               ((double*)(offset+OffsetE_HalfTimeStep))[ExOffsetIndex]=0.0;
-              ((double*)(offset+OffsetE_HalfTimeStep))[ExOffsetIndex]=0.0;
-              ((double*)(offset+OffsetE_HalfTimeStep))[ExOffsetIndex]=0.0;
+              ((double*)(offset+OffsetE_HalfTimeStep))[EyOffsetIndex]=0.0;
+              ((double*)(offset+OffsetE_HalfTimeStep))[EzOffsetIndex]=0.0;
           
 
 	    // ((double*)(offset+CurrentCornerNodeOffset))[EzOffsetIndex]=i+j*_BLOCK_CELLS_X_+k*_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_+nLocalNode*_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;
@@ -674,7 +681,18 @@ int main(int argc,char **argv) {
     
   int  totalIter,CaseNumber;
   //PIC::FieldSolver::Init();
+  const bool checkIC=argc==2 && std::strcmp(argv[1],"--check-fastwave-ic")==0;
+  FastWaveIC::Witness witness;
+  // Prefill before Init_IC calls the application's initializer. A zeroed
+  // allocator would otherwise make a missing field write indistinguishable
+  // from the prescribed zero. Check after the normal periodic exchange.
+  if (checkIC) witness.prefill();
   PIC::FieldSolver::Electromagnetic::ECSIM::Init_IC();
+  if (checkIC) {
+    witness.verify(); // The production callback has exchanged its initialized fields.
+    MPI_Finalize();
+    return 0;
+  }
   PIC::CPLR::FLUID::EFieldTol = 1.0e-8;
 
   totalIter=60;

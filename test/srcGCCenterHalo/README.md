@@ -296,3 +296,18 @@ Both scorer controls returned `FAIL` with a stored-current residual
 of 1 and correct diagnostic curls. The legacy one-rank NORM
 centre-halo trace also matched byte for byte.
 [Case-L campaign](../../test_output/gc_pic/GCV-02/case-l.RjgS4Q/campaign-summary.json)
+
+### Bounded 2:1 mesh construction
+
+Build `test/gc-center-halo-amr-norm`. In separate, fresh run directories use
+`mpiexec -n 1 /path/to/amps --amr-mesh-only` and
+`mpiexec -n 4 /path/to/amps --amr-mesh-only`. The runs stop immediately
+after the usual AMPS mesh allocation and volume initialization. The driver
+reads each owned leaf cell's volume and bounds. Each half-unit tile in the
+8 × 8 × 8 box must have one owner. The two refinement levels must be adjacent,
+with unit and half-unit cell widths and total volume 512. Compare the two
+`mesh-levels.txt` files byte for byte. Each reports the complete level map in
+lexicographic order with x varying fastest. An unrefined construction with
+`--amr-mesh-only-flat-control` must terminate with `mesh-only: declared
+refinement levels absent`. The existing `--amr-probe` separately tests a
+solver refusal on this mesh.

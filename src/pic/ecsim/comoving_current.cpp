@@ -11,16 +11,33 @@
 #include <vector>
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent {
+// Use the same time staggering as the native full-orbit deposit. Marker p
+// contributes at X_p^(n+1/2) with laboratory velocity v_p^n. With W_gp the
+// trilinear corner shape, Q_p the represented charge and V_g the uniform
+// dual volume, write (G a)_p=sum_g W_gp a_g, (D z)_g=sum_p Q_p W_gp z_p/V_g.
+// The midpoint Lorentz equation is
+//   vbar_p = v_p^n + q_s dt/(2 m_s) [(G E_theta)_p + vbar_p cross B_p^n/c].
+// Its local inverse is alpha_p (implemented at the shift deposit below).
+// Thus Jhat_lab=D[alpha v^n] and M E=D[alpha (q_s dt/(2 m_s)) G E].
+// The source correction is frozen before the linear solve. GMRES changes E
+// and applies M; it never refits the bulk flow to a trial electric field.
 namespace {
 Mode mode=_PIC_ECSIM_COMOVING_CURRENT_==_PIC_MODE_ON_ ? Mode::LocalSmoothed : Mode::Laboratory;
 bool started=false;
 long double lastWork=0, accumulatedWork=0;
 unsigned long long solveNumber=0;
+unsigned long long haloBuilds=0;
 
 [[noreturn]] void Fail(const char* reason) {
   exit(__LINE__,__FILE__,reason);
   std::abort();
 }
+
+bool NormalizedDrift() {
+  return mode==Mode::SupportNormalized || mode==Mode::Advective;
+}
+
+bool UsesSupportMask() {return NormalizedDrift() || mode==Mode::ZeroFilled;}
 
 #if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
 using Block=cTreeNodeAMR<Mesh::cDataBlockAMR>;
@@ -33,8 +50,16 @@ constexpr int cx[]={0,1,1,0,0,1,1,0}, cy[]={0,0,1,1,0,0,1,1}, cz[]={0,0,0,0,1,1,
 constexpr int massShift[]={0,-1,1};
 
 struct Site {
-  std::array<double,6> work{}; // partial moments, or the two first-neighbour vectors
-  Vector field{},magnetic{},delta{};
+  // One physical index has multiple roles across the sequential passes.
+  // work holds mass/momentum, the two stride-two relay samples, Jshift,
+  // then the signed final current difference for RecordWork. field holds
+  // smoothed velocity and later current; its fourth slot retains the final
+  // mask throughout all three-component current exchanges. delta holds
+  // E_m on the original branch or the unsmoothed peculiar current on the
+  // advective branch. The staggered AMPS field buffers keep their native roles.
+  std::array<double,8> work{}; // partial moments or two first-neighbour records
+  std::array<double,4> field{}; // first three slots reused for peculiar/current source
+  Vector magnetic{},delta{};
 };
 
 // A uniform periodic lattice has one lower corner for every physical cell.
@@ -62,9 +87,10 @@ struct MeshPlan {
   std::unordered_map<Center*,Site> sites;
   std::unordered_map<const char*,Site*> corners;
   std::vector<Brick> bricks;
+  decltype(Mesh::mesh) tree=Mesh::mesh;
   decltype(Mesh::mesh->nMeshModificationCounter) version=Mesh::mesh->nMeshModificationCounter;
 
-  MeshPlan() {
+  explicit MeshPlan(bool sparse):halo(MPI_GLOBAL_COMMUNICATOR,sparse) {
     for (auto* block:halo.PhysicalBlocks()) {
       const int count[]={nx,ny,nz};
       double volume=1;
@@ -90,6 +116,11 @@ struct MeshPlan {
       for (int i=0;i<nx;++i) f(b,i,j,k,*b.at(i,j,k));
   }
   template<class F> void particles(F f) {
+    // Visit each owned marker once. The represented number is the block's
+    // species weight times the individual correction. Use the same W_gp
+    // for gathering U and scattering Q_p alpha_p U as the native Jhat/M
+    // deposit uses for the midpoint response. Ghost contributions return
+    // to their owner before either normalization or smoothing.
     owners([&](Brick& b,int i,int j,int k,Site&) {
       Site* corners8[8];
       for (int c=0;c<8;++c) corners8[c]=b.at(i+cx[c],j+cy[c],k+cz[c]);
@@ -119,32 +150,39 @@ struct MeshPlan {
   void forward(Vector Site::*member) {
     halo.ExchangeValues(3,false,[&](Center* c) {return (sites.at(c).*member).data();});
   }
+  void forwardField(int components) {
+    halo.ExchangeValues(components,false,[&](Center* c) {return sites.at(c).field.data();});
+  }
 
   // For each axis S_s a_i = (a_{i-s}+2a_i+a_{i+s})/4. Each axis
   // consumes an immutable previous pass, including the other ranks' values.
   // For s=2 relay both first neighbours through a one-cell halo. Applying
   // S_1 twice would have a different Fourier symbol from S_2.
-  void smooth(int stride) {
+  // The axial Fourier multiplier is (1+cos(s*k*h))/2. Multiplying the
+  // three axial operators gives the separable 3-D filter. Each preserves a
+  // constant exactly in real arithmetic, including across an MPI boundary
+  // when the halo carries the completed previous pass.
+  void smooth(int stride,int components) {
     for (int axis=0;axis<3;++axis) {
       const int x=axis==0,y=axis==1,z=axis==2;
       owners([&](Brick& b,int i,int j,int k,Site& s) {
         const auto& lo=b.at(i-x,j-y,k-z)->field;
         const auto& hi=b.at(i+x,j+y,k+z)->field;
-        for (int d=0;d<3;++d) {
+        for (int d=0;d<components;++d) {
           if (stride==1) s.work[d]=0.5*s.field[d]+0.25*(lo[d]+hi[d]);
-          else {s.work[d]=lo[d]; s.work[d+3]=hi[d];}
+          else {s.work[d]=lo[d]; s.work[d+components]=hi[d];}
         }
       });
-      if (stride==2) exchangeWork(6);
+      if (stride==2) exchangeWork(2*components);
       owners([&](Brick& b,int i,int j,int k,Site& s) {
-        for (int d=0;d<3;++d) s.field[d]=stride==1 ? s.work[d] :
-          0.5*s.field[d]+0.25*(b.at(i-x,j-y,k-z)->work[d]+b.at(i+x,j+y,k+z)->work[d+3]);
+        for (int d=0;d<components;++d) s.field[d]=stride==1 ? s.work[d] :
+          0.5*s.field[d]+0.25*(b.at(i-x,j-y,k-z)->work[d]+b.at(i+x,j+y,k+z)->work[d+components]);
       });
-      forward(&Site::field);
+      forwardField(components);
     }
   }
 
-  void prepare() {
+  void prepare(BulkObserver observer) {
     // Deposit mass and lab momentum with the same CIC and particle weights
     // as the field solver. Form U=P/rho AFTER parallel summation, then smooth
     // U (not P and rho separately). v and B below are in Gaussian solver
@@ -160,13 +198,38 @@ struct MeshPlan {
       }
     });
     exchangeWork(6,true);
-    owners([](Brick&,int,int,int,Site& s) {
-      if (!(s.work[0]>0) || !std::isfinite(s.work[0]))
+    const bool sparse=UsesSupportMask();
+    // The velocity is mass-weighted across charged species. chi describes
+    // occupancy, not charge sign: a locally neutral plasma can carry mass
+    // and a common drift. Dividing by net charge here would be singular in
+    // precisely the co-drifting control. In zero-fill mode the missing
+    // velocity is part of the convolution; support normalization removes
+    // that attenuation once, wherever its denominator is positive.
+    owners([&](Brick&,int,int,int,Site& s) {
+      const double mass=s.work[0];
+      if ((!sparse && !(mass>0)) || !std::isfinite(mass) || mass<0)
         Fail("ECSIM comoving current requires positive finite represented plasma mass at every corner");
-      for (int d=0;d<3;++d) s.field[d]=s.work[d+1]/s.work[0];
+      s.field[3]=mass>0 ? 1 : 0;
+      for (int d=0;d<3;++d) {
+        if (!std::isfinite(s.work[d+1])) Fail("ECSIM comoving current: nonfinite plasma momentum");
+        s.field[d]=mass>0 ? s.work[d+1]/mass : 0;
+      }
     });
-    forward(&Site::field);
-    for (int stride:{1,2,1,2,1}) smooth(stride);
+    // Evolve numerator F(chi*u) and support F(chi) with identical kernels,
+    // including at rank seams. Dividing between stride passes would change
+    // the convolution. Divide both owners and their just-published replicas
+    // once so the CIC gather at a particle sees the same prepared velocity.
+    const int components=sparse ? 4 : 3;
+    forwardField(components);
+    for (int stride:{1,2,1,2,1}) smooth(stride,components);
+    if (NormalizedDrift())
+      for (auto& entry:sites) {
+        auto& f=entry.second.field;
+        if (f[3]>0) for (int d=0;d<3;++d) f[d]/=f[3];
+      }
+    if (observer) owners([&](Brick& b,int i,int j,int k,Site& s) {
+      observer(reinterpret_cast<const char*>(b.electric(i,j,k)),s.field.data(),s.field[3]);
+    });
 
     for (auto& entry:sites) entry.second.work.fill(0);
     particles([](Brick& b,auto*,Vector x,const auto& unit,double weight,Site** c,const double* w) {
@@ -195,6 +258,42 @@ struct MeshPlan {
       }
     });
     exchangeWork(3,true);
+    if (mode==Mode::Advective) {
+      // Let P = Jhat_lab - Jshift, the explicit rotated peculiar current,
+      // in Gaussian current density units. Jshift uses the same gather,
+      // gyro-rotation and charge scatter as Jhat_lab above. With S the
+      // single stride-one 3-D binomial filter, prescribe
+      //     J_Maxwell(E) = Jhat_lab + M E + (S-I) P.
+      // Only the explicit RHS changes, by delta J = S P - P; GMRES and
+      // the implicit particle midpoint response retain the native M.
+      // At common uniform drift P=0, including when there is a resolved
+      // signed rho_q U. Subtracting M E_m again here would remove part
+      // of that advective response. Keep the raw P until S has finished.
+      // In uniform B with E=-U cross B/c, the midpoint equation gives
+      // vbar_p=U at common drift. Consequently Jhat_lab + M E = D[U],
+      // even on a signed, spatially modulated charge distribution with
+      // zero domain integral. The old peculiar-current source vanishes in
+      // this limit. This is the distinction the signed taper test measures.
+      owners([](Brick& b,int i,int j,int k,Site& s) {
+        const double* lab=b.electric(i,j,k)+JxOffsetIndex;
+        for (int d=0;d<3;++d) s.delta[d]=s.field[d]=lab[d]-s.work[d];
+      });
+      forwardField(3);
+      smooth(1,3);
+      owners([](Brick& b,int i,int j,int k,Site& s) {
+        const double* lab=b.electric(i,j,k)+JxOffsetIndex;
+        for (int d=0;d<3;++d) {
+          // F(chi)=0 designates a laboratory row. RecordWork reads the
+          // actual representable change applied in the solver's units.
+          const double correction=s.field[3]>0 ? s.field[d]-s.delta[d] : 0.;
+          s.field[d]=lab[d]+correction;
+          s.work[d]=s.field[d]-lab[d];
+          if (!std::isfinite(s.work[d])) Fail("ECSIM advective current: nonfinite corrected source");
+        }
+      });
+      forwardField(3);
+      return;
+    }
     owners([](Brick& b,int i,int j,int k,Site& s) {
       auto* center=b.block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
       const auto* v=reinterpret_cast<const double*>(center->GetAssociatedDataBufferPointer()+
@@ -202,26 +301,39 @@ struct MeshPlan {
       for (int d=0;d<3;++d) s.magnetic[d]=B_conv*v[d];
     });
     forward(&Site::magnetic);
+    // The motional field lives at an electric corner, so this branch needs
+    // the arithmetic mean of its eight incident B^n centres. The earlier
+    // particle rotation used B_p^n interpolated at the marker's position.
+    // At a gradient these operations differ. Replacing either with the
+    // launch B or with the other gather changes the discrete source.
     owners([](Brick& b,int i,int j,int k,Site& s) {
       Vector B{};
       for (int z=-1;z<=0;++z) for (int y=-1;y<=0;++y) for (int x=-1;x<=0;++x)
         for (int d=0;d<3;++d) B[d]+=0.125*b.at(i+x,j+y,k+z)->magnetic[d];
-      const Vector u=s.field;
+      const auto& u=s.field;
       const auto* raw=b.electric(i,j,k)+JxOffsetIndex;
+      // Finish all three cross-product components before reusing field for J.
       for (int d=0;d<3;++d) {
         const int y=(d+1)%3,z=(d+2)%3;
         s.delta[d]=-(u[y]*B[z]-u[z]*B[y])/LightSpeed; // E_m, temporarily
-        s.field[d]=raw[d]-s.work[d];                  // peculiar explicit J
       }
+      for (int d=0;d<3;++d) s.field[d]=raw[d]-s.work[d]; // peculiar explicit J
     });
     forward(&Site::delta);
-    forward(&Site::field);
-    smooth(1);
+    forwardField(3);
+    smooth(1,3);
     // J_Maxwell(E_theta)=S[Jhat_lab-Jshift]+M(E_theta-E_m).
     // Contract all 27 production 3x3 blocks. In particular M is not
     // diagonal, and neither M nor the implicit particle push is smoothed.
-    owners([](Brick& b,int i,int j,int k,Site& s) {
+    owners([&](Brick& b,int i,int j,int k,Site& s) {
       auto* electric=b.electric(i,j,k);
+      // No occupied corner lies within the entire velocity filter support.
+      // Return the original laboratory explicit row (delta J=0). Its field
+      // column E_m=0 was still present in every neighbouring contraction.
+      if (sparse && s.field[3]==0) {
+        for (int d=0;d<3;++d) {s.field[d]=electric[JxOffsetIndex+d]; s.work[d]=0;}
+        return;
+      }
       const auto* m=electric+MassMatrixOffsetIndex;
       for (int d=0;d<3;++d) {
         long double me=0;
@@ -235,7 +347,7 @@ struct MeshPlan {
         if (!std::isfinite(s.work[d])) Fail("ECSIM comoving current: nonfinite corrected source");
       }
     });
-    forward(&Site::field);
+    forwardField(3);
   }
 };
 
@@ -243,21 +355,38 @@ std::unique_ptr<MeshPlan> meshPlan;
 #endif
 } // namespace
 
-bool Enabled() {return mode==Mode::LocalSmoothed;}
+bool Enabled() {return mode!=Mode::Laboratory;}
+Mode Selection() {return mode;}
+const char* Name(Mode selection) {
+  switch (selection) {
+    case Mode::Laboratory: return "laboratory";
+    case Mode::LocalSmoothed: return "local-smoothed";
+    case Mode::ZeroFilled: return "zero-filled";
+    case Mode::SupportNormalized: return "support-normalized";
+    case Mode::Advective: return "advective";
+  }
+  Fail("ECSIM current: invalid selection");
+}
 long double LastWork() {return lastWork;}
+unsigned long long HaloBuildCount() {return haloBuilds;}
 
 void Configure(Mode selection) {
   int value=static_cast<int>(selection),lo,hi;
   MPI_Allreduce(&value,&lo,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(&value,&hi,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  if (started || lo!=hi || (selection!=Mode::Laboratory && selection!=Mode::LocalSmoothed))
+  if (started || lo!=hi || value<int(Mode::Laboratory) || value>int(Mode::Advective))
     Fail("ECSIM comoving current: configure one agreed mode before the first solve");
   mode=selection;
 }
 
 void Prepare() {
+  Prepare(nullptr);
+}
+
+void Prepare(BulkObserver observer) {
   started=true;
   if (!Enabled()) return;
+  PIC::Mover::RequireECSIMFullOrbitMover();
 #if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
 #if _SIMULATION_TIME_STEP_MODE_ != _SINGLE_GLOBAL_TIME_STEP_
   // J_shift uses the same rotation interval as the mover and M. A single
@@ -282,9 +411,19 @@ void Prepare() {
 #if _CUDA_MODE_ == _ON_
   Fail("ECSIM comoving current requires host-resident particle and field arrays");
 #endif
-  if (!meshPlan || meshPlan->version!=Mesh::mesh->nMeshModificationCounter)
-    meshPlan=std::make_unique<MeshPlan>();
-  meshPlan->prepare();
+  // Topology counters are local. One rank can change its mesh while a peer
+  // retains its old counter, even on a uniform mesh. Building the halo calls
+  // MPI_Alltoall(v) to construct owner/replica schedules. Every rank must
+  // rebuild together before any enters the next moment reduction.
+  int rebuild=!meshPlan || meshPlan->tree!=Mesh::mesh ||
+              meshPlan->version!=Mesh::mesh->nMeshModificationCounter;
+  if (nTotalThreads>1)
+    MPI_Allreduce(MPI_IN_PLACE,&rebuild,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (rebuild) {
+    meshPlan=std::make_unique<MeshPlan>(UsesSupportMask());
+    ++haloBuilds;
+  }
+  meshPlan->prepare(observer);
 #else
   Fail("ECSIM comoving current requires a three-dimensional periodic uniform mesh");
 #endif

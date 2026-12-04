@@ -73,7 +73,7 @@ CouplerMode=off
   InitialSampleLength=2
   TestRunTotalIteration=1
 
-  MeshType=uniform !uniform,non-uniform
+  MeshType=uniform !uniform,non_uniform
   BlockCells=8,8,8
   GhostCells=1,1,1
 

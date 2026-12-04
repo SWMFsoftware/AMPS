@@ -441,6 +441,99 @@ void PIC::Mover::SetUserDefinedParticleMover(
   UserDefinedParticleMover = mover;
 }
 
+namespace {
+struct FullOrbitDispatch {
+  const char* mover;
+  const char* route;
+};
+
+const char* FullOrbitCallee(PIC::Mover::fSpeciesDependentParticleMover mover) {
+  using namespace PIC::Mover;
+  if (mover == static_cast<fSpeciesDependentParticleMover>(Lapenta2017)) return "Lapenta2017";
+  if (mover == Boris) return "Boris";
+  if (mover == UniformWeight_UniformTimeStep_noForce_TraceTrajectory_SecondOrder) return "force-free";
+  return "other";
+}
+
+FullOrbitDispatch ResolveECSIMFullOrbitDispatch() {
+  using namespace PIC::Mover;
+  // Follow MoveParticles in order. A manager or field-line list takes
+  // precedence even in a build with the specialized Lapenta loop compiled.
+  if (_PIC_MOVER_INTEGRATOR_MODE_ == _PIC_MOVER_INTEGRATOR_MODE__OFF_) return {"off","disabled"};
+  if (UserDefinedMoverManager != nullptr) return {"unverified","manager"};
+  if (_PIC_PARTICLE_LIST_ATTACHING_ == _PIC_PARTICLE_LIST_ATTACHING_FL_SEGMENT_ &&
+      _PIC_FIELD_LINE_MODE_ == _PIC_MODE_ON_) return {"field-line","field-line"};
+#if _CUDA_MODE_ == _ON_
+  return {"Lapenta2017","gpu"};
+#elif _PIC_MOVER__MPI_MULTITHREAD_ == _PIC_MODE_ON_ && _COMPILATION_MODE_ == _COMPILATION_MODE__MPI_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  return {"Lapenta2017","mpi-multithread"};
+#else
+  // All other paths reach DispatchParticleMover. Evolving a GC species
+  // bypasses this particular choice; only the full-orbit path is reported.
+#if _PIC_LOCAL_TIME_STEP_FLUX_RESAMPLING_MODE_ == _PIC_MODE_ON_
+  if (LocalTimeStepValidationMover != nullptr) return {FullOrbitCallee(LocalTimeStepValidationMover),"validation-callback"};
+#endif
+#if _PIC_PARTICLE_MOVER_LEGACY_SETTINGS_ == _PIC_MODE_ON_
+  // Applications can replace the entire function-like dispatch macro
+  // independently of MoverIntegratorMode. The declared callee then cannot
+  // certify the push. Compare the expanded call sites, including argument
+  // order; a custom wrapper requires separate qualification. This string
+  // check has fixed inputs per executable and lives outside particle loops.
+#define AMPS_STRINGIZE_IMPL(...) #__VA_ARGS__
+#define AMPS_STRINGIZE(...) AMPS_STRINGIZE_IMPL(__VA_ARGS__)
+  static const bool canonical = std::strcmp(
+      AMPS_STRINGIZE(_PIC_PARTICLE_MOVER__MOVE_PARTICLE_TIME_STEP_(p,t,n)),
+      AMPS_STRINGIZE(_PIC_PARTICLE_MOVER__COMPILED_INTEGRATOR_(p,t,n))) == 0;
+  // A legacy dispatch can be callable with three arguments without having
+  // the exact callback type (overloads and default arguments are allowed).
+  // Identify the expanded callee here, and use pointer equality only in the
+  // branches that actually dispatch through a typed callback.
+  const char* callee=AMPS_STRINGIZE(_PIC_PARTICLE_MOVER__COMPILED_INTEGRATOR_);
+#undef AMPS_STRINGIZE
+#undef AMPS_STRINGIZE_IMPL
+  if (!canonical) return {"unverified","legacy-override"};
+  if (std::strcmp(callee,"PIC::Mover::Lapenta2017")==0) return {"Lapenta2017","legacy"};
+  if (std::strcmp(callee,"PIC::Mover::Boris")==0) return {"Boris","legacy"};
+  if (std::strcmp(callee,"PIC::Mover::UniformWeight_UniformTimeStep_noForce_TraceTrajectory_SecondOrder")==0)
+    return {"force-free","legacy"};
+  return {"other","legacy"};
+#else
+  return {FullOrbitCallee(UserDefinedParticleMover),"callback"};
+#endif
+#endif
+}
+}
+
+const char* PIC::Mover::EffectiveECSIMFullOrbitMover() {
+  return ResolveECSIMFullOrbitDispatch().mover;
+}
+
+const char* PIC::Mover::EffectiveECSIMFullOrbitMoverRoute() {
+  return ResolveECSIMFullOrbitDispatch().route;
+}
+
+void PIC::Mover::RequireECSIMFullOrbitMover() {
+  // Deposit and push must represent the same full-orbit midpoint velocity.
+  // In solver units, at x^(n+1/2), Lapenta advances
+  //   vbar = v^n + (q dt/2m) [E^(n+theta) + vbar x B^n / c],
+  //   v^(n+1) = 2 vbar - v^n.
+  // Deposit eliminates vbar through the same local 3x3 rotation, producing
+  // Jbar_g = sum_p(q*w/V) W_g vbar = Jhat_g + sum_h M_gh E_h^(n+theta).
+  // The Gaussian form above uses the physical charge q and represented
+  // particle count w separately. Jumping to a generic force provider can
+  // change the time level or the fields seen by the particles even when the
+  // two rotation formulae agree for constant prescribed fields. Verify the
+  // dispatch before using either the study receipt or the comoving source.
+  const auto dispatch=ResolveECSIMFullOrbitDispatch();
+  if (std::strcmp(dispatch.mover,"Lapenta2017")!=0) {
+    char reason[192];
+    std::snprintf(reason,sizeof(reason),
+        "ECSIM full-orbit mover mismatch: expected Lapenta2017; resolved %s via %s",
+        dispatch.mover,dispatch.route);
+    exit(__LINE__,__FILE__,reason);
+  }
+}
+
 //====================================================
 // Centralize every ordinary one-particle mover invocation.  The return value
 // of both legacy and callback movers is intentionally discarded here, exactly

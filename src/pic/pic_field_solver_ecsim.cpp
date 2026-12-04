@@ -22,6 +22,7 @@ The Maple script used for calculating the lookup tables for the previous impleme
 #include "pic.h"
 #include "pic_deposition_kernels.h"
 #include "ecsim/comoving_current.h"
+#include "ecsim/solver_config.h"
 #include "array_3d.h"
 #include <array>
 #ifdef AMPS_ECSIM_P15_DIAGNOSTICS
@@ -119,6 +120,45 @@ namespace EighthOrder {
 
 
 double PIC::FieldSolver::Electromagnetic::ECSIM::corrCoeff=0.0;
+namespace {
+// r=corrCoeff is dimensionless. In an interior electric row, let
+//   D_r = (1-r) GradDiv_81 + r GradDiv_375,   K_r = -Laplacian_h + D_r.
+// At r=0 the compact K is the discrete curl-curl operator. The extended
+// derivative changes the spatial operator. With p=theta*dt, Gaussian field
+// units and x=E_conv*(E_stored^(n+theta)-E_stored^n), the increment obeys
+//
+//   [I + (p*c)^2 K_r + 4*pi*p*M] x =
+//     p*c*curl_h(B^n) - (p*c)^2 K_r E^n - 4*pi*p*(Jhat + M E^n).
+//
+// Thus GetStencil adds the blended grad-div coefficient on the left and
+// subtracts it in the known-field RHS. Changing only one side applies two
+// different spatial operators to the same time step. BuildMatrix stores
+// both sets of coefficients. Save the r actually used in the completed
+// assembly separately from the public requested value. The particle
+// displacement for Gauss correction has its own switch (DoDivECorrection).
+double assembledGradDivBlend=std::numeric_limits<double>::quiet_NaN();
+
+void ValidateGradDivBlend(double value) {
+  if (!std::isfinite(value) || value<0 || value>1)
+    exit(__LINE__,__FILE__,"Error: the range of ratioDivC2C is [0,1] and the value must be finite!");
+  // A 375-entry row has three electric components on each of 125 corners.
+  // The 81-entry layout holds only 27 corners, truncating outer taps of the
+  // extended derivatives. Keep the historical FLUID roundoff allowance on
+  // the coefficient for that layout. Reference studies enforce r exactly
+  // zero against the recorded assembled value, even inside this allowance.
+  if (value>1.0e-6 && _PIC_STENCIL_NUMBER_!=375)
+    exit(__LINE__,__FILE__,"Error: please set the right divE discretization type in input file!");
+}
+}
+
+double PIC::FieldSolver::Electromagnetic::ECSIM::AssembledCorrectionFactorDivE() {
+  return assembledGradDivBlend;
+}
+
+void PIC::FieldSolver::Electromagnetic::ECSIM::SetCorrectionFactorDivE(double value) {
+  ValidateGradDivBlend(value);
+  corrCoeff=value;
+}
 PIC::FieldSolver::Electromagnetic::ECSIM::fSetIC PIC::FieldSolver::Electromagnetic::ECSIM::SetIC=PIC::FieldSolver::Electromagnetic::ECSIM::SetIC_default;
 
 list<cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>*> PIC::FieldSolver::Electromagnetic::ECSIM::newNodeList;
@@ -845,6 +885,10 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::Init() {
 
 //set the initial conditions
 void PIC::FieldSolver::Electromagnetic::ECSIM::Init_IC() {
+  // Strict full-orbit studies select the same midpoint rotation in the
+  // mover as in Jhat + M E^(n+theta). Resolve after application callbacks
+  // have been installed and before any field initialization or first solve.
+  if (SolverConfig::Enabled() || ComovingCurrent::Enabled()) PIC::Mover::RequireECSIMFullOrbitMover();
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   gcTransportFieldsReady=false;
 #endif
@@ -7537,6 +7581,26 @@ double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs_Legacy(int iVar,
 }
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix() {
+  ValidateGradDivBlend(corrCoeff);
+#if (_PIC_STENCIL_NUMBER_ == 375) && (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_OFF_)
+  // The full-orbit RHS builder materializes every +/-2 corner support of
+  // the 5^3 response on its local block, even for a zero blend. One ghost
+  // cell suffices for the compact 3^3 rows only. Reject this layout before
+  // a row near a block edge indexes outside the allocated corner table.
+  if (_GHOST_CELLS_X_<2 || _GHOST_CELLS_Y_<2 || _GHOST_CELLS_Z_<2)
+    exit(__LINE__,__FILE__,"ECSIM full-orbit 375-point stencil requires at least two ghost cells on every axis");
+#endif
+  // All owners must assemble the same operator, including applications
+  // that set the public coefficient directly. With finite values, reducing
+  // max(r) and max(-r) determines both endpoints of the global range in a
+  // single collective. Refuse unequal coefficients before resetting rows.
+  // Coupled parameter readers supply the same value on every MPI rank.
+  if (PIC::nTotalThreads>1) {
+    double extremes[2]={corrCoeff,-corrCoeff};
+    MPI_Allreduce(MPI_IN_PLACE,extremes,2,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    if (extremes[0]!=-extremes[1])
+      exit(__LINE__,__FILE__,"ECSIM solver configuration disagreement across ranks: corrCoeff");
+  }
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   Magnetization::CheckUniformResolution();
 #endif
@@ -7557,6 +7621,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix() {
     PoissonSolver->Reset();
     PoissonSolver->BuildMatrix(PoissonGetStencil);
   }
+  assembledGradDivBlend=corrCoeff;
 }
 
 
@@ -7759,6 +7824,9 @@ void Notify(Stage stage) {
 #endif
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
+  // A research application can replace a registered mover after Init_IC.
+  // Recheck study runs before their next deposit/solve is consumed.
+  if (SolverConfig::Enabled()) PIC::Mover::RequireECSIMFullOrbitMover();
   CumulativeTiming::TotalRunTime.Start();
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   BoundaryDiagnostics::CallbackReport={};
@@ -7821,11 +7889,25 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   
 
   //  PIC::BC::ExternalBoundary::UpdateData();
-  if (nMeshCounter!=PIC::Mesh::mesh->nMeshModificationCounter){
+  // Both rebuild paths are collective. AMPS increments its topology counter
+  // for local operations, and a legacy application can assign corrCoeff
+  // through a public variable. An MPI bitwise OR of the two dirty flags
+  // routes every owner into the same rebuild/particle-deposit collectives.
+  // One integer is exchanged; the numerical matrix values are untouched.
+  const int meshChanged=1,blendChanged=2;
+  int dirty=(nMeshCounter!=PIC::Mesh::mesh->nMeshModificationCounter ? meshChanged : 0) |
+            (corrCoeff!=assembledGradDivBlend ? blendChanged : 0);
+  if (PIC::nTotalThreads>1)
+    MPI_Allreduce(MPI_IN_PLACE,&dirty,1,MPI_INT,MPI_BOR,MPI_GLOBAL_COMMUNICATOR);
+  if (dirty & meshChanged){
     PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix();
     UpdateJMassMatrix();   
     nMeshCounter = PIC::Mesh::mesh->nMeshModificationCounter;
   }
+  // A coupling or application update of r changes both the fixed matrix
+  // and its RHS stencil. Rebuild those together, even on a stationary mesh.
+  // The completed particle deposit M, Jhat is independent of this blend.
+  else if (dirty & blendChanged) BuildMatrix();
   
   /*
   {// Output
@@ -7837,6 +7919,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
 
   // Jhat and M belong to the most recent completed particle deposit. Freeze
   // the optional full-orbit source once, before any RHS reads or Krylov work.
+  SolverConfig::ObserveSolve();
   ComovingCurrent::Prepare();
   ECSIM_OBSERVE_BOUNDARY(BeforeAssembly);
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3

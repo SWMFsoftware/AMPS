@@ -22,6 +22,13 @@ my $loadedFlag_BackgroundSpeciesBlock=0;
 my $InputFileName;
 my $BuildDir = "build";  # Changed from srcTemp to build
 my $LastInputFileInfo = ".last_input_info";
+# Strict study runs pin the input deck and the selected application in an
+# independent manifest. Always regenerate those runs from pristine templates:
+# earlier DEFINE lines and cached generated headers cannot authorize a name.
+# Point AMPS_STRICT_DEFINE_MANIFEST at the harness JSON containing version,
+# project and input_sha256. A study with a misspelled current switch can
+# otherwise compare two laboratory solves and appear to confirm the change.
+my $StrictDefineManifest=$ENV{'AMPS_STRICT_DEFINE_MANIFEST'};
 
 #the directory for the input files/tables of the model runs
 my $InputDirectory='.'; 
@@ -47,6 +54,7 @@ my $ValidateSpeciesListOnly=0;
 
 # Function to check if build directory needs to be recreated
 sub shouldRecreateSourceTree {
+    return 1 if defined $StrictDefineManifest;
     return 1 unless (-e $LastInputFileInfo);
     return 1 unless (-d $BuildDir);
 
@@ -69,7 +77,10 @@ sub shouldRecreateSourceTree {
 # Function to save current input file info
 sub saveInputFileInfo {
     open(my $fh, ">", $LastInputFileInfo) or die "Cannot create $LastInputFileInfo: $!";
-    print $fh $InputFileName . "\n";
+    # On returning to an ordinary build, the prefixed cache key differs
+    # from the deck name even if its mtime is unchanged. This removes the
+    # generated study assertions and receipt opt-in through normal regeneration.
+    print $fh (defined $StrictDefineManifest ? "strict:" : "") . $InputFileName . "\n";
     print $fh (stat($InputFileName))[9] . "\n";
     close($fh);
 }
@@ -247,6 +258,16 @@ open (AssembledInputFile,">","$InputFileName.Assembled");
 AssambleInputFile($InputFileName);
 close AssembledInputFile;
 
+# Consume the very same include expansion the Perl handlers will process.
+# Each entry retains the original filename and line, so an unknown token
+# in an included deck points to the directive its author needs to correct.
+# Validate before handlers append definitions to their generated targets.
+if (defined $StrictDefineManifest) {
+  system("python3","utility/validate_deck_defines.py","--manifest",$StrictDefineManifest,
+      "--deck",$InputFileName,"--assembled","$InputFileName.Assembled","--build",$BuildDir)==0
+      or die "Study define registry validation failed before overrides\n";
+}
+
 open (InputFile,"<","$InputFileName.Assembled") || die "Cannot find file \"$InputFileName.Assembled\"\n";
 
 while ($line=<InputFile>) {
@@ -353,6 +374,17 @@ while ($line=<InputFile>) {
     die "Cannot recognize line $InputFileLineNumber ($line) in $InputFileName.Assembled\n";
   }
   
+}
+
+# Compile the scoped override checks in the actual application translation
+# unit, after its normal includes, so shadowed defaults also fail a build.
+# The generated macro opts the study driver into the runtime receipt even
+# for a deck-selected laboratory arm, where no environment selector is set.
+if (defined $StrictDefineManifest) {
+  open(my $app,">>","$BuildDir/main/main.cpp") or die "Cannot attach strict configuration proof: $!";
+  print $app "\n#include \"../define-registry-check.h\"\n";
+  close($app) or die "Cannot complete strict configuration proof: $!";
+  ampsConfigLib::AddLine2File("\n#define AMPS_ECSIM_STUDY_STRICT_DEFINES 1\n","pic/picGlobal.dfn");
 }
 
 #modify the makefile for the compilation mode
@@ -1254,7 +1286,13 @@ sub ReadMainBlock {
       my $macroIntegrator='_PIC_PARTICLE_MOVER__MOVE_PARTICLE_TIME_STEP_';
       my $IntegratorArgs='(ptr,LocalTimeStep,node)';
 
-      ampsConfigLib::AddLine2File("\n#undef $macroIntegrator\n#define $macroIntegrator$IntegratorArgs $MoverIntegrator$IntegratorArgs\n","pic/picGlobal.dfn");
+      # Keep the identity of the actual callee beside the ordinary calling
+      # macro. The shared BORIS family flag also covers Lapenta2017 and
+      # Markidis2010 and cannot prove which electric buffer a marker reads.
+      # On an omitted key picGlobal.dfn retains its explicit force-free
+      # default. A driver overriding the call separately is checked at use.
+      ampsConfigLib::RedefineMacro('_PIC_PARTICLE_MOVER__COMPILED_INTEGRATOR_',$MoverIntegrator,'pic/picGlobal.dfn');
+      ampsConfigLib::AddLine2File("\n#undef $macroIntegrator\n#define $macroIntegrator$IntegratorArgs _PIC_PARTICLE_MOVER__COMPILED_INTEGRATOR_$IntegratorArgs\n","pic/picGlobal.dfn");
       if ($ForceCutSurfaceOrder) {
         # Both ordinary and source-born particles must use the selected
         # tracer. It resolves on-surface starts directly, so no face is
@@ -2018,6 +2056,16 @@ sub ReadGeneralBlock {
     ## Div E correction factor
     elsif ($InputLine eq "CORRECTIONFACTORDIVE") {
       ($InputLine,$InputComment)=split(' ',$InputComment,2);
+      # The coefficient is a dimensionless blend, written into a C++ floating
+      # initializer. Check the numeric literal here, then check its stencil
+      # compatibility when building rows after all deck settings are known.
+      # A decimal grammar also rejects NaN, Inf and C++ expressions.
+      # Accept both deck orders: at this point DivEDiscretization may still
+      # be unread. The dimensionality of the assembled corner row and the
+      # actual blend are known together in ECSIM::BuildMatrix.
+      die "CorrectionFactorDivE must be a finite number in [0,1] at $InputFileName:$InputFileLineNumber\n"
+        unless defined $InputLine && $InputLine =~ /\A[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?\z/
+          && $InputLine >= 0 && $InputLine <= 1;
       ampsConfigLib::ChangeValueOfVariable("double PIC::FieldSolver::Electromagnetic::ECSIM::corrCoeff",$InputLine,"pic/pic_field_solver_ecsim.cpp");
     }
 

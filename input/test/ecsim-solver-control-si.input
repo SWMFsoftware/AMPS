@@ -76,7 +76,7 @@ CouplerMode=off
   TestRunTotalIteration=1
 
   ! fields vary only along z: 2 real blocks per direction of 4 x 4 x 16 cubic cells -> 8 x 8 x 32 cells
-  MeshType=uniform !uniform,non-uniform
+  MeshType=uniform !uniform,non_uniform
   BlockCells=4,4,16
   GhostCells=1,1,1
 

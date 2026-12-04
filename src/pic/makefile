@@ -20,6 +20,9 @@ include ../../Makefile.local
 PAR_HALO_SYNC_OBJ   = parallel/halo_sync_parallel.o
 ECSIM_HALO_SYNC_OBJ = ecsim/halo_sync_ecsim.o
 
+# solver_config.o reads the active ECSIM operator from the same linked
+# implementation as the Maxwell solve (including a disabled filter build).
+# Keep it in the PIC archive so a solver receipt reflects this executable.
 PICOBJ = pic.o \
 	field_line_parallel.o \
 	field_line_particle_split.o \
@@ -104,6 +107,7 @@ PICOBJ = pic.o \
 	ecsim/update_rhs.o \
 	ecsim/filter_library.o \
 	ecsim/filter_runtime.o \
+	ecsim/solver_config.o \
 	ecsim/comoving_current.o \
 	ecsim/spatial_filter.o \
 	ecsim/get_stencil.o \

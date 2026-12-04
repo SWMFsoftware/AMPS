@@ -13,6 +13,12 @@ using System = cLinearSystemCornerNode<Mesh::cDataCornerNode,3,
 // rounding in the composed matrix-free action and residual replay.
 inline constexpr double MaxSolveTolerance=9e-13;
 
+// Return the installed field-coupling operator for the solve receipt. For
+// a matched field filter, a gather acts with F and a scatter with its work
+// adjoint; this changes the field-visible mass action. Distinguish that
+// operator from ComovingCurrent's smoothing of the explicit source.
+const char* EffectiveName();
+
 // ECSIM assembly and time advance call these only for the opt-in arm.
 // History fields are separate from the raw fields and raw deposit slots.
 void CheckEnableStage();

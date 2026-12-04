@@ -177,7 +177,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | Key | Values | Notes for ECSIM |
 |---|---|---|
 | `SpeciesList=` | species names from `species.input`, comma-separated | The position becomes the species index `_<NAME>_SPEC_`. In a GC build only the species named `ELECTRON` is GC by default |
-| `MoverIntegratorMode=` | `Direct`, `ForceFreeCutSurface`, `ForceCutSurfaceFirstOrder`, `ForceCutSurfaceSecondOrder`, `Boris`, `Boris-relativistic`, **`Lapenta2017`**, `Markidis2010`, `GuidingCenter`, `FieldLine` | **Use `Lapenta2017`.** The full-orbit deposit is built for that push (comment at `pic_field_solver_ecsim.cpp:2569`). Nothing checks this: another mover builds and runs, but its current no longer matches the one the field solve used. `GuidingCenter` is the legacy explicit GC mover, **not** the ECSIM GC push |
+| `MoverIntegratorMode=` | `Direct`, `ForceFreeCutSurface`, `ForceCutSurfaceFirstOrder`, `ForceCutSurfaceSecondOrder`, `Boris`, `Boris-relativistic`, **`Lapenta2017`**, `Markidis2010`, `GuidingCenter`, `FieldLine` | Use `Lapenta2017` for the full-orbit ECSIM deposit. The comoving source and opt-in solver audit check the actual mover dispatch. Ordinary laboratory runs outside that scope still depend on the application selecting a compatible push. `GuidingCenter` selects the legacy explicit GC mover. |
 | `TimeStepMode=` | `SingleGlobalTimeStep`, `SpeciesGlobalTimeStep`, `SingleLocalTimeStep`, `SpeciesLocalTimeStep` | **Use `SingleGlobalTimeStep`.** The default is species-dependent local stepping. The GC push requires its interval to equal `ECSIM::dtTotal` (`gyro/gyro_mover.cpp:1156-1160`); the spatial filter and the threaded and GPU movers require one global step |
 | `ParticleWeightMode=` | `SingleGlobalParticleWeight`, `SpeciesGlobalParticleWeight`, `SingleLocalParticleWeight`, `SpeciesLocalParticleWeight` | `SpeciesGlobalParticleWeight` (the default) is used by all ECSIM decks |
 | `ParticleWeightCorrectionMode=` | `on`, `off` | `on` (the default) enables per-marker weight corrections; the GC inlet requires it |
@@ -226,7 +226,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | `EnforceRequestedMeshResolution=` | `on`, `off` | the decks use `off` |
 | `RequestedParticleBufferLength=` | markers per rank | the per-rank particle buffer. **It must hold every marker of the rank**; the decks use 200000–600000 |
 | `DivEDiscretization=` | `default`, `YuXi` | the grad-div stencil: 81 or 375 points (`_PIC_STENCIL_NUMBER_`) |
-| `CorrectionFactorDivE=` | number in [0,1] | sets `ECSIM::corrCoeff`, the weight of the 375-point grad-div taps. Default 0. With the 81-point layout a nonzero value uses the taps truncated to 3×3×3; nothing checks this in stand-alone runs |
+| `CorrectionFactorDivE=` | finite number in [0,1] | Sets the weight of the extended grad-div taps. Default 0. At matrix assembly a value above 1e−6 requires the 375-point layout. The small allowance follows the FLUID convention. The full-orbit comparison checks the assembled coefficient for exactly zero. |
 | `MultiThread ThreadNumber=N` | integer | `_PIC_NUMBER_STD_THREADS_` (default 4) for the threaded mover and deposit |
 | `DomainBoundaryParticleIntersection=` | `delete`, `SpecularReflection`, `PeriodicCondition`, `user-defined` | what happens to a particle leaving a bounded domain. **Keep `delete`** (the default): `Lapenta2017` and the GC push accept only deletion (section 7.10) |
 | `InitialSampleLength=`, `FirstPrintedOutputFile=` | integers | sampling-cycle length and the first output file written (section 11.3) |
@@ -256,7 +256,7 @@ stencils, optionally blended with the 375-point grad-div stencil, and a face-ave
 files in this directory (`curl_b_*_order.cpp`, `grad_div_e_*_order.cpp`, `laplacian_all_orders.cpp`) are built
 but used only by `test/srcStencilTest`.
 
-The FLEKS commands `#UPWINDB` and `#UPWINDE` have no AMPS ECSIM input equivalents.
+AMPS ECSIM has no input switch for an upwind electric or magnetic field update.
 The comoving-current option selects the Maxwell source. It retains the existing Faraday curl.
 
 ### 4.6 GC macros
@@ -660,7 +660,8 @@ int main(int argc, char** argv) {
 - **`initTimeStep()`** evaluates it. With `SingleGlobalTimeStep` the step is `GlobalTimeStep[0]`.
 - **`ECSIM::Init_IC()`** copies that step into `ECSIM::dtTotal` and sets `cDt = LightSpeed·dtTotal`. So call
   `initTimeStep()` before `Init_IC()`, and **keep dt fixed for the whole run**. The matrix built at the first step
-  freezes θ, c·dt and `corrCoeff`, and the GC push stops when its interval differs from `dtTotal`.
+  freezes θ and c·dt, and the GC push stops when its interval differs from `dtTotal`. Changing
+  `corrCoeff` invalidates the assembled rows and triggers a rebuild at the next field step.
 - **`SetGlobalParticleWeight(spec, w)`** sets the physical particles per marker, w = n·h³ / (markers per cell). It
   only **lowers** an existing weight, so set it once, after `Init_AfterParser()`.
 
@@ -1178,10 +1179,15 @@ The inlet injects GC markers across the outer faces of a bounded domain after ti
 | an active filter installed after the first deposit or before the fields exist | `pic_field_solver_ecsim.cpp:152` | run stops |
 | linear-solver residual above `Tol` with `ResidualPolicy=Error` | `pic_field_solver_ecsim.cpp` | run stops |
 
-**Not checked:**
-- the full-orbit mover is not verified to be `Lapenta2017`;
-- misspelled `define` names are accepted;
-- a nonzero `CorrectionFactorDivE` with the 81-point stencil is accepted in stand-alone runs.
+The full-orbit study checks the effective mover, including callback dispatch,
+and compares the solver's first-solve settings against the frozen build. Set
+`AMPS_STRICT_DEFINE_MANIFEST` to the path of the study manifest when configuring
+a strict deck. That manifest binds the input SHA-256 and project directory.
+The registry checks define names against the headers and declarations selected
+by their handler. Ordinary configurations continue to use their usual define
+handling. The grad-div range and stencil check runs in the matrix builder for
+both stand-alone and coupled runs.
+[Application declarations](../../../test/srcGCUniformOscillation/amps-defines.json) · [Guard tests](../../../test/srcGCUniformOscillation/README.md#reproducing-the-full-orbit-configuration-guards)
 
 ---
 
@@ -1364,3 +1370,60 @@ strides. These results support this 64-marker fixture and leave the particle cou
 needed for a planetary wake or coronal run open. Separate 200-step homogeneous oscillator
 controls exercised the active source in both SI and NORM on one and four ranks.
 [Production results and scope](../gyro/STATUS.md) · [Local campaign archive with paired runs and build details](../../../test_output/gc_pic/production-comoving.uWccq95w/README.md)
+
+### Experimental estimators for incomplete corner support
+
+On the uniform periodic full-orbit test driver,
+`AMPS_SCREEN_CURRENT_ESTIMATOR` selects `laboratory`, `local-smoothed`,
+`zero-filled`, `support-normalized` or `advective` before the first field step.
+Applications can pass the corresponding `ComovingCurrent::Mode` to the
+collective `ComovingCurrent::Configure` startup API. The existing deck
+switch continues to select the strict local-smoothed estimator when enabled.
+
+For raw occupied-node velocity u = P/m and occupancy χ = 1 where m > 0,
+zero-fill uses F(χu). Support normalization uses F(χu)/F(χ) where F(χ) > 0.
+F is the existing tensor binomial smoother with strides 1, 2, 1, 2, 1.
+The two sparse modes publish all four channels together and use the laboratory
+current on rows with zero smoothed support. Division takes place once after
+all passes. The choice only changes the estimated drift and explicit Maxwell
+source. The full consistent mass matrix and laboratory particle push keep their
+existing roles. The signed cold-taper test rejected the support-normalized Maxwell source for transporting a charge perturbation. It reproduced the bulk velocity but removed the advective current at the first occupied layer. Keep its use experimental. Sparse support in this test means absent markers on a periodic
+mesh. An absorbing surface or an open field boundary requires separate
+coupling and qualification.
+[Sparse-edge experiment and physical transport criterion](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#1-a-moving-frame-current-through-a-sparse-plasma-edge)
+
+### Preserving the current carried by a drifting charge
+
+Select `ComovingCurrent::Configure(ComovingCurrent::Mode::Advective)` collectively
+before the first solve. In the full-orbit test driver the equivalent selection is
+`AMPS_SCREEN_CURRENT_ESTIMATOR=advective`. The build switch alone selects the
+original `LocalSmoothed` mode. The new mode is experimental and shares the
+periodic, uniform, host full-orbit restrictions of the sparse estimators.
+
+For this mode the source presented to Maxwell's equations is
+
+    P = Jhat_lab − Jshift
+    J_Maxwell(Eθ) = Jhat_lab + M Eθ + (S − I)P.
+
+Here `Jshift` gathers the support-normalized bulk velocity to each particle,
+rotates it with the particle's own magnetic field and charge-to-mass ratio,
+and scatters the represented charge times that velocity to the corners.
+`S` applies one stride-one binomial pass along each axis. For particles sharing
+a uniform velocity the two rotated deposits agree, so `P=0`. The resolved
+laboratory current, including the contribution from net charge moving with the
+flow, survives. At zero smoothed support the row uses the laboratory source.
+Both RHS assemblies use the native implicit mass action. The signed current
+work uses the actual representable change to the explicit source.
+[Derivation and limits](FULL_ORBIT_CHARGE_TRANSPORT.md) · [Linked test](../../../test/srcGCUniformOscillation/README.md#testing-the-advective-current-in-the-first-maxwell-solve)
+
+The study's first real solve emits `ECSIM_SOLVER_CONFIG_V1`. It identifies the
+active current, mask policy, mover dispatch, field location, stencil, assembled
+grad-div coefficient, unit system, timestep and other operator settings. Use
+the complete receipt to compare against a frozen deck. The sparse-current
+study requires exactly zero assembled grad-div blend, a single global timestep
+and the Lapenta2017 full-orbit mover. The matrix builder also validates the
+coefficient for ordinary coupled runs according to their selected stencil.
+In a pure full-orbit build, the 375-entry stencil accesses corner values
+two cells away on each axis, including when the coefficient is zero.
+Configure at least two ghost cells per direction before building that stencil.
+[Receipt implementation](solver_config.cpp) · [Configuration controls](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#5-charge-accounting-changes-of-resolution-and-configuration-guards)

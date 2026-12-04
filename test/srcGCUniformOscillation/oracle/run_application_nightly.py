@@ -28,7 +28,7 @@ def check_comoving(executable, output, launcher, receipt):
     """Check the production full-orbit Maxwell source on a fixed particle stream.
 
     The two-step reference was calculated with a separate replicated periodic
-    array implementation of the FLEKS-style current. A uniform periodic filter
+    array implementation of the comoving Maxwell current. A uniform periodic filter
     leaves the mean current unchanged, so a box-integrated current comparison
     alone cannot detect an erroneous stencil. The signed nonzero work and the
     particle variances below depend on the spatially varying source. The
@@ -81,6 +81,55 @@ def check_comoving(executable, output, launcher, receipt):
         report(receipt, f"SW-1 full-orbit comoving current {ranks}r", status, stage="check", reason=reason,
                log=case, duration=time.monotonic() - start)
         passed = passed and status == "PASS"
+    return passed
+
+
+def check_advective(executable, output, launcher, receipt):
+    """Check the first Maxwell solve with the campaign's frozen cold oracles.
+
+    Opposite charge seeds isolate transported charge from the neutral common
+    drift: J_odd=(J(+epsilon)-J(-epsilon))/2. The two signed results use
+    identical marker positions and velocities. Their number weights carry
+    opposite perturbations, so the signal is compared directly with the
+    reference time average of charge carried at U in the corner shape.
+    The neutral shear gives a nonzero response to the peculiar-current
+    smoother. These two measurements can detect either erasing the physical
+    drift current or accidentally wiring the unmodified laboratory source.
+    """
+    from fo_sparse_current import run_case, save, score_pair
+
+    passed = True
+    for ranks in CHARGE_LAYOUTS:
+        for shape in ("taper", "shear"):
+            start = time.monotonic()
+            directory = output / f"{shape}-{ranks}r"
+            directory.mkdir()
+            try:
+                result = {}
+                if shape == "taper":
+                    positive, plus, units = run_case(executable, directory, ranks, "advective",
+                        shape, "moving", 2, first_solve=True, assembly="NEW", launcher=launcher)
+                    negative, minus, other_units = run_case(executable, directory, ranks, "advective",
+                        shape, "moving", -2, first_solve=True, assembly="NEW", launcher=launcher)
+                    if units != other_units:
+                        raise ValueError("signed pair has inconsistent charge units")
+                    result.update(positive=positive, negative=negative,
+                                  transport=score_pair(plus, minus, shape, 2, units))
+                else:
+                    for arm in ("laboratory", "advective"):
+                        row, _, _ = run_case(executable, directory, ranks, arm, shape, "moving", 0,
+                            first_solve=True, assembly="NEW", launcher=launcher,
+                            local_mesh_change=(arm == "advective" and ranks == 4))
+                        result[arm] = row
+                status = "PASS" if all(row["status"] == "PASS" for row in result.values()) else "FAIL"
+                reason = ("signed edge and Fourier-mode flux" if shape == "taper"
+                          else "shear current in each arm against independent first-solve RHS")
+            except (OSError, ValueError, KeyError, IndexError) as exc:
+                status, reason = "ERROR", str(exc)
+            save(directory / "result.json", dict(status=status, reason=reason, checks=result))
+            report(receipt, f"Full-orbit advective current {shape} {ranks}r", status, stage="check",
+                   reason=reason, log=directory, duration=time.monotonic()-start)
+            passed = passed and status == "PASS"
     return passed
 
 
@@ -181,11 +230,24 @@ def main():
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="new directory for the packet, traces and nightly receipt")
     parser.add_argument("--launcher", default="mpiexec")
-    parser.add_argument("--comoving-only", action="store_true", help="run the two full-orbit current checks")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--comoving-only", action="store_true", help="run the two full-orbit current checks")
+    modes.add_argument("--advective-only", action="store_true", help="check the full-orbit cold taper and shear")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir()
     receipt = output / "results.jsonl"
+    if args.advective_only:
+        missing = [module for module in ("numpy", "mpmath") if importlib.util.find_spec(module) is None]
+        if shutil.which(args.launcher) is None:
+            missing.append(args.launcher)
+        if missing:
+            for ranks in CHARGE_LAYOUTS:
+                for shape in ("taper", "shear"):
+                    report(receipt, f"Full-orbit advective current {shape} {ranks}r", "SKIPPED",
+                           reason="missing " + ", ".join(missing))
+            return 0
+        return 0 if check_advective(args.executable.resolve(), output, args.launcher, receipt) else 1
     if importlib.util.find_spec("numpy") is None:
         report(receipt, "SW-1 Stage 0", "SKIPPED", reason="Python NumPy is required for the SW-1 oracle and scorer")
         return 0

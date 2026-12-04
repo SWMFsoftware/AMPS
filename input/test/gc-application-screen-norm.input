@@ -77,7 +77,7 @@ CouplerMode=off !!file(tecplot) !!off, file,  swmf
   InitialSampleLength=1000000
   TestRunTotalIteration=200
 
-  MeshType=uniform !uniform,non-uniform
+  MeshType=uniform !uniform,non_uniform
   ! Two physical blocks per axis give 32 x 32 x 16 physical cells.
   ! Periodic image blocks are extra. The driver checks unique ownership.
   BlockCells=16,16,8

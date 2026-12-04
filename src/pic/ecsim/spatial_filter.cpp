@@ -537,6 +537,10 @@ void EnableInteriorMatched(int cells,const double* minimum,const double* maximum
   Enable();
 }
 
+// Registered filters carry an entry name. The original interior-mask API
+// sets enabled without installing an entry. Reporting both paths from
+// live state prevents a selected coupling from being labelled "off".
+const char* EffectiveName() { return activeEntry ? activeEntry->name : enabled ? "interior-matched" : "off"; }
 bool IsEnabled() { return enabled; }
 bool IsInteriorMatched() {
   return guardCells!=0 || (activeEntry && activeEntry->assembly==Library::Assembly::OrderedAdjoint);
@@ -743,6 +747,9 @@ static void Install(const Library::Entry& entry,Settings) {
 void EnableInteriorMatched(int,const double*,const double*) {
   exit(__LINE__,__FILE__,"ECSIM interior filter: requires the three-dimensional guiding-centre build");
 }
+// This build has no matched-field operator; its solver receipt must still
+// identify the field coupling independently of the Maxwell current mode.
+const char* EffectiveName() { return "off"; }
 bool IsEnabled() { return false; }
 bool IsInteriorMatched() { return false; }
 const double* Electric(const char*,int) { return nullptr; }

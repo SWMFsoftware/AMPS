@@ -68,6 +68,25 @@
                "{out}/comoving/*/run_manifest.json", "{out}/comoving/*/stdout.log", "{out}/comoving/*/stderr.log"]
     },
     {
+      "id": "ecsim-full-orbit-advective",
+      "title": "Full-orbit ECSIM cold charge transport and shear",
+      "note": "The pure full-orbit NEW build checks a signed charge taper and neutral shear on one and four ranks. The taper compares the mode and first occupied plane to time-averaged corner-CIC transport. Shear exercises the explicit correction (S-I)(Jhat_lab-Jshift) and the actual first Maxwell RHS. The four-rank shear case also rebuilds a stale halo on a fixed mesh. Thermal qualification uses a separate campaign.",
+      "prepare": [
+        ["./Config.pl", "-application=test/fo-application-screen-norm", "-amps-test=off",
+         "-spice-path=nospice", "-spice-kernels=nospice", "-link-option=./share/lib/libSHARE.a"],
+        ["make", "-j{jobs}", "amps"]
+      ],
+      "command": ["{python}", "-B", "test/srcGCUniformOscillation/oracle/run_application_nightly.py",
+                  "{ws}/amps", "{out}/advective", "--advective-only", "--launcher", "{mpiexec}"],
+      "env": {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"},
+      "jobs": 12,
+      "time_limit_min": 40,
+      "families": "pic-field-solver-gc-ecsim",
+      "results": {"reader": "amps-results", "file": "{out}/advective/results.jsonl"},
+      "logs": ["{out}/advective/results.jsonl", "{out}/advective/*/result.json",
+               "{out}/advective/*/*/manifest.json", "{out}/advective/*/*/run.log"]
+    },
+    {
       "id": "gc-ecsim-bounded-body",
       "title": "Non-periodic ECSIM filter with an absorbing sphere",
       "prepare": [

@@ -177,12 +177,77 @@ void Dump(FILE* file, int cycle, int components) {
 
 #endif
 
+// Topology-only witness. Cover this [0,8]^3 box with half-unit tiles. A
+// coarse h=1 cell covers eight tiles and an h=1/2 cell covers one. Exactly
+// one owner per tile proves that the physical leaves cover the requested
+// volume without overlap, even for blocks owned on different processes.
+// The level recorded for each tile also lets the scorer compare the entire
+// hierarchy across MPI layouts; equal block counts alone cannot do that.
+void CheckMeshOnly(bool refined) {
+  constexpr int tiles=2*side, size=tiles*tiles*tiles;
+  std::vector<int> occupancy(size),levelAt(size);
+  long cells[2]{};
+  double volume=0.;
+  for (unsigned n=0;n<PIC::DomainBlockDecomposition::nLocalBlocks;++n) {
+    Block* block=PIC::DomainBlockDecomposition::BlockTable[n];
+    if (block->Thread!=PIC::ThisThread || !block->block || block->IsGhostNodeFlag) continue;
+    if (!Physical(block) || block->lastBranchFlag()!=_BOTTOM_BRANCH_TREE_) Fail("mesh-only: nonphysical or nonleaf block");
+    const double width=(block->xmax[0]-block->xmin[0])/block_side;
+    if (width!=0.5 && width!=1.) Fail("mesh-only: unexpected cell width");
+    Index lo;
+    for (int d=0;d<3;++d) {
+      lo[d]=int(2*block->xmin[d]);
+      if (lo[d]!=2*block->xmin[d] || block->xmax[d]-block->xmin[d]!=block_side*width)
+        Fail("mesh-only: cell bounds do not fit declared Cartesian lattice");
+    }
+    const int scale=int(2*width);
+    for (int k=0;k<block_side;++k) for (int j=0;j<block_side;++j) for (int i=0;i<block_side;++i) {
+      ++cells[scale-1];
+      const double measure=Cell(block,i,j,k)->Measure;
+      if (measure!=width*width*width) Fail("mesh-only: initialized cell volume differs from its bounds");
+      volume+=measure;
+    }
+    const int span=block_side*scale;
+    for (int k=lo[2];k<lo[2]+span;++k) for (int j=lo[1];j<lo[1]+span;++j) for (int i=lo[0];i<lo[0]+span;++i) {
+      const int key=i+tiles*(j+tiles*k);
+      ++occupancy[key];
+      levelAt[key]=block->RefinmentLevel+1;
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE,occupancy.data(),size,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  // For a finest tile t, sum_r coverage_r(t)=1. With unique coverage,
+  // summing level+1 retrieves its owner's level (zero denotes no entry).
+  // Independently compare sum_c V_c to (8 fixture length units)^3. The
+  // dyadic widths make these cubic volumes and this small sum exact in
+  // binary64. Equal total volume by itself can hide overlaps and holes.
+  MPI_Allreduce(MPI_IN_PLACE,levelAt.data(),size,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,cells,2,MPI_LONG,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,&volume,1,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if (std::any_of(occupancy.begin(),occupancy.end(),[](int n){return n!=1;}) || volume!=512)
+    Fail("mesh-only: ownership or volume mismatch");
+  const auto levels=std::minmax_element(levelAt.begin(),levelAt.end());
+  if (!cells[1] || (refined ? (!cells[0] || *levels.second-*levels.first!=1) : (cells[0] || *levels.second!=*levels.first)))
+    Fail("mesh-only: declared refinement levels absent");
+  if (!PIC::ThisThread) {
+    FILE* out=std::fopen("mesh-levels.txt","wx");
+    if (!out) Fail("mesh-only: cannot create geometry record");
+    for (int level:levelAt) std::fprintf(out,"%d\n",level-1);
+    if (std::fclose(out)) Fail("mesh-only: cannot close geometry record");
+    std::printf("FO_MESH_V1 ranks=%d coarse_cells=%ld fine_cells=%ld coarse_h=1 fine_h=%g volume=%.17g unique_tiles=%d\n",
+                PIC::nTotalThreads,cells[1],cells[0],cells[0] ? 0.5 : 0.,volume,size);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   PIC::InitMPI();
   const std::string_view mode = argc == 2 ? argv[1] : "";
-  amr_probe = mode == "--amr-probe" || mode == "--amr-rebuild-probe" || mode == "--amr-direct-probe";
+  const bool meshOnly = mode=="--amr-mesh-only" || mode=="--uniform-mesh-only" || mode=="--amr-mesh-only-flat-control";
+  const bool refined = meshOnly && mode!="--uniform-mesh-only";
+  if (meshOnly && (periodic || (_AMR_MESH_TYPE_==_AMR_MESH_TYPE__NON_UNIFORM_)!=refined))
+    Fail("mesh-only: incompatible compiled mesh type or boundary");
+  amr_probe = mode == "--amr-probe" || mode == "--amr-rebuild-probe" || mode == "--amr-direct-probe" || mode=="--amr-mesh-only";
   wall_probe = mode == "--decimal-wall-probe" || mode == "--translated-wall-probe";
   if (wall_probe) {
     if (periodic) Fail("physical wall probe requires bounded topology");
@@ -198,7 +263,7 @@ int main(int argc, char** argv) {
                    || (si && (field_fixture || wall_probe || amr_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
                           || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
-  if (argc != 1 && !production) Fail("unknown centre halo witness mode");
+  if (argc != 1 && !production && !meshOnly) Fail("unknown centre halo witness mode");
   if (si && production && !physical_smoke) Fail("SI build requires a physically scaled field fixture");
   if (physical_smoke) SetPhysicalNormalization();
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
@@ -229,6 +294,12 @@ int main(int argc, char** argv) {
   PIC::Mesh::mesh->AllowBlockAllocation = true;
   PIC::Mesh::mesh->AllocateTreeBlocks();
   PIC::Mesh::mesh->InitCellMeasure();
+  if (meshOnly) {
+    PIC::DomainBlockDecomposition::UpdateBlockTable();
+    CheckMeshOnly(refined);
+    MPI_Finalize();
+    return 0;
+  }
   PIC::Init_AfterParser();
   PIC::Mover::Init();
   PIC::DomainBlockDecomposition::UpdateBlockTable();

@@ -12,6 +12,10 @@ The design review of the guiding-centre (GC) coupling is in
 `src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md`. That document defines
 the finding labels F1–F14 used below.
 
+The [full-orbit ECSIM improvement proposal](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md)
+gives the candidate algorithms, independent tests and cluster qualification steps for
+sparse moving plasma, magnetic fronts, Gauss correction and halo communication.
+
 ## 1. Discrete system (θ-scheme, default θ = ½)
 
 The field equations are solved in Gaussian form. With E on cell corners and B
@@ -918,3 +922,26 @@ The experimental full-orbit comoving current changes the explicit Maxwell source
 reports the signed work of that change. The normal build default is the laboratory
 current. The input macro, startup API, discrete equation, units and configuration
 limits are documented in [ECSIM settings](SETTINGS.md#optional-full-orbit-comoving-current).
+
+The sparse-edge full-orbit experiment evaluates the Maxwell current at the first
+occupied plane of a co-drifting density taper. A good estimate of the local
+bulk velocity alone cannot establish that a charged flow transports the correct
+current. The linked driver and independent CIC trajectory integral score both
+quantities on one and four MPI ranks.
+[Reproduction commands](../../../test/srcGCUniformOscillation/README.md#prescribed-current-at-the-first-occupied-layer)
+
+The opt-in `Advective` mode retains the resolved charge carried by a common
+drift and smooths the rotated peculiar current. The cold tests compare
+laboratory and candidate currents at the actual first Maxwell solve, including
+a neutral shear whose two source terms differ measurably. Coupled charge
+continuity, signed work and thermal evolution are separate qualification steps.
+[Equations and settings](SETTINGS.md#preserving-the-current-carried-by-a-drifting-charge) · [Cold test commands](../../../test/srcGCUniformOscillation/README.md#testing-the-advective-current-in-the-first-maxwell-solve)
+
+To follow a timestep in the source, start with the discrete electric-field
+increment and grad-div blend in `BuildMatrix`. The current implementation
+defines the particle gather and scatter at the half-step position, derives the
+rotated explicit current and implicit mass action, and records the signed
+field–particle work. The API header lists the five current choices with their
+equations. The independent cold oracle derives the projected edge current
+and Fourier-mode error directly from the marker trajectory.
+[Maxwell increment](../pic_field_solver_ecsim.cpp) · [Current and work](comoving_current.cpp) · [Current API](comoving_current.h) · [Independent trajectory and scoring equations](../../../test/srcGCUniformOscillation/oracle/fo_sparse_current.py)

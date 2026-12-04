@@ -2262,3 +2262,116 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B test/srcGCUniformOscillation/oracle/r
 The independent residual and current-work checks qualify distinct parts of the
 numerical implementation. A passing short regression supplies no long-duration
 physical heating bound. [Current and units](../../src/pic/ecsim/SETTINGS.md#optional-full-orbit-comoving-current)
+
+### Prescribed current at the first occupied layer
+
+Build `test/fo-application-screen-norm` in a private AMPS tree with the GNU/Open MPI toolchain. The thermal comoving nightly uses `test/gc-application-screen-norm`, whose observers record the first push and the independent solve residual. With that binary, run the
+following commands from the AMPS repository root. Use a new output directory
+for every campaign. Python requires NumPy and mpmath.
+
+```bash
+/usr/bin/python3 -B -m unittest discover -s test/srcGCUniformOscillation/oracle -p test_fo_sparse_current.py -v
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/fo_sparse_current.py /path/to/private/amps test_output/fo-sparse-current-trial
+```
+
+The second command runs both MPI layouts. For a single arm, use an empty run
+directory and invoke the full-orbit executable directly, for example
+
+```bash
+AMPS_SCREEN_CURRENT_ESTIMATOR=support-normalized mpiexec -n 4 /path/to/private/amps --fo-charge-advection taper moving 2
+```
+
+The last integer is the signed modulation in units of 1/128. The scorer pairs
+opposite signs and compares the trial Maxwell current to charge transported
+through the corner CIC shape along a prescribed cold orbit. The driver calls
+the production mass/current deposit and current preparation once, then applies
+the deposited 27-column mass stencil at the prescribed electric field. There
+is no particle push or field solve in this experiment. `freeze.json` identifies
+the binary, scorer and limits. `results.json` contains node, mode and edge
+comparisons. Each launch keeps its own log, command and rank-owned corner
+tables. Exit codes 0, 1 and 2 denote all checks passed, a measured failure, and
+an infrastructure or fixture error, respectively. The strict estimator's typed
+refusal on dry support is a separate control.
+
+After the full sweep, run `/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/test_fo_sparse_current.py --audit-archive test_output/fo-sparse-current-trial` for the independent source reconstruction. It compares each taper sign, arm and layout with a direct particle rotation, gather and scatter, and deliberately substitutes the wrong motional field in the zero-filled mass response.
+
+A fresh AMPS Morton partition on this box can place an entire x-line on one
+rank. The fixture supplies load-balancing weights before block allocation.
+The scorer counts actual changes of owner across x=16. A four-rank run with
+zero such changes cannot qualify the halo at the edge.
+[Fixture contracts and accepted transport budgets](../../src/pic/ecsim/FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#a2-test-cards-for-the-evaluator-and-three-linked-fixtures)
+
+### Testing the advective current in the first Maxwell solve
+
+Build the frozen `test/fo-application-screen-norm` input twice in separate
+trees, once with NEW ECSIM RHS assembly and once with LEGACY. Run the scorer
+from the source tree. It requires NumPy, mpmath, a working MPI launcher and
+a fresh output directory per invocation.
+
+```bash
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/fo_sparse_current.py \
+  /path/to/new/amps test_output/fo-advective-new --arms laboratory advective \
+  --ranks 1 4 --assembly NEW --first-solve --rank-local-mesh-change
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/fo_sparse_current.py \
+  /path/to/legacy/amps test_output/fo-advective-legacy --arms laboratory advective \
+  --ranks 1 4 --assembly LEGACY --first-solve --rank-local-mesh-change
+```
+
+The signed pairs measure the Fourier coefficient and the first occupied layer
+against an independent time integral of corner-CIC charge transport. Neutral
+shear exercises the residual smoothing term where it differs from the
+laboratory current. The first-solve observer reads the actual linear-system
+RHS after production assembly. The four-rank mesh control increments one
+rank's topology counter without changing the physical mesh. Every rank must
+rebuild its halo plan and reproduce the same source values. Scoring the first
+solve leaves the two-push charge/work budget and long thermal tests as separate
+experiments.
+[Current selection and equations](../../src/pic/ecsim/SETTINGS.md#preserving-the-current-carried-by-a-drifting-charge)
+
+The `ecsim-full-orbit-advective` nightly runs the signed taper and neutral
+shear on one and four ranks in the field-solver GC+ECSIM family. It uses the
+NEW, pure full-orbit application. The complete two-assembly sweep above
+additionally covers both signed amplitudes, rest frames and isolated or
+wide holes. To reproduce the nightly, use a fresh output directory.
+
+```bash
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/run_application_nightly.py \
+  /path/to/new/amps test_output/fo-advective-nightly --advective-only --launcher mpiexec
+```
+
+### Reproducing the full-orbit configuration guards
+
+Use a private full-orbit build for each configuration. The following checks
+exercise the parser, the matrix that the solver actually built, and the selected
+particle dispatch. Every command needs a new results directory.
+
+```bash
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/run_define_guards.py \
+  /path/to/private/tree test_output/fo-defines /path/to/strict-build.log
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/run_solver_config_guards.py \
+  /path/to/frozen/amps test_output/fo-config
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/fo_guard_checks.py \
+  lapenta81 /path/to/81-point/amps test_output/fo-guards-81 --ranks 1
+```
+
+For the matrix/mover check the build variants are `lapenta81`, `lapenta81half`,
+`lapenta375`, `lapenta375half`, `boris` and `omitted`. The first four use
+`MoverIntegratorMode=Lapenta2017`. Use the DEFAULT or YUXI stencil for 81 or
+375 entries. Specify `GhostCells=2,2,2` for the 375-entry positive cases
+because those rows address the second neighbour on each axis. Set the initial
+`CorrectionFactorDivE` to 0 or, for the
+`half` controls, 0.5. The two mover refusal decks specify Boris or omit the
+mover line. The positive impulse test deliberately puts different fields in
+the midpoint and background electric buffers and compares the pushed velocity
+and deposited midpoint response with the analytical result. This distinguishes
+the selected mover even in a uniform field.
+
+The solver-configuration runner also starts four MPI processes in two
+groups with different environment variables. On a laboratory-default
+deck, legacy `AMPS_SCREEN_COMOVING_CURRENT=0` and explicit
+`AMPS_SCREEN_CURRENT_ESTIMATOR=laboratory` must reach the same first
+solve. Substituting `advective` on the second group must produce the
+collective mode-disagreement diagnostic before any solve. The runner
+keeps the command, process exit, diagnostic and first-solve receipt
+for each case.
+[Guard fixtures](fo_configuration_guards.h) · [Full-orbit study contract](../../src/pic/ecsim/FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#a4-proposed-interfaces-and-guard-cards)

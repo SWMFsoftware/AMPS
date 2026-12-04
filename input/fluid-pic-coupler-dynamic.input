@@ -60,7 +60,7 @@ CouplerMode=fluid !!file(tecplot) !!off, file,  swmf
 
   NastranSurfaceUserData=on
   
-  MeshType=uniform !uniform,non-uniform
+  MeshType=uniform !uniform,non_uniform
   BlockCells=16,8,4
   GhostCells=1,1,1
 

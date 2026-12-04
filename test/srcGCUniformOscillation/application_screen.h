@@ -5,6 +5,8 @@
 #include "ecsim/particle_units.h"
 #include "ecsim/spatial_filter.h"
 #include "ecsim/comoving_current.h"
+#include "ecsim/solver_config.h"
+#include <unistd.h>
 #include "filter_case_input.h"
 #include <array>
 #include <charconv>
@@ -1693,6 +1695,99 @@ int RunSW1PrescribedInduction(const char* induced);
 
 #endif // GC-capable observers
 
+// Both the thermal screen and the prescribed sparse-current fixture use the
+// same distributed physical mesh, allocation and ownership initialization.
+// Rank zero writes the leaf geometry before any rank assigns owners. The
+// optional load measure changes which rank owns each leaf, keeping all
+// physical positions, CIC weights and volumes fixed. This lets the taper
+// put an occupied scoring plane next to a real MPI seam. InitCellMeasure
+// supplies the volume V_g used in the current-density normalization.
+void BuildScreenMesh(double* lo,double* hi,double (*partitionWeight)(Block*)=nullptr) {
+  PIC::Mesh::mesh->AllowBlockAllocation=false;
+  if (periodicScreen) Periodic::Init(lo,hi,Resolution);
+  else PIC::Mesh::mesh->init(lo,hi,Resolution);
+  if (PIC::ThisThread==0) {
+    PIC::Mesh::mesh->buildMesh();
+    PIC::Mesh::mesh->saveMeshFile("application-screen.mesh");
+  }
+  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
+  if (PIC::ThisThread!=0) PIC::Mesh::mesh->readMeshFile("application-screen.mesh");
+  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
+  PIC::Mesh::initCellSamplingDataBuffer();
+  if (partitionWeight) PIC::Mesh::mesh->SetParallelLoadMeasure(partitionWeight);
+  PIC::Mesh::mesh->CreateNewParallelDistributionLists();
+  PIC::Mesh::mesh->AllowBlockAllocation=true;
+  PIC::Mesh::mesh->AllocateTreeBlocks();
+  PIC::Mesh::mesh->InitCellMeasure();
+  PIC::Init_AfterParser();
+}
+
+// Reserve the complete AMPS_SCREEN_ namespace for this driver. A spelling
+// error must be detected even when the intended variable is never queried.
+// A misspelled current selector leaves the compiled estimator active and
+// can yield a numerically identical candidate and reference. Scan the names
+// in the process environment before resolving the estimator. Values remain
+// the responsibility of the option that reads them. Maintain this list when
+// adding a driver option so the same deck and launcher work on every rank.
+void CheckScreenOptions() {
+  static constexpr const char* known[]={
+    "AMPS_SCREEN_ABSORBING_SPHERE","AMPS_SCREEN_ANTITHETIC_PARALLEL",
+    "AMPS_SCREEN_COMOVING_CURRENT","AMPS_SCREEN_COUNTER_STRIDE",
+    "AMPS_SCREEN_CURRENT_ESTIMATOR","AMPS_SCREEN_FILTER_AUDIT_RHS",
+    "AMPS_SCREEN_FLOW_COMPONENT","AMPS_SCREEN_FULL_ORBIT","AMPS_SCREEN_GC_POPULATION",
+    "AMPS_SCREEN_GYROPHASE","AMPS_SCREEN_INTRINSIC_MOMENTS","AMPS_SCREEN_MARKERS_PER_SPECIES",
+    "AMPS_SCREEN_QUIET_CIC","AMPS_SCREEN_SPATIAL_FILTER","AMPS_SCREEN_TERMINAL_FIELDS",
+    "AMPS_SCREEN_WORK_GRID"};
+  for (char** env=::environ;*env;++env) {
+    const std::string entry(*env);
+    if (entry.compare(0,12,"AMPS_SCREEN_")!=0) continue;
+    const auto key=entry.substr(0,entry.find('='));
+    if (std::find(std::begin(known),std::end(known),key)==std::end(known))
+      exit(__LINE__,__FILE__,("unknown AMPS_SCREEN option "+key).c_str());
+  }
+}
+
+// Choose the explicit source in J_Maxwell(E_theta)=Jhat_used+M E_theta.
+// A driver setting must be present on all ranks or on none: selecting
+// different sources would assemble one Maxwell system from incompatible
+// rows and could put peers into different halo collectives. Configure()
+// checks agreement on the actual enum after parsing. With no override
+// the input deck controls the source; a strict study still emits a receipt.
+void ConfigureCurrentEstimator() {
+  CheckScreenOptions();
+  using Mode=FS::ComovingCurrent::Mode;
+  const char* name=std::getenv("AMPS_SCREEN_CURRENT_ESTIMATOR");
+  const char* old=std::getenv("AMPS_SCREEN_COMOVING_CURRENT");
+  int count=name || old ? 1 : 0;
+  MPI_Allreduce(MPI_IN_PLACE,&count,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  Check(count==0 || count==PIC::nTotalThreads,"application screen: current selector missing on some ranks");
+#ifdef AMPS_ECSIM_STUDY_STRICT_DEFINES
+  FS::SolverConfig::Enable();
+#else
+  if (count) FS::SolverConfig::Enable();
+#endif
+  if (!count) return;
+  const int legacy=OptionalInteger("AMPS_SCREEN_COMOVING_CURRENT",0);
+  Check(legacy==0 || legacy==1,"application screen: invalid comoving selection");
+  // Legacy zero supplied alone preserves the configured deck/API estimator.
+  // A peer may request that same estimator by name. Every rank which passed
+  // the presence check must enter Configure's mode-agreement reductions;
+  // returning on just the legacy-zero ranks deadlocks that mixed launch.
+  Mode selection=legacy ? Mode::LocalSmoothed : FS::ComovingCurrent::Selection();
+  if (name) {
+    const std::string value(name);
+    if (value=="laboratory") selection=Mode::Laboratory;
+    else if (value=="local-smoothed") selection=Mode::LocalSmoothed;
+    else if (value=="zero-filled") selection=Mode::ZeroFilled;
+    else if (value=="support-normalized") selection=Mode::SupportNormalized;
+    else if (value=="advective") selection=Mode::Advective;
+    else Check(false,"application screen: unknown current estimator");
+    Check(!old || selection==(legacy ? Mode::LocalSmoothed : Mode::Laboratory),
+        "application screen: conflicting current estimators");
+  }
+  FS::ComovingCurrent::Configure(selection);
+}
+
 int Run(int argc,char** argv) {
 #ifndef AMPS_SW1_PURE_ORBIT
   static_assert(_PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_ &&
@@ -1826,22 +1921,7 @@ int Run(int argc,char** argv) {
       (BoundedBody() || (namedFilterCase && filterSelection.kind==SF::Kind::Off))),
       "application screen: a sphere requires the bounded build and bounded-body or a native control");
   if (sphereFixture) RegisterScreenSphere();
-  PIC::Mesh::mesh->AllowBlockAllocation=false;
-  if (periodicScreen) Periodic::Init(lo,hi,Resolution);
-  else PIC::Mesh::mesh->init(lo,hi,Resolution);
-  if (PIC::ThisThread==0) {
-    PIC::Mesh::mesh->buildMesh();
-    PIC::Mesh::mesh->saveMeshFile("application-screen.mesh");
-  }
-  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
-  if (PIC::ThisThread!=0) PIC::Mesh::mesh->readMeshFile("application-screen.mesh");
-  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
-  PIC::Mesh::initCellSamplingDataBuffer();
-  PIC::Mesh::mesh->CreateNewParallelDistributionLists();
-  PIC::Mesh::mesh->AllowBlockAllocation=true;
-  PIC::Mesh::mesh->AllocateTreeBlocks();
-  PIC::Mesh::mesh->InitCellMeasure();
-  PIC::Init_AfterParser();
+  BuildScreenMesh(lo,hi);
   for (int s=0;s<PIC::nTotalSpecies;++s) species[PIC::MolecularData::GetElectricCharge(s)<0 ? 0 : 1]=s;
   Check(PIC::nTotalSpecies==2 && species[0]>=0 && species[1]>=0,"application screen: expected electrons and protons");
   PIC::MolecularData::SetMass(PIC::MolecularData::GetMass(species[1])/100,species[0]);
@@ -1852,8 +1932,7 @@ int Run(int argc,char** argv) {
   fullOrbitElectrons=orbit==1;
   // Exercise the production startup API in either the mixed-capability or
   // compiled-out binary. The solver itself checks the actual species flags.
-  if (OptionalInteger("AMPS_SCREEN_COMOVING_CURRENT",0)==1)
-    FS::ComovingCurrent::Configure(FS::ComovingCurrent::Mode::LocalSmoothed);
+  ConfigureCurrentEstimator();
   if (fullOrbitElectrons) Check(periodicScreen && !closure && !combinedFilter && !absorbingBody && amplitude==0 &&
       !std::getenv("AMPS_SCREEN_GC_POPULATION") && !std::getenv("AMPS_SCREEN_INTRINSIC_MOMENTS"),
       "SW-1: full-orbit control requires an unfiltered periodic unseeded deck");

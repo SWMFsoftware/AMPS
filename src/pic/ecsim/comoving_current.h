@@ -6,14 +6,44 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent {
 // an optional collective startup override, after InitMPI and before the
 // first ECSIM timestep. It selects the current seen by Maxwell's equations;
 // full-orbit particles always advance in the laboratory E and B.
-enum class Mode { Laboratory, LocalSmoothed };
+//
+// Maxwell evaluates J(E_theta) = Jhat_used + M E_theta. Every mode uses the
+// same deposited mass matrix M. The differences below are in Jhat_used:
+//   Laboratory        Jhat_lab, the native deposit.
+//   LocalSmoothed     S(Jhat_lab-Jshift) - M E_m, positive mass at every node.
+//   ZeroFilled        the same formula with an empty-node velocity of zero.
+//   SupportNormalized the same formula with U = F(chi*u)/F(chi).
+//   Advective         Jhat_lab + (S-I)(Jhat_lab-Jshift), using that normalized U.
+// F estimates bulk velocity from several binomial passes; S smooths the
+// peculiar current in a single stride-one pass per axis. E_m=-U cross B_g/c.
+// Jshift is a rotated particle deposit of gathered U, in current-density
+// units. For the three sparse modes, zero convolved support selects the
+// laboratory row. Only the configured periodic full-orbit host path constructs
+// these scratch fields. See SETTINGS.md for the collective startup examples.
+enum class Mode { Laboratory, LocalSmoothed, ZeroFilled, SupportNormalized, Advective };
 void Configure(Mode selection);
 bool Enabled();
+Mode Selection();
+// Stable names for input/diagnostic receipts. Advective uses the normalized
+// support estimate and smooths only the peculiar part of the current.
+const char* Name(Mode selection);
 
 // Called once per solve, outside GMRES. Explicit returns the prepared
 // Gaussian Jhat at a corner's ElectricField.RelativeOffset buffer base.
 // The original deposit, mass matrix, and mover data remain accessible.
 void Prepare();
+// Optional witness at each owned corner after all velocity publications.
+// velocity is in Gaussian solver units (code speed in NORM). support is the
+// dimensionless filtered occupancy F(chi); both are valid during this call.
+using BulkObserver=void (*)(const char* electricBase,const double* velocity,double support);
+void Prepare(BulkObserver observer);
+// Number of completed collective halo constructions on this rank. A local
+// topology change on any rank invalidates all peers' send/receive schedules.
+unsigned long long HaloBuildCount();
+// Use this value in each explicit Maxwell RHS (NEW or LEGACY). The native
+// matrix still supplies M E_theta. Adding the implicit term here as well
+// would give the plasma response twice. The pointer is a corner buffer
+// base, and component is 0, 1 or 2 in the solver's Cartesian axes.
 double Explicit(const char* electricBase,int component);
 void RecordWork();
 // Signed change of particle plus field energy caused by changing the

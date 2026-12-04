@@ -6568,6 +6568,16 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
     // generated application configurations and avoiding an ABI change in
     // their selection path.
     extern fSpeciesDependentParticleMover UserDefinedParticleMover;
+    // Read the actual full-orbit path chosen by MoveParticles and its host
+    // dispatcher, including callbacks installed after configuration.
+    // The first accessor names the kernel; the second identifies the route
+    // that reaches it (legacy callee, callback or specialized loop). An
+    // opaque application manager cannot certify the implicit current and
+    // is recorded as unverified. Require... enforces this contract for the
+    // opt-in full-orbit study and the comoving current at their entry points.
+    const char* EffectiveECSIMFullOrbitMover();
+    const char* EffectiveECSIMFullOrbitMoverRoute();
+    void RequireECSIMFullOrbitMover();
     void SetUserDefinedParticleMover(fSpeciesDependentParticleMover mover);
     void DispatchParticleMover(
         long int ptr, double localTimeStep,
@@ -11220,6 +11230,15 @@ double SampleRhsScalar(const RhsEntry &sg);
             void ComputeDivE();
 	    
             extern double corrCoeff;
+            // Blend used in the current assembled electromagnetic rows.
+            // NaN before the first assembly. The requested corrCoeff may be
+            // updated at runtime and takes effect at the next assembly.
+            // A configuration receipt samples this accessor after assembly;
+            // a parser value alone cannot show which operator a solve used.
+            double AssembledCorrectionFactorDivE();
+            // Application/FLUID callers provide the same r on every owner.
+            // BuildMatrix rejects an inconsistent value before resetting rows.
+            void SetCorrectionFactorDivE(double value);
 
             //update the matrix element
             void UpdateMatrixElement(cLinearSystemCornerNode<PIC::Mesh::cDataCornerNode,3,_PIC_STENCIL_NUMBER_,_PIC_STENCIL_NUMBER_+1,16,1,1>::cMatrixRow* row);

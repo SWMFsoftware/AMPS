@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "default_headers": {"general": ["GCUniformOscillation.dfn"]},
+  "declarations": [
+    {"name": "AMPS_SW1_PURE_ORBIT", "owner": "test/srcGCUniformOscillation", "handler": "general", "kind": "presence", "allowed_values": ["1"], "source": "test/srcGCUniformOscillation/main.cpp:119"},
+    {"name": "_TEST_MESH_MODE_", "owner": "test/srcGCUniformOscillation", "handler": "general", "kind": "compat-only", "allowed_values": ["_UNIFORM_MESH_"], "source": "test/srcGCUniformOscillation/GCUniformOscillation.dfn:12"}
+  ]
+}

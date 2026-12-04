@@ -548,7 +548,7 @@ Observation-operator correctness and observational agreement are out of scope he
   | Enceladus | 23 | — | — | v_A/c_sim = 7.7; even at c/10, ω_pe,sim/Ω_e = 0.83 and v_Ae/c_sim = 1.2 |
 
   - These values put the model outside every ordering the GC derivation assumes. At c_sim = u_SI they also make the electron polarization response, which the proposal adds, physically meaningless.
-  - The only published rule found (FLEKS documentation, not peer reviewed) is c_sim ≥ 10 × every physical speed, including v_te, v_Ae and grid-scale whistler phase speeds.
+  - The reduced-light-speed sizing check uses a tenfold margin over the relevant speeds, including v_te, v_Ae and the grid-scale whistler phase speed. Its source was non-peer-reviewed guidance. GCV-13 tests the effect on AMPS observables.
 - **SI-mode status.** No ECSIM test ran in SI mode before 2026-11-27. The non-AVX `ProcessCell` used raw SI q and m with Gaussian fields (F5, now fixed). Whether the rest of the SI path is consistent (E/B storage conversion in `UpdateE`/`UpdateB`/RHS, mover field units, weights) is tested by GCV-03a (§13).
 - **Options.**
   - (a) SI mode as the convention of record, true c.

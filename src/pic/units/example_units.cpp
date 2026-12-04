@@ -5,7 +5,7 @@
 WHAT THIS PROGRAM DOES
   • Builds a single normalization regime (Factors) from chosen SI scales (ℓ, u, m).
   • Converts two physically motivated input states (Case 1 and Case 2) from SI →
-    PIC-normalized units using the identical formulas used in FLEKS/fluid.
+    PIC-normalized units using the factors in pic_units_normalization.h.
   • Prints the normalized values and compares them to target outputs you provided
     (Ux_no, dt_no, Bz_no, Ey_no). Soft warnings are emitted if values deviate
     beyond tight tolerances (intended as quick regressions, not hard asserts).

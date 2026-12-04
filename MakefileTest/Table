@@ -6473,7 +6473,7 @@ ExeptionCode=SKIP{pgcc}
 Compile=
 ! GM/BATSRUS (anisotropic MHD) + PC/AMPS (the ECSIM field solver coupled to GM through the FLUID coupler):
 ! the steps of SWMF's former test12_aniso_AMPS, test12_aniso_AMPS_divE_corr and test12_aniso_AMPS_dynamic,
-! which SWMF removed on 2024-04-23 (commit 343ec4394: PC/AMPS was replaced by PC/FLEKS); their PARAM files are
+! which SWMF removed on 2024-04-23 (commit 343ec4394). Their PARAM files are
 ! kept in data/input/AMPS-BATSRUS-PIC-coupling (copied from SWMF 9258817, unchanged). GM is built once; PC/AMPS
 ! once per AMPS application, and each SWMF.exe is kept
 ! as SWMF/bin/SWMF.exe.PIC-coupling.<case> for the case's run directory. Same SWMF installation and rules as

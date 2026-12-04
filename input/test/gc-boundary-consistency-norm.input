@@ -72,7 +72,7 @@ CouplerMode=off !!file(tecplot) !!off, file,  swmf
   InitialSampleLength=1000000
   TestRunTotalIteration=200
 
-  MeshType=uniform !uniform,non-uniform
+  MeshType=uniform !uniform,non_uniform
   BlockCells=4,4,4
   GhostCells=1,1,1
 

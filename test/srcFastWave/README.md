@@ -140,3 +140,25 @@ algorithm; the later implementation and validation are recorded above.
 - [Profiler commands, machine requirements and interpretation](profiling/README.md).
 - Raw measurements, JSON and plots:
   `test_output/fast-wave-function-profile-20261110/`.
+
+### Checking the initial electric field
+
+From a fresh run directory, run the executable from the desired fast-wave deck.
+
+```bash
+OMP_NUM_THREADS=1 mpiexec -n 4 /absolute/path/to/amps --check-fastwave-ic
+```
+
+This periodic, non-restart test stops immediately after the production
+`ECSIM::Init_IC()` callback and its periodic exchange. Both stored E vectors
+must be zero at this fast-wave launch. Before initialization the witness
+writes six distinct finite values into the three components of the integer
+and midpoint buffers. It checks all locally owned physical unknowns and the
+half-open image ranges defined by `Periodic::BlockPairTable`. Each image
+value is compared with the measured value at its corresponding physical
+corner after reducing the owners across MPI ranks. The receipt reports
+errors by component and time level, storage aliases, and distinct remote
+buffers. A missing write to midpoint Ey or Ez therefore fails before a
+field solve can overwrite it. Use the ordinary Table targets `fast-wave`,
+`fast-wave--legacy-ecsim` and `fast-wave__correction` for the evolved-field
+reference comparisons.

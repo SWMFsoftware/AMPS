@@ -1110,7 +1110,7 @@ At the common physical time of 12 original steps the full-orbit moving results w
 
 **Charge diagnostic fails at periodic boundaries.** The complete spectral particle-work witness gives +62.51 percentage points of longitudinal electric work, +6.47 transverse, +0.88 nonuniform curl-null and +0.41 uniform through native step 12. Independent species deposition reproduced their total velocity current plus magnetization in the solver. At step 1 the production centre charge differed from the independent species sum on all 3,784 physical cells adjacent to the periodic wrap. The maximum difference was 0.00878045 in NORM charge-density units on both one and four ranks. The interior maximum was below 1.7×10⁻¹⁶. The two-push Gauss ledger using the independently deposited charge closed within 7.6×10⁻¹⁶ on the four-rank moving run. Using this physical charge gave +303.84 percentage points of charge-supported longitudinal work through step 12. The corresponding defect and midpoint-storage contribution together was approximately −241.33 points. Earlier numbers derived from the production charge inherit its boundary error. Gauss relocation was disabled throughout this experiment. This diagnostic defect and the heating require separate tests. [Species ledger](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/ledger-native-moving/continuity-audit.json) · [Production charge exchange](../pic_field_solver_ecsim.cpp)
 
-The closest published full-orbit FLEKS example measured momentum loss in an initially uniform solar wind. A comoving current with one smoothing pass suppressed it. An AMPS test should measure the charge carried by flow on the actual current corners and its signed field work before adopting that approximation. Qualification of the native moving case, cluster grid and timestep pairs, long upstream accuracy and the driven bounded wake remains open. [Published comparison](https://doi.org/10.1016/j.cpc.2026.110408) · [AMPS comparison design](SW1_HEATING_REPAIR_PROPOSAL.md#published-fast-flow-control-and-the-amps-experiment)
+The full-orbit study by Chen, Zhou and Tóth measured momentum loss in an initially uniform solar wind. A comoving current with one smoothing pass suppressed it. An AMPS test should measure the charge carried by flow on the actual current corners and its signed field work before adopting that approximation. Qualification of the native moving case, cluster grid and timestep pairs, long upstream accuracy and the driven bounded wake remains open. [Published comparison](https://doi.org/10.1016/j.cpc.2026.110408) · [AMPS comparison design](SW1_HEATING_REPAIR_PROPOSAL.md#published-fast-flow-control-and-the-amps-experiment)
 
 On the final fixture the registered periodic suite recorded **10 PASS and 1 ERROR**. The sole ERROR was the native 32-step moving smoke at the GC predictor. The signed-wave even/odd ratio was 5.91×10⁻⁵ and the half-amplitude discrepancy was 5.86×10⁻⁵, both within the original 10⁻³ limit. The bounded suite passed with an absorbing sphere on one and four ranks and the empty-box control on four ranks. All 23 reference, closure and grid-analysis unit checks passed. The 24-case shared-solver regression was outside this fixture-only change. [Periodic nightly receipt](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/nightly-final/results.jsonl) · [Bounded receipt](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/bounded-final/result.json) · [Unit controls](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/final-unit-tests.log)
 
@@ -1118,7 +1118,7 @@ On the final fixture the registered periodic suite recorded **10 PASS and 1 ERRO
 
 ECSIM now folds both exterior centre planes onto their opposite physical planes, independently in all three coordinates. Its halo first sums distinct charge deposits and then publishes the sum to the replicas. The periodic charge operation exchanges one double per participating centre. The one- and four-rank registered two-push checks both pass. On four ranks the first-step maximum over the complete box changed from 0.00878045 to 1.63×10⁻¹⁶ in NORM density units. The production-charge Gauss ledger closed within 1.81×10⁻¹⁵ over the 12 completed moving steps. The native GC moving run still heated by 67.16% at step 12 and stopped at the step-13 predictor. These runs used the original 45° moving deck with particle relocation disabled. [Four-rank charge and current ledger](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/native-moving-4r/continuity.json) · [Temperature and guard](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/native-moving-4r/intrinsic.json)
 
-At step 32 of the unfiltered, full-orbit moving control the parallel temperatures of the electrons and ions rose by 540% and 624%, and the mean wind speed fell by 7.49%. In the periodic full-orbit pilot with FLEKS-style local comoving current and one explicit-current smoothing pass, two moving seeds retained the mean wind speed to within 0.00042% and the ions heated by 2.76–2.88%. The electrons cooled by 12.73–12.81% in motion and by 12.60–12.74% at rest, exceeding the proposed 5% temperature allowance. The seed-101 stationary control lost 5.789×10⁻⁴ in total NORM energy through the difference between the Maxwell current and the particle current. Independent particle and integer-field records reproduce that work. The pilot uses the AMPS production full-orbit field and mover kernels in an isolated fixture. Scientific qualification for the hybrid solver and for bounded flows remains open. [Run comparison, budgets and reproduction](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/README.md)
+At step 32 of the unfiltered, full-orbit moving control the parallel temperatures of the electrons and ions rose by 540% and 624%, and the mean wind speed fell by 7.49%. In the periodic full-orbit pilot with local comoving current and one explicit-current smoothing pass, two moving seeds retained the mean wind speed to within 0.00042% and the ions heated by 2.76–2.88%. The electrons cooled by 12.73–12.81% in motion and by 12.60–12.74% at rest, exceeding the proposed 5% temperature allowance. The seed-101 stationary control lost 5.789×10⁻⁴ in total NORM energy through the difference between the Maxwell current and the particle current. Independent particle and integer-field records reproduce that work. The pilot uses the AMPS production full-orbit field and mover kernels in an isolated fixture. Scientific qualification for the hybrid solver and for bounded flows remains open. [Run comparison, budgets and reproduction](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/README.md)
 
 The shared uniform-oscillation benchmark passed in SI and NORM on both one and four ranks. All four 200-step analytical electric-field errors were below 3.08×10⁻¹³ relative. The SW-1 application driver currently requires NORM. Using physical light speed at the same solar-wind inputs would change cΔt/h from 5 to about 187. An SI similarity run at matched dimensionless coefficients would be required to measure sensitivity to the unit path in SW-1 itself. [Uniform-oscillation results](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/field-solver/lane-6/ecsim-uniform-oscillation/summary.json)
 
@@ -1173,3 +1173,134 @@ The 26-target shared Table repeat was interrupted by SIGTERM after the homogeneo
 oscillator passed. Six in-progress and 19 unstarted targets had no verdict.
 [Complete wind results](../../../test_output/gc_pic/production-comoving.uWccq95w/wind-results.json) ·
 [Regression record](../../../test_output/gc_pic/production-comoving.uWccq95w/regression-status.json)
+
+## Full-orbit sparse-current development, 4 December 2026
+
+The new zero-filled and support-normalized estimators use one joint four-value
+halo record per direction and an eight-value record for each stride-two relay.
+The cold test has identical ion/electron drift at a taper with one dry corner
+plane. It reads the first production current and full consistent mass action at
+a prescribed electric field. The independent reference integrates the carried
+charge along the known orbit. This experiment does not advance GC particles.
+
+All four clean 64-marker, 32-step laboratory/comoving moving/rest histories
+reproduced the archived wind comparisons. The corresponding four candidate
+histories and both existing candidate comoving nightly layouts passed their
+unchanged regression limits. The laboratory moving run reproduced the large
+temperature increases of the reference. The pinned 26-target field-solver
+Table campaign has a separate live receipt. Its final status is recorded by
+its launcher when all targets finish.
+[Wind comparisons](../../../test_output/gc_pic/fo-sparse-current.nYEXqOwt/thermal-pairs/verified-equivalence.json) · [Pinned Table results](../../../test_output/gc_pic/fo-current-baseline.jo5tqs68/table/results.tsv)
+
+At the first occupied layer the laboratory current recovered the signed
+reference −1.7254636135944547e−5 in NORM units on one and four ranks.
+Support normalization recovered Ux = 1/16 exactly but gave −2.03e−20.
+Both the local and complex-mode flux errors were 100% against the approved
+1% limits. Zero-fill underestimated the layer speed by 15.13671875%;
+its edge and mode current errors were 85.23% and 97.49%. Twenty-four
+independent reconstructions of the implemented current closed to 8.68e−19.
+The charge defect persists on full support. These outcomes identify the
+loss of advective current in the comoving source as the next development
+problem. Sparse charged wakes remain unqualified.
+[Experiment and raw records](../../../test_output/gc_pic/fo-sparse-current.nYEXqOwt/README.md) · [Replacement-source analysis and required tests](../ecsim/FULL_ORBIT_CHARGE_TRANSPORT.md)
+
+The prescribed sweep finished 150 launches with 152 PASS, 26 measured FAIL
+and 0 ERROR across its 178 checks. On each layout ten signed transport checks
+and three neutral zero-fill controls failed. The final strict-refusal scorer
+also required a nonzero process exit and passed separate one- and four-rank
+repeats. The detailed source and evidence packet preserves the initial
+partition and wrong-deck pilot errors.
+
+An offline replay added the independently reconstructed drift current and
+motional-field mass response to the archived comoving current. Eight signed
+pairs covered both charge amplitudes, full and tapered support, and one and
+four ranks. The largest relative edge and complex-mode errors were 2.75e−15
+and 7.48e−14. Reversing the sign of the restored drift current gave about
+200% edge error in every pair. This checks the proposed source in the cold
+common-drift limit. Linked production assembly, coupled charge and work, and
+warm-flow heating remain open for the replacement.
+[Offline replay](../../../test_output/gc_pic/fo-cold-source-replay.FIPfl8yP/replay.py) · [Eight pair results](../../../test_output/gc_pic/fo-cold-source-replay.FIPfl8yP/result.json)
+
+## Full-orbit configuration guards and cold transported-current verification
+
+The experimental `Advective` mode adds `(S−I)(Jhat_lab−Jshift)` to the
+explicit laboratory source. It preserves the deposited implicit mass
+response and the Lapenta2017 push. A four-rank NORM taper gives the
+independent first-occupied-layer current −1.7254636135944547e−5. At the
+1/64 modulation the relative edge and complex-mode errors were 1.40e−15
+and 5.93e−14 on NEW assembly and 2.36e−14 and 6.01e−14 on LEGACY,
+against the approved 1% limits. Reversing the restored drift sign in the
+source gave 43.36% edge error and 1.92% mode error. Both linked shear runs
+distinguished the candidate from the laboratory current by 3.8056e−6
+and checked the rows actually passed to GMRES. All four ranks rebuilt
+their current halo when one rank marked the mesh changed. The source
+before and after the valid rebuild was bit-identical.
+[NEW measurements](../../../test_output/gc_pic/fo-advective-current.i14QkTHv/final-closure-NEW) · [LEGACY measurements](../../../test_output/gc_pic/fo-advective-current.i14QkTHv/final-closure-LEGACY) · [Scope and equations](../ecsim/FULL_ORBIT_CHARGE_TRANSPORT.md)
+
+Configuration controls now check the assembled grad-div coefficient,
+actual mover, deck declarations and runtime solver settings. The
+fast-wave initializer writes all six electric-field slots. The original
+triple-Ex assignment left midpoint Ey and Ez unwritten at 4,096 owned
+corners. The four-rank corrected witness matched all 25,088 distinct remote
+buffers. The independent one- and four-rank bounded mesh constructions
+had identical level maps, 448 unit cells and 512 half-width cells,
+with total volume 512. This is a mesh-construction check. Coupled charge
+and work, thermal performance of the advective arm, a physical body with
+this source and transport across resolution changes still require tests.
+[Guard and baseline records](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/README.md)
+
+The C1/C2 campaign passed 38 controls. C3 passed nine configure cases,
+five linked cases, and eleven faults applied to real solver receipts. All
+three fast-wave Table tests passed after the initializer fix. All 18 plot
+files matched the corresponding clean pinned run byte for byte. The clean
+baseline passed SI and NORM 200-step active-current oscillators on one and
+four ranks. On the integrated hybrid build, the existing comoving and periodic
+charge tests passed on both layouts. The 32-step laboratory/comoving,
+moving/rest wind histories reproduced the clean pin in all four cases.
+The moving laboratory control also reproduced its previously observed
+heating. These are compatibility checks on the older current choices.
+[Configuration guards](../../../test_output/gc_pic/fo-matrix-mover.xhSLA2VV/REPORT.md) · [Selection controls](../../../test_output/gc_pic/fo-c3.SCp42UYY/README.md) · [18 output comparisons](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/c4-output-comparison.json) · [Wind replay](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/thermal-pairs/verified-equivalence.json)
+
+The new `ecsim-full-orbit-advective` nightly passed all four taper/shear
+checks on one and four ranks. An initial four-rank trial timed out after
+the halo check had succeeded. Timing the rebuild between explicit driver
+markers retained its 90-second limit and allowed the subsequent GMRES check
+to finish. A deliberately rank-local cache decision still timed out within
+the bracket. Its MPI trace shows rank zero entering `MPI_Alltoall` while
+its three peers entered `MPI_Alltoallv` on the same communicator.
+[Nightly results](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/advective-nightly-bracketed/results.jsonl) · [Original timeout](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/advective-nightly/results.jsonl) · [MPI fault trace](../../../test_output/gc_pic/fo-advective-current.i14QkTHv/cache-fault-mpi-trace-corrected/trace.log)
+
+The full cold sweep passed **208/208 checks**. NEW and LEGACY on one and
+four ranks contributed 176 first-solve checks and 32 signed flux checks.
+For the advective arm the maximum relative edge error was 5.56e−14 and
+the maximum relative mode error was 7.48e−14. The estimated bulk speed
+and smoothed support agreed with their references on the fixture. These
+results qualify the prescribed cold first deposit. The next physical tests
+are the coupled two-push charge and work ledgers and the thermal wind pairs
+using the advective source.
+[Full sweep and negative controls](../../../test_output/gc_pic/fo-advective-current.i14QkTHv/README.md) · [Numerical results and binary identities](../../../test_output/gc_pic/fo-advective-current.i14QkTHv/summary.json)
+
+The documentation pass added the equations and units at the Maxwell and
+particle operations, the smoothing and halo algorithms, and the independent
+test derivations. The comment-only snapshot passed the code-equivalence
+checks across 34 inputs, 20 oracle unit tests and all four registered cold
+tests in a fresh strict build. Reviewing the driver also exposed an MPI
+selection defect. A rank using the legacy zero spelling preserved its deck
+choice by returning before its peers compared the effective modes. The
+fixed driver keeps that choice and enters the collective. On four ranks,
+two equivalent spellings completed the actual laboratory solve. Requesting
+different effective currents produced the required refusal before the
+first solve. The post-fix campaign passed all seven linked configuration
+cases and rejected all eleven altered receipts. A fresh strict build with
+the final selector passed the four registered taper and shear checks on one
+and four ranks.
+[Commented build and comparisons](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/comment-verification/README.md) · [Original rank trace](../../../test_output/gc_pic/fo-c3.SCp42UYY/mixed-selectors/pre-fix/trace.json) · [Mixed-selector controls](../../../test_output/gc_pic/fo-c3.SCp42UYY/mixed-selectors/summary.json) · [Final cold nightly](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/mixed-selector-final/README.md)
+
+On the clean AMPS baseline `4979d02`, **all 26 distinct field-solver Table
+targets passed** on four ranks. These include AVX256 and OpenMP magnetic
+reconnection, constant-field boundaries and the nonuniform periodic mesh.
+The SHA-256 inventories of SWMF_data `25a52f2` agreed before the wind replay,
+before Table and after Table. The aggregate records each target's private
+build and native comparison files. The integrated candidate regressions
+above have their own source and executable identities.
+[26 baseline verdicts and reference hashes](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/pinned-table-summary.json)
