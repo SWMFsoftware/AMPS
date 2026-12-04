@@ -166,7 +166,11 @@ class Machines(unittest.TestCase):
     def test_repository_passion_routines(self):
         """Passion gives the nightly 22 hours and the Saturday long routine its own 32 hours."""
         raw = json.loads((Path(__file__).resolve().parents[1] / "machines" / "passion.json").read_text())
-        self.assertEqual(raw["routines"], {"long": LONG})
+        # MPI rank counts and source replica workers are separate resources.
+        # Only the single-lane long routine on this host reserves eight CPU
+        # workers for the standalone FWE22 process.
+        long_vars = dict(LONG["make_vars"], TESTFWE22SOURCEWORKERS="8", TESTFWE22SOURCETIMEOUT="7200")
+        self.assertEqual(raw["routines"], {"long": dict(LONG, make_vars=long_vars)})
         machines, _ = load_machines()
         passion = find_machine(machines, hostname="passion")
         long_routine = passion.for_routine("long")
@@ -228,7 +232,11 @@ class RoutineFile(unittest.TestCase):
     def test_repository_long_routine(self):
         long_ = Routine.load_routine("long")
         self.assertEqual([(s.id, s.kind, s.enabled) for s in long_.sources],
-                         [("sep-event-inputs-long", "command", True), ("legacy-long", "makefile", True)])
+                         [("sep-event-inputs-long", "command", True),
+                          ("sep-legacy-native-controls", "command", True),
+                          ("sep-b11-weekly-benchmark", "command", True),
+                          ("sep-b12-weekly-readiness", "command", True),
+                          ("legacy-long", "makefile", True)])
         self.assertEqual(long_.source("legacy-long").manifest_target, "test_long_manifest")
         self.assertEqual(long_.checkout.repository, Routine.load().checkout.repository)
         self.assertEqual(long_.source("legacy-long").time_limit_min, 32 * 60)   # passion's time_limit_h

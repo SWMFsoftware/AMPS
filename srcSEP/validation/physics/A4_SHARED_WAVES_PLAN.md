@@ -1678,6 +1678,22 @@ Violations are FAIL, and setup failures are ERROR.
     or the orchestrator's long step with `--only finite-wave-energy-extended`.
     That step requires FWE22 in both source reports. The source wrapper
     scores strict first and only starts the ASan/UBSan score after it passes.
+  - A source-only qualification job with explicitly reserved CPU slots may
+    set `SRCSEP_FWE22_SOURCE_WORKERS` to 2, 4, 8 or 16. The default is 1.
+    Each worker advances complete independent cell replicas, seeded by global
+    replica ID. It writes each of the three observations of
+    `omega = W/(a_tot h)` at that ID. All moments are reduced in the original
+    serial order. Each accelerated binary first compares every checkpoint
+    from an uneven partition with a serial replay at all three particle
+    counts. The full strict result must also reproduce the archived serial
+    CSV byte for byte before the sanitizer score starts. Reserve time for
+    compilation and both replays in the job limit. Native MPI layouts retain
+    their ordinary per-rank serial ensemble.
+    On Passion, the eight-worker strict and sanitizer callbacks took 679.1 s
+    and 1,852.1 s on 4 December 2026. Including compilation and replay, the
+    source job took 2,828.1 s. Both CSVs reproduced the pinned serial digest
+    `1bba5dd58ab68dd681fd19b06d198b490c8dae58fa50d90e3e10f2404fd1d8a3`.
+    [Source comparisons](../../../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/source-comparison.log)
   - Select the native path with `./amps --test FWE22` on one and two ranks.
     All four scores use the frozen attempt-2 reference and the same keyed
     engine seeds. Record each output and compare the science metrics across

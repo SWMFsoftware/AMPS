@@ -740,6 +740,40 @@ B11_PYTHON ?= /usr/bin/python3
 test-b11-legacy-benchmark:
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B validation/physics/b11_legacy_benchmark_reference.py verify
 
+.PHONY: test-solar-orbiter-qualification
+test-solar-orbiter-qualification:
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/test_solar_orbiter_qualification.py
+
+.PHONY: test-solar-orbiter-onset
+test-solar-orbiter-onset:
+	sh test/run_solar_orbiter_onset.sh "$(B11_PYTHON)"
+
+.PHONY: test-solar-orbiter-marked-history test-solar-orbiter-joint-continuum test-solar-orbiter-pitch-exit
+test-solar-orbiter-marked-history:
+	sh test/run_solar_orbiter_marked_history.sh
+
+test-solar-orbiter-joint-continuum:
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/test_solar_orbiter_joint_continuum.py
+
+.PHONY: test-solar-orbiter-joint-live
+test-solar-orbiter-joint-live:
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/test_solar_orbiter_joint_live.py
+
+test-solar-orbiter-pitch-exit:
+	sh test/run_solar_orbiter_pitch_exit.sh "$(B11_PYTHON)"
+
+.PHONY: test-solar-orbiter-single-branch
+test-solar-orbiter-single-branch:
+	sh test/run_solar_orbiter_single_branch.sh "$(B11_PYTHON)"
+
+.PHONY: test-solar-orbiter-wave-observer
+test-solar-orbiter-wave-observer:
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/test_solar_orbiter_wave_observer.py
+
+test: test-solar-orbiter-qualification test-solar-orbiter-onset test-solar-orbiter-wave-observer
+test: test-solar-orbiter-marked-history test-solar-orbiter-joint-continuum test-solar-orbiter-pitch-exit
+test: test-solar-orbiter-single-branch test-solar-orbiter-joint-live
+
 B12_REPORT_DIR ?=
 test-b12-paired-models:
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/run_b12_paired_models.py --suite source $(if $(B12_REPORT_DIR),--output-dir "$(B12_REPORT_DIR)")

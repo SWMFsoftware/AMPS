@@ -889,10 +889,11 @@ Run=
 >>>@echo "test_SEP--A4-FWE22--source_run..." >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
 >>>@echo Test test_SEP--A4-FWE22--source has started: `date`
 >>>@# Phase A4 FWE22, the frozen keyed finite-weight ensemble, in the strict source build and then, only after a
->>>@# strict PASS, under ASan/UBSan (about 75 min and 4 h on passion). The runner verifies the committed W1 reference
->>>@# (srcSEP/validation/physics/a4_w1_reference) against the qualified header before each build draws. Ranks=1:
->>>@# both builds are single-process. Tier=long: the nightly never runs it (over an hour).
->>>-cd $(TESTSEP--A4-FWE22--sourceDIR) && SRCSEP_FWE22_REFERENCE_DIR=$(PTDIR)/srcSEP/validation/physics/a4_w1_reference SRCSEP_REPORT_DIR=$$PWD/reports SRCSEP_FWE22_PYTHON="$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" sh $(PTDIR)/srcSEP/test/run_finite_wave_energy_tests.sh --extended > run.log 2>&1
+>>>@# strict PASS, under ASan/UBSan. On Passion the long routine reserves eight CPU workers for the single
+>>>@# source process. Each worker evolves a complete keyed replica and only global replica order enters
+>>>@# the moment reduction. The host-specific timeout covers both builds, path replays and full ensembles.
+>>>@# Other machines default to the serial ensemble and their own stage timeout. Ranks=1 counts processes.
+>>>-cd $(TESTSEP--A4-FWE22--sourceDIR) && SRCSEP_FWE22_SOURCE_WORKERS=$(or $(TESTFWE22SOURCEWORKERS),1) SRCSEP_FWE22_REFERENCE_DIR=$(PTDIR)/srcSEP/validation/physics/a4_w1_reference SRCSEP_REPORT_DIR=$$PWD/reports SRCSEP_FWE22_PYTHON="$${SRCSEP_FWE22_PYTHON:-/usr/bin/python3}" $(if $(TESTFWE22SOURCETIMEOUT),timeout $(TESTFWE22SOURCETIMEOUT)) sh $(PTDIR)/srcSEP/test/run_finite_wave_energy_tests.sh --extended > run.log 2>&1
 >>>@echo "test_SEP--A4-FWE22--source_run... done" >> test_SEP--A4-FWE22--source$(TESTSEP--A4-FWE22--source-REF).diff
 
 Check=

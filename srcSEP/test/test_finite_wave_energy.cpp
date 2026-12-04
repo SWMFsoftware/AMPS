@@ -26,6 +26,11 @@ int main(int argc, char** argv) {
   // The reference executable has no RC/kernel link. The linked-kernel
   // executable can also select an individual case for a planted-bug probe.
 #if defined(SRCSEP_FWE_A4_TESTS)
+#ifdef SRCSEP_FWE22_SOURCE_WORKERS
+  if (argc==3 && std::string(argv[2])=="--replica-replay") {
+    return T::CheckWeightReplicaReplay(std::cout) ? 0 : 1;
+  }
+#endif
   if (argc==3 && std::string(argv[2])=="--shared-target") {
     return T::CheckSharedTargetHalving(std::cout) ? 0 : 1;
   }

@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "scope": "Stationary slab and analytic operators in SI, qualification only",
+  "sources": {
+    "SOLAR_ORBITER_20220831_MODEL_QUALIFICATION_PROPOSAL.md": "34f3c9e275d1cc1aeab4b0ae814845d5ac115e51a3822dda27648d7d22ae2240",
+    "SOLAR_ORBITER_20220831_IMPLEMENTATION_RECOMMENDATIONS.md": "5e25fc18d7e577f75701f88b61004758ed8d22f5ba0a5404418aa011b4d8e955",
+    "SOLAR_ORBITER_20220831_PARKER_FORESHOCK_PLAN.md": "7e210d04a0a54fbafd9462248c818ee9ebfbe96e63fdce2b67041834da6505a7",
+    "b6_legacy_slab_fixture.json": "d0b39d35e85a0a72b514f588feb371370849822fde69f2b150c06b10f97f2f0f",
+    "b6_legacy_fixture.json": "67d3886cd739e85535628110ac17aad4e2c8478daac8428e9f6d417fdcf06443",
+    "b11_legacy_benchmark_fixture.json": "6b2069b2d7954fd531dfc5b6735515fc2d35cd71478a79a8d8827ec9c4167bf3",
+    "b12_paired_model_fixture.json": "1ed8e0f80fb01c45bc376a2bb1463e711f573c6d2de258629e4ababcd7a1cae4",
+    "b9_exchange_fixture.json": "88d532727fe68baa8270072e2e8449b91bf3fb8f49a0415f08f8e3a12da0c362",
+    "b11_legacy_benchmark_reference.json": "53aaf103b491130ae69edc55e01079bd1335b053515ee0d50d32c0445a86e7e4",
+    "A6_NATIVE_TRANSACTION_PLAN.md": "601c31795114ffc6fcfe24c0f1961385129171d127a7aecb001fc05225762fd3",
+    "b6_legacy_closure_candidate.json": "b9bb457786668e0f69d73facf0ae1d34fc6bc14878b739bfcbc8da88c7c7022d"
+  },
+  "event_screen": {
+    "DATA_MANIFEST.json": "b432de5fa07785ec1ed4f7eeaf2dc001da37b89a7497716dc78212533fd42bf6",
+    "derived/GEOMETRY_SCREEN.json": "348eef88df3c25405786c5f37b04baf9895f23e544a5f94c435c758c6109370e"
+  },
+  "slab": {
+    "temperature_K": 120000,
+    "alpha_to_proton_number_ratio": 0,
+    "plus_branch_fractions": [
+      1,
+      0,
+      0.5,
+      0.75,
+      0.25,
+      0.9999990463256836
+    ],
+    "cuts_s": [
+      0,
+      0.5,
+      1,
+      2,
+      50,
+      100,
+      400,
+      2400
+    ],
+    "density_per_m3": [
+      1,
+      250
+    ],
+    "A_helicity_fractions": [
+      0.5,
+      0.75,
+      0.25
+    ]
+  },
+  "material": {
+    "label_range_AU": [
+      0.7,
+      0.9
+    ],
+    "cells": 16,
+    "longitude_rad": 0,
+    "equatorial_patch_half_width_rad": 0.005,
+    "longitude_width_rad": 0.01,
+    "duration_s": 20,
+    "dt_s": [
+      2,
+      1,
+      0.5
+    ],
+    "deltaB_over_B": 0.01,
+    "plus_branch_fraction": 0.75,
+    "tag_speed_m_per_s": 2000000,
+    "tag_tangent_pitch": 0.9,
+    "tag_start_arc_inside_face_m": 1200000,
+    "tag_face_AU": 0.8,
+    "tag_crossing_window_s": [
+      0.65,
+      0.68
+    ],
+    "wind_m_s": 400000,
+    "rotation_rad_s": 2.86533e-06,
+    "AU_m": 149597870700
+  },
+  "beam": {
+    "density_per_m3": 1,
+    "area_m2": 100000,
+    "normal_speeds_m_per_s": [
+      -2000000,
+      2000000
+    ],
+    "face_speeds_m_per_s": [
+      0,
+      1000000
+    ],
+    "cuts_s": [
+      5,
+      10,
+      20
+    ]
+  }
+}

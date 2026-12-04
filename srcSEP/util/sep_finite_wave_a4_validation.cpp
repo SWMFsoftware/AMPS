@@ -11,6 +11,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#ifdef SRCSEP_FWE22_SOURCE_WORKERS
+#include <future>
+#endif
 #include <iomanip>
 #include <iterator>
 #include <limits>
@@ -1977,6 +1980,73 @@ std::string W1AssetError() {
   return {};
 }
 
+using WeightSamples = std::array<std::vector<long double>,3>;
+
+#ifdef SRCSEP_FWE22_SOURCE_WORKERS
+constexpr unsigned WeightWorkers=SRCSEP_FWE22_SOURCE_WORKERS;
+static_assert(WeightWorkers>=1 && WeightWorkers<=16,"invalid FWE22 standalone worker count");
+#else
+constexpr unsigned WeightWorkers=1;
+#endif
+
+// A replica has its own finite energy reservoir, particles and optical clocks.
+// Its dimensionless observable omega = W/(a_tot h) is sampled at the three
+// frozen times along ONE path. Parallelism is legal only between whole
+// replicas. Splitting the times independently would destroy their joint law.
+Result WeightRange(const Study& fixture,const Ref::W1ReferenceRow* ref,
+    std::uint64_t seed,long double quantum,unsigned first,unsigned end,WeightSamples& sample) {
+  Study study=fixture;
+  Result state;
+  state.status=Status::Pass;
+  for (unsigned i=first;i<end;++i) {
+    study.config.seed=ReplicaSeed(seed,i);
+    A4::Cell cell;
+    if (!Initialize(state,study,cell)) return state;
+    for (unsigned t=0;t<3;++t) {
+      if (!FinishPath(state,cell,ref[t].timeS)) return state;
+      const auto& b=cell.budgets[1][0];
+      sample[t][i]=(b.hiJ+b.loJ)/quantum;
+    }
+  }
+  return state;
+}
+
+bool WeightEnsemble(Result& result,const Ref::W1ReferenceRow* ref,unsigned count,
+    unsigned workers,WeightSamples& sample) {
+  const auto fixture=G1(result.seed,ref->particles,true);
+  const long double quantum=Constraint(fixture.plus,Weight)*PitchStep;
+  for (auto& column:sample) column.resize(count);
+  // Resize first so adjacent worker ranges never reallocate the same vector.
+  // Keep every sample in global replica order. Describe() then evaluates the
+  // mean, variance and fourth central moment in exactly the serial order.
+  const auto run=[&](unsigned first,unsigned end) {
+    return WeightRange(fixture,ref,result.seed,quantum,first,end,sample);
+  };
+  const auto transfer=[&](const Result& state) {
+    if (state.status==Status::Pass) return true;
+    result.status=state.status;
+    result.message=state.message;
+    return false;
+  };
+#ifdef SRCSEP_FWE22_SOURCE_WORKERS
+  if (workers>1) {
+    workers=std::min(workers,count);
+    std::vector<std::future<Result>> jobs;
+    for (unsigned w=0;w<workers;++w) {
+      // A worker exception is rethrown by get() on the registry thread,
+      // preserving the normal ERROR path. A science/fixture failure is
+      // returned in deterministic replica-range order, with its message.
+      jobs.emplace_back(std::async(std::launch::async,run,count*w/workers,count*(w+1)/workers));
+    }
+    for (auto& job:jobs) if (!transfer(job.get())) return false;
+    return true;
+  }
+#else
+  (void)workers; // Native and ordinary source builds always execute serially.
+#endif
+  return transfer(run(0,count));
+}
+
 Result WeightConvergence() {
   auto result=StartResult("finite represented-weight convergence against independently frozen W1",22);
   auto table=Evidence();
@@ -2012,24 +2082,8 @@ Result WeightConvergence() {
     if (n!=(group==0?8:group==1?32:128) || ref[1].particles!=n || ref[2].particles!=n)
       throw std::runtime_error("qualified W1 deck has incorrect size sequence");
     const unsigned replicas=n==8?32768:1024;
-    auto study=G1(result.seed,n,true);
-    const auto quantum=Constraint(study.plus,Weight)*PitchStep;
-    std::array<std::vector<long double>,3> sample;
-    for (auto& values:sample) values.reserve(replicas);
-    bool finished=true;
-    for (unsigned i=0;i<replicas && finished;++i) {
-      study.config.seed=ReplicaSeed(result.seed,i);
-      A4::Cell cell;
-      if (!Initialize(result,study,cell)) { finished=false; break; }
-      for (unsigned t=0;t<3;++t) {
-        if (!FinishPath(result,cell,ref[t].timeS)) { finished=false; break; }
-        const auto& b=cell.budgets[1][0];
-        // omega=W/(a_tot h): the h [cosine] and a_tot [J/cosine] are
-        // fixed as n changes. Each event contributes exactly one 1/n step.
-        sample[t].push_back((b.hiJ+b.loJ)/quantum);
-      }
-    }
-    if (!finished) break;
+    WeightSamples sample;
+    if (!WeightEnsemble(result,ref,replicas,WeightWorkers,sample)) break;
     for (unsigned t=0;t<3;++t) {
       const auto m=Describe(sample[t]);
       const auto exactOrSampleVar=n==8?ref[t].variance:m.variance;
@@ -2221,6 +2275,27 @@ Descriptor Register(const char* id,const char* name,const char* description,
 }
 
 } // namespace
+
+#ifdef SRCSEP_FWE22_SOURCE_WORKERS
+bool CheckWeightReplicaReplay(std::ostream& evidence) {
+  // This bounded engineering check has no physics verdict of its own. It
+  // exercises all ensemble sizes on an uneven partition, comparing every
+  // checkpoint before aggregation. Only the full W1 ensemble scores FWE22.
+  if (Ref::W1Status!=Ref::W1ReferenceStatus::Qualified || !W1AssetError().empty()) return false;
+  auto result=StartResult("FWE22 replica scheduling replay",22);
+  for (unsigned group=0;group<3;++group) {
+    const auto* row=std::begin(Ref::W1Reference)+3*group;
+    WeightSamples serial,parallel;
+    const unsigned replicas=WeightWorkers+1;
+    if (!WeightEnsemble(result,row,replicas,1,serial)
+        || !WeightEnsemble(result,row,replicas,WeightWorkers,parallel)
+        || serial!=parallel) return false;
+    evidence << "serial/parallel exact checkpoint replay: N=" << row->particles
+             << " replicas=" << replicas << " workers=" << WeightWorkers << '\n';
+  }
+  return true;
+}
+#endif
 
 bool CheckSharedTargetHalving(std::ostream& evidence) {
   return SharedHalvingRegression(evidence);

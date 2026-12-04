@@ -19,6 +19,11 @@ representations. The B8 diagnostic measures particle-driven wave rates with
 the particle-energy payment disabled. The B9 exchange gate covers payment
 and coupled feedback.
 
+The [controlled two-branch slab](test/README.md#solar-orbiter-qualification)
+compares individual particle histories, signed wave-bin payments and
+finite-time frozen-wave predictions. The normal event configuration still
+requires qualification of the coupled owner, migration and restart.
+
 ## CME shock evolution regression
 
 `make test_SEP--CME-shock-evolution` checks the shared fitter using archival

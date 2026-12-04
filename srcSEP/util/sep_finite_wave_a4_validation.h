@@ -14,5 +14,10 @@ std::vector<Descriptor> FiniteWaveA4Descriptors();
 // It prepares prospective stencils only and never enters the event engine.
 bool CheckSharedTargetHalving(std::ostream& evidence);
 
+#ifdef SRCSEP_FWE22_SOURCE_WORKERS
+// Compare individual omega(t) samples from serial and parallel source runs.
+bool CheckWeightReplicaReplay(std::ostream& evidence);
+#endif
+
 } }
 #endif

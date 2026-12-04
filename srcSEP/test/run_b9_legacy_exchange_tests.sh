@@ -55,3 +55,9 @@ run_mutant closed-open-endpoint 's/nearGap, farGap, band.upperIncluded, true/nea
     'open spectral pitch endpoint'
 run_mutant missing-gap-wall '/proposed\[j+1\].leftPerS = conductance /a\    if (j > 0 \&\& mesh.linkBin[j-1] < 0) proposed[j].leftPerS = proposed[j].rightPerS;' \
     'gap wall has nonzero outward or missing inward rate'
+# Reversing the boost into the nonfiring orbit changes its local diffusion
+# coefficient; the test decodes that orbit independently through plasma SI.
+run_mutant foreign-frame-sign 's/const long double parallel=-((2\*gamma2/const long double parallel=((2*gamma2/' \
+    'two-frame mark rate or resonant bin'
+run_mutant duplicate-magnetic-payment 's/mark.magneticJ=-weight\*frame.gamma/mark.magneticJ=-2*weight*frame.gamma/' \
+    'two-frame independent work readback'

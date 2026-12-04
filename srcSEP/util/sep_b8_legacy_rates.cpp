@@ -148,7 +148,14 @@ std::array<double, SpectralBins + 1> SpectralEdgesPerM() {
 
 int FindSupportedBin(double hostKPerM) {
   if (!(hostKPerM >= PhysicalKMinPerM && hostKPerM <= PhysicalKMaxPerM)) return -1;
-  const auto edges = SpectralEdgesPerM();
+  // Each finite-time pitch jump locates k_res on both branch orbits.
+  // The legacy grid k_(j-1/2) = k_0 exp[(j-1/2) Δln k] is fixed by the
+  // compiled center range. Its 129 edges are identical for all particles,
+  // even as the two magnetic energy spectra evolve. Initialize once using
+  // the original binary64 edge construction; upper_bound still assigns
+  // equality at an interior edge to the higher bin. Custom event spectra
+  // have their own edges and are looked up through ResolvedShape::Bin.
+  static const auto edges = SpectralEdgesPerM();
   return static_cast<int>(std::upper_bound(edges.begin(), edges.end(), hostKPerM) -
                           edges.begin()) - 1;
 }

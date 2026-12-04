@@ -1326,11 +1326,16 @@ class TrackStageCampaigns(Fixture):
             orch.declared_count(script, "OTHER")
 
     def test_stage_steps_are_registered_in_order(self):
+        a5 = next(s for s in orch.stage_source_steps(self.out) if s.name == "a5-reference")
+        self.assertNotIn("SRCSEP_A5_PYTHON", a5.env)
         names = [step.name for step in orch.srcsep_steps(self.out, argparse.Namespace())]
         source = ["fwe22-layout-checker", "fwe-a3-mutations", "fwe-a4-mutations", "a5-reference",
                   "swcme-material-routine", "swcme-material-sanitized", "swcme-material-mutations",
                   "material-background-sanitized", "b6-legacy-reference", "b7-legacy-transport",
-                  "b8-legacy-rates", "b9-legacy-exchange", "b12-paired-models", "b7-core-mutations",
+                  "b8-legacy-rates", "b9-legacy-exchange", "solar-orbiter-marked-history",
+                  "solar-orbiter-pitch-exit", "solar-orbiter-joint-continuum", "solar-orbiter-joint-live",
+                  "solar-orbiter-single-branch",
+                  "b12-paired-models", "b7-core-mutations",
                   "b7-transport-mutations"]
         native = ["b6-native-witness", "b6-native-guards", "b7-native-transport",
                   "b8-native-rates", "b9-native-exchange", "b12-smoke-readiness"]

@@ -1,5 +1,70 @@
 # Controlled wave-physics studies
 
+## Bastille Day upstream wave amplification
+
+The [15 July 2000 proposal](BASTILLE_20000715_OBSERVATIONAL_VALIDATION_PROPOSAL.md) uses a measured SOHO proton boundary and ACE magnetic spectra at two upstream distances. The [preflight](bastille_20000715_preflight.py) verifies the measurements and sizes the stationary experiment. Observational scoring is pending.
+
+## Measured-tube Solar Orbiter foreshock case
+
+The [qualification fixture](solar_orbiter_20220831_qualification_fixture.json)
+pins the reviewed proposal, both companion documents, and the reference inputs.
+The [independent reference](solar_orbiter_qualification.py) generates the
+stationary proton shell, computes initial work for two wave frames, integrates
+moving-face number flux, maps spectral energy to detector frequency, and folds
+proton intensity through a supplied response. The [masked MAG estimator](solar_orbiter_wave_observer.py) calibrates the
+frequency-domain measurement with the supplied cross-spectrum and actual sample mask. The signed
+[interval projection](solar_orbiter_decisions.py) implements the 15 event
+decisions given calibrated simultaneous intervals. These are source-level
+calculations. The coupled moving-tube simulation and observational scoring
+remain open. See the [test instructions](../../test/README.md#solar-orbiter-qualification).
+
+The [finite-time reference](solar_orbiter_joint_continuum.py) evolves the
+host-frame population using the two primed kinetic energies as coordinates.
+Elastic diffusion keeps the firing branch's primed energy fixed. Its
+mean magnetic work is minus half the associated plasma-frame kinetic
+work. A reflecting resonance boundary carries zero flux. Report the
+uncertainty of each branch and of their signed sum under refinement,
+because the two branch contributions can partly cancel. The compiled
+marked-history and first-exit tests check sample-path chronology and
+pitch diffusion separately from this continuum calculation.
+
+The [live reference](solar_orbiter_joint_live.py) apportions that signed
+work over the resonant wavenumber bins. Each host interval advances the
+same particle population in fixed spectra, then attempts to publish its
+candidate magnetic energies together. A paired run holds both spectra
+fixed. Their difference in decoded particle work measures feedback in
+joules at the declared host step. Independent spatial and temporal
+refinement precede any comparison with the finite-particle solver.
+
+The [31 August 2022 case design](SOLAR_ORBITER_20220831_PARKER_FORESHOCK_PLAN.md)
+uses the proposed upstream SEP–wave signatures to select a Solar Orbiter
+shock. It selects a measured non-Parker tube, a downstream-constrained moving
+shock source, matched frozen-wave controls, and separate four-spectrum and
+legacy resolved comparisons with proton and magnetic-field observations.
+The particle family uses outward-view intensity, its inner/outer contrast
+and a co-primary low/high-energy ratio where both proton channels qualify.
+The design calls for source-history and focusing sensitivity, a one-branch
+controlled milestone, and two-branch native exchange for the event. The
+proposed scientific thresholds require owner agreement before precision sizing.
+Later ESA instrument kernels resolve the SIS aperture mapping and EPT polar-view
+labels. Angular spreading still requires calibrated pitch discrimination.
+MAG interference covers the ramp and downstream source window. The proposal
+records separate gates for mean vectors, wave spectra and the externally
+supplied upper-sideband continuum. The coupled event remains `SKIP` because
+the ambient, jump and source windows lack guide-admitted PAS records. The
+screen records the six mode transitions, all three RPW masks and the EAS
+quality metadata. RPW density awaits a ruling on upstream probe saturation.
+The two SIS and four EPT views agree with the signed CDF mount vectors and
+the minute-by-minute product RTN projections. The proposal links its
+[observational blockers table](SOLAR_ORBITER_20220831_PARKER_FORESHOCK_PLAN.md#observational-blockers-and-affected-rows), the per-block screening receipt
+and the [pinned mission file inventory](solar_orbiter_20220831_sources.tsv).
+Use the [downloader](download_solar_orbiter_20220831.py) and [geometry screen](screen_solar_orbiter_20220831.py)
+to reproduce the data package and its preliminary geometry checks.
+
+The [model qualification proposal for independent review](SOLAR_ORBITER_20220831_MODEL_QUALIFICATION_PROPOSAL.md)
+sets out the native one-branch comparison, the two-wave-frame exchange
+decision, and the moving-shock tests that both models need before event use.
+
 ## Finite-wave shared-cell verification
 
 The [Phase A4 plan](A4_SHARED_WAVES_PLAN.md) defines two-branch Lorentz

@@ -810,6 +810,251 @@ orchestrator self-tests passed 70/70. Native readiness retained all
 [Weekly reference](../test_output/srcSEP/b12-code-review/weekly/b12-weekly-reference/results.json) ·
 [RC and B9 regression](../test_output/srcSEP/b12-code-review/regression/run_all_test.json)
 
+**Solar Orbiter model qualification, 2026-12-04 (development).**
+The [extended Track A campaign](../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/)
+rechecked W1 attempt 2 and the fixed seed 20261129. Its eight-worker strict
+and ASan/UBSan FWE22 CSVs both match the archived serial result byte for
+byte, with maximum standardized error 1.45548. The two source builds and
+replays took 47 min 8 s together. Each worker advances whole, independent
+replicas, and the moment reduction retains its original order. The fresh
+MPI-only build passed all 22 routine cases at each of one and two ranks.
+[Source comparison](../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/source-comparison.log)
+· [One rank](../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/routine-n1/results.json)
+· [Two ranks](../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/routine-n2/results.json)
+The predecessor comparator reproduced FWE01–FWE16 in both native
+layouts. The A4 mutation runner detected 12/12 planted defects,
+including one caught by the kernel guard.
+[Predecessor comparison](../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/routine-predecessors.log)
+· [Mutation detectors](../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/mutations.log)
+
+The A5 independent reference suite passed 6/6. Its first orchestrated run
+used the orchestration process's Python interpreter, which lacked NumPy
+and mpmath. The runner now honors the scientific interpreter selected
+by the A5 script. The independent F2 mesh comparison reproduced its
+previous largest relative difference, 8.20 × 10⁻¹¹. The A6 material
+provider passed 14/14 routine cases, 10/10 sanitizer cases and all 17
+mutation-suite entries (baseline plus 16 planted faults). These are the
+independent reference and provider gates. A5 engine chronology and the
+A6 full native transaction still require separate evidence.
+[A5 replay](../test_output/srcSEP/parallel-qualification-20261204/a5-python-fixed/run_all_test.json)
+· [A6 routine](../test_output/srcSEP/parallel-qualification-20261204/a5-a6-predecessors/02-swcme-material-routine.log)
+· [A6 controls](../test_output/srcSEP/parallel-qualification-20261204/a6-provider-controls/run_all_test.json)
+
+For resolved Track B, a keyed two-event witness reproduced all four branch
+sequences across 128 particle streams in strict and sanitized builds.
+The live two-interval check detected a missing wave publication from the
+ensuing hazard and the bin readback. The maximum error in the independently
+integrated branch-work diagnostic was 6.43e−17 of its unsigned operands.
+A compiled pitch first-exit test gave survival errors of 0.003543,
+0.000875, 0.000222 and 0.000056 at 16–128 links. These checks exercise
+the slab kernel. [Marked histories](../test_output/srcSEP/solar-orbiter-work-regression.4FdULA/srcsep-so-history.K230xG/strict.log)
+· [First exit](../test_output/srcSEP/parallel-qualification-20261204/transaction-final/run_all_test.json)
+
+The two-branch feedback pilot used a homogeneous 250 SEP/m³ slab with
+0.75/0.25 J magnetic seeds, 72 quadrature strata and four independent
+keys per arm and representative count. At 50 s host intervals through
+100 s, 10/12 live trajectories overdrew a bin and all 12 frozen controls
+completed. At 25 s, 8/12 live trajectories overdrew. At 12.5 s, 9/12
+overdrew and one more returned a storage-precision refusal. The same
+pilot keys were reused across host steps. These are three diagnoses of
+the same preparations. For example, a 50 s candidate requested
+−0.02269 J from a bin holding 0.01759 J. Refining the preparation to
+288 strata at 50 s gave four overdraws with three representatives, and
+four completions out of four each with 15 and 60 representatives.
+No refused trajectory was replaced. Four completions give a one-sided
+95% upper refusal bound of 52.7% for that group, so the required 1%
+full-replica gate remains open. [50 s](../test_output/srcSEP/parallel-qualification-20261204/pilot-50s.json)
+· [25 s](../test_output/srcSEP/parallel-qualification-20261204/pilot-25s.json)
+· [12.5 s](../test_output/srcSEP/parallel-qualification-20261204/pilot-12p5s.json)
+· [Refined strata](../test_output/srcSEP/parallel-qualification-20261204/pilot-refined-strata-50s.json)
+
+With the same 288 strata, 60 representatives per stratum and fresh keys,
+15 of 16 live replicas completed 100 s. All 16 frozen controls completed.
+Across a separate 2,400 s pilot, all four live replicas reached a physical
+bin overdraw, at 600, 600, 1,000 and 650 s. All four frozen controls
+completed. The eight full-window attempts took 215 s on up to four serial
+processes. Four refusals in four independent full-window replicas give a
+one-sided exact 95% lower bound of 47.3% on the refusal probability
+(`0.05^(1/4)`), above the required 1% ceiling. A
+powered campaign using these settings would leave the surviving runs
+selectively sampled.
+[100 s precision pilot](../test_output/srcSEP/parallel-qualification-20261204/pilot-drift-precision.json)
+· [2,400 s pilot and individual debit receipts](../test_output/srcSEP/parallel-qualification-20261204/pilot-2400s.json)
+· [Kernel, observer, bin-payment and preparation regressions, 36/36](../test_output/srcSEP/parallel-qualification-20261204/slab-final-suite/run_all_test.json)
+
+The frozen controls expose a separate finite-time accuracy issue. At 100 s
+and 250 SEP/m³, the mean integrated generator predicts branch magnetic work
+of +0.002336 and +0.0000295 J (descriptive standard errors 0.0000435 and
+0.0000124 J). The independent two-frame continuum calculation gives about
++0.00101 and −0.000688 J. The coarse ensemble therefore misses the branch
+work even with fixed wave reservoirs. The 2% shell-onset result below
+applies only to the initial derivative. The source-kernel pilot and the
+continuum calculation use prescribed homogeneous plasma and particle inputs.
+
+At 1 SEP/m³, the independent 5,120² frozen-wave reference at 100 s gives
++4.025864 × 10⁻⁶ and −2.752801 × 10⁻⁶ J magnetic work and
+−2.546127 × 10⁻⁶ J particle work. Across four mesh offsets the
+predeclared empirical sensitivity estimates were 0.202%, 0.177% and
+0.408%, respectively, within the 0.5% allocation for these three
+moments. Its one-branch control agreed with the independent B11 result
+within 0.0272%. A separate wall-aligned 5,230² calculation agreed in net
+work within 0.022%. The linear density scaling to 250 SEP/m³ above applies
+with the spectra held fixed. The finite-time live-wave and pitch
+distribution comparisons remain open.
+[Held-out grid](../test_output/srcSEP/parallel-qualification-20261204/100s-heldout-energy-mesh-study/summary.json)
+· [Wall-aligned grids](../test_output/srcSEP/parallel-qualification-20261204/100s-aligned-energy-mesh-study/summary.json)
+· [Reference regression](../test_output/srcSEP/parallel-qualification-20261204/continuum-post-refinement-final/run_all_test.json)
+
+The independent live reference now evolves both **resolved spectra** by
+paying their per-bin work between host intervals. On the 512² reference
+grid at 250 SEP/m³, 100 s live-minus-frozen particle work is −5.813 μJ
+with the actual 50 s batch policy. At 0.390625 s it is −11.559 μJ.
+The last halving reproduces the predeclared finite-step prediction and
+shows first-order time convergence. Extrapolated zero-step values differ
+by 0.715% between two spatial grids, exceeding the 0.5% reference share.
+The experimental live reference therefore resolves the sign and shows how
+strongly this early contrast depends on the host step. Its spatial
+uncertainty remains open. The one-populated-branch cross-check agreed
+with independent B11 in the contrast to 0.93%.
+[Reference implementation and registered checks](../test_output/srcSEP/parallel-qualification-20261204/joint-verdict-fixed/run_all_test.json)
+· [Resolved per-bin and host-refinement receipt](../test_output/srcSEP/parallel-qualification-20261204/100s-resolved-live-reference/host-final.json)
+
+A one-populated-branch control isolates one source of error in the
+finite-time pilot. An isotropic shell in its own wave frame should deliver
+zero mean magnetic work. At the pilot's 0.04 jump spacing, the exact
+discrete evolution of the sparse 8-speed, 4-pitch-per-subinterval
+preparation instead gives +0.001102 J by 100 s, consistent with the
+compiled paths. Increasing the pitch quadrature order to 16 reduces that
+spurious work to +0.00006794 J. This accounts for most of the forward
+one-branch error in the coarse pilot. The source of the reverse-branch
+residual with both branches populated remains under investigation.
+[One-branch finite-time control](../test_output/srcSEP/parallel-qualification-20261204/single-branch-bias/exact.json)
+
+Initializing each native pitch dual volume explicitly gives 0.00132783,
+0.00133002 and 0.00133075 J over 100 s at jump spacings 0.04, 0.02 and
+0.01. The finest result is 0.015% below the independent B11 reference.
+The exact discrete isotropic equilibrium remained stationary to
+1.34 × 10⁻¹⁵ J. In the two-branch frozen test, tightening jump spacing to
+0.01 produced three unresolved event-time refusals and one ambiguous
+boosted-edge refusal at the 50 s cut. No finite-time convergence rate
+can be inferred from that run.
+[One-branch regression](../test_output/srcSEP/solar-orbiter-single-branch.qrIDfg/srcsep-so-single-branch.G9KvUa/result.json)
+· [Two-branch mesh sensitivity and refused paths](../test_output/srcSEP/parallel-qualification-20261204/frozen-mesh-final/)
+
+Resolving the pitch knots of both frames in the initial integration gave a
+further check at spacing 0.04. All 32 frozen paths completed. At 16 speed
+nodes, the backward branch gave −0.0000089 J at 100 s (descriptive
+SE 0.000026 J), against −0.0006882 J in the continuum. The shell
+projection onto its reflecting walls also perturbs the initial parallel
+momentum. Its two wall populations have opposite kinetic-energy shifts
+of about 0.000226 J each, which nearly cancel in total energy.
+Increasing integration order alone therefore gives insufficient evidence
+for two-branch finite-time agreement.
+[Two-frame shell and projection audit](../test_output/srcSEP/two-frame-knot-study.Ma3QrC/summary.json)
+
+The controlled slab source kernel now admits two resolved, frozen-in-step
+Alfvén branches. The independent continuum onset for a shell prepared with
+pitch factor `1+0.2x`, density 1 m⁻³ and 0.75/0.25 J initial magnetic energy
+is +4.12722 × 10⁻⁸ and −2.78242 × 10⁻⁸ J/s respectively. These values
+describe an analytic fixture. Evaluating the discrete generator on a purely
+interior shell overestimated their magnitudes by 50.2% and 37.2%. Initializing
+the accessible reflecting half-cells gives +4.14081 × 10⁻⁸ and
+−2.76795 × 10⁻⁸ J/s, relative errors 0.33% and 0.52%, at maximum pitch
+spacing 0.01. The interior-only initialization remains a negative control.
+Reversing the preparation and interchanging the initial energies exchanges
+the two measured powers. For the mixed pitch distribution proportional to
+`1+0.2x+0.3x²`, the branch errors are 0.42% and 0.47%. All three
+preparations pass the controlled 2% initial-power check.
+At the same 0.01 pitch spacing with 1,024 speed nodes the original
+two-branch errors are 0.087% and 0.486%. The intermediate 32/64/128
+results vary nonmonotonically. A fine speed node can have an exponentially
+small positive probability below the range of the particle count type.
+The refined probe evaluates the conditional generator at each speed
+then integrates the powers with arbitrary-exponent weights. Its 32-node
+result reproduces the direct positive-count calculation within 10⁻¹²
+relative on both branches.
+The [reference and compiled tests](test/README.md#solar-orbiter-qualification)
+cover frame-dependent rates, signed bin work, chronology, rollback,
+detector folding and decision arithmetic. No complete coupled simulation
+or native two-branch qualification is recorded. A4 extended evidence, A5
+closure and the A6 host transaction remain open. B still needs finite-time
+joint-reference qualification, owner/migration and restart evidence before
+native event admission. The reviewed event screen has 35 verified parents.
+PAS ground-mode moments and MAG ramp/source means still require authoritative
+dispositions. Both model–observation families remain SKIP.
+
+The four registered source groups give 23 distinct PASS results. These
+include the eight B9 planted defects, a two-branch compiled onset check,
+and a masked transverse MAG spectrum. Independent B6–B12 source suites
+also passed. Tests of simultaneous intervals recover the known critical
+values for 41 independent Gaussian errors and perfectly shared errors,
+using disjoint calibration and coverage samples. Event-level joint
+coverage still requires qualified instrument uncertainties and a physical
+model for the common inputs.
+
+Track A's wave-transport and resonant-collision source suites passed 8/8
+and 6/6. All 22 routine finite-wave cases (FWE01–FWE21 and FWE23) passed
+in each of the strict and sanitized builds. The
+[campaign summary](../test_output/srcSEP/solar-orbiter-qualification-20261204/qualification-summary.json)
+records each completed routine finite-wave build separately and links the
+evidence by digest. Extended FWE22 is outside this run.
+
+In the slab domain pilot, all six parallel warm-Maxwellian frequency roots
+resolved. At the upper edge (k d_i = 0.08322), the right/left phase speeds
+are 1.05695 and 0.94032 times the ion Alfvén speed. The four signed coherent
+orbit pilots resolved 22 of 72 numerical responses across two amplitudes,
+three wavenumbers and three durations. The other 50 remain numerically
+unresolved. Neither these probes nor the small k d_i ceiling establish an
+error bound on the spacecraft observables. Campaign reports are under
+`test_output/srcSEP/solar-orbiter-qualification-20261204/`.
+
+**Observational case design, 2026-12-03.** The 31 August 2022 Solar Orbiter
+foreshock proposal specifies a common moving source, ambient and frozen controls,
+and joint particle and wave scores for the four-spectrum and legacy resolved
+models. The local data package has 30 calibrated science CDFs, 12 flown kernel
+inputs, two later static EPD geometry corrections, four exact EPD calibration parents and seven supporting references
+with checked SHA-256 digests. The ecliptic EPT/HET response parent remains
+unavailable from the public instrument endpoint. The exploratory
+inner-upstream MAG median lies 51.5° from the nominal Parker direction. Only
+26,772 of 57,601 native high-rate records in that block are flagged good or
+excellent. The full-window strict Parker case remains unadmitted and coupled
+native scoring remains pending. [Proposal and data provenance](validation/physics/SOLAR_ORBITER_20220831_PARKER_FORESHOCK_PLAN.md)
+
+**Solar Orbiter proposal review, 2026-12-03.** The design selects a measured
+non-Parker single tube and a future separate strict Parker event. The
+catalogued final 30-minute wave foreshock contains 14,400 finite normal-mode
+MAG vectors (14,399 flag 2) and 115,201 finite 64 Hz burst vectors (all flag 2
+with unremoved spacecraft interference). The same flag covers the complete
+shock ramp and downstream source-fit interval. The shock fit, HT source and
+dependent particle score await independently bounded field-vector offsets and
+qualified plasma moments. The coupled **event admission is SKIP**. Both PAS
+products have zero guide-admitted records in the ambient, jump and source
+windows. Six Normal groups intersect the day. At 19:59 UTC the temperature
+is 29.54% lower than the pooled Ground flanks, with a 1,256 s preceding gap.
+RPW electron density awaits a product-specific saturation ruling. L2 mask
+30 occurs in 701/720 ambient records and every outer, inner, jump and source
+record. L3 flags no bad density estimates among the nonfill records in these
+windows. The EAS products give no grade definition for flag 1.
+ESA FK V09 resolves the SIS mount directions (A/B 30°/160° from the Sun),
+and EPD IK V03 corrects EPT North/South. All six corrected SIS/EPT mounts
+agree with the signed L2 XYZ directions within 0.000022° against a 1° gate.
+The product RTN replay on 90 outer and 54 inner good MAG minutes agrees with
+SPICE within 0.000362° per view and epoch.
+The proposed particle comparison uses outward-view intensity, its inner/outer
+contrast and the 0.267/1.03 MeV spectral shape. Its source-history sensitivity
+must be measured. Four sampled PAS dates reproduce dominant Ground labels in
+V02/V03 moments. STEREO-A on 10 November 2012 is the first backup to screen.
+The event design schedules two-branch qualification and calls for scientific
+thresholds to be agreed before the precision pilot. Angular spreading requires
+separate evidence that the responses distinguish it. The nominal inner
+frequency envelope is 0.00285–0.0796 Hz. Its 1.03 MeV inward-branch marker
+has 8.19 cycles in the longest good segment and is unresolved. The proposed
+upper sideband is outside the admitted native wave support. Its external
+ambient continuum requires independent slope and suprathermal-ion controls.
+The updated receipt and its predecessor are preserved in the event package.
+[Revised proposal](validation/physics/SOLAR_ORBITER_20220831_PARKER_FORESHOCK_PLAN.md) ·
+[Reproducible screening](validation/physics/screen_solar_orbiter_20220831.py)
+
 Phases A1 (FWE01–FWE03) and A2 (FWE04–FWE09) passed their source and
 linked gates. The user approved
 the RC/FCT-derived controlled proton fixture for the one-bin reference.

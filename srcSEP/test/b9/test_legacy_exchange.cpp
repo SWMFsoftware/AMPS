@@ -14,6 +14,215 @@ void Require(bool ok,const char* message) {
   if (!ok) {std::cerr<<message<<'\n'; std::exit(1);}
 }
 
+void TestMixedFrame(const E::Frame& frame,long double momentum) {
+  // Each branch receives a different fraction of the same physical slab.
+  // Reconstruct the opposite orbit independently via plasma-frame velocity.
+  // Compare its rates with quadrature of the continuum coefficient on the
+  // two true sublinks, then independently decode the kinetic-energy payment.
+  std::array<E::FrozenWaves,2> waves;
+  for (int k=0;k<2;++k) {
+    waves[k].resolved=true;
+    waves[k].volumeM3=1e15;
+    for (std::size_t j=0;j<R::SpectralBins;++j)
+      waves[k].magneticJ[j]=(k==0 ? .75 : .25)*R::SupportedSlabBand(j).shapeIntegralPerM/
+          R::SupportedSlabBand(-1).shapeIntegralPerM;
+  }
+  const double spacing=.025,weight=1e11;
+  const auto initial=E::Encode(frame,momentum,.614L);
+  E::Orbit before;
+  Require(E::Decode(frame,initial,&before).ok(),"two-frame initial phase");
+  E::SlabGenerator generator;
+  Require(E::BuildSlabGenerator(frame,momentum,.614L,weight,spacing,waves,&generator).ok(),
+          "two-frame generator construction");
+  long double total=0;
+  for(int k=0;k<2;++k) {
+    E::Frame firing;
+    Require(E::PrepareFrame(frame.plasma,k==0?1:-1,frame.orientation,&firing).ok(),"branch boost");
+    E::Orbit orbit;
+    Require(E::Decode(firing,initial,&orbit).ok(),"opposite phase decode");
+    E::PitchMesh mesh;
+    Require(E::BuildPitchMesh(firing,orbit.momentum,spacing,&mesh).ok(),"opposite reference mesh");
+    const auto it=std::upper_bound(mesh.pitch.begin(),mesh.pitch.end(),orbit.pitch);
+    Require(it!=mesh.pitch.begin() && it!=mesh.pitch.end(),"interior test preparation");
+    const auto i=std::size_t(it-mesh.pitch.begin());
+    const int bin=mesh.linkBin[i-1];
+    Require(bin>=0,"mixed-frame preparation must exercise four positive rates");
+    E::PitchMesh local;
+    local.momentum=orbit.momentum;
+    local.pitch={mesh.pitch[i-1],orbit.pitch,mesh.pitch[i]};
+    local.linkBin={bin,bin};
+    const auto oracle=B9Oracle::ExpectedRates(firing.plasma,local,waves[k],1);
+    for(int d=0;d<2;++d) {
+      const auto& mark=generator.marks[2*k+d];
+      const auto expected=d==0 ? oracle.leftPerS : oracle.rightPerS;
+      Require(expected>0 && mark.branch==firing.branch && mark.link.magneticBin==bin &&
+        std::abs(mark.link.hostRatePerS/expected-1)<1e-12L,"two-frame mark rate or resonant bin");
+      E::Orbit after;
+      Require(E::Decode(firing,E::Encode(firing,mark.momentum,mark.link.destinationPitch),&after).ok(),
+              "two-frame destination phase");
+      Require(std::abs(2*mark.magneticJ+weight*(after.kinetic-before.kinetic))<=
+              E::ReadbackAllowance(weight,before,after,std::abs(mark.magneticJ)),
+              "two-frame independent work readback");
+      total+=expected;
+    }
+  }
+  Require(std::abs(generator.totalPerS/total-1)<1e-12L,"two-frame total hazard");
+  // Use an independently normalized power law on a different support.
+  // The magnetic variance density is proportional to k. Scaling every
+  // ordinate by seven must not change D or any rate after bin normalization.
+  // This exercises the descriptor's actual edges, both boosts, and the
+  // reconstruction W'_h(k')=E_B S(k)/(gamma_A V integral_bin S dk).
+  const auto edges=R::SpectralEdgesPerM();
+  const double low=2.1e-8,high=7.2e-7;
+  const std::vector<double> knots{low,3e-7,high};
+  std::shared_ptr<const E::ResolvedShape> shape,scaledShape;
+  Require(E::ResolvedShape::Prepare(edges,knots,knots,&shape).ok() &&
+          E::ResolvedShape::Prepare(edges,knots,{7*low,7*3e-7,7*high},&scaledShape).ok(),
+          "resolved branch shape preparation");
+  auto supplied=waves;
+  for (auto& branch:supplied) {
+    branch.shape=shape;
+    for (std::size_t j=0;j<R::SpectralBins;++j) {
+      const long double l=std::max(low,edges[j]),r=std::min(high,edges[j+1]);
+      const long double expected=r>l ? (r-l)*(r+l)/2 : 0;
+      Require(std::abs(shape->integral(j)-expected)<=1e-15L*expected,
+              "clipped spectral cell did not integrate S(k)=k");
+      branch.magneticJ[j]=static_cast<double>(expected/((high-low)*(high+low)/2));
+    }
+  }
+  E::SlabGenerator shaped,scaled;
+  Require(E::BuildSlabGenerator(frame,momentum,.614L,weight,spacing,supplied,&shaped).ok(),
+          "supplied physical spectrum rejected");
+  for(auto& branch:supplied) branch.shape=scaledShape;
+  Require(E::BuildSlabGenerator(frame,momentum,.614L,weight,spacing,supplied,&scaled).ok(),
+          "scaled physical spectrum rejected");
+  for(int j=0;j<4;++j) {
+    const auto& mark=shaped.marks[j];
+    Require(mark.link.hostRatePerS>0 &&
+            std::abs(mark.link.hostRatePerS/scaled.marks[j].link.hostRatePerS-1)<1e-14L,
+            "shape units changed physical scattering");
+    // For this preparation both test supports contain the same interior bin
+    // and native pitch nodes. D is linear in its local magnetic density;
+    // the ratio for any one link therefore has no untested clock factors.
+    const auto& original=generator.marks[j];
+    E::Frame firing;
+    E::Orbit orbit;
+    Require(E::PrepareFrame(frame.plasma,mark.branch,frame.orientation,&firing).ok() &&
+            E::Decode(firing,initial,&orbit).ok(),"physical shape orbit");
+    const long double k=2*frame.gamma*frame.plasma.protonChargeC*frame.plasma.magneticFieldT/
+        (orbit.momentum*std::abs(orbit.pitch+mark.link.destinationPitch));
+    const long double densityRatio=k*R::SupportedSlabBand(-1).shapeIntegralPerM/
+        (((high-low)*(high+low)/2)*R::PhysicalSlabShape(k)*(j<2 ? .75L : .25L));
+    Require(mark.link.destinationPitch==original.link.destinationPitch &&
+            std::abs(mark.link.hostRatePerS/original.link.hostRatePerS/densityRatio-1)<1e-12L,
+            "local branch power at the firing link");
+  }
+  supplied[0].magneticJ[0]=1;
+  Require(!E::BuildSlabGenerator(frame,momentum,.614L,weight,spacing,supplied,&scaled).ok(),
+          "positive energy outside declared shape was admitted");
+  E::SlabBatch baseline;
+  baseline.waves=waves;
+  E::SlabParticle particle(SEP::Transport::KeyedRandomStream(20220831,17,9,0));
+  particle.branch=frame.branch;
+  particle.weight=weight;
+  particle.pitch=.614L;
+  particle.momentum=momentum;
+  particle.opticalDepth=generator.totalPerS; // one plasma second to first event
+  baseline.particles.push_back(particle);
+  auto live=baseline;
+  Require(E::AdvanceSlabBatch(frame.plasma,frame.orientation,spacing,1,false,&live).ok() &&
+          live.events==0 && live.particles.front().due,"slab right cut consumed pending event");
+  auto frozen=live;
+  auto infeasible=live;
+  // With identical input keys and waves both arms must realize identical
+  // marks WITHIN the first paid interval. Wave feedback starts at the
+  // next host cut, not immediately after the first particle's mark.
+  Require(E::AdvanceSlabBatch(frame.plasma,frame.orientation,spacing,100,false,&live).ok() &&
+          E::AdvanceSlabBatch(frame.plasma,frame.orientation,spacing,100,true,&frozen).ok() &&
+          live.events>0 && live.events==frozen.events &&
+          live.magneticChangeJ==frozen.magneticChangeJ,"slab live/frozen batch chronology");
+  Require(live.externalHoldingJ==0 && frozen.actualMagneticChangeJ==0 &&
+          std::abs(live.particleChangeJ)>16*live.allowanceJ &&
+          std::abs(frozen.externalHoldingJ)>16*frozen.allowanceJ &&
+          std::abs(live.residualJ)<=live.allowanceJ && std::abs(frozen.residualJ)<=frozen.allowanceJ,
+          "unresolved live or frozen independent work receipt");
+  long double paid=0;
+  for (int k=0;k<2;++k) {
+    Require(frozen.waves[k].magneticJ==baseline.waves[k].magneticJ,"frozen slab wave publication");
+    for(std::size_t j=0;j<R::SpectralBins;++j)
+      paid+=static_cast<long double>(live.waves[k].magneticJ[j])-baseline.waves[k].magneticJ[j];
+  }
+  const auto& end=live.particles.front();
+  E::Frame endFrame;
+  E::Orbit finalOrbit;
+  Require(E::PrepareFrame(frame.plasma,end.branch,frame.orientation,&endFrame).ok() &&
+          E::Decode(endFrame,E::Encode(endFrame,end.momentum,end.pitch),&finalOrbit).ok() &&
+          std::abs(weight*(finalOrbit.kinetic-before.kinetic)+2*paid)<=
+          E::ReadbackAllowance(weight,before,finalOrbit,2.0L),"mixed slab decoded batch ledger");
+  // Search BOTH deterministic single-event directions using independent
+  // stream keys. An oversized damping payment overdraws exactly one bin.
+  // Check the initial particle, RNG counter, both stores and receipts on
+  // the first infeasible candidate (growth remains physically feasible).
+  bool refused=false;
+  for (int seed=1;seed<=32 && !refused;++seed) {
+    auto candidate=infeasible;
+    auto& tag=candidate.particles.front();
+    tag.random=SEP::Transport::KeyedRandomStream(seed,17,9,0);
+    tag.weight=1e29;
+    const auto initialKey=tag.random.SaveState();
+    E::SlabDebitFailure debit;
+    const auto status=E::AdvanceSlabBatch(frame.plasma,frame.orientation,spacing,1e-12L,false,&candidate,&debit);
+    if (status.code!=SEP::Transport::StatusCode::OutOfDomain) continue;
+    refused=true;
+    // Replay the identical clock and mark with the waves held fixed. The
+    // refused live batch must identify the exact branch, bin and joules
+    // of this independent publication witness, without losing the particle.
+    auto replay=infeasible;
+    replay.particles.front()=tag;
+    Require(E::AdvanceSlabBatch(frame.plasma,frame.orientation,spacing,1e-12L,true,&replay).ok()
+            && replay.events==1 && (debit.branch==1 || debit.branch==-1) &&
+            debit.bin>=0 && static_cast<std::size_t>(debit.bin)<R::SpectralBins,
+            "infeasible slab has no localized witness");
+    const int branch=debit.branch==1 ? 0 : 1;
+    Require(debit.beforeJ==waves[branch].magneticJ[debit.bin] &&
+            debit.requestedChangeJ==replay.magneticChangeJ[branch][debit.bin] &&
+            debit.beforeJ+debit.requestedChangeJ<0,"wrong rejected magnetic account");
+    Require(candidate.events==0 && tag.due && tag.pitch==particle.pitch &&
+            tag.random.SaveState().integerState==initialKey.integerState &&
+            candidate.waves[0].magneticJ==waves[0].magneticJ &&
+            candidate.waves[1].magneticJ==waves[1].magneticJ &&
+            candidate.magneticChangeJ==infeasible.magneticChangeJ,"slab refusal leaked staged state");
+  }
+  Require(refused,"missing infeasible slab batch witness");
+  waves[0].magneticJ.fill(0);
+  Require(E::BuildSlabGenerator(frame,momentum,.614L,weight,spacing,waves,&generator).ok() &&
+          generator.marks[0].link.hostRatePerS==0 && generator.marks[1].link.hostRatePerS==0 &&
+          generator.totalPerS>0,"two-frame single powered branch");
+  // A canonical firing wall belongs to the saved branch orbit. The same
+  // represented pitch reconstructed from a foreign orbit with an error
+  // interval straddling the wall must refuse, without snapping its phase.
+  E::PitchMesh mesh;
+  Require(E::BuildPitchMesh(frame,momentum,spacing,&mesh).ok(),"slab edge fixture");
+  std::size_t wall=1;
+  while (wall<mesh.linkBin.size() && mesh.linkBin[wall-1]==mesh.linkBin[wall]) ++wall;
+  Require(wall<mesh.linkBin.size(),"slab physical edge missing");
+  E::BranchJumps edge;
+  Require(E::OutgoingSlabJumps(frame,momentum,mesh.pitch[wall],spacing,waves[1],&edge).ok() &&
+          E::OutgoingSlabJumps(frame,momentum,mesh.pitch[wall],spacing,waves[1],&edge,
+              64*std::numeric_limits<long double>::epsilon()).code==
+              SEP::Transport::StatusCode::UnresolvedCoefficient,"ambiguous slab wall admission");
+  const auto saved=generator.totalPerS;
+  auto emptyCell=baseline;
+  emptyCell.particles.clear();
+  emptyCell.waves[1].magneticJ[0]=1;
+  Require(!E::AdvanceSlabBatch(frame.plasma,frame.orientation,spacing,1,false,&emptyCell).ok() &&
+          emptyCell.waves[1].magneticJ[0]==1,"unrepresented spectrum in empty cell");
+  waves[1].magneticJ[0]=-1;
+  Require(!E::BuildSlabGenerator(frame,momentum,.614L,weight,spacing,waves,&generator).ok() &&
+          generator.totalPerS==saved,"two-frame refusal changed published generator");
+  std::cout<<"PASS SO mixed-frame marks and work"<<std::endl;
+}
+
 void TestSampler(const E::Frame& frame,const E::Orbit& orbit) {
   E::PitchMesh mesh;
   Require(E::BuildPitchMesh(frame,orbit.momentum,0.025,&mesh).ok(),"B9 mesh construction");
@@ -196,6 +405,7 @@ int main() {
           below.outcome==E::Outcome::Applied && below.magneticJ>0,"B9 exact damping and binary64 neighbors");
       TestPitchEndpoints(frame,decoded.momentum,weight);
       TestSampler(frame,decoded);
+      TestMixedFrame(frame,decoded.momentum);
     }
   }
   std::cout<<"PASS B9 independent signed exchange, capacity, gap and native rate laws\n";

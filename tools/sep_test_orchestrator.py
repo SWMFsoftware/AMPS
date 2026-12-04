@@ -1491,11 +1491,13 @@ B8_SOURCE: Sequence[Requirement] = (
     ("B8:native-scorer-ulp", r"B8 native-rate scorer binary64 ulp equals math\.ulp$", 1),
 )
 B9_SOURCE: Sequence[Requirement] = (
+    ("SO:mixed-frame-rates", r"SO mixed-frame marks and work", 2),
     ("B9:reference-receipt", r"B9 independent exchange receipt", 1),
     ("B9:exchange-capacity-gap-rates", r"B9 independent signed exchange, capacity, gap", 2),
     *((f"B9:mutant-{name}", rf"B9 {name} detected by", 1)
       for name in ("wrong-payment", "fixed-host-momentum", "missing-particle-clock",
-                   "missing-wave-clock", "closed-open-endpoint", "missing-gap-wall")),
+                   "missing-wave-clock", "closed-open-endpoint", "missing-gap-wall",
+                   "foreign-frame-sign", "duplicate-magnetic-payment")),
 )
 # run_a5_reference_tests.sh (A5.1 continuum R and A5.7 simulator checks).
 A5_SOURCE: Sequence[Requirement] = (
@@ -1617,7 +1619,10 @@ def stage_source_steps(out: Path) -> List[Step]:
              [["sh", "srcSEP/test/run_a5_reference_tests.sh", str(out / "a5-reference")]],
              reader=reader_required_verdict_lines(A5_SOURCE),
              runner="srcSEP/test/run_a5_reference_tests.sh",
-             env={"SRCSEP_A5_PYTHON": sys.executable, "OPENBLAS_NUM_THREADS": "1"}),
+             # The orchestrator itself needs only the standard library.
+             # The A5 runner selects the scientific Python (SciPy, NumPy,
+             # mpmath) from SRCSEP_A5_PYTHON or its documented default.
+             env={"OPENBLAS_NUM_THREADS": "1"}),
         Step("swcme-material-routine",
              "A6.1: SWCME routine R1/R3/R13 and MATERIAL1D provider cases (strict build)",
              [["python3", "-B", "src/models/swcme/test/run_tests.py", "--routine",
@@ -1666,6 +1671,36 @@ def stage_source_steps(out: Path) -> List[Step]:
         legacy_source("B11", "test-b11-legacy-benchmark",
                       tuple((f"B11:{case}", rf"B11 {case}$", 1)
                             for case in b11_contract().SOURCE_CASES), exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-wave-observer",
+                      (("SolarOrbiter:masked-wave-observer", r"SolarOrbiter masked-wave-observer$", 1),),
+                      exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-onset",
+                      (("SolarOrbiter:wall-fitted-onset", r"SolarOrbiter wall-fitted-onset$", 1),
+                       ("SolarOrbiter:first-interval-bin-payments", r"SolarOrbiter first-interval bin payments$", 1)),
+                      exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-marked-history",
+                      tuple((f"SolarOrbiter:marked-history-{case.replace(' ', '-')}",
+                             rf"SO two-branch marked history {case}$", 1)
+                            for case in ("strict", "sanitized", "stale-rate control",
+                                         "publication control", "compensator control")), exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-joint-continuum",
+                      (("SolarOrbiter:joint-continuum", r"SolarOrbiter joint-continuum$", 1),),
+                      exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-joint-live",
+                      (("SolarOrbiter:joint-live", r"SolarOrbiter joint-live$", 1),), exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-single-branch",
+                      tuple((f"SolarOrbiter:{case.replace(' ', '-')}", rf"SO {case}$", 1)
+                            for case in ("one-branch equilibrium and preparation",
+                                         "one-branch finite-time refinement",
+                                         "sparse preparation control")), exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-pitch-exit",
+                      tuple((f"SolarOrbiter:compiled-pitch-exit-{case.replace(' ', '-')}",
+                             rf"SO compiled pitch first exit {case}$", 1)
+                            for case in ("strict", "sanitized", "midpoint control")), exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-qualification",
+                      tuple((f"SolarOrbiter:{case}", rf"SolarOrbiter {case}$", 1)
+                            for case in ("deck_and_keys", "input_admission", "shell_measure", "decision_projection", "joint_onset", "pitch_exit", "doppler", "tagged_orbit", "moving_face",
+                                         "response")), exact=True),
         Step("b12-paired-models", "B12 independent kinetic references and compiled RC probes",
              [["make", "-C", "srcSEP", "test-b12-paired-models",
                f"B12_REPORT_DIR={out / 'b12-paired-models'}"]],

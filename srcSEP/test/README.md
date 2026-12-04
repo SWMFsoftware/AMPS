@@ -2247,7 +2247,13 @@ MYDIR=... amps`:
 | Pinned schema-5 writer and current operator reader | CP05OF01–CP05OF03 on one and two ranks require schema 5, an unchanged cut file and byte-identical continued state |
 
 FWE22 runs weekly through its `Tier=long` Table blocks (section "Phase A4
-shared cells"). The B9 feedback pilots and the A5 8,192-replica pilot are
+shared cells"). The standalone source runner accepts
+`SRCSEP_FWE22_SOURCE_WORKERS=1|2|4|8|16` (default 1). Each worker advances a
+whole keyed replica through all three checkpoints. Statistics are reduced in
+global replica order. A multiworker run replays a subset serially and checks
+the complete strict CSV against the archived serial result before the
+sanitizer ensemble starts. MPI layouts still replicate the full ensemble
+on each rank. The B9 feedback pilots and the A5 8,192-replica pilot are
 sizing campaigns without a frozen pass criterion. They stay manual until
 the B9 feedback gate and the A5.9 freeze define one.
 
@@ -2813,6 +2819,11 @@ qualified native campaign.
 
 ### Phase A5 independent reference
 
+The Python reference comparisons require NumPy, SciPy and mpmath.
+The nightly runner honors `SRCSEP_A5_PYTHON` and otherwise uses
+`/usr/bin/python3`, as does the standalone script. For the make target,
+set `A5_PYTHON` to select a different scientific Python installation.
+
 The development check for A5.1 builds only the finite-volume reference R.
 It exercises analytic scale and exit time, conservation, the two-branch
 chart measure and quadrature, frozen-bin uniformization, and the F2 wall
@@ -2916,9 +2927,13 @@ take well under an hour and run every night in the srcSEP runner
 (`utility/nightly/runners.json`, runner `sep`): the orchestrator step
 `finite-wave-energy` runs the strict and ASan/UBSan source builds (1,626 s
 in the A4 closure campaign), and the step `run-tests` runs the native
-cases (about 520 s per layout). FWE22 takes over an hour in every layout:
-about 76 min strict, about 4 h under ASan/UBSan, and about 70 min per native
-layout. The nightly therefore never runs it. `run-tests` passes
+cases (about 520 s per layout). Historical serial estimates for FWE22
+were 76 min strict, 4 h under ASan/UBSan and 70 min per native layout.
+The weekly Passion source block now reserves eight workers. On the
+2026-12-04 full replay, scoring took 11 min 19 s strict and 30 min 52 s
+under ASan/UBSan. The complete source block took 47 min 8 s including
+builds and prechecks. Each native rank still replays the full ensemble.
+FWE22 remains weekly. The nightly `run-tests` step passes
 `--exclude FWE22` to `run_tests.py --all`, which refuses to exclude a
 Routine ID. The weekly long routine runs FWE22 in all four layouts of the
 A4 exit gate through three `MakefileTest/Table` blocks with `Tier=long`:
@@ -3750,3 +3765,255 @@ and failure propagation. The unsupported generic analytical checkpoint guard
 remains intact; BIRTHN06 uses the actual supported reduced source owner. No
 production guard or numerical acceptance limit is relaxed by these fixture
 boundaries.
+
+## Solar Orbiter qualification
+
+Run the controlled reference and compiled two-frame collision tests with
+
+```sh
+make -C srcSEP test-solar-orbiter-qualification test-solar-orbiter-onset test-b9-legacy-exchange
+srcSEP/test/run_all_test.sh --skip-build --only solar-orbiter-qualification --only solar-orbiter-onset --only b9-legacy-exchange
+```
+
+The following nightly source steps exercise finite-time scattering. Each
+entry in the test output must appear once. The two compiled suites use
+strict and ASan/UBSan builds.
+
+```sh
+srcSEP/test/run_all_test.sh --skip-build --only solar-orbiter-marked-history \
+  --only solar-orbiter-pitch-exit --only solar-orbiter-joint-continuum
+```
+
+* **Marked histories.** With a common plasma-frame phase point, the next
+  collision time solves `∫ Σr dt = −ln U`, and each link is selected with
+  probability `r/Σr`. Independently reconstruct the rates, two successive
+  marks, particle phase and signed bin work for 128 fixed keys. In the live
+  arm the second host interval uses the actually published magnetic energy.
+  Compiled faults preserve either an old hazard or an old published wave bin.
+* **First exit.** Prescribe an SI spectrum that yields constant diffusion
+  in the selected wave frame. Convert the compiled host rates to that clock
+  and stop the diagnostic at either end of a fixed pitch interval. Compare
+  the survival curve from the compiled links with the absorbing heat equation
+  at four times, varying the grid from 16 to 128 links. A planted midpoint
+  substitution tests sensitivity to the actual off-grid starting pitch.
+* **Single-branch initialization.** Run `make -C srcSEP
+  test-solar-orbiter-single-branch` from the checkout root. In a frozen,
+  homogeneous 250 SEP/m³ shell, initialize every pitch dual volume on the
+  native grid and keep the inaccessible gap population stationary. For a
+  fixed primed speed, integrate the host density
+  `H(μ) ∝ (1+εμ) γ_A (1+v_A v′ μ/c²)` over each volume. The distinct
+  discrete isotropic equilibrium has mass proportional to
+  `dual_width/(E′/E_plasma)` at each node. Check its linkwise detailed
+  balance, and bound the work attributable to replacing it by the exact
+  physical cell integrals on asymmetric cells. Apply the 100 s backward
+  semigroup of the compiled generator to pitch to obtain branch magnetic
+  work `−Σw γ_A v_A p′ [E(μ_t)−μ_0]/2`. Compare the linear preparation
+  at three pitch spacings with the independently refined B11 solver.
+  A separate sparse isotropic preparation must exceed the work allowance.
+  The initializer and the verdict apply to one populated wave branch.
+* **Joint continuum.** On a frozen, homogeneous slab evolve one plasma
+  population in the two primed energy coordinates. A collision keeps the
+  energy in its firing frame fixed. Signed work by branch, the wave-frame
+  onset, a one-populated-branch limit and a mirror test check the operator.
+  The receipt distinguishes the regression tolerance from the tighter
+  uncertainty required to use its histories for model qualification.
+* **Joint live reference.** `test-solar-orbiter-joint-live` integrates each
+  branch's flux separately inside every physical spectral bin. For each
+  host step it holds the waves fixed while particles evolve, accumulates
+  `ΔE_B = −ΔK_particle/2` for each recipient, and publishes the candidate
+  spectra together if every bin can pay. The independently decoded particle
+  energy and parallel impulse check the signed receipts. An externally held
+  spectrum provides the frozen comparison at the identical host step.
+  A control with one populated branch checks work against B11. Use the
+  Python test's `--pilot` option for the three-grid 100 s comparison.
+
+**Manual sizing.** To measure finite-particle scatter and infeasible
+debits, run the pilot with the probe produced by the onset target. The
+following uses a fresh output directory. The early case uses 250 SEP/m³,
+four keys per arm and 3, 15 or 60 representatives per phase-space
+stratum. Repeat with a 25 or 12.5 s host interval to study step sensitivity.
+Record each attempted replica. A refused publication gives a nonzero
+exit and preserves its cut, branch, bin and requested magnetic joules
+in the report. Frozen particles keep scattering while an external
+reservoir holds both spectra fixed.
+
+At fixed particle state the generator exposes the mark rate `r_m` and
+the magnetic payment `e_m = −w ΔK_m/2`. The pilot also records the
+sum of `residence_time * sum(r_m * e_m)` for each branch, including
+the time after the last collision. For complete, unselected fixed-time
+histories its expectation equals the mean realized magnetic work. Its
+sampling uncertainty can be much smaller. Compare the two estimates and
+the independent continuum history separately. The live energy ledger uses
+only realized marks. If any replica refuses publication, the pilot retains
+the first refused cut and omits that group's ensemble mean.
+
+Add `--retain-bin-ledger` to archive each bin's initial magnetic energy,
+cumulative signed payment and independently read published energy, all
+in joules. The onset target checks this readback for a common-key live
+and frozen pair at their first publication. Exchanging two bin payments
+preserves their branch total and must fail the per-bin live readback.
+
+Use `--early-feedback --refine-strata --precision-pilot` for 16 fresh
+keys per arm through 100 s. Use `--early-feedback --refine-strata
+--full-window-pilot` for four fresh keys per arm through 2,400 s.
+Both use 60 representatives per stratum and 50 s host intervals. The
+full-window timing pilot runs at most four serial processes concurrently.
+Neither pilot establishes a refusal probability below 1%.
+
+To isolate finite-time bias, run `run_solar_orbiter_frozen_mesh_pilot.py
+PROBE --output NEW_DIRECTORY` with the same Python environment. It holds
+both spectra fixed and measures the 100 s magnetic work by branch. First
+it changes the speed and pitch integration used to initialize the shell.
+Then it changes the jump spacing at fixed initialization order. Every
+case retains the per-seed refusals and finite-time histories. A failed
+grid cannot contribute a convergence estimate.
+
+```sh
+study=$(mktemp -d)
+TMPDIR="$study" make -C srcSEP test-solar-orbiter-onset
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/run_solar_orbiter_slab_pilot.py \
+  "$study"/srcsep-so-onset.*/probe --early-feedback --host-step 50 --out "$study/early.json"
+```
+
+These targets test a stationary, homogeneous, proton-only slab at 5 nT, with
+zero mean flow, no cascade and no injection. The [fixture](../validation/physics/solar_orbiter_20220831_qualification_fixture.json)
+pins the proposal and its source records. To reproduce the shell, use
+`/usr/bin/python3 -B srcSEP/validation/physics/solar_orbiter_qualification.py --slab-particles 32 16`.
+The shell uses the native proton mass and charge. Its primed velocity weight
+is proportional to `v′² exp[-1/(1−z²)]` on the finite speed interval.
+For each pitch node, the count on a plasma-time slice includes the Jacobian
+`E_pl/E′ = γ_A(1+v_A v′ x/c²)`. The tests compare the resulting streaming
+moment and total count to independently integrated expressions.
+
+The compiled kernel places the same proton in both wave frames. It preserves
+the firing orbit's momentum and retains its exact destination pitch. At an
+interior point in the other frame, it uses the two adjacent native nodes
+with rates `(E′/E_pl) D′(face)/(m h)`, where `h` is the distance to the
+destination and `m` the accessible dual width. A single optical clock
+uses the sum of all four rates. A marked jump changes magnetic energy in
+one branch and bin by `−w γ_A v_A p′ Δx/2`. The wave coefficients remain
+frozen during a host interval. A live batch stages particle updates, clocks
+and wave payments before publication. A frozen batch records the requested
+payment while holding the spectrum fixed. The strict and ASan/UBSan builds
+compare each rate with an independent coefficient calculation, decode
+work from the particle velocities, test a jump exactly due at a cut and
+check rollback for an infeasible debit. The mutation harness plants a wrong
+foreign-frame boost and a double magnetic payment.
+
+The continuum onset uses integration by parts at reflecting resonance walls.
+For each branch, the magnetic power is
+`V/2 ∫ (∂f/∂x) D′(∂K_pl/∂x) d³p′`, where `∂K_pl/∂x = γ_A v_A p′`.
+The opposite branch differentiates the transformed distribution of the same
+shell. Its rate can be finite when the prepared branch is isotropic. The
+one-branch power is checked against the B6 signed reference at high
+precision and the B11 receipt with its original inter-reference allowance.
+At one joule the refined work is 5.50296281 × 10⁻⁸ J/s. In the B11
+quadrature, changing only the speed-integral absolute tolerance from
+10⁻²² to 10⁻³² recovers this value from 5.50296326 × 10⁻⁸ J/s. A separate
+killed-chain calculation tests first-exit survival against the analytical
+heat kernel at four spatial resolutions. That reference test alone cannot
+qualify native collision histories.
+
+The compiled onset regression tests what a whole initialized shell pays.
+A smooth quadrature with every particle strictly off-grid samples the interior
+derivative of D at the first instant. It misses the boundary term
+`[f D′ ∂K_pl/∂x]` in each accessible pitch interval. In the ¾/¼ J case this
+made the + and − powers too large in magnitude by 50% and 37%. The
+[wall-cell initializer](../validation/physics/solar_orbiter_shell_mesh.py)
+integrates the physical shell over the accessible half-cell at each wall.
+Its particle starts at the exact native wall on its own branch orbit, with
+the represented count integrated over that half-cell. The complementary
+interior and gap receive their own weights. Particles in intersecting wall
+half-cells cause a refusal, avoiding duplicate allocation. At spacing 0.01
+the wall-fitted powers are +4.14081 × 10⁻⁸ and −2.76795 × 10⁻⁸ J/s. The
+source test requires each to agree within 2% and the interior-only control
+to miss that limit in each branch. The test also reverses the preparation
+and the energy fractions, then compares a nonlinear preparation with its
+own independent two-frame integral. Its pitch weight is
+`(1+0.2x+0.3x²)/(2(1+0.3/3))` on [−1,1]. These are deterministic
+initial-power tests. Short histories, finite-weight feedback and per-group
+refusal probability have separate criteria.
+
+The optional `--refine-speed` argument to
+`run_solar_orbiter_slab_onset.py PROBE --out NEW_RECEIPT` holds pitch
+spacing at 0.01 and evaluates the compiled generator at 32, 64, 128 and
+1,024 speed nodes. Use the probe in the receipt directory printed by the
+onset make target. Near the smooth shell's endpoints the probability
+falls as `exp(−1/(1−z²))`, below binary64's representable range. The
+probe computes each conditional shell's signed powers with positive counts.
+The driver combines those powers using the Gauss weights, speed-squared
+Jacobian and bump in arbitrary-exponent arithmetic. A 32-node comparison
+against the direct positive-count run checks that factorization.
+
+The optional resolved spectral descriptor supplies its physical support,
+bin edges and a continuous, positive, piecewise-linear model shape S(k).
+On each knot/bin overlap [l,r] its integral is
+`(r−l)(S(l)+S(r))/2`. The kernel uses `(E_B/V) S(k)/∫bin S dk` with the
+wave-frame conversion. Multiplying every shape ordinate by a constant
+leaves the scattering rates invariant. The source probe checks both the
+explicit S(k)=k case and refusal of positive energy with zero normalization.
+The descriptor is for an explicitly supplied model shape, with no implied
+interpolation of spacecraft spectra.
+
+For a moving planar beam the entering number is
+`n A max(v_n − V_face,0) Δt`. The gyrophase test integrates both signs of
+`v_parallel b·n + v_perp sqrt(1−(b·n)²) cosφ − V_face`. An oblique HT boost
+must satisfy both `n·V_HT=V_sh,n` and `(V_HT−U)×B=0`. An independent
+no-kick ODE integrates the tagged proton on the A6 moving spiral and
+recovers its 0.666667 s face crossing for both polarities.
+For MAG the frequency-bin operator integrates
+each branch separately at `f = k |(U−V_sc)·b + σ v_A|/(2π)` and sums the
+variance in tesla squared. The particle operator integrates intensity
+times response, energy bandwidth, solid angle and live exposure, respecting
+the supplied gaps. The [decision code](../validation/physics/solar_orbiter_decisions.py)
+calibrates the simultaneous critical value from the maximum standardized
+absolute error across the 41 signed coordinates in each joint draw. An
+independent pilot supplies the scales. A common nuisance draw and common
+readout fluctuations across the arms must stay in the same row. For 41
+independent normal errors the exact probability below a critical value
+\(c\) is \(\operatorname{erf}(c/\sqrt{2})^{41}\). With perfectly shared
+errors it is \(\operatorname{erf}(c/\sqrt{2})\). The regression tests
+both limits with disjoint calibration and coverage samples. Other checks
+cover interval projection, strict boundaries, component tolerances, missing
+components and refusal/CDF sizing. Event-specific error laws and coverage
+remain open.
+
+To audit the reviewed external snapshot, run
+
+```sh
+/usr/bin/python3 -B srcSEP/validation/physics/solar_orbiter_qualification.py --screen-package /data/vtenishe/self-exited-turbulence/083122-SO
+```
+
+It checks the package and geometry-screen receipts, each listed screen
+parent and the screen script digest. The returned SKIP rows identify the
+missing instrument and model qualifications. Event hold-out residuals are
+not used for any of the controlled tests.
+
+
+To prepare the slab equilibrium, wave coordinates and four signed orbit
+controls for the existing physical-domain studies, run
+`/usr/bin/python3 -B srcSEP/validation/physics/solar_orbiter_domain_inputs.py NEW_DIRECTORY`.
+The proton-only Alfvén speed and local particle boost use the slab's density,
+field, proton mass and charge. The independent Maxwellian dispersion and
+finite-amplitude studies retain their own numerical and physical diagnostics.
+A few probe points cannot bound a detector observable over the whole support.
+
+A subsequent instrument ruling can be checked with the qualification script's
+`--input-receipt FILE --input-root DIR --receipt-sha256 DIGEST`. For the
+`so-20220831-inputs-v1` format each record identifies its quantity, use,
+window, state, and reason. A qualified record additionally names units,
+frame, UTC validity, masks, uncertainty, provenance, reviewer, UTC review
+time and hashed assets for raw parents, derivation, product and ruling.
+Verify the receipt digest against the independent review.
+
+
+`make -C srcSEP test-solar-orbiter-wave-observer` tests band integration on
+qualified regular-cadence transverse MAG samples. The estimator applies each
+DPSS taper to the actual mask and uses `2 dt |FFT(w δB)|² / Σ_good w²` on
+interior positive frequencies. Its Gaussian calibration draws real time
+series from the supplied transverse cross-spectral matrix, applies the same
+gaps and tapers, and integrates the same bands. The test uses two known tones
+and 256 seeded Gaussian fields with nonzero cross-polarization. It checks
+integrated variance, cross-spectrum sign and the log excess relative to a
+supplied continuum. An event confidence interval additionally requires the
+qualified masks, ambient spectrum, contamination and slope-transfer checks.
