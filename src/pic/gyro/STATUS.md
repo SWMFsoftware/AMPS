@@ -988,3 +988,188 @@ before the first solve. The checker rejected four deliberate corruptions
 of copies of a successful log. These short tests cover named case selection
 and numerical coupling. The original Stage 0 moving smoke remains open.
 [Usage](../../../test/srcGCUniformOscillation/README.md#table-tests-for-the-gcecsim-filter-library) · [Run evidence](../../../test_output/gc_pic/filter-table.rWlHMj3c/README.md)
+
+### Stage 0 full-periodic 32-step handoff check
+
+**The filtered companion passed both 32-step runtime checks. The registered
+native moving smoke remains ERROR at step 13.** All linked cases used a
+fresh NORM/S₂ build of `bd9b47a86311f22f356671de7a3f068b165dce39`,
+four MPI ranks, one thread per rank, and seed 101. The moving and rest
+decks for each frame have identical hashes across the native and filtered
+runs. The fixed box is 32 × 32 × 16 cells with \(h=0.5\,d_i\) and
+\(|\Omega_i|\Delta t=0.01523990\). The change for the companion is the
+runtime selection of `full-periodic` and its diagnostic audits.
+
+| Four-rank unseeded case | Completed steps | Largest independent residual upper bound on completed run | GC margin \(B^*_\parallel/\lvert B\rvert\) |
+|---|---:|---:|---:|
+| Native moving | 12/32 | incomplete run | predictor replay at step 13 gives −0.06493 |
+| Native rest | 32/32 | 9.887e−13 | population diagnostic disabled |
+| Full-periodic moving | 32/32 | 9.056e−13 | 0.76854 |
+| Full-periodic rest | 32/32 | 9.056e−13 | 0.95886 |
+
+Each filtered step passed its RHS and work audits. The peak GMRES count was
+442 for each filtered smoke. The filtered moving ion streamwise speed fell
+0.0498% by step 12 and 0.6630% by step 32. At steps 12, 16, 24 and 32 the
+moving electron parallel temperature diagnostic rose 4.50%, 11.98%,
+43.78% and 105.46% above its initial value. The filtered rest change at
+step 32 was −4.33%. This diagnostic takes the weighted velocity variance
+along the initial field axis. For GC electrons the sampled velocity is
+\(v_\parallel\hat b+\mathbf E\times\mathbf B/|B|^2\) in these units.
+Distinguishing intrinsic local-field heating from direction and drift
+fluctuations requires a separate moment measurement. The short smoke uses
+startup, solver and trace-completeness gates. It provides no duration or
+temperature qualification for a production solar wind.
+
+The existing nightly produced **10 PASS and 1 ERROR**. The failed native
+moving marker was independently recovered from the old integer-time
+magnetic buffer at its predictor location. The reconstructed
+\(B^*_\parallel=-3.07970\times10^{-4}\) stays negative across the
+precision of the printed parallel velocity. The five additional filtered
+eight-step wave cases passed their startup, residual and coupling checks.
+Their signed even/odd and half-amplitude discrepancies were 4.25e−5 and
+1.80e−5 (limit 1e−3). The zero-seed signal was 6.24 times the signed
+response. The physical wave calibration remains inconclusive.
+
+[Comparison and local evidence](../../../test_output/gc_pic/stage0-handoff.5T2rmmpe/README.md) ·
+[Cluster replay packet](../../../test_output/gc_pic/stage0-handoff.5T2rmmpe/handoff/README.md) ·
+[Run instructions](../../../test/srcGCUniformOscillation/README.md#full-periodic-companion-for-the-stage-0-handoff)
+
+### Stage 0 intrinsic parallel temperature and native GC guard
+
+**Local Stage 0 remains open.** The four-rank workstation rerun of the
+registered suite produced **10 PASS and 1 ERROR** on one NORM/S₂ executable.
+The native moving wind again completed step 12 and failed at the step-13
+electron transport predictor. The nine reference/scorer controls passed.
+The two full-periodic 32-step smokes, run separately on that executable,
+certified every solve. The largest filtered residual bound was
+$9.056\times10^{-13}$ against the existing $10^{-12}$ limit. The filtered
+moving smoke took 189 seconds on four ranks during concurrent local runs.
+The workstation supports the short development gate and its diagnostics.
+The cluster preflight and application runs follow the agreed site split.
+
+An optional observer now measures $T_\parallel=m_e\,\mathrm{Var}(v_\parallel)$
+from the stored GC coordinate, using both individual markers and the means
+and variances of all physical cells. The last two columns below sum to
+the total change. All three columns use the initial total as denominator.
+
+| Linked state | Step | Total change | Within-cell change | Change from different cell means |
+|---|---:|---:|---:|---:|
+| Native moving | 12 | +67.16% | +54.60% | +12.56% |
+| Native rest | 12 | −6.29% | −11.21% | +4.92% |
+| Full-periodic moving | 12 | +4.54% | −1.60% | +6.14% |
+| Full-periodic moving | 32 | +106.31% | +88.41% | +17.90% |
+| Full-periodic rest | 32 | −4.27% | −9.47% | +5.20% |
+
+Each completed push passed an independent population check of the summed
+parallel impulse and its contribution to the variance. In the native
+moving run through step 12, $q b\cdot(E^{n+\theta}-E_0)$ contributed
++70.26% of the launch temperature. The uniform-field contribution was
+−0.75%, the electric $B^*/B^*_\parallel-b$ term −0.67% and the mirror
+force −1.67%. In the filtered moving run through step 32 the same
+fluctuating parallel electric term contributed +106.48%. Both controls
+at rest lost parallel variance. The filter delayed its growth in moving
+plasma. The hard guard saw $v_\parallel=0.2128595$, $|B|=0.00474306$
+and $b\cdot\nabla\times b=2.37294$ at the native failure. An independent
+periodic S₂ replay recovered the negative ratio $B^*_\parallel/|B|=-0.06493$.
+
+A separate unfiltered build enabled the existing LAGGED direction rate
+and moving magnetization. Its first two runs stopped at startup because the
+fixture had omitted registration of the prescribed magnetic history. After
+registering the interval between the two field levels and initializing the
+required committed GC velocity, the moving case stopped at the step-12
+deposit (ratio −0.11126), and the rest case stopped at the step-27 deposit.
+Independent field replays reproduced both stops. This option fails the
+candidate test for closing the native gate.
+
+The identified transfer term narrows the remaining question to the origin
+of the parallel electric fluctuations. For native mode $(15,1,1)$ over
+steps 1–12, the longitudinal and transverse parts of the grid field along
+the launch axis had RMS amplitudes $1.26\times10^{-4}$ and
+$6.86\times10^{-5}$ in units of $|B_0|$ with $c=1$. These four recorded
+modes sample only part of the field. Attribution of particle work to the
+longitudinal and transverse fields requires their correlations with the
+particle response over the full grid. A solver correction still needs
+that evidence and a passing 32-step native run with the original deck.
+
+[Local campaign and reproduction](../../../test_output/gc_pic/stage0-intrinsic.msycUzpj/README.md) ·
+[Machine-readable comparison](../../../test_output/gc_pic/stage0-intrinsic.msycUzpj/comparison.json) ·
+[Diagnostic equations and commands](../../../test/srcGCUniformOscillation/README.md#diagnosing-electron-parallel-heating-and-the-gc-validity-guard)
+
+The [proposed repair and test sequence](SW1_HEATING_REPAIR_PROPOSAL.md)
+starts with matched native full-orbit and GC electron runs and a full-grid
+electric-work measurement. The Jacobian stop is specific to GC. Whether
+the current AMPS all-full-orbit path exhibits the wind heating remains open.
+
+### SW-1 upstream heating repair experiment
+
+The 45° uniform moving plasma heats in both the GC-electron solver and an AMPS build with the GC model compiled out. At 16 markers/species/cell, seed 101 and the original timestep, the GC scalar parallel temperature rose 67.16% by step 12 and the native predictor stopped on step 13. Full-orbit electrons rose 122.35% by step 12 and 539.99% by step 32. The full-orbit calculation measures the variance of v·b at each particle's current local B. A different perpendicular draw gave 122.36% and 540.11% in the GC-capable full-orbit dispatch. Through 32 steps the moving full-orbit temperature histories on the two separately compiled paths agreed within 4.3×10⁻¹⁰ of launch temperature. Their strict per-rank bitwise comparison failed. Both produced identical initial fingerprints, then at least one traversal fingerprint differed at step 1. These measurements apply to the local AMPS revision and overlay. [Compile-disabled comparison](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/equivalence-moving.json)
+
+At the common physical time of 12 original steps the full-orbit moving results were +92.08% at Δt/8 and +92.48% at Δt/16. The paired rest runs were −4.77% and −4.75%. The original grid has λ_De/h = 0.00847. These measurements establish persistent moving-frame excess on this grid. They leave electron-time and spatial convergence for the cluster study.
+
+**Local candidate rejected.** At the original 16 markers the opt-in CIC-balanced load suppressed each species' launch thermal current on all eight cell corners. For seed 101 it reduced the step-12 rise to 55.64%, followed by the same step-13 predictor stop. For seed 203, at step 8 the moving increase fell from 25.67% to 21.17%; the quiet arm stopped on step 14. More independent markers had a much larger effect on the short horizon. With a common counter stride, 16 / 64 / 256 markers gave +25.35% / +6.00% / +1.48% at step 8 for seed 101, and +24.81% / +6.15% / +1.50% for seed 203. A 256-marker arm needs 8,388,608 particles in the physical domain. The first four attempts exhausted the 600,000-slot per-rank buffer. The reruns used 2,700,000 slots per rank and the same physical inputs. Eight steps do not qualify a 32-step or application horizon. [Measured histories and receipts](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/README.md)
+
+**Charge diagnostic fails at periodic boundaries.** The complete spectral particle-work witness gives +62.51 percentage points of longitudinal electric work, +6.47 transverse, +0.88 nonuniform curl-null and +0.41 uniform through native step 12. Independent species deposition reproduced their total velocity current plus magnetization in the solver. At step 1 the production centre charge differed from the independent species sum on all 3,784 physical cells adjacent to the periodic wrap. The maximum difference was 0.00878045 in NORM charge-density units on both one and four ranks. The interior maximum was below 1.7×10⁻¹⁶. The two-push Gauss ledger using the independently deposited charge closed within 7.6×10⁻¹⁶ on the four-rank moving run. Using this physical charge gave +303.84 percentage points of charge-supported longitudinal work through step 12. The corresponding defect and midpoint-storage contribution together was approximately −241.33 points. Earlier numbers derived from the production charge inherit its boundary error. Gauss relocation was disabled throughout this experiment. This diagnostic defect and the heating require separate tests. [Species ledger](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/ledger-native-moving/continuity-audit.json) · [Production charge exchange](../pic_field_solver_ecsim.cpp)
+
+The closest published full-orbit FLEKS example measured momentum loss in an initially uniform solar wind. A comoving current with one smoothing pass suppressed it. An AMPS test should measure the charge carried by flow on the actual current corners and its signed field work before adopting that approximation. Qualification of the native moving case, cluster grid and timestep pairs, long upstream accuracy and the driven bounded wake remains open. [Published comparison](https://doi.org/10.1016/j.cpc.2026.110408) · [AMPS comparison design](SW1_HEATING_REPAIR_PROPOSAL.md#published-fast-flow-control-and-the-amps-experiment)
+
+On the final fixture the registered periodic suite recorded **10 PASS and 1 ERROR**. The sole ERROR was the native 32-step moving smoke at the GC predictor. The signed-wave even/odd ratio was 5.91×10⁻⁵ and the half-amplitude discrepancy was 5.86×10⁻⁵, both within the original 10⁻³ limit. The bounded suite passed with an absorbing sphere on one and four ranks and the empty-box control on four ranks. All 23 reference, closure and grid-analysis unit checks passed. The 24-case shared-solver regression was outside this fixture-only change. [Periodic nightly receipt](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/nightly-final/results.jsonl) · [Bounded receipt](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/bounded-final/result.json) · [Unit controls](../../../test_output/gc_pic/sw1-heating-repair.ybjxN4CG/final-unit-tests.log)
+
+### Periodic centre charge and the SW-1 moving-frame retest
+
+ECSIM now folds both exterior centre planes onto their opposite physical planes, independently in all three coordinates. Its halo first sums distinct charge deposits and then publishes the sum to the replicas. The periodic charge operation exchanges one double per participating centre. The one- and four-rank registered two-push checks both pass. On four ranks the first-step maximum over the complete box changed from 0.00878045 to 1.63×10⁻¹⁶ in NORM density units. The production-charge Gauss ledger closed within 1.81×10⁻¹⁵ over the 12 completed moving steps. The native GC moving run still heated by 67.16% at step 12 and stopped at the step-13 predictor. These runs used the original 45° moving deck with particle relocation disabled. [Four-rank charge and current ledger](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/native-moving-4r/continuity.json) · [Temperature and guard](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/native-moving-4r/intrinsic.json)
+
+At step 32 of the unfiltered, full-orbit moving control the parallel temperatures of the electrons and ions rose by 540% and 624%, and the mean wind speed fell by 7.49%. In the periodic full-orbit pilot with FLEKS-style local comoving current and one explicit-current smoothing pass, two moving seeds retained the mean wind speed to within 0.00042% and the ions heated by 2.76–2.88%. The electrons cooled by 12.73–12.81% in motion and by 12.60–12.74% at rest, exceeding the proposed 5% temperature allowance. The seed-101 stationary control lost 5.789×10⁻⁴ in total NORM energy through the difference between the Maxwell current and the particle current. Independent particle and integer-field records reproduce that work. The pilot uses the AMPS production full-orbit field and mover kernels in an isolated fixture. Scientific qualification for the hybrid solver and for bounded flows remains open. [Run comparison, budgets and reproduction](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/README.md)
+
+The shared uniform-oscillation benchmark passed in SI and NORM on both one and four ranks. All four 200-step analytical electric-field errors were below 3.08×10⁻¹³ relative. The SW-1 application driver currently requires NORM. Using physical light speed at the same solar-wind inputs would change cΔt/h from 5 to about 187. An SI similarity run at matched dimensionless coefficients would be required to measure sensitivity to the unit path in SW-1 itself. [Uniform-oscillation results](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/field-solver/lane-6/ecsim-uniform-oscillation/summary.json)
+
+In the moving full-orbit comoving-current pilot, increasing the loading from 16 to 64 markers per species per cell with the same counter stride reduced the step-32 electron cooling from 12.76% to 3.49% and ion heating from 2.66% to 0.63%. With the original 16-marker stream, a tenfold tighter GMRES target changed both full-orbit temperature histories by less than 9×10⁻¹³ percentage points. The native GC tolerance control still heated by 67.16% before the same step-13 guard, with B*∥/|B| = −0.06493. The passive charge, particle work, current change and loading checks distinguish finite-marker excitation and numerical energy transfer from Krylov stopping error at this operating point. [Matched count and tolerance controls](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/attribution/progress.json)
+
+The periodic nightly cases completed with **12 PASS, 1 ERROR**. The single error is the native moving GC guard. Both new charge cases, both short filter cases and the signed-wave linearity check passed. The periodic runner was called directly and its case times totaled 68.3 minutes while the other suites were active. This campaign does not establish a pass of the registered 40-minute outer timeout. The bounded runner passed its sphere and empty-domain controls, and all 23 reference, closure and grid unit checks passed. [Periodic results](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/nightly/results.jsonl) · [Bounded results](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/bounded/result.json) · [Unit checks](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/unit.log)
+
+The separate 32-step hybrid run with the existing matched field filter passed its completed-step charge, current and work checks. Electron parallel temperature rose 106.31% in the moving frame and fell 4.27% at rest. Thus the passing work and charge checks coexist with excessive moving-frame heating. The 64-marker full-orbit local-current experiment at rest cooled the electrons by 3.45% and the ions by 0.017%. It remains a single-seed short-window result for the candidate scheme. [Filtered GC temperatures](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/filtered-moving-4r/intrinsic.json) · [Moving and rest particle-count comparisons](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/attribution/results.json)
+
+### Full-orbit Maxwell current integration, December 4, 2026
+
+All 26 shared field-solver Table targets passed on the preceding periodic-charge repair,
+including the three reconnection variants, fast-wave and const-field-bc. This count
+comes from all reference diff files, including bracketed suffixes. The separately
+registered moving GC screen still reached the predictor validity error at step 13.
+[Shared regression results](../../../test_output/gc_pic/sw1-periodic-charge.MpwNsWLg/field-solver/results.tsv)
+
+The production full-orbit source now supports an opt-in smoothed comoving current.
+The earlier 32-step temperature results are from an independent replicated-grid pilot.
+The first linked production attempt stopped before the first solve because a CPU build
+defines the CUDA mode macro to OFF. The guard now checks its value. Compiling with GC
+disabled also exposed two misplaced header includes. All three corrected builds linked. Two-step current regressions passed on one and four
+ranks, with signed-work discrepancies below 3.8e-19. The one-rank instrumented and
+four-rank GC-disabled 32-step moving controls reproduced the pilot at 16 particles per
+species per cell. Electron parallel temperature changed by −12.81%, outside the 5%
+short-run screen, and ion parallel temperature by +2.76%. The one-rank integer-energy
+change agreed with the signed integrated current work to 5.9e-17 in normalized units.
+The final wind and regression counts follow below.
+[Production contract](../../../test_output/gc_pic/production-comoving.uWccq95w/contract.md)
+
+The 64-marker four-rank moving run on the production current passed the 32-step
+temperature screen. Electron parallel temperature changed by −3.494%, ion parallel
+temperature by +0.626%, and mean ion wind speed by −0.0000821%. The independent
+linear residual was at most 9.867e-13. The final particle-plus-field energy change
+agreed with the signed current work to 1.61e-16 in normalized energy. Two 16-marker
+moving seeds cooled the electrons by 12.73% and 12.81%. All four active-source,
+200-step homogeneous analytical oscillators passed in NORM/SI on one/four ranks.
+The bounded baseline with sphere contacts on one and four ranks and an empty
+four-rank box also passed. The production comoving option itself refuses a bounded
+mesh or active GC electrons.
+[Wind comparisons](../../../test_output/gc_pic/production-comoving.uWccq95w/interim-0323.json) ·
+[Analytical controls](../../../test_output/gc_pic/production-comoving.uWccq95w/README.md)
+
+At 03:34 CST the 13 moving/rest comparisons had finished. All met the numerical
+agreement limits against the independent current pilot. In the matched 64-marker
+moving run, the production laboratory current produced +322.21% electron and
++361.00% ion parallel temperature change, and −3.8810% mean ion wind speed. With
+the comoving current at rest, the 64-marker changes were −3.45% and −0.017%.
+The modern and legacy current-source regressions each passed on one and four ranks.
+The periodic GC suite recorded 12 PASS and the reproduced moving predictor ERROR.
+The 26-target shared Table repeat was interrupted by SIGTERM after the homogeneous
+oscillator passed. Six in-progress and 19 unstarted targets had no verdict.
+[Complete wind results](../../../test_output/gc_pic/production-comoving.uWccq95w/wind-results.json) ·
+[Regression record](../../../test_output/gc_pic/production-comoving.uWccq95w/regression-status.json)

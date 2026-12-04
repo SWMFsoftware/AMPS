@@ -4,6 +4,7 @@
 #include "ecsim/gc_magnetization.h"
 #include "ecsim/particle_units.h"
 #include "ecsim/spatial_filter.h"
+#include "ecsim/comoving_current.h"
 #include "filter_case_input.h"
 #include <array>
 #include <charconv>
@@ -48,6 +49,10 @@ inline std::array<long double,3> firstCurrent{};
 inline std::mutex pushLock;
 inline std::vector<Index> modes;
 inline FILE* fieldFile=nullptr;
+inline FILE* intrinsicFile=nullptr;
+// Extensive impulse and work about the launch mean for the five parallel
+// force components. Reduced once per completed push, in particle code units.
+inline std::array<long double,10> parallelWork{};
 inline int markersPerCell=defaultMarkersPerCell, counterStride=512;
 inline bool closure=false, terminalFields=false, antitheticParallel=false, combinedFilter=false;
 constexpr bool periodicScreen=_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_;
@@ -326,6 +331,9 @@ void RegisterScreenSphere() {
   absorbingBody->localResolution=nullptr;
 }
 
+#include "sw1_heating.h"
+#include "sw1_continuity.h"
+
 void Load() {
   const Complex I(0,1), omega(frequency,decay);
   const double kx=2*pi/(cells[0]*h);
@@ -353,6 +361,13 @@ void Load() {
       muDraw[p]=-std::log(Uniform(key+24*p+12));
       muMean+=muDraw[p]/markersPerCell;
     }
+    CornerBasis basis;
+    if (quietCIC) {
+      BalanceThermalCurrent(key,basis,ionVelocity,electronVelocity);
+      // The constant is part of the projected basis. The old sample means
+      // were computed before projection and must not be subtracted again.
+      parallelMean=0; average={};
+    }
     // Gram-Schmidt on centred sample columns whitens the 3x3 pressure
     // tensor in each cell. The GC load has a scalar parallel variance
     // and a perpendicular energy <mu |B|> = m_e v_te^2.
@@ -376,6 +391,9 @@ void Load() {
       for (int p=0;p<markersPerCell;++p) ionVelocity[p][d]/=std::sqrt(variance);
     }
     Check(pVariance>0 && muMean>0,"application screen: degenerate electron thermal load");
+    std::array<LoadColumn,2> perpendicular;
+    if (fullOrbitElectrons) PerpendicularLoad(key,electronVelocity,pVariance,muDraw,basis,perpendicular);
+    if (quietCIC) CheckQuietCell(key,cell,ionVelocity,electronVelocity,pVariance,perpendicular);
     const auto electron=FS::Units::ParticleChargeMass(species[0]);
     for (int p=0;p<markersPerCell;++p) {
       double x[3];
@@ -408,14 +426,94 @@ void Load() {
       // initial effective drift vector. The production GC mover reads
       // the invariants and computes its own field response.
       for (int d=0;d<3;++d) v[d]=flow[d]+(vParallel-Dot(flow,axis))*axis[d];
+      if (fullOrbitElectrons) {
+        // axis lies in x-z. e_y and b cross e_y span the plane normal to B.
+        v[1]+=vt[0]*perpendicular[0][p];
+        v[0]-=vt[0]*axis[2]*perpendicular[1][p];
+        v[2]+=vt[0]*axis[0]*perpendicular[1][p];
+        PB::InitiateParticle(x,v.data(),nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
+        continue;
+      }
       const long ptr=PB::InitiateParticle(x,v.data(),nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
       auto* data=PB::GetParticleDataPointer(ptr);
       const double mu=electron.mCode*vt[0]*vt[0]/b0*muDraw[p]/muMean;
       PB::SetVParallel(vParallel,data);
       PB::SetVNormal(std::sqrt(2*mu*b0/electron.mCode),data);
       PB::SetMagneticMoment(mu,data);
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+      // D34 needs the previous GC transport velocity for its moving
+      // magnetization. At startup evaluate the polarization-free response
+      // on the two analytically prescribed magnetic levels and E^0, as in
+      // the GCV-10 direction-history fixture. For the unperturbed SW-1
+      // smoke this reduces to v_parallel b + E x B/|B|², with db/dt=0.
+      namespace GI=PIC::GYROKINETIC::Implicit;
+      FS::Magnetization::Stencil stencil;
+      FS::Magnetization::BuildStencil(x,node,stencil,species[0]);
+      double b[3],prior[3],gradient[3][3],e[3],rate[3],midParallel,transport[3];
+      FS::Magnetization::Gather(stencil,FS::CurrentBOffset,b,gradient);
+      FS::Magnetization::Gather(stencil,FS::PrevBOffset,prior,nullptr);
+      FS::GetGCElectricField(e,x,node,FS::CurrentEOffset);
+      GI::cResponse response;
+      Check(GI::ComputeTangentDirectionRate(b,prior,dt,rate)==GI::Status::Success &&
+          GI::ComputeImplicitResponse(b,gradient,vParallel,mu,electron.qCode,electron.mCode,
+            dt,FS::theta,nullptr,false,response,rate)==GI::Status::Success,
+          "application screen: invalid initial lagged GC response");
+      GI::Evaluate(response,e,midParallel,transport);
+      PIC::GYROKINETIC::Dbdt::CommitGCVelocity(data,transport);
+#endif
     }
   });
+}
+
+#ifndef AMPS_SW1_PURE_ORBIT
+void MeasureParallelWork(long ptr,const double* position,const double* mid,const Block* block,
+                         double weight,double q,double mass) {
+  // At RecordPush the old invariants still reside in the marker, B^n is the
+  // previous buffer, and mid is the actual velocity used by the field solve.
+  // The GC response gives b·mid = v_parallel,mid and
+  //   m Delta v_parallel / dt = q H·E_theta - mu H·grad|B| - m v_old H·sdot,
+  //   H = B*/B*par. Split the electric force into the uniform initial E,
+  //   the fluctuating E along b, and the remaining (H-b) contribution.
+  // Re-gather fields through the same particle-facing operator (raw or F).
+  // Compare with the measured stored velocity at the next state offline.
+  namespace GI=PIC::GYROKINETIC::Implicit;
+  Vec x{position[0],position[1],position[2]},b{},e{},rate{};
+  double grad[3][3];
+  auto* node=const_cast<Block*>(block); // AMPS gather API takes a mutable block handle.
+  FS::GetGCMagneticFieldAndGradient(b.data(),grad,x.data(),node,FS::PrevBOffset);
+  FS::GetGCElectricField(e.data(),x.data(),node,FS::OffsetE_HalfTimeStep);
+  GI::cLocalGeometry g;
+  Check(GI::ComputeLocalGeometry(b.data(),grad,g)==GI::Status::Success,"application screen: invalid push work geometry");
+  auto* marker=PB::GetParticleDataPointer(ptr);
+  const double v=PB::GetVParallel(marker),mu=PB::GetMagneticMoment(marker);
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  PIC::GYROKINETIC::Dbdt::ReadPreparedDirectionRate(marker,rate.data());
+#endif
+  Vec star{};
+  double denominator=0,midParallel=0;
+  for (int d=0;d<3;++d) {
+    star[d]=b[d]+mass*v/q*g.curl_b[d];
+    denominator+=g.b[d]*star[d];
+    midParallel+=g.b[d]*mid[d];
+  }
+  Check(denominator>0,"application screen: push work sampled a different GC state");
+  std::array<long double,5> force{};
+  for (int d=0;d<3;++d) {
+    const double H=star[d]/denominator;
+    force[0]+=q*g.b[d]*electric[d];
+    force[1]+=q*g.b[d]*(e[d]-electric[d]);
+    force[2]+=q*(H-g.b[d])*e[d];
+    force[3]-=mu*H*g.grad_absB[d];
+    force[4]-=mass*v*H*rate[d];
+  }
+  const double peculiar=midParallel-Dot(flow,axis);
+  std::lock_guard<std::mutex> lock(pushLock);
+  if (!workGrid.empty()) ScatterParallelForce(position,g.b,weight*q,midParallel);
+  for (int j=0;j<5;++j) {
+    const long double impulse=dt*weight*force[j];
+    parallelWork[j]+=impulse;
+    parallelWork[5+j]+=impulse*peculiar;
+  }
 }
 
 void FirstPush(std::uint64_t deposit,Obs::PushKind kind,long ptr,int spec,const double* x,const double* mid,const Block* node) {
@@ -423,12 +521,23 @@ void FirstPush(std::uint64_t deposit,Obs::PushKind kind,long ptr,int spec,const 
   // The first step also scores the integrated current. In the periodic
   // integral curl(M) drops out, whereas the modal comparison below
   // records only the velocity current and needs the separate J_M.
-  if (step!=1 && !closure) return;
+  if (step!=1 && !closure && !intrinsicFile && !fullOrbitElectrons) return;
   Check(deposit==solveDeposit && deposit!=0,"application screen: push/solve deposit mismatch");
   const int s=(spec==species[0] ? 0 : 1);
-  Check(spec==species[s] && (kind==Obs::PushKind::GuidingCenter)==(s==0),"application screen: mover dispatch mismatch");
+  Check(spec==species[s] && (kind==Obs::PushKind::GuidingCenter)==(s==0 && !fullOrbitElectrons),"application screen: mover dispatch mismatch");
   const auto unit=FS::Units::ParticleChargeMass(spec);
   const double weight=node->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(PB::GetParticleDataPointer(ptr));
+  if (fullOrbitElectrons && s==0) {
+    Vec position{x[0],x[1],x[2]},e{};
+    FS::GetGCElectricField(e.data(),position.data(),const_cast<Block*>(node),FS::OffsetE_HalfTimeStep);
+    std::lock_guard<std::mutex> lock(pushLock);
+    orbitWork+=weight*unit.qCode*dt*(mid[0]*e[0]+mid[1]*e[1]+mid[2]*e[2]);
+  }
+  if (!Continuity::grid.empty()) {
+    std::lock_guard<std::mutex> lock(pushLock);
+    Continuity::Scatter(x,s,weight*unit.qCode,mid);
+  }
+  if (intrinsicFile && s==0) MeasureParallelWork(ptr,x,mid,node,weight,unit.qCode,unit.mCode);
   if (step==1) {
     std::lock_guard<std::mutex> lock(pushLock);
     for (int d=0;d<3;++d) firstPush[3*s+d]+=static_cast<long double>(unit.qCode*weight)*mid[d];
@@ -1014,6 +1123,13 @@ void CheckReturnedSolve() {
       residual-=mass;
       bound+=1024*epsilon*std::abs(beta)*filtered.majorant[index]+2*epsilon*(scale+std::abs(mass));
     }
+    if (!Continuity::grid.empty()) {
+      // x is the returned physical linear-solver unknown, before storage
+      // as E_(n+theta). Save b-Ax with its sign in the same NORM units.
+      double* values=Continuity::Row(RowIndex(row));
+      values[Continuity::Unknown+row->iVar]=solution[i];
+      values[Continuity::Residual+row->iVar]=static_cast<double>(residual);
+    }
     const long double upper=std::abs(residual)+bound;
     local[0]+=upper*upper;
     local[1]+=static_cast<long double>(rhs[i])*rhs[i];
@@ -1158,18 +1274,32 @@ void RecordTerminalField() {
 struct MarginMinimum {
   double ratio=std::numeric_limits<double>::infinity();
   Vec location{};
+  Vec factors{};   // stored v_parallel at this gather, |B|, b dot curl b
   long long calls=0;
 };
 inline std::array<MarginMinimum,2> minima;
 
-void ObserveMargin(Obs::MarginSite site,const double* x,double ratio) {
+void ObserveMarginDetail(Obs::MarginSite site,const double* x,double ratio,double vpar,double absB,double tau) {
   std::lock_guard<std::mutex> lock(pushLock);
+  if (ratio<=0 && intrinsicFile) {
+    // The mover/deposit exits immediately after a nonpositive response.
+    // Emit on this rank, before any collective or end-of-step diagnostics.
+    std::fprintf(stderr,"SW1_GUARD_FAILURE %d %s %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
+        step,site==Obs::MarginSite::Deposit ? "deposit" : "predictor",PIC::ThisThread,
+        ratio,vpar,absB,tau,x[0],x[1],x[2]);
+    std::fflush(stderr);
+  }
   auto& minimum=minima[static_cast<int>(site)];
   ++minimum.calls;
   if (ratio<minimum.ratio) {
     minimum.ratio=ratio;
     std::copy_n(x,3,minimum.location.begin());
+    minimum.factors={vpar,absB,tau};
   }
+}
+
+void ObserveMargin(Obs::MarginSite site,const double* x,double ratio) {
+  ObserveMarginDetail(site,x,ratio,0,0,0);
 }
 
 void ReportMargin(Obs::MarginSite site,std::uint64_t generation) {
@@ -1183,14 +1313,21 @@ void ReportMargin(Obs::MarginSite site,std::uint64_t generation) {
   Check(calls>0 && std::isfinite(winner.ratio),"application screen: missing GC margin samples");
   MPI_Bcast(sample.location.data(),3,MPI_DOUBLE,winner.rank,MPI_GLOBAL_COMMUNICATOR);
   const double y=std::remainder(sample.location[1],h*cells[1]);
-  if (!PIC::ThisThread) std::printf("SW1_SEAM_MARGIN %d %s %llu %lld %.17g %.17g %.17g %.17g %.17g\n",
+  if (intrinsicFile) {
+    MPI_Bcast(sample.factors.data(),3,MPI_DOUBLE,winner.rank,MPI_GLOBAL_COMMUNICATOR);
+    if (!PIC::ThisThread) std::printf("SW1_GUARD_MIN %d %s %llu %lld %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
+        step,site==Obs::MarginSite::Deposit ? "deposit" : "predictor",static_cast<unsigned long long>(generation),
+        calls,winner.ratio,sample.factors[0],sample.factors[1],sample.factors[2],
+        sample.location[0],sample.location[1],sample.location[2]);
+  }
+  if (filterArm=="seam-y" && !PIC::ThisThread) std::printf("SW1_SEAM_MARGIN %d %s %llu %lld %.17g %.17g %.17g %.17g %.17g\n",
       step,site==Obs::MarginSite::Deposit ? "deposit" : "predictor",static_cast<unsigned long long>(generation),
       calls,winner.ratio,sample.location[0],sample.location[1],sample.location[2],std::abs(y)/h);
   sample=MarginMinimum{};
 }
 
 void ObserveSolve(Obs::Stage stage,std::uint64_t deposit) {
-  if (Obs::ObserveMargin && stage==Obs::Stage::DepositComplete) ReportMargin(Obs::MarginSite::Deposit,deposit);
+  if ((Obs::ObserveMargin || intrinsicFile) && stage==Obs::Stage::DepositComplete) ReportMargin(Obs::MarginSite::Deposit,deposit);
   if (closure) {
     if (stage==Obs::Stage::BeforeAssembly) {
       const double tn=(step-1)*dt;
@@ -1220,7 +1357,7 @@ void ObserveSolve(Obs::Stage stage,std::uint64_t deposit) {
   if (stage!=Obs::Stage::AfterSolve) return;
   CheckReturnedSolve();
   if (closure && combinedFilter && step==1) CheckFilteredDiagonal();
-  if (step==1 || closure) solveDeposit=deposit;
+  if (step==1 || closure || intrinsicFile || fullOrbitElectrons) solveDeposit=deposit;
   const std::size_t bins=modes.size();
   constexpr int modalTerms=24;
   std::vector<long double> local(modalTerms*bins+3),global(local.size());
@@ -1252,6 +1389,16 @@ void ObserveSolve(Obs::Stage stage,std::uint64_t deposit) {
         const int offset=dx+3*dy+9*dz;
         const auto* e=solvedE.data()+3*CellID({x[0]+shift[dx],x[1]+shift[dy],x[2]+shift[dz]});
         for (int a=0;a<3;++a) for (int d=0;d<3;++d) current[a]+=static_cast<long double>(mass[9*offset+3*a+d])*e[d];
+    }
+    if (!Continuity::grid.empty()) {
+      double* row=Continuity::Row(x);
+      const auto* data=node->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k))->GetAssociatedDataBufferPointer();
+      Check(FS::Magnetization::CornerCurrentOffset>=0,"SW-1: absent magnetization ledger");
+      const auto* jm=reinterpret_cast<const double*>(data+FS::Magnetization::CornerCurrentOffset);
+      for (int d=0;d<3;++d) {
+        row[Continuity::Magnetization+d]=jm[d];
+        row[Continuity::Assembled+d]=static_cast<double>(current[d]);
+      }
     }
     for (int d=0;d<3;++d) local[modalTerms*bins+d]+=current[d];
     const auto* e=solvedE.data()+3*CellID(x);
@@ -1294,6 +1441,13 @@ void State() {
   // intrinsic GC perpendicular energy, diagnostic particle energy and
   // the three off-diagonal second moments. All sums are extensive.
   long double local[2*count]{},total[2*count]{};
+  // Independent first and second moments of the scalar stored by the GC
+  // mover. Subtract the known launch mean before squaring to keep the
+  // reduction well scaled. The offline scorer cross-checks this total
+  // against the within-cell and cell-bulk variances on all ranks.
+  const long double vref=Dot(flow,axis);
+  std::array<long double,3> intrinsic{};
+  std::array<long double,2> orbitMoments{};
   double maxima[4]{},globalMax[4]{};
   const auto* populationOption=std::getenv("AMPS_SCREEN_GC_POPULATION");
   const bool population=populationOption && std::strcmp(populationOption,"1")==0;
@@ -1322,6 +1476,20 @@ void State() {
     const double charge=row[FS::netChargeNewIndex];
     const double midpoint=step==0 ? charge : 0.5*(charge+previousRho.at(rho.size()));
     rho.push_back(charge);
+    if (!workGrid.empty()) {
+      double* record=workGrid.data()+workColumns*CellID(x);
+      const auto* mid=Corner(node,i,j,k)+FS::OffsetE_HalfTimeStep/sizeof(double);
+      for (int d=0;d<3;++d) {
+        record[6+d]=mid[d]-electric[d];
+        record[9+d]=e[d]-electric[d];
+      }
+      record[12]=midpoint;
+      if (!Continuity::grid.empty()) {
+        auto* ledger=Continuity::Row(x);
+        std::copy_n(e,3,ledger+Continuity::IntegerE);
+        ledger[Continuity::DepositedCharge]=charge;
+      }
+    }
     maxima[0]=std::max(maxima[0],std::abs(row[FS::divEIndex]-4*pi*midpoint));
     maxima[1]=std::max(maxima[1],std::abs(charge));
     // The centre-to-corner divergence uses the same four-point face
@@ -1348,16 +1516,19 @@ void State() {
           e[0]-electric[0],e[1]-electric[1],e[2]-electric[2],b[0]-b0*axis[0],b[1]-b0*axis[1],b[2]-b0*axis[2]);
 
     const int cell=i+blockCells[0]*(j+blockCells[1]*k);
+    long double cellWeight=0,cellMean=0,cellM2=0;
+    long long cellElectrons=0;
     for (long ptr=node->block->FirstCellParticleTable[cell];ptr!=-1;ptr=PB::GetNext(ptr)) {
       auto* particle=PB::GetParticleDataPointer(ptr);
       const int spec=PB::GetI(particle), s=(spec==species[0] ? 0 : 1);
       const auto unit=FS::Units::ParticleChargeMass(spec);
       const double weight=node->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(particle);
+      if (!Continuity::grid.empty()) Continuity::Scatter(PB::GetX(particle),s,weight*unit.qCode,nullptr);
       if (absorbingBody) Check(DistanceSquared(PB::GetX(particle))>=sphereRadius*sphereRadius,
           "application screen: surviving marker inside the absorbing sphere");
       Vec velocity{};
       double perpendicular=0;
-      if (s==0) {
+      if (s==0 && !fullOrbitElectrons) {
         // Monitor intrinsic GC moments along the local B. The effective
         // mean here is parallel streaming plus the electric drift. The
         // first-solve current audit uses the complete mover response.
@@ -1370,6 +1541,21 @@ void State() {
         Check(magnitude>0 && std::isfinite(magnitude),"application screen: invalid GC magnetic sample");
         const auto drift=Cross(efield,field);
         const double vParallel=PB::GetVParallel(particle);
+        if (intrinsicFile) {
+          // Weighted Welford update for M2_c=sum w(v_parallel-u_c)^2.
+          // Using marker weights gives the population variance even when
+          // migration changes the number of markers in a cell. Empty cells
+          // carry zero weight and have no velocity contribution.
+          const long double w=weight,dv=static_cast<long double>(vParallel)-vref;
+          const long double delta=dv-cellMean;
+          cellWeight+=w;
+          cellMean+=w/cellWeight*delta;
+          cellM2+=w*delta*(dv-cellMean);
+          ++cellElectrons;
+          intrinsic[0]+=w;
+          intrinsic[1]+=w*dv;
+          intrinsic[2]+=w*dv*dv;
+        }
         if (population) {
           const Vec curlB{gradient[1][2]-gradient[2][1],gradient[2][0]-gradient[0][2],gradient[0][1]-gradient[1][0]};
           const double tau=Dot(field,curlB)/(magnitude*magnitude);
@@ -1397,7 +1583,16 @@ void State() {
         for (int d=0;d<3;++d) velocity[d]=vParallel*field[d]/magnitude+drift[d]/(magnitude*magnitude);
         perpendicular=PB::GetMagneticMoment(particle)*magnitude;
       }
-      else PB::GetV(velocity.data(),particle);
+      else {
+        PB::GetV(velocity.data(),particle);
+        if (s==0) {
+          double position[3];
+          PB::GetX(position,particle);
+          const long double v=OrbitParallel(velocity,position,node)-vref;
+          orbitMoments[0]+=weight*v;
+          orbitMoments[1]+=weight*v*v;
+        }
+      }
       if (seam && s==1) {
         // sum(w), sum(w v), sum(w |v|^2). Subtract the local barycentric
         // speed squared offline to distinguish thermal spread from drag.
@@ -1420,7 +1615,23 @@ void State() {
       a[13]+=weight*velocity[0]*velocity[2];
       a[14]+=weight*velocity[1]*velocity[2];
     }
+    if (intrinsicFile) std::fprintf(intrinsicFile,"%d %d %lld %.17Le %.17Le %.17Le\n",step,CellID(x),
+        cellElectrons,cellWeight,cellWeight>0 ? cellMean+vref : 0.L,cellM2);
   });
+  if (intrinsicFile) {
+    Check(!std::ferror(intrinsicFile) && std::fflush(intrinsicFile)==0,"application screen: cannot flush GC cell moments");
+    MPI_Allreduce(MPI_IN_PLACE,intrinsic.data(),3,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    if (!PIC::ThisThread) std::printf("SW1_INTRINSIC %d %.17Le %.17Le %.17Le %.17Le\n",
+        step,vref,intrinsic[0],intrinsic[1],intrinsic[2]);
+  }
+  if (!workGrid.empty()) WriteWorkGrid();
+  if (!Continuity::grid.empty()) Continuity::FinishFrame();
+  if (fullOrbitElectrons) {
+    MPI_Allreduce(MPI_IN_PLACE,orbitMoments.data(),2,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    MPI_Allreduce(MPI_IN_PLACE,&orbitWork,1,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    if (!PIC::ThisThread) std::printf("SW1_ORBIT %d %.17Le %.17Le %.17Le\n",step,orbitMoments[0],orbitMoments[1],orbitWork);
+    orbitWork=0;
+  }
   if (population) {
     long long totals[8]{};
     MPI_Allreduce(marginCounts,totals,8,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
@@ -1476,13 +1687,20 @@ void State() {
   }
 }
 
-#if __has_include("sw1_induction.h")
+#if !defined(AMPS_SW1_PURE_ORBIT) && __has_include("sw1_induction.h")
 int RunSW1PrescribedInduction(const char* induced);
 #endif
 
+#endif // GC-capable observers
+
 int Run(int argc,char** argv) {
+#ifndef AMPS_SW1_PURE_ORBIT
   static_assert(_PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_ &&
       _PIC_GC_BM_PAIR_MODE_==_PIC_GC_BM_PAIR_MODE__S2_CENTRE_,"application screen requires S2 NORM");
+#else
+  static_assert(_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_OFF_ &&
+      _PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_,"pure orbit control requires GC disabled");
+#endif
   PIC::InitMPI();
   std::ifstream input("application-screen.params");
   std::string schema,frame;
@@ -1492,7 +1710,9 @@ int Run(int argc,char** argv) {
   Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2"),
       "application screen: invalid packet schema");
   closure=schema=="AS_PERIODIC_2";
-  if (closure) FS::Magnetization::KeepMagnetizationCurrent=true;
+#ifndef AMPS_SW1_PURE_ORBIT
+  if (closure || OptionalInteger("AMPS_SCREEN_WORK_GRID",0)==1) FS::Magnetization::KeepMagnetizationCurrent=true;
+#endif
   markersPerCell=OptionalInteger("AMPS_SCREEN_MARKERS_PER_SPECIES",defaultMarkersPerCell);
   Check(markersPerCell==16 || markersPerCell==64 || markersPerCell==256,"application screen: unsupported marker count");
   counterStride=OptionalInteger("AMPS_SCREEN_COUNTER_STRIDE",markersPerCell==16 ? 512 : 8192);
@@ -1626,9 +1846,28 @@ int Run(int argc,char** argv) {
   Check(PIC::nTotalSpecies==2 && species[0]>=0 && species[1]>=0,"application screen: expected electrons and protons");
   PIC::MolecularData::SetMass(PIC::MolecularData::GetMass(species[1])/100,species[0]);
   PIC::Mover::Init();
-  PIC::GYROKINETIC::SetGuidingCenterSpecies(species[0],true);
+  const int orbit=OptionalInteger("AMPS_SCREEN_FULL_ORBIT",0);
+  gyrophaseStream=OptionalInteger("AMPS_SCREEN_GYROPHASE",0);
+  Check((orbit==0 || orbit==1) && gyrophaseStream>=0,"SW-1: invalid electron model or gyrophase stream");
+  fullOrbitElectrons=orbit==1;
+  // Exercise the production startup API in either the mixed-capability or
+  // compiled-out binary. The solver itself checks the actual species flags.
+  if (OptionalInteger("AMPS_SCREEN_COMOVING_CURRENT",0)==1)
+    FS::ComovingCurrent::Configure(FS::ComovingCurrent::Mode::LocalSmoothed);
+  if (fullOrbitElectrons) Check(periodicScreen && !closure && !combinedFilter && !absorbingBody && amplitude==0 &&
+      !std::getenv("AMPS_SCREEN_GC_POPULATION") && !std::getenv("AMPS_SCREEN_INTRINSIC_MOMENTS"),
+      "SW-1: full-orbit control requires an unfiltered periodic unseeded deck");
+  const int quiet=OptionalInteger("AMPS_SCREEN_QUIET_CIC",0);
+  Check(quiet==0 || (quiet==1 && periodicScreen && amplitude==0 && !antitheticParallel && !closure),
+        "SW-1: quiet CIC requires an unseeded periodic uniform plasma");
+  quietCIC=quiet==1;
+#ifdef AMPS_SW1_PURE_ORBIT
+  Check(fullOrbitElectrons && !hasInput && !quietCIC,"SW-1: pure build requires native full-orbit control");
+#else
+  PIC::GYROKINETIC::SetGuidingCenterSpecies(species[0],!fullOrbitElectrons);
   PIC::GYROKINETIC::SetGuidingCenterSpecies(species[1],false);
   PIC::GYROKINETIC::Implicit::PolarizationEnabled=true;
+#endif
   const auto proton=FS::Units::ParticleChargeMass(species[1]), electron=FS::Units::ParticleChargeMass(species[0]);
   Check(proton.qCode>0 && electron.qCode==-proton.qCode,"application screen: nonopposite species charges");
   // d_i=1 imposes 4*pi*n*q_i^2/m_i=1 in Gaussian code units.
@@ -1665,13 +1904,21 @@ int Run(int argc,char** argv) {
   MPI_Allreduce(occupancy.data(),multiplicity.data(),CellCount(),MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   Check(std::all_of(multiplicity.begin(),multiplicity.end(),[](int n){return n==1;}),
       "application screen: mesh cells lack unique ownership");
+#ifndef AMPS_SW1_PURE_ORBIT
   FS::AllowExperimentalGuidingCenterCoupling=true;
+#endif
   FS::theta=0.5;
   // Keep the raw Gauss residual visible. An existing correction would
   // displace particles and change the experiment being compared.
   FS::DoDivECorrection=false;
   FS::SetIC=SetFields;
   FS::Init_IC();
+#if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
+  // SetFields above wrote B^0 AND B^(-1) and exchanged them. The solver
+  // invalidates history on initialization; declare the known interval only
+  // after both buffers have been installed by this prescribed-state driver.
+  PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(dt);
+#endif
   FS::LinearSolverSettings.Preconditioner=FS::LinearSolverPreconditioner::BlockJacobiMass;
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
   FS::LinearSolverSettings.MaxRestarts=3;
@@ -1681,7 +1928,7 @@ int Run(int argc,char** argv) {
   // independent of the compiled order of the electron and proton IDs.
   Check(FS::corrCoeff==0 && FS::LightSpeed==1 && PIC::ParticleWeightTimeStep::GlobalTimeStep[0]==dt,
       "application screen: unexpected solver or timestep configuration");
-#if __has_include("sw1_induction.h")
+#if !defined(AMPS_SW1_PURE_ORBIT) && __has_include("sw1_induction.h")
   if (const char* induced=std::getenv("AMPS_SW1_PRESCRIBED_INDUCTION")) {
     Check(!combinedFilter,"application screen: prescribed induction requires raw Maxwell fields only");
     return RunSW1PrescribedInduction(induced);
@@ -1715,11 +1962,48 @@ int Run(int argc,char** argv) {
       std::putchar('\n');
     }
   }
+  if (!PIC::ThisThread && fullOrbitElectrons)
+    std::printf("SW1_ORBIT_MODEL Lapenta2017 %d\n",gyrophaseStream);
   Load();
+  if (quietCIC) {
+    MPI_Allreduce(MPI_IN_PLACE,&worstQuietMoment,1,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    Check(worstQuietMoment<1e-13,"SW-1: quiet thermal current exceeds the corner budget");
+    if (!PIC::ThisThread) std::printf("SW1_QUIET_CIC %.17g\n",worstQuietMoment);
+  }
+#ifdef AMPS_SW1_PURE_ORBIT
+  // The GC-disabled build has no GC field/particle observers. Compare the
+  // complete common physical state to the independently instrumented build.
+  if (!PIC::ThisThread) std::printf("SW1_COMPILED_GC 0\n");
+  for (step=0;step<=steps;++step) {
+    if (step>0) PIC::TimeStep();
+    WriteOrbitDigest();
+  }
+  if (fieldFile) Check(std::fclose(fieldFile)==0,"SW-1: pure control file close");
+#else
   if (absorbingBody) MPI_Allreduce(MPI_IN_PLACE,&initialPlasmaPairs,1,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   Obs::ObserveField=ObserveSolve;
   Obs::ObservePush=FirstPush;
-  if (filterArm=="seam-y") Obs::ObserveMargin=ObserveMargin;
+  const int observeIntrinsic=OptionalInteger("AMPS_SCREEN_INTRINSIC_MOMENTS",0);
+  Check(observeIntrinsic==0 || observeIntrinsic==1,"application screen: intrinsic moment switch must be 0 or 1");
+  if (OptionalInteger("AMPS_SCREEN_WORK_GRID",0)==1) {
+    Check(observeIntrinsic && periodicScreen && (!combinedFilter || filterSelection.kind==SF::Kind::FullPeriodic),
+          "SW-1: grid work requires periodic GC moments and an isotropic periodic filter or off");
+    workGrid.resize(workColumns*CellCount());
+    Continuity::Start();
+    if (!PIC::ThisThread) {
+      workStream=std::fopen("sw1-work-grid.bin","wbx");
+      Check(workStream!=nullptr,"SW-1: cannot create grid work file");
+      const std::uint32_t byteOrder=0x01020304;
+      Check(std::fwrite(&byteOrder,sizeof(byteOrder),1,workStream)==1,"SW-1: grid work header");
+    }
+  }
+  if (observeIntrinsic) {
+    const auto name="application-intrinsic-"+std::to_string(PIC::ThisThread)+".dat";
+    intrinsicFile=std::fopen(name.c_str(),"wx");
+    Check(intrinsicFile!=nullptr,"application screen: cannot create GC cell moment file");
+    Obs::ObserveMarginDetail=ObserveMarginDetail;
+  }
+  else if (filterArm=="seam-y") Obs::ObserveMargin=ObserveMargin;
   // The samples at step 0 describe the initial half-level particle
   // population and integer fields. Each subsequent step samples the
   // completed transition. APP_COMPLETE is emitted only after the
@@ -1738,7 +2022,16 @@ int Run(int argc,char** argv) {
       if (closure) std::fill(closurePush.begin(),closurePush.end(),0.0L);
       const double start=MPI_Wtime();
       PIC::TimeStep();
-      if (Obs::ObserveMargin) ReportMargin(Obs::MarginSite::Predictor,Obs::SolveDeposit);
+      if (intrinsicFile) {
+        MPI_Allreduce(MPI_IN_PLACE,parallelWork.data(),parallelWork.size(),MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+        if (PIC::ThisThread==0) {
+          std::printf("SW1_PARALLEL_WORK %d",step);
+          for (long double value:parallelWork) std::printf(" %.17Le",value);
+          std::putchar('\n');
+        }
+        parallelWork.fill(0);
+      }
+      if (Obs::ObserveMargin || intrinsicFile) ReportMargin(Obs::MarginSite::Predictor,Obs::SolveDeposit);
       // Use the production-published field halos for the constraint and
       // moment diagnostics. An extra full exchange would hide halo defects.
       const auto& report=FS::LinearSolverReport;
@@ -1758,7 +2051,7 @@ int Run(int argc,char** argv) {
           for (long double x:sum) std::printf(" %.17Le",x);
           std::printf("\n");
         }
-        if (!closure) Obs::ObservePush=nullptr;
+        if (!closure && !intrinsicFile && !fullOrbitElectrons) Obs::ObservePush=nullptr;
       }
       if (closure) {
         std::vector<long double> local(6*modes.size());
@@ -1770,14 +2063,19 @@ int Run(int argc,char** argv) {
       }
     }
     State();
+    if (fullOrbitElectrons) WriteOrbitDigest();
   }
   if (fieldFile) Check(std::fclose(fieldFile)==0,"application screen: could not close the field trace");
+  if (Continuity::stream) Check(!std::fclose(Continuity::stream),"SW-1: continuity file close");
+  if (workStream) Check(std::fclose(workStream)==0,"SW-1: grid work close");
+  if (intrinsicFile) Check(std::fclose(intrinsicFile)==0,"application screen: could not close GC cell moments");
+#endif
   if (PIC::ThisThread==0) std::printf("APP_COMPLETE %d\n",steps);
   MPI_Finalize();
   return EXIT_SUCCESS;
 }
 }
 
-#if __has_include("sw1_induction.h")
+#if !defined(AMPS_SW1_PURE_ORBIT) && __has_include("sw1_induction.h")
 #include "sw1_induction.h"
 #endif

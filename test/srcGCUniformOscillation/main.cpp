@@ -116,6 +116,12 @@
 #define GCV05_ECSIM_SOLVER_API 0
 #endif
 
+#ifdef AMPS_SW1_PURE_ORBIT
+// Independent compile-time control. Share the launch and grid setup and
+// advance the ordinary GC-disabled production timestep on the same state.
+#include "application_screen.h"
+int main(int argc,char** argv) { return ApplicationScreen::Run(argc,argv); }
+#else
 #if _PIC_GYROKINETIC_MODEL_MODE_ != _PIC_MODE_ON_ || _USE_MAGNETIC_MOMENT_ != _PIC_MODE_ON_ || _USE_PARTICLE_V_PARALLEL_NORM_ != _PIC_MODE_ON_
 #error "GCV-05: the build must enable _PIC_GYROKINETIC_MODEL_MODE_, _USE_MAGNETIC_MOMENT_ and _USE_PARTICLE_V_PARALLEL_NORM_"
 #endif
@@ -1547,3 +1553,5 @@ int main(int argc,char **argv) {
   MPI_Finalize();
   return EXIT_SUCCESS;
 }
+
+#endif // AMPS_SW1_PURE_ORBIT

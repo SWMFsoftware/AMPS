@@ -1504,13 +1504,18 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
 }
 
 
-void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
+void PIC::Parallel::ProcessCenterBlockBoundaryNodes(int byteOffset, int byteCount) {
   int iThread,i,j,k,iface;
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node;
 
   if (CenterBlockBoundaryNodes::ActiveFlag==false) return;
 
   
+  const int recordBytes=PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength;
+  if (byteCount==-1) byteCount=recordBytes-byteOffset;
+  if (byteOffset<0 || byteOffset>recordBytes || byteCount<0 || byteCount>recordBytes-byteOffset)
+    exit(__LINE__,__FILE__,"invalid centre exchange data slice");
+
   const int iFaceMin[6]={-1,_BLOCK_CELLS_X_-1,             -1,             -1,             -1,             -1};
   const int iFaceMax[6]={ 0,  _BLOCK_CELLS_X_,_BLOCK_CELLS_X_,_BLOCK_CELLS_X_,_BLOCK_CELLS_X_,_BLOCK_CELLS_X_};
 
@@ -1567,38 +1572,47 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
     if (!RecvDataBufferPtrList) RecvDataBufferPtrList = new MPI_Request[PIC::nTotalThreads-1]; 
  
     int  nPointsToCommThisThread = 0;
-    //determine the new length of the table
-    //    for (node=PIC::Mesh::mesh->BranchBottomNodeList;node!=NULL;node=node->nextBranchBottomNode) {
-    for (int nLocalNode=0;nLocalNode<PIC::DomainBlockDecomposition::nLocalBlocks;nLocalNode++) {
-      node=PIC::DomainBlockDecomposition::BlockTable[nLocalNode];
-      double eps = 0.3*PIC::Mesh::mesh->EPS;
-      // Coordinates sent to the ownership tree retain three components, but
-      // AMR node bounds contain only _MESH_DIMENSION_ entries.  Zero inactive
-      // components and visit only the physical faces of this mesh.
-      double dx[3]={0.0,0.0,0.0};
-      int nCells[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
-      for (int idim=0; idim<_MESH_DIMENSION_; idim++) dx[idim]=(node->xmax[idim]-node->xmin[idim])/nCells[idim];
-        
-      if (node->Thread==PIC::ThisThread && node->block) { 
-        for (iface=0;iface<2*_MESH_DIMENSION_;iface++) for (i=iFaceMin[iface];i<=iFaceMax[iface];i++) for (j=jFaceMin[iface];j<=jFaceMax[iface];j++) for (k=kFaceMin[iface];k<=kFaceMax[iface];k++) {
-
-          double x[3]={0.0,0.0,0.0};
-          int ind[3]={i,j,k};
-          bool outBoundary=false;// atBoundary=false;
-          for (int idim=0; idim<_MESH_DIMENSION_; idim++) {
-            x[idim]=node->xmin[idim]+dx[idim]*(ind[idim]+0.5);
-
-            if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_ && ((x[idim]-PIC::BC::ExternalBoundary::Periodic::xminOriginal[idim]+0.5*dx[idim])<-eps || (x[idim]-PIC::BC::ExternalBoundary::Periodic::xmaxOriginal[idim]-0.5*dx[idim])>eps)){
-              outBoundary=true;
-              break;
+    // A centre CIC deposit reaches half a cell beyond a periodic face.
+    // With physical interval [lo,hi), the two pairs of equivalent centres
+    // are (lo-h/2,hi-h/2) AND (hi+h/2,lo+h/2). Fold each coordinate
+    // independently so all face, edge and vertex images have the same key.
+    // A centre is never on the periodic face. The local cell size bounds
+    // the one-layer support even when different blocks have different sizes.
+    // Counting and packing must enumerate exactly the same non-null storage.
+    // XYZTree subsequently counts each distinct (rank, data address) once:
+    // repeated face visits may refer to the very same deposited partial.
+    const auto visitBoundaryCentres = [&](auto visit) {
+      const int cells[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
+      for (unsigned n=0;n<PIC::DomainBlockDecomposition::nLocalBlocks;++n) {
+        auto* blockNode=PIC::DomainBlockDecomposition::BlockTable[n];
+        if (blockNode->Thread!=PIC::ThisThread || !blockNode->block) continue;
+        double h[3]={};
+        for (int d=0;d<_MESH_DIMENSION_;++d) h[d]=(blockNode->xmax[d]-blockNode->xmin[d])/cells[d];
+        for (int face=0;face<2*_MESH_DIMENSION_;++face)
+          for (int ix=iFaceMin[face];ix<=iFaceMax[face];++ix)
+          for (int iy=jFaceMin[face];iy<=jFaceMax[face];++iy)
+          for (int iz=kFaceMin[face];iz<=kFaceMax[face];++iz) {
+            const int index[3]={ix,iy,iz};
+            double x[3]={};
+            bool inLayer=true;
+            for (int d=0;d<_MESH_DIMENSION_;++d) {
+              x[d]=blockNode->xmin[d]+(index[d]+0.5)*h[d];
+              if (_PIC_BC__PERIODIC_MODE_!=_PIC_BC__PERIODIC_MODE_ON_) continue;
+              const double lo=PIC::BC::ExternalBoundary::Periodic::xminOriginal[d];
+              const double hi=PIC::BC::ExternalBoundary::Periodic::xmaxOriginal[d];
+              // The cut lies halfway between the first and second exterior
+              // centres. No equality with a floating-point face is needed.
+              if (x[d]<lo-h[d] || x[d]>hi+h[d]) { inLayer=false; break; }
+              if (x[d]<lo) x[d]+=hi-lo;
+              else if (x[d]>=hi) x[d]-=hi-lo;
             }
+            if (!inLayer) continue;
+            auto* centre=blockNode->block->GetCenterNode(_getCenterNodeLocalNumber(ix,iy,iz));
+            if (centre) visit(x,centre->GetAssociatedDataBufferPointer());
           }
-
-          if (outBoundary==false) nPointsToCommThisThread++;
-        
-        }// for (iface=0;iface<6;iface++)  for (i=iFaceMin[iface];i<=iFaceMax[iface];i++) for (j=jFaceMin[iface];j<=jFaceMax[iface];j++) for (k=kFaceMin[iface];k<=kFaceMax[iface];k++)
-      }//if (node->Thread==PIC::ThisThread)
-    }//for (node=PIC::Mesh::mesh->BranchBottomNodeList;node!=NULL;node=node->nextBranchBottomNode)
+      }
+    };
+    visitBoundaryCentres([&](const double*,char*) { ++nPointsToCommThisThread; });
 
     nPointsToComm[PIC::ThisThread] = nPointsToCommThisThread;
 
@@ -1643,55 +1657,12 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
     double * tempPnt = SendCoordBuff;
     char ** tempDataBuffPnt = SendDataBuffPointerBuff;
 
-    //    for (node=PIC::Mesh::mesh->BranchBottomNodeList;node!=NULL;node=node->nextBranchBottomNode) {
-    for (int nLocalNode=0;nLocalNode<PIC::DomainBlockDecomposition::nLocalBlocks;nLocalNode++) {
-      node=PIC::DomainBlockDecomposition::BlockTable[nLocalNode];
+    visitBoundaryCentres([&](const double* x,char* data) {
+      std::copy_n(x,3,tempPnt);
+      tempPnt+=3;
+      *tempDataBuffPnt++=data;
+    });
 
-      if (node->Thread==PIC::ThisThread && node->block) { 
-        double dx[3]={0.0,0.0,0.0};
-        int nCells[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
-        double eps = 0.3*PIC::Mesh::mesh->EPS;
-        for (int idim=0; idim<_MESH_DIMENSION_; idim++) dx[idim]=(node->xmax[idim]-node->xmin[idim])/nCells[idim];
-
-        for (iface=0;iface<2*_MESH_DIMENSION_;iface++)  for (i=iFaceMin[iface];i<=iFaceMax[iface];i++) for (j=jFaceMin[iface];j<=jFaceMax[iface];j++) for (k=kFaceMin[iface];k<=kFaceMax[iface];k++) {
-          double x[3]={0.0,0.0,0.0};
-          int ind[3]={i,j,k};
-          bool outBoundary=false;
-          // if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_){
-          for (int idim=0; idim<_MESH_DIMENSION_; idim++) {
-            x[idim]=node->xmin[idim]+dx[idim]*(ind[idim]+0.5);
-
-            if ((x[idim]-PIC::BC::ExternalBoundary::Periodic::xminOriginal[idim]+0.5*dx[idim])<-eps || (x[idim]-PIC::BC::ExternalBoundary::Periodic::xmaxOriginal[idim]-0.5*dx[idim])>eps) {
-              outBoundary=true;
-              break;
-            }
-          }
-
-          if (!outBoundary){
-            for (int idim=0; idim<_MESH_DIMENSION_; idim++) x[idim]=node->xmin[idim]+dx[idim]*(ind[idim]+0.5);
-
-            for (int idim=0; idim<3; idim++)  {
-
-              if ((idim<_MESH_DIMENSION_) && (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_)) {
-                if (fabs(x[idim]-PIC::BC::ExternalBoundary::Periodic::xmaxOriginal[idim]-0.5*dx[idim])<eps) {
-                  x[idim] = PIC::BC::ExternalBoundary::Periodic::xminOriginal[idim]-0.5*dx[idim];
-                }
-              }
-
-              tempPnt[idim]=x[idim];
-            }
-
-            *tempDataBuffPnt = node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k))->GetAssociatedDataBufferPointer();
-            tempDataBuffPnt++;
-            tempPnt += 3;
-          }
-
-
-        }// for (iface=0;iface<6;iface++) for (i=iFaceMin[iface];i<=iFaceMax[iface];i++) for (j=jFaceMin[iface];j<=jFaceMax[iface];j++) for (k=kFaceMin[iface];k<=kFaceMax[iface];k++)
-      }//if (node->Thread==PIC::ThisThread)
-    }//for (node=PIC::Mesh::mesh->BranchBottomNodeList;node!=NULL;node=node->nextBranchBottomNode)
-    
-    
     iProcessCnt=0;
     //send the number of points on this proc to all other proc
     for (int iProc=0; iProc<PIC::nTotalThreads; iProc++){
@@ -1752,7 +1723,7 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
                       
     //build tree from recv buffers
     while (nProcDone<PIC::nTotalThreads-1){
-      int p[2], flag[2];
+      int p[2]={MPI_UNDEFINED,MPI_UNDEFINED}, flag[2]={0,0};
       
       if (counter[0]<PIC::nTotalThreads-1) {
         MPI_Testany(PIC::nTotalThreads-1, RecvCoordList, p, flag, MPI_STATUS_IGNORE);
@@ -1864,6 +1835,9 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
       }
     }
   
+    for (int rank=0;rank<PIC::nTotalThreads;++rank) delete [] leafNodeArr[rank];
+    delete [] leafNodeArr;
+
     //update the coundater
     nMeshModificationCounter=PIC::Mesh::mesh->nMeshModificationCounter;
     PIC::Mesh::mesh->meshModifiedFlag_CountMeshElements=meshModifiedFlag_CountMeshElements;
@@ -1943,7 +1917,7 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
       delete [] processRecvDataBuffer;
     }
     
-    processRecvDataBuffer= new char * [sumProcessBufferNumber];
+    processRecvDataBuffer= new char * [std::max(1,sumProcessBufferNumber)];
     processRecvDataBuffer[0] = new char [sumProcessBufferNumber*PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength];
     for (int i=1;i<sumProcessBufferNumber;i++) {
       processRecvDataBuffer[i]=i*PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength+processRecvDataBuffer[0];
@@ -1956,7 +1930,7 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
         delete [] copyRecvDataBuffer;
       }
       
-      copyRecvDataBuffer=new char * [CopyDataBufferDest.size()];
+      copyRecvDataBuffer=new char * [std::max<std::size_t>(1,CopyDataBufferDest.size())];
       copyRecvDataBuffer[0]=new char [CopyDataBufferDest.size()*PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength];
       for (int i=1;i<CopyDataBufferDest.size();i++) copyRecvDataBuffer[i]=copyRecvDataBuffer[0]+i*PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength;
     }
@@ -2007,7 +1981,7 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
           }
         
           for (iThread=1;iThread<StencilTable[iStencil].StencilLength;iThread++) {
-            MPI_Irecv(processRecvDataBuffer[iProcessBuffer],PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[iThread],iStencil,MPI_GLOBAL_COMMUNICATOR,processRecvList+iProcessBuffer);
+            MPI_Irecv(processRecvDataBuffer[iProcessBuffer]+byteOffset,byteCount,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[iThread],iStencil,MPI_GLOBAL_COMMUNICATOR,processRecvList+iProcessBuffer);
             iProcessBuffer++;
           }
           
@@ -2018,13 +1992,13 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
           for (it=StencilTable[iStencil].localDataPntArr.begin();it!=StencilTable[iStencil].localDataPntArr.end();it++){
             PIC::Parallel::CenterBlockBoundaryNodes::ProcessCenterNodeAssociatedData(StencilTable[iStencil].AssociatedDataPointer,*it);                  
           }
-          MPI_Isend(StencilTable[iStencil].AssociatedDataPointer,PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[0],iStencil,MPI_GLOBAL_COMMUNICATOR,processSendList+iCopyBuffer);
+          MPI_Isend(StencilTable[iStencil].AssociatedDataPointer+byteOffset,byteCount,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[0],iStencil,MPI_GLOBAL_COMMUNICATOR,processSendList+iCopyBuffer);
             
           //start the recv data request
           if (PIC::Parallel::CenterBlockBoundaryNodes::CopyCenterNodeAssociatedData!=NULL) {
-            MPI_Irecv(copyRecvDataBuffer[iCopyBuffer],PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[0],iStencil,MPI_GLOBAL_COMMUNICATOR,copyRecvList+iCopyBuffer);
+            MPI_Irecv(copyRecvDataBuffer[iCopyBuffer]+byteOffset,byteCount,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[0],iStencil,MPI_GLOBAL_COMMUNICATOR,copyRecvList+iCopyBuffer);
           }else{
-            MPI_Irecv(CopyDataBufferDest[iCopyBuffer],PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[0],iStencil,MPI_GLOBAL_COMMUNICATOR,copyRecvList+iCopyBuffer);
+            MPI_Irecv(CopyDataBufferDest[iCopyBuffer]+byteOffset,byteCount,MPI_BYTE,StencilTable[iStencil].StencilThreadTable[0],iStencil,MPI_GLOBAL_COMMUNICATOR,copyRecvList+iCopyBuffer);
           }
           iCopyBuffer++;
           // }//for
@@ -2051,7 +2025,7 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
             //if  finished one stencil processing, send it back
             if (StencilFinishedBufferNumber[processStencilIndex]==ProcessStencilBufferNumber[processStencilIndex]){
               for (iThread=1;iThread<StencilTable[wholeStencilIndex].StencilLength;iThread++) {        
-                MPI_Isend(StencilTable[wholeStencilIndex].AssociatedDataPointer,PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength,MPI_BYTE,StencilTable[wholeStencilIndex].StencilThreadTable[iThread],wholeStencilIndex,MPI_GLOBAL_COMMUNICATOR,copySendList+iProcessSendBuffer);
+                MPI_Isend(StencilTable[wholeStencilIndex].AssociatedDataPointer+byteOffset,byteCount,MPI_BYTE,StencilTable[wholeStencilIndex].StencilThreadTable[iThread],wholeStencilIndex,MPI_GLOBAL_COMMUNICATOR,copySendList+iProcessSendBuffer);
                 iProcessSendBuffer++;
               }
               nProcessStencilDone++;
@@ -2106,7 +2080,7 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
                 
           if (StencilFinishedBufferNumber[processStencilIndex]==ProcessStencilBufferNumber[processStencilIndex]){
             for (iThread=1;iThread<StencilTable[wholeStencilIndex].StencilLength;iThread++) {        
-              MPI_Isend(StencilTable[wholeStencilIndex].AssociatedDataPointer,PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength,MPI_BYTE,StencilTable[wholeStencilIndex].StencilThreadTable[iThread],wholeStencilIndex,MPI_GLOBAL_COMMUNICATOR,copySendList+iProcessSendBuffer);
+              MPI_Isend(StencilTable[wholeStencilIndex].AssociatedDataPointer+byteOffset,byteCount,MPI_BYTE,StencilTable[wholeStencilIndex].StencilThreadTable[iThread],wholeStencilIndex,MPI_GLOBAL_COMMUNICATOR,copySendList+iProcessSendBuffer);
               iProcessSendBuffer++;
             }
             nProcessStencilDone++;
@@ -2143,7 +2117,7 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes() {
           }
         }else{
           for (it=StencilTable[iSt].localDataPntArr.begin();it!=StencilTable[iSt].localDataPntArr.end();it++)
-            memcpy(*it,StencilTable[iSt].AssociatedDataPointer,PIC::Mesh::cDataCenterNode_static_data::totalAssociatedDataLength);
+            memcpy(*it+byteOffset,StencilTable[iSt].AssociatedDataPointer+byteOffset,byteCount);
         }
       }
     }

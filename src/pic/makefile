@@ -104,6 +104,7 @@ PICOBJ = pic.o \
 	ecsim/update_rhs.o \
 	ecsim/filter_library.o \
 	ecsim/filter_runtime.o \
+	ecsim/comoving_current.o \
 	ecsim/spatial_filter.o \
 	ecsim/get_stencil.o \
 	ecsim/get_stencil_legacy_wrapper.o \

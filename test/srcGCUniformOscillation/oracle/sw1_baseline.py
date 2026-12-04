@@ -94,7 +94,7 @@ def run(output, executable, profile, ranks, launcher, jobs, arm, grid, step_scal
     return score(output)
 
 
-def load(path, case):
+def load(path, case, mode_count=len(MODES)):
     """Use complete particle states only. The last field solve can precede an aborted push."""
     receipt = json.loads((path / "run_manifest.json").read_text())
     if sha(path / "application-screen.params") != case["params_sha256"]:
@@ -194,7 +194,7 @@ def load(path, case):
     # complex B^n coefficient, normalize by B0 and preserve temporal phase.
     history["magnetic_modes"] = [
         [[[a.real/setup[8], a.imag/setup[8]] for a in modal[n, m][9:]]
-         for m in range(len(MODES))] for n in steps[1:]]
+         for m in range(mode_count)] for n in steps[1:]]
     return history
 
 

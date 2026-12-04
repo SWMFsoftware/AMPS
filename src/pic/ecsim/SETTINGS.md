@@ -18,9 +18,11 @@ Notation: `ECSIM::` stands for `PIC::FieldSolver::Electromagnetic::ECSIM::`. Fil
 AMPS root unless they start with a name from this directory (for example `spatial_filter.cpp`) or from `src/pic`
 (for example `pic_field_solver_ecsim.cpp`).
 
-> **Status.** Full-orbit ECSIM on a uniform mesh is the production configuration. GC+ECSIM is **experimental**:
-> - a run with a GC species stops at its first deposit unless the coupling is explicitly allowed (section 10.3);
-> - its results are not physically qualified (section 15).
+> **Status.** The production full-orbit solver defaults to the laboratory current. Its optional
+> comoving current is experimental and has been tested in a periodic, uniformly loaded solar wind.
+> GC+ECSIM is also experimental and requires explicit permission at the first deposit (section 10.3).
+> For moving-plasma results and the scope of each configuration, see section 15 and the
+> [full-orbit current comparison](#measured-sw-1-operating-point).
 
 ## Contents
 
@@ -41,6 +43,8 @@ AMPS root unless they start with a name from this directory (for example `spatia
 15. [Limitations and status](#15-limitations-and-status)
 16. [Checklists and common mistakes](#16-checklists-and-common-mistakes)
 17. [Reference set-ups](#17-reference-set-ups)
+
+[Optional full-orbit comoving current](#optional-full-orbit-comoving-current)
 
 ---
 
@@ -112,6 +116,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | Storage units (SI or normalized) | input file: `define _PIC_FIELD_SOLVER_INPUT_UNIT_ …` | SI |
 | Periodic or bounded domain | input file: `define _PIC_BC__PERIODIC_MODE_ …` | — |
 | Full-orbit mover | input file, `#main`: `MoverIntegratorMode=` | `Direct` (field-free) |
+| Current used by Maxwell's equations | build input or collective driver override through `ECSIM::ComovingCurrent::Configure` | laboratory current ([selection and requirements](#optional-full-orbit-comoving-current)) |
 | Time-step mode | input file, `#main`: `TimeStepMode=` | species-dependent **local** step |
 | Species and their masses and charges | input file, `#main`: `SpeciesList=`; `input/species.input` | — |
 | Mesh block size, ghost cells, mesh type | input file, `#General`: `BlockCells=`, `GhostCells=`, `MeshType=` | 5 cells, 2 ghost cells, non-uniform |
@@ -235,6 +240,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | `_PIC_FIELD_SOLVER_INPUT_UNIT_` | `_PIC_FIELD_SOLVER_INPUT_UNIT_SI_`, `_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_` | storage units (section 7.3) |
 | `_PIC_BC__PERIODIC_MODE_` | `_PIC_BC__PERIODIC_MODE_ON_`, `_PIC_BC__PERIODIC_MODE_OFF_` | periodic or bounded domain |
 | `_PIC_ECSIM_MODE_` | `_PIC_ECSIM_MODE_NEW_`, `_PIC_ECSIM_MODE_LEGACY_` | matrix and RHS assembly. NEW is required by the spatial filter. LEGACY exists for comparison (`input/test/fast-wave--legacy-ecsim.input`) |
+| `_PIC_ECSIM_COMOVING_CURRENT_` | `_PIC_MODE_OFF_`, `_PIC_MODE_ON_` | default Maxwell current at startup. OFF selects laboratory current and ON selects the smoothed local comoving current for full-orbit particles. Both NEW and LEGACY RHS assembly implement the selection |
 | `_PIC_FIELD_SOLVER_B_MODE_` | `_PIC_FIELD_SOLVER_B_CENTER_BASED_`, `_PIC_FIELD_SOLVER_B_CORNER_BASED_` | where particles read B. GC and `S2_CENTRE` require centre-based B. The fluid-coupler decks use corner-based B |
 | `_PIC_MOVER__MPI_MULTITHREAD_` | `_PIC_MODE_OFF_`, `_PIC_MODE_ON_` | threaded mover (section 7.10) |
 | `_PIC_UPDATE_JMASS_MATRIX__MPI_MULTITHREAD_` | `_PIC_MODE_OFF_`, `_PIC_MODE_ON_` | threaded deposit; uniform mesh only |
@@ -249,6 +255,9 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 stencils, optionally blended with the 375-point grad-div stencil, and a face-averaged curl. The higher-order stencil
 files in this directory (`curl_b_*_order.cpp`, `grad_div_e_*_order.cpp`, `laplacian_all_orders.cpp`) are built
 but used only by `test/srcStencilTest`.
+
+The FLEKS commands `#UPWINDB` and `#UPWINDE` have no AMPS ECSIM input equivalents.
+The comoving-current option selects the Maxwell source. It retains the existing Faraday curl.
 
 ### 4.6 GC macros
 
@@ -805,13 +814,18 @@ Set these before the first `PIC::TimeStep()` and do not change them afterwards:
 | `ECSIM::LinearSolverSettings.Tol` | −1, meaning `PIC::CPLR::FLUID::EFieldTol` = 1e-6 | relative GMRES tolerance. An active filter caps it at 9e-13 |
 | `ECSIM::LinearSolverSettings.MaxIterPerCall` | −1, meaning `EFieldIter` = 200 | iterations per GMRES call |
 | `ECSIM::LinearSolverSettings.MaxRestarts` | 0 | extra GMRES calls (iterative refinement) |
-| `ECSIM::LinearSolverSettings.Preconditioner` | `None` | `BlockJacobiMass` (recommended for GC) or `BlockJacobiFull` (diagnostic) |
+| `ECSIM::LinearSolverSettings.Preconditioner` | `None` | `BlockJacobiMass` uses the local mass response and `BlockJacobiFull` uses the full diagonal block. The SW-1 driver selects `BlockJacobiMass`. Its iteration cost depends on loading and on the relative sizes of the mass and curl terms. Compare against `None` at the same true-residual target for a new application |
 | `ECSIM::LinearSolverSettings.ResidualPolicy` | `Report` | `Warn` prints, `Error` stops when a solve ends above `Tol` |
 | `ECSIM::DoDivECorrection` | `false` | **Only with `CouplerMode=fluid`**; any other run stops ("the divE correction is implemented for the FLUID coupler only", `pic_field_solver_ecsim.cpp:954-958`) |
 | `ECSIM::corrCoeff` | 0 | set through `CorrectionFactorDivE=` (section 4.4). The spatial filter requires 0 |
 
 - **Details.** The linear-solver settings are described in [README.md](README.md) §5.2. The older
   `PIC::CPLR::FLUID::EFieldTol` and `EFieldIter` still work when `Tol` and `MaxIterPerCall` are left at −1.
+- **Periodic net charge.** When `ComputeNetCharge` runs, it deposits charge directly to cell centres with
+  linear weights, adds periodic image contributions to their owners in all three dimensions, then
+  publishes the sum to the replicas. This exchange carries one charge-density scalar per centre.
+  The periodic build selects this behaviour automatically, including with `DoDivECorrection=false`.
+  `DoDivECorrection` controls the separate correction of particle positions. [Charge implementation](../pic_field_solver_ecsim.cpp)
 - **Complete GC example.** The SW-1 driver (`application_screen.h:1668-1679`) uses θ = 0.5, no div E correction,
   `BlockJacobiMass`, policy `Error`, 3 restarts, tolerance 1e-12 and 200 iterations per call.
 
@@ -895,7 +909,9 @@ Order inside `PIC::TimeStep()` for ECSIM (`pic_time_step.cpp:523-691`, `ECSIM::T
    1. **First step only:** deposit (`UpdateJMassMatrix`), then build the matrix (`BuildMatrix`). The matrix is
       rebuilt only when the mesh changes.
    2. **Bounded only:** `setB_center_BC`, `setB_corner_BC`, `setE_curr_BC`.
-   3. **Assemble and solve:** assemble the right-hand side, update the mass-matrix coefficients, then solve with
+   3. **Assemble and solve:** if the comoving current is active, prepare its explicit source once from the most
+      recent deposit before building the RHS. GMRES uses this source throughout the solve.
+      Assemble the right-hand side, update the mass-matrix coefficients, then solve with
       GMRES from a zero initial guess. E^{n+θ} = Eⁿ + x goes to `OffsetE_HalfTimeStep`.
    4. **Advance B:** `setE_half_BC`, then `UpdateB`, which writes B^{n+1} and swaps `CurrentBOffset` and
       `PrevBOffset`. Then `setB_center_BC`, the B exchange and `setB_corner_BC`.
@@ -1018,6 +1034,10 @@ extern double TotalParticleEnergy, TotalWaveEnergy;   // defined in pic_field_so
 ```
 
 The units are Gaussian in SI builds and normalized in NORM builds.
+
+With the comoving current active, rank 0 also prints `ECSIM_COMOVING_WORK <solve> <step_work> <cumulative_work>`
+after the field solve. The signed values are in erg for SI storage and code energy for NORM. The driver can
+read the step value on every rank with `ECSIM::ComovingCurrent::LastWork()`.
 
 ### 11.2 Linear-solver report
 
@@ -1179,8 +1199,12 @@ The inlet injects GC markers across the outer faces of a bounded domain after ti
     failed and moved to Phase 3.
   - Phase 2 passed GCV-02, GCV-19 and GCV-24.
   - Open: GCV-10, SLAB-EQ, GCV-12, general lag in GCV-17, GCV-22(b), GCV-13 A and the formal GCV-18.
-  - The SW-1 moving smoke stops with `NonPositiveBstarPar` at step 13 without a filter. The filter Table tests
-    cover short runs only.
+  - In the 45° SW-1 moving control the unfiltered GC predictor stopped with `NonPositiveBstarPar` at step 13.
+    The matched full-periodic filter completed 32 steps, with a 106.31% rise in electron parallel temperature.
+    The available bounded-body filter applies to the particle–field coupling. The sphere setup in section 7.9
+    absorbs particles and evolves fields through the body. A radiation boundary, wave sponge or material surface
+    field model needs separate implementation and verification for the intended application.
+    [SW-1 application and boundary plan](../gyro/APPLICATION_SCREEN_PROPOSAL_v2.md)
   - There is no GC validity monitor yet.
 
   Details: [../gyro/STATUS.md](../gyro/STATUS.md), [../gyro/README.md](../gyro/README.md).
@@ -1241,3 +1265,102 @@ The inlet injects GC markers across the outer faces of a bounded domain after ti
 
 **Table tests** (`MakefileTest/Table`): `test/gc-filter-library`, `test/gc-filter-periodic` and
 `test/gc-filter-bounded` build and run the GC filter set-ups; `make test_<name>` from the AMPS root.
+
+## Optional full-orbit comoving current
+
+The Maxwell current and the species mover are independent selections. For the experimental
+full-orbit comoving current, keep `MoverIntegratorMode=Lapenta2017`. To make this current the
+executable's default, put the following in the AMPS build input, reconfigure and rebuild.
+The default in `picGlobal.dfn` is `_PIC_MODE_OFF_` (laboratory current).
+
+```text
+#General
+  define _PIC_ECSIM_COMOVING_CURRENT_ _PIC_MODE_ON_
+#endGeneral
+```
+
+The driver can override either build default. Call the collective API with the same mode on
+every rank after MPI initialization and before the first ECSIM solve. Choose `Mode::Laboratory`
+for a baseline using the same executable.
+
+```cpp
+#include "ecsim/comoving_current.h"
+namespace Current = PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent;
+Current::Configure(Current::Mode::LocalSmoothed);
+```
+
+| Configuration | Required selection for `LocalSmoothed` |
+|---|---|
+| Domain and hardware | A uniform 3-D periodic mesh on the CPU, with no registered internal surface or cut-cell boundary triangles |
+| Species and weights | All species flags full-orbit. In a GC-capable build, clear the flags before loading markers (section 8.1). Charged markers must have positive finite represented weight and mass. Neutral markers do not contribute to the plasma velocity |
+| Fields and timestep | Centre-based B, `TimeStepMode=SingleGlobalTimeStep`, finite positive `ECSIM::dtTotal`, `ECSIM::theta=0.5`, nonrelativistic mover |
+| Coupling and corrections | `CouplerMode=off`, `DoDivECorrection=false`, `CorrectionFactorDivE=0`, matched spatial filter `off` |
+
+Every physical corner must receive finite positive represented mass from the charged markers
+at **each** solve, before velocity smoothing. A corner can receive contributions from several
+neighbouring cells. If its total is zero, the solve stops. There is no configurable vacuum
+velocity or density floor. This matters in an emptying wake even when the upstream loading
+satisfies the check. [Current API](comoving_current.h) · [Startup and mass checks](comoving_current.cpp)
+
+The SW-1 test runner exposes `--full-orbit --comoving-current` on the `application_screen.py run`
+command. The driver uses `AMPS_SCREEN_FULL_ORBIT=1` to select the movers and
+`AMPS_SCREEN_COMOVING_CURRENT=1` to call the production API. These switches belong to that test
+driver. The `filter =` key in a runtime `.in` file selects the separate particle–field filter
+in section 10.2. [Regression command and input](../../../test/srcGCUniformOscillation/README.md#full-orbit-comoving-current-regression)
+
+### Current used by the solve
+
+At the deposited particle positions, scatter represented mass and momentum with CIC,
+sum over periodic copies and ranks, and form the nodal plasma velocity. Smooth this
+velocity by Cartesian binomial passes with strides 1, 2, 1, 2, 1 cells. Each pass in
+each direction uses weights (1, 2, 1)/4 at that stride. Denote the resulting corner field
+by **U**, its CIC value at a particle by **U**ₚ, and the mean of the eight neighbouring
+centre magnetic fields at a corner by **B**ᵍ. In Gaussian solver units the motional field
+is **E**ₘ = −**U** × **B**ᵍ/c. Use the production particle rotation αₚ and consistent
+mass blocks M to calculate the current in Maxwell's equation,
+
+```text
+J_shift,g = (1/V) Σp w_p q_p W_gp α_p U_p
+J_Maxwell(Eθ) = S₁[Jhat_lab − J_shift] + M(Eθ − E_m).
+```
+
+Here S₁ is one three-direction stride-one pass. The pass counts, strides and weights above
+are fixed in the implementation. The full-orbit movers still advance
+using their laboratory electric and magnetic gathers. The implementation uses the
+existing AMPS magnetic interpolation for αₚ and exchanges per-node scratch vectors.
+The kinetic-energy work of the mover and the current work in Maxwell's equations can
+differ. For a closed periodic midpoint step the signed contribution to the change of
+particle plus field energy is Δt Σg V **E**θ·(**J**lab − **J**Maxwell).
+The difference of the implicit M**E**θ terms cancels. Compare the change in integer-time
+particle plus field energy with the cumulative signed work (section 11.1). A small difference
+establishes closure of this energy budget. Species temperatures and bulk flow still require
+their own checks.
+
+For a uniform flow and B, consider a mode on which the smoothing is unity. In that
+limit αₚ[**U** + (qₚΔt/2mₚ)**E**ₘ] = **U**, so the change to the Maxwell current
+is −ρq **U**, where ρq is the signed charge deposited with the **corner** current weights.
+The Gauss diagnostic deposits charge separately at **cell centres** (section 7.11). A neutral homogeneous
+oscillation therefore has the same analytical solution in both modes. This also
+explains why a plasma with appreciable charge separation needs separate verification
+of its transported charge and electric field before using the modified source.
+
+### Measured SW-1 operating point
+
+The 45° moving-wind test used periodic boundaries and full-orbit electrons and protons.
+Values below are changes from launch at step 32 (about 0.488 inverse ion gyrofrequencies),
+on four MPI ranks with seed 101. Compare the currents at the **same** marker count.
+
+| Markers per species per cell | Maxwell current | Electron parallel temperature | Ion parallel temperature | Mean ion wind speed |
+|---:|---|---:|---:|---:|
+| 16 | Laboratory | +539.99% | +623.61% | −7.4891% |
+| 16 | Comoving | −12.81% | +2.76% | −0.000411% |
+| 64 | Laboratory | +322.21% | +361.00% | −3.8810% |
+| 64 | Comoving | −3.49% | +0.63% | −0.000082% |
+
+At 64 markers the comoving run met the 5% short-window temperature criterion. Its paired
+rest run changed electron parallel temperature by −3.45%. Both tested 16-marker moving
+seeds cooled the electrons by more than 12%. The count settings used different random-counter
+strides. These results support this 64-marker fixture and leave the particle count and duration
+needed for a planetary wake or coronal run open. Separate 200-step homogeneous oscillator
+controls exercised the active source in both SI and NORM on one and four ranks.
+[Production results and scope](../gyro/STATUS.md) · [Local campaign archive with paired runs and build details](../../../test_output/gc_pic/production-comoving.uWccq95w/README.md)

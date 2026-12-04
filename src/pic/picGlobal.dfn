@@ -420,6 +420,10 @@ at the end of each time step
 //input unit for the field solver
 #define _PIC_FIELD_SOLVER_INPUT_UNIT_ _PIC_FIELD_SOLVER_INPUT_UNIT_SI_
 
+// Opt-in full-orbit ECSIM Maxwell current. Mode ON selects the periodic
+// smoothed local comoving-current law documented in ecsim/SETTINGS.md.
+#define _PIC_ECSIM_COMOVING_CURRENT_ _PIC_MODE_OFF_
+
 //default field solver uses B at the center
 #define _PIC_FIELD_SOLVER_B_MODE_  _PIC_FIELD_SOLVER_B_CENTER_BASED_ 
 

@@ -21,6 +21,7 @@ The Maple script used for calculating the lookup tables for the previous impleme
 
 #include "pic.h"
 #include "pic_deposition_kernels.h"
+#include "ecsim/comoving_current.h"
 #include "array_3d.h"
 #include <array>
 #ifdef AMPS_ECSIM_P15_DIAGNOSTICS
@@ -2883,6 +2884,13 @@ double Braw[3] = {B[0], B[1], B[2]};
               PIC::GYROKINETIC::Implicit::PolarizationEnabled,gc_r,gc_sdot);
           if (BoundaryDiagnostics::ObserveMargin && gc_status==PIC::GYROKINETIC::Implicit::Status::Success)
             BoundaryDiagnostics::ObserveMargin(BoundaryDiagnostics::MarginSite::Deposit,xInit,gc_r.Bstar_par/gc_r.geo.absB);
+          if (BoundaryDiagnostics::ObserveMarginDetail && (gc_status==PIC::GYROKINETIC::Implicit::Status::Success ||
+              gc_status==PIC::GYROKINETIC::Implicit::Status::NonPositiveBstarPar)) {
+            const auto& g=gc_r.geo;
+            const double tau=g.b[0]*g.curl_b[0]+g.b[1]*g.curl_b[1]+g.b[2]*g.curl_b[2];
+            BoundaryDiagnostics::ObserveMarginDetail(BoundaryDiagnostics::MarginSite::Deposit,xInit,
+                gc_r.Bstar_par/g.absB,gc_vpar,g.absB,tau);
+          }
 
           if (gc_status!=PIC::GYROKINETIC::Implicit::Status::Success) {
             // Phase 1: an invalid GC state (|B| = 0, B*_par <= 0, non-finite data, invalid arguments) stops the run;
@@ -6104,7 +6112,15 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeNetCharge(bool doUpdateOld
   PIC::Parallel::BPManager.copy_node_to_buffer = copy_net_charge_to_buffer;
   PIC::Parallel::BPManager.add_buffer_to_node = add_net_charge_to_node;
 
-  PIC::Parallel::ProcessBlockBoundaryNodes();
+  // rho_c = sum_p q_p w_p S_c(X_p)/V_c. On a torus each exterior
+  // CIC centre is an image of a real centre. Reduce the image partials
+  // into that centre, then copy the sum back before a Gauss-law reader
+  // sees it. The net-charge callbacks touch just one scalar per centre.
+  if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_)
+    PIC::Parallel::ProcessCenterBlockBoundaryNodes(
+        PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+netChargeNewIndex*sizeof(double),sizeof(double));
+  else
+    PIC::Parallel::ProcessBlockBoundaryNodes();
   PIC::Parallel::CenterBlockBoundaryNodes::SetActiveFlag(false);
 #else
   // DIM<3 build: this is a 3D algorithm.  It uses all three components of
@@ -7490,8 +7506,9 @@ double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs_Legacy(int iVar,
   //double res2 = res;
 
   // current effect
-  res+=((double*)(RhsSupportTable_CornerNodes[_PIC_STENCIL_NUMBER_].AssociatedDataPointer))[JxOffsetIndex+iVar]*
-    RhsSupportTable_CornerNodes[_PIC_STENCIL_NUMBER_].coeff;
+  const auto& currentSupport=RhsSupportTable_CornerNodes[_PIC_STENCIL_NUMBER_];
+  res+=(ComovingCurrent::Enabled() ? ComovingCurrent::Explicit(currentSupport.AssociatedDataPointer,iVar)
+      : reinterpret_cast<double*>(currentSupport.AssociatedDataPointer)[JxOffsetIndex+iVar])*currentSupport.coeff;
 
   //double res3 =res;
 
@@ -7592,6 +7609,7 @@ namespace BoundaryDiagnostics {
 FieldObserver ObserveField=nullptr;
 PushObserver ObservePush=nullptr;
 MarginObserver ObserveMargin=nullptr;
+MarginDetailObserver ObserveMarginDetail=nullptr;
 std::uint64_t SolveDeposit=0;
 namespace {
 std::uint64_t CompletedDeposit=0;
@@ -7817,6 +7835,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   }
   */
 
+  // Jhat and M belong to the most recent completed particle deposit. Freeze
+  // the optional full-orbit source once, before any RHS reads or Krylov work.
+  ComovingCurrent::Prepare();
   ECSIM_OBSERVE_BOUNDARY(BeforeAssembly);
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
   if (SpatialFilter::IsEnabled()) SpatialFilter::PrepareSolve();
@@ -7843,6 +7864,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   //  Solver->Solve(SetInitialGuess,ProcessFinalSolution,PIC::CPLR::FLUID::EFieldTol,PIC::CPLR::FLUID::EFieldIter,PackBlockData_E,UnpackBlockData_E);
   //plus the read-only residual evaluation.
   SolveFieldLinearSystem();
+  if (ComovingCurrent::Enabled()) ComovingCurrent::RecordWork();
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
   if (SpatialFilter::IsEnabled()) SpatialFilter::AfterSolve();
 #endif

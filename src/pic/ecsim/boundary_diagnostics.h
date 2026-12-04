@@ -93,6 +93,15 @@ extern PushObserver ObservePush;
 enum class MarginSite { Deposit, Predictor };
 using MarginObserver = void (*)(MarginSite,const double* position,double ratio);
 extern MarginObserver ObserveMargin;
+// Optional detailed observer. The Jacobian in the response uses the parallel
+// velocity at the deposit, or its advanced value at the transport predictor.
+// Report the three factors of B*par/|B| = 1 + (m/q) v_parallel tau / |B|
+// from that same response, including a finite nonpositive Jacobian before
+// its usual hard error. Observers may run on worker threads and must not
+// initiate a collective (other ranks may have a perfectly valid response).
+using MarginDetailObserver = void (*)(MarginSite,const double* position,double ratio,
+    double parallelVelocity,double absB,double torsion);
+extern MarginDetailObserver ObserveMarginDetail;
 extern std::uint64_t SolveDeposit;
 
 void Notify(Stage stage);

@@ -39,7 +39,7 @@ def write_json(path, data):
         stream.write("\n")
 
 
-def freeze(directory, steps, seed, wave_steps):
+def freeze(directory, steps, seed, wave_steps, heating_study=False):
     """Write a versioned case packet shared by execution and scoring.
 
     The rest/moving comparisons share physical geometry, seed and
@@ -62,6 +62,15 @@ def freeze(directory, steps, seed, wave_steps):
         cases[f"pilot-{frame}-half-dt"] = (frame, 45, 1, 4000, .5, 0., modes)
         cases[f"pilot-{frame}-fine"] = (frame, 45, 2, 2000, 1., 0., modes)
         cases[f"thermal-{frame}-fine"] = (frame, 45, 2, 4000, .5, 0., modes)
+    if heating_study:
+        # Match physical horizon to the first 12 original steps even when
+        # the native GC run cannot reach step 32. Powers of two preserve
+        # the common observation times exactly in the refinement control.
+        for frame in ("moving","rest"):
+            cases[f"loading-{frame}"]=(frame,45,1,8,1.,0.,modes)
+        for divisor in (2,8,16,128,256):
+            for frame in ("moving","rest"):
+                cases[f"heating-{frame}-dt{divisor}"]=(frame,45,1,12*divisor,1/divisor,0.,modes)
     for name, factor in SEED_FACTORS.items():
         cases[f"wave-{name}"] = ("rest", 0, 1, wave_steps, 1., factor*1e-6, [[1, 0, 0]])
     receipts = {}
@@ -93,8 +102,16 @@ def freeze(directory, steps, seed, wave_steps):
                             "solver_relative":1e-12, "first_integrated_current_relative":1e-12,
                             "modal_linearity_relative":1e-3},
                "power_and_application_limits": "pending Stage A calibration and formal case freeze"}
-    for name in ("application_screen.py", "application_reference.py"):
+    for name in ("application_screen.py", "application_reference.py", "sw1_intrinsic.py", "sw1_grid_work.py"):
         payload.setdefault("analysis_sha256", {})[name]=sha(Path(__file__).with_name(name))
+    # The filtered companion uses the same particle deck byte for byte. Freeze
+    # its independent runtime selector next to that deck so a cluster replay
+    # can verify exactly which field operator was requested.
+    selector = directory / "full-periodic.in"
+    shutil.copyfile(HERE / "filters" / selector.name, selector)
+    payload["full_periodic_selector_sha256"] = sha(selector)
+    payload["full_periodic_scorer_sha256"] = {
+        name: sha(Path(__file__).with_name(name)) for name in ("sw1_baseline.py", "sw1_closure.py")}
     path = directory/"predictions.json"
     write_json(path,payload)
     for item in directory.iterdir():
@@ -115,7 +132,9 @@ def read_packet(path, case):
     return packet, config
 
 
-def run_case(executable, packet_path, case, output, ranks, launcher, revision):
+def run_case(executable, packet_path, case, output, ranks, launcher, revision, full_periodic=False,
+             intrinsic_moments=False,full_orbit=False,gyrophase=0,work_grid=False,quiet_cic=False,ppc=16,
+             comoving_current=False):
     """Run a fresh private MPI case and record how it was launched."""
     packet, config = read_packet(packet_path,case)
     config_path=packet_path.parent/config["params_file"]
@@ -131,10 +150,52 @@ def run_case(executable, packet_path, case, output, ranks, launcher, revision):
     # Fix OpenMP and BLAS parallelism so independent physical comparisons
     # vary only the case or the declared MPI layout.
     env={**os.environ,"OMP_NUM_THREADS":"1","OPENBLAS_NUM_THREADS":"1"}
+    diagnostics = {}
+    if ((full_orbit and (full_periodic or intrinsic_moments or work_grid or config["seed_amplitude_over_b0"]))
+            or (gyrophase and not full_orbit) or gyrophase<0 or (work_grid and not intrinsic_moments)):
+        raise ValueError("incompatible SW-1 model, grid witness or gyrophase")
+    if quiet_cic and config["seed_amplitude_over_b0"]:
+        raise ValueError("quiet CIC requires an unseeded physical deck")
+    for switch in ("AMPS_SCREEN_FULL_ORBIT","AMPS_SCREEN_GYROPHASE","AMPS_SCREEN_WORK_GRID",
+                   "AMPS_SCREEN_QUIET_CIC","AMPS_SCREEN_COMOVING_CURRENT"):
+        env.pop(switch,None)
+    if full_orbit:
+        diagnostics.update(AMPS_SCREEN_FULL_ORBIT="1",AMPS_SCREEN_GYROPHASE=str(gyrophase))
+    if comoving_current:
+        diagnostics["AMPS_SCREEN_COMOVING_CURRENT"]="1"
+    if quiet_cic:
+        diagnostics["AMPS_SCREEN_QUIET_CIC"]="1"
+    if ppc!=16 or case.startswith("loading-"):
+        # Production buffer length limits a run at a particular rank count.
+        # The configured global weight scales as 1/ppc at fixed density.
+        diagnostics.update(AMPS_SCREEN_MARKERS_PER_SPECIES=str(ppc),AMPS_SCREEN_COUNTER_STRIDE="8192")
+    if work_grid:
+        diagnostics["AMPS_SCREEN_WORK_GRID"]="1"
+    if full_periodic:
+        selector = packet_path.parent / "full-periodic.in"
+        if sha(selector) != packet.get("full_periodic_selector_sha256"):
+            raise ValueError("full-periodic input differs from the frozen packet")
+        shutil.copyfile(selector, output / selector.name)
+        command.extend(["-input", selector.name])
+        # Record B*_parallel/|B| at completed particle positions. Retain
+        # both integer B levels before each push for independent replay if
+        # a predictor or the following deposition hits a hard GC guard.
+        diagnostics.update(AMPS_SCREEN_GC_POPULATION="1", AMPS_SCREEN_TERMINAL_FIELDS="1",
+                           AMPS_SW1_DEPOSIT_FAILURE_WITNESS="1", AMPS_SCREEN_FILTER_AUDIT_RHS="1")
+    if intrinsic_moments:
+        # Sampling only. Use the identical particle deck for both frames and
+        # operators, and preserve the magnetic levels for a failed step.
+        diagnostics.update(AMPS_SCREEN_INTRINSIC_MOMENTS="1", AMPS_SCREEN_GC_POPULATION="1",
+                           AMPS_SCREEN_TERMINAL_FIELDS="1", AMPS_SW1_DEPOSIT_FAILURE_WITNESS="1")
+    env.update(diagnostics)
     provenance={"case":case,"executable":str(executable),"executable_sha256":sha(executable),
                 "params_sha256":sha(params),"prediction_sha256":sha(packet_path),
                 "git_revision":revision or subprocess.check_output(["git","-C",str(ROOT),"rev-parse","HEAD"],text=True).strip(),
                 "hostname":socket.gethostname(),"command":command,"ranks":ranks,"threads":1,"seed":config["seed"]}
+    if full_periodic:
+        provenance.update(filter="full-periodic", filter_input_sha256=sha(output / selector.name))
+    if diagnostics:
+        provenance["diagnostics"]=diagnostics
     start=time.monotonic()
     with (output/"stdout.log").open("x") as stdout,(output/"stderr.log").open("x") as stderr:
         try:
@@ -234,17 +295,19 @@ def score_run(directory):
         errors["initial_constraint_fields"] = initial[3]/b0
     moment_errors=[]
     changes={}
+    full_orbit=manifest.get("diagnostics",{}).get("AMPS_SCREEN_FULL_ORBIT")=="1"
+    count=int(manifest.get("diagnostics",{}).get("AMPS_SCREEN_MARKERS_PER_SPECIES",16))
     for s,q,m,vt in ((0,qe,me,vte),(1,qi,mi,vti)):
         start=r["APP_MOMENTS"][(0,s)]
         end=r["APP_MOMENTS"][(steps,s)]
-        u0,t0=moments(start,axis,m,s==0)
-        u1,t1=moments(end,axis,m,s==0)
-        moment_errors.extend([abs(start[0]/(16*nx*ny*nz)-1),abs(start[1]/w-1),abs(start[2]/(q*w)-1),
+        u0,t0=moments(start,axis,m,s==0 and not full_orbit)
+        u1,t1=moments(end,axis,m,s==0 and not full_orbit)
+        moment_errors.extend([abs(start[0]/(count*nx*ny*nz)-1),abs(start[1]/w-1),abs(start[2]/(q*w)-1),
                               abs(end[0]/start[0]-1),abs(end[1]/start[1]-1)])
         if config["seed_amplitude_over_b0"]==0:
             moment_errors.append(np.linalg.norm(u0-[u,0,0])/vt)
             moment_errors.append(float(np.max(np.abs(t0/(m*vt*vt)-1))))
-            if s==1:
+            if s==1 or full_orbit:
                 # For FO ions the entire covariance is independently scored.
                 diag=start[6:9]/w-u0*u0
                 cross=start[12:15]/w-u0[[0,0,1]]*u0[[1,2,2]]
@@ -264,11 +327,11 @@ def score_run(directory):
     }
     violations = [f"{name}={value:.3g} exceeds {thresholds[name]:g}"
                   for name, value in errors.items() if not value <= thresholds[name]]
-    if first[0] <= 0 or not np.all(first[10:12] == 16*nx*ny*nz):
+    if first[0] <= 0 or not np.all(first[10:12] == count*nx*ny*nz):
         violations.append("first-push deposit ID or marker count does not match the solve")
     valid = not violations
     spectra = score_snapshots(directory,(nx,ny,nz),steps,32,ranks,b0)
-    return {"case":manifest["case"], "startup_and_solve_status":"PASS" if valid else "ERROR",
+    result = {"case":manifest["case"], "startup_and_solve_status":"PASS" if valid else "ERROR",
             "application_status":"INCONCLUSIVE" if valid else "ERROR",
             "application_scope":"development runtime and diagnostic check; full-horizon power and reference budgets pending",
             "records":{"steps":steps,"modes":len(config["modes"])},
@@ -277,6 +340,57 @@ def score_run(directory):
             "max_magnetic_divergence_h_over_b0": max(r["APP_STATE"][(j,)][2] for j in range(steps+1))*h/b0,
             "max_production_reported_residual":max(r["APP_SOLVE"][(j,)][2] for j in range(1,steps+1)),
             "max_gmres_iterations":max(int(r["APP_SOLVE"][(j,)][0]) for j in range(1,steps+1))}
+    if manifest.get("diagnostics",{}).get("AMPS_SCREEN_QUIET_CIC")=="1":
+        entries=[s.split() for s in (directory/"stdout.log").read_text().splitlines() if s.startswith("SW1_QUIET_CIC ")]
+        if len(entries)!=1 or not 0<=float(entries[0][1])<1e-13:
+            raise ValueError("missing or invalid independently evaluated corner thermal-current receipt")
+        result["max_quiet_corner_thermal_current"]=float(entries[0][1])
+    if full_orbit:
+        # The magnetic force does zero work on a full orbit in the implicit
+        # midpoint update. Check the change of the independently stored
+        # kinetic energy of the entire species against sum q*w*dt*vbar.E.
+        lines=(directory/"stdout.log").read_text().splitlines()
+        expected="SW1_ORBIT_MODEL Lapenta2017 "+manifest["diagnostics"]["AMPS_SCREEN_GYROPHASE"]
+        if [s for s in lines if s.startswith("SW1_ORBIT_MODEL")]!=[expected]:
+            raise ValueError("missing or inconsistent full-orbit dispatch receipt")
+        samples=[s.split() for s in lines if s.startswith("SW1_ORBIT ")]
+        if [int(s[1]) for s in samples]!=list(range(steps+1)):
+            raise ValueError("incomplete full-orbit electron history")
+        history=[]
+        for n,entry in enumerate(samples):
+            first_moment,second_moment,work=map(float,entry[2:])
+            row=r["APP_MOMENTS"][(n,0)]
+            temp=me*(second_moment/row[1]-(first_moment/row[1])**2)
+            if not np.all(np.isfinite([temp,work])) or temp<=0:
+                raise ValueError("invalid full-orbit local parallel moment")
+            if n:
+                prev=r["APP_MOMENTS"][(n-1,0)][11]
+                if abs(row[11]-prev-work)>512*np.finfo(float).eps*(abs(prev)+abs(row[11])+abs(work)):
+                    raise ValueError(f"full-orbit electron kinetic work mismatch at step {n}")
+            if n==0 and (work!=0 or abs(temp-me*vte*vte)>1e-12*me*vte*vte):
+                raise ValueError("full-orbit initial thermal variance or work disagrees with the launch")
+            history.append(dict(step=n,local_parallel_temperature=temp,kinetic_work=work,
+                                axis_temperature=moments(row,axis,me,False)[1][0]))
+        result["full_orbit_electrons"]=history
+    if manifest.get("filter") == "full-periodic":
+        from sw1_baseline import load
+        from sw1_closure import COMBINED_SOLVE_TARGET
+
+        # Apply the usual startup, charge, species and assembled-solve gates
+        # above, then independently require the installed filter, each
+        # F^T M F RHS/work witness, and the actual internal solver target.
+        if not (sha(directory / "full-periodic.in") == manifest["filter_input_sha256"]
+                == packet["full_periodic_selector_sha256"]):
+            raise ValueError("filtered run selector differs from the frozen packet")
+        for name, digest in packet["full_periodic_scorer_sha256"].items():
+            if sha(Path(__file__).with_name(name)) != digest:
+                raise ValueError(f"{name} differs from frozen filter analysis")
+        case = dict(params_sha256=config["params_sha256"], expected_filter="combined",
+                    count=count, steps=steps, angle=config["angle_deg"], solver_target=COMBINED_SOLVE_TARGET,
+                    env={"AMPS_SCREEN_GC_POPULATION":"1", "AMPS_SCREEN_FILTER_AUDIT_RHS":"1"})
+        result["filter"] = "full-periodic"
+        result["filter_history"] = load(directory, case, len(config["modes"]))
+    return result
 
 
 def grid_spectrum(data, norm):
@@ -407,6 +521,7 @@ def main():
     p.add_argument("--steps",type=int,default=32)
     p.add_argument("--seed",type=int,default=101)
     p.add_argument("--wave-steps",type=int,default=2000)
+    p.add_argument("--heating-study",action="store_true",help="include matched physical-time refinement decks")
     p=commands.add_parser("run")
     p.add_argument("executable",type=Path)
     p.add_argument("predictions",type=Path)
@@ -415,6 +530,16 @@ def main():
     p.add_argument("--ranks",type=int,default=1)
     p.add_argument("--launcher",default="mpiexec")
     p.add_argument("--revision",help="source commit for an exported source tree without Git metadata")
+    p.add_argument("--full-periodic",action="store_true",
+                   help="run the matched filter companion with the frozen full-periodic input and per-step audits")
+    p.add_argument("--intrinsic-moments",action="store_true",
+                   help="record cellwise GC parallel moments and the actual predictor/deposit margin factors")
+    p.add_argument("--full-orbit",action="store_true",help="use production Lapenta2017 for electrons and ions")
+    p.add_argument("--quiet-cic",action="store_true",help="balance the thermal current at every corner at launch")
+    p.add_argument("--ppc",type=int,choices=(16,64,256),default=16,help="markers per species per physical cell")
+    p.add_argument("--comoving-current",action="store_true",help="select the production full-orbit comoving Maxwell current")
+    p.add_argument("--gyrophase",type=int,default=0,help="independent full-orbit perpendicular load stream")
+    p.add_argument("--work-grid",action="store_true",help="save periodic raw fields and the transpose GC force scatter")
     p=commands.add_parser("score")
     p.add_argument("directory",type=Path)
     p.add_argument("--out",type=Path)
@@ -426,12 +551,14 @@ def main():
     p.add_argument("--out",type=Path)
     args=cli.parse_args()
     if args.action=="freeze":
-        freeze(args.directory,args.steps,args.seed,args.wave_steps)
+        freeze(args.directory,args.steps,args.seed,args.wave_steps,args.heating_study)
         return 0
     if args.action=="run":
         if args.ranks<1:
             cli.error("--ranks must be positive")
-        return run_case(args.executable,args.predictions,args.case,args.output,args.ranks,args.launcher,args.revision)
+        return run_case(args.executable,args.predictions,args.case,args.output,args.ranks,args.launcher,args.revision,
+                        args.full_periodic,args.intrinsic_moments,args.full_orbit,args.gyrophase,args.work_grid,args.quiet_cic,args.ppc,
+                        args.comoving_current)
     try:
         result=(score_run(args.directory) if args.action=="score" else
                 wave_score(args.directory,args.first,args.last,args.order))

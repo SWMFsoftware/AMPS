@@ -281,6 +281,7 @@
 
 
 #include "../pic.h"
+#include "comoving_current.h"
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
 #include "spatial_filter.h"
 #endif
@@ -442,6 +443,7 @@ double SampleRhsScalar(const PIC::FieldSolver::Electromagnetic::ECSIM::RhsEntry 
     }
 
     case Q::J: {
+      if (ComovingCurrent::Enabled()) return ComovingCurrent::Explicit(base,s.component);
       // J components are stored in the SAME array as E time levels in your layout,
       // with indices JxOffsetIndex/JyOffsetIndex/JzOffsetIndex (set to 6..8).
       switch (s.component) {

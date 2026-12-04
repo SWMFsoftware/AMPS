@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -20,6 +21,107 @@ SEED = 101
 REFERENCE_TEST = "SW-1 Stage 0 reference and scorer"
 LINEARITY_TEST = "SW-1 Stage 0 signed-wave linearity"
 FILTER_INPUTS = {"combined": "full-periodic", "seam-y": "flat-seam"}
+CHARGE_LAYOUTS = (1, RANKS)
+
+
+def check_comoving(executable, output, launcher, receipt):
+    """Check the production full-orbit Maxwell source on a fixed particle stream.
+
+    The two-step reference was calculated with a separate replicated periodic
+    array implementation of the FLEKS-style current. A uniform periodic filter
+    leaves the mean current unchanged, so a box-integrated current comparison
+    alone cannot detect an erroneous stencil. The signed nonzero work and the
+    particle variances below depend on the spatially varying source. The
+    tolerance is the production integration contract, in normalized energy
+    units and percentage points respectively. This is a numerical regression.
+    """
+    import application_screen as screen
+
+    reference_work = (-2.3591191532594298e-5, -1.4550978405411229e-5)
+    reference_temperature = (-0.9787031840714278, 0.5475705524377261)
+    frozen = output / "frozen"
+    screen.freeze(frozen, 2, SEED, 2)
+    passed = True
+    for ranks in CHARGE_LAYOUTS:
+        case = output / f"comoving-{ranks}r"
+        start = time.monotonic()
+        try:
+            code = screen.run_case(executable, frozen / "predictions.json", "smoke-moving",
+                                   case, ranks, launcher, None, full_orbit=True, comoving_current=True)
+            if code:
+                raise ValueError(mpi_error(case, code))
+            checks = screen.score_run(case)
+            work, variance = {}, {}
+            with (case / "stdout.log").open() as log:
+                for line in log:
+                    fields = line.split()
+                    if not fields or fields[0] not in ("ECSIM_COMOVING_WORK", "SW1_ORBIT_VARIANCE"):
+                        continue
+                    target = work if fields[0] == "ECSIM_COMOVING_WORK" else variance
+                    step = int(fields[1])
+                    if len(fields) != 4 or step in target:
+                        raise ValueError("malformed or duplicate full-orbit diagnostic")
+                    target[step] = tuple(map(float, fields[2:]))
+                    if not all(map(math.isfinite, target[step])):
+                        raise ValueError("nonfinite full-orbit diagnostic")
+            if set(work) != {1, 2} or set(variance) != {0, 1, 2} or min(variance[0]) <= 0:
+                raise ValueError("incomplete full-orbit current or temperature history")
+            work_error = max(max(abs(work[i][0] - reference_work[i-1]),
+                                 abs(work[i][1] - sum(reference_work[:i]))) for i in (1, 2))
+            temperature = [100*(v/v0 - 1) for v, v0 in zip(variance[2], variance[0])]
+            temperature_error = max(abs(a-b) for a,b in zip(temperature, reference_temperature))
+            status = ("PASS" if checks["startup_and_solve_status"] == "PASS" and work_error <= 1e-9
+                      and temperature_error <= 1e-5 else "FAIL")
+            reason = f"work error {work_error:.3e}, temperature error {temperature_error:.3e} percentage points"
+            screen.write_json(case / "result.json", dict(status=status, work_error=work_error,
+                              temperature_percent=temperature, temperature_error=temperature_error,
+                              startup_and_solve_status=checks["startup_and_solve_status"], errors=checks["errors"]))
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            status, reason = "ERROR", str(exc)
+        report(receipt, f"SW-1 full-orbit comoving current {ranks}r", status, stage="check", reason=reason,
+               log=case, duration=time.monotonic() - start)
+        passed = passed and status == "PASS"
+    return passed
+
+
+def check_periodic_charge(executable, output, launcher, receipt):
+    """Check independent centre charge on every cell, including all eight box corners.
+
+    A net box sum can cancel opposite seam errors. The independent CIC scatter
+    uses modular indices and includes both species. Two completed pushes also
+    give a centred charge difference to compare with the divergence of the
+    actual Maxwell update, including linear-solve and stored-field residuals.
+    One rank exercises distinct local image objects. Four also require MPI.
+    """
+    import application_screen as screen
+    import sw1_continuity
+    import sw1_intrinsic
+    frozen = output / "charge-frozen"
+    screen.freeze(frozen, 2, SEED, 2)
+    passed = True
+    for ranks in CHARGE_LAYOUTS:
+        case = output / f"periodic-charge-{ranks}r"
+        start = time.monotonic()
+        try:
+            code = screen.run_case(executable, frozen / "predictions.json", "smoke-moving",
+                                   case, ranks, launcher, None, intrinsic_moments=True, work_grid=True)
+            if code:
+                raise ValueError(mpi_error(case, code))
+            intrinsic = sw1_intrinsic.score(case)
+            screen.write_json(case / "intrinsic.json", intrinsic)
+            if intrinsic["last_completed_step"] != 2:
+                raise ValueError("charge regression requires both completed pushes")
+            audit = sw1_continuity.analyze(case)
+            screen.write_json(case / "continuity.json", audit)
+            status = audit["status"]
+            reason = (str(audit["failures"][:1]) if audit["failures"] else
+                      "centre CIC, assembled current and two-push Gauss identity")
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            status, reason = "ERROR", str(exc)
+        report(receipt, f"SW-1 periodic charge {ranks}r", status, stage="check", reason=reason,
+               log=case, duration=time.monotonic() - start)
+        passed = passed and status == "PASS"
+    return passed
 
 
 def report(receipt, test, status, *, reason="", stage="", log="", duration=None):
@@ -79,6 +181,7 @@ def main():
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="new directory for the packet, traces and nightly receipt")
     parser.add_argument("--launcher", default="mpiexec")
+    parser.add_argument("--comoving-only", action="store_true", help="run the two full-orbit current checks")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir()
@@ -91,6 +194,14 @@ def main():
 
     import application_screen as screen
     import test_application_screen
+
+    if args.comoving_only:
+        if shutil.which(args.launcher) is None:
+            for ranks in CHARGE_LAYOUTS:
+                report(receipt, f"SW-1 full-orbit comoving current {ranks}r", "SKIPPED",
+                       reason=f"MPI launcher {args.launcher} is unavailable")
+            return 0
+        return 0 if check_comoving(args.executable, output, args.launcher, receipt) else 1
 
     # Run the exact same stand-alone controls used during reference
     # development. Exercise the linked cases independently of their result
@@ -106,7 +217,8 @@ def main():
 
     cases = ("smoke-rest", "smoke-moving", *(f"wave-{name}" for name in screen.SEED_FACTORS))
     if shutil.which(args.launcher) is None:
-        for test in (*cases, LINEARITY_TEST, *(f"SW-1 filter {name}" for name in FILTER_INPUTS.values())):
+        for test in (*cases, LINEARITY_TEST, *(f"SW-1 filter {name}" for name in FILTER_INPUTS.values()),
+                     *(f"SW-1 periodic charge {r}r" for r in CHARGE_LAYOUTS)):
             report(receipt, test, "SKIPPED", reason=f"MPI launcher {args.launcher} is unavailable")
         return 0 if reference_pass else 1
 
@@ -117,6 +229,7 @@ def main():
         report(receipt, "SW-1 Stage 0 case packet", "ERROR", stage="check", reason=str(exc))
         return 1
     predictions = frozen / "predictions.json"
+    charge_pass = check_periodic_charge(args.executable.resolve(), output, args.launcher, receipt)
     filters_pass = check_filter_inputs(args.executable.resolve(), output, args.launcher, receipt)
     passed = {}
     for case in cases:
@@ -167,7 +280,7 @@ def main():
     except (OSError, ValueError, KeyError, IndexError, LinAlgError) as exc:
         report(receipt, LINEARITY_TEST, "ERROR", stage="check", reason=str(exc))
         return 1
-    return 0 if reference_pass and filters_pass and all(passed.values()) and linear else 1
+    return 0 if reference_pass and charge_pass and filters_pass and all(passed.values()) and linear else 1
 
 
 if __name__ == "__main__":

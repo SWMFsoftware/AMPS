@@ -1354,6 +1354,13 @@ int PIC::GYROKINETIC::Mover_ECSIM_ImplicitWithStencilCache(long int ptr,double d
     // A completed-position resample can miss this minimum near a seam.
     if (FS::BoundaryDiagnostics::ObserveMargin && statusStar==GCI::Status::Success)
       FS::BoundaryDiagnostics::ObserveMargin(FS::BoundaryDiagnostics::MarginSite::Predictor,xStar,rStar.Bstar_par/rStar.geo.absB);
+    if (FS::BoundaryDiagnostics::ObserveMarginDetail && (statusStar==GCI::Status::Success ||
+        statusStar==GCI::Status::NonPositiveBstarPar)) {
+      const auto& g=rStar.geo;
+      const double tau=g.b[0]*g.curl_b[0]+g.b[1]*g.curl_b[1]+g.b[2]*g.curl_b[2];
+      FS::BoundaryDiagnostics::ObserveMarginDetail(FS::BoundaryDiagnostics::MarginSite::Predictor,xStar,
+          rStar.Bstar_par/g.absB,vparFinal,g.absB,tau);
+    }
 
     if (statusStar!=GCI::Status::Success) {
       snprintf(msg,sizeof(msg),"Error: PIC::GYROKINETIC::Mover_ECSIM_Implicit(): invalid GC response at the transport predictor, status=%s (%d), species %d "

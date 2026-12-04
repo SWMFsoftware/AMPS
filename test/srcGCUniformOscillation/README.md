@@ -1743,6 +1743,101 @@ hash, MPI layout, runtime and process status. For an exported tree
 without Git metadata, pass the archived source revision with
 `--revision`.
 
+#### Full-periodic companion for the Stage 0 handoff
+
+Use the same frozen packet and executable for the native and filtered
+runs. For the local smoke and signed-wave suite freeze with `--steps 32
+--wave-steps 8`. The `--full-periodic` run option copies the frozen
+selector into the case directory and supplies it through AMPS `-input`.
+Each smoke uses the original 45° load, four ranks and one thread per
+rank. From the repository root, with a fresh campaign directory and
+the variables defined above, run
+
+```bash
+for frame in moving rest; do
+  /usr/bin/python3 -B "$oracle/application_screen.py" run "$app_executable" \
+    "$campaign/frozen/predictions.json" "smoke-$frame" "$campaign/filtered-$frame" \
+    --ranks 4 --full-periodic || break
+  /usr/bin/python3 -B "$oracle/application_screen.py" score "$campaign/filtered-$frame" \
+    --out "$campaign/filtered-$frame/result.json" || break
+done
+```
+
+The score requires the startup and first-current checks, all 32
+independent solve certificates, the installed operator, the reported
+solver target and the RHS/work audit at each step. The result also
+carries the ion flow, parallel and perpendicular temperatures, and
+post-deposit GC margin of the sampled electron population. These
+histories have no 32-step application-accuracy threshold. The raw
+terminal fields preserve both integer magnetic levels for replay.
+For a native diagnostic run, set `AMPS_SCREEN_GC_POPULATION=1` and
+`AMPS_SCREEN_TERMINAL_FIELDS=1`. If it stops in the predictor, use
+
+```bash
+/usr/bin/python3 -B "$oracle/sw1_deposit_replay.py" "$campaign/native-moving-witness" \
+  --predictor --out "$campaign/native-predictor-replay.json"
+```
+
+This replay differentiates the periodic quadratic spline at the
+reported predictor position using the preceding integer-time magnetic
+field. The deposit replay uses the new integer-time field. The
+original nightly retains its native smoke row and its original gates.
+
+#### Diagnosing electron parallel heating and the GC validity guard
+
+Add `--intrinsic-moments` to an application-screen smoke launch to retain
+the stored electron parallel-velocity distribution, parallel-force work
+and the factors in the minimum guiding-centre Jacobian. Use the same
+four-rank executable, seed, particle input and 32-step horizon for all
+four comparisons. For example, after freezing a fresh packet as above,
+run the native moving case and evaluate its diagnostic even if MPI exits
+at the hard guard.
+
+```sh
+/usr/bin/python3 -B "$oracle/application_screen.py" run "$app_executable" \
+  "$campaign/frozen/predictions.json" smoke-moving "$campaign/native-moving" \
+  --ranks 4 --intrinsic-moments
+/usr/bin/python3 -B "$oracle/sw1_intrinsic.py" "$campaign/native-moving" \
+  --out "$campaign/native-moving/intrinsic.json"
+```
+
+Use `smoke-rest` for the paired control and add `--full-periodic` in
+fresh directories for the two filtered cases. Keep the ordinary
+`application_screen.py score` result for each run. The intrinsic scorer
+reports the solver's runtime status and the diagnostic consistency status
+separately. A reproduced guard stop gives a runtime ERROR.
+
+At each completed state, each owning rank writes one row per physical
+cell to `application-intrinsic-<rank>.dat`. Columns are the step, global
+cell index, marker count, represented electron weight, mean stored
+parallel velocity and weighted sum of squared deviations within the cell.
+All quantities use the fixture's NORM units. The scorer verifies the
+total variance against a second MPI reduction from individual markers.
+The temperature in energy units is $m_e\,\mathrm{Var}(v_\parallel)$.
+It separates into the weighted within-cell variance and the weighted
+variance of cell mean velocities. This separates random spread at the
+mesh scale from differences in bulk velocity among cells.
+
+For each completed push, let $H=B^*/B^*_\parallel$ and $b=B/|B|$ at
+the old particle position. The five recorded forces are
+$q b\cdot E_0$, $q b\cdot(E^{n+\theta}-E_0)$,
+$q(H-b)\cdot E^{n+\theta}$, $-\mu H\cdot\nabla |B|$ and
+$-m v_\parallel^n H\cdot\dot b$. Here $E_0$ is the prescribed uniform
+motional field and the last term is zero with direction history OFF.
+For each force $F_j$ the observer records impulse $P_j=\sum w\Delta t F_j$
+and work $Q_j=\sum w\Delta t F_j(\bar v_\parallel-u_0)$ about the
+launch mean. With total weight $W$ and midpoint population mean $u_m$,
+the contribution to the parallel temperature change is
+$2[Q_j-(u_m-u_0)P_j]/W$. The scorer compares the summed impulses and
+temperature changes with the independently stored particle states at
+both ends of every step. Contributions have a sign and can cancel.
+
+Deposit and predictor witnesses use their respective production fields.
+They retain the location, $v_\parallel$, $|B|$ and torsion
+$\tau=b\cdot\nabla\times b$ of the smallest sampled
+$1+(m_e/q_e)v_\parallel\tau/|B|$ and record a terminal event before MPI
+stops. Minima at successive steps can belong to different markers.
+
 The assembled current diagnostic records $\widehat J$ and $J_\theta=\widehat J+M E^{n+\theta}$.
 The first-push sum uses each
 marker's represented weight and the production midpoint velocity,
@@ -1785,7 +1880,7 @@ The nightly runner `gc-ecsim-stage0` reports to **PIC Field Solver
 (GC + ECSIM)**. It uses a private NORM/S₂ build, the site's configured
 MPI and SWMF share library, Python with NumPy, and four MPI ranks and
 one OpenMP thread per rank for each linked run. It publishes one row
-for the seven reference/scorer controls and one row per linked run.
+for the reference/scorer controls and one row per linked case or comparison.
 The linked matrix has two 32-step SW-1 smoke cases (45° rest/moving) and
 five 8-step aligned rest-frame wave cases (zero, both signs at full and
 half amplitude). Each must reach its declared horizon and meet the
@@ -2118,3 +2213,52 @@ per-species particle balances, and the Table requires nonzero collections
 by both movers. The one- and four-rank filtered sphere contact histories
 must agree at each step. These checks use the existing numerical observers
 and standard make, MPI, awk and diff. [Table checker](filters/check_case.awk)
+
+### SW-1 upstream-heating experiment
+
+The matched experiment starts from the same 45° periodic NORM deck, marker positions, ion velocities and electron temperatures in both frames. `--full-orbit` dispatches both species to Lapenta2017. `--gyrophase 1` changes only the full-orbit perpendicular draw. Each cell's full-orbit thermal covariance is verified, and integrated midpoint electric work is compared with the stored kinetic energy on every step. Electron parallel temperature uses the current local B at each sampled particle. Times in the freeze are integer steps, positions are staggered by half a step and the particle force uses the solved midpoint field.
+
+A separate normal AMPS build configured with `-application=test/fo-application-screen-norm` compiles out the GC model. Use exactly the same basic deck and `--full-orbit` command for that executable. Compare it against the instrumented hybrid-capable binary using `oracle/sw1_orbit_equivalence.py HYBRID_RUN PURE_RUN RESULT.json`. The compile-disabled control writes common-state digests and local magnetic-direction velocity variances. A different MPI list order alone changes the strict traversal digest. Report the strict result and the independent field, unordered marker and temperature comparisons separately.
+
+The optional `--quiet-cic` loader removes thermal velocity components along the eight CIC weight columns in every cell, then restores the prescribed temperature tensor. Each corner's residual thermal current is checked at launch. Particle positions, field equations, timestep and GC moment draws keep their baseline values. `--ppc 16|64|256` changes the count at fixed physical density. The short `loading-moving` and `loading-rest` decks use a common disjoint counter stride across counts. At 256 per species the base mesh has 8,388,608 markers in total; a four-rank run needs a build with a larger per-rank buffer. The campaign used 2,700,000 slots per rank.
+
+For GC runs, `--intrinsic-moments --work-grid` records both the scalar particle forces and periodic grids on the native and full-periodic paths. Run the intrinsic scorer first. The grid scorer checks the CIC transpose, separates longitudinal, transverse, uniform and curl-null field work and reconstructs the work associated with the stored charge. The continuity scorer compares per-species charge with the production centre deposit, per-species velocity current plus curl(M) with the assembled current, and the two-push Gauss identity with solve residual and field-storage rounding. It reports mismatches with the stored charge alongside the independently accumulated physical-charge identity. The latter makes it possible to locate an owner/halo error. Each output uses exclusive creation. Keep different attempts in separate directories.
+
+```sh
+O=test/srcGCUniformOscillation/oracle
+python3 -B "$O/application_screen.py" freeze frozen --steps 32 --wave-steps 8 --heating-study
+python3 -B "$O/application_screen.py" run ./amps frozen/predictions.json smoke-moving moving --ranks 4 --intrinsic-moments --work-grid
+python3 -B "$O/sw1_intrinsic.py" moving --out moving/intrinsic.json
+python3 -B "$O/sw1_grid_work.py" moving --out moving/grid.json
+python3 -B "$O/sw1_work_spectrum.py" moving moving/signed-modes.npz
+python3 -B "$O/sw1_continuity.py" moving --out moving/continuity.json
+```
+
+The native moving case can exit on the hard GC Jacobian guard. The intrinsic and grid scorers preserve each completed step and report the runtime stop separately. The registered smoke still requires all 32 steps. [Repair experiment and literature](../../src/pic/gyro/SW1_HEATING_REPAIR_PROPOSAL.md)
+
+### Periodic centre-charge regression
+
+The registered SW-1 runner includes two-step moving runs on one and four MPI ranks. At every completed step the independent test scatters each species' signed, weighted charge onto the eight surrounding cell centres, wraps each index modulo the physical box and sums across ranks. It compares the resulting density cell by cell to ECSIM's `ComputeNetCharge`. The JSON records maximum errors for interior, face, edge and corner cells separately. The next check balances the two-push charge difference against the actual field update, including its solve residual and field-storage rounding. Both tests use the existing continuity scorer and its roundoff bounds.
+
+Run `/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/run_application_nightly.py ./amps NEW_OUTPUT` with the periodic NORM application executable. The two case receipts are `NEW_OUTPUT/periodic-charge-{1,4}r/continuity.json`. The 32-step moving smoke has its own runtime result. A passing two-step charge test qualifies the measured deposit and field identity only.
+
+### Full-orbit comoving-current regression
+
+The periodic screen can exercise the production full-orbit Maxwell source by passing
+`--full-orbit --comoving-current` to `oracle/application_screen.py run`. Both species
+then use the production Lapenta2017 mover. The full-orbit nightly selects the current
+via its public startup API and repeats the two-step moving 45-degree SW-1 case on
+one and four ranks. It checks both species' parallel velocity variances, nonzero
+signed current work at each step, the accumulated work, and the independent field
+residual against the original solver limit. Reference work and temperatures come
+from the separate replicated-grid calculation on the same seed and particle count.
+Use a fresh output directory with the periodic `gc-application-screen-norm` executable.
+
+```bash
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B test/srcGCUniformOscillation/oracle/run_application_nightly.py \
+    ./amps test_output/comoving-nightly --comoving-only --launcher mpiexec
+```
+
+The independent residual and current-work checks qualify distinct parts of the
+numerical implementation. A passing short regression supplies no long-duration
+physical heating bound. [Current and units](../../src/pic/ecsim/SETTINGS.md#optional-full-orbit-comoving-current)

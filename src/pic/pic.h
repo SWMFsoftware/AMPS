@@ -7177,7 +7177,9 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
 
      void ProcessCornerBlockBoundaryNodes();     
      void ProcessCornerBlockBoundaryNodes_old(); 
-     void ProcessCenterBlockBoundaryNodes();
+     // Callbacks receive full record addresses, but only the selected slice
+     // is exchanged. A callback must read/write only that slice.
+     void ProcessCenterBlockBoundaryNodes(int byteOffset=0, int byteCount=-1);
 
      struct BoundaryProcessManager{
        bool isCorner; 

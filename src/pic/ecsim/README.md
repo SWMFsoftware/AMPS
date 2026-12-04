@@ -323,6 +323,21 @@ Status of the open findings:
 
 ### 3.2 SI-mode and diagnostic corrections
 
+**Periodic centre charge.** ECSIM deposits each marker's signed represented
+charge onto cell centres with the linear weights `S_c(X_p)`. On a uniform
+periodic mesh the physical density is
+`rho[c] = sum_p q[p] w[p] S_c(X[p]) / V_c`, with the sum including all
+periodic images of centre `c`. A low exterior centre at `lo − h/2` belongs
+to the physical centre at `hi − h/2`. The high exterior centre at
+`hi + h/2` belongs to `lo + h/2`. ECSIM applies these translations along
+each axis, sums the partials from distinct storage locations once and
+returns the completed value to the replicas. The charge exchange sends one
+double per participating centre. Sampling this charge with Gauss correction
+disabled leaves the Maxwell current and the particle trajectories governed
+by their original equations. The linked regression compares every centre
+against an independent modular-index deposit on one and four MPI ranks.
+[Test and reproduction](../../../test/srcGCUniformOscillation/README.md#periodic-centre-charge-regression)
+
 - **F18. SI mode, default (`_PIC_ECSIM_MODE_NEW_`) right-hand side.**
   `get_stencil.cpp` builds RHS coefficients for `update_rhs.cpp`, whose sampler
   reads the stored field values. The original SI path omitted `E_conv` from
@@ -898,3 +913,8 @@ conditions, surface charging, Neumann or driven outer faces, adaptive
 refinement and excised field volumes require additional operators and
 verification. Each MPI rank currently holds the global smoothing graphs and
 scratch numeric vectors. [Graph construction](bounded_filter_graph.h) · [Reproducible linked test](../../../test/srcGCUniformOscillation/oracle/test_bounded_body.py)
+
+The experimental full-orbit comoving current changes the explicit Maxwell source and
+reports the signed work of that change. The normal build default is the laboratory
+current. The input macro, startup API, discrete equation, units and configuration
+limits are documented in [ECSIM settings](SETTINGS.md#optional-full-orbit-comoving-current).

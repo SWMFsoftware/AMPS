@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay typed GC deposition failures from the pre-deposit field witness."""
+"""Replay typed GC deposit or transport-predictor failures from the saved field levels."""
 import argparse
 import itertools
 from pathlib import Path
@@ -10,7 +10,7 @@ import numpy as np
 from application_screen import sha, write_json
 
 
-def reconstruct(path, shape, ranks):
+def reconstruct(path, shape, ranks, *, previous_b=False):
     magnetic = np.full((*shape, 3), np.nan)
     time_and_layout = None
     sources = {}
@@ -34,7 +34,7 @@ def reconstruct(path, shape, ranks):
                 values = np.array([float.fromhex(x) for x in words[3:]])
                 if not np.all(np.isfinite(values)):
                     raise ValueError(f"nonfinite terminal fields at {xyz}")
-                magnetic[xyz] = values[6:9]
+                magnetic[xyz] = values[9:12] if previous_b else values[6:9]
     if not np.all(np.isfinite(magnetic)):
         raise ValueError("terminal witnesses do not cover the canonical periodic grid")
     return time_and_layout, magnetic, sources
@@ -67,6 +67,64 @@ def combined_filter(field):
 
     once = smooth(field)
     return 2*once-smooth(once)
+
+
+def replay_predictor(path):
+    """Use B^n at X* and v_parallel^(n+1), as the transport predictor does.
+
+    The terminal dump is written after Faraday rotates the buffers. Its
+    fourth vector is the old integer-time B; the following particle deposit
+    would use the third vector instead. A full-periodic gather acts on F B^n.
+    The six decimal places in the guard's %e velocity limit the precision
+    of the recovered Jacobian. Bound that rounding when deciding its sign.
+    """
+    log = (path/"stdout.log").read_text()
+    lines = log.splitlines()
+    setup = next(line.split()[1:] for line in lines if line.startswith("APP_SETUP "))
+    shape, ranks, h = tuple(map(int, setup[:3])), int(setup[4]), float(setup[5])
+    charge, mass = float(setup[10]), float(setup[12])  # electron, in fixture units
+    last = max(int(line.split()[1]) for line in lines if line.startswith("APP_STATE "))
+    layout, magnetic, sources = reconstruct(path, shape, ranks, previous_b=True)
+    if layout[0] != last+1:
+        raise ValueError("predictor and terminal field witness do not belong to the same step")
+    arms = [line.split()[-1] for line in lines if line.startswith("APP_CLOSURE_FILTER ")]
+    if arms == ["combined"]:
+        magnetic = combined_filter(magnetic)
+    elif arms:
+        raise ValueError(f"unsupported magnetic gather in predictor replay: {arms}")
+
+    number = r"([-+.\deE]+)"
+    vector = ",".join([number]*3)
+    pattern = (r"X\*=\("+vector+r"\): v_par\^\{n\+1\}="+number+r" mu="+number+
+               r" q="+number+r" m="+number+r".*?B\(X\*\)=\("+vector+r"\)")
+    failures = []
+    lines.extend((path/"stderr.log").read_text().splitlines())
+    for line in dict.fromkeys(lines):
+        if "transport predictor, status=NonPositiveBstarPar" not in line:
+            continue
+        match = re.search(pattern, line)
+        if match is None:
+            raise ValueError("incomplete transport-predictor failure record")
+        values = np.asarray(match.groups(), float)
+        x, vpar = values[:3], values[3]
+        if not np.allclose(values[5:7], [charge, mass], rtol=5.1e-7, atol=0):
+            raise ValueError("predictor particle does not match fixture electron mass and charge")
+        field, grad = gather(magnetic, x, h)
+        magnitude = np.linalg.norm(field)
+        curl = np.array([grad[1,2]-grad[2,1], grad[2,0]-grad[0,2], grad[0,1]-grad[1,0]])
+        torsion = field @ curl / magnitude**2
+        coefficient = mass*torsion/charge
+        bstar = magnitude + coefficient*vpar
+        velocity_rounding = 0.5*10.**(int(match.group(4).lower().split("e")[1])-6)
+        upper = bstar + abs(coefficient)*velocity_rounding
+        same = np.allclose(field, values[7:], rtol=5.1e-7, atol=5e-15)
+        failures.append(dict(x_star=x.tolist(), v_parallel=vpar, B=field.tolist(), B_reported=values[7:].tolist(),
+                             B_magnitude=magnitude, torsion=torsion, Bstar_parallel=bstar,
+                             Bstar_parallel_over_B=bstar/magnitude, upper_from_velocity_rounding=upper,
+                             reproduced=bool(same and upper<=0)))
+    return dict(case=path.name, terminal_step=layout[0], last_completed_step=last, source_sha256=sources,
+                filter="combined" if arms else "off", failures=failures,
+                status=("PASS" if all(f["reproduced"] for f in failures) else "FAIL") if failures else "SKIPPED")
 
 
 def replay(path):
@@ -151,11 +209,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cases", type=Path, nargs="+")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--predictor", action="store_true", help="replay a transport predictor with the previous B buffer")
     args = parser.parse_args()
     result = []
     for case in args.cases:
         try:
-            result.append(replay(case))
+            result.append(replay_predictor(case) if args.predictor else replay(case))
         except (OSError, ValueError, StopIteration) as error:
             result.append({"case": case.name, "status": "ERROR", "detail": str(error)})
     write_json(args.out, result)

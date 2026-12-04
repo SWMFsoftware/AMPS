@@ -128,20 +128,33 @@ class CenterMagnetizationHalo {
 
   void ReduceAndForward(std::size_t byte_offset, int components) const {
     CheckSlot(byte_offset, components);
+    ExchangeValues(components, true, [=](Mesh::cDataCenterNode* cell) { return Slot(cell, byte_offset); });
+  }
+
+  // The same ownership plan can carry independent transient fields. The slot
+  // accessor returns contiguous doubles for one actual centre object; two
+  // references to the same object must address the same local partial. For
+  // an owner-computed field use add_partials=false: summing old ghost values
+  // on each smoothing pass would amplify even a constant field at MPI seams.
+  // No other centre state, particle or field-history buffer travels on MPI.
+  template<class Access>
+  void ExchangeValues(int components, bool add_partials, Access slot) const {
+    CheckMeshVersion();
+    if (components != 3 && components != 6) Fail("centre halo requires 3 or 6 doubles");
     const Layout& outgoing = outgoing_layout_[components / 3 - 1];
     const Layout& incoming = incoming_layout_[components / 3 - 1];
     std::vector<double> partial(outgoing.total), owner_values(incoming.total);
 
     // Pack every replica before modifying any owners. An owner's local
     // partial stays in its slot and is therefore not sent to itself.
-    for (std::size_t i = 0; i < outgoing_centres_.size(); ++i) {
-      std::copy_n(Slot(outgoing_centres_[i], byte_offset), components, partial.data() + i * components);
-    }
-    Exchange(partial, outgoing, owner_values, incoming, MPI_DOUBLE);
-    for (std::size_t i = 0; i < incoming_owners_.size(); ++i) {
-      auto* owner = Slot(incoming_owners_[i], byte_offset);
-      for (int component = 0; component < components; ++component) {
-        owner[component] += owner_values[i * components + component];
+    if (add_partials) {
+      for (std::size_t i = 0; i < outgoing_centres_.size(); ++i)
+        std::copy_n(slot(outgoing_centres_[i]), components, partial.data() + i * components);
+      Exchange(partial, outgoing, owner_values, incoming, MPI_DOUBLE);
+      for (std::size_t i = 0; i < incoming_owners_.size(); ++i) {
+        auto* owner = slot(incoming_owners_[i]);
+        for (int component = 0; component < components; ++component)
+          owner[component] += owner_values[i * components + component];
       }
     }
 
@@ -149,11 +162,11 @@ class CenterMagnetizationHalo {
     // replicas within a single peer rank. The reverse layout preserves the
     // order of the centre requests across both passes.
     for (std::size_t i = 0; i < incoming_owners_.size(); ++i) {
-      std::copy_n(Slot(incoming_owners_[i], byte_offset), components, owner_values.data() + i * components);
+      std::copy_n(slot(incoming_owners_[i]), components, owner_values.data() + i * components);
     }
     Exchange(owner_values, incoming, partial, outgoing, MPI_DOUBLE);
     for (std::size_t i = 0; i < outgoing_centres_.size(); ++i) {
-      std::copy_n(partial.data() + i * components, components, Slot(outgoing_centres_[i], byte_offset));
+      std::copy_n(partial.data() + i * components, components, slot(outgoing_centres_[i]));
     }
   }
 

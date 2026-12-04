@@ -57,6 +57,36 @@ class TestReference(unittest.TestCase):
 
 
 class TestScorer(unittest.TestCase):
+    def test_intrinsic_parallel_variance(self):
+        from sw1_intrinsic import cell_variances
+
+        # Two cells contain (v,w) = (1,1),(3,1) and (8,2); a third is empty.
+        # Global u=5. Within and between variances are 1/2 and 9 respectively.
+        # Supplying raw moments shifted by vref=2 also checks that the
+        # reference shift is restored before comparing the two reductions.
+        rows=np.array([[2,0,0,0,0],[0,2,2,2,2],[1,1,2,8,0]],float)
+        raw=[4,12,74]
+        result=cell_variances(rows,3,3,2,raw,2,1)
+        self.assertEqual(result,dict(mean_v_parallel=5,intrinsic=19,within=1,between=18))
+        with self.assertRaisesRegex(ValueError,"intrinsic variance"):
+            cell_variances(rows,3,3,2,[4,12,72],2,1)
+        rows[2,0]=0
+        with self.assertRaisesRegex(ValueError,"cell coverage"):
+            cell_variances(rows,3,3,2,raw,2,1)
+
+    def test_parallel_work_tracks_change_in_mean(self):
+        from sw1_intrinsic import temperature_work
+        # Equal-weight particles start at (+1,-1). Only the first feels a
+        # force and ends at +3. The launch-frame work is 2*(2-1/4)=3.5.
+        # Removing the mean drift gives a temperature increase of 4-1=3.
+        old=dict(mean_v_parallel=0.,intrinsic=1.)
+        new=dict(mean_v_parallel=1.,intrinsic=4.)
+        values=[0,2,0,0,0,0,3.5,0,0,0]
+        self.assertEqual(temperature_work(values,old,new,.25,2,1,1)["fluctuating_parallel_electric"],3.)
+        values[6]=3.
+        with self.assertRaisesRegex(ValueError,"parallel temperature work"):
+            temperature_work(values,old,new,.25,2,1,1)
+
     def test_absolute_spectrum_detects_growth_at_fixed_fraction(self):
         # A pure Nyquist bin has constant band fraction as it grows.
         # The absolute high-pass observable must still see the change.
@@ -108,6 +138,17 @@ class TestScorer(unittest.TestCase):
             _,f=screen.read_packet(packet/"predictions.json","pilot-moving-fine")
             self.assertEqual(f["dt_omega_i"],m["dt_omega_i"])
             self.assertEqual(f["grid_factor"],2)
+            # The selector is a separate frozen input. Changing it must
+            # stop a filtered launch before mpiexec starts, even if the
+            # unchanged particle parameters still match the packet.
+            frozen,_=screen.read_packet(packet/"predictions.json","smoke-moving")
+            selector=packet/"full-periodic.in"
+            self.assertEqual(frozen["full_periodic_selector_sha256"],screen.sha(selector))
+            selector.chmod(0o644)
+            selector.write_text("#begin field_solver: ecsim\n  filter = off\n#end field_solver\n")
+            with self.assertRaisesRegex(ValueError,"differs from the frozen packet"):
+                screen.run_case(Path(__file__),packet/"predictions.json","smoke-moving",
+                                Path(temporary)/"wrong-selector",4,"unused","test",full_periodic=True)
             with self.assertRaises(FileExistsError):
                 screen.freeze(packet,32,101,2000)
 
