@@ -327,6 +327,8 @@ The deterministic positions, normalized parameters and signed fault cases above 
 
 Keep existing Table thresholds and thermal regressions. Deriving a replacement charge-consistent implicit current if A.2 fails, the AMR composite operator and magnetic transfer, and a physical-width smoother across refinement each require their own design note and independent reference. The limiter settings, Gauss-displacement limits, AMR budgets and target cluster belong in those future packets. No value for them is inferred from this local package.
 
+The coupled qualification study fixes the continuous cold density at integer time zero by linear interpolation of the original species knot weights. The signed edge and fundamental are observed at the same physical locations and over the same time intervals on every mesh. The timestep sweep holds the mesh and quadrature fixed. The grid sweep holds the timestep and axial quadrature fixed, with a separate doubled-quadrature control. The archived rigid-sheet experiment retains its original physical interpretation. [Fixed-loading contract and reference](../../../test/srcGCUniformOscillation/FO_LOADING_REFINEMENT.md) · [Execution and results](FULL_ORBIT_CHARGE_TRANSPORT.md#qualification-loading-and-converged-observables)
+
 ### A.4 Proposed interfaces and guard cards
 
 **Declaration registry (C3, version 1).** After resolving deck includes and `ProjectSourceDirectory`, and before processing overrides, read one optional UTF-8 file at `<ProjectSourceDirectory>/amps-defines.json` from the application source. A missing file supplies zero application headers and declarations. An invalid file is a configuration ERROR. The proposed contents for the frozen full-orbit deck are

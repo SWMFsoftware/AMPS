@@ -37,21 +37,21 @@ double SparsePartitionWeight(Block* block) {
   const double x=(block->xmin[0]+block->xmax[0])/2;
   const double y=(block->xmin[1]+block->xmax[1])/2;
   const double z=(block->xmin[2]+block->xmax[2])/2;
-  return x>0 && x<32 && y>0 && y<32 && z>0 && z<8 ? 128. : 1.;
+  return x>0 && x<cells[0]*h && y>0 && y<cells[1]*h && z>0 && z<cells[2]*h/2 ? 128. : 1.;
 }
 
 // Shared manufactured NORM mesh and particle units for the sparse-current
 // and integrator/grad-div checks. Guard tests deliberately vary corrCoeff.
-void Initialize(const std::string& frame) {
+void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,double timeStep=.25) {
   ConfigureCurrentEstimator();
   PIC::Init_BeforeParser();
-  cells={32,32,16}; h=1; dt=0.25; b0=0.125; axis={0,0,1};
+  cells=mesh; h=spacing; dt=timeStep; b0=0.125; axis={0,0,1};
   // NORM units give c=1. For B=B0 e_z and U=U e_x the force-free
   // transverse field has positive y component, E_y=U B0. At rest all
   // components of E and both cold species' velocities start at zero.
   flow={frame=="moving" ? 0.0625 : 0,0,0};
   electric={0,flow[0]*b0,0};
-  double lo[3]{},hi[]={32.,32.,16.};
+  double lo[3]{},hi[]={cells[0]*h,cells[1]*h,cells[2]*h};
   BuildScreenMesh(lo,hi,SparsePartitionWeight);
   Check(PIC::nTotalSpecies==2,"sparse-current: expected exactly two charged species");
   for (int s=0;s<PIC::nTotalSpecies;++s) species[PIC::MolecularData::GetElectricCharge(s)<0 ? 0 : 1]=s;
@@ -81,29 +81,14 @@ void Initialize(const std::string& frame) {
   FS::theta=0.5; FS::DoDivECorrection=false;
   FS::SetIC=SetFields;
   FS::Init_IC();
-  Check(FS::dtTotal==0.25 && PIC::ParticleWeightTimeStep::GlobalTimeStep[0]==0.25 &&
+  Check(FS::dtTotal==dt && PIC::ParticleWeightTimeStep::GlobalTimeStep[0]==dt &&
         FS::LightSpeed==1,"full-orbit fixture: timestep or units mismatch");
 }
 
-int Run(int argc,char** argv) {
-  PIC::InitMPI();
-  const bool firstSolve=argc>=6 && std::string(argv[5])=="--first-solve";
-  const bool localMeshChange=argc==7 && std::string(argv[6])=="--rank-local-mesh-change";
-  Check(argc==5 || (firstSolve && (argc==6 || localMeshChange)),
-        "usage: amps --fo-charge-advection full|taper|wide|node|shear moving|rest -2|-1|0|1|2 [--first-solve [--rank-local-mesh-change]]");
-  const std::string shape=argv[2],frame=argv[3],level=argv[4];
-  Check(shape=="full" || shape=="taper" || shape=="wide" || shape=="node" || shape=="shear","sparse-current: unknown shape");
-  Check(frame=="moving" || frame=="rest","sparse-current: unknown frame");
-  Check(level=="-2" || level=="-1" || level=="0" || level=="1" || level=="2","sparse-current: unknown amplitude");
-  Check((shape=="full" || shape=="taper") || level=="0","sparse-current: hole controls require zero charge modulation");
-  Check(periodicScreen && blockCells==Index{16,16,8} &&
-      (_PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ || _PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_LEGACY_) &&
-      _SIMULATION_TIME_STEP_MODE_==_SINGLE_GLOBAL_TIME_STEP_ &&
-      _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_ && _PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__OFF_ &&
-      _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_OFF_,"sparse-current: incompatible build");
-  Initialize(frame);
-  Check(FS::corrCoeff==0,"sparse-current: expected zero grad-div blend");
-
+// Shared by the prescribed-current probe and coupled two-push ledger. The
+// transverse modulation is defined only on the full-support work control.
+void LoadMarkers(const std::string& shape,int level,int waveAxis=0) {
+  Check(waveAxis==0 || (waveAxis==1 && shape=="full"),"unsupported sparse-current modulation");
   // Cells 15 and 16 have zero weight, leaving precisely corner plane 16
   // empty in the taper. Remove the weighted mean of the sinusoid so that
   // periodic Gauss compatibility is not obscured by a net-charge source.
@@ -115,7 +100,7 @@ int Run(int argc,char** argv) {
     wave[i]=std::cos(2*pi*(i+0.5)/32);
     weightedWave+=taper[i]*wave[i]; total+=taper[i];
   }
-  const double epsilon=std::stoi(level)/128.;
+  const double epsilon=level/128.;
   // For species s, w_s(i)=w0 T_i [1 + sign_s epsilon (f_i-fbar_T)]
   // with sign_e=-1, sign_i=+1 and fbar_T=sum_i(T_i f_i)/sum_i T_i.
   // Thus n_i+n_e is fixed across signs, while the local represented charge
@@ -144,7 +129,7 @@ int Run(int argc,char** argv) {
     // current nonzero, so a bypass of the corrected source is measurable.
     if (shape=="shear" && x>=16) v[0]*=0.5;
     for (int a=0;a<2;++a) {
-      double correction=taper[x]*(1+(a==0 ? -epsilon : epsilon)*(wave[x]-weightedWave/total));
+      double correction=taper[x]*(1+(a==0 ? -epsilon : epsilon)*(wave[cell[waveAxis]]-weightedWave/total));
       PB::InitiateParticle(position,v.data(),&correction,&species[a],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
     }
   });
@@ -153,6 +138,29 @@ int Run(int argc,char** argv) {
   Check(physicalCells==CellCount(),"sparse-current: wrong number of physical cells");
   if (!PIC::ThisThread) std::printf("FO_SPARSE_MESH_V1 %d 1 1 1 1 %ld\n",physicalCells,
       long(PIC::Mesh::mesh->nMeshModificationCounter));
+
+}
+
+int Run(int argc,char** argv) {
+  PIC::InitMPI();
+  const bool firstSolve=argc>=6 && std::string(argv[5])=="--first-solve";
+  const bool localMeshChange=argc==7 && std::string(argv[6])=="--rank-local-mesh-change";
+  Check(argc==5 || (firstSolve && (argc==6 || localMeshChange)),
+        "usage: amps --fo-charge-advection full|taper|wide|node|shear moving|rest -2|-1|0|1|2 [--first-solve [--rank-local-mesh-change]]");
+  const std::string shape=argv[2],frame=argv[3],level=argv[4];
+  Check(shape=="full" || shape=="taper" || shape=="wide" || shape=="node" || shape=="shear","sparse-current: unknown shape");
+  Check(frame=="moving" || frame=="rest","sparse-current: unknown frame");
+  Check(level=="-2" || level=="-1" || level=="0" || level=="1" || level=="2","sparse-current: unknown amplitude");
+  Check((shape=="full" || shape=="taper") || level=="0","sparse-current: hole controls require zero charge modulation");
+  Check(periodicScreen && blockCells==Index{16,16,8} &&
+      (_PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ || _PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_LEGACY_) &&
+      _SIMULATION_TIME_STEP_MODE_==_SINGLE_GLOBAL_TIME_STEP_ &&
+      _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_ && _PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__OFF_ &&
+      _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_OFF_,"sparse-current: incompatible build");
+  Initialize(frame);
+  Check(FS::corrCoeff==0,"sparse-current: expected zero grad-div blend");
+
+  LoadMarkers(shape,std::stoi(level));
 
   // The normal first field step deposits the full consistent matrix before
   // preparing the explicit current. BuildMatrix also initializes the native

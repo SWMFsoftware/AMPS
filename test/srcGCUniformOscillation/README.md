@@ -2375,3 +2375,145 @@ collective mode-disagreement diagnostic before any solve. The runner
 keeps the command, process exit, diagnostic and first-solve receipt
 for each case.
 [Guard fixtures](fo_configuration_guards.h) · [Full-orbit study contract](../../src/pic/ecsim/FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#a4-proposed-interfaces-and-guard-cards)
+
+### Full-orbit two-push current, Gauss and energy ledger
+
+`--fo-current-ledger SHAPE FRAME LEVEL CONTROL` uses the NORM full-orbit
+screen deck, the Appendix A.1 marker weights, a periodic 32×32×16 grid,
+unit cell widths, c=1, θ=1/2 and Δt=1/4. Use full/taper, moving/rest,
+level −2, 0 or 2 (ε=level/128), and axial. The separate full moving 2 work
+control modulates y and adds a divergence-free transverse electric field.
+Select laboratory or advective through `AMPS_SCREEN_CURRENT_ESTIMATOR`.
+Run in a fresh directory on one or four ranks. The axis-aligned physical
+fields are constant on planes, but the numerical witnesses use every
+3-D owner cell and every matrix row, including periodic images.
+
+The initial electric field inverts the actual axial corner-to-centre
+difference for the direct-centre charge at X⁰=X½−UΔt/2. Both pushes run
+through PIC::TimeStep. Three particle/field snapshots bracket
+the two solves. The grid files hold the actual centre charge, integer E/B
+and midpoint E. Separate marker records hold position, velocity, species,
+block weight and individual correction. Solve records hold the actual
+returned increment x, RHS b, extended-precision b−Ax and its rowwise
+rounding allowance. Each rank creates its own binary64 files exclusively.
+
+The independent checks reconstruct the deposited midpoint response and
+the advective current from the saved particles and fields. For solve 2
+the source-free Gauss identity uses half the charge difference across
+both completed pushes. The linear residual contributes −div(r)/θ and
+field storage contributes div(Eⁿ−Eⁿ⁻¹−xₙ/θ) for the solve advancing n−1 to n.
+At θ=1/2, the signed work of the current modification is
+−Δt Σ V Eθ·(J_Maxwell−J_lab). Check source omission and reversed work
+sign against a resolvably nonzero control. Use the existing 1e−12
+relative solve gate, exact zero for a zero RHS, and propagated roundoff
+on the accounting identities. The signed edge and Fourier-mode physical
+transport gates each require ≤1% error and reference uncertainty ≤0.2%.
+An unresolved physical reference gives SKIPPED for those comparisons.
+
+From the AMPS root, set `amps` to the private executable built with
+`input/test/fo-application-screen-norm.input`. The default campaign runs
+52 cases. The smoke option runs the neutral laboratory, charged advective
+taper and four-rank transverse-work controls. Each command creates a fresh
+evidence directory. Use the system Python with NumPy and SciPy.
+
+```bash
+amps=/absolute/path/to/private/amps
+oracle=test/srcGCUniformOscillation/oracle
+export OPENBLAS_NUM_THREADS=1
+/usr/bin/python3 -B -m unittest discover -s "$oracle" -p test_fo_current_ledger.py -v
+/usr/bin/python3 -B "$oracle/run_fo_current_ledger.py" --executable "$amps" --smoke test_output/fo-ledger-smoke
+/usr/bin/python3 -B "$oracle/run_fo_current_ledger.py" --executable "$amps" test_output/fo-ledger-all
+/usr/bin/python3 -B "$oracle/run_fo_current_ledger.py" --replay test_output/fo-ledger-all test_output/fo-ledger-replay
+```
+
+Each case saves its requested and observed solver configuration, two signed
+work records, species kinetic-energy changes, fields, marker lists, returned
+solve rows, and the field-visible current at every physical corner. The
+four-rank taper requires an actual ownership change across the dry-plane
+interface. Superseded outputs can be rescored without rerunning MPI.
+
+For the **fixed-width sheet interpretation**, the independent reference solves
+the one-dimensional, three-velocity Maxwell–Lorentz system in continuous time.
+Each original marker sheet has a unit-integral triangular cloud of half-width
+one original cell. The deposit and force gather both use its Fourier factor
+sinc²(kh/2). Gauss’s law sets the initial longitudinal electric field. Ampère’s
+and Faraday’s laws subsequently advance all components, including the spatial
+mean. Integrating the cloud current at each original corner gives the average
+current over each full field-step interval. Form the odd response from the
+two signed launches. Score the worst vector error on either occupied edge
+plane **before** transverse averaging, and score the complex fundamental mode
+including its phase. Refining 32 through 256 Fourier modes and then 16 through
+64 time subdivisions per AMPS step estimates the reference uncertainty.
+These refinements keep the physical sheet width fixed. A continuum slab whose
+density is constant inside each original cell is a different initial-value
+problem. Specify the intended loading before using the reference for promotion.
+
+```bash
+mkdir test_output/fo-ledger-refs
+for shape in full taper; do
+  for frame in moving rest; do
+    /usr/bin/python3 -B "$oracle/fo_ledger_sheet_reference.py" reference "$shape" "$frame" "test_output/fo-ledger-refs/$shape-$frame.json"
+  done
+done
+/usr/bin/python3 -B "$oracle/fo_ledger_sheet_reference.py" campaign test_output/fo-ledger-refs test_output/fo-ledger-all test_output/fo-ledger-transport
+```
+
+The transport command exits 1 on a scored physical failure, 3 if its only
+inconclusive results are unresolved comparisons, and 0 when every score
+passes. It retains all signed-pair results. The first coupled campaign’s
+raw histories, refinement changes and initial scorer verdicts are available
+in the [campaign report](../../test_output/gc_pic/fo-coupled-ledger.6MJg2nUb/README.md).
+
+### Fixed physical loading and independent grid and timestep sweeps
+
+The qualification fixture samples a continuous cold density defined at
+integer time zero. Its original piecewise-linear knots, species charges,
+drift, observation planes and physical time windows stay fixed throughout.
+Production CIC has its usual width of one *numerical* cell as the mesh
+is refined. The independent continuum calculation uses cold species
+continuity and momentum and includes Maxwell displacement current.
+[Physical loading, equations, gates and study design](FO_LOADING_REFINEMENT.md)
+
+A private build is required for each grid factor because AMPS includes
+periodic image blocks when generating its octree. Generate the exact
+input and strict manifest for each build. Supply the generated input at
+`input/test/fo-application-screen-norm.input` inside the corresponding
+private checkout containing the driver sources. Follow the normal NORM
+full-orbit build recipe with that deck and the generated strict manifest.
+
+```bash
+oracle=test/srcGCUniformOscillation/oracle
+export OPENBLAS_NUM_THREADS=1
+mkdir test_output/fo-refinement
+out=test_output/fo-refinement
+for grid in 1 2 4; do
+  /usr/bin/python3 -B "$oracle/run_fo_loading_refinement.py" deck input/test/fo-application-screen-norm.input "$out/deck-$grid" --grid "$grid"
+done
+/usr/bin/python3 -B -m unittest discover -s "$oracle" -p test_fo_loading_refinement.py -v
+mkdir "$out/reference" "$out/runs"
+for shape in full taper; do
+  for frame in moving rest; do
+    /usr/bin/python3 -B "$oracle/fo_continuum_reference.py" "$shape" "$frame" "$out/reference/$shape-$frame.json"
+  done
+done
+for grid in 1 2 4; do
+  /usr/bin/python3 -B "$oracle/run_fo_loading_refinement.py" run "/path/to/private/grid-$grid/amps" "$out/runs/grid-$grid" --grid "$grid"
+done
+/usr/bin/python3 -B "$oracle/run_fo_loading_refinement.py" score "$out/runs" "$out/reference" "$out/transport"
+```
+
+Each process writes its interval-averaged Maxwell current on original
+x planes, indexed by its physical owner coordinates. The scorer requires
+both complete signed runs, the requested solver configuration, an
+independent returned-solve certificate and unique coverage. The result
+arrays are ordered by the two physical quarter-time intervals, then by
+local edge and complex fundamental. The finest moving taper has two
+independent sensitivity controls for the number of axial quadrature
+particles and the MPI layout.
+
+The December 2026 campaign completed all 104 linked runs and independently
+certified 608 field solves. The 1% physical limit was exceeded at the
+finest sparse edge in both current arms. All full-support observables on
+that mesh passed. The retained packet includes the original invalid-mesh
+pilot, numerical reference histories, case manifests, rank-level interval
+currents and signed-pair scores. [Results and refinement plot](../../test_output/gc_pic/fo-loading-refinement.fW9ohcFK/README.md)

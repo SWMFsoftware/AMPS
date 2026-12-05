@@ -82,3 +82,88 @@ orbit.
 Each step distinguishes success on its stated fixture from application
 qualification. Promotion to a production application remains open.
 [Parent work package](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#a2-test-cards-for-the-evaluator-and-three-linked-fixtures)
+
+## Two-push result on the cold periodic mesh, 4 December 2026
+
+The 52 laboratory and advective runs on one and four ranks satisfy the
+two-push charge and signed-work identities. Both deliberate faults were
+detected on both layouts. In the moving charged taper the maximum local
+two-push continuity defect is 3.25×10⁻⁵ for the laboratory arm and
+4.14×10⁻⁵ for the advective arm (positive modulation, four ranks, NORM
+charge-density units). The change in the Gauss residual agrees with that
+defect and the measured solver and storage terms. Closing this identity
+quantifies a nonzero local discrepancy.
+
+A separate comparison used the retained cold marker sheets with their
+physical CIC half-width held fixed. At the moving taper edge the first-step
+current differs from that converged reference by 2.85% in both arms. On
+the second step the laboratory error is 6.37% and the advective error is
+36.28%. The second-step complex-mode errors are 0.483% and 1.109%,
+respectively. On full support the moving laboratory arm meets both
+criteria on both steps, whereas the advective arm misses both on step two.
+
+The coarse loading defines charges at marker positions. Choosing a
+subcell density for a physical refinement is an additional specification.
+The sheet comparison is scoped to the stated interpretation. Before a new
+qualification trial, freeze that loading and compare timestep and spatial
+refinement independently at fixed physical times, sheet/edge locations,
+physical cloud width and observation scale. For a continuous slab, freeze
+its density and refine the marker quadrature as well. Use the laboratory
+arm to measure the error shared by both schemes, then evaluate the extra
+advective error on the same meshes. The approved 1% and 0.2% limits still
+apply. The thermal wind comparison remains pending.
+[Run instructions](../../../test/srcGCUniformOscillation/README.md#full-orbit-two-push-current-gauss-and-energy-ledger) · [Measurements](../../../test_output/gc_pic/fo-coupled-ledger.6MJg2nUb/README.md)
+
+## Qualification loading and converged observables
+
+The qualification fixture fixes a continuous initial species density by
+linearly interpolating the original laboratory-frame knot values at
+x=i+1/2. A triangle is used to define the initial density in space. Its
+constituent particles then accelerate in the local field. AMPS represents
+this loading by equal physical quadrature intervals in x and its native
+CIC shape on each mesh. This distinguishes grid refinement of one physical
+plasma from decreasing the physical width of a set of rigid charged
+sheets. Each timestep launches from the same integer-time positions and
+drift. Both current laws see the same species weights at each resolution.
+
+In this axially varying cold fixture let u and v be the x and y species
+velocities. Until characteristics cross, the independent continuum
+equations in Gaussian units with c=1 are
+
+```text
+∂t n_s + ∂x(n_s u_s) = 0
+(∂t + u_s ∂x)u_s = (q_s/m_s)(Ex + v_s Bz)
+(∂t + u_s ∂x)v_s = (q_s/m_s)(Ey − u_s Bz)
+∂t Ex = −4π Jx                  Jx = Σ_s q_s n_s u_s
+∂t Ey = −∂x Bz − 4π Jy           Jy = Σ_s q_s n_s v_s
+∂t Bz = −∂x Ey
+```
+
+The discrete counterpart used for scoring is the laboratory-frame
+Maxwell current, reconstructed at the native three-dimensional corners
+from the rotated field buffers, returned electric increment x and signed
+linear residual r=b−Ax. With θ=1/2 it satisfies
+4πJ = curlₕ[(B_new+B_old)/2] − (x+r)/(θΔt) up to magnetic field storage
+roundoff. The score uses the signed current averaged over each physical
+quarter-time interval. It preserves the phase of the fundamental Fourier
+coefficient and the worst local vector on either original edge plane.
+[Refinement card](../../../test/srcGCUniformOscillation/FO_LOADING_REFINEMENT.md) · [Production runs and independent references](../../../test_output/gc_pic/fo-loading-refinement.fW9ohcFK/README.md)
+
+With Δt=1/16 the moving taper's second-interval local current errors were
+
+| Physical cell width | Laboratory current | Advective current |
+|---|---:|---:|
+| 1 | 42.736% | 129.971% |
+| 1/2 | 11.158% | 31.517% |
+| 1/4 | 2.712% | 7.803% |
+
+The last two levels give observed spatial orders of 2.04 and 2.01 for
+this observable at fixed timestep. On h=1/4, halving Δt changed the same
+errors from 2.663% and 7.295% to 2.712% and 7.803%. The largest change
+when doubling the axial quadrature was 0.151% of the relevant reference
+scale. These measurements identify a grid-dependent edge error in both
+arms on the tested meshes. Its size is greater with the advective source.
+Both arms resolved the fundamental at the finest moving taper, and both
+passed the uniform-support comparison at that resolution. The 1% local
+criterion for the sparse boundary remains open.
+[Per-observable verdicts](../../../test_output/gc_pic/fo-loading-refinement.fW9ohcFK/transport/summary.json) · [Refinement curves](../../../test_output/gc_pic/fo-loading-refinement.fW9ohcFK/moving-taper-refinement.png)

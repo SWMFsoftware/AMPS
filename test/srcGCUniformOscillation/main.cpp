@@ -122,11 +122,15 @@
 #include "application_screen.h"
 #include "fo_sparse_current.h"
 #include "fo_configuration_guards.h"
+#include "fo_current_ledger.h"
+#include "fo_loading_refinement.h"
 int main(int argc,char** argv) {
-  // All three entry points use the linked full-orbit mover and ECSIM
-  // deposit. The configuration fixture isolates operator dispatch. The
-  // cold fixture prescribes the staggered particle state before inspecting
-  // the assembled first-solve RHS; the wind screen evolves the plasma.
+  // The guard checks dispatch and the prescribed cold case inspects the
+  // first deposited RHS. The ledger advances two normal field/particle
+  // steps to measure continuity and work. The wind screen follows the
+  // thermal plasma for its configured physical duration.
+  if (argc>1 && !std::strcmp(argv[1],"--fo-loading-refinement")) return FullOrbitRefinement::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-current-ledger")) return FullOrbitLedger::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-guard")) return FullOrbitGuards::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-charge-advection"))
     return FullOrbitSparse::Run(argc,argv);

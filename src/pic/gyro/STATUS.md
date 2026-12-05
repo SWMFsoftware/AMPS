@@ -1304,3 +1304,35 @@ before Table and after Table. The aggregate records each target's private
 build and native comparison files. The integrated candidate regressions
 above have their own source and executable identities.
 [26 baseline verdicts and reference hashes](../../../test_output/gc_pic/fo-guards-fastwave-mesh.aLOsACiV/pinned-table-summary.json)
+
+## Full-orbit coupled current at a sparse edge, 4 December 2026
+
+**Accounting PASS. Physical transport remains experimental.** On the NORM
+81-point NEW build, all 52 cold two-push cases passed the charge, current,
+energy and linear-solve checks. This covers full and tapered density, both
+charge signs and neutral launches, moving and rest frames, laboratory and
+advective currents, and one and four MPI ranks. The largest certified
+relative solve residual was 3.17×10⁻¹³. The maximum two-push Gauss-identity
+closure error was 1.52×10⁻¹⁶. The source-omission and reversed-work faults
+were resolved on both layouts. All four existing registered cold taper and
+shear tests also passed on this executable.
+
+Against an independently refined full-orbit reference that preserves the
+physical CIC width and charge of each marker sheet, **36 of 64 individual
+transport scores passed and 28 failed**. With a moving taper, the second-step
+first-layer error was 6.37% in the laboratory arm and 36.28% in the advective
+arm, above the approved 1%. The corresponding complex-mode errors were
+0.483% and 1.109%. The numerical reference uncertainty on this fixture
+was at most 0.000092% of its scored scale. The laboratory edge failure
+calls for spatial and timestep refinement on the declared physical
+loading before application qualification. The warm-wind comparison of
+the advective source remains pending.
+[Campaign and original verdicts](../../../test_output/gc_pic/fo-coupled-ledger.6MJg2nUb/README.md) · [Physical interpretation and follow-up](../ecsim/FULL_ORBIT_CHARGE_TRANSPORT.md)
+
+## Full-orbit current refinement at fixed physical loading, 4 December 2026
+
+**Full support passed on the finest grid. Both current laws failed the sparse-edge qualification.** The qualification card fixes each species' continuous density at integer time zero, and observes the same physical planes and intervals at every resolution. All 104 linked runs completed on the declared meshes, with 608 independently certified field solves. The largest relative residual was 4.96×10⁻¹³ against 10⁻¹². Across levels, windows and controls, 101 physical measurements passed and 107 failed. All designated quadrature and MPI sensitivity checks passed. The first fine pilot stopped at its mesh-width guard. Separate grid-specific builds realized the required periodic geometry before collecting the formal results.
+
+At Δt=1/16, the moving taper's laboratory second-interval edge error fell from 42.74% to 11.16% to 2.71% as h went from 1 to 1/2 to 1/4. The corresponding advective errors were 129.97%, 31.52% and 7.80%. At h=1/4 the second-interval fundamental errors were 0.100% and 0.135%. Halving Δt on that same fine mesh changed the edge errors from 2.66% and 7.30% to 2.71% and 7.80%. Doubling the axial particle quadrature changed any scored observable by at most 0.151% of its scale. Switching from four ranks to one changed it by at most 1.66×10⁻¹¹%. The continuum reference's maximum estimated numerical uncertainty was 0.000630%. The laboratory and advective second-interval edge errors on the stationary fine taper were 19.41% and 53.59% on its smaller nonzero current scale. All fine full-support observables in both frames were within 0.161%.
+
+The four existing registered cold regressions and three earlier ledger smoke cases passed on a separately rebuilt standard deck. The frozen physical limits and production solver are unchanged. The earlier rigid-sheet results above retain their own physical model. [Refinement contract](../../../test/srcGCUniformOscillation/FO_LOADING_REFINEMENT.md) · [Results, controls and plot](../../../test_output/gc_pic/fo-loading-refinement.fW9ohcFK/README.md)
