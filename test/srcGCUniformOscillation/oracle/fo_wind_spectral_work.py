@@ -16,6 +16,7 @@ from fo_signed_wind import ARMS, FRAMES, case_result, label, write_inputs
 
 HERE = Path(__file__).resolve().parent
 CARD = HERE.parent / 'FO_WIND_SPECTRAL_WORK.md'
+CELL_CARD = HERE.parent / 'FO_WIND_CELL_ENERGY.md'
 CASES = [(seed, frame, arm) for seed in (101, 203)
          for frame, arm in product(FRAMES if seed == 101 else ('moving',), ARMS)]
 BANDS = ('uniform', 'long', 'short')
@@ -26,7 +27,7 @@ def directory(root, seed, frame, arm):
     return root / str(seed) / (label(frame, 0) + '-' + arm)
 
 
-def launch(binary, out, revision, jobs):
+def launch(binary, out, revision, jobs, cell_energy=False):
     """Use one executable and independent private MPI directories. Removing
     inherited screen switches prevents a filter or estimator from silently
     changing a sibling case. --jobs controls simultaneous four-rank runs.
@@ -38,10 +39,12 @@ def launch(binary, out, revision, jobs):
     for seed, frames in [(101, FRAMES), (203, ('moving',))]:
         folder = out / str(seed)
         folder.mkdir()
-        write_inputs(folder, seed, (0,), frames, 'AS_WIND_WORK_1')
+        write_inputs(folder, seed, (0,), frames, 'AS_WIND_CELL_1' if cell_energy else 'AS_WIND_WORK_1')
         hashes[str(seed)] = sha(folder / 'predictions.json')
-    write_json(out/'plan.json', dict(cases=CASES, binary=sha(binary), revision=revision,
-                                     contract=sha(CARD), predictions=hashes))
+    plan = dict(cases=CASES, binary=sha(binary), revision=revision, contract=sha(CARD), predictions=hashes)
+    if cell_energy:
+        plan['cell_contract'] = sha(CELL_CARD)
+    write_json(out/'plan.json', plan)
 
     def run(case):
         seed, frame, arm = case
@@ -57,12 +60,14 @@ def launch(binary, out, revision, jobs):
         return int(any(list(workers.map(run, CASES))))
 
 
-def read_frames(path, shape, steps):
+def read_frames(path, shape, steps, *, version=1, columns=16, first=1):
     """Validate the binary file while streaming one completed push at a time.
 
     The header dimensions are physical (x,y,z); x is contiguous on disk.
     Each row contains five vector fields and the number of field owners.
     A repeated or skipped timestep must not be interpreted as a phase lag.
+    Cell-energy files share the envelope and trailing owner count but store
+    15 columns at integer states including the initial state (version 2).
     """
     with path.open('rb') as stream:
         tag = stream.read(4)
@@ -71,17 +76,17 @@ def read_frames(path, shape, steps):
             raise ValueError('invalid spectral work byte order')
         order = orders[tag]
         header = stream.read(24)
-        if len(header) != 24 or struct.unpack(order+'6I', header) != (1, 16, *shape[::-1], steps):
+        if len(header) != 24 or struct.unpack(order+'6I', header) != (version, columns, *shape[::-1], steps):
             raise ValueError('invalid spectral work header or dimensions')
-        count = int(np.prod(shape))*16
-        for step in range(1, steps+1):
+        count = int(np.prod(shape))*columns
+        for step in range(first, first+steps):
             if stream.read(4) != struct.pack(order+'I', step):
                 raise ValueError(f'missing or out-of-order frame {step}')
             data = np.fromfile(stream, dtype=order+'f8', count=count)
             if data.size != count or not np.isfinite(data).all():
                 raise ValueError(f'incomplete or nonfinite frame {step}')
-            frame = data.reshape(*shape, 16)
-            if not np.all(frame[...,15] == 1):
+            frame = data.reshape(*shape, columns)
+            if not np.all(frame[...,-1] == 1):
                 raise ValueError(f'missing or duplicate field owner in frame {step}')
             yield frame
         if stream.read(1):
@@ -197,12 +202,21 @@ def analyze_case(folder, metadata, case, target):
     return info, bands
 
 
-def score(runs, baseline, out):
+def score(runs, baseline, out, cell_reference=None):
     """Preserve per-case physical outcomes, even if a sibling's evidence fails."""
     out.mkdir()
     plan = json.loads((runs/'plan.json').read_text())
     if plan['cases'] != list(map(list, CASES)) or plan['contract'] != sha(CARD):
         raise ValueError('spectral contract or matrix changed')
+    has_cells = 'cell_contract' in plan
+    if has_cells != (cell_reference is not None) or (has_cells and plan['cell_contract'] != sha(CELL_CARD)):
+        raise ValueError('cell-energy scoring requires both the frozen card and the six-case spectral reference')
+    cell_histories, cell_contrasts = {}, {}
+    if has_cells:
+        import fo_wind_cell_energy as cell
+        previous = json.loads(cell_reference.read_text())
+        if previous['errors'] or previous['baseline_sha256'] != sha(baseline):
+            raise ValueError('incomplete spectral reference or different signed-wind baseline')
     prior = json.loads(baseline.read_text())['cases']
     results, bands, errors, contrasts = {}, {}, {}, {}
     for case in CASES:
@@ -213,6 +227,9 @@ def score(runs, baseline, out):
             prediction = plan['predictions'][str(seed)]
             if sha(folder.parent/'predictions.json') != prediction:
                 raise ValueError('changed input packet')
+            schema = (folder/'application-screen.params').read_text().split()[0]
+            if schema != ('AS_WIND_CELL_1' if has_cells else 'AS_WIND_WORK_1'):
+                raise ValueError('packet observer differs from the scored experiment')
             info, data = analyze_case(folder, {**plan,'predictions':prediction}, case, out/(name+'.npz'))
             if seed == 101:
                 old = prior[label(frame,0)+'-'+arm]
@@ -222,6 +239,36 @@ def score(runs, baseline, out):
                     raise ValueError('observer changed archived launch or physical verdict')
                 for key in ('terminal_fixed_percent','terminal_local_percent','terminal_drift_percent'):
                     certified('replay '+key, np.asarray(info[key])-old[key], 1., 1e-5)
+            if has_cells:
+                # Require the same starting markers and settings and reproduce
+                # the terminal observables on *both* thermal realizations.
+                # The baseline spectral scorer above still checks all 32 pushes.
+                original = previous['cases'][name]
+                if (info['initial_signature'] != original['initial_signature'] or
+                        [list(pair) for pair in info['weighted_launch']] != original['weighted_launch'] or
+                        info['physical'] != original['physical']):
+                    raise ValueError('cell observer changed matched launch or physical verdict')
+                for key in ('terminal_fixed_percent', 'terminal_local_percent', 'terminal_drift_percent'):
+                    certified('cell replay '+key, np.asarray(info[key])-original[key], 1., 1e-5)
+                energies, metrics = cell.measure(folder, info, read_frames, certified)
+                # Interval n work belongs to K[n+1]-K[n]. Test the two
+                # species independently so equal and opposite errors cannot
+                # disappear from the particle-plus-field work balance.
+                increments = np.diff(energies.sum(axis=(2,3)), axis=0)
+                metrics['cell increments vs push work'] = certified(
+                    'cell increments vs push work', increments-data.sum(axis=1)[:,:2], info['energy_scale'], 1e-10)
+                cell_histories[case] = energies
+                info['cell_normalized_errors'] = metrics
+                # The physical temperature observable is proportional to
+                # globally centered energy for this constant-mass species.
+                # Express each part of its change in percentage *points*
+                # of the launch spread. The two rows then sum to the
+                # existing temperature change on each fixed axis.
+                initial_spread = energies[0,:,1:,:].sum(axis=1)
+                contributions = 100*(energies[-1,:,1:,:]-energies[0,:,1:,:])/initial_spread[:,None,:]
+                info['cell_temperature_contributions_pp'] = contributions.tolist()
+                np.savez_compressed(out/(name+'-cells.npz'), energy=energies, change=energies-energies[0],
+                                    terms=cell.TERMS, directions=cell.DIRECTIONS, species=('electron','ion'))
             results[name] = info
             bands[case] = data
         except (ValueError, OSError, KeyError, IndexError) as exc:
@@ -243,6 +290,9 @@ def score(runs, baseline, out):
             # Both underlying ledgers have an absolute closure budget; divide
             # no result by a near-zero contrast. Save each step for onset.
             resolution = 1e-10*(left['energy_scale']+right['energy_scale'])
+            if has_cells:
+                cell_contrasts[name] = cell.contrast(
+                    *(cell_histories[seed,frame,arm] for arm in ARMS), resolution)
             onset = {}
             for i,key in enumerate(CHANNELS):
                 where = np.flatnonzero(np.max(np.abs(diff[:,:,i]),axis=1)>resolution)
@@ -252,8 +302,12 @@ def score(runs, baseline, out):
                                    work_resolution=resolution)
         if len(signatures)!=2:
             errors['moving seeds']='expected two distinct thermal realizations'
-    write_json(out/'summary.json', dict(cases=results, errors=errors, contrasts=contrasts,
-                                        channels=CHANNELS, bands=BANDS, baseline_sha256=sha(baseline)))
+    summary = dict(cases=results, errors=errors, contrasts=contrasts,
+                   channels=CHANNELS, bands=BANDS, baseline_sha256=sha(baseline))
+    if has_cells:
+        summary.update(cell_reference_sha256=sha(cell_reference), cell_contrasts=cell_contrasts,
+                       cell_terms=cell.TERMS, cell_directions=cell.DIRECTIONS)
+    write_json(out/'summary.json', summary)
     if errors:
         return 2
     return int(any(case['physical']=='FAIL' for case in results.values()))
@@ -267,15 +321,17 @@ def main():
     run.add_argument('out', type=Path)
     run.add_argument('revision')
     run.add_argument('--jobs', type=int, default=1)
+    run.add_argument('--cell-energy', action='store_true', help='also record per-cell integer-time velocity moments')
     assess = actions.add_parser('score')
     assess.add_argument('runs', type=Path)
     assess.add_argument('baseline', type=Path, help='archived seed-101 signed-wind analysis/summary.json')
     assess.add_argument('out', type=Path)
+    assess.add_argument('--cell-reference', type=Path, help='parent six-case spectral summary for cell-energy replay')
     args = parser.parse_args()
     if args.action == 'launch':
-        return launch(args.binary.resolve(strict=True), args.out.resolve(), args.revision, args.jobs)
+        return launch(args.binary.resolve(strict=True), args.out.resolve(), args.revision, args.jobs, args.cell_energy)
     try:
-        return score(args.runs, args.baseline, args.out)
+        return score(args.runs, args.baseline, args.out, args.cell_reference)
     except (ValueError, OSError, KeyError, IndexError) as exc:
         print(f'Spectral work evidence error: {exc}', file=sys.stderr)
         return 2

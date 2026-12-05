@@ -339,6 +339,7 @@ void RegisterScreenSphere() {
 #include "sw1_heating.h"
 #include "sw1_continuity.h"
 #include "fo_wind_spectral_work.h"
+#include "fo_wind_cell_energy.h"
 
 void Load() {
   const Complex I(0,1), omega(frequency,decay);
@@ -1549,6 +1550,7 @@ void State() {
     // two-level sum retains the actual weights, including after migration,
     // and preserves the raw moment definition used by the existing scorer.
     long double cellMoments[2*count]{};
+    CellEnergy::Moments cellEnergy[2];
     long long cellElectrons=0;
     for (long ptr=node->block->FirstCellParticleTable[cell];ptr!=-1;ptr=PB::GetNext(ptr)) {
       auto* particle=PB::GetParticleDataPointer(ptr);
@@ -1633,6 +1635,7 @@ void State() {
         for (int d=0;d<3;++d) layer[1+d]+=weight*velocity[d];
         layer[4]+=weight*Dot(velocity,velocity);
       }
+      if (CellEnergy::enabled) cellEnergy[s].Add(static_cast<long double>(weight)*unit.mCode,velocity);
       auto* a=cellMoments+s*count;
       ++a[0]; a[1]+=weight;
       // Accumulate represented charge separately from count and weight.
@@ -1647,6 +1650,7 @@ void State() {
       a[13]+=weight*velocity[0]*velocity[2];
       a[14]+=weight*velocity[1]*velocity[2];
     }
+    if (CellEnergy::enabled) CellEnergy::StoreCell(x,cellEnergy);
     for (int n=0;n<2*count;++n) local[n]+=cellMoments[n];
     if (intrinsicFile) std::fprintf(intrinsicFile,"%d %d %lld %.17Le %.17Le %.17Le\n",step,CellID(x),
         cellElectrons,cellWeight,cellWeight>0 ? cellMean+vref : 0.L,cellM2);
@@ -1657,6 +1661,7 @@ void State() {
     if (!PIC::ThisThread) std::printf("SW1_INTRINSIC %d %.17Le %.17Le %.17Le %.17Le\n",
         step,vref,intrinsic[0],intrinsic[1],intrinsic[2]);
   }
+  if (CellEnergy::enabled) CellEnergy::FinishState();
   if (!workGrid.empty()) WriteWorkGrid();
   if (!Continuity::grid.empty()) Continuity::FinishFrame();
   if (fullOrbitElectrons) {
@@ -1832,10 +1837,11 @@ int Run(int argc,char** argv) {
   // The opted-in linked diagnostic retains the intrinsic/moving J_M
   // production scatter before AMPS allocates its field buffers. The
   // ordinary fixture has no extra corner fields or output records.
-  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1" || schema=="AS_WIND_WORK_1"),
+  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1" || schema=="AS_WIND_WORK_1" || schema=="AS_WIND_CELL_1"),
       "application screen: invalid packet schema");
   closure=schema=="AS_PERIODIC_2";
-  SpectralWork::enabled=schema=="AS_WIND_WORK_1";
+  CellEnergy::enabled=schema=="AS_WIND_CELL_1";
+  SpectralWork::enabled=schema=="AS_WIND_WORK_1" || CellEnergy::enabled;
   SignedWind::enabled=schema=="AS_SIGNED_WIND_1" || SpectralWork::enabled;
 #ifdef AMPS_SW1_PURE_ORBIT
   Check(!SignedWind::enabled,"signed wind: build needs the full-orbit push/field observers");
@@ -2008,6 +2014,7 @@ int Run(int argc,char** argv) {
           "signed wind: requires an unprojected full-orbit advective or local-smoothed wind");
     SignedWind::Configure();
     if (SpectralWork::enabled) SpectralWork::Start();
+    if (CellEnergy::enabled) CellEnergy::Start();
   }
   if (closure) ConfigureClosureSeed();
   PIC::ParticleWeightTimeStep::LocalTimeStep=TimeStep;
@@ -2198,6 +2205,7 @@ int Run(int argc,char** argv) {
     if (fullOrbitElectrons) WriteOrbitDigest();
   }
   if (fieldFile) Check(std::fclose(fieldFile)==0,"application screen: could not close the field trace");
+  if (CellEnergy::file) Check(std::fclose(CellEnergy::file)==0,"SW-1: cannot close cell energy grid");
   if (SpectralWork::file) Check(std::fclose(SpectralWork::file)==0,"SW-1: cannot close spectral work grid");
   if (Continuity::stream) Check(!std::fclose(Continuity::stream),"SW-1: continuity file close");
   if (workStream) Check(std::fclose(workStream)==0,"SW-1: grid work close");
