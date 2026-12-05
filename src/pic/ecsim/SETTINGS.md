@@ -48,6 +48,8 @@ AMPS root unless they start with a name from this directory (for example `spatia
 
 [Four full-orbit SW-1 setups: moving or at rest, laboratory or comoving current](#four-full-orbit-sw-1-setups)
 
+[SW-1 with a prescribed charge perturbation, comparing advective and local-smoothed currents](#prescribed-charge-perturbation-for-the-full-orbit-wind-test)
+
 ---
 
 ## 1. The model
@@ -1509,3 +1511,115 @@ All four AMPS runs used a periodic 32 × 32 × 16 grid, h = 0.5 dᵢ, mᵢ/mₑ 
 | Rest, comoving current | −3.45% | −3.70% | PASS |
 
 **Interpretation.** A 5% terminal temperature limit and a 1% bulk-velocity limit apply to each species. The velocity error is scaled by the imposed wind speed in the moving run and by the species' initial thermal speed at rest. The moving laboratory case shows strong numerical heating even with a converged field solve. The moving comoving case preserves this uniform wind within the short-test limits. Its several-percent electron cooling is comparable to its rest control. The experimental AMPS `advective` estimator is a third current law and failed the moving test on both seeds at 16, 64 and 256 markers. Extending `local-smoothed` to a depleted planetary wake also requires a treatment of empty corners and verification of charge transport and boundaries. [Particle-count study](../../../test_output/gc_pic/fo-wind-count.3cSZpG44/README.md) · [Current support requirements](#optional-full-orbit-comoving-current)
+
+### Prescribed charge perturbation for the full-orbit wind test
+
+This experiment asks how much of the heating in a moving, magnetized wind can be attributed to a **known charge perturbation at one wavelength**. A positive charge excess moving with the wind carries a current in the wind direction. Reversing the charge reverses that current while preserving the thermal velocity sample. AMPS follows both signs and a zero-charge control through the self-consistent field solve and particle push. The two current choices here are `advective` and `local-smoothed`. The laboratory-current results in the preceding section used a separate loading. [Frozen physical and numerical contract](../../../test/srcGCUniformOscillation/FO_SIGNED_WIND_RESPONSE.md)
+
+#### Setting up the 20 cases
+
+Build the instrumented `test/gc-application-screen-norm` application in a private AMPS tree containing the signed-wind driver. The deck enables the ECSIM and GC infrastructure needed for the field and push observers. The launcher passes `--full-orbit` to every run, so **both electrons and ions actually use Lapenta2017**. The driver rejects the stripped `AMPS_SW1_PURE_ORBIT` build for this diagnostic. The deck's `ParticleWeightCorrectionMode=on` lets the loader vary the charge and mass represented by an individual marker. [Build input](../../../input/test/gc-application-screen-norm.input) · [Driver](../../../test/srcGCUniformOscillation/application_screen.h)
+
+Use the following commands from the root of that tree with the MPI-matched share library and site toolchain configured as in section 6.
+
+```bash
+./Config.pl -application=test/gc-application-screen-norm -amps-test=off \
+    -spice-path=nospice -spice-kernels=nospice -link-option=./share/lib/libSHARE.a
+make share_lib
+make -j4 amps
+
+oracle=test/srcGCUniformOscillation/oracle
+out=$(mktemp -d)
+echo "Signed SW-1 inputs and results are in $out"
+/usr/bin/python3 -B "$oracle/fo_signed_wind.py" launch "$PWD/amps" "$out/runs" \
+    "$(git describe --always --dirty)" --jobs 1
+/usr/bin/python3 -B "$oracle/fo_signed_wind.py" score "$out/runs" "$out/analysis"
+```
+
+`launch` writes the input packets, their hashes and the executable hash, then runs all 20 combinations with four MPI ranks and one thread per rank. `--jobs 1` runs one four-rank case at a time. The full matrix uses two frames, two current estimators and five signed levels. Each case gets its own `application-screen.params`, `run_manifest.json` and `stdout.log`. The first line of `application-screen.params` begins with `AS_SIGNED_WIND_1 moving` or `AS_SIGNED_WIND_1 rest` and carries the SW-1 scales, timestep and seed. The next line is the Fourier mode `8 0 0`. The last line is the signed density level. Both frames use the same wind-speed parameter in the first line. The frame selector makes the realized bulk velocity zero at rest. [Launcher and scorer](../../../test/srcGCUniformOscillation/oracle/fo_signed_wind.py)
+
+| Setting in the packet or solver | Value for this case | Physical or numerical effect |
+|---|---|---|
+| Units and species | Gaussian NORM with simulation light speed `c=1`, ion inertial length `d_i=1`, opposite unit charges, `m_i=1`, `m_e=0.01` to roundoff | Sets the normalization and the reduced mass ratio 100. The driver sets the mean density per species to `n0=m_i/(4π q_i²)` and the guide-field magnitude to give `Ω_i=0.00609596006` in these units. |
+| Frame and temperatures | `moving` gives `U=0.05c` along +x, `rest` gives `U=0`. One-component thermal speeds are `v_te=0.04237248c` and `v_ti=0.00345970c`. | Both species have the same mean velocity and their own initial thermal spread. The uniform guide field points 45° from +x toward +z. The moving background has `E₀=−U×B₀/c` along +y. At rest the background electric field is zero. |
+| Geometry and Fourier mode | Uniform periodic 32 × 32 × 16 cells, `h=0.5 d_i`, mode `(8,0,0)` | Eight wavelengths span the x domain. The imposed wavelength is four cells, or `2 d_i`. There is no inlet or internal body. |
+| Particle sample | Seed 101, 64 markers per species per cell, random-counter stride 8192 | Both species start on the same 4 × 4 × 4 subcell lattice. The SW-1 velocity draws are adjusted to the prescribed cell mean and covariance. Within each frame, changing the signed level changes marker weights and the initial electric field while preserving the stored positions and velocities. |
+| Time and field solve | 32 single-global steps, `Δt=2.5`, `Ω_i Δt=0.0152399`, `θ=0.5`, NEW assembly, 81-entry stencil, centre B | The midpoint solve uses the full deposited mass matrix. The run spans `Ω_i t≈0.488`. The coupler, relativistic push, Gauss correction, matched spatial filter and magnetic diffusion are off, and `corrCoeff=0`. |
+| Signed level | Final packet integer `L=0, ±1, ±2`; density fraction `a=L/8192` | Zero provides the matched baseline. The two signs isolate the response to the imposed charge. Comparing the full and half amplitudes tests whether that response is proportional to the perturbation. The ordinary magnetic-wave amplitude stays zero. |
+
+For a single-case replay, reuse the generated `predictions.json` and select a new output directory. For example, the following runs the positive full-amplitude moving case. Replace `advective` with `local-smoothed` to change the estimator, or `charge-moving-+2` with `charge-rest-+0` to select the stationary zero control. The full-matrix scorer requires all 20 cases. [Example generated packet](../../../test_output/gc_pic/fo-wind-response.ZTTuefaB/runs/charge-moving-+2.params)
+
+```bash
+AMPS_SCREEN_CURRENT_ESTIMATOR=advective /usr/bin/python3 -B "$oracle/application_screen.py" \
+    run "$PWD/amps" "$out/runs/predictions.json" charge-moving-+2 "$out/replay" \
+    --full-orbit --ppc 64 --ranks 4
+rg '^(APP_SETUP|APP_LOAD|SW1_SIGNED_LAUNCH|ECSIM_SOLVER_CONFIG_V1) ' "$out/replay/stdout.log"
+```
+
+Look for `APP_LOAD 64 8192`, signed level `2`, and the requested estimator in `ECSIM_SOLVER_CONFIG_V1`. The receipt gives `mask_policy=normalize-support` for advective and `require-positive` for local-smoothed. It also records `Lapenta2017`, `NORM`, the assembled stencil, timestep and correction settings. In a custom application the corresponding call is `ComovingCurrent::Configure(ComovingCurrent::Mode::Advective)` or `ComovingCurrent::Configure(ComovingCurrent::Mode::LocalSmoothed)` on every rank after MPI initialization and before the first solve. This selects the current law only. The signed particle loading and prescribed initial field belong to the test driver. [Current API](comoving_current.h)
+
+#### How AMPS imposes the initial charge and field
+
+Let `x_i=(i+½)h` denote a cell centre, `x_g=g h` a corner and `k=2π·8/(32h)`. At the initial stored half-step positions, the driver multiplies the species' base weights by
+
+```text
+ion factor       1 + (a/2) cos(k x_i)
+electron factor  1 − (a/2) cos(k x_i)
+```
+
+The two species have equal and opposite particle charges. Their **number-density difference** therefore has fractional amplitude `a`, even though each species changes by only `a/2`. The box remains neutral when summed over the full periods. The individual represented masses change with the weights, and the production mass-matrix deposit includes that change. The marker count stays fixed.
+
+The centre charge used by Gauss's law and the corner charge carried with the wind have different spatial weightings. For the four subcell offsets `1/8, 3/8, 5/8, 7/8` in x, the centre cloud-in-cell (CIC) deposit has axial weights `(1/8, 3/4, 1/8)`. The corner deposit averages the two adjacent cell populations. Applying these two weightings to the cosine and taking the corner-to-centre divergence gives the discrete launch equations.
+
+```text
+A_c                  = q_i n0 a [3/4 + cos(kh)/4]
+ρ_c(x_i)             = A_c cos(k x_i)
+ρ_corner(x_g)        = q_i n0 a cos(kh/2) cos(k x_g)
+δE_x(x_g)            = 4π h A_c sin(k x_g) / [2 sin(kh/2)]
+[δE_x(g+1)−δE_x(g)]/h = 4π ρ_c(x_i)
+```
+
+The driver adds this longitudinal field to the motional background in both initial E buffers. At full amplitude its peak is about 1.06% of `|B₀|`. Subsequent fields come from ECSIM, so the plasma is free to respond to the initial charge imbalance. At startup the scorer independently scatters the subcell weights and integrates the discrete Gauss relation. It also checks the stored fields, represented charge, velocity moments and matched particle samples. [Initial field, weight and CIC implementation](../../../test/srcGCUniformOscillation/fo_signed_wind.h) · [Independent numerical reference](../../../test/srcGCUniformOscillation/oracle/fo_signed_wind.py)
+
+#### What changes in each field solve
+
+Both estimators prepare a corner drift velocity from the deposited mass and momentum. The velocity smoother uses binomial passes with strides 1, 2, 1, 2, 1. Local-smoothed requires positive represented mass on every corner. Advective smooths the occupied-node velocity and occupancy together, then divides by the smoothed occupancy wherever it is positive. All corners are occupied at launch in this experiment.
+
+Write `Ĵ` for the native rotated explicit current, `J_shift` for the CIC scatter of the gathered drift velocity after each particle's magnetic rotation, and `P=Ĵ−J_shift`. Let `S` be one stride-one binomial pass in each direction, `M` the consistent mass response and `Eθ` the solved midpoint electric field. The two Maxwell currents are
+
+```text
+advective       J_M = Ĵ + M Eθ + (S−I)P
+local-smoothed  J_M = S P + M(Eθ−E_m)
+E_m(g) = −U_smoothed(g) × mean_eight_centres[B(g)] / c
+```
+
+The correction enters the explicit right-hand side before GMRES on each field step. The stride-one smoothing in these equations is part of the current estimator even though the separate particle–field spatial filter is off. The solver uses the same mass-assembly algorithm in both arms. Each arm's particles then see its own solved electric field. For cold particles with a common uniform drift, `P=0` and the advective law preserves the current carried by a drifting charge. In the warm runs, the field response and the thermal velocities also contribute. [Production current preparation](comoving_current.cpp) · [ECSIM call order](../pic_field_solver_ecsim.cpp) · [Cold charge-transport tests](FULL_ORBIT_CHARGE_TRANSPORT.md)
+
+For a particle of charge `q` and mass `m`, Lapenta2017 advances the velocity and the staggered position in Gaussian solver units according to
+
+```text
+v̄ = [v^(n+1) + v^n]/2
+v^(n+1) − v^n           = (q Δt/m) [Eθ(X^(n+1/2)) + v̄ × B^n(X^(n+1/2))/c]
+X^(n+3/2) − X^(n+1/2)  = Δt v^(n+1)
+```
+
+Changing the current can therefore change the computed electric field, subsequent orbits, and later charge and mass deposits even with identical incoming particles. Selecting `AS_SIGNED_WIND_1` also enables test-driver bookkeeping. It checks every initial marker weight, accumulates Fourier components from the production midpoint pushes and reduces the sums across MPI ranks. These observers read the step and write diagnostics. After initialization, the particles and fields evolve through the selected production current, ECSIM solve and full-orbit push. [Full-orbit mover](../pic_mover_boris.cpp) · [Signed-wind observers](../../../test/srcGCUniformOscillation/fo_signed_wind.h)
+
+At the seeded mode the observer scatters each species' actual midpoint velocities to the corners and checks their sum against `Ĵ+M Eθ`. Adding the estimator's explicit correction gives `J_M`. For this axial mode the longitudinal component of the magnetic curl vanishes. Ampère's law thus supplies a second, independent check, `J_M,x(k)=−[E_xⁿ⁺¹(k)−E_xⁿ(k)]/(4π Δt)`. The scorer also records each species' work from the conjugate mode pair, `2 V Δt Re[Eθ(k)*·J_s(k)]`, where the asterisk denotes complex conjugation and `V` is the box volume. The whole-box ledger separately includes the signed difference between particle and Maxwell current work.
+
+#### Reading the results and their physical limits
+
+The table gives the zero-charge control's electron temperatures at step 32, relative to launch. Parallel and perpendicular refer to the fixed initial magnetic field after subtraction of the species mean flow. The rightmost column covers all five signed levels. A physical pass requires each species' fixed-axis temperatures and local-field parallel temperature to remain within 5%, and its bulk-velocity error within 1%. Drift is normalized by the imposed wind speed in moving cases and by each species' thermal speed at rest. [Per-case results](../../../test_output/gc_pic/fo-wind-response.ZTTuefaB/analysis/summary.json)
+
+| Frame | Maxwell current | Electron ΔT∥ | Electron ΔT⊥ | Five signed levels |
+|---|---|---:|---:|---|
+| Moving | Advective | +479.83% | +415.94% | 5 FAIL |
+| Moving | Local-smoothed | −3.44% | −3.68% | 5 PASS |
+| Rest | Advective | −3.41% | −3.70% | 5 PASS |
+| Rest | Local-smoothed | −3.41% | −3.70% | 5 PASS |
+
+1. **First solve.** In the moving case, the advective-minus-local-smoothed difference in the signed explicit longitudinal current was `+3.43443×10⁻⁷` in NORM current-density units. The independently measured corner charge times the wind speed gave the same value. The change in the implicit midpoint response was `−3.40043×10⁻⁷`, leaving `+3.40012×10⁻⁹`, or **0.990%**, in the current actually driving longitudinal E. Comparing only the two explicit deposits would substantially overstate the field response. [Current decomposition](FULL_ORBIT_CHARGE_TRANSPORT.md#signed-charge-perturbation-in-the-uniform-warm-wind)
+2. **Heating and wavelength.** For an observable `Y`, the sign-odd response is `[Y(+a)−Y(−a)]/2`. The sign-averaged increment is `[Y(+a)+Y(−a)]/2−Y(0)`. In the moving advective run the full-amplitude increment in electron temperature was −0.553 percentage points parallel and +0.283 perpendicular, small beside the zero-control heating. By step 32 the seeded Fourier pair contained 0.875% of the power in the sign-odd electric field for advective and 99.61% for local-smoothed. These fractions describe the spatial distribution of the seed response. Five repeat runs reproduced the moving advective failures. [Endpoint spectra](../../../test_output/gc_pic/fo-wind-response.ZTTuefaB/endpoint-spectrum.json) · [Repeat results](../../../test_output/gc_pic/fo-wind-response.ZTTuefaB/repeat.json)
+3. **Solver convergence and application scope.** All 640 primary solves met the independent relative-residual limit of `10⁻¹²`. The maximum whole-box energy-work discrepancy was `2.71×10⁻¹⁶` NORM. Those checks passed even in the strongly heated cases. Local-smoothed met the operating limits for this 32-step, fully populated periodic wind. It still requires positive mass at every corner. Extending either estimator to a depleted or bounded planetary wake requires separate tests for charge transport, the body and the boundaries. The mechanism of the late broadband heating remains open. [Detailed report and figure](../../../test_output/gc_pic/fo-wind-response.ZTTuefaB/README.md)
+
+The score command writes `analysis/summary.json` and per-case and paired `.npz` time histories. Integer E and charge include step zero. Midpoint fields, currents and work start at solve 1. Exit status 0 means the full matrix passed, 1 means a completed matrix had a physical failure, and 2 identifies a scoring or evidence error. **The archived matrix returns 1** with 15 physical passes and five physical failures. The ordinary random-position wind, this signed lattice and the cold sparse-edge fixture each have their own matched controls. [Reproduction instructions](../../../test/srcGCUniformOscillation/README.md#signed-charge-response-in-a-warm-moving-plasma)

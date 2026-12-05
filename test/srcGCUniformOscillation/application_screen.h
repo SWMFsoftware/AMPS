@@ -201,6 +201,8 @@ double* Centre(Block* node,int i,int j,int k) {
       ->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset);
 }
 
+#include "fo_signed_wind.h"
+
 void AddCircular(double* field,Complex value) {
   // Our helicity has b x (ey + i ez) = -i (ey + i ez), for b = +ex.
   field[1]+=value.real();
@@ -268,6 +270,7 @@ void SetFields() {
           for (int offset:{FS::CurrentEOffset,FS::OffsetE_HalfTimeStep}) {
             auto* value=row+offset/sizeof(double);
             std::copy(electric.begin(),electric.end(),value);
+            if (SignedWind::enabled) value[0]+=SignedWind::Electric(index[0]);
             if (closure) {
               // At t=0 write the specified leading-order transformed
               // electric state. History is a rigid translation of the
@@ -400,7 +403,7 @@ void Load() {
     for (int p=0;p<markersPerCell;++p) {
       double x[3];
       for (int d=0;d<3;++d) {
-        double fraction=Uniform(key+24*p+d);
+        double fraction=SignedWind::enabled ? SignedWind::Subcell(p,d) : Uniform(key+24*p+d);
         // The short Dirichlet wiring probe has no particle reservoir.
         // Leave a half-cell flight margin at the outer face; the thermal
         // draws and the marker load in all other cells stay identical.
@@ -421,7 +424,14 @@ void Load() {
         const double xAtIntegerTime=x[0]-0.5*dt*v[0];
         AddCircular(v.data(),I*omegaI/b0/(omega+omegaI)*amplitude*b0*std::exp(I*kx*xAtIntegerTime));
       }
-      PB::InitiateParticle(x,v.data(),nullptr,&species[1],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
+      // Give both species equal-and-opposite fractional density changes.
+      // Each cell keeps its original velocity sample and all weights stay
+      // positive. The standard wind continues to use the normal unit weight.
+      double iw=1,ew=1;
+      if (SignedWind::enabled) {
+        iw=SignedWind::Weight(cell[0],1); ew=SignedWind::Weight(cell[0],-1);
+      }
+      PB::InitiateParticle(x,v.data(),SignedWind::enabled ? &iw : nullptr,&species[1],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
       const double vParallel=Dot(flow,axis)+vt[0]*electronVelocity[p]/std::sqrt(pVariance);
       // In uniform fields U = (U dot b)b + E x B/|B|^2. Store the GC
       // invariants v_parallel and mu = m_e*v_perp^2/(2|B|) alongside the
@@ -433,7 +443,7 @@ void Load() {
         v[1]+=vt[0]*perpendicular[0][p];
         v[0]-=vt[0]*axis[2]*perpendicular[1][p];
         v[2]+=vt[0]*axis[0]*perpendicular[1][p];
-        PB::InitiateParticle(x,v.data(),nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
+        PB::InitiateParticle(x,v.data(),SignedWind::enabled ? &ew : nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
         continue;
       }
       const long ptr=PB::InitiateParticle(x,v.data(),nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
@@ -529,6 +539,7 @@ void FirstPush(std::uint64_t deposit,Obs::PushKind kind,long ptr,int spec,const 
   Check(spec==species[s] && (kind==Obs::PushKind::GuidingCenter)==(s==0 && !fullOrbitElectrons),"application screen: mover dispatch mismatch");
   const auto unit=FS::Units::ParticleChargeMass(spec);
   const double weight=node->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(PB::GetParticleDataPointer(ptr));
+  if (SignedWind::enabled) SignedWind::SamplePush(s,x[0],weight*unit.qCode,mid);
   if (fullOrbitElectrons && s==0) {
     Vec position{x[0],x[1],x[2]},e{};
     FS::GetGCElectricField(e.data(),position.data(),const_cast<Block*>(node),FS::OffsetE_HalfTimeStep);
@@ -1381,6 +1392,7 @@ void ObserveSolve(Obs::Stage stage,std::uint64_t deposit) {
   ForOwnedCells([&](Block* node,int i,int j,int k,const Index& x) {
     const auto* corner=Corner(node,i,j,k);
     const auto* mass=corner+FS::MassMatrixOffsetIndex;
+    if (SignedWind::enabled) SignedWind::SampleSource(corner,x[0]);
     const double explicitJ[]={corner[FS::JxOffsetIndex],corner[FS::JyOffsetIndex],corner[FS::JzOffsetIndex]};
     long double current[]={explicitJ[0],explicitJ[1],explicitJ[2]};
     // J_theta[g] = J_hat[g] + sum_{g'} M[g,g'] E_theta[g'].
@@ -1442,6 +1454,7 @@ void State() {
   // charge as a startup diagnostic. No particle displacement is applied.
   FS::ComputeNetCharge(false);
   FS::ComputeDivE();
+  if (SignedWind::enabled) SignedWind::Report();
   constexpr int count=15;
   // Output contract for APP_MOMENTS: count, represented weight/charge,
   // first vector moment, diagonal second moments, parallel square,
@@ -1816,9 +1829,13 @@ int Run(int argc,char** argv) {
   // The opted-in linked diagnostic retains the intrinsic/moving J_M
   // production scatter before AMPS allocates its field buffers. The
   // ordinary fixture has no extra corner fields or output records.
-  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2"),
+  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1"),
       "application screen: invalid packet schema");
   closure=schema=="AS_PERIODIC_2";
+  SignedWind::enabled=schema=="AS_SIGNED_WIND_1";
+#ifdef AMPS_SW1_PURE_ORBIT
+  Check(!SignedWind::enabled,"signed wind: build needs the full-orbit push/field observers");
+#endif
 #ifndef AMPS_SW1_PURE_ORBIT
   if (closure || OptionalInteger("AMPS_SCREEN_WORK_GRID",0)==1) FS::Magnetization::KeepMagnetizationCurrent=true;
 #endif
@@ -1909,6 +1926,9 @@ int Run(int argc,char** argv) {
       Check(modes.front()[d]!=cells[d]/2,"application screen: closure seed must be below Nyquist");
     closurePush.resize(12*modes.size());
   }
+  if (SignedWind::enabled)
+    Check(bool(input>>SignedWind::level) && angle==45 && !hasInput && !combinedFilter,
+          "signed wind: expected signed level and unfiltered 45-degree packet");
   input>>std::ws;
   Check(input.eof(),"application screen: extra input");
   const double a=angle*pi/180;
@@ -1977,6 +1997,13 @@ int Run(int argc,char** argv) {
   dt=dtOmega/omegaI; frequency*=omegaI; decay*=omegaI;
   electric=Cross(axis,flow);
   for (double& d:electric) d*=b0;
+  if (SignedWind::enabled) {
+    const auto arm=FS::ComovingCurrent::Selection();
+    Check(fullOrbitElectrons && !quietCIC && !std::getenv("AMPS_SCREEN_FLOW_COMPONENT") &&
+          (arm==FS::ComovingCurrent::Mode::Advective || arm==FS::ComovingCurrent::Mode::LocalSmoothed),
+          "signed wind: requires an unprojected full-orbit advective or local-smoothed wind");
+    SignedWind::Configure();
+  }
   if (closure) ConfigureClosureSeed();
   PIC::ParticleWeightTimeStep::LocalTimeStep=TimeStep;
   PIC::ParticleWeightTimeStep::initTimeStep();

@@ -2603,3 +2603,17 @@ The December transfer archive contains the three pinned source snapshots, numeri
 | Step-2 spatial current | Replay both explicit currents on each incoming full-orbit wind state. Check the reconstructed current against the actual solver RHS and resolve the work of transported charge and magnetic rotation by Fourier mode on the returned midpoint field. [Test card and commands](FO_WIND_HEATING_ATTRIBUTION.md#step-2-source-on-common-particles-and-fields) |
 | Fixed-density wind particle-count scan | Run 16, 64 and 256 markers per species per cell at one grid and timestep, with matched rest controls. Compare the second-step RMS charge and current at wavelengths of four cells or shorter with the electron and ion temperatures through step 32. The same card specifies the independent signed cold-charge control. [Inputs, scoring and commands](FO_WIND_HEATING_ATTRIBUTION.md#particle-count-comparison-at-fixed-physical-loading) |
 | Current-preparation halo | Compare the field values at every owner and replica with and without retained packing storage, and measure MPI bytes by peer. [Linked workspace control](../srcGCCenterHalo/README.md) |
+
+### Signed charge response in a warm moving plasma
+
+Build the periodic NORM application screen with the full field and push observers (`test/gc-application-screen-norm`, section “Full-orbit wind and finer cold-edge comparisons”). Use the same executable for all 20 trajectories. In this test both ions and electrons use the full-orbit mover. The launcher creates a fresh SW-1 input packet and passes the signed density fraction separately from the magnetic-wave amplitude. Use a fresh output directory for each launch or score.
+
+```bash
+oracle=test/srcGCUniformOscillation/oracle
+OUT=$(mktemp -d)
+/usr/bin/python3 -B "$oracle/fo_signed_wind.py" launch "$AMPS_WIND_BINARY" "$OUT/runs" "$REVISION" --jobs 2
+/usr/bin/python3 -B "$oracle/fo_signed_wind.py" score "$OUT/runs" "$OUT/analysis"
+/usr/bin/python3 -B "$oracle/run_application_nightly.py" "$AMPS_COLD_BINARY" "$OUT/cold" --advective-only
+```
+
+The warm scorer returns 0 when all identities and physical limits pass, 1 for an evaluated thermal/drift failure, and 2 for missing or invalid run evidence. Inspect `analysis/summary.json` for the individual outcomes. Each per-trajectory NPZ retains complex amplitudes and species work. The four response NPZ files contain signed differences for each frame and current estimator. Integer fields, charge, kinetic energies and temperatures include step zero. Midpoint currents, electric fields and work start with solve 1. The mode convention is the cell-count-normalized Fourier transform with physical staggered coordinates, and the work is integrated over both conjugates and the whole box in NORM energy units. [Equations, quadrature and acceptance criteria](FO_SIGNED_WIND_RESPONSE.md)
