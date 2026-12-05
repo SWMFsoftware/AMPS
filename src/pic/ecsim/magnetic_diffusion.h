@@ -1,6 +1,7 @@
 #ifndef AMPS_ECSIM_MAGNETIC_DIFFUSION_H
 #define AMPS_ECSIM_MAGNETIC_DIFFUSION_H
 
+#include "magnetic_reconstruction.h"
 #include "../pic.h"
 #include <array>
 
@@ -12,6 +13,10 @@ enum class Reconstruction { Off, PiecewiseConstant, Minmod, MidpointConstant };
 // laboratory-current Maxwell step. Speeds are the nonnegative fractions
 // a_d/c of the solver light speed. The default is Off. Configure before
 // the first ECSIM timestep, using identical settings on every MPI rank.
+// Parse a magnetic_diffusion-only runtime file on rank zero, distribute the
+// validated selection and install it through the same collective API.
+void ConfigureFromFile(const std::string& path);
+void Configure(const Settings& settings);
 void Configure(Reconstruction method,const Vector& speedOverC);
 bool Enabled();
 const char* Name();

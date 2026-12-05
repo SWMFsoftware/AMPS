@@ -1,6 +1,6 @@
 # Experimental magnetic EMF for the periodic full-orbit Maxwell step
 
-The optional lagged EMF modifies the electromotive force in Faraday's law. It targets ringing around magnetic jumps. The discrete work can have either sign during a coupled implicit Maxwell step. The verification card covers lagged vacuum steps and the separate constant-coefficient midpoint benchmark with vacuum and loaded cases. The application tests for transported fronts, resolved waves and warm solar wind remain open.
+The optional lagged EMF modifies the electromotive force in Faraday's law. It targets ringing around magnetic jumps. The discrete work can have either sign during a coupled implicit Maxwell step. The verification card covers lagged vacuum steps and the separate constant-coefficient midpoint benchmark with vacuum and loaded cases. The paired transport test measures front overshoot and wave damping for the midpoint option. Warm solar-wind qualification remains open. [Paired transport card](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md)
 
 ## Collective startup API
 
@@ -32,7 +32,7 @@ The source receipt gives the effective reconstruction. Each active step prints `
     W_old    = sum V B^n · dB_u / (4π)
     W_change = sum V (B^{n+1} − B^n) · dB_u / (8π).
 
-An explicit magnetic Courant check alone cannot establish dissipation. In the card's axial control the stored fields gain 1/4 in units of 8π times the energy change per volume. This sign restricts claims about the method for moving plasmas and shocks. A constant-coefficient *midpoint* EMF has an independent exact dissipativity identity; only its small algebraic fallback control is included here.
+An explicit magnetic Courant check alone cannot establish dissipation. In the card's axial control the stored fields gain 1/4 in units of 8π times the energy change per volume. This sign restricts claims about the method for moving plasmas and shocks. The constant-coefficient midpoint EMF has an independent dissipativity identity. The coupled operator test and paired transport test below exercise its implementation.
 
 ## Running the local operator tests
 
@@ -84,3 +84,7 @@ field-change terms are still recorded separately. The two original Maxwell
 residuals, measured work and field storage are verified independently in
 the local benchmark. Slope limiting and variable κ would require a
 different derivation. [Local verification card](../../../test/srcGCUniformOscillation/FO_MAGNETIC_DIFFUSION.md)
+
+The front/wave card also exercises the existing old-time minmod branch against a nonlinear, all-harmonic reference. The independent MC forecast and the design for selective midpoint diffusion are documented separately. [Spatial reconstructions and signed-work requirements](MAGNETIC_RECONSTRUCTION_DESIGN.md)
+
+The production lagged methods share the signed face-jump kernel. Its C++ and runtime-file selectors enter the same validated configuration. The separate selective-midpoint experiment uses a bounded vector sensor on three successive magnetic increments and solves with the resulting coefficient inside the curl. [Runtime configuration](SETTINGS.md#runtime-reconstruction-file-and-typed-startup-api) · [Selective model and results](MAGNETIC_RECONSTRUCTION_DESIGN.md#frozen-first-selective-midpoint-trial)

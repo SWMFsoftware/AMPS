@@ -1777,3 +1777,31 @@ null. A definite work sign does not specify the damping rate of a physical
 wave or the width of a transported front. The available test exercises the
 field solve with vacuum and with a magnetized neutral particle loading.
 [Equations, units and sparse operator](MAGNETIC_DIFFUSION.md#exact-midpoint-emf-on-a-uniform-periodic-lattice) · [Test card](../../../test/srcGCUniformOscillation/FO_MAGNETIC_DIFFUSION.md)
+
+
+On one rank at speed fraction 1/8 on all axes, the paired full-orbit transport test measured 4.71–4.73% peak loss of wave amplitude per physical period at 32 cells per wavelength and 2.39–2.40% at 64 cells. Both exceed the proposed 2% allowance. Halving the timestep at fixed spacing barely changed the loss. The setting reduced overshoot on the manufactured vacuum front and kept its 10–90% width within the one-coarse-cell allowance. The four-rank test reproduced the fine-grid damping. On the coarse four-rank layout the native vacuum update also failed the field reference, making that layout unsuitable for attributing an error to the diffusion coefficient. Keep this coefficient experimental for applications that must preserve resolved waves. [Fixture, units and comparison criteria](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md)
+
+### Selecting magnetic reconstruction for a transported front and a resolved wave
+
+The experimental `MagneticDiffusion::Configure(Reconstruction::Minmod, {.125,.125,.125})` selects an old-field minmod face reconstruction with fixed speeds a_d/c=1/8 on the supported periodic full-orbit mesh. The driver switch is `--fo-front-wave front|wave minmod gridFactor timeFactor`. Minmod reduces smooth-wave amplitude loss, but the linked study found excess harmonics and insufficient suppression of ringing at sharp magnetic transitions. Keep the default off for application runs. MC and sensor-weighted midpoint are proposed methods; only the verification oracle provides an MC forecast. The native uniform-periodic MPI Ampère fix applies automatically and requires no diffusion setting. [Numerical results, method choices and proposed APIs](MAGNETIC_RECONSTRUCTION_DESIGN.md)
+
+### Runtime reconstruction file and typed startup API
+
+Applications can call `MagneticDiffusion::ConfigureFromFile(path)` collectively after MPI initialization and before the first solve. Rank zero reads the file. For a larger AMPS runtime document, dispatch its resolved `magnetic_diffusion` block to `MagneticDiffusion::ParseBlock` from `magnetic_input.h`, check its returned status and install identical settings on every rank. The following standalone block and C++ call select the same operator.
+
+```text
+#begin magnetic_diffusion
+  time = lagged
+  space = minmod
+  fixed_speed_over_c = 0.125 0.125 0.125
+#end magnetic_diffusion
+```
+
+```cpp
+namespace MD = PIC::FieldSolver::Electromagnetic::ECSIM::MagneticDiffusion;
+MD::Configure(MD::Settings{MD::TimeTreatment::Lagged, MD::Spatial::Minmod, {.125,.125,.125}});
+```
+
+Use `time=lagged` with `space=constant` or `minmod` for old-time B jumps. Use `time=midpoint` with `space=constant` for the existing exact midpoint operator on its supported uniform periodic mesh. The midpoint operator requires equal values of (a_d/c)h_d/2 in every direction. Omit configuration to leave diffusion off, or explicitly use `time=off`, `space=constant` and three zeros. The older enum overload remains supported. The runtime file is read by the application's startup call; placing it beside an executable does not activate it.
+
+Each active step records the time and space methods, fixed-speed policy, sensor selection, maximum Σ_d a_d Δt/h_d, number of transverse slope comparisons and activations, and maximum absolute reconstructed transverse jump in Gaussian magnetic-field units. The midpoint-constant path constructs no face jumps and reports zero for the jump and slope counters. The existing EMF receipt carries all three effective speed fractions and the two signed work terms. MC is available as a scalar comparison kernel. The variable-coefficient selective midpoint method is exercised in the independent evaluator. Both missed the frozen front-suppression requirement. [Example input](../../../test/srcGCUniformOscillation/reconstruction/lagged-minmod.in) · [Reproduction and numerical evidence](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md#adoption-regression-and-selective-midpoint-reference)

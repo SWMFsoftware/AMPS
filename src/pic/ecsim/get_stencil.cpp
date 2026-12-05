@@ -739,18 +739,22 @@ auto boundary_short_circuit = [&]() -> bool {
 
   char * NodeDataOffset = node->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k))->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
 
-  // Periodic S2 GC with a uniform mesh. The matrix resolves each column
-  // through half-open blocks. Use the same corner storage for E^n in
-  // both M E^n and the curl-curl RHS. At an MPI edge a ghost slot in
-  // the row block can be a distinct object from the adjacent block's
-  // lower corner, which is the slot written by field exchange.
-#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_ && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
-  bool useCanonicalElectricSupport=false;
+  // The electric unknown belongs to the block whose half-open cell range
+  // contains its corner. On periodic MPI edges the row block's out-of-range
+  // local slot can be a distinct object at the very same coordinate. After
+  // UpdateE the field exchange refreshes the lower corner in the neighbouring
+  // block. Cache that pointer for both curl-curl(E^n) and M E^n. Sampling the
+  // other object injects a spurious Ampère source after the first field step
+  // even in vacuum. Resolving the alias once at assembly adds no MPI messages.
+#if _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+  bool useCanonicalElectricSupport=_AMR_MESH_TYPE_==_AMR_MESH_TYPE__UNIFORM_ && PIC::nTotalThreads>1;
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
   for (int species=0;species<PIC::nTotalSpecies;++species)
     useCanonicalElectricSupport|=PIC::GYROKINETIC::IsGuidingCenterSpecies(species);
 #endif
+#endif
   auto electricSupport=[&](int ii,int jj,int kk) -> PIC::Mesh::cDataCornerNode* {
-#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_ && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+#if _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
     if (useCanonicalElectricSupport) {
       constexpr int cells[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
       int index[3]={ii,jj,kk};
@@ -764,7 +768,7 @@ auto boundary_short_circuit = [&]() -> bool {
       }
       auto* corner=owner && owner->block ? owner->block->GetCornerNode(
           _getCornerNodeLocalNumber(index[0],index[1],index[2])) : nullptr;
-      if (!corner) exit(__LINE__,__FILE__,"Error: ECSIM GC MissingPeriodicElectricSupport");
+      if (!corner) exit(__LINE__,__FILE__,"Error: ECSIM MissingPeriodicElectricSupport");
       return corner;
     }
 #endif

@@ -1,0 +1,5 @@
+#begin magnetic_diffusion
+  time = lagged
+  space = minmod
+  fixed_speed_over_c = 0.125 0.125 0.125
+#end magnetic_diffusion

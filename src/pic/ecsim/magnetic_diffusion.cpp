@@ -1,3 +1,4 @@
+#include "magnetic_input.h"
 #include "magnetic_diffusion.h"
 #include "gc_center_halo.h"
 #include "solenoidal_current.h"
@@ -9,8 +10,8 @@
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::MagneticDiffusion {
 namespace {
-Reconstruction selected=Reconstruction::Off;
-Vector speed{};
+Settings active;
+const Vector& speed=active.speedOverC;
 bool started=false, frozen=false;
 Work work{};
 [[noreturn]] void Fail(const char* reason) { exit(__LINE__,__FILE__,reason); std::abort(); }
@@ -34,14 +35,12 @@ const double* Magnetic(Center* c) {
   return reinterpret_cast<const double*>(c->GetAssociatedDataBufferPointer()+
       CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+CurrentBOffset);
 }
-// The two one-sided differences are expressed per cell. Multiplication by
-// 1/2 below gives the centre-to-face extrapolation on uniform Cartesian h.
-double Minmod(double left,double right) {
-  if (left>0 && right>0) return std::min(left,right);
-  if (left<0 && right<0) return std::max(left,right);
-  return 0;
-}
 struct Builder {
+  // Reset per physical step. Count only transverse cell/component slopes
+  // used by e_d cross jump. An altered unlimited centred increment is one
+  // limiter activation. Extrema below refer to the reconstructed face jump.
+  long double slopesTested=0, slopesChanged=0;
+  double maxCourant=0, maxJump=0;
   CenterMagnetizationHalo halo;
   std::unordered_map<Center*,Values> sites;
   decltype(Mesh::mesh) tree=Mesh::mesh;
@@ -80,6 +79,7 @@ struct Builder {
         if (!std::isfinite(v.oldB[d])) Fail("ECSIM magnetic diffusion: nonfinite B on owner");
         courant+=dtTotal*LightSpeed*speed[d]/h[d];
       }
+      maxCourant=std::max(courant,maxCourant);
       if (!(courant<=1)) Fail("ECSIM magnetic diffusion: sum_d a_d dt/h_d exceeds one");
       v.emf={};
     });
@@ -87,11 +87,18 @@ struct Builder {
     for (int d=0;d<3;++d) {
       if (speed[d]==0) continue;
       const int a=(d+1)%3,b=(d+2)%3;
-      if (selected==Reconstruction::Minmod) {
+      if (active.space==Spatial::Minmod) {
         Owners([&](Block* n,const Index& x,const Vector&,Values& v) {
           const auto& left=sites.at(At(n,Shift(x,d,-1))).oldB;
           const auto& right=sites.at(At(n,Shift(x,d,1))).oldB;
-          for (int c=0;c<3;++c) v.slopes[c]=Minmod(v.oldB[c]-left[c],right[c]-v.oldB[c]);
+          for (int c=0;c<3;++c) {
+            const double l=v.oldB[c]-left[c],r=right[c]-v.oldB[c];
+            v.slopes[c]=Slope(active.space,l,r);
+            if (c!=d) {
+              ++slopesTested;
+              if (v.slopes[c]!=.5*l+.5*r) ++slopesChanged;
+            }
+          }
         });
         Forward(&Values::slopes);
       }
@@ -99,8 +106,10 @@ struct Builder {
         const auto& left=sites.at(At(n,Shift(x,d,-1)));
         // Face index x separates cells x-d and x. B_R-B_L is the jump of
         // the two face states, not the jump of the reconstructed slopes.
-        for (int c=0;c<3;++c)
-          right.jump[c]=(right.oldB[c]-left.oldB[c])-0.5*(right.slopes[c]+left.slopes[c]);
+        for (int c=0;c<3;++c) {
+          right.jump[c]=FaceJump(left.oldB[c],right.oldB[c],left.slopes[c],right.slopes[c]);
+          if (c!=d) maxJump=std::max(maxJump,std::abs(right.jump[c]));
+        }
       });
       Forward(&Values::jump);
       Owners([&](Block* n,const Index& x,const Vector&,Values& v) {
@@ -282,26 +291,69 @@ std::unique_ptr<MidpointPlan> midpoint;
 #endif
 }
 
-void Configure(Reconstruction method,const Vector& fraction) {
-  // Resolve selection once, collectively; a divergent direction or method
-  // would send different halo messages in the per-direction reconstruction.
-  int mode=static_cast<int>(method);
-  double settings[]={double(mode),fraction[0],fraction[1],fraction[2]},lo[4],hi[4];
-  for (double v:settings) if (!std::isfinite(v)) Fail("ECSIM magnetic diffusion: nonfinite configuration");
-  MPI_Allreduce(settings,lo,4,MPI_DOUBLE,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
-  MPI_Allreduce(settings,hi,4,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  if (started || mode<0 || mode>int(Reconstruction::MidpointConstant) || !std::equal(lo,lo+4,hi) ||
-      *std::min_element(fraction.begin(),fraction.end())<0)
-    Fail("ECSIM magnetic diffusion: require a common valid startup configuration");
-  selected=method;
-  speed=fraction;
+static void Install(const Settings& requested,const Vector& rawSpeed) {
+  // Direction-dependent branches perform halo collectives. Verify agreement
+  // of every discrete and continuous selection before entering those loops.
+  if (started) Fail("ECSIM magnetic diffusion: configure before first solve");
+  if (const char* error=Validate(requested)) Fail(error);
+  const auto& a=rawSpeed;
+  double wire[]={double(requested.time),double(requested.space),a[0],a[1],a[2]},lo[5],hi[5];
+  MPI_Allreduce(wire,lo,5,MPI_DOUBLE,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(wire,hi,5,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (!std::equal(lo,lo+5,hi)) Fail("ECSIM magnetic diffusion: inconsistent settings across ranks");
+  active=requested;
 }
-bool Enabled() {return selected!=Reconstruction::Off;}
-bool IsMidpoint() {return selected==Reconstruction::MidpointConstant;}
+
+void Configure(const Settings& requested) { Install(requested,requested.speedOverC); }
+
+void Configure(Reconstruction method,const Vector& fraction) {
+  // Older callers pass unused speeds even when selecting Off. Preserve
+  // their collective agreement and finite/range checks before discarding
+  // those speeds; new configurations specify the actual zero/off values.
+  Settings s;
+  s.speedOverC=fraction;
+  switch (method) {
+    case Reconstruction::Off: break;
+    case Reconstruction::PiecewiseConstant: s.time=TimeTreatment::Lagged; break;
+    case Reconstruction::Minmod: s.time=TimeTreatment::Lagged; s.space=Spatial::Minmod; break;
+    case Reconstruction::MidpointConstant: s.time=TimeTreatment::Midpoint; break;
+    default: Fail("ECSIM magnetic diffusion: invalid legacy reconstruction");
+  }
+  // Use the same collectives on all ranks even when their requested legacy
+  // selections disagree. Validate the ignored Off inputs before normalization.
+  for (auto a:fraction) if (!std::isfinite(a) || a<0) Fail("ECSIM magnetic diffusion: invalid speed");
+  if (method==Reconstruction::Off) s.speedOverC={};
+  Install(s,fraction);
+}
+
+void ConfigureFromFile(const std::string& path) {
+  namespace In=AMPS::Input;
+  Settings s;
+  int enums[2]{},failed=0;
+  if (ThisThread==0) {
+    In::Document doc;
+    auto status=In::ParseFile(path,&doc);
+    if (status.ok() && doc.root.blocks.size()!=1)
+      status=In::Status::Error(path+": expected one magnetic_diffusion block");
+    if (status.ok()) status=ParseBlock(doc.root.blocks.front(),s);
+    if (!status.ok()) { std::fprintf(stderr,"%s\n",status.message.c_str()); failed=1; }
+    enums[0]=static_cast<int>(s.time);
+    enums[1]=static_cast<int>(s.space);
+  }
+  MPI_Bcast(&failed,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (failed) Fail("ECSIM magnetic diffusion: invalid runtime input");
+  MPI_Bcast(enums,2,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(s.speedOverC.data(),3,MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+  s.time=static_cast<TimeTreatment>(enums[0]);
+  s.space=static_cast<Spatial>(enums[1]);
+  Configure(s);
+}
+bool Enabled() {return active.time!=TimeTreatment::Off;}
+bool IsMidpoint() {return active.time==TimeTreatment::Midpoint;}
 const char* Name() {
   if (IsMidpoint()) return "midpoint-constant";
   if (!Enabled()) return "off";
-  return selected==Reconstruction::Minmod ? "lagged-minmod" : "lagged-constant";
+  return active.space==Spatial::Minmod ? "lagged-minmod" : "lagged-constant";
 }
 void Prepare() {
   started=true;
@@ -328,9 +380,14 @@ void Prepare() {
   int rebuild=!builder || builder->tree!=Mesh::mesh || builder->generation!=Mesh::mesh->nMeshModificationCounter;
   MPI_Allreduce(MPI_IN_PLACE,&rebuild,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
   if (rebuild) builder=std::make_unique<Builder>();
+  builder->slopesTested=builder->slopesChanged=0;
+  builder->maxCourant=builder->maxJump=0.;
   if (IsMidpoint()) {
     if (rebuild || !midpoint) midpoint=std::make_unique<MidpointPlan>(*builder);
-    builder->Owners([&](Block* n,const Index& x,const Vector&,Values& v) {
+    builder->Owners([&](Block* n,const Index& x,const Vector& h,Values& v) {
+      double courant=0.;
+      for (int d=0;d<3;++d) courant+=dtTotal*LightSpeed*speed[d]/h[d];
+      builder->maxCourant=std::max(builder->maxCourant,courant);
       const auto* b=Magnetic(At(n,x));
       for (int d=0;d<3;++d) {
         v.oldB[d]=B_conv*b[d];
@@ -387,7 +444,7 @@ const Vector& LowerCornerEMF(Mesh::cDataCenterNode* c) {
 }
 void RecordWork() {
 #if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_ && _CUDA_MODE_ != _ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
-  long double sum[2]{};
+  long double sum[4]={0.,0.,builder->slopesTested,builder->slopesChanged};
   builder->Owners([&](Block* n,const Index& x,const Vector& h,const Values& v) {
     const auto* current=Magnetic(At(n,x)); // after UpdateB has rotated its buffers
     const long double scale=static_cast<long double>(h[0])*h[1]*h[2]/(4*Pi);
@@ -399,11 +456,18 @@ void RecordWork() {
       sum[1]+=scale*change*v.increment[d]/2;
     }
   });
-  MPI_Allreduce(MPI_IN_PLACE,sum,2,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,sum,4,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  double maxima[]={builder->maxCourant,builder->maxJump};
+  MPI_Allreduce(MPI_IN_PLACE,maxima,2,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (PIC::ThisThread==0)
+    std::printf("ECSIM_RECONSTRUCTION_V1 time=%s space=%s speed=fixed sensor=off "
+        "courant_max=%.17g slopes_tested=%.0Lf slopes_limited=%.0Lf jump_abs_max=%.17g\n",
+        IsMidpoint() ? "midpoint" : "lagged",active.space==Spatial::Minmod ? "minmod" : "constant",
+        maxima[0],sum[2],sum[3],maxima[1]);
   work={sum[0],sum[1]};
   frozen=false;
   if (PIC::ThisThread==0) std::printf("ECSIM_MAGNETIC_EMF_V1 %s %.17g %.17g %.17g %.21Le %.21Le\n",
-      IsMidpoint() ? "midpoint-constant" : selected==Reconstruction::Minmod ? "minmod" : "constant",speed[0],speed[1],speed[2],sum[0],sum[1]);
+      IsMidpoint() ? "midpoint-constant" : active.space==Spatial::Minmod ? "minmod" : "constant",speed[0],speed[1],speed[2],sum[0],sum[1]);
 #endif
 }
 Work LastWork() {return work;}

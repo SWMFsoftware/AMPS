@@ -6,11 +6,10 @@ using namespace ApplicationScreen;
 namespace MD=FS::MagneticDiffusion;
 inline std::string kind;
 
-// These are manufactured initial fields, not measured plasma observations.
-// Integer-lattice parity represents the axial Nyquist singular vector. B_y
-// and E_z have identical signed arrays on their respective staggered grids,
-// so both curls on this pair have the positive singular value 2/h.
-void InitializeFields() {
+// Initialize both native time buffers at every allocated periodic image. The
+// callback supplies corner E and centre B in Gaussian solver units using the
+// wrapped cell index. The real production halo exchange follows the fill.
+template<class Sample> void InitializePeriodicFields(Sample sample) {
   for (int n=0;n<PIC::DomainBlockDecomposition::nLocalBlocks;++n) {
     auto* block=PIC::DomainBlockDecomposition::BlockTable[n];
     if (!block->block) continue;
@@ -20,21 +19,7 @@ void InitializeFields() {
         for (int i=-ghostCells[0];i<=blockCells[0]+ghostCells[0];++i) {
           Index x{Wrap(origin[0]+i,cells[0]),Wrap(origin[1]+j,cells[1]),Wrap(origin[2]+k,cells[2])};
           Vec e{},b{};
-          const double parity=(x[0]%2 ? -1. : 1.);
-          if (kind=="loaded") {
-            // Uniform guide field makes the deposited gyro-rotation tensor
-            // translationally invariant; the electric seed is on corners.
-            const double wave=std::cos(2*pi*(3.*x[0]/cells[0]+2.*x[1]/cells[1]+double(x[2])/cells[2]));
-            b={0,0,1}; e={wave,.5*wave,-.25*wave};
-          } else if (kind=="constant") b={1,.25,-.5};
-          else if (kind=="gain" || kind=="loss") {
-            b[1]=parity;
-            if (kind=="gain") e[2]=parity;
-          } else if (kind=="null") b[2]=parity*(x[1]%2 ? -1. : 1.);
-          else {
-            const double angle=2*pi*(3*(x[0]+.5)/cells[0]+2*(x[1]+.5)/cells[1]+(x[2]+.5)/cells[2]);
-            b={.5*std::cos(angle),-.75*std::sin(angle),.25*std::cos(angle+.3)};
-          }
+          sample(x,e,b);
           // The stored fields are SI or NORM. The specified initial vectors
           // are Gaussian solver values. Populate both startup history slots.
           if (block->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k)))
@@ -47,6 +32,27 @@ void InitializeFields() {
         }
   }
   PIC::BC::ExternalBoundary::UpdateData();
+}
+
+// Integer-lattice parity represents the axial Nyquist singular vector.
+void InitializeFields() {
+  InitializePeriodicFields([](const Index& x,Vec& e,Vec& b) {
+    const double parity=(x[0]%2 ? -1. : 1.);
+    if (kind=="loaded") {
+      // Uniform guide field makes the deposited gyro-rotation tensor
+      // translationally invariant; the electric seed is on corners.
+      const double wave=std::cos(2*pi*(3.*x[0]/cells[0]+2.*x[1]/cells[1]+double(x[2])/cells[2]));
+      b={0,0,1}; e={wave,.5*wave,-.25*wave};
+    } else if (kind=="constant") b={1,.25,-.5};
+    else if (kind=="gain" || kind=="loss") {
+      b[1]=parity;
+      if (kind=="gain") e[2]=parity;
+    } else if (kind=="null") b[2]=parity*(x[1]%2 ? -1. : 1.);
+    else {
+      const double angle=2*pi*(3*(x[0]+.5)/cells[0]+2*(x[1]+.5)/cells[1]+(x[2]+.5)/cells[2]);
+      b={.5*std::cos(angle),-.75*std::sin(angle),.25*std::cos(angle+.3)};
+    }
+  });
 }
 
 int Run(int argc,char** argv) {

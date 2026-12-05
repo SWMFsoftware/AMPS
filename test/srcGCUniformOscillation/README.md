@@ -2702,3 +2702,17 @@ The loaded case deposits one stationary ion/electron pair per cell in a
 guide field. Its consistent mass tensor and the electromagnetic curl
 operator do not commute. The history case advances two vacuum steps.
 [Fixtures, tolerances and failure controls](FO_MAGNETIC_DIFFUSION.md) · [Production equations and configuration](../../src/pic/ecsim/MAGNETIC_DIFFUSION.md)
+
+
+### Paired transported front and resolved plasma wave
+
+Use `--fo-front-wave front|wave off|midpoint|minmod gridFactor timeFactor` on the full-orbit NORM deck. The launch tool crosses diffusion, grid and timestep while keeping the physical front width, wavelength and observation times fixed. It records the two fields, both species' velocities and signed diffusion work. The front is a freely transported Maxwell characteristic. The wave is a cold parallel Alfvén-branch mode evolved for three periods. [Build, run and score the pairs](FO_FRONT_WAVE.md)
+
+The launcher defaults to one rank per case. To reproduce the four-rank comparison, pass the count explicitly and use a fresh output directory.
+
+```sh
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/fo_front_wave.py run \
+  /path/to/grid1/amps /path/to/grid2/amps /path/to/new-mpi4-results --ranks 4 --jobs 2
+```
+
+The front/wave launcher also accepts `--candidate-input` to exercise the general AMPS block parser, and the paired verification includes an independent selective-midpoint experiment on compressive and rotational fronts. [Commands, gates and evidence](FO_FRONT_WAVE.md#adoption-regression-and-selective-midpoint-reference)

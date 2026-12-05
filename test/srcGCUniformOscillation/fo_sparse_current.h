@@ -44,7 +44,8 @@ double SparsePartitionWeight(Block* block) {
 // and integrator/grad-div checks. Guard tests deliberately vary corrCoeff.
 enum class DiagnosticDomain { Periodic, PinnedFace, PinnedFaceAndSphere };
 void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,double timeStep=.25,
-                DiagnosticDomain domain=DiagnosticDomain::Periodic) {
+                DiagnosticDomain domain=DiagnosticDomain::Periodic,FS::fSetIC initialFields=SetFields,
+                double initialWeight=1./16) {
   ConfigureCurrentEstimator();
   PIC::Init_BeforeParser();
   cells=mesh; h=spacing; dt=timeStep; b0=0.125; axis={0,0,1};
@@ -85,11 +86,13 @@ void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,
     PIC::FieldSolver::Electromagnetic::DomainBC.SetAll(PIC::Mesh::BCTypeDirichlet);
     PIC::FieldSolver::Electromagnetic::DomainBC.RecomputeBCType();
   }
-  for (int s:species) PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,1./16);
+  // The setter takes the minimum over requests. Set the intended weight on
+  // its first call so field initialization and subsequent deposits agree.
+  for (int s:species) PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,initialWeight);
   PIC::DomainBlockDecomposition::UpdateBlockTable();
   if (periodicScreen) PIC::BC::ExternalBoundary::UpdateData();
   FS::theta=0.5; FS::DoDivECorrection=false;
-  FS::SetIC=SetFields;
+  FS::SetIC=initialFields;
   FS::Init_IC();
   Check(FS::dtTotal==dt && PIC::ParticleWeightTimeStep::GlobalTimeStep[0]==dt &&
         FS::LightSpeed==1,"full-orbit fixture: timestep or units mismatch");

@@ -975,3 +975,10 @@ The full-orbit magnetic-diffusion API also offers a constant-coefficient
 midpoint EMF. Its matrix-free term applies the deposited particle response
 before the two discrete curls. The field update and the signed work use
 one recovered midpoint EMF. [Selection and supported geometry](SETTINGS.md#constant-coefficient-midpoint-magnetic-diffusion) · [Derivation and test](MAGNETIC_DIFFUSION.md#exact-midpoint-emf-on-a-uniform-periodic-lattice)
+
+
+Priority 2 also pairs a transported magnetic front with a resolved plasma wave. The tests vary spatial and temporal resolution independently and score the reduction in overshoot against the damping of the Alfvén branch at the same coefficient. [Test contract and reproduction commands](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md)
+
+The uniform-periodic MPI electric RHS now uses the same half-open lower corner as the matrix unknown, including across thin periodic MPI edges. A two-step vacuum audit measures owner agreement directly. The limited-reconstruction comparison measures both overshoot and distortion of a resolved circular mode. [Audit and paired test](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md) · [Reconstruction library proposal](MAGNETIC_RECONSTRUCTION_DESIGN.md)
+
+Full-orbit magnetic reconstruction has a shared scalar face library and a runtime block for the supported configuration combinations. The selective-midpoint comparison evaluates a rotation-invariant vector sensor and directly solves the coupled field and cold-species equations for the frozen coefficient. [Startup API and input file](SETTINGS.md#runtime-reconstruction-file-and-typed-startup-api) · [Selective midpoint trial](MAGNETIC_RECONSTRUCTION_DESIGN.md#frozen-first-selective-midpoint-trial)
