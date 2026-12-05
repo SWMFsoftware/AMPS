@@ -44,7 +44,7 @@ def cic(profile, width):
     return np.einsum('tpgd,g->tpd', profile[:, indices], weights)
 
 
-def continuum(frame):
+def continuum(frame, widths=WIDTHS):
     """Refine the point target, the CIC target and their difference separately.
 
     A cancellation in the shape effect can have very different relative
@@ -52,7 +52,7 @@ def continuum(frame):
     *point* edge scale for that frame/window, including at rest.
     """
     observations = {name: [] for name in ['point'] + [
-        f'{name}-{h}' for h in WIDTHS for name in ('cic', 'shape')]}
+        f'{name}-{h}' for h in widths for name in ('cic', 'shape')]}
     invariants = []
     for nx, nt in REFERENCE_LEVELS:
         plus, a = evolve('taper', frame, 2, nx, nt, full_profile=True)
@@ -60,7 +60,7 @@ def continuum(frame):
         current = (plus-minus)/2
         point = current[:, ::nx//32]
         observations['point'].append(point)
-        for h in WIDTHS:
+        for h in widths:
             smooth = cic(current, h)
             observations[f'cic-{h}'].append(smooth)
             observations[f'shape-{h}'].append(smooth-point)
@@ -237,6 +237,7 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action',required=True)
     ref = actions.add_parser('reference')
+    ref.add_argument('--widths',type=float,nargs='+',default=WIDTHS,help='physical half-widths of the normalized corner CIC tent')
     ref.add_argument('frame',choices=('moving','rest'))
     ref.add_argument('output',type=Path)
     run = actions.add_parser('run')
@@ -249,7 +250,7 @@ if __name__=='__main__':
         assess.add_argument(name,type=Path)
     args = parser.parse_args()
     if args.action=='reference':
-        write_json(args.output,continuum(args.frame))
+        write_json(args.output,continuum(args.frame,args.widths))
     elif args.action=='run':
         if args.jobs<1:
             parser.error('jobs must be positive')

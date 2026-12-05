@@ -1,13 +1,77 @@
 """Numerical controls for the full-orbit continuum refinement fixture."""
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
 from fo_continuum_reference import initial, loading, rhs
-from run_fo_loading_refinement import cases, errors
+from fo_fine_resolution import compare_domains, cases as fine_cases
+from fo_warm_comparison import snapshot_energy_change
+from run_fo_loading_refinement import cases, errors, prepare_deck
 
 
 class LoadingControls(unittest.TestCase):
+    def test_warm_signed_energy_includes_motional_background(self):
+        # In a single h=2 cell, B0=3 zhat, U=1/4 xhat gives E0=3/4 yhat.
+        # For dE_y=+1/2 and dB_z=-1 the change in E²+B² is 1-5=-4.
+        # Add the two independent species kinetic-energy changes, +3 and -2.
+        setup=np.zeros(17)
+        setup[[4,5,8,14]]=[1,2,3,.25]
+        records={'APP_MOMENTS':{(t,s):np.zeros(15) for t in (0,32) for s in (0,1)}}
+        records['APP_MOMENTS'][32,0][11]=3
+        records['APP_MOMENTS'][0,1][11]=2
+        with TemporaryDirectory() as temporary:
+            path=Path(temporary)
+            rows=[]
+            for step,fields in ((0,[0.]*6),(32,[0.,.5,0.,0.,0.,-1.])):
+                rows.append(f'{step} 0 0 0 '+' '.join(v.hex() for v in fields))
+            (path/'application-fields-0.dat').write_text('\n'.join(rows)+'\n')
+            value=snapshot_energy_change(path,setup,np.array([0.,0.,1.]),records)
+            self.assertAlmostEqual(value,1-4/np.pi,places=14)
+
+    def test_mesh_and_packing_in_generated_decks(self):
+        template=Path(__file__).resolve().parents[3]/'input/test/fo-application-screen-norm.input'
+        with TemporaryDirectory() as temporary:
+            for grid,tile,dimensions,capacity in (
+                    (4,False,'64,16,16',None),(8,True,'128,4,4',None),
+                    (8,False,'128,32,32',512*1024**2),(32,True,'512,4,4',64*1024**2)):
+                dest=Path(temporary)/f'{grid}-{tile}'
+                prepare_deck(template,dest,grid,tile=tile)
+                deck=(dest/template.name).read_text()
+                self.assertIn('BlockCells='+dimensions,deck)
+                key='DefineLocation(meshAMR/meshAMRdef.h) AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES'
+                if capacity is None:
+                    self.assertNotIn(key,deck)
+                else:
+                    self.assertIn(f'{key} {capacity}',deck)
+    def test_transverse_tile_bridge(self):
+        # Congruent periodic repeats must agree at every corner, even when
+        # the physical current varies across a tile. Equal and opposite
+        # errors in two different repeats cancel in a plane average and
+        # must still fail the local edge comparison.
+        ref=np.zeros((2,32,3))
+        ref[:,:,0]=np.cos(2*np.pi*np.arange(32)/32)
+        tile=np.broadcast_to(ref[:,None,None],(2,2,2,32,3)).copy()
+        tile[:,1,0,:,0]*=.9
+        repeated=np.tile(tile,(1,3,3,1,1))
+        np.testing.assert_array_equal(compare_domains(tile,repeated,ref),0)
+        repeated[:,0,0,15,0]+=.02
+        repeated[:,2,0,15,0]-=.02
+        diff=compare_domains(tile,repeated,ref)
+        self.assertTrue((diff[:,0]>.01).all())
+        np.testing.assert_allclose(diff[:,1],0,atol=2e-15)
+        with self.assertRaises(ValueError):
+            compare_domains(tile,repeated[:,:5],ref)
+
+    def test_fine_sweep_keeps_dt_and_quadrature_independent(self):
+        for grid in (8,16,32):
+            q=max(16,grid)
+            cases=fine_cases(grid,4,True)
+            self.assertEqual(len(set(cases)),12)
+            self.assertEqual({(c[1],c[2]) for c in cases},{(4,q),(8,q),(4,2*q)})
+            self.assertTrue(all(c[2]>=grid for c in cases))
+
     def test_charge_and_density_integrals(self):
         for shape,total in [('full',2.),('taper',sum(min(1,min(abs(i-15),abs(i-16))/4) for i in range(32))/16)]:
             for q in (16,32):

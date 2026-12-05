@@ -209,6 +209,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <type_traits>
 
 PIC::InterpolationRoutines::CellCentered::cStencil _TARGET_DEVICE_ _CUDA_MANAGED_ *PIC::InterpolationRoutines::CellCentered::StencilTable=NULL;
 PIC::InterpolationRoutines::CornerBased::cStencil _TARGET_DEVICE_ _CUDA_MANAGED_ *PIC::InterpolationRoutines::CornerBased::StencilTable=NULL;
@@ -231,7 +232,16 @@ namespace {
   const int nStencilCacheSlots=256;   //the slot index is the upper 8 bits of a 64-bit hash
   enum {StencilCacheRowKnown=1,StencilCacheSupportKnown=2};
 
-  static_assert((_BLOCK_CELLS_X_<256)&&(_BLOCK_CELLS_Y_<256)&&(_BLOCK_CELLS_Z_<256),"cell indices are stored as unsigned char");
+  // LocateRowStencilCell canonicalizes ghost candidates to *interior*
+  // coordinates 0 <= ijk[d] < nCells[d]. Exactly 256 cells therefore
+  // still fit in one byte. An elongated block can have more (e.g. 512
+  // in an axially refined periodic plasma). Preserve the original integer
+  // index in that case: truncation would deposit a stencil weight on a
+  // different physical cell. Only the host's transient lookup table uses
+  // this type; interpolation weights and on-wire indices are independent.
+  using StencilCellCoordinate = std::conditional_t<
+      (_BLOCK_CELLS_X_<=256 && _BLOCK_CELLS_Y_<=256 && _BLOCK_CELLS_Z_<=256),
+      std::uint8_t,int>;
 
   struct cStencilCacheEntry {
     const void *mesh;
@@ -239,7 +249,7 @@ namespace {
     const cInterpolationTreeNode *node;
     unsigned char known[nStencilCacheCells];
     cInterpolationTreeNode *rowNode[nStencilCacheCells];   //NULL: no row cell is added
-    unsigned char rowIjk[nStencilCacheCells][3];
+    StencilCellCoordinate rowIjk[nStencilCacheCells][3];
     cInterpolationTreeNode *supportNode[nStencilCacheCells];
     bool neibKnown[26];
     cInterpolationTreeNode *neib[26];                      //faces 0-5, edges 6-17, corners 18-25
@@ -398,7 +408,7 @@ namespace {
         if (LocateRowStencilCell(x,SourceNode,CellNode,ijkCell)==false) CellNode=NULL;
 
         e->rowNode[c]=CellNode;
-        if (CellNode!=NULL) for (int d=0;d<3;d++) e->rowIjk[c][d]=static_cast<unsigned char>(ijkCell[d]);
+        if (CellNode!=NULL) for (int d=0;d<3;d++) e->rowIjk[c][d]=static_cast<StencilCellCoordinate>(ijkCell[d]);
         e->known[c]|=StencilCacheRowKnown;
       }
 

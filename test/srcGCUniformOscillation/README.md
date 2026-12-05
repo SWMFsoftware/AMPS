@@ -2559,3 +2559,36 @@ Eight four-rank attribution runs completed 64 certified solves on 4 December
 2026. The direct advective source accounted for the additional local current
 error in the moving and rest cases. The original sparse-edge qualification
 remains open. [Evidence and signed decomposition](../../test_output/gc_pic/fo-edge-attribution.4TSDXnKx/README.md)
+
+### Full-orbit wind and finer cold-edge comparisons
+
+The warm comparison uses the existing SW-1 production driver and frozen 32-step packets. It checks the realized current choice at the first field solve and requires identical initial field and particle fingerprints across estimators in each frame. Both species use the full-orbit Lapenta2017 mover. Temperatures from the velocity covariance about the global bulk flow are projected onto the launch magnetic axis. The separate local parallel diagnostic projects each marker onto its local field, so it can also include variation of the projected wind as the field changes direction. Independent integer-time particle and field energies include the background-field cross terms. [Test contract](FO_WIND_AND_FINE_EDGE.md)
+
+From the AMPS root, set `AMPS_WIND_BINARY` to the linked NORM application-screen executable. The application driver must include its full-orbit observers. Use a fresh directory, and retain the original launcher associated with the prediction packets.
+
+```bash
+oracle=test/srcGCUniformOscillation/oracle
+packets=test_output/gc_pic/production-comoving.uWccq95w
+out=$(mktemp -d "$PWD/test_output/gc_pic/fo-wind-edge.XXXXXXXX")
+/usr/bin/python3 "$oracle/fo_warm_comparison.py" run "$AMPS_WIND_BINARY" "$packets" "$out/warm" --revision "$(git rev-parse HEAD)" --jobs 1
+/usr/bin/python3 "$oracle/fo_warm_comparison.py" score "$out/warm" "$out/warm-result.json"
+```
+
+For the cold-edge study, use separate private builds for every grid and domain. The deck generator accepts `--grid 4`, `8`, `16` or `32` and an optional `--tile`. The tile retains eight transverse cells per direction, physical cell width `1/grid`, and all three field and velocity components. Its shorter transverse period is appropriate for this translationally invariant cold loading. Build the generated deck with the normal instructions and strict manifest in the preceding refinement section. Pass the same geometry to the runner. `--controls` changes the timestep and marker quadrature independently. Executables built with 256 or more axial cells per block must report the first and repeated row-query control at the largest local axial index. Keep a signed one-rank pair for comparison with four ranks. For a cluster array, use the same arguments with `plan` to create the frozen group, then invoke `case BINARY PLAN_DIRECTORY INDEX --launcher srun` in each task (zero-based indices).
+
+```bash
+archive=test_output/gc_pic/fo-loading-refinement.fW9ohcFK
+mkdir "$out/reference"
+for frame in moving rest; do
+  /usr/bin/python3 "$oracle/fo_edge_attribution.py" reference "$frame" "$out/reference/$frame.json" --widths 0.125 0.0625
+done
+/usr/bin/python3 "$oracle/run_fo_loading_refinement.py" deck input/test/fo-application-screen-norm.input "$out/deck-tile-16" --grid 16 --tile
+# After building that deck, set AMPS_FINE_BINARY to its executable.
+/usr/bin/python3 "$oracle/fo_fine_resolution.py" run "$AMPS_FINE_BINARY" "$out/cold" --grid 16 --geometry tile --ranks 4 --controls
+/usr/bin/python3 "$oracle/fo_fine_resolution.py" run "$AMPS_FINE_BINARY" "$out/cold" --grid 16 --geometry tile --ranks 1
+/usr/bin/python3 "$oracle/fo_fine_resolution.py" score "$out/cold" "$archive" "$out/cold-result.json"
+```
+
+The score retains the original continuum point and complex fundamental at the same physical planes and times in both domains. It compares the two signed trajectories corner by corner, propagates the numerical uncertainty in the reference, and reports missing full-box configurations separately. The full box contains `(32g)(8g)^2` physical corners at grid factor `g`; three allocated rows of 11,952 bytes per corner already require 280.125 GiB at `g=16` and 2,241 GiB at `g=32`. Allow additional memory for periodic images, particle storage and communication when sizing cluster jobs. [Campaign results](../../test_output/gc_pic/fo-priority1.u6V0r3z8/README.md)
+
+The December transfer archive contains the three pinned source snapshots, numerical references, frozen decks and build/array instructions. The unpack and build helpers verify source and input hashes. Use a fresh private directory per compiled grid. [Cluster instructions](../../test_output/gc_pic/fo-priority1.u6V0r3z8/CLUSTER.md) · [Transfer archive](../../test_output/gc_pic/fo-priority1.u6V0r3z8/cluster-handoff.tar.gz)

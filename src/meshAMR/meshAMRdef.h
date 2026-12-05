@@ -30,6 +30,14 @@
 #define _BLOCK_CELLS_Y_    5
 #define _BLOCK_CELLS_Z_    5
 
+// Bytes available to one peer in one packed block-exchange round. A block
+// record is indivisible: the largest masked record must be strictly smaller
+// than this capacity. A larger configured value changes packet grouping and
+// per-peer scratch memory; the pack callbacks still select exactly the same
+// nodes and quantities. Set this in meshAMR/meshAMRdef.h with DefineLocation
+// for large-block fixtures. Ordinary builds retain the 10 MB capacity.
+#define AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES 10000000
+
 #define _GHOST_CELLS_X_       2
 #define _GHOST_CELLS_Y_       2
 #define _GHOST_CELLS_Z_       2

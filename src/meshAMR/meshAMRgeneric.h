@@ -14386,8 +14386,13 @@ if (TmpAllocationCounter==2437) {
       int (*fUnpackBlockData)(cTreeNodeAMR<cBlockAMR>** NodeTable,int NodeTableLength,unsigned char* BlockCenterNodeMask,unsigned char* BlockCornerNodeMask,char* RecvDataBuffer)) {
     int thread;
 
-    //the maximum length of a single message
-    const int nMaxBytesSendPerRound=10000000;
+    // MPI_BYTE message counts on this path are signed ints. A strictly
+    // larger limit than the largest whole-block payload is needed because
+    // the batching loop uses '<'. Sender and receiver share this build value.
+    static_assert(AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES>0 &&
+                  AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES<=2147483647,
+                  "block exchange round size must fit a positive MPI int count");
+    const int nMaxBytesSendPerRound=AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES;
 
     //the total number of the Block Communication Length Tables
     const int BlockDataLengthTableNumber=10;

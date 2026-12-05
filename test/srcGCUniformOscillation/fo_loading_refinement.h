@@ -11,6 +11,39 @@ using namespace ApplicationScreen;
 namespace Ledger=FullOrbitLedger;
 namespace Current=FS::ComovingCurrent;
 
+// A byte-sized cache index would silently map cell 511 to cell 255.
+// Probe the actual trilinear row at the midpoint of eight *interior*
+// centres, including the last axial cell. On these dyadic meshes the
+// independent tensor-product weights are exactly (1/2)^3 and every
+// neighbour belongs to the same block. Repeat the query to exercise the
+// cached row as well as the first construction. This reads only topology.
+void CheckLongBlockInterpolation() {
+  if (blockCells[0]<256) return;
+  int checked=0;
+  ForOwnedCells([&](Block* node,int i,int j,int k,const Index&) {
+    if (checked || i || j || k) return;
+    Vec x{node->xmin[0]+(blockCells[0]-1)*h,node->xmin[1]+h,node->xmin[2]+h};
+    for (int replay=0;replay<2;++replay) {
+      PIC::InterpolationRoutines::cRowStencil row;
+      PIC::InterpolationRoutines::CellCentered::Linear::InitStencil(x.data(),node,row);
+      unsigned covered=0;
+      Check(row.Length==8,"refinement: expected eight interior interpolation cells");
+      for(int n=0;n<row.Length;++n) {
+        const auto& e=row.Element[n];
+        const int a=e.i-(blockCells[0]-2);
+        Check(e.node==node && a>=0 && a<=1 && e.j>=0 && e.j<=1 && e.k>=0 && e.k<=1
+              && e.Weight==.125,"refinement: cached interpolation index or weight changed");
+        covered|=1u<<(a+2*e.j+4*e.k);
+      }
+      Check(covered==255,"refinement: missing canonical interpolation cell");
+    }
+    ++checked;
+  });
+  MPI_Allreduce(MPI_IN_PLACE,&checked,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  Check(checked>0,"refinement: long-block interpolation check did not run");
+  if (!PIC::ThisThread) std::printf("FO_REFINE_CACHE_V1 %d %d\n",blockCells[0]-1,checked);
+}
+
 void Load(bool taper,int sign,int quadrature) {
   std::array<double,32> t{},wave{};
   double weight=0,average=0;
@@ -103,13 +136,21 @@ double CurlAt(const std::vector<double>& b,Index c,int component) {
 int Run(int argc,char** argv) {
   PIC::InitMPI();
   const bool audit=argc==9 && std::string(argv[8])=="--edge-attribution";
-  Check(argc==8 || audit,"usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature [--edge-attribution]");
+  const bool tile=argc==9 && std::string(argv[8])=="--transverse-tile";
+  Check(argc==8 || audit || tile,"usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature [--edge-attribution|--transverse-tile]");
   const std::string shape=argv[2],frame=argv[3];
   const int sign=std::stoi(argv[4]),grid=std::stoi(argv[5]),time=std::stoi(argv[6]),q=std::stoi(argv[7]);
+  // In a cold axial launch every transverse cell carries a translated copy
+  // of the same sheets. Eight periodic cells retain all native 3-D stencils
+  // while reducing memory. Report this physical extent explicitly: agreement
+  // with the full box is checked in the scorer at a shared resolution.
+  const int transverse=tile ? 8 : 8*grid;
   Check((shape=="full" || shape=="taper") && (frame=="rest" || frame=="moving") && std::abs(sign)==1 &&
-        (grid==1 || grid==2 || grid==4) && (time==1 || time==2 || time==4) && (q==16 || q==32) &&
-        periodicScreen && blockCells==Index{16*grid,4*grid,4*grid},"refinement: unsupported fixture/deck");
-  FullOrbitSparse::Initialize(frame,{32*grid,8*grid,8*grid},1./grid,.25/time);
+        (grid==1 || grid==2 || grid==4 || grid==8 || grid==16 || grid==32) &&
+        (time==1 || time==2 || time==4 || time==8) && (q==16 || q==32 || q==64 || q==128) && q>=grid &&
+        periodicScreen && blockCells==Index{16*grid,transverse/2,transverse/2},"refinement: unsupported fixture/deck");
+  FullOrbitSparse::Initialize(frame,{32*grid,transverse,transverse},1./grid,.25/time);
+  CheckLongBlockInterpolation();
   Check(FS::theta==.5 && FS::corrCoeff==0 && !FS::DoDivECorrection && FS::E_conv==1 && FS::B_conv==1 &&
         _PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ &&
         (Current::Selection()==Current::Mode::Laboratory || Current::Selection()==Current::Mode::Advective),
@@ -122,6 +163,11 @@ int Run(int argc,char** argv) {
   if (!PIC::ThisThread) std::printf("FO_REFINE_V1 %s %s %s %d %d %d %d %d %.17g %.17g\n",
       Current::Name(Current::Selection()),shape.c_str(),frame.c_str(),sign,grid,time,q,PIC::nTotalThreads,h,dt);
   FullOrbitEdge::Observer observer;
+  // The full 81-tap solver stores three allocated rows per corner. Their
+  // sizeof gives a strict lower bound on matrix memory, before fields,
+  // particles, periodic replicas, communication or preconditioning.
+  if (!PIC::ThisThread) std::printf("FO_REFINE_GEOMETRY_V1 %s %d %d %d %zu\n",
+      tile ? "tile" : "full",cells[0],cells[1],cells[2],sizeof(*FS::Solver->MatrixRowTable[0]));
   auto oldB=Magnetic();
   std::vector<double> integral(3*CellCount(),0);
   for(int step=1;step<=2*time;++step) {

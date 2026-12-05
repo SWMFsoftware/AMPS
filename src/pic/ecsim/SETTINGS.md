@@ -1427,3 +1427,5 @@ In a pure full-orbit build, the 375-entry stencil accesses corner values
 two cells away on each axis, including when the coefficient is zero.
 Configure at least two ghost cells per direction before building that stencil.
 [Receipt implementation](solver_config.cpp) · [Configuration controls](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#5-charge-accounting-changes-of-resolution-and-configuration-guards)
+
+For large uniform ECSIM blocks, the mesh block-exchange capacity can be set in the input's `#General` section. For example, `DefineLocation(meshAMR/meshAMRdef.h) AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES 67108864` allocates a 64 MiB round per active peer and direction. The default is 10,000,000 bytes. A complete packed block record must be strictly smaller than the selected capacity and the capacity must fit a positive MPI byte count. Size it from the active pack callback and allow scratch space on each participating rank. This controls grouping and storage for the generic mesh exchange. The callback determines which fields travel. [Large-block test and paired MPI controls](../../../test/srcGCUniformOscillation/FO_WIND_AND_FINE_EDGE.md)

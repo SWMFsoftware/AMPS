@@ -19,11 +19,25 @@ def key(case):
     return '-'.join(map(str,case))
 
 
-def prepare_deck(template,out,grid):
+def prepare_deck(template,out,grid, *, tile=False):
     """Emit the two mesh/storage substitutions used by the private builds."""
     text=template.read_text()
-    changes={'BlockCells=16,16,8':f'BlockCells={16*grid},{4*grid},{4*grid}',
-             'RequestedParticleBufferLength=600000':'RequestedParticleBufferLength=2400000'}
+    transverse=8 if tile else 8*grid
+    # A full-box one-rank quadrature replay can hold all particles on one
+    # process. Allow both species, vacuum and populated cells, and headroom
+    # above the formal doubled quadrature q=max(32,2*grid). The small decks
+    # preserve their archived capacity and hashes.
+    capacity=2400000 if grid<=4 or tile else 2*32*max(32,2*grid)*transverse**2+600000
+    changes={'BlockCells=16,16,8':f'BlockCells={16*grid},{transverse//2},{transverse//2}',
+             'RequestedParticleBufferLength=600000':f'RequestedParticleBufferLength={capacity}'}
+    # AMPS packs complete masked blocks. A 512x4x4 block on four ranks
+    # exceeded the old 10 MB round before loading any plasma. Provision
+    # separate peer buffers in these decks. The packer verifies the largest
+    # actual record at runtime; this does not change the transmitted fields.
+    if (tile and grid>=32) or (not tile and grid>=8):
+        round_bytes=64*1024**2 if tile else 512*1024**2
+        changes['#endGeneral']=(f'  DefineLocation(meshAMR/meshAMRdef.h) '
+                                f'AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES {round_bytes}\n#endGeneral')
     for original,updated in changes.items():
         if text.count(original)!=1:
             raise ValueError(f'unrecognized full-orbit template setting {original}')
@@ -45,11 +59,14 @@ def cases():
             yield 4,4,q,rank,'taper','moving',arm,sign
 
 
-def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edge_attribution=False):
+def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edge_attribution=False, tile=False):
     grid,time,q,ranks,shape,frame,arm,sign=case
     directory.mkdir()
     cmd=[launcher,'-n',str(ranks),str(binary),'--fo-loading-refinement',
          shape,frame,str(sign),str(grid),str(time),str(q)]
+    transverse=8 if tile else 8*grid
+    if tile:
+        cmd.append('--transverse-tile')
     if edge_attribution:
         cmd.append('--edge-attribution')
     env={k:v for k,v in os.environ.items() if not k.startswith('AMPS_SCREEN_')}
@@ -58,7 +75,7 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
                                                contract_sha256=contract_hash,threads=1))
     try:
         with (directory/'run.log').open('x') as stream:
-            rc=subprocess.run(cmd,env=env,cwd=directory,stdout=stream,stderr=subprocess.STDOUT,timeout=1800).returncode
+            rc=subprocess.run(cmd,env=env,cwd=directory,stdout=stream,stderr=subprocess.STDOUT,timeout=7200 if grid>=8 and not tile else 1800).returncode
         if rc:
             raise ValueError(f'linked process exited {rc}')
         expected=cold_expected(arm,1)
@@ -68,6 +85,14 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
         receipt,=[l.split()[1:] for l in lines if l.startswith('FO_REFINE_V1 ')]
         if receipt[:3]!=[arm,shape,frame] or list(map(float,receipt[3:]))!=[sign,grid,time,q,ranks,1/grid,.25/time]:
             raise ValueError('incorrect physical case receipt')
+        if tile or grid>=8:
+            geom, = [l.split() for l in lines if l.startswith('FO_REFINE_GEOMETRY_V1 ')]
+            if geom[1]!=('tile' if tile else 'full') or list(map(int,geom[2:5]))!=[32*grid,transverse,transverse] or int(geom[5])<=0:
+                raise ValueError('wrong realized transverse domain or matrix-row allocation')
+        if grid>=16:
+            cached,=[l.split() for l in lines if l.startswith('FO_REFINE_CACHE_V1 ')]
+            if len(cached)!=3 or int(cached[1])!=16*grid-1 or not 1<=int(cached[2])<=ranks:
+                raise ValueError('missing long-block canonical-index control')
         norms=np.array([list(map(float,l.split()[1:])) for l in lines if l.startswith('FO_REFINE_SOLVE ')])
         if norms.shape!=(2*time,3) or not np.array_equal(norms[:,0],np.arange(1,2*time+1)) or not np.isfinite(norms).all() or np.any(norms[:,1]>1e-12*norms[:,2]):
             raise ValueError('missing or invalid returned solve certificate')
@@ -77,10 +102,10 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
             coord=rows[:,:3]
             if not np.isfinite(rows).all() or not np.array_equal(coord,coord.astype(int)):
                 raise ValueError('invalid owner record')
-            idx=np.ravel_multi_index(tuple(coord.astype(int).T[::-1]),(8*grid,8*grid,32))
-            if not np.array_equal(np.sort(idx),np.arange(32*(8*grid)**2)):
+            idx=np.ravel_multi_index(tuple(coord.astype(int).T[::-1]),(transverse,transverse,32))
+            if not np.array_equal(np.sort(idx),np.arange(32*transverse**2)):
                 raise ValueError('incomplete or duplicate sampled ownership')
-            profiles.append(rows[np.argsort(idx),3:].reshape(8*grid,8*grid,32,3))
+            profiles.append(rows[np.argsort(idx),3:].reshape(transverse,transverse,32,3))
         with (directory/'current.npz').open('xb') as stream:
             np.savez_compressed(stream,current=np.array(profiles))
         ratio=np.divide(norms[:,1],norms[:,2],out=np.zeros(2*time),where=norms[:,2]>0)
@@ -183,7 +208,8 @@ if __name__=='__main__':
     deck=cmd.add_parser('deck')
     deck.add_argument('template',type=Path)
     deck.add_argument('output',type=Path)
-    deck.add_argument('--grid',type=int,required=True,choices=(1,2,4))
+    deck.add_argument('--grid',type=int,required=True,choices=(1,2,4,8,16,32))
+    deck.add_argument('--tile',action='store_true')
     run=cmd.add_parser('run')
     run.add_argument('binary',type=Path)
     run.add_argument('directory',type=Path)
@@ -196,7 +222,7 @@ if __name__=='__main__':
         assess.add_argument(item,type=Path)
     args=parser.parse_args()
     if args.action=='deck':
-        prepare_deck(args.template,args.output,args.grid)
+        prepare_deck(args.template,args.output,args.grid,tile=args.tile)
         raise SystemExit(0)
     if args.action=='score':
         raise SystemExit(score(args.runs,args.references,args.output))
