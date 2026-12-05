@@ -42,7 +42,9 @@ double SparsePartitionWeight(Block* block) {
 
 // Shared manufactured NORM mesh and particle units for the sparse-current
 // and integrator/grad-div checks. Guard tests deliberately vary corrCoeff.
-void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,double timeStep=.25) {
+enum class DiagnosticDomain { Periodic, PinnedFace, PinnedFaceAndSphere };
+void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,double timeStep=.25,
+                DiagnosticDomain domain=DiagnosticDomain::Periodic) {
   ConfigureCurrentEstimator();
   PIC::Init_BeforeParser();
   cells=mesh; h=spacing; dt=timeStep; b0=0.125; axis={0,0,1};
@@ -52,6 +54,8 @@ void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,
   flow={frame=="moving" ? 0.0625 : 0,0,0};
   electric={0,flow[0]*b0,0};
   double lo[3]{},hi[]={cells[0]*h,cells[1]*h,cells[2]*h};
+  Check(periodicScreen==(domain==DiagnosticDomain::Periodic),"full-orbit fixture: compiled topology mismatch");
+  if (domain==DiagnosticDomain::PinnedFaceAndSphere) RegisterScreenSphere();
   BuildScreenMesh(lo,hi,SparsePartitionWeight);
   Check(PIC::nTotalSpecies==2,"sparse-current: expected exactly two charged species");
   for (int s=0;s<PIC::nTotalSpecies;++s) species[PIC::MolecularData::GetElectricCharge(s)<0 ? 0 : 1]=s;
@@ -74,10 +78,16 @@ void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,
   PIC::Mover::Init();
   PIC::ParticleWeightTimeStep::LocalTimeStep=TimeStep;
   PIC::ParticleWeightTimeStep::initTimeStep();
-  Periodic::InitBlockPairTable();
+  if (periodicScreen) Periodic::InitBlockPairTable();
+  else {
+    // The charge-differential observer uses the same field-through-body mesh
+    // and pinned outer faces as the native bounded application screen.
+    PIC::FieldSolver::Electromagnetic::DomainBC.SetAll(PIC::Mesh::BCTypeDirichlet);
+    PIC::FieldSolver::Electromagnetic::DomainBC.RecomputeBCType();
+  }
   for (int s:species) PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,1./16);
   PIC::DomainBlockDecomposition::UpdateBlockTable();
-  PIC::BC::ExternalBoundary::UpdateData();
+  if (periodicScreen) PIC::BC::ExternalBoundary::UpdateData();
   FS::theta=0.5; FS::DoDivECorrection=false;
   FS::SetIC=SetFields;
   FS::Init_IC();

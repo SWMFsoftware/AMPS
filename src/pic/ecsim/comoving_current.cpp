@@ -84,13 +84,19 @@ struct Brick {
 
 struct MeshPlan {
   CenterMagnetizationHalo halo;
+  // Prepare exchanges velocity, occupancy and current in sequence on this
+  // mesh. Reuse the packing memory across those blocking MPI calls. The
+  // workspace dies with this plan when any rank invalidates the topology;
+  // the replacement plan sizes it from the new owner and replica counts.
+  CenterMagnetizationHalo::Workspace halo_workspace;
   std::unordered_map<Center*,Site> sites;
   std::unordered_map<const char*,Site*> corners;
   std::vector<Brick> bricks;
   decltype(Mesh::mesh) tree=Mesh::mesh;
   decltype(Mesh::mesh->nMeshModificationCounter) version=Mesh::mesh->nMeshModificationCounter;
 
-  explicit MeshPlan(bool sparse):halo(MPI_GLOBAL_COMMUNICATOR,sparse) {
+  explicit MeshPlan(bool sparse):halo(MPI_GLOBAL_COMMUNICATOR,sparse),
+      halo_workspace(halo.MakeWorkspace()) {
     for (auto* block:halo.PhysicalBlocks()) {
       const int count[]={nx,ny,nz};
       double volume=1;
@@ -145,13 +151,13 @@ struct MeshPlan {
   }
 
   void exchangeWork(int n,bool sum=false) {
-    halo.ExchangeValues(n,sum,[&](Center* c) {return sites.at(c).work.data();});
+    halo.ExchangeValues(n,sum,halo_workspace,[&](Center* c) {return sites.at(c).work.data();});
   }
   void forward(Vector Site::*member) {
-    halo.ExchangeValues(3,false,[&](Center* c) {return (sites.at(c).*member).data();});
+    halo.ExchangeValues(3,false,halo_workspace,[&](Center* c) {return (sites.at(c).*member).data();});
   }
   void forwardField(int components) {
-    halo.ExchangeValues(components,false,[&](Center* c) {return sites.at(c).field.data();});
+    halo.ExchangeValues(components,false,halo_workspace,[&](Center* c) {return sites.at(c).field.data();});
   }
 
   // For each axis S_s a_i = (a_{i-s}+2a_i+a_{i+s})/4. Each axis

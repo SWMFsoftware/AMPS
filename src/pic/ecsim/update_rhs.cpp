@@ -282,6 +282,7 @@
 
 #include "../pic.h"
 #include "comoving_current.h"
+#include "magnetic_diffusion.h"
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
 #include "spatial_filter.h"
 #endif
@@ -295,8 +296,18 @@ double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs(int iVar,
 
   double res = 0.0;
 
-  for (auto& el : support_center_vector) {
-    res+=el.coeff * PIC::FieldSolver::Electromagnetic::ECSIM::SampleRhsScalar(el);
+  if (MagneticDiffusion::Enabled()) {
+    // The eliminated Ampere RHS needs s*C^dagger(B^n-s*C E_u),
+    // s=theta*c*dt. Each native centre coefficient already carries B_conv.
+    // dB_u is Gaussian; adding theta*dB_u/B_conv to this magnetic sample
+    // leaves every mass, old electric and particle-current term untouched.
+    for (const auto& el:support_center_vector) {
+      const double effective=SampleRhsScalar(el)+theta*MagneticDiffusion::Increment(el.center)[el.component]/B_conv;
+      res+=el.coeff*effective;
+    }
+  } else {
+    for (auto& el : support_center_vector)
+      res+=el.coeff * SampleRhsScalar(el);
   }
 
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3

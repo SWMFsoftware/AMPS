@@ -145,6 +145,30 @@ class CenterMagnetizationHalo {
     ExchangeValues(components, true, [=](Mesh::cDataCenterNode* cell) { return Slot(cell, byte_offset); });
   }
 
+  // Packing storage belongs to one caller, not to a process-global pool. A
+  // mesh plan can therefore be read by independent exchange contexts without
+  // aliasing their buffers. Finish both blocking collectives before reusing
+  // the same workspace. Only numerical values live here; peer indices and
+  // centre pointers belong exclusively to the mesh plan.
+  class Workspace {
+    friend class CenterMagnetizationHalo;
+    std::vector<double> partial_, owner_values_;
+    Workspace(int replicas, int owners) : partial_(replicas), owner_values_(owners) {}
+   public:
+    std::size_t CapacityBytes() const {
+      return (partial_.capacity() + owner_values_.capacity()) * sizeof(double);
+    }
+  };
+
+  // The stride-two relay is the widest message for this plan: two triples
+  // for strict flow, or two (chi*u,chi) records when tracking occupancy.
+  // Allocate the full extent once. Each MPI call still uses the current
+  // field's original counts and offsets, also when a rank has zero peers.
+  Workspace MakeWorkspace() const {
+    const int widest = with_support_mask_ ? 3 : 1;
+    return Workspace(outgoing_layout_[widest].total, incoming_layout_[widest].total);
+  }
+
   // The same ownership plan can carry independent transient fields. The slot
   // accessor returns contiguous doubles for one actual centre object; two
   // references to the same object must address the same local partial. For
@@ -153,24 +177,33 @@ class CenterMagnetizationHalo {
   // No other centre state, particle or field-history buffer travels on MPI.
   template<class Access>
   void ExchangeValues(int components, bool add_partials, Access slot) const {
+    // A one-off caller such as the GC magnetization deposit obtains only
+    // the storage for its selected field. The comoving smoother supplies a
+    // persistent workspace to the overload below for its successive passes.
+    const int layout = LayoutIndex(components);
+    Workspace work(outgoing_layout_[layout].total, incoming_layout_[layout].total);
+    ExchangeValues(components, add_partials, work, slot);
+  }
+
+  template<class Access>
+  void ExchangeValues(int components, bool add_partials, Workspace& work, Access slot) const {
     CheckMeshVersion();
     // Reverse/add is for additive particle moments (sum over all markers
     // contributing to the same physical node). Forward/copy is for the
     // owner-evaluated field. Copy both F(chi*u) and F(chi) before the next
     // pass; adding either again here would bias U=F(chi*u)/F(chi) at a
     // rank boundary. The packing layout contains only these named doubles.
-    int layout;
-    switch (components) {
-      case 3: layout=0; break;
-      case 6: layout=1; break;
-      case 4: layout=2; break;
-      case 8: layout=3; break;
-      default: Fail("unsupported centre halo scratch record width");
-    }
-    if (layout >= 2 && !with_support_mask_) Fail("support-mask halo layout was not requested");
+    const int layout = LayoutIndex(components);
     const Layout& outgoing = outgoing_layout_[layout];
     const Layout& incoming = incoming_layout_[layout];
-    std::vector<double> partial(outgoing.total), owner_values(incoming.total);
+    auto& partial = work.partial_;
+    auto& owner_values = work.owner_values_;
+    if (partial.size() < static_cast<std::size_t>(outgoing.total) ||
+        owner_values.size() < static_cast<std::size_t>(incoming.total))
+      Fail("centre halo workspace is too small for the requested exchange");
+    // All selected send slots are packed before use, and MPI overwrites the
+    // selected receive slots. Clearing capacity between passes is unnecessary:
+    // neither the collectives nor the unpack loops address the unused tail.
 
     // Pack every replica before modifying any owners. An owner's local
     // partial stays in its slot and is therefore not sent to itself.
@@ -198,6 +231,17 @@ class CenterMagnetizationHalo {
   }
 
  private:
+  int LayoutIndex(int components) const {
+    switch (components) {
+      case 3: return 0;
+      case 6: return 1;
+      case 4: if (with_support_mask_) return 2; break;
+      case 8: if (with_support_mask_) return 3; break;
+      default: Fail("unsupported centre halo scratch record width");
+    }
+    Fail("support-mask halo layout was not requested");
+  }
+
   using Key = std::array<int, 3>;
   using Center = Mesh::cDataCenterNode;
   static constexpr Key block_cells_{_BLOCK_CELLS_X_, _BLOCK_CELLS_Y_, _BLOCK_CELLS_Z_};

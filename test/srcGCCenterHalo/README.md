@@ -1,5 +1,32 @@
 # GCV-02 centre halo witness
 
+The full-orbit solver also uses this ownership map to sum deposited moments
+and publish smoothed currents. For its packing-storage control, build
+`test/gc-center-halo-periodic` and run the following on each layout in a
+fresh output directory. The independent integer oracle checks every alias
+and neighbouring canary. [Contract](HALO_WORKSPACE.md)
+
+```bash
+for ranks in 1 4; do
+  python3 test/srcGCCenterHalo/run_center_halo.py periodic "$ranks" /path/to/amps \
+    input/test/gc-center-halo-periodic.input "/path/to/new/results/workspace-$ranks" --workspace
+done
+```
+
+Repeat with nine ranks on the eight-block mesh to exercise MPI participants
+with no physical block. The scorer requires a receipt with zero represented
+centres and zero packing bytes as well as completion on all nine ranks.
+
+To measure payload on a one-thread-per-rank AMPS run, compile
+`mpicc -O2 -fPIC -shared test/srcGCCenterHalo/profile/alltoallv.c -o /absolute/path/payload.so`.
+From a fresh case directory, run `mpiexec -n 4 env LD_PRELOAD=/absolute/path/payload.so /path/to/amps ...`.
+The rank TSVs list send and receive bytes by peer for every Alltoallv.
+Exclude each self entry when totaling inter-rank payload and count sends
+once. The timing column includes time waiting inside the MPI call.
+Use `python3 test/srcGCCenterHalo/profile/compare.py BASELINE_CASE CANDIDATE_CASE --ranks 4`
+to check the sender and receiver counts independently and compare every call
+across builds.
+
 This linked fixture exercises `ECSIM::CenterMagnetizationHalo` on the allocated AMPS mesh and MPI decomposition. It covers reverse accumulation and forward replacement at inter-block and periodic faces, edges and corners. The same executable tests the opt-in production S₂ gather, GC marker deposit, Faraday increment and magnetization current in normalized and physically equivalent SI fixtures. The Phase-2 LAGGED cases follow WI-5.
 
 The physical box is `[0, 8]³` with unit cell width and eight blocks of `4³` cells. Each physical cell supplies a prescribed signed vector `−μ_G w b / V` in solver units. A second vector exercises the six-double layout needed when the two magnetization terms are stored separately. The fixture allocates its own centre associated-data slot through `RequestStaticCellData`. No field solve, random numbers or external data are used.

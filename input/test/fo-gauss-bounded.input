@@ -1,0 +1,7 @@
+! Full-orbit Gauss deposit diagnostic. Retain the NORM species, mover,
+! centre interpolation and mesh of the periodic control. The driver pins
+! all outer faces, and the sphere variant registers the body before meshing.
+#include input/test/fo-application-screen-norm.input
+#General
+  define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_OFF_
+#endGeneral

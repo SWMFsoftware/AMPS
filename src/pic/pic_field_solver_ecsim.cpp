@@ -22,6 +22,7 @@ The Maple script used for calculating the lookup tables for the previous impleme
 #include "pic.h"
 #include "pic_deposition_kernels.h"
 #include "ecsim/comoving_current.h"
+#include "ecsim/magnetic_diffusion.h"
 #include "ecsim/solver_config.h"
 #include "array_3d.h"
 #include <array>
@@ -6539,6 +6540,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateB() {
   auto *mesh = PIC::Mesh::mesh;
   // c*dt for Faraday update (no theta factor here; E^{n+theta} already contains implicit centering).
   const double cDt = LightSpeed * dtTotal;
+  const bool applyMagneticDiffusion=MagneticDiffusion::Enabled();
+  if (applyMagneticDiffusion) MagneticDiffusion::RequireFrozen();
 
   // Thread-local cache of per-block metrics (dx, coeff, coeff4)
   struct cUpdateBCache {
@@ -6628,6 +6631,14 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateB() {
       for (int ii=0; ii<2; ii++) for (int jj=0; jj<2; jj++) {
         tempB[BzOffsetIndex] += -cache.coeff4[0]*(Ey[1][ii][jj] - Ey[0][ii][jj])
                                 +cache.coeff4[1]*(Ex[ii][1][jj] - Ex[ii][0][jj]);
+      }
+
+      // The lagged EMF enters Faraday as dB_u=-c*dt*C E_u in Gaussian
+      // magnetic units. The electric RHS already sampled theta*dB_u
+      // through its existing curl-B support. Particle gathers retain E_theta.
+      if (applyMagneticDiffusion) {
+        const auto& increment=MagneticDiffusion::Increment(CenterNode);
+        for (int d=0;d<3;++d) tempB[d]+=increment[d];
       }
 
       // Store B^{n+1} (in code units)
@@ -7080,6 +7091,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateB() {
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
   PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(dtTotal);
 #endif
+  if (applyMagneticDiffusion) MagneticDiffusion::RecordWork();
 }
 
 
@@ -7921,6 +7933,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   // the optional full-orbit source once, before any RHS reads or Krylov work.
   SolverConfig::ObserveSolve();
   ComovingCurrent::Prepare();
+  MagneticDiffusion::Prepare();
   ECSIM_OBSERVE_BOUNDARY(BeforeAssembly);
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
   if (SpatialFilter::IsEnabled()) SpatialFilter::PrepareSolve();

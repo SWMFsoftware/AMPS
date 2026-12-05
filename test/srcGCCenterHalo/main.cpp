@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <string_view>
 #include <unordered_map>
@@ -171,6 +172,70 @@ void Dump(FILE* file, int cycle, int components) {
   });
 }
 
+// Regression for the packing workspace of the full-orbit current preparer.
+// The production halo maps aliases by pointer, so a centre seen from several
+// block views is counted only once. A collective on the independent integer
+// coordinates gives m_g, the number of distinct contributors to each site.
+// Giving each object a component value a_g therefore predicts m_g*a_g after
+// reverse/add and forward/copy. For copy-only, seed replicas with a wrong
+// value: only the physical owner's a_g may survive. All values are small
+// integers exactly representable in binary64, including the global sums.
+void CheckWorkspace() {
+  struct Record {
+    int key = -1;
+    bool owner = false;
+    std::array<double,10> retained, fresh;
+  };
+  std::unordered_map<Center*,Record> records;
+  VisitWorkingSet([&](const Index& origin,const Index& raw,Center* cell) {
+    Index wrapped;
+    bool interior = true;
+    for (int d=0;d<3;++d) {
+      wrapped[d] = (raw[d]+side)%side;
+      interior = interior && raw[d]>=origin[d] && raw[d]<origin[d]+block_side;
+    }
+    const int key = wrapped[0]+side*(wrapped[1]+side*wrapped[2]);
+    Record& rec = records[cell];
+    if (rec.key!=-1 && rec.key!=key) Fail("workspace witness: alias maps to different physical indices");
+    rec.key = key;
+    rec.owner |= interior;
+  });
+  std::array<int,side*side*side> multiplicity{};
+  for (const auto& item:records) ++multiplicity[item.second.key];
+  MPI_Allreduce(MPI_IN_PLACE,multiplicity.data(),multiplicity.size(),MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  const CenterMagnetizationHalo halo(MPI_GLOBAL_COMMUNICATOR,true);
+  auto workspace = halo.MakeWorkspace();
+  const auto initial_capacity = workspace.CapacityBytes();
+  int exchanges = 0;
+  for (int sweep=0;sweep<2;++sweep) for (int width:{8,3,6,4}) for (bool sum:{false,true}) {
+    ++exchanges;
+    // Deliberately change the active values across calls. Include exterior
+    // canaries and every unused component of a narrow message in the check.
+    for (auto& item:records) {
+      auto& rec = item.second;
+      rec.retained.fill(sentinel);
+      for (int d=0;d<width;++d)
+        rec.retained[d+1] = (rec.owner || sum) ? 65536*exchanges+16*rec.key+d : sentinel;
+      rec.fresh = rec.retained;
+    }
+    halo.ExchangeValues(width,sum,workspace,[&](Center* c){return records.at(c).retained.data()+1;});
+    halo.ExchangeValues(width,sum,[&](Center* c){return records.at(c).fresh.data()+1;});
+    for (const auto& item:records) {
+      const auto& rec = item.second;
+      if (std::memcmp(rec.retained.data(),rec.fresh.data(),rec.fresh.size()*sizeof(double)))
+        Fail("workspace witness: retained and fresh halo values differ");
+      for (int d=-1;d<9;++d) {
+        const double expected = d>=0 && d<width
+          ? (65536*exchanges+16*rec.key+d)*(sum ? multiplicity[rec.key] : 1) : sentinel;
+        if (rec.retained[d+1]!=expected) Fail("workspace witness: component sum, copy or canary failed");
+      }
+    }
+  }
+  if (workspace.CapacityBytes()!=initial_capacity) Fail("workspace witness: packing capacity changed");
+  std::printf("HALO_WORKSPACE_V1 rank=%d objects=%zu exchanges=%d retained_bytes=%zu\n",
+              PIC::ThisThread,records.size(),exchanges,initial_capacity);
+}
+
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
 
 #include "production_smoke.h"
@@ -263,7 +328,7 @@ int main(int argc, char** argv) {
                    || (si && (field_fixture || wall_probe || amr_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
                           || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
-  if (argc != 1 && !production && !meshOnly) Fail("unknown centre halo witness mode");
+  if (argc != 1 && !production && !meshOnly && mode!="--workspace") Fail("unknown centre halo witness mode");
   if (si && production && !physical_smoke) Fail("SI build requires a physically scaled field fixture");
   if (physical_smoke) SetPhysicalNormalization();
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
@@ -315,6 +380,11 @@ int main(int argc, char** argv) {
   }
 #endif
 
+  if (mode=="--workspace") {
+    CheckWorkspace();
+    MPI_Finalize();
+    return 0;
+  }
   const CenterMagnetizationHalo halo;
   VisitWorkingSet([](const Index&, const Index&, Center* cell) { std::fill_n(Values(cell), 6, sentinel); });
   char path[64];

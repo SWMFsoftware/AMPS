@@ -2592,3 +2592,12 @@ done
 The score retains the original continuum point and complex fundamental at the same physical planes and times in both domains. It compares the two signed trajectories corner by corner, propagates the numerical uncertainty in the reference, and reports missing full-box configurations separately. The full box contains `(32g)(8g)^2` physical corners at grid factor `g`; three allocated rows of 11,952 bytes per corner already require 280.125 GiB at `g=16` and 2,241 GiB at `g=32`. Allow additional memory for periodic images, particle storage and communication when sizing cluster jobs. [Campaign results](../../test_output/gc_pic/fo-priority1.u6V0r3z8/README.md)
 
 The December transfer archive contains the three pinned source snapshots, numerical references, frozen decks and build/array instructions. The unpack and build helpers verify source and input hashes. Use a fresh private directory per compiled grid. [Cluster instructions](../../test_output/gc_pic/fo-priority1.u6V0r3z8/CLUSTER.md) · [Transfer archive](../../test_output/gc_pic/fo-priority1.u6V0r3z8/cluster-handoff.tar.gz)
+
+### Local full-orbit solver development
+
+| Fixture | Measurement and reproduction instructions |
+|---|---|
+| Gauss charge differential | Temporarily displace the selected full-orbit species, re-deposit charge through ECSIM, and restore the markers. Compare the direct-centre response on the periodic mesh and next to a wall or sphere. [Inputs, equations and runner](FO_GAUSS_DEPOSIT.md) |
+| Lagged magnetic diffusion | Compare one coupled vacuum step with an independent discrete Fourier solve. Check the signed magnetic work, including a positive-work case, in SI and NORM. [Inputs, equations and scorer](FO_MAGNETIC_DIFFUSION.md) |
+| Warm-wind heating | Replay the beginning of the moving/rest wind pairs and measure species bulk energy, velocity spread and E/B field energy at the same time levels. [Attribution and replay instructions](FO_WIND_HEATING_ATTRIBUTION.md) |
+| Current-preparation halo | Compare the field values at every owner and replica with and without retained packing storage, and measure MPI bytes by peer. [Linked workspace control](../srcGCCenterHalo/README.md) |

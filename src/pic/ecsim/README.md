@@ -923,6 +923,14 @@ reports the signed work of that change. The normal build default is the laborato
 current. The input macro, startup API, discrete equation, units and configuration
 limits are documented in [ECSIM settings](SETTINGS.md#optional-full-orbit-comoving-current).
 
+Each comoving mesh plan also owns two MPI packing arrays sized for its widest
+relay. Strict flow carries at most two Cartesian vectors per site. The sparse
+modes also carry the two corresponding occupancy values. Every individual
+exchange uses its own field width and peer counts, including after a wide
+relay is followed by a narrow publication. Repartitioning rebuilds both the
+owner map and its packing storage. The GC magnetization caller can still
+request temporary storage for a single field. [MPI test and profiler](../../../test/srcGCCenterHalo/README.md)
+
 The sparse-edge full-orbit experiment evaluates the Maxwell current at the first
 occupied plane of a co-drifting density taper. A good estimate of the local
 bulk velocity alone cannot establish that a charged flow transports the correct
@@ -945,3 +953,14 @@ field–particle work. The API header lists the five current choices with their
 equations. The independent cold oracle derives the projected edge current
 and Fourier-mode error directly from the marker trajectory.
 [Maxwell increment](../pic_field_solver_ecsim.cpp) · [Current and work](comoving_current.cpp) · [Current API](comoving_current.h) · [Independent trajectory and scoring equations](../../../test/srcGCUniformOscillation/oracle/fo_sparse_current.py)
+
+For the periodic full-orbit laboratory solver, the opt-in lagged magnetic
+diffusion experiment puts the same frozen electromotive force into the
+electric RHS and Faraday update. The signed work diagnostic can detect
+energy injection from this discretization. [Equations, configuration and tests](MAGNETIC_DIFFUSION.md)
+
+The charge-correction diagnostic predicts how a virtual displacement changes
+the charge assigned to the cell centres and compares that prediction with the
+actual ECSIM charge deposit. The fixture restores every marker and measures
+the first active layer beside a pinned outer face and an absorbing sphere.
+[Charge-deposit test](../../../test/srcGCUniformOscillation/FO_GAUSS_DEPOSIT.md)

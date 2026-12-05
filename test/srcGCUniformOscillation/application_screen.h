@@ -1793,8 +1793,7 @@ int Run(int argc,char** argv) {
   static_assert(_PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_ &&
       _PIC_GC_BM_PAIR_MODE_==_PIC_GC_BM_PAIR_MODE__S2_CENTRE_,"application screen requires S2 NORM");
 #else
-  static_assert(_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_OFF_ &&
-      _PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_,"pure orbit control requires GC disabled");
+  static_assert(_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_OFF_,"pure orbit control requires GC disabled");
 #endif
   PIC::InitMPI();
   std::ifstream input("application-screen.params");

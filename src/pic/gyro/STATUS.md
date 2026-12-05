@@ -1354,3 +1354,76 @@ All 52 cold tile trajectories completed, with 512 independently certified field 
 A complete replay of all 24 wind cases on the final source reproduced every starting state and physical verdict. The largest difference in terminal temperature change was 4.47e-8 percentage points. The time-evolved rank-level fingerprints differed between runs. [Final-source scores](../../../test_output/gc_pic/fo-priority1.u6V0r3z8/final-warm-result.json)
 
 Both signs on the original h=1/8 physical box also completed in the moving frame on one rank. The edge errors were 0.262472% and 0.581735%; fundamental errors were 0.073868% and 0.064096%. All four point/mode scores passed. The largest difference from the matching tile was 3.81e-11% of the reference scale. Original-box timestep, quadrature and layout qualification is pending on the cluster. All three original-box binaries built locally from the supplied source exports. [Full-box result](../../../test_output/gc_pic/fo-priority1.u6V0r3z8/cold-result.json) · [Cluster transfer packet](../../../test_output/gc_pic/fo-priority1.u6V0r3z8/cluster-handoff.tar.gz)
+
+## Local full-orbit solver development following the cluster handoff
+
+The warm-wind attribution reprocessed all 24 archived cases and one repeat,
+then ran four four-rank, four-step replays on the original executable.
+All 16 new field solves met the residual gate. The moving advective and
+local-smoothed energy histories first separated at step 2. At 64 markers
+per species per cell, both advective seeds crossed the 5% temperature limit
+by step 4 and the ions lost 8.66–8.73% of their bulk energy by step 32.
+The electron velocity spread accounted for the largest gain. Across the stored
+steps, the maximum discrepancy between total energy change since launch and
+cumulative source work was 4.02e-15 NORM energy units. The spatial term responsible
+for the second-step response remains unresolved. [Contract](../../../test/srcGCUniformOscillation/FO_WIND_HEATING_ATTRIBUTION.md) · [Measurements](../../../test_output/gc_pic/fo-wind-heating.9Q5qBv5P/README.md)
+
+The read-only Gauss charge-differential diagnostic passed 16 linked cases
+and eight one/four-rank comparisons on separate NORM periodic and bounded
+builds. The exact sheet transferred 1/64 between adjacent centres for each
+corrected species. The oblique response covered 27 centres on four MPI
+owners. The face and sphere fixtures checked nine and thirteen first-layer
+centres respectively; the sphere fixture's support lay on one owner.
+The cubic term accounted for the finite-displacement error at all three
+amplitudes, and restoring the markers reproduced the initial charge. The
+initial fixture loaded 1/16 of the requested represented charge. The frozen
+shape and magnitude checks detected it, and the corrected loader verified
+the requested weight. A constrained Gauss solve and plasma evolution with
+correction enabled remain open. [Test card](../../../test/srcGCUniformOscillation/FO_GAUSS_DEPOSIT.md) · [First attempts and corrected runs](../../../test_output/gc_pic/fo-gauss-operator.QtaiPgpd/README.md)
+
+The full-orbit comoving mesh plan now retains its two MPI packing arrays
+across smoothing passes. The one- and four-rank workspace controls agreed
+bit for bit with fresh storage and the independent integer sums for all
+four record widths. The two warm regressions, four cold taper/shear
+regressions and two GC component tests passed on both the baseline and
+workspace builds. All 32 cold owner files matched byte for byte. In twelve
+paired traces, every MPI sender/receiver byte count matched. On the
+four-rank cold grid the strict arm sent 5,693,424 inter-rank bytes per
+preparation and the support-normalized arm sent 6,989,488. Both issued
+33 Alltoallv calls. Cluster whole-step timing and alternative neighbour
+transport remain open. [Frozen control](../../../test/srcGCCenterHalo/HALO_WORKSPACE.md) · [Local evidence](../../../test_output/gc_pic/fo-halo-workspace.wWLLp1WF/README.md)
+
+The opt-in lagged magnetic EMF was exercised in 28 one-step vacuum cases
+on the final module, covering SI and NORM, one and four ranks, the two
+reconstructions and the disabled control. All 28 passed the independent
+discrete Maxwell comparison. The largest field component discrepancy was
+1.08e-14 in the card's scaled units and the largest relative solve residual
+was 1.74e-13. The axial controls measured +1/4 and −3/20 in units of
+8π times magnetic-EMF work per unit volume. The positive work **rules out
+unconditional dissipation**. A deliberate omission of the Ampère RHS term
+produced a certified solve residual of 2.22e-16 but a B error of 0.4; the
+physical scorer detected it. The fully coupled midpoint alternative and
+plasma front, resolved-wave and wind qualification remain open. The new
+mode is host-only; an attempted CUDA compile of the common AMPS header
+failed before the new algorithm. [Equations and settings](../ecsim/MAGNETIC_DIFFUSION.md) · [Test card](../../../test/srcGCUniformOscillation/FO_MAGNETIC_DIFFUSION.md) · [Campaign](../../../test_output/gc_pic/fo-magnetic-diffusion.GMjBotLT/)
+
+Fresh combined periodic and bounded builds exercised the charge diagnostic
+alongside the magnetic module and the revised current halo. All 16 Gauss
+cases and eight layout comparisons passed again; all 13,332 saved centre
+measurements reproduced the isolated results exactly. The combined
+periodic executable passed the magnetic gain and four-rank limited
+reconstruction controls, as well as the four existing cold taper and
+shear tests. All 20 owner records from those four cold tests reproduced the
+workspace build byte for byte. In a separate nine-rank halo test, two
+ranks owned no physical block; both completed the sixteen workspace checks
+with zero packing capacity. All 60 local oracle tests passed on the final
+test source. [Combined build and Gauss results](../../../test_output/gc_pic/fo-gauss-integrated.2LiakWAq/README.md) · [Cold regressions](../../../test_output/gc_pic/fo-halo-workspace.wWLLp1WF/combined-verification.json) · [Empty-rank control](../../../test_output/gc_pic/fo-halo-workspace.wWLLp1WF/empty-rank-verified/result.json) · [Oracle tests](../../../test_output/gc_pic/fo-halo-workspace.wWLLp1WF/final-all-oracle-tests.log)
+
+All three native fast-wave Table cases passed on four ranks with the new
+EMF disabled, using the final combined production sources. The nine native
+comparison files were empty and all 18 plot files matched the earlier
+verified runs byte for byte. The pinned SWMF_data reference inventory
+matched before and after the runs. [Fast-wave report and hashes](../../../test_output/gc_pic/fo-fastwave-local.45tnjfm8/README.md)
+
+A separate host build with the ECSIM field solver disabled also compiled
+and linked. [Build and CUDA control records](../../../test_output/gc_pic/fo-magnetic-diffusion.GMjBotLT/README.md)

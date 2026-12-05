@@ -220,6 +220,14 @@ At `4979d02`, a text scan finds **57 names in 198 of 242 tracked decks** absent 
 
 ## 6. Execution order, resources and evidence
 
+The original-box cold laboratory-current campaign has its own frozen cluster
+packet. Local operator development after that freeze uses separate builds.
+The linked charge-differential card tests the shape and first boundary layer;
+the magnetic-EMF card tests the coupled signed work before physical front or
+wave trials. The halo profile records bytes and component identities for the
+existing collective transport. The warm-wind attribution follows energy from
+the first differing timestep in both frames. [Cluster packet](../../../test_output/gc_pic/fo-priority1.u6V0r3z8/CLUSTER.md) · [Charge test](../../../test/srcGCUniformOscillation/FO_GAUSS_DEPOSIT.md) · [Magnetic test](../../../test/srcGCUniformOscillation/FO_MAGNETIC_DIFFUSION.md) · [Halo test](../../../test/srcGCCenterHalo/HALO_WORKSPACE.md) · [Wind attribution](../../../test/srcGCUniformOscillation/FO_WIND_HEATING_ATTRIBUTION.md)
+
 | Step | Where and what to run | Exit artifact or decision |
 |---|---|---|
 | Clean baseline and freeze | Local. Rebuild pinned `4979d02` privately. Rerun the seed-101, 64-marker laboratory/comoving × moving/rest matrix below through step 32 before attributing any archived temperatures to this commit. Archive complete build provenance, including generated source/header inputs and linked libraries. Record commit/diff, build hashes, compiler flags, MPI layout, unit system, $\theta$, mass ratio, $c_{\rm sim}$, physical $h,\Delta t$, particle streams, snapshot precision and reference versions. Replay the periodic charge and comoving tests on 1/4 ranks, unit oscillator in SI/NORM, bounded sphere baseline and current-configuration refusals. Schedule the complete shared field-solver Table comparison. | Signed freeze packet for each new test, independent of candidate outputs. List each previous PASS that must stay PASS, the known GC predictor ERROR and the interrupted shared rows requiring fresh evidence. |

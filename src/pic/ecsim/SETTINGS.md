@@ -1429,3 +1429,13 @@ Configure at least two ghost cells per direction before building that stencil.
 [Receipt implementation](solver_config.cpp) · [Configuration controls](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#5-charge-accounting-changes-of-resolution-and-configuration-guards)
 
 For large uniform ECSIM blocks, the mesh block-exchange capacity can be set in the input's `#General` section. For example, `DefineLocation(meshAMR/meshAMRdef.h) AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES 67108864` allocates a 64 MiB round per active peer and direction. The default is 10,000,000 bytes. A complete packed block record must be strictly smaller than the selected capacity and the capacity must fit a positive MPI byte count. Size it from the active pack callback and allow scratch space on each participating rank. This controls grouping and storage for the generic mesh exchange. The callback determines which fields travel. [Large-block test and paired MPI controls](../../../test/srcGCUniformOscillation/FO_WIND_AND_FINE_EDGE.md)
+
+### Experimental magnetic diffusion for the full-orbit laboratory solver
+
+The C++ startup call `MagneticDiffusion::Configure(reconstruction, speedOverC)`
+selects an optional magnetic electromotive force on a periodic, uniform NEW
+midpoint solve. The three speeds are dimensionless fractions of the solver
+light speed. The default is `Off`. A lagged reconstruction can **add field
+energy** even when its explicit Courant check passes. Inspect the signed
+work and use this setting only for the declared numerical experiments.
+[Supported configuration, equations and example](MAGNETIC_DIFFUSION.md)

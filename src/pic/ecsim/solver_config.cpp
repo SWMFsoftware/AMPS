@@ -1,5 +1,6 @@
 #include "../pic.h"
 #include "comoving_current.h"
+#include "magnetic_diffusion.h"
 #include "solver_config.h"
 #include "spatial_filter.h"
 #include <array>
@@ -85,7 +86,7 @@ void ObserveSolve() {
   const char* mask=estimator==Mode::Laboratory ? "none" :
       estimator==Mode::LocalSmoothed ? "require-positive" :
       estimator==Mode::ZeroFilled ? "zero-fill" : "normalize-support";
-  // The explicit EMF diffusion experiment is unimplemented. gauss_correction
+  // The lagged magnetic EMF is frozen before the electric solve. gauss_correction
   // denotes the displacement switch; corrCoeff is the assembled grad-div
   // blend. These can change independently in supported coupled applications.
   // Stencil and assembly identify the matrix rows used by GMRES. The mover,
@@ -97,12 +98,12 @@ void ObserveSolve() {
   std::array<char,1024> payload{};
   const int n=std::snprintf(payload.data(),payload.size(),
       "\"mesh_generation\":%lu,\"estimator\":\"%s\",\"mask_policy\":\"%s\","
-      "\"magnetic_emf\":\"off\",\"gauss_correction\":\"%s\",\"theta\":%.17g,"
+      "\"magnetic_emf\":\"%s\",\"gauss_correction\":\"%s\",\"theta\":%.17g,"
       "\"corrCoeff\":%.17g,\"stencil\":%d,\"full_orbit_mover\":\"%s\","
       "\"mesh_type\":\"%s\",\"b_location\":\"%s\",\"time_step_mode\":\"%s\","
       "\"ecsim_assembly\":\"%s\",\"unit_system\":\"%s\",\"relativistic_push\":%s,"
       "\"coupler\":\"%s\",\"spatial_filter\":\"%s\",\"dt\":%.17g",
-      epoch,ComovingCurrent::Name(estimator),mask,
+      epoch,ComovingCurrent::Name(estimator),mask,MagneticDiffusion::Name(),
       DoDivECorrection ? "on" : "off",theta,coefficient,(int)_PIC_STENCIL_NUMBER_,
       Mover::EffectiveECSIMFullOrbitMover(),
       _AMR_MESH_TYPE_==_AMR_MESH_TYPE__UNIFORM_ ? "uniform" : "non_uniform",

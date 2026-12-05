@@ -122,14 +122,24 @@
 #include "application_screen.h"
 #include "fo_sparse_current.h"
 #include "fo_configuration_guards.h"
+#include "fo_magnetic_diffusion.h"
 #include "fo_current_ledger.h"
 #include "fo_loading_refinement.h"
+#include "fo_gauss_diagnostic.h"
 int main(int argc,char** argv) {
+  if (argc>1 && !std::strcmp(argv[1],"--fo-magnetic-diffusion")) return FullOrbitMagnetic::Run(argc,argv);
+  // The magnetic similarity test rescales length, time, E and B explicitly.
+  // Historical sparse, wind and ledger fixtures specify their launches in NORM.
+  if (_PIC_FIELD_SOLVER_INPUT_UNIT_!=_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_) {
+    std::fprintf(stderr,"This full-orbit diagnostic driver requires NORM for this fixture.\n");
+    return 2;
+  }
   // The guard checks dispatch and the prescribed cold case inspects the
   // first deposited RHS. The ledger advances two normal field/particle
   // steps to measure continuity and work. The wind screen follows the
   // thermal plasma for its configured physical duration.
   if (argc>1 && !std::strcmp(argv[1],"--fo-loading-refinement")) return FullOrbitRefinement::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-deposit")) return FullOrbitGauss::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-current-ledger")) return FullOrbitLedger::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-guard")) return FullOrbitGuards::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-charge-advection"))

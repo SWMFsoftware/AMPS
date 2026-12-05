@@ -108,6 +108,7 @@ PICOBJ = pic.o \
 	ecsim/filter_library.o \
 	ecsim/filter_runtime.o \
 	ecsim/solver_config.o \
+	ecsim/magnetic_diffusion.o \
 	ecsim/comoving_current.o \
 	ecsim/spatial_filter.o \
 	ecsim/get_stencil.o \

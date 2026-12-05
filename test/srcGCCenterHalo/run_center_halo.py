@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ def sha256(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("boundary", choices=("periodic", "bounded"))
-    parser.add_argument("ranks", type=int, choices=(1, 2, 4, 8))
+    parser.add_argument("ranks", type=int, choices=(1, 2, 4, 8, 9))
     parser.add_argument("executable", type=Path)
     parser.add_argument("compile_input", type=Path)
     parser.add_argument("run_directory", type=Path)
@@ -29,6 +30,8 @@ def main():
     test.add_argument("--faraday", action="store_true")
     test.add_argument("--quiet", action="store_true")
     test.add_argument("--field-refresh", action="store_true")
+    test.add_argument("--workspace", action="store_true",
+                      help="compare retained/fresh packing storage for 3-, 4-, 6- and 8-double exchanges")
     test.add_argument("--case-l", action="store_true")
     test.add_argument("--case-s", action="store_true")
     test.add_argument("--folded-work", action="store_true")
@@ -42,6 +45,8 @@ def main():
     parser.add_argument("--build-source-tree", type=Path,
                         help="AMPS source checkout used to build the supplied executable")
     args = parser.parse_args()
+    if args.ranks == 9 and not args.workspace:
+        parser.error("nine ranks select the empty-owner --workspace control on eight physical blocks")
     amr = args.amr_probe or args.amr_rebuild_probe or args.amr_direct_probe
     if args.physical_unit and (amr or args.production):
         parser.error("--physical-unit selects the equivalent smoke or accompanies --faraday/--quiet")
@@ -75,7 +80,11 @@ def main():
     root = app.parents[1]
     build_root = args.build_source_tree or root
     command = [args.mpiexec, "-n", str(args.ranks), str(exe)]
-    if args.wall_probe:
+    if args.workspace:
+        command.append("--workspace")
+        scorer = None
+        scope = "full-orbit current halo packing and independent owner/replica sums"
+    elif args.wall_probe:
         command.append(f"--{args.wall_probe}-wall-probe")
         scorer = None
         scope = "GCV-02 decimal wall topology and affine gather witness"
@@ -161,6 +170,22 @@ def main():
             code = 127
     manifest.update(exit_code=code, finished_utc=datetime.now(timezone.utc).isoformat())
     (directory / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if args.workspace:
+        # Every rank must finish both passes at each width, twice. Missing
+        # rank receipts (including a lost MPI process) cannot certify a run.
+        log = (directory / "stdout.log").read_text() + (directory / "stderr.log").read_text()
+        rows = [tuple(map(int, m)) for m in re.findall(
+            r"^HALO_WORKSPACE_V1 rank=(\d+) objects=(\d+) exchanges=(\d+) retained_bytes=(\d+)$",
+            log, re.MULTILINE)]
+        complete = (code == 0 and sorted(row[0] for row in rows) == list(range(args.ranks))
+                    and all(row[2] == 16 for row in rows) and any(row[1] for row in rows))
+        if args.ranks == 9:
+            complete = complete and any(row[1] == row[3] == 0 for row in rows)
+        status = "PASS" if complete else "FAIL" if "workspace witness:" in log else "ERROR"
+        result = {"scope": scope, "status": status, "rank_records": sorted(rows),
+                  "columns": ["rank", "distinct_objects", "exchanges_each_way_tested", "retained_bytes"]}
+        (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        return {"PASS": 0, "FAIL": 1, "ERROR": 2}[status]
     if args.case_l:
         (directory / "exit_code").write_text(f"{code}\n")
     if amr:
