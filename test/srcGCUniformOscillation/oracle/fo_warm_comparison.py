@@ -75,15 +75,29 @@ def snapshot_energy_change(directory, setup, axis, records):
     return float(delta)
 
 
+def check_load(directory, diagnostics, count, plan):
+    # With an explicitly shared stride the 16-marker launcher omits its
+    # default count from the manifest. Check the effective values reported
+    # by the linked driver before comparing realizations across counts.
+    stride = plan.get('counter_stride',512 if count==16 else 8192)
+    if 'counter_stride' in plan:
+        loads = [s for s in (directory/'stdout.log').read_text().splitlines() if s.startswith('APP_LOAD ')]
+        if loads != [f'APP_LOAD {count} {stride}']:
+            raise ValueError('missing or inconsistent realized count and counter stride')
+    fallback = stride if 'counter_stride' in plan else 512
+    if (int(diagnostics.get('AMPS_SCREEN_MARKERS_PER_SPECIES',16))!=count
+            or int(diagnostics.get('AMPS_SCREEN_COUNTER_STRIDE',fallback))!=stride):
+        raise ValueError('unexpected marker count or counter stride')
+
+
 def measure(directory,case,plan):
     count,seed,arm,frame = case
     manifest,packet,config,r = load_run(directory)
     diagnostics = manifest['diagnostics']
+    check_load(directory, diagnostics, count, plan)
     if (manifest['returncode'] or manifest['executable_sha256']!=plan['binary'] or manifest['git_revision']!=plan['revision']
             or manifest['seed']!=seed or config['angle_deg']!=45 or config['frame']!=frame or config['steps']!=32
             or diagnostics['AMPS_SCREEN_FULL_ORBIT']!='1'
-            or int(diagnostics.get('AMPS_SCREEN_MARKERS_PER_SPECIES',16))!=count
-            or int(diagnostics.get('AMPS_SCREEN_COUNTER_STRIDE',512))!=(512 if count==16 else 8192)
             or manifest['ranks']!=4 or manifest['threads']!=1):
         raise ValueError('wrong launch, particle stream, configuration, or binary')
     expected = cold_expected(arm,1)

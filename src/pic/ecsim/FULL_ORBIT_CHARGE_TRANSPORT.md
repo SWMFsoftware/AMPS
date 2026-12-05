@@ -189,3 +189,48 @@ The one-rank moving h=1/8 pilot on the original 32 × 8 × 8 physical box reprod
 In the periodic 45° moving wind, the advective and local-smoothed currents first give measurably different bulk, velocity-spread and field energies on step 2, on both seeds and at both marker counts. Four new production replays at 64 markers separately measured the electric and magnetic field response on each of the first four steps. For moving seed 101 the magnetic energy gain at step 4 is 4.60e−5 NORM with the advective current and 3.19e−7 with local-smoothed. The advective arm crosses the 5% temperature magnitude by step 4 on both 64-marker moving seeds.
 
 By step 32 the moving advective runs have lost 8.66–8.73% of the initial ion bulk energy. The electron velocity-spread gain is 0.01917–0.01926 NORM; the modified Maxwell source adds net work of 0.00287–0.00293. The ion parallel temperature has risen about 32% against the launch field, and about 199% against the evolving local field. Electron parallel temperature rises at least 470% with either projection. The global velocity spread can include differences in local bulk velocity. Stepwise particle, field and extra-source energy close to 4.02e−15 in these units. The data identify the step and energy channels for further investigation; a spatially resolved test at the second assembly is needed to isolate individual terms of the changed Maxwell source. [Diagnostic and reproduction](../../../test/srcGCUniformOscillation/FO_WIND_HEATING_ATTRIBUTION.md) · [Measurements, energy partitions and replay identities](../../../test_output/gc_pic/fo-wind-heating.9Q5qBv5P/README.md)
+
+### Step-2 wind current at identical particle and field inputs
+
+The source replay now resolves the difference at the second assembly. In the
+45° moving SW-1 case, the corner charge times the smoothed corner velocity
+reproduces the vector source difference with 2.83–2.85% relative RMS error
+across seeds 101 and 203. Here the corner charge is the signed corner CIC
+scatter of represented particles. AMPS uses a distinct centre charge for its
+Gauss diagnostic. Of the source-difference power, 99.93% lies in the flow
+component and 98.64–98.71% is at wavelengths of four cells or shorter along
+at least one axis. In the rest controls the RMS current difference is about
+11,000 times smaller. These measurements use two million markers per state
+and the actual assembled second-step RHS.
+
+For each identical incoming state the advective minus local-smoothed source
+is the rotated drift current plus the mass action on the motional field.
+Both terms are large; their sum is predominantly carried charge. The work
+depends strongly on which solved electric midpoint is used. On the two moving
+advective fields the carried term supplies 99.985–99.994% of the signed
+common-field source contrast. Allowing the electric field to respond in
+each actual solve largely cancels that contrast in the domain-integrated
+energy change. On the two seeds the observed difference of extra source work
+is +4.46e-7 and −5.71e-8 in NORM energy units. This identifies the first
+source and spatial scale that distinguish the estimators. Determining how
+the component scales with marker count or how it drives the accumulated
+species heating requires a further controlled comparison. The cold sparse-edge
+flux requirement still applies to any proposed change. [Test card](../../../test/srcGCUniformOscillation/FO_WIND_HEATING_ATTRIBUTION.md#step-2-source-on-common-particles-and-fields) · [Measurements and spectra](../../../test_output/gc_pic/fo-wind-source.4BWGREoy/README.md)
+
+### Particle-count dependence of transported charge and warm-wind heating
+
+At fixed density, grid and timestep, increasing from 16 to 64 to 256 markers
+per species per cell approximately halved the step-2 short-wavelength
+charge and current RMS at each increase. The exponents for both quantities
+were 0.494–0.506, consistent with independent sampling. The moving-minus-rest
+electron temperature excess at step 2 also decreased from 3.82–4.01 to
+0.23–0.24 percentage points over this range. By step 32 the same excess was
+still 461–463 points at 256 markers. Both 256-marker moving advective
+runs failed. Their matched moving local-smoothed and advective rest runs
+passed. At 16 markers even the rest controls exceeded the 5% limit through
+electron cooling. The comparison identifies the particle-number dependence
+of the initial source and shows why raising the count alone to 256 does
+not qualify warm advective transport. The four signed cold controls passed
+their prescribed first-deposit flux checks. The finite-amplitude response
+and transport near a body have separate qualification requirements.
+[Full matrix, energy closure and spectra](../../../test_output/gc_pic/fo-wind-count.3cSZpG44/README.md)

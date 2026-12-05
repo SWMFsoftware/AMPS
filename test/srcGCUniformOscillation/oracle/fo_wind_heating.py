@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from application_screen import load_run, moments, read_packet, run_case, sha, write_json
-from fo_warm_comparison import ARMS, CARD as PARENT_CARD, CASES, FRAMES, name
+from fo_warm_comparison import ARMS, CARD as PARENT_CARD, CASES, FRAMES, check_load, name
 from solver_config import check_receipts, cold_expected
 from sw1_orbit_equivalence import components
 
@@ -151,12 +151,11 @@ def inspect_run(directory, case, plan, short=False):
     n = 4 if short else 32
     ranks = manifest["ranks"]
     diag = manifest["diagnostics"]
+    check_load(directory, diag, count, plan)
     if (manifest["executable_sha256"] != plan["binary"] or manifest["git_revision"] != plan["revision"]
             or config["angle_deg"] != 45 or config["frame"] != frame or config["steps"] != n
             or manifest["seed"] != seed or manifest["threads"] != 1 or ranks != 4
-            or diag["AMPS_SCREEN_FULL_ORBIT"] != "1"
-            or int(diag.get("AMPS_SCREEN_MARKERS_PER_SPECIES",16)) != count
-            or int(diag.get("AMPS_SCREEN_COUNTER_STRIDE",512)) != (8192 if count == 64 else 512)):
+            or diag["AMPS_SCREEN_FULL_ORBIT"] != "1"):
         raise ValueError(f"wrong wind run {directory}")
     expected = cold_expected(arm, 1)
     expected["dt"] = config["dt_omega_i"] / packet["scales"]["alfven_over_c"]

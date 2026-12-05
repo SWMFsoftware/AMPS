@@ -1427,3 +1427,69 @@ matched before and after the runs. [Fast-wave report and hashes](../../../test_o
 
 A separate host build with the ECSIM field solver disabled also compiled
 and linked. [Build and CUDA control records](../../../test_output/gc_pic/fo-magnetic-diffusion.GMjBotLT/README.md)
+
+## Full-orbit warm wind, source of the second-step current difference
+
+The common-state diagnostic passed eight two-step, four-rank cases using
+both current estimators, moving/rest and seeds 101/203 at 64 markers per
+species per cell. Both source laws were reconstructed on each incoming
+state. The selected explicit current matched the prepared source to
+5.43e-18, the actual GMRES RHS to 8.68e-17 and the signed work to 1.32e-20
+in the corresponding NORM units. All 16 independent solve residuals were
+within the original 1e-12 limit. All four omission/sign controls on each
+moving case were detected. The optional observer also passed an on/off
+comparison of stepwise energy and local parallel temperature on the same
+binary. All 64 local oracle tests passed.
+
+In the moving frame, corner CIC charge times the smoothed wind velocity
+reproduces the step-2 source difference with 2.83–2.85% relative RMS error.
+About 99.93% of its power is in the flow component, and 98.64–98.71% has
+a wavelength no longer than four cells on at least one axis. The difference
+is about 11,000 times smaller in RMS at rest. The two solved midpoint
+electric fields give substantially different signed work on that current.
+The full 32-step advective wind failure and original-box cluster gate remain
+open for physical qualification. [Diagnostic card and reproduction](../../../test/srcGCUniformOscillation/FO_WIND_HEATING_ATTRIBUTION.md#step-2-source-on-common-particles-and-fields) · [Campaign results](../../../test_output/gc_pic/fo-wind-source.4BWGREoy/README.md)
+
+## Full-orbit warm wind, fixed-density particle-count comparison
+
+The 16/64/256-marker comparison uses a four-rank 32×32×16 periodic mesh,
+seeds 101 and 203 and the same counter stride of 8192 at every count.
+Each of the 24 moving/rest and advective/local-smoothed trajectories records
+its actual second-solve current inputs and continues to the 32-step thermal
+gate. The private test deck sizes each process's particle buffer at
+2.5 million records. All four independent registered cold taper/shear
+controls passed on one and four ranks. [Test contract and commands](../../../test/srcGCUniformOscillation/FO_WIND_HEATING_ATTRIBUTION.md#particle-count-comparison-at-fixed-physical-loading) · [Cold controls](../../../test_output/gc_pic/fo-wind-count.3cSZpG44/cold/results.jsonl)
+
+All 24 wind runs completed. The second-step source reconstructions passed
+24/24, and all 768 independent field-solve residuals met 10⁻¹². The thermal
+and drift screen gave **12 PASS, 12 FAIL, 0 ERROR**. All eight 16-marker
+cases failed. At 64 and 256 markers only the moving advective cases failed.
+Increasing the count from 16 to 256 reduced the short-wave current RMS by
+factors 4.001 and 3.981 on the moving advective seeds. The first 5% electron
+temperature crossings shifted from step 3 to 4 to 5 as count increased.
+At 256 markers, terminal local parallel temperatures rose 459.8–462.6%
+for electrons and 180.7–182.5% for ions. With local-smoothed current the
+same moving launches gave −0.90 to −0.89% for electrons and +0.18 to +0.19%
+for ions. These are global velocity spreads projected on each particle's
+local field. Two seeds and 32 steps constrain the measured count dependence.
+The mechanism of the late-time response and the original-box cluster gate
+remain open. [Report, data and figure](../../../test_output/gc_pic/fo-wind-count.3cSZpG44/README.md)
+
+Four moving 256-marker pilot cases exposed roundoff in the diagnostic sum
+of marker weights. Cell subtotals reduced the startup moment discrepancy
+from 1.394×10⁻¹² to 1.91×10⁻¹⁴ on the same launch. The repeated matrix used
+the same production solver library and the original thresholds. All 66
+local oracle tests passed. [Pilot dispositions](../../../test_output/gc_pic/fo-wind-count.3cSZpG44/pilot-disposition.json) · [Startup replay](../../../test_output/gc_pic/fo-wind-count.3cSZpG44/startup-256.json)
+
+An independent full-orbit solver ran six cases at the same dimensionless
+45° wind, grid, timestep and 64 markers per species per cell, with its own
+native particle loading. With field diffusion off, the moving comoving
+case passed the fixed-axis 5% temperature and 1% drift screens. Its electron
+temperatures changed −4.18% parallel and −4.14% perpendicular, close to the
+−4.09% and −4.11% measured at rest. The moving laboratory-current control
+gave +143.86% perpendicular electron heating. Both rest controls passed.
+The two limited-field-diffusion cases exceeded the required native relative
+solve residual on all 32 steps. The independent campaign gave **3 PASS,
+1 FAIL, 2 ERROR**. The two one-step recovery attempts also missed the
+original residual limit. The physical comparison covers neutral periodic
+wind over 32 steps. [Independent results, decks and build provenance](../../../test_output/gc_pic/comoving-code-comparison.wDUAVdBi/README.md)

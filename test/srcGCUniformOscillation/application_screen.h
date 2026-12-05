@@ -1328,6 +1328,10 @@ void ReportMargin(Obs::MarginSite site,std::uint64_t generation) {
   sample=MarginMinimum{};
 }
 
+} // namespace ApplicationScreen
+#include "fo_wind_source.h"
+namespace ApplicationScreen {
+
 void ObserveSolve(Obs::Stage stage,std::uint64_t deposit) {
   if ((Obs::ObserveMargin || intrinsicFile) && stage==Obs::Stage::DepositComplete) ReportMargin(Obs::MarginSite::Deposit,deposit);
   if (closure) {
@@ -1358,6 +1362,7 @@ void ObserveSolve(Obs::Stage stage,std::uint64_t deposit) {
   if (terminalFields && stage==Obs::Stage::AfterNewE) RecordTerminalField();
   if (stage!=Obs::Stage::AfterSolve) return;
   CheckReturnedSolve();
+  if (windSourceCapture && step==2) CaptureWindSource();
   if (closure && combinedFilter && step==1) CheckFilteredDiagonal();
   if (step==1 || closure || intrinsicFile || fullOrbitElectrons) solveDeposit=deposit;
   const std::size_t bins=modes.size();
@@ -1519,6 +1524,15 @@ void State() {
 
     const int cell=i+blockCells[0]*(j+blockCells[1]*k);
     long double cellWeight=0,cellMean=0,cellM2=0;
+    // Reduce the extensive raw moments first within a cell, then over the
+    // rank, then across MPI. In the 256-marker wind load a rank can own over
+    // a million markers per species. Adding w to one running W that many
+    // times biases W by several parts in 10^15 even in extended precision.
+    // The directional thermal variance <v_x²>−<v_x>² subtracts the much
+    // larger bulk drift energy, amplifying that effect in cold ions. The
+    // two-level sum retains the actual weights, including after migration,
+    // and preserves the raw moment definition used by the existing scorer.
+    long double cellMoments[2*count]{};
     long long cellElectrons=0;
     for (long ptr=node->block->FirstCellParticleTable[cell];ptr!=-1;ptr=PB::GetNext(ptr)) {
       auto* particle=PB::GetParticleDataPointer(ptr);
@@ -1603,7 +1617,7 @@ void State() {
         for (int d=0;d<3;++d) layer[1+d]+=weight*velocity[d];
         layer[4]+=weight*Dot(velocity,velocity);
       }
-      auto* a=local+s*count;
+      auto* a=cellMoments+s*count;
       ++a[0]; a[1]+=weight;
       // Accumulate represented charge separately from count and weight.
       a[2]+=weight*unit.qCode;
@@ -1617,6 +1631,7 @@ void State() {
       a[13]+=weight*velocity[0]*velocity[2];
       a[14]+=weight*velocity[1]*velocity[2];
     }
+    for (int n=0;n<2*count;++n) local[n]+=cellMoments[n];
     if (intrinsicFile) std::fprintf(intrinsicFile,"%d %d %lld %.17Le %.17Le %.17Le\n",step,CellID(x),
         cellElectrons,cellWeight,cellWeight>0 ? cellMean+vref : 0.L,cellM2);
   });
@@ -1737,7 +1752,7 @@ void CheckScreenOptions() {
     "AMPS_SCREEN_FLOW_COMPONENT","AMPS_SCREEN_FULL_ORBIT","AMPS_SCREEN_GC_POPULATION",
     "AMPS_SCREEN_GYROPHASE","AMPS_SCREEN_INTRINSIC_MOMENTS","AMPS_SCREEN_MARKERS_PER_SPECIES",
     "AMPS_SCREEN_QUIET_CIC","AMPS_SCREEN_SPATIAL_FILTER","AMPS_SCREEN_TERMINAL_FIELDS",
-    "AMPS_SCREEN_WORK_GRID"};
+    "AMPS_SCREEN_WORK_GRID","AMPS_SCREEN_WIND_SOURCE"};
   for (char** env=::environ;*env;++env) {
     const std::string entry(*env);
     if (entry.compare(0,12,"AMPS_SCREEN_")!=0) continue;
@@ -1932,6 +1947,12 @@ int Run(int argc,char** argv) {
   // Exercise the production startup API in either the mixed-capability or
   // compiled-out binary. The solver itself checks the actual species flags.
   ConfigureCurrentEstimator();
+#ifndef AMPS_SW1_PURE_ORBIT
+  SelectWindSourceCapture();
+#else
+  Check(OptionalInteger("AMPS_SCREEN_WIND_SOURCE",0)==0,
+      "wind source: snapshot requires the instrumented application-screen deck");
+#endif
   if (fullOrbitElectrons) Check(periodicScreen && !closure && !combinedFilter && !absorbingBody && amplitude==0 &&
       !std::getenv("AMPS_SCREEN_GC_POPULATION") && !std::getenv("AMPS_SCREEN_INTRINSIC_MOMENTS"),
       "SW-1: full-orbit control requires an unfiltered periodic unseeded deck");

@@ -46,6 +46,8 @@ AMPS root unless they start with a name from this directory (for example `spatia
 
 [Optional full-orbit comoving current](#optional-full-orbit-comoving-current)
 
+[Four full-orbit SW-1 setups: moving or at rest, laboratory or comoving current](#four-full-orbit-sw-1-setups)
+
 ---
 
 ## 1. The model
@@ -1439,3 +1441,71 @@ light speed. The default is `Off`. A lagged reconstruction can **add field
 energy** even when its explicit Courant check passes. Inspect the signed
 work and use this setting only for the declared numerical experiments.
 [Supported configuration, equations and example](MAGNETIC_DIFFUSION.md)
+
+## Four full-orbit SW-1 setups
+
+The **frame** sets the bulk velocity of the plasma relative to the fixed mesh and the initial electric field. The **current estimator** sets the current that drives Maxwell's equations at every step. Choose them independently. In all four setups the ions and electrons use the full-orbit Lapenta2017 mover and see the electric and magnetic fields in the mesh frame.
+
+| Setup | SW-1 case | AMPS current selector | What the run measures |
+|---|---|---|---|
+| Moving wind, laboratory current | `smoke-moving` | `laboratory` | How well the native ECSIM deposit preserves a neutral, uniformly drifting thermal plasma. |
+| Moving wind, comoving current | `smoke-moving` | `local-smoothed` | How the modified Maxwell source changes drift and heating for the **same** moving particles and fields at launch. |
+| Rest, laboratory current | `smoke-rest` | `laboratory` | The temperature and bulk-velocity error of the native scheme in a stationary, magnetized thermal plasma. |
+| Rest, comoving current | `smoke-rest` | `local-smoothed` | The effect of applying the same estimator to a sample with zero prescribed bulk flow. Locally sampled velocities and currents can still fluctuate. |
+
+### Set up and run the four AMPS cases
+
+Use the periodic NORM application-screen build with full-orbit diagnostics. The archived warm comparison used the `gc-application-screen-norm` build and passed `--full-orbit` at runtime, which selects full orbit for **both** species. From a private AMPS build tree, use the section 6 build procedure with `-application=test/gc-application-screen-norm`. The four runs share one executable. [Build input](../../../input/test/gc-application-screen-norm.input) · [SW-1 driver](../../../test/srcGCUniformOscillation/application_screen.h)
+
+Run the following from that tree's root with a clean application-screen environment. The runner gives each case its own output directory and starts four MPI ranks with one thread each. The packet fixes the mesh, seed, step and loading. The named estimator is passed to the executable on every rank.
+
+```bash
+screen=test/srcGCUniformOscillation/oracle/application_screen.py
+binary="$PWD/amps"
+out=$(mktemp -d)
+echo "SW-1 results in $out"
+(
+set -e
+/usr/bin/python3 -B "$screen" freeze "$out/packet" --steps 32 --seed 101
+for frame in moving rest; do
+  for current in laboratory local-smoothed; do
+    run="$out/$frame-$current"
+    AMPS_SCREEN_CURRENT_ESTIMATOR="$current" /usr/bin/python3 -B "$screen" run \
+      "$binary" "$out/packet/predictions.json" "smoke-$frame" "$run" \
+      --full-orbit --ppc 64 --ranks 4
+    rg '^APP_SETUP |^APP_LOAD |^ECSIM_SOLVER_CONFIG_V1 ' "$run/stdout.log"
+    /usr/bin/python3 -B "$screen" score "$run" --out "$run/startup-and-solve.json"
+  done
+done
+)
+```
+
+Check `APP_SETUP` for the realized bulk speed (`0.05` moving, `0` at rest in units of the simulation light speed), and `APP_LOAD 64 8192` for the marker count per species per cell and the random-counter stride. The first-solve receipt must give the requested `estimator`, `Lapenta2017`, `NORM`, `theta=0.5`, `dt=2.5`, `corrCoeff=0`, and both `spatial_filter` and `magnetic_emf` set to `off`. The generic `score` command checks startup and solver accuracy and records temperature changes as **fractions**. For the physical PASS/FAIL verdicts, the warm-wind scorer also checks the terminal temperatures and drift, the solver receipts and the matched launches on seeds 101 and 203. [Full scoring procedure and commands](../../../test/srcGCUniformOscillation/README.md#full-orbit-wind-and-finer-cold-edge-comparisons) · [Acceptance criteria](../../../test/srcGCUniformOscillation/FO_WIND_AND_FINE_EDGE.md)
+
+For an application with its own driver, set both species' launch velocities and initialize the fields as described below. Select the current with `ComovingCurrent::Configure(Mode::Laboratory)` or `ComovingCurrent::Configure(Mode::LocalSmoothed)`, where `Mode` belongs to `ComovingCurrent`. Call it collectively after MPI initialization and before the first ECSIM step. Alternatively, the `#General` build setting `define _PIC_ECSIM_COMOVING_CURRENT_ _PIC_MODE_OFF_` selects laboratory by default and `_PIC_MODE_ON_` selects local-smoothed. The `smoke-*` case names and `AMPS_SCREEN_CURRENT_ESTIMATOR` belong to the SW-1 driver. [API example and supported configurations](#optional-full-orbit-comoving-current)
+
+### What changes in the discrete equations
+
+**Changing the frame.** Both species start quasi-neutral with equal mean velocities and isotropic thermal spreads. The moving launch adds the same velocity **U** = 0.05c **e**ₓ to both species. The uniform **B**₀ lies in the x–z plane at 45° to x. Set **E**₀ = −**U** × **B**₀/c in Gaussian units (−**U** × **B**₀ in SI). This gives a positive y electric field here and cancels the magnetic force on the common drift. In the rest case set **U** = **E**₀ = 0 and retain the same **B**₀, density, thermal spreads, seed and timestep. Both are continuum equilibria with constant temperatures and zero mean current. Setting only the particle velocity to zero while keeping the moving electric field would launch a different physical problem.
+
+**Changing the current.** Let Ĵ be the explicit, magnetically rotated particle current deposited at the corners, M the full deposited mass response and **E**θ the solved midpoint electric field. AMPS uses the following currents in the two Maxwell solves.
+
+```text
+Laboratory       J_Maxwell = Ĵ + M Eθ
+Local-smoothed   J_Maxwell = S(Ĵ − J_shift) + M(Eθ − E_m)
+```
+
+At each solve the comoving estimator forms the mass-weighted plasma velocity at the corners and smooths it with strides 1, 2, 1, 2, 1. It gathers that velocity to each particle, rotates it with the particle's magnetic response and deposits the result as J_shift. S is one stride-one binomial pass along each axis. The corner field **E**ₘ uses the *current* smoothed velocity and the average of eight neighbouring centre magnetic fields. It can therefore differ from the prescribed launch **E**₀, including in the rest case. These operations change the explicit source once before GMRES. Both arms use the same M and particle push. Subtracting the bulk contribution and smoothing the remaining current reduces the coupling of short-wavelength current fluctuations to the fields. It can also remove physically transported charge current: for uniform bulk velocity and magnetic field on a mode passed unchanged by S, the source difference is −ρq **U**, with ρq the signed corner charge density. The warm neutral test and a charged wake edge therefore test different requirements. [Derivation and signed charge-transport tests](FULL_ORBIT_CHARGE_TRANSPORT.md)
+
+### Measured effect after 32 steps
+
+All four AMPS runs used a periodic 32 × 32 × 16 grid, h = 0.5 dᵢ, mᵢ/mₑ = 100, 64 markers per species per cell, seed 101 and ΩᵢΔt = 0.0152399. The electron temperatures are computed after subtracting the species mean velocity and projecting onto axes parallel and perpendicular to the **fixed launch field**. Each percentage is the change from that run's initial temperature. The earlier “Measured SW-1 operating point” section uses the local magnetic direction. [AMPS paired measurements](../../../test_output/gc_pic/fo-priority1.u6V0r3z8/final-warm-result.json)
+
+| Setup | Electron ΔT∥ | Electron ΔT⊥ | Verdict |
+|---|---:|---:|---|
+| Moving wind, laboratory current | +326.15% | +274.96% | FAIL |
+| Moving wind, comoving current | −3.49% | −3.68% | PASS |
+| Rest, laboratory current | −1.68% | −2.40% | PASS |
+| Rest, comoving current | −3.45% | −3.70% | PASS |
+
+**Interpretation.** A 5% terminal temperature limit and a 1% bulk-velocity limit apply to each species. The velocity error is scaled by the imposed wind speed in the moving run and by the species' initial thermal speed at rest. The moving laboratory case shows strong numerical heating even with a converged field solve. The moving comoving case preserves this uniform wind within the short-test limits. Its several-percent electron cooling is comparable to its rest control. The experimental AMPS `advective` estimator is a third current law and failed the moving test on both seeds at 16, 64 and 256 markers. Extending `local-smoothed` to a depleted planetary wake also requires a treatment of empty corners and verification of charge transport and boundaries. [Particle-count study](../../../test_output/gc_pic/fo-wind-count.3cSZpG44/README.md) · [Current support requirements](#optional-full-orbit-comoving-current)
