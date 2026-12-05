@@ -949,7 +949,7 @@ To follow a timestep in the source, start with the discrete electric-field
 increment and grad-div blend in `BuildMatrix`. The current implementation
 defines the particle gather and scatter at the half-step position, derives the
 rotated explicit current and implicit mass action, and records the signed
-field–particle work. The API header lists the five current choices with their
+field–particle work. The API header lists the six current choices with their
 equations. The independent cold oracle derives the projected edge current
 and Fourier-mode error directly from the marker trajectory.
 [Maxwell increment](../pic_field_solver_ecsim.cpp) · [Current and work](comoving_current.cpp) · [Current API](comoving_current.h) · [Independent trajectory and scoring equations](../../../test/srcGCUniformOscillation/oracle/fo_sparse_current.py)
@@ -964,3 +964,9 @@ the charge assigned to the cell centres and compares that prediction with the
 actual ECSIM charge deposit. The fixture restores every marker and measures
 the first active layer beside a pinned outer face and an absorbing sphere.
 [Charge-deposit test](../../../test/srcGCUniformOscillation/FO_GAUSS_DEPOSIT.md)
+
+The experimental solenoidal current applies the compact periodic curl and
+its adjoint to the rotated peculiar current. The source-cell force observer
+separately attributes the measured velocity spread to the electric impulse,
+magnetic redistribution and particles entering different cells. Select the
+estimator and the diagnostic independently. [Solver settings and discrete equations](SETTINGS.md#solenoidal-full-orbit-current-experiment) · [Linked cold and warm test card](../../../test/srcGCUniformOscillation/FO_PUSH_CURRENT.md)

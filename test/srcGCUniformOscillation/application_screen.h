@@ -340,6 +340,7 @@ void RegisterScreenSphere() {
 #include "sw1_continuity.h"
 #include "fo_wind_spectral_work.h"
 #include "fo_wind_cell_energy.h"
+#include "fo_wind_push.h"
 
 void Load() {
   const Complex I(0,1), omega(frequency,decay);
@@ -1817,6 +1818,7 @@ void ConfigureCurrentEstimator() {
     else if (value=="zero-filled") selection=Mode::ZeroFilled;
     else if (value=="support-normalized") selection=Mode::SupportNormalized;
     else if (value=="advective") selection=Mode::Advective;
+    else if (value=="solenoidal") selection=Mode::Solenoidal;
     else Check(false,"application screen: unknown current estimator");
     Check(!old || selection==(legacy ? Mode::LocalSmoothed : Mode::Laboratory),
         "application screen: conflicting current estimators");
@@ -1837,10 +1839,11 @@ int Run(int argc,char** argv) {
   // The opted-in linked diagnostic retains the intrinsic/moving J_M
   // production scatter before AMPS allocates its field buffers. The
   // ordinary fixture has no extra corner fields or output records.
-  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1" || schema=="AS_WIND_WORK_1" || schema=="AS_WIND_CELL_1"),
+  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1" || schema=="AS_WIND_WORK_1" || schema=="AS_WIND_CELL_1" || schema=="AS_WIND_PUSH_1"),
       "application screen: invalid packet schema");
   closure=schema=="AS_PERIODIC_2";
-  CellEnergy::enabled=schema=="AS_WIND_CELL_1";
+  PushEnergy::enabled=schema=="AS_WIND_PUSH_1";
+  CellEnergy::enabled=schema=="AS_WIND_CELL_1" || PushEnergy::enabled;
   SpectralWork::enabled=schema=="AS_WIND_WORK_1" || CellEnergy::enabled;
   SignedWind::enabled=schema=="AS_SIGNED_WIND_1" || SpectralWork::enabled;
 #ifdef AMPS_SW1_PURE_ORBIT
@@ -2010,11 +2013,13 @@ int Run(int argc,char** argv) {
   if (SignedWind::enabled) {
     const auto arm=FS::ComovingCurrent::Selection();
     Check(fullOrbitElectrons && !quietCIC && !std::getenv("AMPS_SCREEN_FLOW_COMPONENT") &&
-          (arm==FS::ComovingCurrent::Mode::Advective || arm==FS::ComovingCurrent::Mode::LocalSmoothed),
-          "signed wind: requires an unprojected full-orbit advective or local-smoothed wind");
+          (arm==FS::ComovingCurrent::Mode::Advective || arm==FS::ComovingCurrent::Mode::LocalSmoothed ||
+           (arm==FS::ComovingCurrent::Mode::Solenoidal && SignedWind::level==0 && SpectralWork::enabled)),
+          "signed wind: requires unprojected full orbit with advective or local-smoothed current; solenoidal is supported for zero-charge spectral runs");
     SignedWind::Configure();
     if (SpectralWork::enabled) SpectralWork::Start();
     if (CellEnergy::enabled) CellEnergy::Start();
+    if (PushEnergy::enabled) PushEnergy::Start();
   }
   if (closure) ConfigureClosureSeed();
   PIC::ParticleWeightTimeStep::LocalTimeStep=TimeStep;
@@ -2201,10 +2206,12 @@ int Run(int argc,char** argv) {
       }
     }
     State();
+    if (PushEnergy::enabled && step>0) PushEnergy::Finish();
     if (SpectralWork::enabled && step>0) SpectralWork::FinishStep();
     if (fullOrbitElectrons) WriteOrbitDigest();
   }
   if (fieldFile) Check(std::fclose(fieldFile)==0,"application screen: could not close the field trace");
+  if (PushEnergy::file) Check(std::fclose(PushEnergy::file)==0,"cannot close push energy file");
   if (CellEnergy::file) Check(std::fclose(CellEnergy::file)==0,"SW-1: cannot close cell energy grid");
   if (SpectralWork::file) Check(std::fclose(SpectralWork::file)==0,"SW-1: cannot close spectral work grid");
   if (Continuity::stream) Check(!std::fclose(Continuity::stream),"SW-1: continuity file close");

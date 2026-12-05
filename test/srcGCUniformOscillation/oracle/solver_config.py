@@ -12,7 +12,7 @@ import sys
 
 TAG = "ECSIM_SOLVER_CONFIG_V1"
 MASKS = {"laboratory":"none","local-smoothed":"require-positive","zero-filled":"zero-fill",
-         "support-normalized":"normalize-support","advective":"normalize-support"}
+         "support-normalized":"normalize-support","advective":"normalize-support","solenoidal":"normalize-support"}
 INTEGERS = {"step","mesh_generation","stencil"}
 NUMBERS = {"theta","corrCoeff","dt"}
 BOOLEAN = {"relativistic_push"}

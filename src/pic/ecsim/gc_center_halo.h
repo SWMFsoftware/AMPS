@@ -39,9 +39,9 @@ class CenterMagnetizationHalo {
 
  public:
   explicit CenterMagnetizationHalo(MPI_Comm communicator = MPI_GLOBAL_COMMUNICATOR,
-                                   bool with_support_mask = false)
+                                   bool with_support_mask = false, bool with_mass_momentum = false)
       : communicator_(communicator), mesh_version_(Mesh::mesh->nMeshModificationCounter),
-        with_support_mask_(with_support_mask) {
+        with_support_mask_(with_support_mask), with_four_values_(with_support_mask || with_mass_momentum) {
     int relation = MPI_UNEQUAL;
     MPI_Comm_compare(communicator_, MPI_GLOBAL_COMMUNICATOR, &relation);
     if (relation != MPI_IDENT && relation != MPI_CONGRUENT) {
@@ -118,7 +118,9 @@ class CenterMagnetizationHalo {
       // The sparse bulk smoother publishes (chi*u_x,chi*u_y,chi*u_z,chi).
       // Its stride-two relay needs two such records per centre. Construct
       // these larger MPI counts only for callers that actually use them.
-      if (with_support_mask_) {
+      // The strict positive-mass estimator also requests a single quartet
+      // for (mass, px, py, pz), but its velocity relay still uses six slots.
+      if (vectors==1 ? with_four_values_ : with_support_mask_) {
         // counts[] is measured in sites, while MPI counts are doubles.
         // One support value per vector keeps numerator and denominator at
         // the same stencil time. Stride two relays the left AND right
@@ -235,7 +237,7 @@ class CenterMagnetizationHalo {
     switch (components) {
       case 3: return 0;
       case 6: return 1;
-      case 4: if (with_support_mask_) return 2; break;
+      case 4: if (with_four_values_) return 2; break;
       case 8: if (with_support_mask_) return 3; break;
       default: Fail("unsupported centre halo scratch record width");
     }
@@ -417,6 +419,9 @@ class CenterMagnetizationHalo {
   MPI_Comm communicator_;
   long mesh_version_;
   bool with_support_mask_;
+  // Strict comoving preparations also reduce (mass, momentum[3]); their
+  // largest stride relay still has six values. GC-only plans keep triples.
+  bool with_four_values_;
   std::array<double, 3> lower_, upper_, width_;
   Key domain_cells_;
   std::vector<Block*> physical_blocks_;

@@ -1129,6 +1129,10 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
 
 #if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   namespace BoundaryDiagnostics=PIC::FieldSolver::Electromagnetic::ECSIM::BoundaryDiagnostics;
+  // Sample the completed midpoint rotation with the fields actually gathered
+  // above, before particle exchange changes the source-cell membership.
+  if (BoundaryDiagnostics::ObserveFullOrbitForce)
+    BoundaryDiagnostics::ObserveFullOrbitForce(ptr,spec,xInit,vInit,vFinal,E,B,QdT_over_m,startNode);
   if (BoundaryDiagnostics::ObservePush!=nullptr) {
     // The deposited full-orbit response multiplies the midpoint velocity
     // v_bar=(v^n+v^{n+1})/2 by q, marker weight and old-position CIC weights.

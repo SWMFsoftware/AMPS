@@ -10,6 +10,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "solenoidal_current.h"
+
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent {
 // Use the same time staggering as the native full-orbit deposit. Marker p
 // contributes at X_p^(n+1/2) with laboratory velocity v_p^n. With W_gp the
@@ -34,7 +36,7 @@ unsigned long long haloBuilds=0;
 }
 
 bool NormalizedDrift() {
-  return mode==Mode::SupportNormalized || mode==Mode::Advective;
+  return mode==Mode::SupportNormalized || mode==Mode::Advective || mode==Mode::Solenoidal;
 }
 
 bool UsesSupportMask() {return NormalizedDrift() || mode==Mode::ZeroFilled;}
@@ -69,6 +71,7 @@ struct Site {
 // Storage scales with locally owned blocks and one layer of replicas.
 struct Brick {
   Block* block;
+  Vector curlScale; // h_min/h_d for the uniform periodic block geometry
   double volume; // solver volume, cm^3 in SI, code volume in NORM
   std::vector<Site*> index;
   Site*& at(int i,int j,int k) {
@@ -95,14 +98,18 @@ struct MeshPlan {
   decltype(Mesh::mesh) tree=Mesh::mesh;
   decltype(Mesh::mesh->nMeshModificationCounter) version=Mesh::mesh->nMeshModificationCounter;
 
-  explicit MeshPlan(bool sparse):halo(MPI_GLOBAL_COMMUNICATOR,sparse),
+  explicit MeshPlan(bool sparse):halo(MPI_GLOBAL_COMMUNICATOR,sparse,true),
       halo_workspace(halo.MakeWorkspace()) {
     for (auto* block:halo.PhysicalBlocks()) {
       const int count[]={nx,ny,nz};
       double volume=1;
       for (int d=0;d<3;++d) volume*=(block->xmax[d]-block->xmin[d])*length_conv/count[d];
       if (!(volume>0) || !std::isfinite(volume)) Fail("ECSIM comoving current: invalid cell volume");
-      bricks.push_back({block,volume,std::vector<Site*>((nx+2)*(ny+2)*(nz+2))});
+      Vector spacing;
+      for (int d=0;d<3;++d) spacing[d]=(block->xmax[d]-block->xmin[d])/count[d];
+      const double shortest=*std::min_element(spacing.begin(),spacing.end());
+      for (double& value:spacing) value=shortest/value;
+      bricks.push_back({block,spacing,volume,std::vector<Site*>((nx+2)*(ny+2)*(nz+2))});
       auto& b=bricks.back();
       for (int k=-1;k<=nz;++k) for (int j=-1;j<=ny;++j) for (int i=-1;i<=nx;++i) {
         auto* center=block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
@@ -203,7 +210,10 @@ struct MeshPlan {
         for (int d=0;d<3;++d) c[a]->work[d+1]+=m*(length_conv*v[d]);
       }
     });
-    exchangeWork(6,true);
+    // The additive reduction and owner publication need exactly rho_m and
+    // the three components of momentum. The two stride-relay scratch slots
+    // have no contribution at this stage. Keep the same sender and sum order.
+    exchangeWork(4,true);
     const bool sparse=UsesSupportMask();
     // The velocity is mass-weighted across charged species. chi describes
     // occupancy, not charge sign: a locally neutral plasma can carry mass
@@ -264,7 +274,7 @@ struct MeshPlan {
       }
     });
     exchangeWork(3,true);
-    if (mode==Mode::Advective) {
+    if (mode==Mode::Advective || mode==Mode::Solenoidal) {
       // Let P = Jhat_lab - Jshift, the explicit rotated peculiar current,
       // in Gaussian current density units. Jshift uses the same gather,
       // gyro-rotation and charge scatter as Jhat_lab above. With S the
@@ -285,13 +295,32 @@ struct MeshPlan {
         for (int d=0;d<3;++d) s.delta[d]=s.field[d]=lab[d]-s.work[d];
       });
       forwardField(3);
-      smooth(1,3);
+      if (mode==Mode::Solenoidal) {
+        // With P on corners, C P lives on physical centres. Publish it
+        // before the adjoint C* reads neighbouring centres. D C*=0 on this
+        // uniform periodic grid. Applying a position-dependent mask AFTER
+        // the adjoint would destroy that identity. A completely dry stencil
+        // already has P=0. Neither this term nor the binomial arm changes M.
+        owners([](Brick& b,int i,int j,int k,Site& s) {
+          s.magnetic=ScaledStaggeredCurl(b.curlScale,true,[&](const auto& off)->const auto& {
+            return b.at(i+off[0],j+off[1],k+off[2])->field;
+          });
+        });
+        forward(&Site::magnetic);
+        owners([](Brick& b,int i,int j,int k,Site& s) {
+          const auto curl=ScaledStaggeredCurl(b.curlScale,false,[&](const auto& off)->const auto& {
+            return b.at(i+off[0],j+off[1],k+off[2])->magnetic;
+          });
+          for (int d=0;d<3;++d) s.field[d]=-0.25*curl[d];
+        });
+      }
+      else smooth(1,3);
       owners([](Brick& b,int i,int j,int k,Site& s) {
         const double* lab=b.electric(i,j,k)+JxOffsetIndex;
         for (int d=0;d<3;++d) {
           // F(chi)=0 designates a laboratory row. RecordWork reads the
           // actual representable change applied in the solver's units.
-          const double correction=s.field[3]>0 ? s.field[d]-s.delta[d] : 0.;
+          const double correction=mode==Mode::Solenoidal ? s.field[d] : s.field[3]>0 ? s.field[d]-s.delta[d] : 0.;
           s.field[d]=lab[d]+correction;
           s.work[d]=s.field[d]-lab[d];
           if (!std::isfinite(s.work[d])) Fail("ECSIM advective current: nonfinite corrected source");
@@ -370,6 +399,7 @@ const char* Name(Mode selection) {
     case Mode::ZeroFilled: return "zero-filled";
     case Mode::SupportNormalized: return "support-normalized";
     case Mode::Advective: return "advective";
+    case Mode::Solenoidal: return "solenoidal";
   }
   Fail("ECSIM current: invalid selection");
 }
@@ -380,7 +410,7 @@ void Configure(Mode selection) {
   int value=static_cast<int>(selection),lo,hi;
   MPI_Allreduce(&value,&lo,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(&value,&hi,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  if (started || lo!=hi || value<int(Mode::Laboratory) || value>int(Mode::Advective))
+  if (started || lo!=hi || value<int(Mode::Laboratory) || value>int(Mode::Solenoidal))
     Fail("ECSIM comoving current: configure one agreed mode before the first solve");
   mode=selection;
 }

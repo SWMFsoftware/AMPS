@@ -338,3 +338,5 @@ lexicographic order with x varying fastest. An unrefined construction with
 `--amr-mesh-only-flat-control` must terminate with `mesh-only: declared
 refinement levels absent`. The existing `--amr-probe` separately tests a
 solver refusal on this mesh.
+
+The full-orbit current estimator uses the centre halo to transport mass and the three laboratory momentum components. To verify the four-double record, run the signed taper/shear `--advective-only` nightly under the existing PMPI tracer on each of the two builds. Also run `--fo-charge-advection full moving 2 --first-solve` with `AMPS_SCREEN_CURRENT_ESTIMATOR=local-smoothed` in `strict-1r` and `strict-4r` subdirectories under each output. Use the same ranks and one thread per rank. Run `python3 profile/compare_momentum.py BEFORE AFTER` from this directory. The comparison checks the physical owner records byte for byte and every peer's send and receive counts, including both prepares and every unaffected collective. Report interrank bytes per prepare from the four-rank trace. A single-rank run exercises the same layout through self copies.

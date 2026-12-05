@@ -14,13 +14,18 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent {
 //   ZeroFilled        the same formula with an empty-node velocity of zero.
 //   SupportNormalized the same formula with U = F(chi*u)/F(chi).
 //   Advective         Jhat_lab + (S-I)(Jhat_lab-Jshift), using that normalized U.
+//   Solenoidal        Jhat_lab - h_min² curl* curl(Jhat_lab-Jshift)/4.
+//                     The staggered curl correction has zero discrete divergence.
 // F estimates bulk velocity from several binomial passes; S smooths the
 // peculiar current in a single stride-one pass per axis. E_m=-U cross B_g/c.
 // Jshift is a rotated particle deposit of gathered U, in current-density
-// units. For the three sparse modes, zero convolved support selects the
-// laboratory row. Only the configured periodic full-orbit host path constructs
+// units. ZeroFilled, SupportNormalized and Advective use a laboratory row
+// at zero convolved support. Solenoidal computes its curl on the entire
+// periodic lattice. Multiplying the finished correction by a local occupancy
+// mask would give it a divergence at the edge of the mask. Only the
+// configured periodic full-orbit host path constructs
 // these scratch fields. See SETTINGS.md for the collective startup examples.
-enum class Mode { Laboratory, LocalSmoothed, ZeroFilled, SupportNormalized, Advective };
+enum class Mode { Laboratory, LocalSmoothed, ZeroFilled, SupportNormalized, Advective, Solenoidal };
 void Configure(Mode selection);
 bool Enabled();
 Mode Selection();

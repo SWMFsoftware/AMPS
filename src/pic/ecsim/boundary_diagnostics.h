@@ -86,6 +86,14 @@ enum class PushKind { GuidingCenter, FullOrbit };
 using PushObserver = void (*)(std::uint64_t deposit,PushKind kind,long int ptr,int species,
     const double *x,const double *midpointVelocity,const cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* block);
 extern PushObserver ObservePush;
+// Read-only host witness of the full-orbit step before any boundary action.
+// Use the actual gathered fields, endpoints and signed q*dt/m from this push.
+// The mover uses dv = (q*dt/m)(E + v_mid x B) in its own velocity/field
+// conventions. In particular there is no second unit conversion in observers.
+using FullOrbitForceObserver = void (*)(long int ptr,int species,const double* x,
+    const double* oldV,const double* newV,const double* E,const double* B,double qdtOverM,
+    const cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* block);
+inline FullOrbitForceObserver ObserveFullOrbitForce=nullptr;
 // Successful GC responses already contain the signed phase-space Jacobian
 // and |B| at the actual gather. An opt-in host observer can sample their
 // ratio without another interpolation, field exchange, or particle update.

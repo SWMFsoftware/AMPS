@@ -27,7 +27,11 @@ def directory(root, seed, frame, arm):
     return root / str(seed) / (label(frame, 0) + '-' + arm)
 
 
-def launch(binary, out, revision, jobs, cell_energy=False):
+PUSH_CARD = HERE.parent / 'FO_PUSH_CURRENT.md'
+PUSH_CASES = CASES + [(seed, frame, 'solenoidal') for seed, frame, arm in CASES if arm == ARMS[0]]
+
+
+def launch(binary, out, revision, jobs, cell_energy=False, push_energy=False):
     """Use one executable and independent private MPI directories. Removing
     inherited screen switches prevents a filter or estimator from silently
     changing a sibling case. --jobs controls simultaneous four-rank runs.
@@ -35,14 +39,22 @@ def launch(binary, out, revision, jobs, cell_energy=False):
     if jobs < 1:
         raise ValueError('expected a positive number of local workers')
     out.mkdir()
+    cases = PUSH_CASES if push_energy else CASES
+    schema = "AS_WIND_WORK_1"
+    if cell_energy:
+        schema = "AS_WIND_CELL_1"
+    if push_energy:
+        schema = "AS_WIND_PUSH_1"
     hashes = {}
     for seed, frames in [(101, FRAMES), (203, ('moving',))]:
         folder = out / str(seed)
         folder.mkdir()
-        write_inputs(folder, seed, (0,), frames, 'AS_WIND_CELL_1' if cell_energy else 'AS_WIND_WORK_1')
+        write_inputs(folder, seed, (0,), frames, schema)
         hashes[str(seed)] = sha(folder / 'predictions.json')
-    plan = dict(cases=CASES, binary=sha(binary), revision=revision, contract=sha(CARD), predictions=hashes)
-    if cell_energy:
+    plan = dict(cases=cases, binary=sha(binary), revision=revision, contract=sha(CARD), predictions=hashes)
+    if push_energy:
+        plan['push_contract'] = sha(PUSH_CARD)
+    if cell_energy or push_energy:
         plan['cell_contract'] = sha(CELL_CARD)
     write_json(out/'plan.json', plan)
 
@@ -57,7 +69,7 @@ def launch(binary, out, revision, jobs, cell_energy=False):
                                '--revision', revision], env=env).returncode
 
     with ThreadPoolExecutor(max_workers=jobs) as workers:
-        return int(any(list(workers.map(run, CASES))))
+        return int(any(list(workers.map(run, cases))))
 
 
 def read_frames(path, shape, steps, *, version=1, columns=16, first=1):

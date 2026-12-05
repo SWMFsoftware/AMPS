@@ -153,7 +153,8 @@ int Run(int argc,char** argv) {
   CheckLongBlockInterpolation();
   Check(FS::theta==.5 && FS::corrCoeff==0 && !FS::DoDivECorrection && FS::E_conv==1 && FS::B_conv==1 &&
         _PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ &&
-        (Current::Selection()==Current::Mode::Laboratory || Current::Selection()==Current::Mode::Advective),
+        (Current::Selection()==Current::Mode::Laboratory || Current::Selection()==Current::Mode::Advective ||
+         Current::Selection()==Current::Mode::Solenoidal),
         "refinement: wrong field configuration");
   FS::LinearSolverSettings.Tol=5e-13;
   FS::LinearSolverSettings.MaxIterPerCall=200;
