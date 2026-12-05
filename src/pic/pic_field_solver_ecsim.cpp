@@ -6633,9 +6633,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateB() {
                                 +cache.coeff4[1]*(Ex[ii][1][jj] - Ex[ii][0][jj]);
       }
 
-      // The lagged EMF enters Faraday as dB_u=-c*dt*C E_u in Gaussian
-      // magnetic units. The electric RHS already sampled theta*dB_u
-      // through its existing curl-B support. Particle gathers retain E_theta.
+      // Add the same EMF used by the coupled equations exactly once.
+      // The lagged option supplies a frozen RHS, the midpoint option
+      // recovers E_u from solved Ampere. Particles gather E_theta.
       if (applyMagneticDiffusion) {
         const auto& increment=MagneticDiffusion::Increment(CenterNode);
         for (int d=0;d<3;++d) tempB[d]+=increment[d];
@@ -7945,6 +7945,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   }
 
   Solver->UpdateMatrixNonZeroCoefficients(UpdateMatrixElement);
+  if (MagneticDiffusion::IsMidpoint()) MagneticDiffusion::TransformMidpointRhs();
   ECSIM_OBSERVE_BOUNDARY(AfterAssembly);
 
   CumulativeTiming::SolveTime.Start();
@@ -7960,6 +7961,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   //  Solver->Solve(SetInitialGuess,ProcessFinalSolution,PIC::CPLR::FLUID::EFieldTol,PIC::CPLR::FLUID::EFieldIter,PackBlockData_E,UnpackBlockData_E);
   //plus the read-only residual evaluation.
   SolveFieldLinearSystem();
+  if (MagneticDiffusion::IsMidpoint()) MagneticDiffusion::RecoverMidpointEMF();
   if (ComovingCurrent::Enabled()) ComovingCurrent::RecordWork();
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
   if (SpatialFilter::IsEnabled()) SpatialFilter::AfterSolve();
@@ -8436,6 +8438,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::output::PrintCornerNodeData(FILE*
 void PIC::FieldSolver::Electromagnetic::ECSIM::matvec(double* VecIn, double * VecOut, int n){
   CumulativeTiming::TotalMatvecTime.Start();
   Solver->MultiplyVector(VecOut,VecIn,n);
+  if (MagneticDiffusion::IsMidpoint()) MagneticDiffusion::AddMidpointAction(VecIn,VecOut,n);
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
   if (SpatialFilter::IsEnabled()) SpatialFilter::AddMassAction(VecIn,VecOut,n);
 #endif

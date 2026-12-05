@@ -2670,3 +2670,35 @@ python3 -B -m unittest discover -s "$oracle" -p 'test*.py'
 The force hook is available in the host build with GC diagnostics compiled in. Select full-orbit runtime treatment for both species in this experiment. The nine wind cases share the original 64 markers per species per cell, four ranks, time interval and independent field residual certificate. The inputs select the advective, local-smoothed and experimental solenoidal current for moving seeds 101/203 and rest seed 101. Each per-case `*-push.npy` contains signed NORM energy increments indexed by completed push (1–32), species (electron, ion), term (electric, magnetic, regrouping) and direction (parallel, transverse sum). `sw1-push-energy.bin` is the native-endian, seven-word version-3 stream, with a per-frame integer step and one 45-double row per physical cell. Each species contributes a 22-double source-cohort record. The last column must contain one owner. The independently measured destination moments and spectral work are in the existing cell and spectral files.
 
 The scorer verifies the identity on each species and projection, the warm starting-state moments and physical receipts inherited from its parent tests, and the six original terminal outcomes. The paired cold runs score each edge and the complex fundamental in both time windows, including continuum reference uncertainty. Exit status 1 denotes a completed physical comparison with an unmet limit. Status 2 denotes inconsistent or incomplete evidence. [Frozen test card](FO_PUSH_CURRENT.md) · [Numerical settings and interpretation](../../src/pic/ecsim/SETTINGS.md#solenoidal-full-orbit-current-experiment)
+
+### Exact midpoint magnetic diffusion
+
+Use the NORM full-orbit deck `input/test/fo-application-screen-norm.input`.
+Run in fresh directories with an absolute executable path, one OpenMP
+thread per rank, and the same binary on both layouts. The scorer reads
+the production owner fields and solves the independent six-component
+Fourier system. Its exit codes are 0 for PASS, 1 for FAIL and 2 for ERROR.
+For example, from the AMPS root with `binary` and a new `out` set to
+absolute paths:
+
+```bash
+oracle="$PWD/test/srcGCUniformOscillation/oracle"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for ranks in 1 4; do
+  for case in off gain midpoint-zero midpoint-gain midpoint-constant midpoint-null midpoint-mixed midpoint-history midpoint-loaded; do
+    run="$out/$ranks-$case"
+    mkdir -p "$run"
+    (cd "$run" && mpiexec -n "$ranks" "$binary" --fo-magnetic-diffusion "$case" >run.log 2>&1) || exit 2
+    if [[ $case == midpoint-* ]]; then
+      python3 -B "$oracle/fo_midpoint_diffusion.py" "$run" "${case#midpoint-}" "$ranks" --native "$out/$ranks-off" || exit $?
+    else
+      python3 -B "$oracle/fo_magnetic_diffusion.py" "$run" "$case" "$ranks" NORM || exit $?
+    fi
+  done
+done
+```
+
+The loaded case deposits one stationary ion/electron pair per cell in a
+guide field. Its consistent mass tensor and the electromagnetic curl
+operator do not commute. The history case advances two vacuum steps.
+[Fixtures, tolerances and failure controls](FO_MAGNETIC_DIFFUSION.md) · [Production equations and configuration](../../src/pic/ecsim/MAGNETIC_DIFFUSION.md)

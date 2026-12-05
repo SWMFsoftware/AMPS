@@ -1,5 +1,6 @@
 #include "magnetic_diffusion.h"
 #include "gc_center_halo.h"
+#include "solenoidal_current.h"
 #include "comoving_current.h"
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
 #include "spatial_filter.h"
@@ -136,6 +137,148 @@ struct Builder {
   }
 };
 std::unique_ptr<Builder> builder;
+// The native matrix applies A=H+s²L, H=I+gM, g=4 pi theta dt,
+// s=theta c dt and L=C†C. Apply beta L H to each Krylov vector using
+// successive compact halo stencils. No inverse or wider matrix row is
+// stored. Only this opt-in mode allocates the additional field vectors.
+struct MidpointPlan {
+  Builder& mesh;
+  struct Point {
+    Block* block;
+    Index index;
+    Vector inverseWidth;
+    const double* electric;
+    Values* site;
+  };
+  std::vector<Point> points; // indexed exactly like the solver's corner triples
+  std::unordered_map<Center*,Vector> trial;
+  double kappa=0;
+
+  explicit MidpointPlan(Builder& geometry):mesh(geometry) {
+    for (const auto& item:mesh.sites) trial.try_emplace(item.first);
+    points.resize(Solver->MatrixRowTableLength/3);
+    std::size_t owners=0;
+    double least=std::numeric_limits<double>::infinity(),greatest=0.;
+    mesh.Owners([&](Block* n,const Index& x,const Vector& h,Values& v) {
+      auto* corner=n->block->GetCornerNode(_getCornerNodeLocalNumber(x[0],x[1],x[2]));
+      const int id=corner->LinearSolverUnknownVectorIndex;
+      if (id<0 || std::size_t(id)>=points.size() || points[id].site)
+        Fail("ECSIM midpoint EMF: missing or duplicate periodic solver owner");
+      for (int d=0;d<3;++d) {
+        auto* row=Solver->MatrixRowTable[3*id+d];
+        if (row->CornerNode!=corner || row->iVar!=d)
+          Fail("ECSIM midpoint EMF: solver component ordering mismatch");
+      }
+      // A scalar kappa is essential to commute C† past I+s*kappa*C*C†.
+      // Geometry is uniform by the centre halo contract. Test all axes
+      // using relative roundoff, including the exactly-zero control.
+      for (int d=0;d<3;++d) {
+        const double other=speed[d]*h[d]/2;
+        if (!std::isfinite(other)) Fail("ECSIM midpoint EMF: nonfinite diffusivity");
+        least=std::min(least,other);
+        greatest=std::max(greatest,other);
+      }
+      auto* base=corner->GetAssociatedDataBufferPointer()+CPLR::DATAFILE::Offset::ElectricField.RelativeOffset;
+      points[id]={n,x,{1/h[0],1/h[1],1/h[2]},reinterpret_cast<const double*>(base),&v};
+      ++owners;
+    });
+    // Set one bit-identical scalar on all ranks, including empty ranks.
+    // Independently rounded block widths can differ in their last bit.
+    MPI_Allreduce(MPI_IN_PLACE,&least,1,MPI_DOUBLE,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+    MPI_Allreduce(MPI_IN_PLACE,&greatest,1,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    if (!std::isfinite(least) || greatest-least>64*std::numeric_limits<double>::epsilon()*greatest)
+      Fail("ECSIM midpoint EMF: require equal a_d*h_d on all axes and owners");
+    kappa=greatest;
+    if (3*owners!=std::size_t(Solver->MatrixRowTableLength))
+      Fail("ECSIM midpoint EMF: row count differs from physical ownership");
+  }
+
+  // Scatter a solver vector into co-indexed centre scratch, publish only its
+  // three physical components and apply the *deposited* 27-block mass row.
+  // Offsets {0,-1,+1} are the native mass table order on each axis. The
+  // tensor can be nonsymmetric in a magnetized plasma; keep its row/column
+  // ordering and use the full consistent shape, including cross-rank donors.
+  template<class Read,class Store> void MassProduct(Read read,Store store) {
+    for (std::size_t i=0;i<points.size();++i) {
+      const auto& p=points[i];
+      trial.at(At(p.block,p.index))=read(i,p);
+    }
+    mesh.halo.ExchangeValues(3,false,[&](Center* c){return trial.at(c).data();});
+    constexpr int offset[]={0,-1,1};
+    for (const auto& p:points) {
+      const double* mass=p.electric+CurrentEOffset/sizeof(double)+MassMatrixOffsetIndex;
+      Vector mv{};
+      for (int k=0;k<3;++k) for (int j=0;j<3;++j) for (int i=0;i<3;++i) {
+        Index x{p.index[0]+offset[i],p.index[1]+offset[j],p.index[2]+offset[k]};
+        const auto& value=trial.at(At(p.block,x));
+        for (int d=0;d<3;++d) for (int q=0;q<3;++q)
+          mv[d]+=mass[MassMatrixOffsetTable[d][27*q+i+3*j+9*k]]*value[q];
+      }
+      store(p,trial.at(At(p.block,p.index)),mv);
+    }
+  }
+
+  void Curl(Vector Values::*source,Vector Values::*dest,bool toCenter) {
+    mesh.Forward(source);
+    for (const auto& p:points) {
+      p.site->*dest=ComovingCurrent::ScaledStaggeredCurl(p.inverseWidth,toCenter,[&](const Index& off)->const Vector& {
+        Index x{p.index[0]+off[0],p.index[1]+off[1],p.index[2]+off[2]};
+        return mesh.sites.at(At(p.block,x)).*source;
+      });
+    }
+  }
+  // E_u and dB_u buffers serve as curl scratch until Recover. Each pass
+  // finishes on all local owners before its output is published to peers.
+  void CurlCurl() {
+    Curl(&Values::emf,&Values::increment,true);
+    Curl(&Values::increment,&Values::emf,false);
+  }
+  Vector Electric(const Point& p,int byteOffset) const {
+    const auto* e=p.electric+byteOffset/sizeof(double);
+    return {E_conv*e[0],E_conv*e[1],E_conv*e[2]};
+  }
+  void Source(bool recover) {
+    const double g=4*Pi*theta*dtTotal,s=theta*LightSpeed*dtTotal;
+    MassProduct([&](std::size_t,const Point& p){return Electric(p,recover ? OffsetE_HalfTimeStep : CurrentEOffset);},
+      [&](const Point& p,const Vector& e,const Vector& me) {
+        const auto old=Electric(p,CurrentEOffset);
+        const double* j=p.electric+CurrentEOffset/sizeof(double)+JxOffsetIndex;
+        for (int d=0;d<3;++d) {
+          // In Gaussian solver units f=E^n-g Jhat. The extra increment
+          // RHS is beta L (f-H E^n). After solving, Ampere yields
+          // E_u=(kappa/s)(H E_theta-f). The physical mover uses E_theta.
+          const double current=g*(j[d]+me[d]);
+          p.site->emf[d]=recover ? kappa/s*((e[d]-old[d])+current) : -current;
+        }
+      });
+    if (recover) {
+      Curl(&Values::emf,&Values::increment,true);
+      for (auto& p:points) for (double& value:p.site->increment) {
+        value*=-LightSpeed*dtTotal;
+        if (!std::isfinite(value)) Fail("ECSIM midpoint EMF: nonfinite recovered Faraday increment");
+      }
+      mesh.Forward(&Values::increment);
+    }
+    else {
+      CurlCurl();
+      for (std::size_t i=0;i<points.size();++i) for (int d=0;d<3;++d)
+        Solver->MatrixRowTable[3*i+d]->Rhs+=s*kappa*points[i].site->emf[d];
+    }
+  }
+  void Action(const double* in,double* out,int length) {
+    if (length!=Solver->MatrixRowTableLength) Fail("ECSIM midpoint EMF: Krylov length mismatch");
+    const double g=4*Pi*theta*dtTotal,beta=theta*LightSpeed*dtTotal*kappa;
+    MassProduct([&](std::size_t i,const Point&){return Vector{in[3*i],in[3*i+1],in[3*i+2]};},
+      [&](const Point& p,const Vector& x,const Vector& mx) {
+        for (int d=0;d<3;++d) p.site->emf[d]=x[d]+g*mx[d];
+      });
+    CurlCurl();
+    for (std::size_t i=0;i<points.size();++i) for (int d=0;d<3;++d)
+      out[3*i+d]+=beta*points[i].site->emf[d];
+  }
+};
+std::unique_ptr<MidpointPlan> midpoint;
+
 #endif
 }
 
@@ -147,14 +290,16 @@ void Configure(Reconstruction method,const Vector& fraction) {
   for (double v:settings) if (!std::isfinite(v)) Fail("ECSIM magnetic diffusion: nonfinite configuration");
   MPI_Allreduce(settings,lo,4,MPI_DOUBLE,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(settings,hi,4,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  if (started || mode<0 || mode>int(Reconstruction::Minmod) || !std::equal(lo,lo+4,hi) ||
+  if (started || mode<0 || mode>int(Reconstruction::MidpointConstant) || !std::equal(lo,lo+4,hi) ||
       *std::min_element(fraction.begin(),fraction.end())<0)
     Fail("ECSIM magnetic diffusion: require a common valid startup configuration");
   selected=method;
   speed=fraction;
 }
 bool Enabled() {return selected!=Reconstruction::Off;}
+bool IsMidpoint() {return selected==Reconstruction::MidpointConstant;}
 const char* Name() {
+  if (IsMidpoint()) return "midpoint-constant";
   if (!Enabled()) return "off";
   return selected==Reconstruction::Minmod ? "lagged-minmod" : "lagged-constant";
 }
@@ -183,10 +328,44 @@ void Prepare() {
   int rebuild=!builder || builder->tree!=Mesh::mesh || builder->generation!=Mesh::mesh->nMeshModificationCounter;
   MPI_Allreduce(MPI_IN_PLACE,&rebuild,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
   if (rebuild) builder=std::make_unique<Builder>();
-  builder->Build();
-  frozen=true;
+  if (IsMidpoint()) {
+    if (rebuild || !midpoint) midpoint=std::make_unique<MidpointPlan>(*builder);
+    builder->Owners([&](Block* n,const Index& x,const Vector&,Values& v) {
+      const auto* b=Magnetic(At(n,x));
+      for (int d=0;d<3;++d) {
+        v.oldB[d]=B_conv*b[d];
+        if (!std::isfinite(v.oldB[d])) Fail("ECSIM midpoint EMF: nonfinite B on owner");
+      }
+    });
+    frozen=false; // ready for Faraday only after recovery from the solved E_theta
+  } else {
+    builder->Build();
+    frozen=true;
+  }
 #else
   Fail("ECSIM magnetic diffusion: require a 3-D uniform periodic host ECSIM build");
+#endif
+}
+void TransformMidpointRhs() {
+#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_ && _CUDA_MODE_ != _ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  midpoint->Source(false);
+#else
+  Fail("ECSIM midpoint EMF: unsupported build");
+#endif
+}
+void AddMidpointAction(const double* input,double* output,int length) {
+#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_ && _CUDA_MODE_ != _ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  midpoint->Action(input,output,length);
+#else
+  Fail("ECSIM midpoint EMF: unsupported build");
+#endif
+}
+void RecoverMidpointEMF() {
+#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_ && _CUDA_MODE_ != _ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  midpoint->Source(true);
+  frozen=true;
+#else
+  Fail("ECSIM midpoint EMF: unsupported build");
 #endif
 }
 void RequireFrozen() {
@@ -224,7 +403,7 @@ void RecordWork() {
   work={sum[0],sum[1]};
   frozen=false;
   if (PIC::ThisThread==0) std::printf("ECSIM_MAGNETIC_EMF_V1 %s %.17g %.17g %.17g %.21Le %.21Le\n",
-      selected==Reconstruction::Minmod ? "minmod" : "constant",speed[0],speed[1],speed[2],sum[0],sum[1]);
+      IsMidpoint() ? "midpoint-constant" : selected==Reconstruction::Minmod ? "minmod" : "constant",speed[0],speed[1],speed[2],sum[0],sum[1]);
 #endif
 }
 Work LastWork() {return work;}

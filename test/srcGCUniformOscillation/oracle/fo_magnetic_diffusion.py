@@ -108,6 +108,16 @@ def reference(kind, *, omit_rhs=False, reverse=False):
     return (emf, inv(em), enew, bnew), work, energy
 
 
+def read_fields(path, ranks, prefix="magnetic-fields-"):
+    data = np.concatenate([np.fromfile(path/f"{prefix}{i}.bin").reshape(-1, 15) for i in range(ranks)])
+    if not np.isfinite(data).all() or not np.array_equal(data[:, :3], data[:, :3].astype(int)):
+        raise ValueError("nonfinite output or nonintegral coordinate")
+    indices = np.ravel_multi_index(data[:, :3].astype(int).T, SHAPE)
+    if not np.array_equal(np.sort(indices), np.arange(np.prod(SHAPE))):
+        raise ValueError("owner lattice has duplicates or holes")
+    return np.split(data[np.argsort(indices), 3:].reshape(SHAPE+(12,)), 4, axis=-1)
+
+
 def score(path, kind, ranks, units):
     lines = (path/"run.log").read_text().splitlines()
     receipt, = [l.split() for l in lines if l.startswith("FO_MAGNETIC_V1 ")]
@@ -128,13 +138,7 @@ def score(path, kind, ranks, units):
             raise ValueError("missing or wrong EMF method/speeds")
     elif diagnostics:
         raise ValueError("native control executed EMF")
-    data = np.concatenate([np.fromfile(path/f"magnetic-fields-{i}.bin").reshape(-1, 15) for i in range(ranks)])
-    if not np.isfinite(data).all() or not np.array_equal(data[:, :3], data[:, :3].astype(int)):
-        raise ValueError("nonfinite output or nonintegral coordinate")
-    indices = np.ravel_multi_index(data[:, :3].astype(int).T, SHAPE)
-    if not np.array_equal(np.sort(indices), np.arange(np.prod(SHAPE))):
-        raise ValueError("owner lattice has duplicates or holes")
-    actual = np.split(data[np.argsort(indices), 3:].reshape(SHAPE+(12,)), 4, axis=-1)
+    actual = read_fields(path, ranks)
     wanted, work, _ = reference(kind)
     maxima = dict(zip(("emf", "Etheta", "Enew", "Bnew"),
                       (float(np.max(np.abs(a-b))) for a,b in zip(actual, wanted))))

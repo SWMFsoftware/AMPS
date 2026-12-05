@@ -296,7 +296,7 @@ double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs(int iVar,
 
   double res = 0.0;
 
-  if (MagneticDiffusion::Enabled()) {
+  if (MagneticDiffusion::Enabled() && !MagneticDiffusion::IsMidpoint()) {
     // The eliminated Ampere RHS needs s*C^dagger(B^n-s*C E_u),
     // s=theta*c*dt. Each native centre coefficient already carries B_conv.
     // dB_u is Gaussian; adding theta*dB_u/B_conv to this magnetic sample

@@ -1,6 +1,6 @@
-// Periodic corner-to-centre curl and its volume adjoint for the optional
-// full-orbit current experiment. Values are dimensionless h_min times the
-// differential curl; scale[d]=h_min/h_d on a uniform Cartesian lattice.
+// Periodic corner-to-centre curl and its volume adjoint. Pass scale[d]=1/h_d
+// for the dimensional magnetic midpoint operator, or h_min/h_d to obtain
+// h_min times the curl for the dimensionless full-orbit current correction.
 // Applying this routine twice maps corner -> centre -> corner, using the
 // same transverse averages as the ECSIM second-order staggered curls.
 #pragma once

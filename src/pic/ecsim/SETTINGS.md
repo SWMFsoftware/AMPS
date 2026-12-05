@@ -1747,3 +1747,33 @@ The periodic instrumented NORM driver accepts the `AS_WIND_PUSH_1` packet on its
 For each particle the midpoint equation in the mover's units gives `dv_E = (q dt/m) E` and `dv_B = (q dt/m) v_mid × B`. For either force, work into the velocity spread of an incoming cell is the sum of `m (v_mid − u_mid) · dv_force` over its particles, where the midpoint cell mean uses the same represented masses. Regrouping at fixed outgoing velocities adds the difference between the old groups' outgoing mean-flow energy and the new groups' mean-flow energy. These three terms sum to the measured change in within-cell kinetic energy. Separate projections use the fixed initial B direction and both transverse components. Total magnetic work on an individual particle vanishes even though its directional or within-cell contributions can be nonzero. Positive regrouping measures mixing under the mesh-cell partition, which can occur through ballistic motion. [Fixture, commands and outputs](../../../test/srcGCUniformOscillation/README.md#full-orbit-force-and-sparse-current-experiment)
 
 In the two 32-step moving SW-1 runs the solenoidal estimator reduced the parallel electron temperature rise to +284.29% and +291.23% from +479.83% and +480.15% with scalar advective smoothing. At rest the same setting gave −6.68%. All three results exceed the allowed 5% temperature change. At the cold sparse edge it also exceeded the 1% second-window limit at `h=1/4`, with errors of 2.72% moving and 19.45% at rest. Keep this setting experimental. All nine warm force ledgers closed, including runs that failed the temperature screen. [Run-by-run temperatures, edge errors and force contributions](../../../test_output/gc_pic/fo-push-current.UKtoiLGt/README.md)
+
+### Constant-coefficient midpoint magnetic diffusion
+
+A uniform periodic full-orbit application can enable the exact midpoint
+magnetic EMF after MPI initialization and before the first ECSIM solve:
+
+```cpp
+namespace MD = PIC::FieldSolver::Electromagnetic::ECSIM::MagneticDiffusion;
+MD::Configure(MD::Reconstruction::MidpointConstant, {0.125, 0.125, 0.125});
+```
+
+Include `ecsim/magnetic_diffusion.h` and call this on all ranks. On a cubic
+grid of solver width h, these dimensionless speed fractions give κ=h/16.
+For rectangular cells set each fraction to 2κ/h_d. Use the NEW compact
+81-entry assembly, midpoint θ=1/2, direct laboratory current, centre B,
+uniform periodic host mesh and one global full-orbit Lapenta2017 step.
+Use zero grad-div coefficient and disable particle Gauss correction,
+spatial filtering, internal bodies and coupling. The first-solve receipt
+identifies `magnetic_emf=midpoint-constant`. Passing three zeros retains
+the midpoint code path with zero extra EMF. Ordinary applications start
+with magnetic diffusion off.
+
+The solve uses the consistent deposited particle response and evaluates
+the magnetic curl at the midpoint. For a periodic uniform grid the
+additional energy change is proportional to minus the squared norm of
+that curl. The unchanged spatial curl still has its two-direction Nyquist
+null. A definite work sign does not specify the damping rate of a physical
+wave or the width of a transported front. The available test exercises the
+field solve with vacuum and with a magnetized neutral particle loading.
+[Equations, units and sparse operator](MAGNETIC_DIFFUSION.md#exact-midpoint-emf-on-a-uniform-periodic-lattice) · [Test card](../../../test/srcGCUniformOscillation/FO_MAGNETIC_DIFFUSION.md)

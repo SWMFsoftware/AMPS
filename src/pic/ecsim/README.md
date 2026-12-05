@@ -970,3 +970,8 @@ its adjoint to the rotated peculiar current. The source-cell force observer
 separately attributes the measured velocity spread to the electric impulse,
 magnetic redistribution and particles entering different cells. Select the
 estimator and the diagnostic independently. [Solver settings and discrete equations](SETTINGS.md#solenoidal-full-orbit-current-experiment) · [Linked cold and warm test card](../../../test/srcGCUniformOscillation/FO_PUSH_CURRENT.md)
+
+The full-orbit magnetic-diffusion API also offers a constant-coefficient
+midpoint EMF. Its matrix-free term applies the deposited particle response
+before the two discrete curls. The field update and the signed work use
+one recovered midpoint EMF. [Selection and supported geometry](SETTINGS.md#constant-coefficient-midpoint-magnetic-diffusion) · [Derivation and test](MAGNETIC_DIFFUSION.md#exact-midpoint-emf-on-a-uniform-periodic-lattice)
