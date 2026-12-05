@@ -45,11 +45,13 @@ def cases():
             yield 4,4,q,rank,'taper','moving',arm,sign
 
 
-def launch(binary, directory, case, launcher, binary_hash, contract_hash):
+def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edge_attribution=False):
     grid,time,q,ranks,shape,frame,arm,sign=case
     directory.mkdir()
     cmd=[launcher,'-n',str(ranks),str(binary),'--fo-loading-refinement',
          shape,frame,str(sign),str(grid),str(time),str(q)]
+    if edge_attribution:
+        cmd.append('--edge-attribution')
     env={k:v for k,v in os.environ.items() if not k.startswith('AMPS_SCREEN_')}
     env.update(AMPS_SCREEN_CURRENT_ESTIMATOR=arm,OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')
     write_json(directory/'manifest.json',dict(case=case,command=cmd,binary_sha256=binary_hash,

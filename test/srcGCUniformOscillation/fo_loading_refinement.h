@@ -4,6 +4,8 @@
 // Fourier wavelength, density knots, initial velocities, observation planes
 // and two time intervals are independent of h and dt. Only this test driver
 // uses the small transverse period; the AMPS solve and mover remain 3-D.
+#include "fo_edge_attribution.h"
+
 namespace FullOrbitRefinement {
 using namespace ApplicationScreen;
 namespace Ledger=FullOrbitLedger;
@@ -100,7 +102,8 @@ double CurlAt(const std::vector<double>& b,Index c,int component) {
 
 int Run(int argc,char** argv) {
   PIC::InitMPI();
-  Check(argc==8,"usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature");
+  const bool audit=argc==9 && std::string(argv[8])=="--edge-attribution";
+  Check(argc==8 || audit,"usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature [--edge-attribution]");
   const std::string shape=argv[2],frame=argv[3];
   const int sign=std::stoi(argv[4]),grid=std::stoi(argv[5]),time=std::stoi(argv[6]),q=std::stoi(argv[7]);
   Check((shape=="full" || shape=="taper") && (frame=="rest" || frame=="moving") && std::abs(sign)==1 &&
@@ -118,20 +121,25 @@ int Run(int argc,char** argv) {
   Ledger::SetLaunch(0,false);
   if (!PIC::ThisThread) std::printf("FO_REFINE_V1 %s %s %s %d %d %d %d %d %.17g %.17g\n",
       Current::Name(Current::Selection()),shape.c_str(),frame.c_str(),sign,grid,time,q,PIC::nTotalThreads,h,dt);
+  FullOrbitEdge::Observer observer;
   auto oldB=Magnetic();
   std::vector<double> integral(3*CellCount(),0);
   for(int step=1;step<=2*time;++step) {
+    if (audit) observer.Begin();
     PIC::TimeStep();
     auto next=Magnetic();
+    if (audit) observer.AfterPush(step,oldB,next);
     for(std::size_t i=0;i<next.size();++i) oldB[i]=.5*(oldB[i]+next[i]);
     long double norm[2]{};
     Ledger::VisitReturnedRows(step,[&](const Index& c,int d,double x,double rhs,double r,double err) {
       const long double upper=std::abs(static_cast<long double>(r))+err;
       norm[0]+=upper*upper; norm[1]+=static_cast<long double>(rhs)*rhs;
-      if (c[0]%grid) return;
+      if (!audit && c[0]%grid) return;
       const double current=(CurlAt(oldB,c,d)-(x+r)/(.5*dt))/(4*Pi);
-      integral[3*CellID(c)+d]+=current/time;
+      if (audit) observer.Observe(c,d,current,x,r,err);
+      if (c[0]%grid==0) integral[3*CellID(c)+d]+=current/time;
     });
+    if (audit) observer.Finish(step);
     oldB.swap(next);
     MPI_Allreduce(MPI_IN_PLACE,norm,2,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
     const long double bound=std::sqrt(norm[0])*(1+12*CellCount()*std::numeric_limits<long double>::epsilon());

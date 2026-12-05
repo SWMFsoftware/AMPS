@@ -77,17 +77,24 @@ def rhs(state, dx):
     return out
 
 
-def evolve(shape, frame, level, nx, per_time):
+REFERENCE_LEVELS = ((512,1024),(1024,1024),(2048,1024),(4096,1024),(4096,2048),(4096,4096))
+
+
+def evolve(shape, frame, level, nx, per_time, *, full_profile=False):
     dx,dt=32/nx,1/per_time
     x=np.arange(nx)*dx
     state=initial(x,shape,frame,level)
     start_mass=dx*state[:2].sum(axis=1)
-    current=np.zeros((2,32,3))
+    # A spatial observation is linear in J, including the CIC convolution.
+    # Accumulating J at every fine node once allows any native observation
+    # width after the run without smoothing the density or evolving fields.
+    stride=1 if full_profile else nx//32
+    current=np.zeros((2,nx//stride,3))
     min_density=0.
     gradient_integral=0.
     mass_error=0.
     def sample(s):
-        return np.stack(currents(s[:,::nx//32]),axis=-1)
+        return np.stack(currents(s[:,::stride]),axis=-1)
     # SSPRK(3,3) weights on the three evaluated RHSs are 1/6, 1/6, 2/3.
     # Applying those same weights to current integrates the time observation.
     for i in range(per_time//2):
@@ -104,7 +111,7 @@ def evolve(shape, frame, level, nx, per_time):
 
 
 def reference(shape,frame):
-    levels=[(512,1024),(1024,1024),(2048,1024),(4096,1024),(4096,2048),(4096,4096)]
+    levels=REFERENCE_LEVELS
     solutions=[]
     invariants=[]
     for nx,nt in levels:

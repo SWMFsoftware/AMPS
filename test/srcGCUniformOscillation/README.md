@@ -2517,3 +2517,45 @@ finest sparse edge in both current arms. All full-support observables on
 that mesh passed. The retained packet includes the original invalid-mesh
 pilot, numerical reference histories, case manifests, rank-level interval
 currents and signed-pair scores. [Results and refinement plot](../../test_output/gc_pic/fo-loading-refinement.fW9ohcFK/README.md)
+
+### Signed current attribution at a sparse edge
+
+Use the grid-factor-four executable built by the preceding recipe. The optional final
+`--edge-attribution` argument to `--fo-loading-refinement` enables a read-only
+particle-current scatter on both sides of the normal push. The runner executes
+the four sign/frame combinations for each of the two current laws. Each linked
+step records the midpoint particle current, the explicit correction actually
+applied on that history, the independently measured Maxwell current, and their
+roundoff enclosure. The existing quarter files and solve certificates are also
+written. The independent continuum run evaluates the physical CIC convolution
+at three cell widths. The earlier qualification packet supplies the original
+point reference and the three spatial refinement runs. [Fixture, equations and acceptance](FO_EDGE_ATTRIBUTION.md)
+
+From the AMPS root, with a new output directory and the fine executable in
+`AMPS_FINE_BINARY`, run
+
+```bash
+oracle=test/srcGCUniformOscillation/oracle
+archive=test_output/gc_pic/fo-loading-refinement.fW9ohcFK
+out=$(mktemp -d "$PWD/test_output/gc_pic/fo-edge-attribution.XXXXXXXX")
+mkdir "$out/reference"
+for frame in rest moving; do
+  /usr/bin/python3 "$oracle/fo_edge_attribution.py" reference "$frame" "$out/reference/$frame.json"
+done
+/usr/bin/python3 "$oracle/fo_edge_attribution.py" run "$AMPS_FINE_BINARY" "$out/runs" --jobs 2
+/usr/bin/python3 "$oracle/fo_edge_attribution.py" score "$out/runs" "$out/reference" "$archive" "$out/result.json"
+/usr/bin/python3 -m unittest discover -s "$oracle" -p test_fo_edge_attribution.py -v
+```
+
+The score command reports the attribution and the original physical verdicts
+separately. The raw nine-column binary64 edge rows are ordered as physical x,
+transverse cell indices y and z, Cartesian component, Maxwell current, native
+particle midpoint current, explicit correction, enclosure and absolute closure
+error. Each file belongs to one solve and MPI rank. The scoring script verifies
+physical coverage before sorting. Its signed output vectors are ordered by
+window, edge (15, 17), and Cartesian component.
+
+Eight four-rank attribution runs completed 64 certified solves on 4 December
+2026. The direct advective source accounted for the additional local current
+error in the moving and rest cases. The original sparse-edge qualification
+remains open. [Evidence and signed decomposition](../../test_output/gc_pic/fo-edge-attribution.4TSDXnKx/README.md)

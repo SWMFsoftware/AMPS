@@ -45,6 +45,14 @@ unsigned long long HaloBuildCount();
 // would give the plasma response twice. The pointer is a corner buffer
 // base, and component is 0, 1 or 2 in the solver's Cartesian axes.
 double Explicit(const char* electricBase,int component);
+// Read the *applied* explicit current-density increment on a physical owner
+// after RecordWork and before the next Prepare or any change of mesh. Supply
+// the ElectricField.RelativeOffset base of its canonical lower corner. The
+// work accumulator and this witness use exactly the same rounded difference
+// Jhat_used - Jhat_lab. The end-of-push deposit may already have overwritten
+// Jhat_lab. Subtracting that new deposit from Explicit would mix two steps.
+// Only the prepared source is published to ghost corners. Call this on owners.
+void LastOwnerCorrection(const char* ownerElectricBase,double correction[3]);
 void RecordWork();
 // Signed change of particle plus field energy caused by changing the
 // Maxwell current in the last step (normalized energy or erg in SI).

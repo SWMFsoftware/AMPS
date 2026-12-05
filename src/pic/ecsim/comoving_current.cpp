@@ -439,6 +439,24 @@ double Explicit(const char* electricBase,int component) {
   Fail("ECSIM comoving current: missing prepared RHS corner or component");
 }
 
+void LastOwnerCorrection(const char* ownerElectricBase,double correction[3]) {
+  if (!Enabled()) {
+    std::fill_n(correction,3,0.);
+    return;
+  }
+#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+  if (meshPlan && solveNumber>0 && meshPlan->tree==Mesh::mesh &&
+      meshPlan->version==Mesh::mesh->nMeshModificationCounter) {
+    const auto pos=meshPlan->corners.find(ownerElectricBase);
+    if (pos!=meshPlan->corners.end()) {
+      std::copy_n(pos->second->work.data(),3,correction);
+      return;
+    }
+  }
+#endif
+  Fail("ECSIM comoving current: missing source history on requested owner");
+}
+
 void RecordWork() {
 #if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
   // With midpoint Maxwell and laboratory particles the change attributable
