@@ -25,6 +25,27 @@ def label(frame, level):
     return f"charge-{frame}-{level:+d}"
 
 
+def write_inputs(out, seed, levels, frames, schema):
+    """Generate physical packets from the common SW-1 scales. The schema
+    selects the observer; the charge numerator and velocity seed independently
+    select the initial state. The runner verifies every generated file hash.
+    """
+    base = out / "baseline-packet"
+    freeze(base, 32, seed, 2000)
+    parent = json.loads((base / "predictions.json").read_text())
+    packet = {**parent, "cases": {}}
+    for level, frame in product(levels, frames):
+        cfg = parent["cases"]["smoke-" + frame].copy()
+        header = (base / cfg["params_file"]).read_text().splitlines()[0].split()
+        header[0], header[-1] = schema, "1"
+        name = label(frame, level)
+        path = out / (name + ".params")
+        path.write_text(" ".join(header) + f"\n8 0 0\n{level}\n")
+        packet["cases"][name] = dict(cfg, params_file=path.name, params_sha256=sha(path),
+                                     charge_level=level, modes=[[8, 0, 0]])
+    write_json(out / "predictions.json", packet)
+
+
 def launch(binary, out, revision, jobs):
     """Freeze the existing SW-1 dimensional parameters and a new input schema.
 
@@ -36,20 +57,7 @@ def launch(binary, out, revision, jobs):
     if jobs < 1:
         raise ValueError("expected at least one local worker")
     out.mkdir()
-    base = out / "baseline-packet"
-    freeze(base, 32, 101, 2000)
-    parent = json.loads((base / "predictions.json").read_text())
-    packet = {**parent, "cases": {}}
-    for level, frame in product(LEVELS, FRAMES):
-        cfg = parent["cases"]["smoke-" + frame].copy()
-        header = (base / cfg["params_file"]).read_text().splitlines()[0].split()
-        header[0], header[-1] = "AS_SIGNED_WIND_1", "1"
-        name = label(frame, level)
-        path = out / (name + ".params")
-        path.write_text(" ".join(header) + f"\n8 0 0\n{level}\n")
-        packet["cases"][name] = dict(cfg, params_file=path.name, params_sha256=sha(path),
-                                     charge_level=level, modes=[[8, 0, 0]])
-    write_json(out / "predictions.json", packet)
+    write_inputs(out, 101, LEVELS, FRAMES, "AS_SIGNED_WIND_1")
     write_json(out / "plan.json", dict(binary=sha(binary), revision=revision, cases=CASES,
                contract=sha(CARD), predictions=sha(out / "predictions.json")))
     def one(case):
@@ -149,7 +157,7 @@ def current_defects(ex, field, native, species, increment, dt):
     return used, defects
 
 
-def case_result(folder, plan, case):
+def case_result(folder, plan, case, expected_seed=101):
     from fo_wind_heating import work_rows
     from sw1_orbit_equivalence import components
     level, frame, arm = case
@@ -157,7 +165,7 @@ def case_result(folder, plan, case):
     if (manifest['executable_sha256'] != plan['binary'] or manifest['git_revision'] != plan['revision']
             or manifest['prediction_sha256'] != plan['predictions'] or manifest['case'] != label(frame,level)
             or cfg['charge_level'] != level or cfg['frame'] != frame or cfg['modes'] != [[8,0,0]]
-            or cfg['angle_deg'] != 45 or cfg['steps'] != 32 or cfg['seed'] != 101
+            or cfg['angle_deg'] != 45 or cfg['steps'] != 32 or cfg['seed'] != expected_seed or manifest['seed'] != expected_seed
             or manifest['ranks'] != 4 or manifest['threads'] != 1
             or manifest['diagnostics'].get('AMPS_SCREEN_FULL_ORBIT') != '1'):
         raise ValueError("signed case manifest or physical packet mismatch")

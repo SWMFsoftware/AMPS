@@ -50,6 +50,8 @@ AMPS root unless they start with a name from this directory (for example `spatia
 
 [SW-1 with a prescribed charge perturbation, comparing advective and local-smoothed currents](#prescribed-charge-perturbation-for-the-full-orbit-wind-test)
 
+[Unseeded SW-1 wind: setting up the six runs and measuring work by wavelength](#recording-the-work-at-every-wavelength)
+
 ---
 
 ## 1. The model
@@ -1623,3 +1625,89 @@ The table gives the zero-charge control's electron temperatures at step 32, rela
 3. **Solver convergence and application scope.** All 640 primary solves met the independent relative-residual limit of `10⁻¹²`. The maximum whole-box energy-work discrepancy was `2.71×10⁻¹⁶` NORM. Those checks passed even in the strongly heated cases. Local-smoothed met the operating limits for this 32-step, fully populated periodic wind. It still requires positive mass at every corner. Extending either estimator to a depleted or bounded planetary wake requires separate tests for charge transport, the body and the boundaries. The mechanism of the late broadband heating remains open. [Detailed report and figure](../../../test_output/gc_pic/fo-wind-response.ZTTuefaB/README.md)
 
 The score command writes `analysis/summary.json` and per-case and paired `.npz` time histories. Integer E and charge include step zero. Midpoint fields, currents and work start at solve 1. Exit status 0 means the full matrix passed, 1 means a completed matrix had a physical failure, and 2 identifies a scoring or evidence error. **The archived matrix returns 1** with 15 physical passes and five physical failures. The ordinary random-position wind, this signed lattice and the cold sparse-edge fixture each have their own matched controls. [Reproduction instructions](../../../test/srcGCUniformOscillation/README.md#signed-charge-response-in-a-warm-moving-plasma)
+
+## Recording the work at every wavelength
+
+The moving SW-1 wind heats strongly with the advective current even when the imposed charge perturbation is zero. The `AS_WIND_WORK_1` experiment asks **when the two current estimators start exchanging different amounts of energy with each species and which spatial wavelengths carry that work**. It measures the electric field and currents from the production ECSIM step on the whole periodic grid. Summing a species’ signed electric work over all wavelengths gives its kinetic-energy change during that step. [Test contract](../../../test/srcGCUniformOscillation/FO_WIND_SPECTRAL_WORK.md)
+
+### Set up and run the six trajectories
+
+Use the instrumented `test/gc-application-screen-norm` deck and its `amps` executable. Use the three configure and build commands from the signed-wind setup. The deck configures the nonrelativistic Lapenta2017 mover. The launcher passes `--full-orbit` so both electrons and protons use it. The stripped full-orbit control executable lacks these observers. Run the commands from the AMPS root with MPI, Python 3 and NumPy available. The `baseline` file is the archived signed-wind result used to verify the four seed-101 launches. When transferring the case, include that summary with the executable and input. [Configure and build](#setting-up-the-20-cases) · [Build deck](../../../input/test/gc-application-screen-norm.input) · [Baseline summary](../../../test_output/gc_pic/fo-wind-response.ZTTuefaB/analysis/summary.json)
+
+```bash
+oracle=test/srcGCUniformOscillation/oracle
+binary="$PWD/amps"
+baseline="$PWD/test_output/gc_pic/fo-wind-response.ZTTuefaB/analysis/summary.json"
+out=$(mktemp -d)
+echo "Spectral-work results in $out"
+/usr/bin/python3 -B "$oracle/fo_wind_spectral_work.py" launch "$binary" "$out/runs" \
+    "$(git describe --always --dirty)" --jobs 1
+/usr/bin/python3 -B "$oracle/fo_wind_spectral_work.py" score "$out/runs" "$baseline" "$out/analysis"
+```
+
+`--jobs 1` runs the six trajectories consecutively, each with four MPI ranks and one thread per rank. A larger value runs more trajectories concurrently with the same per-case layout. The launcher creates a packet per seed, selects the current separately for each run, and records the executable and input hashes. Both commands create fresh output directories. To rescore saved trajectories, run just the second command with the existing `runs` path and a new analysis directory. [Launcher and scoring code](../../../test/srcGCUniformOscillation/oracle/fo_wind_spectral_work.py)
+
+| Setting | Value and effect |
+|---|---|
+| Frame and sample | Seed 101 runs moving and rest plasma with each estimator. Seed 203 repeats the moving pair with different thermal velocities. The two estimators start with identical particles and fields within each seed and frame. |
+| Wind and guide field | Gaussian NORM with `c=1`, `d_i=1` and `m_i/m_e=100`. Both species drift at `U=0.05c` along +x in the moving case. The guide field points 45° from +x toward +z. Initialize the moving electric field to `−U×B₀/c` along +y. The rest launch sets both U and the background E to zero. The initial one-component thermal speeds are `0.04237248c` for electrons and `0.00345970c` for ions. |
+| Particle loading and input packet | 64 markers per species per cell occupy the same 4 × 4 × 4 subcell lattice. The last packet line is `0`, so both species use their base weights and the imposed longitudinal charge and electric perturbations are zero. The `8 0 0` line retains an independent single-mode current check. The observer records **all** wavelengths. |
+| Mesh and time | Uniform periodic 32 × 32 × 16 cells, `h=0.5 d_i`, 32 steps, global `Δt=2.5` and `θ=½`. The box volume is 2048 in NORM units. The run covers `Ω_i t≈0.488`. E and the currents live at corners. B lives at cell centres. |
+| Field solver | NEW ECSIM assembly, 81-entry stencil, full consistent mass response, `corrCoeff=0`. The coupler, Gauss correction, magnetic diffusion and separate particle–field spatial filter are off. The current estimators still apply their own binomial smoothing before the solve. |
+| Current estimator | The launcher sets `AMPS_SCREEN_CURRENT_ESTIMATOR=advective` or `local-smoothed`. Advective uses the occupancy-normalized bulk velocity and preserves the native current of a cold common drift. Local-smoothed requires positive represented mass at every corner and subtracts the smoothed drift contribution. This selection changes the Maxwell source, the solved E and later particle trajectories. The packet schema enables the additional measurements. [Current equations and implementation](#what-changes-in-each-field-solve) |
+
+For example, inspect `runs/101/charge-moving-+0-advective/application-screen.params`. Its first line begins with `AS_WIND_WORK_1 moving`. The corresponding `stdout.log` should show `APP_LOAD 64 8192`, `SW1_SIGNED_LAUNCH 0`, and a first-solve `ECSIM_SOLVER_CONFIG_V1` receipt with the requested estimator. The receipt reports `normalize-support` for advective and `require-positive` for local-smoothed. [Example packet](../../../test_output/gc_pic/fo-wind-spectral-work.C1WMkPfi/runs/101/charge-moving-+0-advective/application-screen.params)
+
+### How the measurement enters the time step
+
+1. **After the field solve**, `ObserveSolve` visits each owned physical corner once. It records the total midpoint field `Eθ`, including its spatial mean, the native current `J_native = Ĵ + M Eθ` and the actual change `δJ` that the selected estimator made to the explicit current. The current driving Maxwell is `J_M = J_native + δJ`. Both arms use the ordinary mass matrix and field stencil. [Driver hooks](../../../test/srcGCUniformOscillation/application_screen.h) · [Production current preparation](comoving_current.cpp)
+2. **During the particle push**, the observer reads each marker's original half-step position and measured midpoint velocity `v̄_p = (v_pⁿ + v_pⁿ⁺¹)/2`. It accumulates `J_s(g) = Σ_p q_p w_p v̄_p W_g(X_p)/h³` at the eight surrounding corners for species s. Here `w_p` is represented particle weight and `W_g` is the trilinear cloud-in-cell weight. This scatter is the transpose of the electric gather, so the discrete grid sum of `Eθ·J_s` measures the work on the pushed particles. [Observer](../../../test/srcGCUniformOscillation/fo_wind_spectral_work.h) · [Periodic scatter](../../../test/srcGCUniformOscillation/sw1_continuity.h)
+3. **After the completed push**, one additional MPI reduction sums partial particle currents across rank boundaries. Each corner must have exactly one field owner. Rank zero writes a numbered frame and all ranks clear their diagnostic accumulators. The observer uses a two-MiB grid per rank and writes about 64 MiB per case, or 384 MiB of raw diagnostic grids for the six cases. These costs scale with the number of corners and recorded steps. The FFT runs offline during scoring. No diagnostic array is fed back to the mover or GMRES. [Grid writer and layout](../../../test/srcGCUniformOscillation/fo_wind_spectral_work.h)
+
+### Read the spectrum and verify the energy balance
+
+For N corners, box volume V and Fourier amplitudes normalized by `1/N`, the signed work in one step is
+
+```text
+W_s(k)     = V Δt Re[conj(Eθ(k)) · J_s(k)]
+Σ_k W_s(k) = Δt h³ Σ_g Eθ(g) · J_s(g) = ΔK_s
+ΔW_field   = −W_Maxwell
+Δ(K_e + K_i + W_field) = −W_δJ
+```
+
+In the last two equations the work is summed over every mode. The full discrete Fourier transform retains both members of an ordinary conjugate pair and counts each self-conjugate mode once. It partitions signed work into the **uniform mode** (`k=0`), **short wavelengths** (`|k_d|h ≥ π/2` in any direction, including exactly four cells), and **longer wavelengths** (all other nonzero modes). Keeping the mean E is necessary to observe an exchange between oppositely charged species that can nearly cancel in the total current.
+
+Each run's `sw1-spectral-work.bin` contains the corner grid for completed steps 1–32, with x varying fastest. Each corner has sixteen binary64 values. Columns 0–2 hold `Eθ`, 3–5 hold the native current, 6–8 hold `δJ`, 9–11 hold the electron current, 12–14 hold the ion current, and 15 records the number of field owners. The scorer writes one NPZ per case with `mode_work[step,kz,ky,kx,channel]` and `band_work[step,band,channel]`. Index 0 on the work time axis is the first completed step. The five channels are electron, ion, native, Maxwell and explicit change. `bulk_change` and `spread_change` include the initial state at index 0. The following command reads the seed-101 result and reproduces the fraction of the electron-work difference at zero wavenumber.
+
+```bash
+/usr/bin/python3 - "$out/analysis" <<'PY'
+from pathlib import Path
+import sys
+import numpy as np
+
+root = Path(sys.argv[1])
+def electron_work(arm):
+    with np.load(root / f"101-moving-{arm}.npz") as record:
+        return record["band_work"][:, :, 0].sum(axis=0)
+
+contrast = electron_work("advective") - electron_work("local-smoothed")
+print("Uniform, long, short (NORM energy):", contrast)
+print("Uniform fraction of the signed total:", contrast[0] / contrast.sum())
+PY
+```
+
+The scorer checks the per-corner sum of the two pushed currents against the native current, the Fourier sum against real-space work, and the energy increments against independent particle and field records. It also compares the seed-101 launch hashes, physical verdicts and terminal observables with the signed-wind baseline. Exit 0 means all physical and diagnostic checks passed. Exit 1 means a fully scored matrix contains a physical failure. Exit 2 identifies a scoring or evidence error. [Numerical checks and tolerances](../../../test/srcGCUniformOscillation/FO_WIND_SPECTRAL_WORK.md)
+
+### Measured effect on the wind
+
+All six cases passed the work-accounting checks and all 192 solves met the independent relative-residual limit of `10⁻¹²`. The operating limits are 5% terminal temperature change and 1% bulk-velocity error for each species. The six-run score returned **1**, with four physical passes and two failures. The table gives electron temperature changes relative to launch along and across the fixed guide field. [Case results](../../../test_output/gc_pic/fo-wind-spectral-work.C1WMkPfi/analysis/summary.json)
+
+| Frame and estimator | Seed | Electron ΔT∥ | Electron ΔT⊥ | Physical result |
+|---|---:|---:|---:|---|
+| Moving, advective | 101 / 203 | +479.83% / +480.15% | +415.94% / +413.85% | Both FAIL |
+| Moving, local-smoothed | 101 / 203 | −3.44% / −3.44% | −3.68% / −3.64% | Both PASS |
+| Rest, advective and local-smoothed | 101 | −3.41% for both | −3.70% for both | Both PASS |
+
+On both moving seeds, the first resolved difference in species work appeared on step 2. Over 32 steps the uniform mode supplied **72.8% and 73.1% of the signed advective-minus-local-smoothed electron work**. The ions lost nearly the same energy in that mode. For seed 101, the three electron contributions were +0.01396 uniform, −0.000541 long and +0.00575 short, in NORM energy. Splitting the uniform work further gave −0.000314 from the original constant motional field and +0.01428 from the evolving mean field. The x component along the wind supplied more than 99.9% of the latter on both seeds. The periodic mean-field update `Δ⟨E⟩ = −4π Δt ⟨J_M⟩` independently reproduced the measured midpoint mean within `1.85×10⁻¹² |B₀|`. [Work histories and plot](../../../test_output/gc_pic/fo-wind-spectral-work.C1WMkPfi/README.md) · [Mean-field check](../../../test_output/gc_pic/fo-wind-spectral-work.C1WMkPfi/uniform-ampere.json)
+
+The 73% figure refers to **total electron kinetic work**. A spatially uniform electric field accelerates every marker of one species equally and does zero direct work on the velocity relative to the species mean. The measured electron velocity-spread energy also includes spatial variations in the flow. How energy is converted into that spread remains open. The measured operating limits apply to this 32-step, fully populated periodic wind. A depleted wake or an absorbing body needs separate qualification. [Physical interpretation and scope](FULL_ORBIT_CHARGE_TRANSPORT.md#work-by-wavelength-in-the-unseeded-full-orbit-wind)

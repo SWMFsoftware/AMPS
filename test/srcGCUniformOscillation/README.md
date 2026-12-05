@@ -2617,3 +2617,19 @@ OUT=$(mktemp -d)
 ```
 
 The warm scorer returns 0 when all identities and physical limits pass, 1 for an evaluated thermal/drift failure, and 2 for missing or invalid run evidence. Inspect `analysis/summary.json` for the individual outcomes. Each per-trajectory NPZ retains complex amplitudes and species work. The four response NPZ files contain signed differences for each frame and current estimator. Integer fields, charge, kinetic energies and temperatures include step zero. Midpoint currents, electric fields and work start with solve 1. The mode convention is the cell-count-normalized Fourier transform with physical staggered coordinates, and the work is integrated over both conjugates and the whole box in NORM energy units. [Equations, quadrature and acceptance criteria](FO_SIGNED_WIND_RESPONSE.md)
+
+### Work by wavelength in the unseeded full-orbit wind
+
+Use the periodic, instrumented NORM executable described in “Signed charge response in a warm moving plasma”. The spectral experiment runs the signed spatial quadrature at charge level zero. Its own packet identifier, `AS_WIND_WORK_1`, additionally records the full three-dimensional midpoint grid on every step. The launcher selects full orbit for both species, 64 markers per species per cell, one thread per MPI rank and four ranks. Seed 101 covers moving/rest with advective/local-smoothed currents. Seed 203 repeats the moving estimator pair. The case directories, hashes, compiled executable identity and physical inputs are written before scoring.
+
+```bash
+oracle=test/srcGCUniformOscillation/oracle
+out=$(mktemp -d)
+baseline=test_output/gc_pic/fo-wind-response.ZTTuefaB/analysis/summary.json
+/usr/bin/python3 -B "$oracle/fo_wind_spectral_work.py" launch "$AMPS_WIND_BINARY" "$out/runs" "$(git describe --always --dirty)" --jobs 2
+/usr/bin/python3 -B "$oracle/fo_wind_spectral_work.py" score "$out/runs" "$baseline" "$out/analysis"
+```
+
+Provide the original seed-101 signed-wind summary (or its verified copy) for the matched baseline. Each raw `sw1-spectral-work.bin` starts with seven native uint32 words giving byte-order tag, version, columns, nx, ny, nz and steps. Each step then stores its uint32 index and 16 binary64 values per canonical corner, x fastest. Columns 0–2 hold total midpoint E, 3–5 native midpoint current, 6–8 the applied explicit current difference, 9–11 electron midpoint current, 12–14 ion midpoint current and 15 the field-owner count. Current density and energy are in Gaussian NORM. Owners supply unique fields. Particle contributions are reduced across ranks before writing. The observer writes about 64 MiB per case.
+
+Each per-case analysis NPZ contains the full 32-step signed work spectrum indexed by (step, kz, ky, kx, channel), three band sums, and the bulk, velocity-spread, field and extra-source energy changes. Mode indices follow NumPy's unshifted FFT convention; opposite signed indices are both stored. Work channels are electron, ion, native, Maxwell and explicit change. The band ordering is uniform, longer wavelengths, and short (four cells or fewer on any axis). The uniform work includes the motional background. An additional array isolates the part of the uniform work supplied by that prescribed constant field. Use the sum of both species for particle work and the negative of the Maxwell channel for field work. The sign of the explicit change must be reversed to obtain the particle-plus-field energy increment. The scorer checks these meanings against independent production records. A physical failure on a fully scored matrix gives exit 1, incomplete evidence gives exit 2, and all physical and diagnostic checks passing gives exit 0. [Test card](FO_WIND_SPECTRAL_WORK.md)

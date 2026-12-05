@@ -338,6 +338,7 @@ void RegisterScreenSphere() {
 
 #include "sw1_heating.h"
 #include "sw1_continuity.h"
+#include "fo_wind_spectral_work.h"
 
 void Load() {
   const Complex I(0,1), omega(frequency,decay);
@@ -540,6 +541,7 @@ void FirstPush(std::uint64_t deposit,Obs::PushKind kind,long ptr,int spec,const 
   const auto unit=FS::Units::ParticleChargeMass(spec);
   const double weight=node->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(PB::GetParticleDataPointer(ptr));
   if (SignedWind::enabled) SignedWind::SamplePush(s,x[0],weight*unit.qCode,mid);
+  if (SpectralWork::enabled) SpectralWork::Push(x,s,weight*unit.qCode,mid);
   if (fullOrbitElectrons && s==0) {
     Vec position{x[0],x[1],x[2]},e{};
     FS::GetGCElectricField(e.data(),position.data(),const_cast<Block*>(node),FS::OffsetE_HalfTimeStep);
@@ -1421,6 +1423,7 @@ void ObserveSolve(Obs::Stage stage,std::uint64_t deposit) {
     }
     for (int d=0;d<3;++d) local[modalTerms*bins+d]+=current[d];
     const auto* e=solvedE.data()+3*CellID(x);
+    if (SpectralWork::enabled) SpectralWork::Solve(x,e,current,corner);
     const auto* b=Centre(node,i,j,k)+FS::CurrentBOffset/sizeof(double);
     for (std::size_t m=0;m<bins;++m) {
       // Use the signed complex projection exp(-ik.x) and each field's
@@ -1829,10 +1832,11 @@ int Run(int argc,char** argv) {
   // The opted-in linked diagnostic retains the intrinsic/moving J_M
   // production scatter before AMPS allocates its field buffers. The
   // ordinary fixture has no extra corner fields or output records.
-  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1"),
+  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1" || schema=="AS_WIND_WORK_1"),
       "application screen: invalid packet schema");
   closure=schema=="AS_PERIODIC_2";
-  SignedWind::enabled=schema=="AS_SIGNED_WIND_1";
+  SpectralWork::enabled=schema=="AS_WIND_WORK_1";
+  SignedWind::enabled=schema=="AS_SIGNED_WIND_1" || SpectralWork::enabled;
 #ifdef AMPS_SW1_PURE_ORBIT
   Check(!SignedWind::enabled,"signed wind: build needs the full-orbit push/field observers");
 #endif
@@ -2003,6 +2007,7 @@ int Run(int argc,char** argv) {
           (arm==FS::ComovingCurrent::Mode::Advective || arm==FS::ComovingCurrent::Mode::LocalSmoothed),
           "signed wind: requires an unprojected full-orbit advective or local-smoothed wind");
     SignedWind::Configure();
+    if (SpectralWork::enabled) SpectralWork::Start();
   }
   if (closure) ConfigureClosureSeed();
   PIC::ParticleWeightTimeStep::LocalTimeStep=TimeStep;
@@ -2189,9 +2194,11 @@ int Run(int argc,char** argv) {
       }
     }
     State();
+    if (SpectralWork::enabled && step>0) SpectralWork::FinishStep();
     if (fullOrbitElectrons) WriteOrbitDigest();
   }
   if (fieldFile) Check(std::fclose(fieldFile)==0,"application screen: could not close the field trace");
+  if (SpectralWork::file) Check(std::fclose(SpectralWork::file)==0,"SW-1: cannot close spectral work grid");
   if (Continuity::stream) Check(!std::fclose(Continuity::stream),"SW-1: continuity file close");
   if (workStream) Check(std::fclose(workStream)==0,"SW-1: grid work close");
   if (intrinsicFile) Check(std::fclose(intrinsicFile)==0,"application screen: could not close GC cell moments");
