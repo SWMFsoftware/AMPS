@@ -274,6 +274,134 @@ void TestLivePublication(const R::Background& b,const PlasmaBoost& boost,const W
   secondExpected.Verify(reported);
 }
 
+void TestIntersectingKnots(const R::Background& b,const PlasmaBoost& boost,const Waves& waves) {
+  // A path from the 0.01-spacing, 250 SEP/m³ frozen pilot alternated
+  // between a + branch k-edge and a − branch subdivision. Reconstruct
+  // the two node surfaces independently in kinetic-energy coordinates
+  // y=(E'_+−mc²)/(m v0²), z=(E'_−−mc²)/(m v0²). A + mark preserves y
+  // and a − mark preserves z. This witness is about the proposed discrete
+  // generator's well-posedness even with unlimited arithmetic precision.
+  const long double v0=2e6L, spacing=.01L, scale=v0*v0/(boost.c*boost.c);
+  const long double relativeGamma=2*boost.gammaA*boost.gammaA-1;
+  const long double offset=2*std::pow(boost.gammaA*boost.vA/v0,2);
+  const long double d=2*boost.gammaA*boost.gammaA*boost.vA/v0;
+  const long double edge=R::SpectralEdgesPerM()[30];
+  const long double u=boost.gammaA*b.protonChargeC*b.magneticFieldT/(edge*boost.mass*v0);
+  const auto p=[&](long double y){return std::sqrt(y*(2+scale*y));}; // p'/(m v0)
+  // At the + node p'_+ x/(m v0)=u, so z=A(y). At the − node the
+  // fourth of nine equal subdivisions from −1 to −u/p has parallel
+  // momentum −(5p+4u)/9 in the same units. There y=B(z).
+  const auto A=[&](long double y){return relativeGamma*y+offset+d*u;};
+  const auto B=[&](long double z){return relativeGamma*z+offset-d*(5*p(z)+4*u)/9;};
+  const auto derivative=[&](long double y){
+    const auto z=A(y);
+    return relativeGamma*(relativeGamma-5*d*(1+scale*z)/(9*p(z)));
+  };
+  long double low=.50913L,high=.50915L;
+  Check(B(A(low))>low && B(A(high))<high,"two-mark intersection bracket");
+  // On the WHOLE bracket dT/dy increases: (1+s z)/sqrt(z(2+s z))
+  // has derivative −1/p(z)^3. Endpoint inequalities establish a strict
+  // contraction, and verify the node identities throughout the bracket.
+  for (long double y : {low,high}) {
+    Check(derivative(y)>.973L && derivative(y)<.974L &&
+          std::ceil((1-u/p(y))/spacing)==5 &&
+          std::ceil((1-u/p(A(y)))/spacing)==9,
+          "two-mark contraction and mesh topology");
+  }
+  for (unsigned i=0;i<64;++i) {
+    const auto mid=(low+high)/2;
+    if (B(A(mid))>mid) low=mid; else high=mid;
+  }
+  const long double root=(low+high)/2, initialY=root+1e-8L;
+  auto momentum=boost.mass*v0*p(initialY);
+  E::Frame frame;
+  E::PitchMesh mesh;
+  Check(E::PrepareFrame(b,1,1,&frame).ok() && E::BuildPitchMesh(frame,momentum,spacing,&mesh).ok(),
+        "intersecting pitch meshes");
+  // Recover the exact native + node by its bin sides, without rounding
+  // a reconstruction of the physical resonance onto that node.
+  std::size_t j=1;
+  while (j<mesh.linkBin.size() &&
+         !(mesh.pitch[j]>0 && mesh.linkBin[j-1]==30 && mesh.linkBin[j]==29)) ++j;
+  Check(j<mesh.linkBin.size(),"positive k-edge witness");
+  long double pitch=mesh.pitch[j], y=initialY, firstEscape=0, firstWait=0, lastEscape=0, lastWait=0;
+  for (unsigned n=0;n<96;++n) {
+    const long double z=A(y), expectedY=B(z);
+    for (int sign : {-1,1}) {
+      E::SlabGenerator generator;
+      const auto status=E::BuildSlabGenerator(frame,momentum,pitch,1.,spacing,waves,&generator);
+      Check(status.ok(),status.message.c_str());
+      const auto largest=std::max_element(generator.marks.begin(),generator.marks.end(),
+          [](const E::SlabMark& l,const E::SlabMark& r){return l.link.hostRatePerS<r.link.hostRatePerS;});
+      Check(largest->branch==sign,"attracting path alternates physical marks");
+      // Compare the compiled destination after each selected jump with the
+      // predicted physical surfaces. Nonselected rates remain positive and
+      // bounded. Record competing-mark probability without computing 1−p
+      // by subtracting rounded nearly-equal numbers.
+      long double escape=0;
+      for (const auto& mark:generator.marks)
+        if (&mark!=&*largest) escape+=mark.link.hostRatePerS/generator.totalPerS;
+      momentum=largest->momentum;
+      pitch=largest->link.destinationPitch;
+      frame.branch=sign;
+      const long double expectedPitch=sign<0 ? -(5+4*u/p(z))/9 : u/p(expectedY);
+      const long double expectedP=p(sign<0 ? z : expectedY)*boost.mass*v0;
+      Check(std::abs(pitch-expectedPitch)<1e-15L && std::abs(momentum/expectedP-1)<1e-15L,
+            "compiled alternating node image");
+      if (sign==-1) {
+        lastWait=1/generator.totalPerS;
+        lastEscape=escape;
+        if (n==0) {firstWait=lastWait; firstEscape=escape;}
+      }
+    }
+    y=expectedY;
+  }
+  // In the contraction neighbourhood |x-x_node| is proportional to
+  // |y-y*|. Thus both E[wait] and the chance of leaving the alternating
+  // path decay geometrically. In the ideal rate law this gives positive
+  // probability of infinitely many marks in finite plasma time. These
+  // finite samples measure the two scalings against the independent map.
+  const long double shrink=std::pow(derivative(root),95);
+  Check(firstWait>0 && firstEscape>0 && firstEscape<.01L &&
+        std::abs(lastWait/(firstWait*shrink)-1)<.005L &&
+        std::abs(lastEscape/(firstEscape*shrink)-1)<.005L,
+        "finite-time accumulation in off-grid branching");
+  // At the intersection the incoming + node is certified, but its
+  // encoding in the other frame cannot distinguish the two sides of
+  // that powered numerical subdivision. An earlier particle has already
+  // processed a due event in the candidate. Require a typed refusal
+  // and preservation of the previous physical state and both RNG streams.
+  E::SlabBatch rejected;
+  rejected.waves=waves;
+  E::SlabParticle earlier(T::KeyedRandomStream(123,1,9,0));
+  earlier.branch=1; earlier.momentum=boost.mass*v0*p(initialY); earlier.pitch=.614L;
+  earlier.weight=1; earlier.due=true;
+  rejected.particles.push_back(earlier);
+  E::SlabParticle wall(T::KeyedRandomStream(123,2,9,0));
+  wall.branch=1; wall.momentum=boost.mass*v0*p(root); wall.weight=1;
+  frame.branch=1;
+  Check(E::BuildPitchMesh(frame,wall.momentum,spacing,&mesh).ok(),"intersection mesh");
+  const auto positive=std::find_if(mesh.pitch.begin(),mesh.pitch.end(),
+      [&](long double x){return std::abs(x-u/p(root))<1e-15L;});
+  Check(positive!=mesh.pitch.end(),"intersection positive node missing");
+  wall.pitch=*positive;
+  rejected.particles.push_back(wall);
+  rejected.events=7;
+  std::array<long double,2> diagnostic{{17,19}};
+  const auto refused=E::AdvanceSlabBatch(b,1,spacing,1e-6L,false,&rejected,nullptr,&diagnostic);
+  Check(refused.code==T::StatusCode::UnresolvedCoefficient && refused.message=="ambiguous boosted pitch subdivision" &&
+        rejected.events==7 && rejected.particles.front().due && rejected.particles.front().pitch==earlier.pitch &&
+        rejected.particles.back().pitch==wall.pitch && rejected.particles.back().opticalDepth==0 &&
+        rejected.particles.front().random.SaveState().integerState==earlier.random.SaveState().integerState &&
+        rejected.particles.back().random.SaveState().integerState==wall.random.SaveState().integerState &&
+        rejected.waves[0].magneticJ==waves[0].magneticJ && rejected.waves[1].magneticJ==waves[1].magneticJ &&
+        diagnostic[0]==17 && diagnostic[1]==19,"unresolved two-frame intersection changed the batch");
+  std::cout<<std::setprecision(14)<<"two-frame attracting intersection y="<<root
+           <<" derivative="<<derivative(root)<<" initial_wait_s="<<firstWait
+           <<" terminal_wait_s="<<lastWait<<" initial_escape_probability="<<firstEscape
+           <<" terminal_escape_probability="<<lastEscape<<" complete_pairs=96\n";
+}
+
 void Test(const R::Background& b) {
   const PlasmaBoost boost(b);
   const long double speed=2e6L;
@@ -361,6 +489,7 @@ void Test(const R::Background& b) {
     TestDueAndRefusal(b,boost,waves,start,initial);
   }
   Check(liveClockContrast>1e-8L,"live fixture could not resolve feedback in the optical clock");
+  TestIntersectingKnots(b,boost,waves);
   std::cout<<std::setprecision(12)<<"paths (++,+-,-+,--)";
   for (const auto& row:paths) for (unsigned n:row) {
     Check(n>0,"missing physical branch pair");

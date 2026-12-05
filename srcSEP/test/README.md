@@ -2662,6 +2662,22 @@ python3 -B srcSEP/test/run_b9_native_exchange.py \
 
 [B9 implementation and exit criteria](../validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
 
+To replay the signed single-branch preflight, run the following from the
+AMPS checkout. The reader reconstructs paired kinetic work over 2,400 s,
+the coupled and held solutions on the actual host mesh, the independent
+reference, bin refusals and confidence limits. It preserves all attempted
+keys. The sizing estimate uses the measured paired variance and cost. The
+nightly B9 source suite also checks that the reader rejects a wrong frozen
+law, a missing cut and changes to a supposedly held spectrum.
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/b9/audit_feedback_pilots.py \
+  --archive test_output/srcSEP/b9-review.gVD2J3 \
+  --continuum test_output/srcSEP/b9-exchange.br1eK3 \
+  --b11-sizing test_output/srcSEP/b11-review/statistics-replay-final.json \
+  --output NEW_B9_AUDIT.json
+```
+
 ### B10 stationary legacy restart
 
 `B10N01` runs in three isolated native processes per admitted case. The
@@ -2767,8 +2783,17 @@ make -C srcSEP test-b11-legacy-benchmark
   --output-dir test_output/srcSEP/b11-weekly
 ```
 
-The B8-dependent source and native initial-slope rows stay `SKIP`
-until predecessor acceptance. Powered histories stay `SKIP` until the
+The B11 smoke runner now scores the accepted native B8 external source and
+initial slope from the same executable and revision. The nightly run reuses the
+preceding B8 raw traces; standalone smoke runs select the 48 source cases
+or take an explicit `--b8-source-report /path/to/results.json`. Each storage
+tests both propagation directions and line orientations, slopes −0.2, 0 and
++0.2, and one/two MPI ranks. At each cut the source replay checks
+ΔE_B,j = E_B,j expm1(g_j Δt) in magnetic joules with external drive.
+For the initial derivative B11 compares E_B g_int or Σ_j E_B,j g_j (J/s)
+with its independently integrated shell power, using B8's certified panel
+errors and the B11 quadrature allowance. Resolved runs check every bin.
+The measurements apply to one active branch prepared in its own wave frame. Powered histories stay `SKIP` until the
 approved bias, refusal probability and power bounds fit the complete
 weekly invocation. Full-matrix qualification and the cascade disposition
 remain separate from these checks.
@@ -2832,7 +2857,22 @@ finite-process simulator against the exact G4, G4-2, and G4-D tree laws.
 It checks the depletion limit and requires the cached-rate control to
 fail G4-D. The optional pilot draws the declared 8,192 replicas per case
 using separate keys and writes its seed and digest record before sampling.
-The pilot's replica counts are sizing estimates pending review under D9.
+The owner accepted the sizing pilot counts under D9 on 2026-11-30.
+
+The reference sampler also accepts `f2-reference BEGIN COUNT N INVERSE_H SEED`
+for the §3.3 grids (16, 64, 256 and 1,024 equal-weight particles at each
+of `h=1/128,1/256`), and `p1-reference BEGIN COUNT 64 256 SEED` for P1.
+Its explicit seed lets the freeze manifest select independent ensembles
+without reusing the sizing pilot. At fixed F2 density the represented count
+per particle scales as `1/N`; the physical initial spectrum and both cut
+times stay fixed. The nightly replays all nine cases as one partition and
+as three unequal pieces, checking every keyed row and rejecting wrapped
+replica intervals. The explicit samplers report the mean plasma-frame
+particle energy change in J per proton from
+`ΔE=c²(p₁−p₀)·(p₁+p₀)/(E₁+E₀)`. For the closed F2 cell, the
+layout receipt records `w_tot Δ<E>+2Σ_b ΔW_b` at both cuts. The original
+pilot routes retain their column layout. The short layout comparison has
+no statistical verdict.
 
 Run from the repository root with a C++11 compiler and Python with NumPy,
 SciPy, and mpmath.
@@ -2840,10 +2880,11 @@ SciPy, and mpmath.
 ```sh
 mkdir -p test_output/srcSEP
 a5_run=$(mktemp -d test_output/srcSEP/a5-reference.XXXXXX)
-g++ -std=c++11 -O2 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
+g++ -std=c++11 -O2 -Wall -Wextra -Wpedantic -Werror -I. -IsrcSEP/util \
   srcSEP/util/sep_finite_wave_a5_reference.cpp \
+  srcSEP/util/sep_finite_wave_a5_reference_checks.cpp \
   srcSEP/test/test_finite_wave_a5_reference.cpp -o "$a5_run/continuum"
-"$a5_run/continuum" "$a5_run"
+"$a5_run/continuum" --fwe24-with-development srcSEP "$a5_run"
 OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/compare_a5_continuum_reference.py "$a5_run"
 
 g++ -std=c++11 -O3 -Wall -Wextra -Wpedantic -Werror -IsrcSEP/util \
@@ -2865,14 +2906,166 @@ and prints one `PASS`/`FAIL` verdict per check; the nightly srcSEP runner
 runs it as step `a5-reference`. A5's formal
 FWE24–FWE31 qualification uses the reviewed A5.9 freeze and the layouts
 specified in the [A5 plan](../validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md).
-The F2 comparison saves per-mesh CSVs for both horizons and uses a
-development allowance of 1% of the finest mesh correction. The A5.9
-comparison uses allowances derived from independent refinement. The
-standalone X1 check exercises the callable closed-form evaluator and
-replays two effective seeds from ordered uniforms. The exact-tree and
+The shared source driver scores the reviewed FWE24 R1/F2 reference once
+per build and emits the historical development CSVs from that same solve.
+The separate Python development comparison retains its diagnostic allowance
+of 1% of the finest F2 mesh correction. The A5.9
+comparison uses allowances derived from independent refinement. For R1, the
+mesh comparison independently solves the backward equation
+`W Σ_j κ_ij (T_i − T_j) = m_i` with zero exit time at both stops,
+checks the exact scale-function hit probability and recomputes the continuum
+Green integral at 40 digits. All seven stopped-orbit solutions and the
+binary64 backward-solve allowance are in
+`continuum-strict/r1-independent-comparison.csv`. For W1 and E1,
+the standalone R solver also evolves the one-branch flux
+`F = W_b κ (n_i/m_i − n_j/m_j)` and each bin's magnetic work
+`dW_b/dt = −(w/2) Σ ΔE F` with stopped particles retained at both ends.
+The independent Python Radau solution on each of the same two meshes checks
+the stopped fraction and every normalized bin energy at three physical times.
+See `continuum-strict/shared-orbit-comparison.csv`. To reproduce one
+fine-grid reference, create a fresh output directory, then run
+`continuum --orbit-faces FACES DIRECTORY` and
+`compare_a5_continuum_reference.py DIRECTORY --orbit-faces FACES`.
+The six resolutions have 16, 32, 64, 128, 256 and 512 faces on the
+half-unit pitch interval, or `h = 1/32` through `1/1024`.
+The shared RK5(4) stepper accepts population and magnetic-bin derivatives
+with separate absolute tolerances in probability and joules. A directed
+transition at constant hazard `λ` checks the analytic absorbing probability
+`1 − exp(−λt)` and its magnetic payment `−ΔE [1 − exp(−λt)]/2`.
+The
+standalone X1 check exports all firing marks, waiting-reader identities and
+rates, cell energies in magnetic J, host event times in s, rearmed depths,
+final residuals and migrant position for effective seeds 0 through 7 and 64.
+The contiguous seed interval exercises all four first marks.
+`compare_a5_x1_sequence.py` independently replays every trajectory at
+256-bit precision. First it checks the actual initial particle momenta,
+bin edges and magnetic energies against the SI fixture within eight
+binary64 epsilons, then starts both calculations from the identical
+encoded inputs. At each firing it solves
+`q_up h_up − q_down h_down = D β` and
+`q_up h_up² + q_down h_down² = 2D`, applies the magnetic payment
+`−w Γ u p′ Δζ / 2`, and integrates each old hazard up to the firing
+before rebuilding the reader rates. It compares every coordinate within
+the reference allowance of `1e-13` relative, with exact stream choices,
+event identities and true zeros. The C++ reference accumulates the sum
+of the four binary64 mark rates, event times and residual optical depth
+in long double before rounding the reported fields. In seed 2 the fired
+particle has only 0.00167 optical depth left at the cut, so independent
+rounding of an absolute event time or input bin changes a significant
+fraction of the comparison allowance. The per-coordinate values are saved
+in `x1-comparison.csv`. For a specific campaign use
+`x1 trace.csv EFFECTIVE_UINT64_SEED` and
+`compare_a5_x1_sequence.py trace.csv comparison.csv --seed EFFECTIVE_UINT64_SEED`.
+Both arguments use the seed after the FWE campaign transformation, in decimal.
+The nightly also tests seed `2^63 + 64`, which differs from the two-event seed
+64 in its high bit. These development seeds exercise the reference
+ahead of the canonical FWE31 freeze. The exact-tree and
 continuum comparison scripts both require
 `validation/physics/a5_continuum_chronology_reference.py`. Include that
 source with the A5 tests when committing them.
+
+### Phase A5 production lattice development
+
+The [FWE27 candidate](../validation/physics/a5_g4_statistics_candidate.json)
+contains 82 event-class probability checks and eight absolute magnetic
+moments from G4/G4-2 at two and four host cuts. The [independent
+tree](../validation/physics/derive_a5_g4_reference.py) reads the
+[stored SI inputs](../validation/physics/a5_g4_fixture.json). Over one
+collision interval its exact probability update is
+`P(t+dt)=exp(Q dt)P(t)`. Each material half-step multiplies transverse
+momentum and magnetic energy by `exp(-H dt/2)`. Truncation depth is six
+events for G4 and four for G4-2. Low-count classes and the absorbing
+overflow sink are pooled. For each branch the mean of
+`Y=W·1(n≤depth)` uses all 65,536 paths. Its reference standard error is
+`sqrt((E[Y²]−E[Y]²)/65,536)`; the stored moments are in J and J².
+
+```sh
+/usr/bin/python3 -B srcSEP/validation/physics/derive_a5_g4_reference.py \
+  --verify srcSEP/validation/physics/a5_g4_statistics_candidate.json
+/usr/bin/python3 -B srcSEP/test/check_a5_g4_manifest.py SAMPLES_DIRECTORY OUTPUT.json
+```
+
+The nightly `a5-reference` step reuses its independent A5.7 paths for
+this comparison. An exact receipt replay uses the versions recorded in
+the candidate. FWE27's native driver and predecessor gates are separate.
+
+`make -C srcSEP test-a5-lattice-development` runs the nightly
+`a5-lattice-development` source step. To retain all readbacks in a named
+location, run `sh srcSEP/test/run_a5_lattice_development.sh NEW_DIRECTORY`.
+The one- and two-bin development fixtures use the approved proton orbit at
+5 nT and 400 km/s, with stops at wave-frame pitches 1/4 and 3/4, and a
+population initially at 1/2. The occupied lower-pitch bin contains
+`3a/16` magnetic joules. The upper-pitch bin in the two-bin case contains
+`a/12`, where `a = w_tot Γ u p′/2` and `w_tot = 10⁶`. The diagnostic
+uses 8 and 256 faces and physical cuts at 7, 91 and 307 s.
+
+At each node the assembler calls `PrepareSupport` and `PrepareMultiBinStep`
+with one represented proton. It captures both directed rates, verifies that
+both targets reach the exact adjacent nodes, and reads each target's actual
+magnetic payment bin. Independent doublings of each occupied bin determine
+`Q_ij,b = [q_ij(W + W_b e_b) − q_ij(W)]/W_b` in s⁻¹ J⁻¹. Doubling the full
+spectrum checks `q_ij(2W) = 2q_ij(W)`. This also represents the C1 control,
+whose interface rates depend on the arithmetic mean of both side
+diffusivities even though each move pays just one bin.
+
+The time-dependent directed flux is `F_ij = n_i Σ_b Q_ij,b W_b`. The
+A5.1 RK5(4) stepper transfers `F_ij` between the endpoint populations and
+adds `−w_tot (Γ u p′ Δζ) F_ij/2` to the traversed magnetic bin's derivative.
+Absorbed particles retain their energy. The independent Python comparison
+checks the closed-form rates at every development node and power within
+128 binary64 epsilons, with exact zeros at the stops. For every directed
+link it also checks the actual stored `Q_ij,b` used by the ODE, including
+every zero cross-bin derivative, the traversed payment bin and the work
+per physical proton. A SciPy Radau solve
+checks the stopped fractions and all bin histories. Each case saves the
+raw rate operands, magnetic energy ledger and independent differences.
+Strict and ASan/UBSan builds reproduce the same CSVs. The nominal FWE25
+score requires the separately reviewed A5.9 fixture and its frozen limits.
+
+The W1/E1 temporal study runs an independent C++ FV and closed-form
+lattice solver on the stored SI deck. A second integration bisects
+every accepted RK5(4) step, then repeats the physical cuts using the
+refined state. Its table records both endpoints, absolute changes,
+accepted-step counts and the largest fine/coarse step ratio. E1 exercises
+both the side-specific coefficient and the C1 arithmetic-mean control.
+
+```sh
+/usr/bin/python3 -B srcSEP/test/run_a5_orbit_temporal_study.py NEW_DIRECTORY --jobs 4
+/usr/bin/python3 -B srcSEP/validation/physics/review_a5_w1_e1.py \
+  --cpp-tables NEW_DIRECTORY --reference RADAU_REFERENCE.json --output NEW_REVIEW.json
+```
+
+After the fixture-specific review is accepted, obtain its hash from the
+decision record. Build the readback executable and apply the same
+independent scorer to each layout. A missing or stale review digest stops
+the wrapper before it creates an output directory or calls the kernel.
+
+```sh
+sh srcSEP/test/run_a5_lattice_development.sh --build-reviewed NEW_BUILD
+/usr/bin/python3 -B srcSEP/test/score_a5_shared_orbit_lattice.py \
+  --review NEW_REVIEW.json --reviewed-sha256 "$ACCEPTED_W1_E1_REVIEW_SHA256" \
+  --reference RADAU_REFERENCE.json --binary NEW_BUILD/lattice-strict --output NEW_STRICT_RESULTS
+ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+  /usr/bin/python3 -B srcSEP/test/score_a5_shared_orbit_lattice.py \
+  --review NEW_REVIEW.json --reviewed-sha256 "$ACCEPTED_W1_E1_REVIEW_SHA256" \
+  --reference RADAU_REFERENCE.json --binary NEW_BUILD/lattice-sanitized --output NEW_SANITIZED_RESULTS
+```
+
+The [W1/E1 numerical review and replay](../validation/physics/a5_reference/README.md)
+is frozen. `make -C srcSEP test-a5-reviewed-lattice` runs the strict and
+sanitized standalone checks. The linked `--test FWE25` callback verifies
+the same immutable inputs and exercises the same A3 preparation calls.
+It retains the actual signed rates, magnetic payment bins, extracted
+coefficients, stopped fractions and branch histories. Each rank produces
+4,880 signed rates, 2,360 ODE coefficients and 72 scored history coordinates.
+The arithmetic-mean interface control is required to miss the correct
+continuum while matching its own independently computed history.
+
+The maintained routine dispatcher runs FWE25 and WKB01–WKB08 on the same
+executable and MPI layout before FWE28. A missing predecessor PASS gives
+FWE28 a SKIP and retains the original failing report. Selecting FWE28
+alone through `test/run_tests.py` also runs its prerequisites. Whole-phase
+qualification additionally requires the A5.11 predecessor comparison.
 
 ### Phase A4 shared cells
 
@@ -3017,9 +3210,80 @@ pass, `python3 -B srcSEP/test/run_fwe_a4_mutations.py FRESH_DIRECTORY`
 requires all twelve A4 defects to produce FAIL with named evidence. Native
 publication and material chronology are later gates.
 
-To check the real 244-row linked routine descriptor catalog against the
+### FWE24 continuum reference in the linked registry
+
+FWE24 runs the same independent R1 and F2 finite-volume calculations as its
+standalone reference executable. The native callback uses rank-local state
+and verifies the published seven R1 mesh tables, three F2 tables and the
+invariant table. Each rank computes a SHA-256 over the sorted filenames and
+the SHA-256 of their complete scientific contents. A differing digest on
+an otherwise passing rank fails the MPI case. Missing or stale reference
+assets are setup errors. The callback runs with the default deterministic
+fixture and needs no particle or field-line initialization.
+
+```sh
+out=$(mktemp -d)
+for n in 1 2; do
+    mpiexec -n "$n" env OMP_NUM_THREADS=1 ./amps --test FWE24 \
+        --test-output "$out/np$n" --test-json "$out/np$n.json" \
+        --test-junit "$out/np$n.xml" || exit 1
+done
+python3 -B srcSEP/test/compare_fwe24_layouts.py \
+    --native "$out/np1.json" "$out/np2.json" --output "$out/layouts.json"
+```
+
+Pass `--source STRICT_CSV_DIR SANITIZER_CSV_DIR` to include both standalone
+builds in the same exact-byte comparison. Native agreement is one part of
+the A5 qualification record. The clean FWE01–FWE23 regression and the
+remaining new A5 cases have their own required evidence.
+
+To check the real 248-row linked routine descriptor catalog against the
 checked-in manifest without running its callbacks, use
 `SRCSEP_ROUTINE_CATALOG_AMPS="$PWD/amps" python3 -B srcSEP/test/test_routine_fixtures.py`.
+
+### FWE27 exact law of the coupled chronology
+
+FWE27 runs the assembled `OuterStep` driver on a material tube with a
+homogeneous, expanding plasma. Each plasma-time interval applies a
+material half-step, the collision step and a second material half-step.
+Each material half uses the closed-form particle map and updates magnetic
+energy by `W_after = W_before exp(-H Δt/2)`. The driver re-rates the
+particles on the mapped momenta, background and wave energies. Between
+events it carries the residual optical depth of
+each clock. G4 starts one proton. G4-2 starts two protons that read and
+exchange energy with the same forward and backward bins.
+
+For each preparation and each of two or four outer steps, the test
+uses 65,536 independent paths. Four CSVs retain the exact-tree and
+observed joint event-count probabilities, event-count marginals and
+per-branch truncated magnetic moments. The statistic is
+`Y = W × 1(n ≤ d)` in joules, with `d=6` for G4 and `d=4` for G4-2.
+The estimator divides by all 65,536 paths. Its standard error is
+`sqrt((E[Y²] − E[Y]²)/65536)`, with both moments from the independent
+tree. The four cases supply 82 binomial checks and eight moment checks.
+A fifth CSV audits all four marked rates per particle and the four
+spectral compression readbacks at every material cut. It hashes the
+terminal `(replica, n, n+, W+, W−)` records in ascending replica order,
+using big-endian 64-bit words for counts and IEEE binary64 for joules.
+Each rank owns a full replica ensemble and reports the effective
+`TestSeed(20261129,27)`.
+
+Every layout also writes 17 scientific CSVs under `controls/`. K8, K10
+and K14 each repeat the complete four-case ensemble and must fail a
+binomial class in every case. The K15 stale wave speed and doubled
+compression exponent each need the specified deterministic cut detector
+on all four cases, with a passing paired nominal path. The linked callback
+compares the scientific hashes, seed, verdict and metric values on every
+rank. The comparator reads all 22 scientific files in each layout.
+
+Run `make -C srcSEP test-a5-g4-chronology` for the strict and ASan/UBSan
+standalone builds with exact scientific replay. In the maintained native
+routine, FWE27 first requires a passing same-build, same-layout FWE24.
+To compare two native layouts and both source layouts, use
+`python3 -B srcSEP/test/compare_fwe24_layouts.py --case FWE27
+--native NP1_RESULTS NP2_RESULTS --source STRICT_DIRECTORY SANITIZED_DIRECTORY
+--output NEW_REPORT.json`. The exact fixture and its source hashes are
+recorded in [the FWE27 limits](../validation/physics/a5_reference/FWE27.limits).
 
 ## Paired fresh-process native checkpoint gate
 
@@ -3790,6 +4054,15 @@ srcSEP/test/run_all_test.sh --skip-build --only solar-orbiter-marked-history \
   marks, particle phase and signed bin work for 128 fixed keys. In the live
   arm the second host interval uses the actually published magnetic energy.
   Compiled faults preserve either an old hazard or an old published wave bin.
+  The suite also reconstructs a counterexample for the two-wave off-grid
+  rule. Two alternating native nodes have a contracting return map with
+  derivative 0.9738136. Their nearest-link rates grow while the competing
+  rates stay finite. There is positive probability of infinitely many jumps
+  in finite plasma time. The strict and sanitized probes reproduce the
+  conditional destination, waiting-time and competing-mark probability for
+  96 pairs. `knot-intersection.json` compares both builds with an independent
+  80-decimal calculation. This diagnostic leaves the two-branch finite-time
+  generator unqualified. [Derivation, scope and reproduction](../validation/physics/SOLAR_ORBITER_TWO_FRAME_KNOT_WITNESS.md)
 * **First exit.** Prescribe an SI spectrum that yields constant diffusion
   in the selected wave frame. Convert the compiled host rates to that clock
   and stop the diagnostic at either end of a fixed pitch interval. Compare
@@ -3826,6 +4099,19 @@ srcSEP/test/run_all_test.sh --skip-build --only solar-orbiter-marked-history \
   spectrum provides the frozen comparison at the identical host step.
   A control with one populated branch checks work against B11. Use the
   Python test's `--pilot` option for the three-grid 100 s comparison.
+
+For spatial sizing at the actual 50 s host interval, run
+`/usr/bin/python3 -B srcSEP/test/test_solar_orbiter_joint_live.py --refine-space NEW_DIRECTORY`.
+From a common initial shell both arms make the same first step. The
+second step starts with the same particle population and published versus
+fixed waves. Record the signed 100 s kinetic-work difference, its independent
+per-bin magnetic payment and its variation under mesh refinement and
+wall translations. To diagnose full-window budget refusals, run
+`/usr/bin/python3 -B srcSEP/test/compare_solar_orbiter_refused_bins.py PILOT.json --output NEW_DIRECTORY`.
+It matches every refused replica to its deterministic bin, branch and host
+cut and records the stored, requested and final magnetic joules on each
+reference mesh. These optional studies use the controlled slab without
+spacecraft data.
 
 **Manual sizing.** To measure finite-particle scatter and infeasible
 debits, run the pilot with the probe produced by the onset target. The
@@ -4017,3 +4303,86 @@ and 256 seeded Gaussian fields with nonzero cross-polarization. It checks
 integrated variance, cross-spectrum sign and the log excess relative to a
 supplied continuum. An event confidence interval additionally requires the
 qualified masks, ambient spectrum, contamination and slope-transfer checks.
+
+### Stationary common-grid prototype
+
+Run the registered strict, ASan/UBSan and independent numerical comparisons together.
+
+```sh
+srcSEP/test/run_all_test.sh --skip-build --only solar-orbiter-common-grid
+```
+
+The proton state has two integer coordinates on a translated grid of
+`yσ = (E′σ − m c²)/(m v₀²)`. A scattering event preserves its energy
+in the firing wave frame and moves one coordinate on a fixed graph.
+The positive host measure is proportional to γ_pl. Each bin contributes
+a symmetric conductance κ, giving the directed rate κ Wσk/γ_pl in s⁻¹.
+The total exit rate on the finite graph is bounded for each frozen
+spectrum. A jump changes plasma kinetic energy by ΔK = σ v_A Δp∥ and
+pays −w ΔK/2 magnetic joules to one marked bin. The host interval commits
+all particles, clocks, keyed streams and bins together. The test checks
+rollback for an overdraw, the passive resonance gap, reversal, the
+single-wave limit and the intersection where the earlier off-grid rule
+can accumulate infinitely many events in finite time.
+
+The Python verifier independently assembles the forward master equation
+and 256 signed magnetic-work integrals from the exported graph. It checks
+both updated and held spectra on a 100 s stationary slab. Two marginal
+energy CDFs from 32,768 independently keyed trajectories must agree with
+the matrix exponential under a simultaneous 99% DKW band and 0.02
+tolerance. A separate one-wave run compares against the B11 pitch-space
+solver. Each run writes the probe and input hashes, operands, comparison
+and sampler receipts below the artifact directory printed by the runner.
+
+For the higher-resolution work study and the finite-particle sizing
+experiment, use the strict binary from this target.
+
+```sh
+/usr/bin/python3 -B srcSEP/test/score_solar_orbiter_common_grid.py --probe /path/to/strict --pilot --output NEW_REFINEMENT_DIR
+/usr/bin/python3 -B srcSEP/test/pilot_solar_orbiter_common_grid.py --probe /path/to/strict --output NEW_PILOT_DIR
+```
+
+The second command preserves all 12 coupled/frozen pairs at 250 SEP/m³,
+through 48 host intervals of 50 s. Each occupied initial phase cell has
+1, 4 or 16 independently keyed representatives, whose weights sum to its
+integrated host count. Wave updates use realized marks. A separately
+recorded residence integral Σ∫rₘ(−w ΔKₘ/2) dt estimates branch work
+with the same expectation for complete unselected histories. Compare
+both with the matrix-exponential reference at the same host and phase
+mesh. An overdraw records every infeasible bin and leaves that pair
+without a full-window contrast. The largest cohort has four independent
+replicas, so even zero refusals yield a 68.4% one-sided 99% upper limit.
+The experiment supplies finite-weight and precision information for a
+stationary grid-initialized cohort. Native injection, host migration,
+restart and an event comparison have separate gates.
+[Decision and open numerical questions](../validation/physics/TWO_BRANCH_MARKED_GENERATOR_REVIEW.md)
+
+The nightly `a5-rebase-development` and `a5-material-development` steps also
+run directly with `make -C srcSEP test-a5-rebase-development test-a5-material-development`.
+The former exercises half-open collision cutoffs, clock re-anchoring and
+transactional refusal. The latter checks the static, perpendicular-expansion
+and incompressible-extension maps through the focused core in strict and
+sanitized builds. These are development fixtures for A5.3 and A5.4.
+
+`test-a5-migration-development` and `test-a5-chronology-development` exercise
+particle ownership and the assembled trial step on separate development decks.
+The A5 predecessor comparator accepts `--a5 baseline-index.json candidate-index.json`.
+Each JSON object maps a layout name to its results file, resolved relative
+to that index. The source layouts are strict and sanitized, with the existing
+jump-, shared- and extended- report groups. Only the candidate adds the
+chronology- reports. Native indices include routine and separate Extended
+FWE22 reports at one and two ranks. Extended FWE26/FWE30 use separate sharded
+qualification reports. The comparison checks the six new routine IDs as
+well as every predecessor's seed, metric lexemes and per-rank CSV bytes.
+
+The independent F2 qualification runner freezes its reference executable,
+eight 100,000-replica ensembles, disjoint seed per ensemble and all 80
+replica ranges before sampling. Use
+`run_a5_f2_reference_qualification.py --binary SIMULATOR --provenance BUILD_MANIFEST --chart CHART_COMPARISON_DIR --output ATTEMPT --workers 6`.
+The report tests the six continuum coordinates of A5 §3.3 with their own
+lattice allowances, the held-out particle count, and pitch-step refinement.
+The two extrapolants share two particle counts. The variance of their
+difference uses the difference of their weights before squaring. Full-window
+depletions remain in the sample and invalidate the expansion. Infrastructure
+retries reuse the frozen seed and global replica range. A completed result
+is immutable for that attempt.

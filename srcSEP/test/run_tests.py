@@ -1755,7 +1755,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             exit_code,report_path,command=_run_routine_tests(args,output_dir)
             report=_load_report(report_path)
         elif (not args.groups and len(args.tests)==1 and args.tests[0].upper() in
-              {"CP05C01","CP05C02","CP05C03","CP05C04","CP05C05"}) and not any(
+              {"CP05C01","CP05C02","CP05C03","CP05C04","CP05C05","FWE28"}) and not any(
                   argument.partition("=")[0]=="--test-input" for argument in args.model_args):
             exit_code,report_path,command=_run_routine_tests(args,output_dir,[args.tests[0].upper()])
             report=_load_report(report_path)

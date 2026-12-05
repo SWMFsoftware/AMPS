@@ -1,0 +1,87 @@
+{
+  "cases": {
+    "G4-2/K2": {
+      "joint_classes": 16,
+      "max_nominal_p0_difference": 1.1102230246251565e-16,
+      "moments": 2,
+      "no_event_control_abs_z": {
+        "K10": 20.09394443785188,
+        "K14": 33.76988963897633,
+        "K8": 31.18874267486376
+      },
+      "no_event_p": {
+        "K10": 0.20361254097973852,
+        "K14": 0.18089571671138727,
+        "K8": 0.18518320551981804,
+        "nominal": 0.23699016848113885
+      },
+      "tail_bonferroni": 5.470619083447754e-08,
+      "tree_depth": 4
+    },
+    "G4-2/K4": {
+      "joint_classes": 16,
+      "max_nominal_p0_difference": 5.551115123125783e-17,
+      "moments": 2,
+      "no_event_control_abs_z": {
+        "K10": 10.17649100033378,
+        "K14": 17.33240794530372,
+        "K8": 24.132541713138437
+      },
+      "no_event_p": {
+        "K10": 0.21891770562842003,
+        "K14": 0.2070519412634135,
+        "K8": 0.19577612775689024,
+        "nominal": 0.2357921111310509
+      },
+      "tail_bonferroni": 5.171717554168567e-08,
+      "tree_depth": 4
+    },
+    "G4/K2": {
+      "joint_classes": 25,
+      "max_nominal_p0_difference": 5.551115123125783e-17,
+      "moments": 2,
+      "no_event_control_abs_z": {
+        "K10": 20.09611266603296,
+        "K14": 33.01038654054148,
+        "K8": 30.530806095072737
+      },
+      "no_event_p": {
+        "K10": 0.2012611182431936,
+        "K14": 0.1798870103911402,
+        "K8": 0.18399090507266044,
+        "nominal": 0.23452171684166895
+      },
+      "tail_bonferroni": 2.934406988850133e-07,
+      "tree_depth": 6
+    },
+    "G4/K4": {
+      "joint_classes": 25,
+      "max_nominal_p0_difference": 5.551115123125783e-17,
+      "moments": 2,
+      "no_event_control_abs_z": {
+        "K10": 10.180182789011122,
+        "K14": 16.935829648933414,
+        "K8": 23.612262748627007
+      },
+      "no_event_p": {
+        "K10": 0.21655788877384963,
+        "K14": 0.20539574122762463,
+        "K8": 0.19436447614131766,
+        "nominal": 0.23337829171891852
+      },
+      "tail_bonferroni": 2.6417554197542133e-07,
+      "tree_depth": 6
+    }
+  },
+  "classes": 82,
+  "combined_tail_estimate": 6.798250095572011e-07,
+  "moments": 8,
+  "replicas": 65536,
+  "source_sha256": {
+    "validation/physics/a5_continuum_chronology_reference.py": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+    "validation/physics/a5_g4_fixture.json": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+    "validation/physics/a5_g4_statistics_candidate.json": "53c10141835ac1c85ad11351750264b3dce3252ef1221211a99b0e57108fca23",
+    "validation/physics/derive_a5_g4_reference.py": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+    "validation/physics/review_a5_fwe27.py": "ac7952f221253d1b4ec3e606bdd7f339c3e0fa60a34d7bbcf093734e65209678"
+  }
+}

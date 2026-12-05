@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -516,6 +517,45 @@ bool ValidInput(const ParticleInput& input) {
   return true;
 }
 
+bool SameBits(double a, double b) { return std::memcmp(&a,&b,sizeof(a)) == 0; }
+
+// The epoch, identity, generation and validity describe the realization at
+// a cut. All physical coefficients and the contract that admits them must
+// remain identical for the exact no-op. Compare named values; strings and
+// vectors have process-local representations and structs may have padding.
+bool SamePhysics(const RC::Spectrum& a, const RC::Spectrum& b) {
+  const auto& x = a.domain;
+  const auto& y = b.domain;
+  return a.polarizationResolved == b.polarizationResolved &&
+      SameBits(a.volumeM3,b.volumeM3) && SameBits(a.meanMagneticFieldT,b.meanMagneticFieldT) &&
+      SameBits(a.alfvenSpeedMPerS,b.alfvenSpeedMPerS) &&
+      SameBits(a.vacuumPermeabilityHPerM,b.vacuumPermeabilityHPerM) &&
+      x.authority == y.authority && x.provenance == y.provenance &&
+      x.plasmaCompositionIdentity == y.plasmaCompositionIdentity && x.thermalStateIdentity == y.thermalStateIdentity &&
+      SameBits(x.maximumDeltaBOverB,y.maximumDeltaBOverB) &&
+      SameBits(x.maximumKThermalIonGyroradius,y.maximumKThermalIonGyroradius) &&
+      SameBits(x.thermalIonGyroradiusM,y.thermalIonGyroradiusM) &&
+      SameBits(x.maximumAlfvenSpeedOverC,y.maximumAlfvenSpeedOverC) &&
+      SameBits(x.ionInertialLengthM,y.ionInertialLengthM) &&
+      SameBits(x.maximumKIonInertialLength,y.maximumKIonInertialLength) &&
+      SameBits(x.ionCyclotronFrequencyRadPerS,y.ionCyclotronFrequencyRadPerS) &&
+      SameBits(x.maximumWaveFrequencyOverIonCyclotron,y.maximumWaveFrequencyOverIonCyclotron);
+}
+
+bool ValidClockAtCut(const Clock& clock, long double now) {
+  if (!Nonnegative(clock.anchorTimeS) || clock.anchorTimeS > now ||
+      !Nonnegative(clock.anchorOpticalDepth) || !Nonnegative(clock.ratePerS)) return false;
+  if (!clock.armed)
+    return !clock.paused && !clock.due && clock.anchorOpticalDepth == 0 &&
+        clock.ratePerS == 0 && clock.deadlineS == NoDeadline;
+  if (clock.paused != (clock.ratePerS == 0) || clock.due != (clock.anchorOpticalDepth == 0)) return false;
+  // A due-paused depth may have become zero at an *earlier* cut. Only a
+  // positive-rate clock can fire; its deadline must be at or after now.
+  if (clock.paused && !clock.due) return clock.deadlineS == NoDeadline;
+  return std::isfinite(clock.deadlineS) && clock.deadlineS >= clock.anchorTimeS &&
+      (clock.paused || clock.deadlineS >= now);
+}
+
 } // namespace
 
 long double ResidualDepth(const Clock& clock, long double timeS) {
@@ -622,14 +662,25 @@ Outcome Initialize(const Config& config, const std::vector<ParticleInput>& input
   return Outcome();
 }
 
-Outcome Advance(Cell* cell, long double cutoffS) {
-  if (!cell || !cell->initialized || !(cell->nowS <= cutoffS)) {
+namespace {
+Outcome AdvanceToCut(Cell* cell, long double cutoffS, bool halfOpen) {
+  if (!cell || !cell->initialized || !(cell->nowS <= cutoffS) ||
+      cell->departuresSinceRebase != 0 ||
+      (cell->hasValidityInterval &&
+       (cell->validFromS == cell->validUntilS || cutoffS > cell->validUntilS))) {
     return Failure(Status(JumpCode::InvalidInput, "invalid A4 time cut or cell state"), Stage::Input);
   }
   std::size_t selected = NoIndex;
   long double deadline = NoDeadline;
   for (std::size_t i = 0; i < cell->particles.size(); ++i) {
+    if (cell->particles[i].arrivalNeedsPreparation)
+      return Failure(Status(JumpCode::InvalidInput, "arrival requires destination rebase"),
+                     Stage::Input, cell->particles[i].input.key);
     const auto& clock = cell->particles[i].clock;
+    if (halfOpen && !ValidClockAtCut(clock,cell->nowS)) {
+      return Failure(Status(JumpCode::InvalidInput, "invalid clock before a half-open advance"),
+                     Stage::Clock, cell->particles[i].input.key);
+    }
     if (clock.armed && clock.ratePerS > 0 &&
         (!std::isfinite(clock.deadlineS) || clock.deadlineS < cell->nowS)) {
       return Failure(Status(JumpCode::InvalidInput, "active clock deadline is stale or non-finite"),
@@ -640,7 +691,19 @@ Outcome Advance(Cell* cell, long double cutoffS) {
       deadline = clock.deadlineS;
     }
   }
-  if (selected != NoIndex && deadline <= cutoffS) return Fire(*cell, selected, deadline, Mark::Drawn);
+  if (selected != NoIndex && (deadline < cutoffS || (!halfOpen && deadline == cutoffS)))
+    return Fire(*cell, selected, deadline, Mark::Drawn);
+  if (halfOpen && selected != NoIndex && deadline == cutoffS) {
+    // All equal-deadline keys are due in the next interval, even if a
+    // fused reevaluation of tau-Q*dt would leave a tiny positive residual.
+    // The validated earliest deadline and every equal active rate are
+    // finite; setting depth to zero cannot fail or consume randomness.
+    for (auto& particle : cell->particles) {
+      auto& clock = particle.clock;
+      if (clock.armed && clock.ratePerS > 0 && clock.deadlineS == cutoffS)
+        SetDeadline(clock, cutoffS, 0, clock.ratePerS);
+    }
+  }
   // A +infinity request means 'take one event', not advancing an eventless
   // cell to an unusable epoch. Finite cuts only change the cell's time.
   if (std::isfinite(cutoffS)) cell->nowS = cutoffS;
@@ -648,9 +711,115 @@ Outcome Advance(Cell* cell, long double cutoffS) {
   outcome.timeS = cell->nowS;
   return outcome;
 }
+} // namespace
+
+Outcome Advance(Cell* cell, long double cutoffS) { return AdvanceToCut(cell, cutoffS, false); }
+Outcome AdvanceBefore(Cell* cell, long double cutoffS) { return AdvanceToCut(cell, cutoffS, true); }
+
+Outcome Rebase(Cell* cell, const RC::Spectrum& background, long double validFromS,
+               long double validUntilS, const std::vector<ParticleUpdate>& mapped,
+               long double cutTimeS, RebaseReceipt* receipt) {
+  if (!cell || !cell->initialized || !receipt || !std::isfinite(validFromS) ||
+      !std::isfinite(validUntilS) || cutTimeS != cell->nowS || !(validFromS <= cutTimeS) ||
+      !(cutTimeS < validUntilS || (cutTimeS == validFromS && cutTimeS == validUntilS)))
+    return Failure(Status(JumpCode::InvalidInput, "invalid rebase cut, validity or output"), Stage::Input);
+  const auto domain = RC::ValidateDomain(background);
+  if (!domain.ok()) return Failure(FromTransport(domain), Stage::Input);
+  if (background.domain.authority != RC::DomainAuthority::ValidationStudy ||
+      background.kEdgesPerM != cell->spectrum.kEdgesPerM)
+    return Failure(Status(JumpCode::InvalidInput, "rebase requires the same grid and study authority"), Stage::Input);
+  // Canonical key order makes both branch preparation and the reported
+  // failure independent of the caller's iteration order. Keep the stored
+  // mass and charge; the material map supplies only the two SI momenta.
+  auto ordered = mapped;
+  std::sort(ordered.begin(), ordered.end(), [](const ParticleUpdate& a, const ParticleUpdate& b) {
+    return a.key < b.key;
+  });
+  bool full = cell->departuresSinceRebase != 0 || !SamePhysics(background,cell->spectrum);
+  for (std::size_t i=0; i<cell->particles.size(); ++i) {
+    const auto& p = cell->particles[i];
+    if (i == ordered.size() || ordered[i].key > p.input.key)
+      return Failure(Status(JumpCode::InvalidInput, "missing material particle update"), Stage::Input, p.input.key);
+    const auto& update = ordered[i];
+    if (update.key < p.input.key)
+      return Failure(Status(JumpCode::InvalidInput, "duplicate or unknown material particle key"), Stage::Input, update.key);
+    if (!std::isfinite(update.parallelMomentumKgMPerS) || !Nonnegative(update.perpendicularMomentumKgMPerS))
+      return Failure(Status(JumpCode::InvalidInput, "invalid mapped plasma momentum"), Stage::Input, update.key);
+    if (!ValidClockAtCut(p.clock,cutTimeS))
+      return Failure(Status(JumpCode::InvalidInput, "invalid clock at the material cut"), Stage::Clock, p.input.key);
+    full = full || p.arrivalNeedsPreparation ||
+        !SameBits(update.parallelMomentumKgMPerS,p.particle.parallelMomentumKgMPerS) ||
+        !SameBits(update.perpendicularMomentumKgMPerS,p.particle.perpendicularMomentumKgMPerS);
+  }
+  if (ordered.size() > cell->particles.size())
+    return Failure(Status(JumpCode::InvalidInput, "extra material particle update"), Stage::Input, ordered[cell->particles.size()].key);
+  RebaseReceipt closed;
+  closed.closedSubstep = cell->ledger;
+  for (std::size_t a=0; a<cell->budgets.size(); ++a) {
+    const auto& old = cell->budgets[a];
+    if (old.size() != background.magneticEnergyJ[a].size() || old.size() != cell->spectrum.magneticEnergyJ[a].size())
+      return Failure(Status(JumpCode::InvalidInput, "rebase changed bin dimensions"), Stage::Input);
+    for (std::size_t k=0; k<old.size(); ++k) {
+      double projected = 0;
+      long double discard = 0;
+      const auto status = ProjectSharedBudget(old[k], &projected, &discard);
+      if (!status.ok()) return Failure(status, Stage::Ledger);
+      full = full || !SameBits(background.magneticEnergyJ[a][k], projected) ||
+          !SameBits(background.magneticEnergyJ[a][k], cell->spectrum.magneticEnergyJ[a][k]);
+      closed.discarded[a].push_back({discard, old[k].errorJ});
+    }
+  }
+  if (full) {
+    // Every rate and target reads this one candidate background. A failed
+    // rebuild must publish neither a new clock nor an external discard.
+    Cell candidate = *cell;
+    candidate.spectrum = background;
+    for (std::size_t a=0; a<candidate.budgets.size(); ++a)
+      for (std::size_t k=0; k<candidate.budgets[a].size(); ++k)
+        candidate.budgets[a][k] = Budget(background.magneticEnergyJ[a][k]);
+    for (std::size_t i=0; i<ordered.size(); ++i) {
+      auto& p = candidate.particles[i];
+      p.particle.parallelMomentumKgMPerS = ordered[i].parallelMomentumKgMPerS;
+      p.particle.perpendicularMomentumKgMPerS = ordered[i].perpendicularMomentumKgMPerS;
+      for (std::size_t b=0; b<p.branches.size(); ++b) {
+        const auto status = PrepareBranch(candidate,p,b,true);
+        if (!status.ok()) return Failure(status,Stage::RebaseBranch,p.input.key,BranchAt(b));
+      }
+      // tau_new = tau_anchor - Q_old*(t_cut-t_anchor). The existing
+      // clock maps zero residual to due, zero rate to paused, preserves a
+      // future equal-rate deadline, and never draws a fresh exponential.
+      auto status = CombineRates(candidate,p,p.lastBranch);
+      if (status.ok()) status = RerateClock(p,cutTimeS);
+      if (!status.ok()) return Failure(status,Stage::Clock,p.input.key);
+      p.arrivalNeedsPreparation = false;
+    }
+    candidate.departuresSinceRebase = 0;
+    IndexReaders(candidate);
+    closed.reseeded = true;
+    *cell = std::move(candidate);
+  } else {
+    // Exact no-op keeps the pinned firing orbit, all stream and clock
+    // bits, and both budget limbs. Projection was only a read here.
+    for (auto& a : closed.discarded) a.clear();
+    cell->spectrum.identity = background.identity;
+    cell->spectrum.generation = background.generation;
+    cell->spectrum.epochS = background.epochS;
+  }
+  cell->hasValidityInterval = true;
+  cell->validFromS = validFromS;
+  cell->validUntilS = validUntilS;
+  cell->ledger = Ledger();
+  *receipt = std::move(closed);
+  Outcome outcome;
+  outcome.timeS = cutTimeS;
+  return outcome;
+}
 
 Outcome Force(Cell* cell, std::uint64_t particleKey, Mark mark) {
-  if (!cell || !cell->initialized || cell->spectrum.domain.authority != RC::DomainAuthority::ValidationStudy) {
+  if (!cell || !cell->initialized || cell->spectrum.domain.authority != RC::DomainAuthority::ValidationStudy ||
+      (cell->hasValidityInterval && cell->nowS >= cell->validUntilS) || cell->departuresSinceRebase != 0 ||
+      std::any_of(cell->particles.begin(),cell->particles.end(),
+                  [](const ParticleState& p){return p.arrivalNeedsPreparation;})) {
     return Failure(Status(JumpCode::InvalidInput, "forced replay requires an initialized validation cell"), Stage::Input);
   }
   const auto index = FindParticle(*cell, particleKey);

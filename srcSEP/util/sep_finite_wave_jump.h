@@ -37,6 +37,10 @@ struct SharedBinBudget {
 // Project the exact two-term sum to nearest-even binary64, with no
 // intermediate scalar rounding. A positive underflow is Unresolved.
 JumpStatus ProjectSharedBudget(const SharedBinBudget& budget, double* magneticJ);
+// Also return the signed center minus its rounded projection [magnetic J].
+// An outer rebase books this loss only if it actually replaces the budget.
+JumpStatus ProjectSharedBudget(const SharedBinBudget& budget, double* magneticJ,
+                               long double* discardJ);
 
 // Audit Delta B = -a Delta zeta on the actual two-term centers. On a
 // non-depleting jump, inherited budget uncertainty cancels in the change.

@@ -189,6 +189,7 @@ build_jump "$build_dir/fwe-jump-sanitized" -fsanitize=address,undefined \
 ASAN_OPTIONS=detect_leaks=0 "$build_dir/fwe-jump-sanitized" "$report_dir/jump-sanitized"
 
 python3 -B "$src_root/test/test_fwe_a4_predecessors.py"
+python3 -B "$src_root/test/test_fwe_a5_predecessors.py"
 # IDs come from the same frozen table read by the A4 predecessor comparator.
 # Evaluate the selector first so a failed report table read cannot run all
 # callbacks, including the expensive Extended weight-convergence ensemble.

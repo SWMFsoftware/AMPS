@@ -2,8 +2,7 @@
 
 Written 2026-11-29. **Status: all twelve decisions of section 9 accepted
 by the user on 2026-11-30. The user requested implementation and testing
-on 2026-11-30. Independent-reference development has started under D9.
-The A4 exit gate stays open.** Section 9 was revised the same day after a
+on 2026-11-30. The A4 exit gate closed on 2026-12-04. A5 engine development has begun.** The [A4 closure record](../../../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/CLOSURE.md) satisfies D9. A5.11 separately requires a clean-revision predecessor replay. Section 9 was revised the same day after a
 first maintainer review and again after seven independent reviews
 (section 12), the fourth
 with a second pass, and the fifth to seventh on 2026-11-30. An eighth review on
@@ -19,8 +18,10 @@ detectable effect of FWE26 (part of D10) and D12 with option (a), in which
 the ASan/UBSan layout runs the full ensemble split across processes. The
 user then accepted D1–D12 as recommended, including the readings of
 ambiguities 11, 12 and 15 that D4 depends on. On 2026-11-30 the user also
-confirmed the review 5 revisions to D6 and D12. No acceptance value of section 7 is frozen; task A5.9
-freezes them before the first engine run. FWE26 and FWE30 cannot be accepted
+confirmed the review 5 revisions to D6 and D12. On 2026-12-04 the user
+confirmed the review 7 clarifications to D3 and D12. A5.9 freezes each
+fixture before its first nominal engine score. The W1/E1 and S1 receipts
+are now versioned in [a5_reference](a5_reference/README.md). FWE26 and FWE30 cannot be accepted
 before the reference-simulator pilot of decision D9 has run.
 
 This plan expands row A5 of
@@ -31,7 +32,7 @@ structure of [A4_SHARED_WAVES_PLAN.md](A4_SHARED_WAVES_PLAN.md).
 
 | Item | Reference |
 |---|---|
-| Entry condition | A4 gate ([A4 plan](A4_SHARED_WAVES_PLAN.md) section 8): FWE17–FWE21 and FWE23 PASS (strict, ASan/UBSan, native one and two ranks), FWE22 PASS through its Extended path, FWE01–FWE16 byte-identical, every A4.10 mutant detected, closure record complete. **Not met on 2026-11-29**; section 10.1 lists what A5 needs from that gate. |
+| Entry condition | A4 gate ([A4 plan](A4_SHARED_WAVES_PLAN.md) section 8): FWE17–FWE21 and FWE23 PASS (strict, ASan/UBSan, native one and two ranks), FWE22 PASS through its Extended path, FWE01–FWE16 byte-identical, every A4.10 mutant detected, closure record complete. **Met on 2026-12-04**; section 10.1 lists what A5 needs from that gate. |
 | Design sections | [FINITE_WAVE_ENERGY_COLLISION_DESIGN.md](FINITE_WAVE_ENERGY_COLLISION_DESIGN.md) section 5 (independent conservative continuum discretization), section 6 (event time and outer operators), section 9 (e) and axes 3–5, section 10 decisions 1–2; also section 3 (weight limit) and section 7 (ledgers) |
 | Roadmap | Parent plan section 5, row A5; A4 decision D3 (two-branch weight convergence moved to A5, where it is tested as agreement with the declared finite process and consistency with R at the measured resolution, not as convergence to the continuum; section 3.3); [development_requirements.json](../development_requirements.json) DEV11, CP05 and Q04 (unchanged by this plan); [WAVE_EVOLUTION_CONTRACT_REVIEW.md](WAVE_EVOLUTION_CONTRACT_REVIEW.md) qualification step 6, "Coupled particles", controlled part only |
 | Contracts used | [MATERIAL_TUBE_WKB_STAGING.md](MATERIAL_TUBE_WKB_STAGING.md) (WKB work, reservoirs, external accounts, the proposed outer transaction), [MATERIAL_KINEMATIC_CORE.md](MATERIAL_KINEMATIC_CORE.md) (Cauchy/Nanson map, cell GCL), [WAVE_EVOLUTION_CONTRACT_REVIEW.md](WAVE_EVOLUTION_CONTRACT_REVIEW.md) (selected first-case boundaries, pressure-work convention) |
@@ -930,7 +931,7 @@ sum of:
 | WKB spatial transport and boundary supply | `PrepareInterval` (`sep_polarized_wkb_transport.h`:178): donor-cell transport with `EvaluateBoundaryFlux` (line 64), then `PrepareSpectralWork` on the advected bins (cpp:450) | existing, prepare-only; donor-cell, first order; the only WKB call of `M` for S (S1, L1-S, X1), X (L1-X) and L1-PI (2.5, 2.6); its spectral stage applies X's k shift |
 | Collision snapshot | `PrepareEvolutionCandidate` (`sep_polarized_wave_state.h`:115) with the projected engine bins (4.4) | existing |
 | Particle material map | the A5.4 adapter (decision D7). It calls the **core step** `AdvanceFocusedTransportDmumu` (`sep_focused_transport_core.h`:123) directly. A zero provider in test code returns `D_mumu = dD_mumu/dmu = 0` with a nonempty provenance and turbulence-state identity, as the step requires (`sep_focused_transport_core.cpp`:206–211). Then no normal is drawn (:223), no Milstein term applies (:230), and the step is two explicit-midpoint half steps (:194, :246). **Step rule:** one core call per material half step, `dt = Dt/2`, on a frozen `FocusedTransportBackground` evaluated at the call's midpoint (P: `div U = 2H`, `bb:grad U = 0`; X: `div U = 0`, `bb:grad U = a(t_mid)`; S: all zero; always `d ln B/ds = 0` and no advection). The adapter sets `equationMode = FullGyrotropic` explicitly, because the struct defaults to `ReducedFieldAligned1D` (`sep_focused_transport_core.h`:41, 57–58) | existing core step; the adapter and its provider are new test code |
-| Collision | the new half-open engine call `AdvanceBefore` (4.3) and the existing `Force` (`sep_finite_wave_a4_engine.h`:145) | `AdvanceBefore` proposed; `Force` existing (A4, gate open). A4's closed `Advance` (:144) stays for A4 cells and is never called by the driver |
+| Collision | the new half-open engine call `AdvanceBefore` (4.3) and the existing `Force` (`sep_finite_wave_a4_engine.h`:145) | `AdvanceBefore` proposed; `Force` existing (A4, gate passed). A4's closed `Advance` (:144) stays for A4 cells and is never called by the driver |
 | Rebase across a cut | **new** engine function `Rebase` (section 4.3) | proposed |
 | Particle migration (if D6) | **new** `MigrateParticle` between two cells' engines | proposed |
 
@@ -957,8 +958,15 @@ sum of:
 Outcome Rebase(Cell* cell, const RC::Spectrum& background,
                long double validFromS, long double validUntilS,
                const std::vector<ParticleUpdate>& mapped, long double cutTimeS,
-               Ledger* closedSubstep);
+               RebaseReceipt* receipt);
 ```
+
+The receipt contains `closedSubstep` and the per-bin magnetic discard and
+prior error bound from step 2. A full rebase sets `reseeded`; an exact
+no-op returns the closed ledger with empty discard arrays. A refusal
+leaves the caller's receipt and the engine cell unchanged. Particle
+updates carry the stable key and the two plasma-frame momenta in kg m/s.
+[Engine declarations](../../util/sep_finite_wave_a4_engine.h)
 
 0. **Validate first, on both paths.** The cut time is the engine's `now`;
    `validFromS <= now < validUntilS`, or `now = validFromS = validUntilS` for
@@ -1222,7 +1230,14 @@ OuterStep(state, Dt):                  state = (snapshot S_n at epoch t^n, engin
   M (5.9).
 - **Ledger.** The per-cell migration receipts `E_out - E_in` of 2.7 move
   energy between cells and change no total.
-- Migrations are processed in key order.
+- Migrations are processed in key order. The validation driver calls
+  `TransferMappedParticles` with one old and new along-line coordinate per
+  resident key. One call stages all crossers. An exterior escape or a
+  source that would become empty rejects the entire map. A
+  `MigrationReceipt` identifies the key and both cells and stores one
+  binary64 `w E`. Its `CellAccountJ` method assigns the two ledger signs.
+  The driver commits coordinates together with the containing outer step.
+  [Transfer interface](../../util/sep_finite_wave_a5_migration.h)
 
 ### 4.6 Negative-control modes (validation-study only)
 
@@ -1398,7 +1413,8 @@ weight starting at `1/2`, `W0 = a/8`. The physical times `t1, t2, t3 =
 - The lattice mean field uses the moment-matched rates of A2.
 - R uses section 2.1 on the same nodes.
 - The continuum value is R's Richardson extrapolation from `h = 1/512` and
-  `1/1024`. The last two extrapolants agree to `<= 2.2e-9`, so the continuum
+  `1/1024`. The largest change between the last two W1 extrapolants is
+  about `2.22e-9` (stopped fraction at `t2`), so the continuum
   is known well below every lattice error used.
 - The lattice at `h = 1/32` reproduces A4's mean field: `omega = 4.28025267`,
   `5.18294270`, `6.96079373`; stopped fraction `0.006897`, `0.242766`,
@@ -2860,6 +2876,29 @@ continuum** (statistical, Extended).
   (`srcSEP/test/run_polarized_wkb_tests.sh`).
 - **Artifacts:** a CSV of errors by `M` and by scheme.
 
+The S1 reference is stored with a second integration in the collision exposure
+`s = ∫ω dt`. Diagonalizing the fixed single-bin generator gives
+`p(s) = exp(Qs)p(0)` including both absorbing stops. The scalar exposure and
+magnetic equations are `ds/dt = ω` and
+`dω/dt = −32 d⟨ζ⟩/dt + (v_A/L)(4−ω)` when boundary transport is active.
+The largest difference from the direct physical-time integration is
+`8.18e−14` across the 20 refinement rows. The native S1 calculation assembles
+the rates with the A3 kernel, advances the population and waves together, and
+calls `PrepareInterval` on each donor stage with the captured time-zero
+reservoir. The source runner checks W1/E1/C1 and WKB01–WKB08 on its own binary
+before scoring S1. The same FWE28 callback runs on every native rank.
+[S1 integration](derive_a5_s1_history.py) · [Independent exposure-clock review](review_a5_s1.py) ·
+[Source runner](../../test/run_a5_split_tests.sh)
+
+The one- and two-particle trees freeze the no-event probability and the
+unconditional truncated wave moment at `K=4,8,16`. For these two functionals
+the independently recomputed Strang orders are `2.00019, 1.99436` (G4) and
+`2.00023, 1.99701` (G4-2). The Lie and frozen-start orders range from
+`0.95881` to `1.13685`. FWE28 recomputes the successive-difference ratios
+from the stored functionals. The source and native reports include the
+per-scheme S1 observations, signed errors and the twelve tree orders.
+[Tree derivation](derive_a5_split_order.py) · [Frozen functionals](a5_reference/g4-orders.json)
+
 **FWE29 — outer ledgers with WKB work, boundary supply and spectral escape**
 (deterministic, routine).
 - **Purpose:** identity 2.4 closes per outer step, across every operator,
@@ -3279,8 +3318,8 @@ continuum** (statistical, Extended).
 
 ## 8. Exit gate of A5
 
-Proceed in this order. Record plan approval and resolve the pending D3
-and D12 entries. Complete the A4 gate before engine-dependent A5 work.
+The plan approval and the 2026-12-04 D3/D12 confirmations are recorded in
+section 9. Complete the A4 gate before engine-dependent A5 work.
 Qualify the independent references and pilots in section 6 and review
 the A5.9 hashes before scoring the corresponding fixtures. Run the
 routine layouts and measure their nightly cost, then run the full-power
@@ -3411,8 +3450,7 @@ trajectory, depletions included, and report depletion counts with intervals
 instead of returning ERROR. D10 stands as accepted, with the handling of a
 depleting replica now spelled out (FWE26 item 5).
 
-**Independent review 7 clarified two accepted entries, which await the
-user's confirmation.** D3's one-bin rule is scoped to fixtures compared with
+**On 2026-12-04 the user confirmed both clarifications from independent review 7.** D3's one-bin rule is scoped to fixtures compared with
 R, which authorizes L1-X. D12's trigger for a qualification job is the job's
 input manifest, not the A5.11 comparator. Both are marked in their rows.
 
@@ -3420,7 +3458,7 @@ input manifest, not the A5.11 comparator. Both are marked in their rows.
 |---|---|---|---|
 | D1 | Test IDs | Provisional FWE24–FWE31 in group `FWE`, one failure class each, as section 7 specifies. FWE26 and FWE30 are Extended; the other six are Routine (manifest `244 -> 250`). The six Routine tests are A5's part of the nightly gate; FWE26 and FWE30 run only in scheduled qualification jobs (D12). D6 and D10 were settled on 2026-11-30; the IDs become permanent when the user accepts this plan. Independent review 1 changed FWE30's content from a `Dt`-order study, which is infeasible (5.7), to the law at fixed `K`; the ID was never used, so it keeps its number with the new name. None is reused. | Fewer tests with merged scope; IDs in a new group |
 | D2 | Discretization of R | Vertex-centred: nodes on every mapped edge, gap edge and stop; faces inside one bin; exact dual measures and exact resistances; node-valued affine energy and momentum (sections 2.1 and 3.1) | Cell-centred with faces straddling an edge, which needs an interface rule (series conductance and split debit) not derived in design section 5; reuse of RC `BuildGenerator`, which is production code and not independent; a spectral method, which has no positivity or exact identities |
-| D3 | Two-branch representation | The `(C+, C-)` tensor chart with the exact measure 2.3, with **one bin per branch**. A face across a bin edge is inactive, so a populated k edge would reflect in two dimensions. No two-branch fixture **that is compared with R** may populate two bins of one branch, and two-branch transport across a k edge is declared not continuum-verified in A5 (2.2, 10.3). *Scope clarified after review 7, pending the user's confirmation:* the restriction is a property of R's two-dimensional mesh and binds only comparisons with R (F2 in FWE24 and FWE26). L1-X, which populates four bins per branch, is a ledger fixture of FWE29 that is never compared with R. It is authorized to verify WKB spectral transport, the particle strain terms and the energy accounting against its own independent crossing integrals. It makes no claim about two-branch particle transmission across a populated bin interface, which stays outside A5's continuum claim. Walls are kept away by fixture design, with declared bounds on the wall mass and on the wall's effect at `T` and `2T` (FWE24 item 7; planning `3.25e-7` and `4.53e-8` at `2T`, 5.4). | A `(p_par, p_perp)` mesh, where branch moves are diagonal and the exact per-face identities are lost; an edge-aligned or cut-cell mesh now (complex; deferred, section 10.3); a horizon of `T` only, which costs a factor `sqrt(2)` in FWE26's resolution (5.4) |
+| D3 | Two-branch representation | The `(C+, C-)` tensor chart with the exact measure 2.3, with **one bin per branch**. A face across a bin edge is inactive, so a populated k edge would reflect in two dimensions. No two-branch fixture **that is compared with R** may populate two bins of one branch, and two-branch transport across a k edge is declared not continuum-verified in A5 (2.2, 10.3). *Scope confirmed by the user on 2026-12-04 after review 7.* The restriction is a property of R's two-dimensional mesh and binds only comparisons with R (F2 in FWE24 and FWE26). L1-X, which populates four bins per branch, is a ledger fixture of FWE29 that is never compared with R. It is authorized to verify WKB spectral transport, the particle strain terms and the energy accounting against its own independent crossing integrals. It makes no claim about two-branch particle transmission across a populated bin interface, which stays outside A5's continuum claim. Walls are kept away by fixture design, with declared bounds on the wall mass and on the wall's effect at `T` and `2T` (FWE24 item 7; planning `3.25e-7` and `4.53e-8` at `2T`, 5.4). | A `(p_par, p_perp)` mesh, where branch moves are diagonal and the exact per-face identities are lost; an edge-aligned or cut-cell mesh now (complex; deferred, section 10.3); a horizon of `T` only, which costs a factor `sqrt(2)` in FWE26's resolution (5.4) |
 | D4 | Chronology | Strang `M(Dt/2) C(Dt) M(Dt/2)`, the collision background frozen at the step midpoint, residual optical depths persisted, every particle re-rated after each non-collision operator, half steps not fused (section 2.5), and one declared WKB call per fixture (2.5). Each collision substep is the half-open interval `[t^n, t^(n+1))`: the driver advances with a new engine call `AdvanceBefore`, which leaves an active deadline equal to `t^(n+1)` to substep `n+1` and marks it due, so the step-end image is the same on both `Rebase` paths; A4's closed `Advance` stays unchanged (4.3; ambiguity 15). Snapshot epochs are material-operator epochs: the collision background of step `n` carries epoch `t^(n+1/2)` and validity `[t^n, t^(n+1)]` while the engine clock runs from `t^n` (4.3, 4.4). Accepted on 2026-11-30 **together with ambiguities 11, 12 and 15** of section 10.5. Under ambiguity 11, a due-paused clock whose re-rated rate is positive fires at the cut, in key order, as one of the first events of the collision substep that starts there (4.4). That is an A5 extension of the A4 contract, accepted explicitly. Strang stays the declared chronology even though production is first order through the donor-cell WKB stage: a higher-order WKB stage would then give order 2 with no chronology change. | Lie, first order even with exact substeps; event-time coupling with continuously varying hazards (exact, but it needs hazard integration along a moving background and a different clock contract); fused half steps, which leave no state at `t^n`; an engine clock tied to the snapshot epoch, which would put the collision substep at the wrong time |
 | D5 | Controlled backgrounds | P (perpendicular expansion), X (decelerating incompressible extension, `a(t) = a0/(1 + a0 t)`, ledger and mover-strain fixture) and S (static leaky cell) of section 2.6. All three have zero plasma acceleration on their field lines. Revised after independent review 2: the draft's constant-rate X had `b . DU/Dt = a^2 x` | The isotropic expansion of WAVE_EVOLUTION step 1, which shifts k and remaps on every step and mixes axis 7 into the splitting study; the Stage 12 profile, which belongs to A6 |
 | D6 | Particle migration between cells | Include the deterministic two-cell wiring test X1 in FWE31. Migration changes which bins a particle reads and re-rates its clock, which is the chronology risk A5 exists to test. X1 streams particles with the A5.4 adapter's displacement in fixture S, starts the destination cell with bins `1.25` times the source's so that K16 is visible (the donor step then changes them, and rates are scored on the post-WKB destination bins at the cut, 5.9), requires one campaign seed for every cell (the stream is keyed by `cell.seed`) and therefore particle keys unique across all cells, keeps the residual optical depth taken at the cut with the source rate and sets the deadline from the destination rate, adds per-cell migration receipts `E_out - E_in` and per-cell face receipts `2 (F_right - F_left)` to identity 2.4 (2.7), tests the unchanged-destination case separately on fixed cell images, defines no empty cell, invalidates a migrated particle's rates, targets and reader entries prepared on the source bins, keeps its clock without a new draw, and forces both cells' full `Rebase` path through the arrival mark and the departure count (4.3, 4.5), and makes an outer-cap crossing InvalidInput (4.5, 5.9). `MigrateParticle` stays private to the validation code; its production placement is A6's decision. *The user confirmed the revised fixture on 2026-11-30 (5.9, FWE31 item 7).* | Defer to A6, where the native transaction would then meet migration for the first time; per-cell seeds with a stream hand-over, which would add a second stream rule |
@@ -3429,13 +3467,13 @@ input manifest, not the A5.11 comparator. Both are marked in their rows.
 | D9 | Start of work | Strict for every engine-dependent task: those start only after the A4 exit gate closes and this plan is accepted. **FWE26 and FWE30 are accepted only after the A5.7 pilot.** The user may accept the rest of the plan first. That acceptance authorizes A5.1, A5.7 (trees, closed-form rates, simulator) and the pilot as a dated exception while A4 is open; they link no engine code, so engine output cannot bias them. The pilot report gives the finite-`N` variances with shared bins, the simulator's cost per event and the qualification's feasibility (3.3); FWE26's MDE is fixed at 20% (accepted 2026-11-30), so the pilot's variances set its replica counts; FWE30's sizing is accepted with those numbers. A5.9 freezes reference values only after that. | Accepting FWE26 and FWE30 on the linear-limit planning values (5.4, 5.7), which ignore shared-bin correlations; starting engine-dependent tasks before A4 closes |
 | D10 | Two-branch weight criterion | **Accepted 2026-11-30: the 20% MDE first, the rest of D10 the same day.** Score the engine against the independent A5.7 simulator at the **same** `N`, `h`, weights, initial law, edge rules and horizon (`N1 = 64`, `N2 = 256`), in the means of `W+/W+0`, `W-/W-0` and `Delta Var(E)` and in `N Var(W+)`, at `T` and `2T`, within six combined standard errors (16 checks). `Delta<E>` is a diagnostic only. Size the ensembles by a minimum detectable effect: 20% of the `2T` mean-field change for the means and 20% relative for `N Var(W+)`, detected with probability `0.99`, simulator ensembles 16 times the engine's (`8.7 h` in 1 µs units, `37`–`56 h` per strict layout at A4's measured cost, 5.4; re-sized after review 5 over every scored observable and both times). Qualify the simulator, not the engine, against R's continuum: second-order Richardson in `1/N` from `N = 64, 256, 1024`, a held-out-`N` remainder check against the same extrapolant from `N = 16, 64, 256` (a consistency check that bounds no remainder, so agreement is claimed only at the measured resolution), a repeat at `h = 1/128`, and the lattice allowance `A_h` (section 3.3). Depletion is reachable and part of the finite process: the simulator implements it, with a checked fallback from its cached rates to closed-form rates on the actual geometry near depletion, validated on the exact G4-D law (A5.7, 5.6); counts are recorded, and a depletion makes FWE26 ERROR and voids a qualification ensemble, never an automatic FAIL. The engine's own extrapolant is a diagnostic only. No calibrated remainder model and no remainder bound. FWE26 claims finite-process agreement at equal `N` and `h` and consistency with R at the measured resolution, not convergence to the continuum: at fixed `h` the lattice's pitch-discretization error remains (1, 3.3). | An MDE of 10% (`149`–`224 h` per strict layout at the measured cost) or 25% (`24`–`36 h`), not chosen on 2026-11-30; the draft's first/second-order agreement check, which tests `c2`, not the `c3` remainder; a fourth size `N = 8`, which breaks the geometric sequence and brings depletion to `6.2` standard deviations; engine Richardson against R with a `1/(N1 N2)` remainder bound, which cannot be derived; a remainder bound inferred from the held-out check, which a `c4` term can cancel (review 3); an A4-style calibrated remainder model |
 | D11 | Statistical conventions | 65,536 keyed paths and six standard errors for exact-law tests (parent decision 7.2), with the exact binomial tail per class and the family-wise false-FAIL rate stated per test. FWE26 and FWE30 compare an engine ensemble with a simulator ensemble, not with a deterministic value of the same chain. That departs from parent decision 7.2, because no deterministic value exists for the two-branch finite-`N` process or for the many-particle material chronology (3.3, 10.3). Every such comparison declares a minimum detectable effect with detection probability `0.99`, records its achieved standard errors, and reports ERROR when under-powered. Extended ensembles are sized by pilots of the independent reference simulator, never of the engine, and are never enlarged after inspection. From A4: distribution-free bounds wherever coverage is claimed; error spending over repeated attempts; disjoint seeds for every attempt and ensemble; a staleness hash on every frozen reference, checked by every run. A qualification job spread over several nights, or sharded, is one attempt only under the rules of section 7 (D12). | Sizing from engine pilots; a Monte Carlo test against the deterministic value of a surrogate such as the linear limit, which is not the same chain |
-| D12 | Execution contract and cost | **Accepted by the user on 2026-11-30, with option (a).** The nightly gate is the six Routine tests (FWE24, FWE25, FWE27, FWE28, FWE29, FWE31) in every layout the srcSEP nightly runs, with bounded deterministic F2 and P1 regressions inside FWE29 and FWE31, the nightly's existing membership preserved except that FWE26 and FWE30 are excluded next to FWE22 (`run_tests.py --all --exclude ...`), with an exact membership check inside the FWE group (*the user confirmed this scope on 2026-11-30 after review 5*), and at most 15 min added to the `sep` runner's time (about 149 min expected after A4, limit 210 min), measured at A5.10 (section 7). In the nightly, native layouts stay replicated, and A5.10 adds a per-rank result digest compared bit for bit. FWE26 and FWE30 run at their approved power only in scheduled qualification jobs: on a change of the job's qualification input manifest, which also decides whether a stored result is still valid (*corrected after review 7: the draft named the A5.11 comparator, which is not a source list; pending the user's confirmation*), before A5 closes and before a release, with one frozen build per job and the multi-night rules of section 7. They run in the weekly long routine, as A4's FWE22 does; FWE26 needs sharding or several windows, since one strict layout exceeds the 32-h window. After A4 closes, add replica sharding by global replica ID for the qualification layouts: single-process jobs over disjoint replica ranges for the source layouts and the native one-rank layout, and two-rank jobs whose ranks split their range for the native two-rank layout, with coverage checks, a fixed-order merge and bit-for-bit agreement for one, two and eight shards (section 7). Run a cost-only F2 engine probe to set the execution budget. **Sanitizer layout of FWE26 and FWE30: option (a), accepted 2026-11-30.** The ASan/UBSan layout scores the full ensemble at the approved power, split by global replica ID across processes: about `10`–`15 h` per job at 16 processes, against `163`–`245 h` replicated. The section 8 gate is unchanged. | Full scoring every night (6–10 h per layout even sharded on 8 ranks; repeated seeds add no evidence); bounded nightly statistical verdicts at reduced power (ERROR under D11); replacing the one- and two-rank native layouts by an eight-rank one; the replicated four-layout gate as is (`315`–`475 h`, 10.4); option (b), a declared sanitizer replica subset compared bit for bit with the strict layout, not chosen on 2026-11-30 |
+| D12 | Execution contract and cost | **Accepted by the user on 2026-11-30, with option (a).** The nightly gate is the six Routine tests (FWE24, FWE25, FWE27, FWE28, FWE29, FWE31) in every layout the srcSEP nightly runs, with bounded deterministic F2 and P1 regressions inside FWE29 and FWE31, the nightly's existing membership preserved except that FWE26 and FWE30 are excluded next to FWE22 (`run_tests.py --all --exclude ...`), with an exact membership check inside the FWE group (*the user confirmed this scope on 2026-11-30 after review 5*), and at most 15 min added to the `sep` runner's time (about 149 min expected after A4, limit 210 min), measured at A5.10 (section 7). In the nightly, native layouts stay replicated, and A5.10 adds a per-rank result digest compared bit for bit. FWE26 and FWE30 run at their approved power only in scheduled qualification jobs: on a change of the job's qualification input manifest, which also decides whether a stored result is still valid (*corrected after review 7: the draft named the A5.11 comparator, which is not a source list; user confirmed 2026-12-04*), before A5 closes and before a release, with one frozen build per job and the multi-night rules of section 7. They run in the weekly long routine, as A4's FWE22 does; FWE26 needs sharding or several windows, since one strict layout exceeds the 32-h window. After A4 closes, add replica sharding by global replica ID for the qualification layouts: single-process jobs over disjoint replica ranges for the source layouts and the native one-rank layout, and two-rank jobs whose ranks split their range for the native two-rank layout, with coverage checks, a fixed-order merge and bit-for-bit agreement for one, two and eight shards (section 7). Run a cost-only F2 engine probe to set the execution budget. **Sanitizer layout of FWE26 and FWE30: option (a), accepted 2026-11-30.** The ASan/UBSan layout scores the full ensemble at the approved power, split by global replica ID across processes: about `10`–`15 h` per job at 16 processes, against `163`–`245 h` replicated. The section 8 gate is unchanged. | Full scoring every night (6–10 h per layout even sharded on 8 ranks; repeated seeds add no evidence); bounded nightly statistical verdicts at reduced power (ERROR under D11); replacing the one- and two-rank native layouts by an eight-rank one; the replicated four-layout gate as is (`315`–`475 h`, 10.4); option (b), a declared sanitizer replica subset compared bit for bit with the strict layout, not chosen on 2026-11-30 |
 
 ## 10. Risks and open items
 
 ### 10.1 What A5 needs from the A4 gate
 
-The A4 gate is open. Per STATUS.md ("Phase A4 shared-cell implementation")
+At the first A5 review, the A4 gate was open. Per STATUS.md ("Phase A4 shared-cell implementation")
 and the A4 closure record (`test_output/srcSEP/a4-closure.hh4rf2/CLOSURE.md`),
 on 2026-11-29:
 - The user approved the twelfth-revision W1 rule and the separate A4.8a and
@@ -3454,8 +3492,7 @@ on 2026-11-29:
   ERROR for the missing sanitizer report. Neither native FWE22 layout has
   run.
 
-A4 stays open until the Extended sequence and its cross-layout comparison
-pass. This section relies only on a closed A4 gate.
+On 2026-12-04 the Extended sequence passed in all four layouts. The scientific CSV matched byte for byte across layouts, including both native ranks. The [A4 closure record](../../../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/CLOSURE.md) supersedes the November status above.
 
 A5 assumes no unverified A4 behaviour. It needs, from a closed A4 gate:
 
@@ -3818,16 +3855,16 @@ code and recomputed. All were confirmed. No decision of section 9 changes.
 A seventh independent review, of plan `bd160a139914`. It reproduced X1's
 first-half-step receipts. Every point was checked against the code and the
 script and recomputed. All were confirmed. Two points clarify accepted
-decisions (D3, D12) and are marked for the user's confirmation.
+decisions (D3, D12), both confirmed by the user on 2026-12-04.
 
 | # | Point | Verification | Change |
 |---|---|---|---|
 | 1 | FWE31 expects an event-free rollback step, but a particle fires in it | Confirmed. RB's substep rates are `0.200645104`, `0.200209805` and `0.199783169 1/s`, so its constructed clock expires at `4.992527 s`, before M2 reaches the outer cap in the last material half step (SX1). The published trajectory through `4 s` is correct | The third step is specified as a rollback after a staged collision: the event's key and mark are frozen, the candidate must reach the outer-cap rejection, and both cells must equal their committed `4 s` images, with budgets, particles, clocks, event indices and streams (5.9, FWE31 item 7) |
-| 2 | D3 and FWE29 prescribe incompatible bin configurations | Confirmed. D3 forbade any two-branch fixture with two populated bins of one branch, while L1-X populates four. The reason for D3 lies in R's mesh | D3's rule is scoped to fixtures compared with R. L1-X is authorized as a ledger fixture with forced events inside one bin, and claims nothing about transmission across a populated interface (2.2, 5.8, D3; **pending confirmation**) |
+| 2 | D3 and FWE29 prescribe incompatible bin configurations | Confirmed. D3 forbade any two-branch fixture with two populated bins of one branch, while L1-X populates four. The reason for D3 lies in R's mesh | D3's rule is scoped to fixtures compared with R. L1-X is authorized as a ledger fixture with forced events inside one bin, and claims nothing about transmission across a populated interface (2.2, 5.8, D3; **user confirmed 2026-12-04**) |
 | 3 | FWE30's pilot formula can qualify an effect of the wrong sign | Confirmed. `abs(mean) - 2.453 SE` accepts a large reversal, and with no effect either tail can clear it. The plan predicts `+9.13e-4` for `W+/W+0` and `-8.14e-4` for `W-/W-0` | The paired difference is `K10 - correct` with `s+ = +1`, `s- = -1` and `L = s x mean - 2.453 SE`. Both `L` must be positive, each branch is sized from its `L`, and the power check is `SE_comb <= L/10`. The six-SE threshold is unchanged (FWE30) |
 | 4 | Specify the geometry checks that actually execute | Confirmed. Section 4.1 assigned induction, continuity and the GCL to `PrepareInterval`, which G4, P1 and L1-P never call. `PrepareAffineInterval` also needs quadrature nodes, positive weights, a declared budget and provenance (kinematics cpp:270–340) | A table for P, X and S with the reference geometry, the quadrature, the endpoint checks and the call that enforces each. For spectral-only P the driver checks the endpoint identities directly (4.1) |
 | 5 | The planning generator can return exactly `1.0` | Confirmed with the review's key: the 53-bit value `2^53 - 1/2` is not representable and rounds to `2^53`, giving `-log(U) = 0`. The production generator rejects a zero mantissa and cannot return `1` (`sep_transport_common.cpp`:415–424) | The planner uses `(k + 1/2) 2^-52` from the top 52 bits, checks both endpoints and the offending key on every run, and S7 and S8 were regenerated with no change in any printed line (5.0) |
-| 6 | Use the qualification manifest to trigger qualification jobs | Confirmed. The trigger named five source groups and A5.11, the predecessor comparator, while the manifest also covers WKB, geometry, focused transport, RNG, scoring, merge code, fixtures and build options | The job's manifest digest decides both when a job is due and whether a stored result is valid, with a scheduler self-test for a WKB-only and a scoring-only change (section 7, D12; **pending confirmation**) |
+| 6 | Use the qualification manifest to trigger qualification jobs | Confirmed. The trigger named five source groups and A5.11, the predecessor comparator, while the manifest also covers WKB, geometry, focused transport, RNG, scoring, merge code, fixtures and build options | The job's manifest digest decides both when a job is due and whether a stored result is valid, with a scheduler self-test for a WKB-only and a scoring-only change (section 7, D12; **user confirmed 2026-12-04**) |
 | 7 | K12's half-step supply error uses `M = 8`; S6D's comparisons only print | Confirmed. FWE29 runs four outer steps. S6D exited successfully whatever it printed | The `M = 8` figure is marked as an S9 illustration, and A5.9 freezes FWE29's own value (5.8, section 8). S6D asserts `2e-6` relative at a draining distance `1e-6 h` and exactly zero rates at `W = 0` |
 
 ### Independent review 8 (2026-11-30)
@@ -3896,3 +3933,138 @@ production WKB ledger.
   [STATUS.md](../../STATUS.md). The user accepted the pilot sizing on
   2026-11-30 (user decisions, above). The A5.9 comparisons, driver-level
   checks and formal FWE verdicts remain open.
+
+### Development replay of W1, E1 and X1 (2026-12-04)
+
+The R reference evolves W1 and E1 from one occupied pitch node and absorbing
+stops at both ends. Its one- and two-bin magnetic energies and stopped
+fractions at the three W1 physical times agree with an independent Radau
+integration on all six meshes from 16 through 512 faces (90 comparisons,
+largest scaled difference `5.90e-12`). On the finest three meshes the
+observed orders across those quantities range from 1.9987 to 2.0011.
+The independent stopped-orbit
+check recomputes the 40-digit Green integral and solves the discrete
+backward equation for the exit time on all seven R1 meshes. The F2 and P1 reference samplers
+accept explicit particle counts, pitch spacings and replica keys for the
+grids of §3.3. Bounded sharded replays check that the rows depend only on
+the physical inputs, seed and global replica ID.
+
+For X1 the [256-bit replay](../../test/compare_a5_x1_sequence.py) checks
+the canonical SI input values first and independently computes the marked
+sequence through 6 s on the same encoded deck. Development seeds 0–7
+exercise all four first marks and seed 64 reproduces the two-event example.
+The full-width effective seed `2^63 + 64` exercises a distinct one-event
+path although its low 32 bits equal 64.
+The narrow-clock control changes key 3's terminal residual at seed 2 by
+`1.32e-13` relative, above the `1e-13` reference allowance. Keeping guard
+digits in the sum and optical-depth integration brings the discrepancy to
+`7.23e-14`. The reviewed canonical freeze, native event comparison and
+rollback remain separate gates.
+
+### A5.2 development after A4 closure (2026-12-04)
+
+The [lattice assembler](../../util/sep_finite_wave_a5_lattice.cpp) obtains
+both directional rates from A3 support and step preparations at each
+pitch node. It probes each populated bin separately and checks common
+doubling before integrating the resulting directed population fluxes
+and magnetic-bin work with A5.1's RK5(4) stepper. Separate development
+decks use `h=1/16,1/512`, three cuts at 7, 91 and 307 s, lower-pitch
+energy `3a/16` and, in the two-bin deck, upper-pitch energy `a/12`.
+The C1 arm applies the actual A3 arithmetic-mean switch to these
+preparations. The [runner](../../test/run_a5_lattice_development.sh)
+checks the separate signed rate, its physical payment bin and the
+integrated stop and wave histories. Scored W1/E1 membership and the
+reviewed receipt remain governed by A5.9 and FWE25.
+
+### A5.9 FWE27 independent statistical candidate (2026-12-04)
+
+The [canonical SI deck](a5_g4_fixture.json), [tree derivation](derive_a5_g4_reference.py)
+and [candidate receipt](a5_g4_statistics_candidate.json) enumerate the
+82 scored classes and eight absolute truncated magnetic moments. The
+four A5.7 ensembles each had 65,536 independent paths and met all 90
+criteria. The largest observed absolute standardized discrepancy was
+2.277. The exact binomial upper bounds plus the normal approximation to
+the eight moment tails sum to `6.79825e-7` per complete suite. The
+candidate pins its producer and SI inputs and rederives identically with
+its recorded numerical environment.
+
+The pre-score review on 2026-12-04 accepted the four original tree laws
+and the [serialized manifest](a5_reference/FWE27.limits), SHA-256
+`9ab6444e6fc2c42efb47765850ff203d35fff69fc6e1ea2dfadd13b1f85a5a12`.
+An independent calculation integrated the no-collision hazard along each
+uncollided material orbit. It recovered every tree's no-event probability
+and resolved the expected K8, K10 and K14 deviations in that class. The
+review checked the rare-class membership, inclusive count limits, the
+tails by a 55-digit binomial recurrence, and both energy moments and their
+units at every cut. The [review record](a5_reference/fwe27-tree-review.json)
+retains those values. A second reviewer verified the six parent hashes and
+the mechanical serialization before the native chronology was scored.
+Independent A5.7 paths fed through the C++ scorer gave the same 90
+verdicts in strict and ASan/UBSan builds, with a maximum standardized
+difference of `4.15e-13` versus the Python scorer. Formal FWE27 also
+requires the production chronology, its controls, and its layout scores.
+
+### FWE25 canonical fixture review and linked evidence (2026-12-04)
+
+The [versioned W1/E1 receipt and technical review](a5_reference/README.md)
+preceded the first nominal production-kernel score. W1, E1 and the C1
+arithmetic-mean control met all signed rate, directed coefficient, history
+and order criteria in strict and ASan/UBSan source builds and on each rank
+of the one- and two-rank AMPS runs. The linked receipts retain 4,880 rates,
+2,360 ODE coefficients and 72 history coordinates per rank. Forcing A3 to
+apply C1 on the nominal interface produced 70 numerical failures. FWE25
+and FWE28 are routine catalog entries. The clean A5.11 campaign and all
+other A5 exit rows remain separately required.
+
+### FWE24 independent reference and native registry (2026-12-04)
+
+Before the first nominal run, two time integrators independently refined
+the F2 trajectories and the reviewer checked the stopped-orbit Green
+solution, the seven discrete exit times and the two F2 initial moment
+derivatives. The 108 frozen quantities and their 17 parent hashes are
+specified in [the FWE24 limits](a5_reference/FWE24.limits). The separate
+[technical review](a5_reference/fwe24-independent-review.json) records
+the numerical differences. The 256-face exit-time error is
+`4.22812292848e-4 s` against the `4.23e-4 s` cap. At 321² cells, the
+two evolving wave-energy ratios at `2T` are `1.02359918617` and
+`0.980184577887`, with probability `3.20233e-7` outside the resonant
+support against the `1e-6` limit.
+
+FWE24 passed the standalone strict and ASan/UBSan builds and the linked
+one- and two-rank MPI runs. Both standalone builds and all three native
+rank instances produced byte-identical results in the seven R1 mesh tables,
+three F2 mesh tables and invariant table. WKB01–WKB08, FWE25 and FWE28
+also passed on both layouts of that executable and reproduced their
+previous metric values and scientific CSVs. The runtime catalog now
+contains 247 routine entries. The [source and MPI replay
+instructions](../../test/README.md#fwe24-continuum-reference-in-the-linked-registry)
+and [reference and mutation instructions](a5_reference/README.md) cover
+this deterministic reference. Track A qualification still requires the
+remaining section 8 rows.
+
+### FWE27 exact chronology and native registry (2026-12-04)
+
+The [signed class map and magnetic moments](a5_reference/FWE27.limits)
+were independently checked before nominal scoring. For each of G4 and
+G4-2, the driver exercised 65,536 keyed paths at each of two and four
+outer steps. The 82 binomial checks and eight truncated magnetic moments
+passed in strict C++11, ASan/UBSan, and the one- and two-rank native MPI
+layouts. The largest class and moment deviations were 2.2030 and 0.7628 standard errors,
+respectively, against the six-standard-error limit. All 9,437,184 marked
+rate comparisons met the 128-epsilon relative criterion and all 6,291,456
+component compression comparisons met their operand-based allowances.
+The one- and two-rank runs used the same-build FWE24 predecessor. K8,
+K10 and K14 each failed a count class in all four preparations. K15
+failed the independent cut-rate identity, and doubled compression failed
+the magnetic-work identity. The 22 nominal and control CSVs matched
+byte for byte, including every ordered replica fingerprint, across the
+two standalone builds and the three native rank outputs. The complete
+standalone job took approximately 829 seconds from compilation to
+scientific replay. The full FWE27 callback took 671 seconds on one and on
+two MPI ranks. The §7 before-and-after timing of the complete nightly
+against A4 remains open. The
+[replay instructions](../../test/README.md#fwe27-exact-law-of-the-coupled-chronology)
+cover the five nominal scientific CSVs, the 17 control CSVs and the
+exact-layout check. The [qualification receipt](../../../test_output/srcSEP/a5-fwe27-native-20261205/final/qualification.json)
+identifies the final executable, input hashes, time per layout and
+the cross-layout checks.

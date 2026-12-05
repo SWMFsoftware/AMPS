@@ -1,7 +1,6 @@
 # Phase A4 plan: both branches and many particles sharing finite wave bins
 
-Written 2026-11-29. **Status: implementation in progress.** The A4 exit gate
-is open. [STATUS.md](../../STATUS.md) records the evidence and outstanding gates.
+Written 2026-11-29. **A4 closed on 2026-12-04.** All seven A4 cases passed in all four required layouts. The [A4 closure record](../../../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/CLOSURE.md) records builds, comparisons and mutation detectors.
 The user accepted decisions D1–D7 (section 9) on 2026-11-29. Implementation
 starts only on an explicit request and after the A3 exit gate. The acceptance
 values of section 7 are frozen by task A4.8 before the engine runs that use
@@ -1699,6 +1698,15 @@ Violations are FAIL, and setup failures are ERROR.
     engine seeds. Record each output and compare the science metrics across
     all builds and rank layouts. A FAIL stops the closure campaign pending
     diagnosis. Use the same inputs and criteria in the diagnosis.
+    On 4 December 2026, the MPI-only native replay took 4,305.15 s on one
+    rank and 4,827.85 s on two ranks. Both ranks in the latter replay ran
+    the full ensemble. The four layouts reproduced the archived serial CSV
+    byte for byte, with a maximum standardized error of 1.4554801481822535.
+    The recorded native executable was built from `270ba92c` and the
+    archived A4 overlay. The evidence table identifies the matching
+    source inputs in `b80ad71` and the later rejected-reference wrapper
+    change. [Four-layout comparison](../../../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/all-layouts.log)
+    · [Section 8 evidence record](../../../test_output/srcSEP/track-a-fwe22-20261204.ahvAA8/CLOSURE.md)
   - Extended selection is explicit and required for A4 closure (section 8).
 
 **FWE23 — engine typed failures and transactional events.**

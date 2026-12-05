@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace SEP {
@@ -80,8 +81,18 @@ Real HitProbability(const Mesh& mesh, Real magneticJ, std::size_t start);
 Real MeanExitTime(const Mesh& mesh, Real magneticJ, std::size_t start);
 Moments PopulationMoments(const Mesh& mesh, const State& state);
 State Derivative(const Mesh& mesh, const State& state, Real representedWeight);
+// Integrate dn/dt and dW/dt in plasma seconds. The first populationCount
+// entries are probabilities, the remaining entries magnetic energy [J].
+// The caller fills the complete derivative in the preallocated buffer.
+// Keeping the stepper independent of how the fluxes are obtained lets
+// different spatial discretizations share one temporal-error contract.
+using EvolutionRates = std::function<void(const State&, State&)>;
+State IntegrateRates(const State& initial, std::size_t populationCount, Real durationS,
+                     const ErrorControl& control, const EvolutionRates& rates,
+                     std::vector<Real>* acceptedStepsS = nullptr);
 State Integrate(const Mesh& mesh, const State& initial, Real durationS,
-                Real representedWeight, const ErrorControl& control);
+                Real representedWeight, const ErrorControl& control,
+                std::vector<Real>* acceptedStepsS = nullptr);
 State Uniformize(const Mesh& mesh, const State& initial, Real durationS, Real tailTolerance);
 Real RichardsonSecondOrder(Real coarse, Real fine);
 

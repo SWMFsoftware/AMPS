@@ -18,12 +18,13 @@ from scipy.stats import chi2, f as f_distribution, t as student_t
 
 from b11_benchmark_contract import (FIXTURE, STORAGE, campaign_evidence, digest, fixture,
                                     matrix, native_hashes, pending)
+from b11_source_observations import source_observations
 from run_b6_native_guards import run_case
 
 
 REFERENCE = FIXTURE.with_name("b11_legacy_benchmark_reference.py")
 sys.path.insert(0, str(FIXTURE.parent))
-from b11_legacy_benchmark_reference import expected_speed, grid, read_contract, require  # noqa: E402
+from b11_legacy_benchmark_reference import expected_speed, grid, initial_power, read_contract, require  # noqa: E402
 
 
 def records(path):
@@ -439,6 +440,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--timeout-s", type=int, default=420)
     parser.add_argument("--mpiexec", default="mpiexec")
+    parser.add_argument("--b8-source-report", type=Path,
+                        help="same-build B8 native results.json and raw rank traces for the smoke comparison")
     args = parser.parse_args()
     contract, deck = read_contract()
     if (fixture(args.manifest) != contract or (args.suite == "smoke" and args.ranks != contract["smoke"]["layouts"])
@@ -531,6 +534,22 @@ def main():
         rows = [finished[case.key] for case in tasks]
     if args.suite == "smoke":
         rows.append(symmetry(rows, contract))
+        # Nightly already executes B8N01. Reuse those exact native records.
+        # Standalone smoke runs can build the signed matrix in this campaign.
+        # An explicitly supplied missing/damaged parent remains an ERROR.
+        parent = args.b8_source_report
+        if parent is None and (output.parent/"b8-native-rates").is_dir():
+            parent = output.parent/"b8-native-rates"/"results.json"
+        if parent is None:
+            parent = output/"b8-source"/"results.json"
+            cmd = [sys.executable, "-B", str(Path(__file__).with_name("run_b8_native_rates.py")),
+                   "--amps", str(executable), "--build-revision", args.build_revision,
+                   "--mpiexec", args.mpiexec, "--jobs", str(args.jobs), "--timeout-s", str(args.timeout_s),
+                   "--output-dir", str(parent.parent), "--case-contains=-source-"]
+            with (output/"b8-source.log").open("x") as log:
+                subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False)
+        rows.extend(source_observations(parent, args.build_revision, executable, contract,
+                                        initial_power(deck, contract)))
         details = {}
     else:
         ref_path = output/"refinement.json"

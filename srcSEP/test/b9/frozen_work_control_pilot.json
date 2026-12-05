@@ -1,0 +1,548 @@
+{
+  "inputs": {
+    "native_executable_sha256": "a55b6b2270177726b243060e3afb568bcc8f4bb81d369c968a24982556b50466",
+    "native_fixture_sha256": "4f5ba7ee3d0196b4d51d58b9f422f635aa56c407c9841548173e242bb0b5fd03",
+    "native_results_sha256": "6ff112582d9fdbd172ac9c5694cf42025cfbb175dece8c0437aa14545a7a2702",
+    "native_revision": "661c4d2",
+    "pairs": [
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 19.481727506994503,
+          "work_j": -0.17024940892549434
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 19.484763943997677,
+          "work_j": -0.185393383745168
+        },
+        "representatives": 3,
+        "seed": 1111201,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 17.282873413991183,
+          "work_j": 0.043143054815554485
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 18.826719564007362,
+          "work_j": 0.05199711573217281
+        },
+        "representatives": 3,
+        "seed": 1111202,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 19.605394707003143,
+          "work_j": -0.07424137773596433
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 18.966271319019143,
+          "work_j": -0.06558291837579484
+        },
+        "representatives": 3,
+        "seed": 1111203,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 18.509373664011946,
+          "work_j": -0.008903257385731446
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 19.095106260996545,
+          "work_j": -0.010671778423757715
+        },
+        "representatives": 3,
+        "seed": 1111204,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 36.43123112001922,
+          "work_j": -0.05563137098483068
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 31.462255365011515,
+          "work_j": -0.05464008911109474
+        },
+        "representatives": 15,
+        "seed": 1111209,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 36.11638938798569,
+          "work_j": -0.07798462336201398
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 34.65209075700841,
+          "work_j": -0.08048017508578942
+        },
+        "representatives": 15,
+        "seed": 1111210,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 36.7164927010017,
+          "work_j": -0.05541500826142689
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 36.11833391798427,
+          "work_j": -0.047656486870934225
+        },
+        "representatives": 15,
+        "seed": 1111211,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 36.392432035994716,
+          "work_j": -0.03665260914883989
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 35.178813937003724,
+          "work_j": -0.03607230604126715
+        },
+        "representatives": 15,
+        "seed": 1111212,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 87.35255215899087,
+          "work_j": -0.026176122191043986
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 86.51893545401981,
+          "work_j": -0.026480743463408875
+        },
+        "representatives": 60,
+        "seed": 1111217,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 97.56778653201764,
+          "work_j": -0.03791007499691436
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 101.24134580499958,
+          "work_j": -0.035748889510764936
+        },
+        "representatives": 60,
+        "seed": 1111218,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 101.5831480010238,
+          "work_j": -0.044763378867459507
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 98.10746281998581,
+          "work_j": -0.04356948650336453
+        },
+        "representatives": 60,
+        "seed": 1111219,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 101.88396288701915,
+          "work_j": -0.03569569811213081
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 101.64090300601674,
+          "work_j": -0.03721408058079421
+        },
+        "representatives": 60,
+        "seed": 1111220,
+        "sign": "growth"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 16.01462123397505,
+          "work_j": 0.05855529459787969
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 15.862039364001248,
+          "work_j": 0.03933801041181325
+        },
+        "representatives": 3,
+        "seed": 1111205,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 16.080900922010187,
+          "work_j": -0.034321517342449474
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 15.935284409992164,
+          "work_j": -0.03166925100120268
+        },
+        "representatives": 3,
+        "seed": 1111206,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 16.41485791001469,
+          "work_j": 0.06043786363533306
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 16.066626723011723,
+          "work_j": 0.06162803000607979
+        },
+        "representatives": 3,
+        "seed": 1111207,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 16.41538111999398,
+          "work_j": 0.08763471937541008
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 16.405023558996618,
+          "work_j": 0.08452226602659996
+        },
+        "representatives": 3,
+        "seed": 1111208,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 32.82391461599036,
+          "work_j": 0.0672191447747675
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 34.47639906400582,
+          "work_j": 0.07000896654684469
+        },
+        "representatives": 15,
+        "seed": 1111213,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 33.45666884499951,
+          "work_j": 0.043422851480324466
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 32.187370959989494,
+          "work_j": 0.04439841204470078
+        },
+        "representatives": 15,
+        "seed": 1111214,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 35.286352312978124,
+          "work_j": 0.09004423941933412
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 32.55314955799258,
+          "work_j": 0.0898519682283562
+        },
+        "representatives": 15,
+        "seed": 1111215,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 33.503485947992885,
+          "work_j": 0.09047905974166623
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 34.49924763900344,
+          "work_j": 0.08999541254027667
+        },
+        "representatives": 15,
+        "seed": 1111216,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 80.58606792899081,
+          "work_j": 0.08488164670828098
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 80.77140420000069,
+          "work_j": 0.08418426515545169
+        },
+        "representatives": 60,
+        "seed": 1111221,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 84.56063819001429,
+          "work_j": 0.03834532758948689
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 85.0610652739997,
+          "work_j": 0.03858927382048467
+        },
+        "representatives": 60,
+        "seed": 1111222,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 87.18634538500919,
+          "work_j": 0.07003654414445559
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 85.004881336994,
+          "work_j": 0.06366145636051965
+        },
+        "representatives": 60,
+        "seed": 1111223,
+        "sign": "damping"
+      },
+      {
+        "frozen": {
+          "outcome": "completed",
+          "wall_s": 86.9753990060126,
+          "work_j": 0.014136742631545683
+        },
+        "live": {
+          "outcome": "completed",
+          "wall_s": 85.82919655099977,
+          "work_j": 0.013115850097449169
+        },
+        "representatives": 60,
+        "seed": 1111224,
+        "sign": "damping"
+      }
+    ],
+    "reference_dependencies": {
+      "b11_b9_archive_anchor.json": "0f1a5dfb3be9fb572051fa615d0b70ea408d4763ab2f62c7bf09df0f0c8a3842",
+      "b11_legacy_benchmark_fixture.json": "6b2069b2d7954fd531dfc5b6735515fc2d35cd71478a79a8d8827ec9c4167bf3",
+      "b11_legacy_benchmark_reference.py": "bea9f2a20274b46cdf973b4c951561baf148a63ec2479c2b194f873fd355cdf1",
+      "b6_legacy_closure_candidate.json": "b9bb457786668e0f69d73facf0ae1d34fc6bc14878b739bfcbc8da88c7c7022d",
+      "b6_legacy_fixture.json": "67d3886cd739e85535628110ac17aad4e2c8478daac8428e9f6d417fdcf06443",
+      "b6_legacy_slab_fixture.json": "d0b39d35e85a0a72b514f588feb371370849822fde69f2b150c06b10f97f2f0f",
+      "b8_legacy_rates_reference.json": "1c30766e881eadf8a61469518c1d1f5adde2e386550f82a9f0db0b5d0742ce08",
+      "b9_feedback_preflight.py": "521a72ed6c510ec4b7882e482dbf5dbcc4211d77c62b858dbb47db60e05e023e"
+    },
+    "reference_results_sha256": "34cf916da063691287c3b6cb1c57d0258b60796d678934075e8f5597b05d48e8",
+    "references": {
+      "damping": {
+        "expected_continuum_contrast_j": -0.000623476211522582,
+        "matched_frozen_work_j": 0.05285599998722888,
+        "matched_pitch_mesh_sha256": "c89f1db332ca5649d2a871f9f885962690c8c1234ec35e41e7832abad6d05d62"
+      },
+      "growth": {
+        "expected_continuum_contrast_j": -0.0006314921916842006,
+        "matched_frozen_work_j": -0.05285599998722843,
+        "matched_pitch_mesh_sha256": "c89f1db332ca5649d2a871f9f885962690c8c1234ec35e41e7832abad6d05d62"
+      }
+    }
+  },
+  "results": {
+    "damping": {
+      "attempted_pairs_by_count": {
+        "15": 4,
+        "3": 4,
+        "60": 4
+      },
+      "held_out": {
+        "15": {
+          "adjusted": {
+            "ideal_hours_eight_slots": 0.9846175393569951,
+            "pairs": 422,
+            "upper90_variance_j2": 1.1014441077207642e-05,
+            "variance_j2": 2.1455190370541203e-06
+          },
+          "adjusted_over_raw_variance": 0.9723615815541602,
+          "centering_shift_upper90_j": 0.0033733354435979226,
+          "centering_shift_upper90_over_signal": 5.410527909894029,
+          "mean_adjusted_contrast_j": 0.0022253690143055676,
+          "mean_contrast_j": 0.0007723659860215063,
+          "mean_frozen_work_j": 0.07279132385402308,
+          "mean_pair_wall_s": 67.19664723573806,
+          "raw": {
+            "ideal_hours_eight_slots": 1.012616142371886,
+            "pairs": 434,
+            "upper90_variance_j2": 1.1327515695964529e-05,
+            "variance_j2": 2.206503298520763e-06
+          },
+          "seeds": [
+            1111213,
+            1111214,
+            1111215,
+            1111216
+          ]
+        },
+        "60": {
+          "adjusted": {
+            "ideal_hours_eight_slots": 10.679466112214222,
+            "pairs": 1820,
+            "upper90_variance_j2": 4.753412373774775e-05,
+            "variance_j2": 9.259241270087131e-06
+          },
+          "adjusted_over_raw_variance": 1.0354589378439423,
+          "centering_shift_upper90_j": 0.0027973514669534898,
+          "centering_shift_upper90_over_signal": 4.486701200871994,
+          "mean_adjusted_contrast_j": -0.002035672317152124,
+          "mean_contrast_j": -0.0019623539099659936,
+          "mean_frozen_work_j": 0.05185006526844228,
+          "mean_pair_wall_s": 168.99374946800526,
+          "raw": {
+            "ideal_hours_eight_slots": 10.315660123776155,
+            "pairs": 1758,
+            "upper90_variance_j2": 4.590633389743533e-05,
+            "variance_j2": 8.942161713690885e-06
+          },
+          "seeds": [
+            1111221,
+            1111222,
+            1111223,
+            1111224
+          ]
+        }
+      },
+      "refused_seeds_by_count": {
+        "15": [],
+        "3": [],
+        "60": []
+      },
+      "status": "development preflight",
+      "training_seeds": [
+        1111205,
+        1111206,
+        1111207,
+        1111208
+      ],
+      "training_slope": -0.07288585016189753
+    },
+    "growth": {
+      "attempted_pairs_by_count": {
+        "15": 4,
+        "3": 4,
+        "60": 4
+      },
+      "held_out": {
+        "15": {
+          "adjusted": {
+            "ideal_hours_eight_slots": 7.804028581329005,
+            "pairs": 3176,
+            "upper90_variance_j2": 8.511912775668008e-05,
+            "variance_j2": 1.658047900381501e-05
+          },
+          "adjusted_over_raw_variance": 0.8872253456174702,
+          "centering_shift_upper90_j": 0.002185093925924087,
+          "centering_shift_upper90_over_signal": 3.460207354419385,
+          "mean_adjusted_contrast_j": 0.002040712075829937,
+          "mean_contrast_j": 0.0017086386620064759,
+          "mean_frozen_work_j": -0.05642090293927786,
+          "mean_pair_wall_s": 70.76700980550231,
+          "raw": {
+            "ideal_hours_eight_slots": 8.796732468878412,
+            "pairs": 3580,
+            "upper90_variance_j2": 9.593856642749637e-05,
+            "variance_j2": 1.868801323780456e-05
+          },
+          "seeds": [
+            1111209,
+            1111210,
+            1111211,
+            1111212
+          ]
+        },
+        "60": {
+          "adjusted": {
+            "ideal_hours_eight_slots": 5.495930684703853,
+            "pairs": 816,
+            "upper90_variance_j2": 2.18457539494926e-05,
+            "variance_j2": 4.255366264060955e-06
+          },
+          "adjusted_over_raw_variance": 1.6144152311094888,
+          "centering_shift_upper90_j": 0.0023993056319913763,
+          "centering_shift_upper90_over_signal": 3.799422484690407,
+          "mean_adjusted_contrast_j": -0.0011744324805567532,
+          "mean_contrast_j": 0.0003830185273040283,
+          "mean_frozen_work_j": -0.03613631854188717,
+          "mean_pair_wall_s": 193.97402416601835,
+          "raw": {
+            "ideal_hours_eight_slots": 3.401280632077752,
+            "pairs": 505,
+            "upper90_variance_j2": 1.3531682263973283e-05,
+            "variance_j2": 2.6358561180920614e-06
+          },
+          "seeds": [
+            1111217,
+            1111218,
+            1111219,
+            1111220
+          ]
+        }
+      },
+      "refused_seeds_by_count": {
+        "15": [],
+        "3": [],
+        "60": []
+      },
+      "status": "development preflight",
+      "training_seeds": [
+        1111201,
+        1111202,
+        1111203,
+        1111204
+      ],
+      "training_slope": 0.09315075846105585
+    }
+  },
+  "schema": "b9-frozen-work-control-preflight-v1"
+}

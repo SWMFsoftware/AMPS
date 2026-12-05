@@ -83,20 +83,21 @@ class ProtocolTests(unittest.TestCase):
         path.write_text(json.dumps({"results": rows}))
         return 9 if action == "crash" else 1 if action in ("FAIL", "ERROR") else 0
 
-    def run_driver(self, forwarded=()):
+    def run_driver(self, forwarded=(), selected=None):
         self.manifest_path = self.root / "fixture-manifest.json"
         self.manifest_path.write_text(json.dumps(self.manifest))
         self.output = self.root / ("run-" + str(len(list(self.root.glob("run-*")))))
         args = argparse.Namespace(amps=self.executable, manifest=self.manifest_path,
-                                  output=self.output, timeout=9, native_args=list(forwarded))
+                                  output=self.output, timeout=9, native_args=list(forwarded),
+                                  requested_ids=selected)
         code = P.run(args, self.framework)
         return code, json.loads((self.output / "srcsep-tests.json").read_text())
 
-    def test_exact_244_membership_and_no_extended_leak(self):
-        self.assertEqual(len(self.rows), 244)
+    def test_exact_248_membership_and_no_extended_leak(self):
+        self.assertEqual(len(self.rows), 248)
         # Shared-cell checks add six Routine IDs. The long weight-convergence
         # ensemble and legacy IV06 diagnostic stay explicitly selectable.
-        routine_wave_ids = {f"FWE{i:02d}" for i in range(1, 22)} | {"FWE23"}
+        routine_wave_ids = {f"FWE{i:02d}" for i in range(1, 22)} | {"FWE23", "FWE24", "FWE25", "FWE27", "FWE28"}
         self.assertTrue(({"S13AD01"} | routine_wave_ids).issubset(self.manifest["expected_ids"]))
         self.assertNotIn("FWE22", self.manifest["expected_ids"])
         self.assertNotIn("IV06", self.manifest["expected_ids"])
@@ -104,9 +105,29 @@ class ProtocolTests(unittest.TestCase):
         self.catalog += "\n" + " | ".join(extra[k] for k in ("id", "group", "class", "initialization", "build_modes", "description"))
         code, report = self.run_driver()
         self.assertEqual(code, 0)
-        self.assertEqual(report["totals"]["passed"], 244)
+        self.assertEqual(report["totals"]["passed"], 248)
         self.assertEqual([r["id"] for r in report["results"]], self.manifest["expected_ids"])
         self.assertTrue(all("EXTENDED999" not in c for c in self.calls))
+
+    def test_split_order_requires_same_layout_predecessors(self):
+        self.behavior["WKB07"] = "FAIL"
+        code, report = self.run_driver(selected=["FWE28"])
+        self.assertEqual((code, len(report["results"])), (2, 1))
+        result = report["results"][0]
+        self.assertEqual((result["id"], result["status"]), ("FWE28", "SKIP"))
+        self.assertIn("WKB07", result["message"])
+        self.assertEqual([cmd[cmd.index("--test")+1] for cmd in self.calls if "--test" in cmd],
+                         list(P.FWE28_PREDECESSORS))
+        self.assertEqual(json.loads((self.output/"WKB07/normalized.json").read_text())
+                         ["results"][0]["status"], "FAIL")
+
+    def test_chronology_requires_passing_continuum_reference(self):
+        self.behavior["FWE24"] = "FAIL"
+        code, report = self.run_driver(selected=["FWE27"])
+        self.assertEqual((code, len(report["results"])), (2, 1))
+        self.assertEqual(report["results"][0]["status"], "SKIP")
+        self.assertIn("FWE24", report["results"][0]["message"])
+        self.assertEqual([c[c.index("--test")+1] for c in self.calls if "--test" in c], ["FWE24"])
 
     def test_missing_manifest_id_retains_all_required_errors(self):
         self.manifest["expected_ids"].pop()

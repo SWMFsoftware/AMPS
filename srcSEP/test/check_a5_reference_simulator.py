@@ -4,6 +4,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+import csv
 from functools import partial
 import hashlib
 import json
@@ -36,6 +37,71 @@ def write_json(path, data):
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_explicit_decks(executable, output):
+    """Fixed keys for bounded replay only; A5.9 reserves its own scoring keys."""
+    cases = [("f2-reference", n, denominator) for n in (16, 64, 256, 1024)
+             for denominator in (128, 256)]
+    cases.append(("p1-reference", 64, 256))
+    records = {}
+    # A common *development* key makes ignoring h or N detectable by the
+    # cross-grid trace digest. Independent keys for physical inference are
+    # selected by the freeze manifest before its first draw.
+    seed = 0x7576696641350000
+    for mode, n, denominator in cases:
+        deck = list(map(str, (n, denominator, hex(seed))))
+
+        def collect(begin, count):
+            run = subprocess.run([str(executable), mode, str(begin), str(count), *deck],
+                                 capture_output=True, check=True)
+            lines = run.stdout.splitlines(keepends=True)
+            ids = [int(row.split(b",", 1)[0]) for row in lines[1:]]
+            if ids != list(range(begin, begin+count)):
+                raise RuntimeError(f"{mode} {n} {denominator}: wrong replica IDs")
+            return lines[0], lines[1:]
+
+        # With a keyed particle stream, the trajectory of replica r does
+        # not depend on how the worker got r. Compare entire numerical rows,
+        # including work, depletions and P1's paired start-frozen control.
+        header, full = collect(100, 8)
+        joined = []
+        for begin, count in ((100, 2), (102, 3), (105, 3)):
+            partial_header, rows = collect(begin, count)
+            if header != partial_header:
+                raise RuntimeError("incompatible simulator shard header")
+            joined.extend(rows)
+        if joined != full:
+            raise RuntimeError(f"{mode} {n} {denominator}: partition changed the trajectories")
+        label = f"{mode}-N{n}-h{denominator}"
+        records[label] = {"seed": hex(seed), "replicas": [100, 108], "sha256":
+                          hashlib.sha256(header + b"".join(full)).hexdigest()}
+        if mode == "f2-reference":
+            # F2 has no external material work. Decode its independent
+            # plasma-momentum diagnostic and magnetic-bin readbacks as
+            # w_tot Δ<E> + 2 Σ_b ΔW_b [J]. The physical qualification
+            # scores ΔVar(E); this first moment is only a diagnostic.
+            initial = exact.f2_setup()["w_bins"]
+            rows = list(csv.DictReader(line.decode("ascii") for line in [header, *full]))
+            for cut in ("T", "2T"):
+                residuals = [exact.S5B_WEIGHT * float(row[f"delta_mean_{cut}_J"]) +
+                             2 * (initial[1] * (float(row[f"plus_{cut}"])-1) +
+                                  initial[-1] * (float(row[f"minus_{cut}"])-1)) for row in rows]
+                records[label][f"max_abs_energy_residual_{cut}_J"] = max(map(abs, residuals))
+    if len({value["sha256"] for value in records.values()}) != len(cases):
+        raise RuntimeError("different A5 reference grids returned identical samples")
+    # A wrapped replica interval can repeat old keys. Partial strings and
+    # out-of-contract grids must not silently fall back to a pilot case.
+    invalid = [(("18446744073709551615", "2", "64", "256", "0"), "replica interval wraps"),
+               (("-1", "1", "64", "256", "0"), "expected an unsigned integer"),
+               (("0", "1", "64", "256", "1junk"), "expected an unsigned integer"),
+               (("0", "1", "32", "256", "0"), "unsupported A5 reference"),
+               (("0", "1", "64", "512", "0"), "unsupported A5 reference")]
+    for argv, reason in invalid:
+        result = subprocess.run([str(executable), "f2-reference", *argv], capture_output=True, text=True)
+        if result.returncode == 0 or reason not in result.stderr:
+            raise RuntimeError(f"reference sampler failed to refuse {argv}: {result.stderr}")
+    write_json(output / "bounded-layout.json", records)
 
 
 def sample(executable, output, mode, count):
@@ -198,6 +264,8 @@ def main():
     })
     limits = subprocess.check_output([str(executable), "limits", "0", "0"], text=True)
     (output / "depletion-limits.txt").write_text(limits)
+    check_explicit_decks(executable, output)
+    print("explicit-decks PASS nine grids and replica partitions", flush=True)
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         trees = dict(zip(TREE_CASES, pool.map(partial(check_tree, executable, output), TREE_CASES)))
         write_json(output / "tree-summary.json", trees)

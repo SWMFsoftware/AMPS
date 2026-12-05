@@ -211,6 +211,31 @@ void TestMixedFrame(const E::Frame& frame,long double momentum) {
           E::OutgoingSlabJumps(frame,momentum,mesh.pitch[wall],spacing,waves[1],&edge,
               64*std::numeric_limits<long double>::epsilon()).code==
               SEP::Transport::StatusCode::UnresolvedCoefficient,"ambiguous slab wall admission");
+  // Even with the same magnetic bin on both sides of a numerical node,
+  // a foreign boost that straddles it cannot identify the short link.
+  // Its rate scales as 1/|x-x_node| and the nearest mark reverses direction
+  // across the node. Keep both resolvable sides and the authoritative native
+  // node, and leave the caller's last valid result untouched on refusal.
+  std::size_t knot=1;
+  while (knot<mesh.linkBin.size() && (mesh.linkBin[knot-1]<0 ||
+         mesh.linkBin[knot-1]!=mesh.linkBin[knot] ||
+         waves[1].magneticJ[mesh.linkBin[knot]]==0)) ++knot;
+  Require(knot<mesh.linkBin.size(),"powered interior knot fixture");
+  const auto xk=mesh.pitch[knot];
+  const auto dx=64*std::numeric_limits<long double>::epsilon();
+  Require(E::OutgoingSlabJumps(frame,momentum,xk,spacing,waves[1],&edge).ok(),
+          "canonical interior knot");
+  for (int side : {-1,1}) {
+    Require(E::OutgoingSlabJumps(frame,momentum,xk+side*4*dx,spacing,waves[1],&edge,dx).ok() &&
+            (side>0 ? edge.left : edge.right).destinationPitch==xk,
+            "resolved foreign knot neighbor");
+    const auto saved=edge;
+    Require(E::OutgoingSlabJumps(frame,momentum,xk+side*dx/2,spacing,waves[1],&edge,dx).code==
+            SEP::Transport::StatusCode::UnresolvedCoefficient &&
+            edge.left.hostRatePerS==saved.left.hostRatePerS &&
+            edge.right.hostRatePerS==saved.right.hostRatePerS,
+            "ambiguous boosted interior knot");
+  }
   const auto saved=generator.totalPerS;
   auto emptyCell=baseline;
   emptyCell.particles.clear();

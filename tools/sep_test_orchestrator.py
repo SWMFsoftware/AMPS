@@ -1493,6 +1493,7 @@ B8_SOURCE: Sequence[Requirement] = (
 B9_SOURCE: Sequence[Requirement] = (
     ("SO:mixed-frame-rates", r"SO mixed-frame marks and work", 2),
     ("B9:reference-receipt", r"B9 independent exchange receipt", 1),
+    ("B9:archived-pair-accounting", r"B9 archived refusal accounting, frozen law and window$", 1),
     ("B9:exchange-capacity-gap-rates", r"B9 independent signed exchange, capacity, gap", 2),
     *((f"B9:mutant-{name}", rf"B9 {name} detected by", 1)
       for name in ("wrong-payment", "fixed-host-momentum", "missing-particle-clock",
@@ -1504,9 +1505,14 @@ A5_SOURCE: Sequence[Requirement] = (
     ("A5:continuum-strict", r"A5\.1 continuum reference R, strict build", 1),
     ("A5:continuum-sanitized", r"A5\.1 continuum reference R, ASan/UBSan build", 1),
     ("A5:continuum-mesh-comparison", r"A5\.1 independent F2 mesh comparison", 1),
+    ("A5:orbit-histories", r"A5\.1 independent R1, W1 and E1 orbit solutions", 1),
     ("A5:x1-strict", r"A5\.7 X1 standalone replay, strict build", 1),
     ("A5:x1-sanitized", r"A5\.7 X1 standalone replay, ASan/UBSan build", 1),
+    ("A5:x1-precision", r"A5\.7 X1 independent 256-bit sequence", 1),
+    ("A5:x1-full-width-seed", r"A5\.7 X1 full-width effective seed", 1),
     ("A5:simulator-exact-laws", r"A5\.7 simulator exact-law and depletion checks", 1),
+    ("A5:simulator-reference-decks", r"A5\.7 simulator case explicit-decks", 1),
+    ("A5:g4-manifest", r"A5\.9 G4 candidate on independent simulator paths", 1),
 )
 SWCME_MATERIAL_ROUTINE = ("R1CFG01", "R1D01", "R3D01", "R13D01",
                           *(f"MAT1D{number:02d}" for number in range(1, 11)))
@@ -1623,6 +1629,60 @@ def stage_source_steps(out: Path) -> List[Step]:
              # The A5 runner selects the scientific Python (SciPy, NumPy,
              # mpmath) from SRCSEP_A5_PYTHON or its documented default.
              env={"OPENBLAS_NUM_THREADS": "1"}),
+        Step("a5-lattice-development",
+             "A5.2 production A3 rates and integrated histories on separate one- and two-bin development decks",
+             [["sh", "srcSEP/test/run_a5_lattice_development.sh", str(out / "a5-lattice-development")]],
+             reader=reader_required_verdict_lines((
+                 ("A5:lattice-strict", r"A5\.2 strict independent rates and histories", 1),
+                 ("A5:lattice-sanitized", r"A5\.2 sanitized independent rates and histories", 1),
+                 ("A5:lattice-replay", r"A5\.2 strict and sanitized replay", 1))),
+             runner="srcSEP/test/run_a5_lattice_development.sh", env={"OPENBLAS_NUM_THREADS": "1"}),
+        Step("a5-reviewed-lattice",
+             "A5.2 reviewed W1/E1 continuum limits, signed rates and arithmetic-mean control on both source builds",
+             [["sh", "srcSEP/test/run_a5_reviewed_lattice.sh", str(out / "a5-reviewed-lattice")]],
+             reader=reader_required_verdict_lines((
+                 ("A5:reviewed-lattice-strict", r"A5\.2 reviewed strict W1/E1/C1", 1),
+                 ("A5:reviewed-lattice-sanitized", r"A5\.2 reviewed sanitized W1/E1/C1", 1),
+                 ("A5:registered-fwe25-strict", r"FWE25 registered callback strict", 1),
+                 ("A5:registered-fwe25-sanitized", r"FWE25 registered callback sanitized", 1),
+                 ("A5:reviewed-lattice-replay", r"A5\.2 reviewed CSV replay", 1))),
+             runner="srcSEP/test/run_a5_reviewed_lattice.sh", env={"OPENBLAS_NUM_THREADS": "1"}),
+        Step("a5-g4-chronology", "FWE27 exact shared-wave event laws, rates and compression at every cut",
+             [["sh", "srcSEP/test/run_a5_g4_tests.sh", str(out / "a5-g4-chronology")]],
+             reader=reader_required_verdict_lines((
+                 ("A5:g4-strict", r"FWE27 strict exact chronology", 1),
+                 ("A5:g4-sanitized", r"FWE27 sanitized exact chronology", 1),
+                 ("A5:g4-K8", r"FWE27 K8 binomial class", 2),
+                 ("A5:g4-K10", r"FWE27 K10 binomial class", 2),
+                 ("A5:g4-K14", r"FWE27 K14 binomial class", 2),
+                 ("A5:g4-K15", r"FWE27 K15 rate identity", 2),
+                 ("A5:g4-compression", r"FWE27 double-compression compression identity", 2),
+                 ("A5:g4-control-replay", r"FWE27 replay of 17 control CSVs on 2 layouts", 1),
+                 ("A5:g4-replay", r"FWE27 strict and sanitized scientific replay", 1)), exact=True),
+             runner="srcSEP/test/run_a5_g4_tests.sh"),
+        Step("a5-rebase-development", "A5 collision clocks, budget reseeding and atomic rollback",
+             [["sh", "srcSEP/test/run_a5_rebase_tests.sh", str(out / "a5-rebase-development")]],
+             reader=reader_required_verdict_lines(tuple(
+                 ("A5:rebase-" + mode, "A5 rebase " + mode, 1) for mode in ("strict", "sanitized"))),
+             runner="srcSEP/test/run_a5_rebase_tests.sh"),
+        Step("a5-migration-development", "A5 two-cell migration, ownership and signed energy receipts",
+             [["sh", "srcSEP/test/run_a5_migration_tests.sh", str(out / "a5-migration-development")]],
+             reader=reader_required_verdict_lines(tuple(
+                 ("A5:migration-" + mode, "A5 migration " + mode, 1) for mode in ("strict", "sanitized"))),
+             runner="srcSEP/test/run_a5_migration_tests.sh"),
+        Step("a5-material-development", "A5 focused material map and strict/sanitized replay",
+             [["sh", "srcSEP/test/run_a5_material_development.sh", str(out / "a5-material-development")]],
+             reader=reader_required_verdict_lines(tuple(
+                 ("A5:material-" + key, "A5 material " + key, 1)
+                 for key in ("static streaming", "expansion and strain", "refusals"))),
+             runner="srcSEP/test/run_a5_material_development.sh"),
+        Step("a5-chronology-development", "A5 assembled material, WKB, collision and migration transaction",
+             [["sh", "srcSEP/test/run_a5_chronology_development.sh", str(out / "a5-chronology-development")]],
+             reader=reader_required_verdict_lines((
+                 ("A5:assembled-clocks", "A5 assembled half-open tied clocks, ordered observer and suspended replay", 1),
+                 ("A5:assembled-ledger", "A5 assembled P spectral, P full and X full affine/WKB ledgers", 1),
+                 ("A5:assembled-rollback", "A5 assembled two-cell face flux, migration receipts and final-half cap rollback", 1))),
+             runner="srcSEP/test/run_a5_chronology_development.sh"),
         Step("swcme-material-routine",
              "A6.1: SWCME routine R1/R3/R13 and MATERIAL1D provider cases (strict build)",
              [["python3", "-B", "src/models/swcme/test/run_tests.py", "--routine",
@@ -1683,6 +1743,18 @@ def stage_source_steps(out: Path) -> List[Step]:
                              rf"SO two-branch marked history {case}$", 1)
                             for case in ("strict", "sanitized", "stale-rate control",
                                          "publication control", "compensator control")), exact=True),
+        legacy_source("SolarOrbiter", "test-solar-orbiter-common-grid",
+                      tuple((f"SolarOrbiter:energy-grid-{case.replace(' ', '-')}",
+                             rf"SO common-grid {case}$", 1)
+                            for case in ("strict", "sanitized", "matched work", "sampled distribution",
+                                         "finite-weight covariance","planted clock","planted empty-bin",
+                                         "planted final-residence")) +
+                      tuple((f"SolarOrbiter:energy-grid-{case.replace(' ', '-')}",
+                             rf"SO common energy {case}$", 2)
+                            for case in ("graph and clock", "work and rollback", "intersection")) +
+                      (("SolarOrbiter:energy-grid-one-branch-reduction", r"SO common energy one-branch reduction$", 1),
+                       ("SolarOrbiter:energy-grid-translated-bound", r"SO translated energy-grid rate envelope$", 1)),
+                      exact=True),
         legacy_source("SolarOrbiter", "test-solar-orbiter-joint-continuum",
                       (("SolarOrbiter:joint-continuum", r"SolarOrbiter joint-continuum$", 1),),
                       exact=True),
@@ -1777,7 +1849,7 @@ def stage_native_steps(out: Path) -> List[Step]:
                                                   b10_build_evidence(revision, AMPS_ROOT / "amps"))),
                "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
         Step(b11_name, "B11 native bounded one-branch proton shell and FTE controls",
-             [[sys.executable, "-B", "srcSEP/test/run_b11_legacy_benchmark.py",
+             [[os.environ.get("B11_PYTHON", "/usr/bin/python3"), "-B", "srcSEP/test/run_b11_legacy_benchmark.py",
                "--amps", "./amps", "--build-revision", revision, "--output-dir", str(b11_dir),
                "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"]],
              reader=b11_report("smoke", b11_dir, revision),
@@ -1806,7 +1878,7 @@ def b11_weekly_step(out: Path) -> Step:
     directory = out / name
     revision = source_revision()
     return Step(name, "B11 independent kinetic refinement and native finite-weight study",
-                [[sys.executable, "-B", "srcSEP/test/run_b11_legacy_benchmark.py",
+                [[os.environ.get("B11_PYTHON", "/usr/bin/python3"), "-B", "srcSEP/test/run_b11_legacy_benchmark.py",
                   "--amps", "./amps", "--build-revision", revision, "--output-dir", str(directory),
                   "--suite", "controls", "--jobs", "8", "--timeout-s", "420"]],
                 reader=b11_report("controls", directory, revision),

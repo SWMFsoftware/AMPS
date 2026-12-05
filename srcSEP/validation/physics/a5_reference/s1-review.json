@@ -1,0 +1,9 @@
+{
+  "fixture_sha256": "bae94c270f0d15ed6fb4b43cb16dba178d251894b5e92d496bafd2014508d89b",
+  "independent_source_sha256": "7ab295504c9697c3d500978022eb661d6bc5bd4d336b2f4d856963515725af17",
+  "max_split_error": 8.171241461241152e-14,
+  "max_start_error": 4.3520742565306136e-14,
+  "max_unsplit_error": 5.950795411990839e-14,
+  "reference_sha256": "b4732f09c4363e922bb797efa943f81a79f032a25cc3302073f4dde7af983380",
+  "review": "independent generator eigensystem and exposure-clock checks passed"
+}

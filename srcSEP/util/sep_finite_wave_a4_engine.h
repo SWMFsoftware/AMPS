@@ -23,7 +23,7 @@ enum class Control {
   OrderDependentRandom, NonTransactional, StopAbsorbsParticle
 };
 enum class BranchActivity { Inactive, Active, Stopped, Disabled };
-enum class Stage { Input, InitialBranch, FiringBranch, WaitingBranch, Clock, Ledger };
+enum class Stage { Input, InitialBranch, FiringBranch, WaitingBranch, Clock, Ledger, RebaseBranch };
 
 using Budget = SharedBinBudget;
 using Budgets = std::array<std::vector<Budget>, 4>;
@@ -95,6 +95,9 @@ struct ParticleState {
   // engine never reads these intentionally stale rate witnesses.
   std::array<RC::Orbit, 2> staleRateOrbits;
   std::array<double, 2> staleRatePitches{{0, 0}};
+  // A migrating particle brings its clock, stream and stop latches. Its
+  // former cell's prepared rates cannot be used in the destination cell.
+  bool arrivalNeedsPreparation = false;
 };
 
 struct Ledger {
@@ -123,6 +126,30 @@ struct Cell {
   Control control = Control::None;
   Ledger ledger;
   bool initialized = false;
+  // A4 cells initially have no outer-stage validity limit. A successful
+  // A5 Rebase attaches the time interval of an immutable background.
+  bool hasValidityInterval = false;
+  long double validFromS = 0, validUntilS = 0;
+  std::size_t departuresSinceRebase = 0;
+};
+
+struct ParticleUpdate {
+  std::uint64_t key;
+  double parallelMomentumKgMPerS;
+  double perpendicularMomentumKgMPerS;
+};
+
+struct BudgetDiscard {
+  long double magneticJ;         // hi + lo - ProjectSharedBudget(old), signed J.
+  long double priorErrorBoundJ;   // Nonnegative old error bound [magnetic J].
+};
+
+struct RebaseReceipt {
+  Ledger closedSubstep;
+  bool reseeded = false;
+  // Indexed like magneticEnergyJ. A no-op leaves all four vectors empty.
+  // The driver's total-wave energy identity takes twice each magnetic term.
+  std::array<std::vector<BudgetDiscard>,4> discarded;
 };
 
 struct Outcome {
@@ -142,6 +169,16 @@ struct Outcome {
 Outcome Initialize(const Config& config, const std::vector<ParticleInput>& inputs,
                    Cell* cell);
 Outcome Advance(Cell* cell, long double cutoffS);
+// Consume at most one mark strictly before the cut. A clock due exactly at
+// the cut remains due for the next substep and consumes no random number.
+Outcome AdvanceBefore(Cell* cell, long double cutoffS);
+// Close the former collision ledger and prepare the staged background for
+// its declared interval. cutTimeS is the engine clock in plasma seconds;
+// background.epochS identifies the material realization and may differ.
+// A typed failure preserves the cell and the caller's existing receipt.
+Outcome Rebase(Cell* cell, const RC::Spectrum& background, long double validFromS,
+               long double validUntilS, const std::vector<ParticleUpdate>& mapped,
+               long double cutTimeS, RebaseReceipt* receipt);
 Outcome Force(Cell* cell, std::uint64_t particleKey, Mark mark);
 
 // A4 has a distinct stream key. Exposing it allows a deterministic fixture

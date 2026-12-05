@@ -64,6 +64,10 @@ to reproduce the data package and its preliminary geometry checks.
 The [model qualification proposal for independent review](SOLAR_ORBITER_20220831_MODEL_QUALIFICATION_PROPOSAL.md)
 sets out the native one-branch comparison, the two-wave-frame exchange
 decision, and the moving-shock tests that both models need before event use.
+The [two-branch generator review](TWO_BRANCH_MARKED_GENERATOR_REVIEW.md)
+records the finite-time failure of the independently remeshed jump rule,
+the approved stationary common-grid prototype, its finite-weight feedback
+bias and the remaining requirements for a native two-branch mover.
 
 ## Finite-wave shared-cell verification
 

@@ -366,9 +366,21 @@ State Derivative(const Mesh& mesh, const State& state, Real representedWeight) {
 }
 
 State Integrate(const Mesh& mesh, const State& state, Real duration, Real weight,
-                const ErrorControl& tol) {
+                const ErrorControl& tol,std::vector<Real>* acceptedSteps) {
   CheckState(mesh, state);
-  Require(duration >= 0 && std::isfinite(duration) && weight >= 0 && std::isfinite(weight) &&
+  Require(weight >= 0 && std::isfinite(weight), "invalid represented weight");
+  State density(mesh.nodes.size());
+  return IntegrateRates(state, mesh.nodes.size(), duration, tol,
+      [&](const State& s, State& dsdt) { Evaluate(mesh, s, weight, density, dsdt); },acceptedSteps);
+}
+
+State IntegrateRates(const State& state, std::size_t populations, Real duration,
+                     const ErrorControl& tol, const EvolutionRates& rates,
+                     std::vector<Real>* acceptedSteps) {
+  Require(populations > 0 && populations <= state.size() && bool(rates) &&
+          std::all_of(state.begin(), state.end(), [](Real x) { return std::isfinite(x); }),
+          "invalid population and bin state");
+  Require(duration >= 0 && std::isfinite(duration) &&
           tol.relative >= 0 && std::isfinite(tol.relative) && Positive(tol.populationAbsolute) &&
           Positive(tol.magneticAbsoluteJ) && Positive(tol.maximumStepS), "invalid RK tolerances");
   // Dormand-Prince embedded 5(4). The fifth-order result advances the
@@ -385,21 +397,23 @@ State Integrate(const Mesh& mesh, const State& state, Real duration, Real weight
   Real errorWeights[7];
   for (std::size_t j = 0; j < 6; ++j) errorWeights[j] = a[6][j] - fourth[j];
   errorWeights[6] = -fourth[6];
-  State accepted = state, candidate(state.size()), density(mesh.nodes.size());
+  State accepted = state, candidate(state.size());
   std::array<State, 7> k;
   for (auto& stage : k) stage.resize(state.size());
   Real time = 0, step = tol.maximumStepS;
   while (time < duration) {
     step = std::min(step, duration - time);
     if (!(time + step > time)) throw std::runtime_error("RK step is too small to advance");
-    Evaluate(mesh, accepted, weight, density, k[0]);
+    rates(accepted, k[0]);
+    Require(k[0].size() == state.size(), "rate evaluator changed state dimension");
     for (std::size_t s = 1; s < k.size(); ++s) {
       for (std::size_t i = 0; i < state.size(); ++i) {
         Real increment = 0;
         for (std::size_t j = 0; j < s; ++j) increment += a[s][j] * k[j][i];
         candidate[i] = accepted[i] + step * increment;
       }
-      Evaluate(mesh, candidate, weight, density, k[s]);
+      rates(candidate, k[s]);
+      Require(k[s].size() == state.size(), "rate evaluator changed state dimension");
     }
     Real error = 0;
     for (std::size_t i = 0; i < state.size(); ++i) {
@@ -409,11 +423,15 @@ State Integrate(const Mesh& mesh, const State& state, Real duration, Real weight
         error = std::numeric_limits<Real>::infinity();
         break;
       }
-      const Real absolute = i < mesh.nodes.size() ? tol.populationAbsolute : tol.magneticAbsoluteJ;
+      const Real absolute = i < populations ? tol.populationAbsolute : tol.magneticAbsoluteJ;
       const Real scale = absolute + tol.relative * std::max(std::abs(accepted[i]), std::abs(candidate[i]));
       error = std::max(error, step * std::abs(defect) / scale);
     }
     if (error <= 1) {
+      // Record only accepted physical durations. The independent time study
+      // bisects this grid, including adaptive steps too short to be affected
+      // by a change in the controller's maximum allowed step.
+      if (acceptedSteps) acceptedSteps->push_back(step);
       time += step;
       std::swap(accepted, candidate);
     }

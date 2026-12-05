@@ -22,6 +22,11 @@ echo "PASS SO two-branch marked history strict"
 build "$source" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie -o "$out/sanitized"
 ASAN_OPTIONS=detect_leaks=0 "$out/sanitized" < "$out/packet" > "$out/sanitized.log"
 cat "$out/sanitized.log"
+# Confirm the two-frame knot counterexample from the original physical
+# inputs at 80 decimal digits and compare both observed native rate traces.
+# The receipt documents a limitation of the two-wave process.
+python3 -B "$src/test/b9/check_slab_knot_intersection.py" "$out/packet" \
+    "$out/strict.log" "$out/sanitized.log" "$out/knot-intersection.json"
 echo "PASS SO two-branch marked history sanitized"
 
 # Plant a real defect: all subsequent wait times within one host batch

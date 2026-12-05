@@ -384,17 +384,25 @@ Status OutgoingSlabJumps(const Frame& frame, long double momentum,
   const auto found=std::lower_bound(mesh.pitch.begin(),mesh.pitch.end(),pitch);
   const std::size_t i=static_cast<std::size_t>(found-mesh.pitch.begin());
   if (found==mesh.pitch.end()) return Invalid("pitch beyond slab mesh");
-  // A foreign orbit lacks this branch's authoritative node identity. If
-  // the extended-precision boost cannot resolve which side of a physical
-  // bin/gap wall it occupies, refuse before changing the particle or RNG.
+  // A foreign orbit lacks this branch's authoritative node identity.
+  // At physical bin/gap edges, uncertainty in the boost can change the
+  // recipient or turn a forbidden jump on. At a powered subdivision
+  // inside one bin, the near-link rate still behaves as D/(m*|x-x_j|).
+  // If the input interval straddles x_j, even the direction of that
+  // rapidly firing mark is unresolved. Refuse before staging a kick.
   // A known firing node has zero boost uncertainty and retains its exact
-  // one-sided rates. Check both adjacent boundaries, never snap to one.
+  // native rates. A knot internal to a powerless bin has zero rates on
+  // both sides. Neither case requires a change to the represented phase.
   if (boostPitchError>0) {
     const std::size_t first=i==0 ? 0 : i-1;
     for (std::size_t j=first;j<=i;++j) {
-      if (j>0 && j<mesh.linkBin.size() && mesh.linkBin[j-1]!=mesh.linkBin[j] &&
-          std::abs(pitch-mesh.pitch[j])<=boostPitchError)
+      if (j==0 || j>=mesh.linkBin.size() ||
+          std::abs(pitch-mesh.pitch[j])>boostPitchError) continue;
+      const int left=mesh.linkBin[j-1], right=mesh.linkBin[j];
+      if (left!=right)
         return Status::Error(StatusCode::UnresolvedCoefficient,"ambiguous boosted slab edge");
+      if (left>=0 && waves.magneticJ[ waves.resolved ? left : 0 ]>0)
+        return Status::Error(StatusCode::UnresolvedCoefficient,"ambiguous boosted pitch subdivision");
     }
   }
   if (*found!=pitch) {

@@ -228,6 +228,18 @@ MAINLIBOBJ += util/sep_finite_wave_a3_reference.o util/sep_finite_wave_a3_valida
 # A4 verifies private shared-cell events in the native test registry and in
 # the source runner. Its engine has no material-wave publication hook.
 MAINLIBOBJ += util/sep_finite_wave_a4_engine.o util/sep_finite_wave_a4_validation.o
+MAINLIBOBJ += util/sep_finite_wave_a5_reference_checks.o util/sep_finite_wave_a5_reference_validation.o
+util/sep_finite_wave_a5_reference_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
+MAINLIBOBJ += util/sep_finite_wave_a5_reference.o util/sep_finite_wave_a5_lattice.o \
+              util/sep_finite_wave_a5_lattice_case.o util/sep_finite_wave_a5_validation.o
+util/sep_finite_wave_a5_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
+MAINLIBOBJ += test/sep_a5_split_probe.o test/sep_a5_chronology_geometry.o util/sep_finite_wave_a5_split_validation.o
+util/sep_finite_wave_a5_split_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
+MAINLIBOBJ += test/sep_a5_chronology.o test/sep_a5_material_map.o test/sep_a5_g4_ensemble.o \
+              test/sep_a5_g4_qualification.o util/sep_finite_wave_a5_migration.o \
+              util/sep_finite_wave_a5_simulator.o util/sep_finite_wave_a5_g4_score.o \
+              util/sep_finite_wave_a5_g4_validation.o
+util/sep_finite_wave_a5_g4_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
 util/sep_finite_wave_a4_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_W1_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP/validation/physics"'
 MAINLIBOBJ += physics_checkpoint.o util/sep_checkpoint_native_validation.o
 MAINLIBOBJ += source_capabilities.o util/sep_source_native_validation.o
@@ -772,7 +784,11 @@ test-solar-orbiter-wave-observer:
 
 test: test-solar-orbiter-qualification test-solar-orbiter-onset test-solar-orbiter-wave-observer
 test: test-solar-orbiter-marked-history test-solar-orbiter-joint-continuum test-solar-orbiter-pitch-exit
-test: test-solar-orbiter-single-branch test-solar-orbiter-joint-live
+.PHONY: test-solar-orbiter-common-grid
+test-solar-orbiter-common-grid:
+	sh test/run_solar_orbiter_common_grid.sh "$(B11_PYTHON)"
+
+test: test-solar-orbiter-single-branch test-solar-orbiter-joint-live test-solar-orbiter-common-grid
 
 B12_REPORT_DIR ?=
 test-b12-paired-models:
@@ -787,6 +803,7 @@ test-b8-legacy-rates:
 
 test-b9-legacy-exchange:
 	sh test/run_b9_legacy_exchange_tests.sh
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/b9/audit_feedback_pilots.py --self-test
 
 test-b10-legacy-workflow:
 	@set -eu; out=$$(mktemp -d); trap 'rm -rf "$$out"' EXIT; \
@@ -808,10 +825,38 @@ test-b10-legacy-workflow:
 # the simulator checker need NumPy, SciPy and mpmath (A5_PYTHON). The nightly
 # srcSEP orchestrator runs the same script as its step a5-reference.
 A5_PYTHON ?= /usr/bin/python3
-.PHONY: test-a5-reference
+.PHONY: test-a5-reference test-a5-lattice-development test-a5-reviewed-lattice
 test-a5-reference:
 	out=$$(mktemp -d "$${TMPDIR:-/tmp}/srcsep-a5.XXXXXX") && \
 	SRCSEP_A5_PYTHON="$(A5_PYTHON)" sh test/run_a5_reference_tests.sh "$$out"
+
+test-a5-lattice-development:
+	out=$$(mktemp -d "$${TMPDIR:-/tmp}/srcsep-a5-lattice.XXXXXX") && \
+	SRCSEP_A5_PYTHON="$(A5_PYTHON)" sh test/run_a5_lattice_development.sh "$$out"
+
+test-a5-reviewed-lattice:
+	out=$$(mktemp -d "$${TMPDIR:-/tmp}/srcsep-a5-reviewed.XXXXXX") && \
+	SRCSEP_A5_PYTHON="$(A5_PYTHON)" sh test/run_a5_reviewed_lattice.sh "$$out"
+
+.PHONY: test-a5-g4-chronology
+test-a5-g4-chronology:
+	out=$$(mktemp -d "$${TMPDIR:-/tmp}/srcsep-a5-g4.XXXXXX") && \
+	sh test/run_a5_g4_tests.sh "$$out/layouts"
+
+
+.PHONY: test-a5-chronology-development
+test-a5-chronology-development:
+	sh test/run_a5_chronology_development.sh "$${SRCSEP_REPORT_DIR:-/tmp}"
+
+.PHONY: test-a5-rebase-development test-a5-material-development test-a5-migration-development
+test-a5-migration-development:
+	sh test/run_a5_migration_tests.sh "$${SRCSEP_REPORT_DIR:-/tmp}"
+
+test-a5-rebase-development:
+	sh test/run_a5_rebase_tests.sh "$${SRCSEP_REPORT_DIR:-/tmp}"
+
+test-a5-material-development:
+	sh test/run_a5_material_development.sh "$${SRCSEP_REPORT_DIR:-/tmp}"
 
 # Integrated manufactured verification is a distinct gate because these cases
 # couple geometry/operators and remain required nightly in the campaign plan.

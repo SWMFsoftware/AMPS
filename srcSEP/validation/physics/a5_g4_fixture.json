@@ -1,0 +1,61 @@
+{
+  "constants": {
+    "B0_T": 5e-09,
+    "alfven0_m_s": 400000.0,
+    "charge_C": 1.602176634e-19,
+    "first_plasma_pitch": 0.4,
+    "light_m_s": 299792458.0,
+    "mass_kg": 1.67262192369e-27,
+    "permeability_H_m": 1.256637062e-06,
+    "represented_protons": 1000000.0,
+    "source_speed_m_s": 20000000.0,
+    "volume0_m3": 1000000.0
+  },
+  "fixtures": {
+    "G4": {
+      "depth": 6,
+      "expansion_per_s": 0.006981134358746733,
+      "horizon_s": 28.648639278718083,
+      "initial_p_parallel_perp_kg_m_s": [
+        [
+          1.3410851838722331e-20,
+          3.0728121842391393e-20
+        ]
+      ],
+      "initial_plus_minus_magnetic_J": [
+        1.6632312004979785e-09,
+        1.6900484667632313e-09
+      ],
+      "k_edges_per_m": [
+        1.185010014337514e-08,
+        3.853173234808132e-07
+      ],
+      "pitch_step": 0.03125
+    },
+    "G4-2": {
+      "depth": 4,
+      "expansion_per_s": 0.011964119255068484,
+      "horizon_s": 16.716650489359836,
+      "initial_p_parallel_perp_kg_m_s": [
+        [
+          1.3410851838722331e-20,
+          3.0728121842391393e-20
+        ],
+        [
+          1.6763564798402913e-20,
+          2.9035345946806966e-20
+        ]
+      ],
+      "initial_plus_minus_magnetic_J": [
+        1.6632312004979785e-09,
+        1.6900484667632313e-09
+      ],
+      "k_edges_per_m": [
+        1.185010014337514e-08,
+        3.853173234808132e-07
+      ],
+      "pitch_step": 0.03125
+    }
+  },
+  "schema": "A5-G4-fixtures-v1"
+}

@@ -289,6 +289,22 @@ Pair MeanVariance(const std::vector<Momentum>& p, double centre) {
   return {{centre + mean, variance}};
 }
 
+double MeanEnergyChange(const std::vector<Momentum>& initial, const std::vector<Momentum>& final) {
+  // Rationalize the relativistic energy difference before summing over
+  // the *same* representatives. From E²=m²c⁴+c²|p|² we obtain
+  // ΔE=c²(p_after-p_before)·(p_after+p_before)/(E_after+E_before).
+  // Subtracting output mean total energies instead would cancel almost
+  // all digits, especially when two signed wave receipts nearly cancel.
+  long double sumJ = 0;
+  for (std::size_t i = 0; i < initial.size(); ++i) {
+    const long double a = initial[i].parallel, b = initial[i].perpendicular;
+    const long double x = final[i].parallel, y = final[i].perpendicular;
+    sumJ += static_cast<long double>(C) * C * ((x-a)*(x+a) + (y-b)*(y+b)) /
+            (static_cast<long double>(Energy(initial[i])) + Energy(final[i]));
+  }
+  return static_cast<double>(sumJ / initial.size());
+}
+
 } // namespace
 
 MarkRates EvaluateRates(Phase phase, const RateBackground& background,
@@ -329,7 +345,7 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
   struct Particle {
     Phase phase;
     double sOverL;
-    double depth;
+    long double depth;
     std::uint64_t index;
   };
   const auto migrant = Source(0.4);
@@ -342,8 +358,16 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
   constexpr double step = 1.0 / 32, length = 4e7, halfS = 1, fraction = VA * halfS / length;
   constexpr double margin = 1e-12; // FWE31 item 7's agreed relative bound
   const auto setup = MakeSetup(Fixture::G4, 1, step);
-  const RateSpectrum lower{{{setup.bin.lo, setup.bin.hi, setup.initial[0]},
-                            {setup.bin.lo, setup.bin.hi, setup.initial[1]}}};
+  // X1's material WKB grid is configured by its sole center and an
+  // independently supplied positive Delta ln k. Encode its actual edges
+  // independently of the native grid implementation before evaluating the
+  // rates. Its analytic physical endpoints differ by a few binary64 ulps.
+  const double first=std::sqrt(setup.bin.lo*setup.bin.hi);
+  const double logWidth=std::log(setup.bin.hi/setup.bin.lo);
+  const double lowerEdge=std::exp(std::log(first)-0.5*logWidth);
+  const double upperEdge=std::exp(std::log(first)+0.5*logWidth);
+  const RateSpectrum lower{{{lowerEdge, upperEdge, setup.initial[0]},
+                            {lowerEdge, upperEdge, setup.initial[1]}}};
   auto upper = lower;
   for (auto& b : upper) b.magneticJ *= 1.25;
   std::array<RateSpectrum, 2> cells{{lower, upper}};
@@ -362,28 +386,36 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
     cells[0][1].magneticJ += fraction * (b[1].magneticJ - a[1].magneticJ);
     cells[1][1].magneticJ += fraction * (upper[1].magneticJ - b[1].magneticJ);
   };
-  const auto near = [](double a, double b) {
+  const auto near = [](long double a, long double b) {
     return std::abs(a - b) <= margin * std::max(std::abs(a), std::abs(b));
   };
   X1Sequence trace{};
+  trace.initialSpectra = cells;
+  for (std::size_t i = 0; i < particles.size(); ++i)
+    trace.initialPhases[i] = particles[i].phase;
   for (int stepIndex = 0; stepIndex < 3; ++stepIndex) {
     for (auto& p : particles) {
       drift(p);
       Check(p.sOverL >= 0 && p.sOverL < 2, "X1 crossed an exterior cap before the collision");
     }
     advect();
-    double time = stepIndex * 2;
-    const double until = time + 2;
+    long double time = stepIndex * 2;
+    const long double until = time + 2;
     const auto rates = [&](std::size_t index) {
       return EvaluateRates(particles[index].phase, {VA, B0, V0}, cells[cell(index)], SourceWeight, step);
     };
     const auto totalRate = [](const MarkRates& marks) {
-      return ((marks[0].perS + marks[1].perS) + marks[2].perS) + marks[3].perS;
+      // Public mark rates and trace fields are binary64. Retain guard
+      // digits when summing the four rates and integrating optical depth
+      // tau_new = tau_old - (sum q) Delta t. A near-cut event leaves a
+      // small depth after subtracting two quantities of comparable size.
+      return ((static_cast<long double>(marks[0].perS) + marks[1].perS)
+              + marks[2].perS) + marks[3].perS;
     };
     std::array<MarkRates, 4> table;
     for (std::size_t i = 0; i < particles.size(); ++i) table[i] = rates(i);
     for (;;) {
-      std::array<double, 4> totals, deadlines;
+      std::array<long double, 4> totals, deadlines;
       for (std::size_t i = 0; i < particles.size(); ++i) {
         totals[i] = totalRate(table[i]);
         deadlines[i] = totals[i] > 0 ? time + particles[i].depth / totals[i] :
@@ -392,7 +424,7 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
       const auto first = std::min_element(deadlines.begin(), deadlines.end());
       const std::size_t i = static_cast<std::size_t>(first - deadlines.begin());
       if (std::isfinite(*first)) Check(!near(*first, until), "X1 deadline too close to a cut");
-      const double next = std::min(until, *first);
+      const long double next = std::min(until, *first);
       // Each old rate integrates only to the next marked event or the cut.
       // Waiting clocks keep their residual optical depth under the new rates.
       for (std::size_t j = 0; j < particles.size(); ++j)
@@ -411,7 +443,7 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
       event.cell = cell(i);
       event.uniform = draw(seed, event.key, event.index)[1];
       Check(event.uniform > 0 && event.uniform < 1, "invalid X1 mark uniform");
-      double prefix = 0;
+      long double prefix = 0;
       for (std::size_t mark = 0; mark < table[i].size(); ++mark) {
         prefix += table[i][mark].perS;
         event.boundaries[mark + 1] = prefix / totals[i];
@@ -420,10 +452,12 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
       event.mark = static_cast<std::size_t>(std::upper_bound(event.boundaries.begin(),
           event.boundaries.end(), event.uniform) - event.boundaries.begin() - 1);
       Check(event.mark < table[i].size(), "X1 uniform did not select a mark");
-      event.bin = event.mark / 2;
+      event.branchSlot = event.mark / 2;
+      event.component = 2 * event.branchSlot + 1; // both X1 resonances have positive proton pitch
+      event.bin = 0;
       const auto target = table[i][event.mark];
       p.phase = target.target;
-      cells[event.cell][event.bin].magneticJ = target.magneticAfterJ;
+      cells[event.cell][event.branchSlot].magneticJ = target.magneticAfterJ;
       const double wait = draw(seed, event.key, ++p.index)[0];
       Check(wait > 0 && wait < 1, "invalid X1 waiting uniform");
       p.depth = event.newDepth = -std::log(wait);
@@ -431,7 +465,7 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
       // changed cell the evaluator supplies all four post-event rates.
       for (std::size_t j = 0; j < particles.size(); ++j) {
         if (cell(j) == event.cell) {
-          const bool read = table[j][2 * event.bin].perS > 0 || table[j][2 * event.bin + 1].perS > 0;
+          const bool read = table[j][2 * event.branchSlot].perS > 0 || table[j][2 * event.branchSlot + 1].perS > 0;
           if (j != i && read) event.waitingKeys.push_back(j + 1);
           table[j] = rates(j);
         }
@@ -455,7 +489,8 @@ X1Sequence ReplayX1(std::uint64_t seed, const X1Draw& draw) {
 }
 
 Trial Simulate(Fixture kind, std::size_t n, unsigned cuts, double step,
-               std::uint64_t seed, std::uint64_t replica, bool stale, bool startBackground) {
+               std::uint64_t seed, std::uint64_t replica, bool stale, bool startBackground,
+               bool recordEnergyChange) {
   const bool f2 = kind == Fixture::F2, p1 = kind == Fixture::P1, pair = kind == Fixture::G4Pair;
   Check(n > 0 && n <= 1024 && cuts > 0 && step > 0 && step <= 1.0 / 32 &&
         (f2 || p1 || n == (pair ? 2U : 1U)), "invalid simulator fixture");
@@ -466,6 +501,7 @@ Trial Simulate(Fixture kind, std::size_t n, unsigned cuts, double step,
   std::vector<Momentum> particles(n, s.source);
   if (pair) particles[1] = Source(0.5);
   if (f2 || p1) for (std::size_t i = 0; i < n; ++i) particles[i] = Draw(s, random, i, trial);
+  const auto initialPhases = recordEnergyChange ? particles : std::vector<Momentum>{};
   const auto initial = MeanVariance(particles, centre);
   std::vector<Reader> geometry(n);
   std::array<RateTree, 2> trees{{RateTree(n), RateTree(n)}};
@@ -570,6 +606,8 @@ Trial Simulate(Fixture kind, std::size_t n, unsigned cuts, double step,
         trial.deltaVariance2T = result[1] - initial[1];
       }
       trial.meanEnergyJ = result[0];
+      if (recordEnergyChange)
+        trial.deltaMeanJ[cut + 1 == cuts ? 0 : 1] = MeanEnergyChange(initialPhases, particles);
     }
   }
   return trial;

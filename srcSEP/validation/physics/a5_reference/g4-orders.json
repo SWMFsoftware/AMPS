@@ -1,0 +1,206 @@
+[
+  {
+    "K": [
+      4,
+      8,
+      16
+    ],
+    "depth": 4,
+    "fixture": "G4",
+    "no_event_and_truncated_wave": [
+      [
+        0.23337829171891858,
+        0.8050424517078906
+      ],
+      [
+        0.2330925886227835,
+        0.8049765979020778
+      ],
+      [
+        0.2330211724886278,
+        0.8049600699853495
+      ]
+    ],
+    "orders": [
+      2.000194724426086,
+      1.9943619282196554
+    ],
+    "scheme": "strang",
+    "source_sha256": {
+      "a5_continuum_chronology_reference.py": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+      "a5_g4_fixture.json": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+      "derive_a5_g4_reference.py": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+      "derive_a5_split_order.py": "5dc921657aa739695d817b27c71f67d061d1e6e68986e18d43b8fcdd0a595fae"
+    }
+  },
+  {
+    "K": [
+      4,
+      8,
+      16
+    ],
+    "depth": 4,
+    "fixture": "G4",
+    "no_event_and_truncated_wave": [
+      [
+        0.2053957412276246,
+        0.7990184716310477
+      ],
+      [
+        0.21894041932462824,
+        0.8021745761209079
+      ],
+      [
+        0.22590570841511567,
+        0.8036098244268708
+      ]
+    ],
+    "orders": [
+      0.9594709693933025,
+      1.1368446169872175
+    ],
+    "scheme": "lie",
+    "source_sha256": {
+      "a5_continuum_chronology_reference.py": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+      "a5_g4_fixture.json": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+      "derive_a5_g4_reference.py": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+      "derive_a5_split_order.py": "5dc921657aa739695d817b27c71f67d061d1e6e68986e18d43b8fcdd0a595fae"
+    }
+  },
+  {
+    "K": [
+      4,
+      8,
+      16
+    ],
+    "depth": 4,
+    "fixture": "G4",
+    "no_event_and_truncated_wave": [
+      [
+        0.21655788877384982,
+        0.8017059821886563
+      ],
+      [
+        0.22463416170741132,
+        0.8033774329191626
+      ],
+      [
+        0.22877986316387455,
+        0.8041778992006849
+      ]
+    ],
+    "orders": [
+      0.9620734389528932,
+      1.0621882914349754
+    ],
+    "scheme": "start",
+    "source_sha256": {
+      "a5_continuum_chronology_reference.py": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+      "a5_g4_fixture.json": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+      "derive_a5_g4_reference.py": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+      "derive_a5_split_order.py": "5dc921657aa739695d817b27c71f67d061d1e6e68986e18d43b8fcdd0a595fae"
+    }
+  },
+  {
+    "K": [
+      4,
+      8,
+      16
+    ],
+    "depth": 3,
+    "fixture": "G4-2",
+    "no_event_and_truncated_wave": [
+      [
+        0.23579211113105092,
+        0.7702428178361966
+      ],
+      [
+        0.23549278286359138,
+        0.7701030682634552
+      ],
+      [
+        0.23541796249969416,
+        0.7700680584782661
+      ]
+    ],
+    "orders": [
+      2.0002256403502643,
+      1.997013757394353
+    ],
+    "scheme": "strang",
+    "source_sha256": {
+      "a5_continuum_chronology_reference.py": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+      "a5_g4_fixture.json": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+      "derive_a5_g4_reference.py": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+      "derive_a5_split_order.py": "5dc921657aa739695d817b27c71f67d061d1e6e68986e18d43b8fcdd0a595fae"
+    }
+  },
+  {
+    "K": [
+      4,
+      8,
+      16
+    ],
+    "depth": 3,
+    "fixture": "G4-2",
+    "no_event_and_truncated_wave": [
+      [
+        0.20705194126341347,
+        0.7561460605311516
+      ],
+      [
+        0.22095523153861427,
+        0.7634092288312037
+      ],
+      [
+        0.2281082251110148,
+        0.7668084886320814
+      ]
+    ],
+    "orders": [
+      0.9588072932742159,
+      1.0953783808160804
+    ],
+    "scheme": "lie",
+    "source_sha256": {
+      "a5_continuum_chronology_reference.py": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+      "a5_g4_fixture.json": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+      "derive_a5_g4_reference.py": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+      "derive_a5_split_order.py": "5dc921657aa739695d817b27c71f67d061d1e6e68986e18d43b8fcdd0a595fae"
+    }
+  },
+  {
+    "K": [
+      4,
+      8,
+      16
+    ],
+    "depth": 3,
+    "fixture": "G4-2",
+    "no_event_and_truncated_wave": [
+      [
+        0.2189177056284203,
+        0.7624221972290482
+      ],
+      [
+        0.22700837771257623,
+        0.7663081706153837
+      ],
+      [
+        0.23116390836562994,
+        0.768199951869105
+      ]
+    ],
+    "orders": [
+      0.9612268328226354,
+      1.038530740657146
+    ],
+    "scheme": "start",
+    "source_sha256": {
+      "a5_continuum_chronology_reference.py": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+      "a5_g4_fixture.json": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+      "derive_a5_g4_reference.py": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+      "derive_a5_split_order.py": "5dc921657aa739695d817b27c71f67d061d1e6e68986e18d43b8fcdd0a595fae"
+    }
+  }
+]

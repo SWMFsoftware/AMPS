@@ -98,8 +98,12 @@ Transport::Status Project(double total,const std::vector<double>& weights,
 
 GridResult ResolveCenteredLogGrid(const CenteredLogGrid& input) {
   GridResult result;
-  if(input.centersPerM.size()<2||!Positive(input.logWidth)) {
-    result.status=Error("centered log grid needs at least two centers and explicit positive Delta ln k");
+  // One declared center PLUS a declared width defines both enclosing
+  // edges k0 exp(±Delta ln k/2). No slope or spacing is inferred from
+  // that one point. The endpoint-overload below still needs >=2 centers
+  // because it must compute Delta ln k from their separation.
+  if(input.centersPerM.empty()||!Positive(input.logWidth)) {
+    result.status=Error("centered log grid needs centers and an explicit finite positive Delta ln k");
     return result;
   }
   const double tolerance=128*std::numeric_limits<double>::epsilon();

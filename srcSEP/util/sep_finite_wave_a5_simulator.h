@@ -33,7 +33,9 @@ MarkRates EvaluateRates(Phase phase, const RateBackground& background,
 struct X1Event {
   double timeS, uniform, newDepth;
   std::uint64_t key, index;
-  std::size_t cell, mark, bin;
+  // branchSlot indexes the two scalar branch budgets. component indexes
+  // the four polarized arrays (+L,+R,-L,-R). Each X1 branch has one k bin.
+  std::size_t cell, mark, branchSlot, component, bin;
   std::array<double, 5> boundaries;
   std::array<std::array<double, 2>, 2> magneticJ;
   std::vector<std::uint64_t> waitingKeys;
@@ -41,6 +43,11 @@ struct X1Event {
   std::array<double, 4> totalByKey;
 };
 struct X1Sequence {
+  // Canonical binary64 inputs to the six-second replay. The independent
+  // precision audit first verifies their derivation from the SI deck and
+  // then propagates these same stored inputs, including both reservoirs.
+  std::array<Phase, 4> initialPhases;
+  std::array<RateSpectrum, 2> initialSpectra;
   std::vector<X1Event> events;
   std::array<double, 4> residualByKey; // keys 1 through 4
   double m2PositionOverL;
@@ -57,11 +64,15 @@ struct Trial {
   std::array<double, 2> waveT, wave2T;
   double deltaVarianceT, deltaVariance2T; // plasma-frame total energy, J^2
   double meanEnergyJ;
+  // Optional F2/P1 diagnostic in physical J per represented proton. A
+  // change in mean energy is tiny compared with its rest-energy offset.
+  std::array<double, 2> deltaMeanJ{}; // T and (F2 only) 2T.
   std::uint64_t events = 0, plusEvents = 0, fallback = 0, depletions = 0, redraws = 0;
 };
 Trial Simulate(Fixture fixture, std::size_t particles, unsigned cuts, double pitchStep,
                std::uint64_t seed, std::uint64_t replica,
-               bool cachedRateControl = false, bool startBackground = false);
+               bool cachedRateControl = false, bool startBackground = false,
+               bool recordEnergyChange = false);
 // Relative error to the analytic nonzero draining-rate limit on each
 // branch and exact positive-zero rates at W=0 (plan §5.6).
 std::array<double, 2> CheckDepletionLimit();

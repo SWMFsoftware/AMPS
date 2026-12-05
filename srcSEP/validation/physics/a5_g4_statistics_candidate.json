@@ -1,0 +1,1349 @@
+{
+  "cases": {
+    "G4-2/K2": {
+      "class_bonferroni_upper_bound": 5.470619083448051e-08,
+      "classes": [
+        {
+          "accepted_count_inclusive": [
+            14879,
+            16184
+          ],
+          "exact_binomial_false_fail": 2.011122216111866e-09,
+          "id": "n0-plus0",
+          "member_counts": [
+            [
+              0,
+              0
+            ]
+          ],
+          "probability": 0.23699016848113874
+        },
+        {
+          "accepted_count_inclusive": [
+            10028,
+            11158
+          ],
+          "exact_binomial_false_fail": 2.0118416631068783e-09,
+          "id": "n1-plus0",
+          "member_counts": [
+            [
+              1,
+              0
+            ]
+          ],
+          "probability": 0.1616348316695085
+        },
+        {
+          "accepted_count_inclusive": [
+            11126,
+            12302
+          ],
+          "exact_binomial_false_fail": 2.023179445719316e-09,
+          "id": "n1-plus1",
+          "member_counts": [
+            [
+              1,
+              1
+            ]
+          ],
+          "probability": 0.17874556682127207
+        },
+        {
+          "accepted_count_inclusive": [
+            3238,
+            3936
+          ],
+          "exact_binomial_false_fail": 2.2182068816768457e-09,
+          "id": "n2-plus0",
+          "member_counts": [
+            [
+              2,
+              0
+            ]
+          ],
+          "probability": 0.0547367003961322
+        },
+        {
+          "accepted_count_inclusive": [
+            7511,
+            8516
+          ],
+          "exact_binomial_false_fail": 2.0826837342260864e-09,
+          "id": "n2-plus1",
+          "member_counts": [
+            [
+              2,
+              1
+            ]
+          ],
+          "probability": 0.12227510858642444
+        },
+        {
+          "accepted_count_inclusive": [
+            4030,
+            4799
+          ],
+          "exact_binomial_false_fail": 2.130835459463548e-09,
+          "id": "n2-plus2",
+          "member_counts": [
+            [
+              2,
+              2
+            ]
+          ],
+          "probability": 0.06735473285686684
+        },
+        {
+          "accepted_count_inclusive": [
+            639,
+            977
+          ],
+          "exact_binomial_false_fail": 3.02137696521032e-09,
+          "id": "n3-plus0",
+          "member_counts": [
+            [
+              3,
+              0
+            ]
+          ],
+          "probability": 0.012322228809027677
+        },
+        {
+          "accepted_count_inclusive": [
+            2412,
+            3024
+          ],
+          "exact_binomial_false_fail": 2.2751415023054427e-09,
+          "id": "n3-plus1",
+          "member_counts": [
+            [
+              3,
+              1
+            ]
+          ],
+          "probability": 0.04147592480855708
+        },
+        {
+          "accepted_count_inclusive": [
+            2728,
+            3375
+          ],
+          "exact_binomial_false_fail": 2.1918267487051208e-09,
+          "id": "n3-plus2",
+          "member_counts": [
+            [
+              3,
+              2
+            ]
+          ],
+          "probability": 0.04656337485500042
+        },
+        {
+          "accepted_count_inclusive": [
+            942,
+            1343
+          ],
+          "exact_binomial_false_fail": 2.7962284713582314e-09,
+          "id": "n3-plus3",
+          "member_counts": [
+            [
+              3,
+              3
+            ]
+          ],
+          "probability": 0.01742969889902205
+        },
+        {
+          "accepted_count_inclusive": [
+            67,
+            206
+          ],
+          "exact_binomial_false_fail": 1.215691059836825e-08,
+          "id": "n4-plus0",
+          "member_counts": [
+            [
+              4,
+              0
+            ]
+          ],
+          "probability": 0.002083963259576186
+        },
+        {
+          "accepted_count_inclusive": [
+            465,
+            759
+          ],
+          "exact_binomial_false_fail": 3.972282997801074e-09,
+          "id": "n4-plus1",
+          "member_counts": [
+            [
+              4,
+              1
+            ]
+          ],
+          "probability": 0.009338771391855512
+        },
+        {
+          "accepted_count_inclusive": [
+            853,
+            1237
+          ],
+          "exact_binomial_false_fail": 2.7998929663242283e-09,
+          "id": "n4-plus2",
+          "member_counts": [
+            [
+              4,
+              2
+            ]
+          ],
+          "probability": 0.01594140236462812
+        },
+        {
+          "accepted_count_inclusive": [
+            635,
+            972
+          ],
+          "exact_binomial_false_fail": 3.4918564702725496e-09,
+          "id": "n4-plus3",
+          "member_counts": [
+            [
+              4,
+              3
+            ]
+          ],
+          "probability": 0.012264742783444684
+        },
+        {
+          "accepted_count_inclusive": [
+            143,
+            326
+          ],
+          "exact_binomial_false_fail": 6.660740777340535e-09,
+          "id": "n4-plus4",
+          "member_counts": [
+            [
+              4,
+              4
+            ]
+          ],
+          "probability": 0.0035796464117060496
+        },
+        {
+          "accepted_count_inclusive": [
+            932,
+            1331
+          ],
+          "exact_binomial_false_fail": 2.8620639364902153e-09,
+          "id": "pooled",
+          "member_counts": [],
+          "probability": 0.01726313760583916
+        }
+      ],
+      "cuts": 2,
+      "overflow_probability": 0.01726313760583916,
+      "tree_depth": 4,
+      "truncated_magnetic_moments": {
+        "minus": {
+          "E_Y2_J2": 1.88320417476878e-18,
+          "E_Y_J": 1.354373721858261e-09,
+          "conditional_mean_J": 1.3781651769515514e-09,
+          "standard_error_J": 8.635904804316541e-13
+        },
+        "plus": {
+          "E_Y2_J2": 1.853127426290827e-18,
+          "E_Y_J": 1.3429354552122436e-09,
+          "conditional_mean_J": 1.366525981268842e-09,
+          "standard_error_J": 8.704172455824473e-13
+        }
+      }
+    },
+    "G4-2/K4": {
+      "class_bonferroni_upper_bound": 5.1717175541689255e-08,
+      "classes": [
+        {
+          "accepted_count_inclusive": [
+            14801,
+            16104
+          ],
+          "exact_binomial_false_fail": 2.004487634832286e-09,
+          "id": "n0-plus0",
+          "member_counts": [
+            [
+              0,
+              0
+            ]
+          ],
+          "probability": 0.23579211113105095
+        },
+        {
+          "accepted_count_inclusive": [
+            10011,
+            11140
+          ],
+          "exact_binomial_false_fail": 2.028667755410034e-09,
+          "id": "n1-plus0",
+          "member_counts": [
+            [
+              1,
+              0
+            ]
+          ],
+          "probability": 0.16136805319933334
+        },
+        {
+          "accepted_count_inclusive": [
+            11109,
+            12284
+          ],
+          "exact_binomial_false_fail": 2.0407107775059237e-09,
+          "id": "n1-plus1",
+          "member_counts": [
+            [
+              1,
+              1
+            ]
+          ],
+          "probability": 0.17847735639271026
+        },
+        {
+          "accepted_count_inclusive": [
+            3244,
+            3943
+          ],
+          "exact_binomial_false_fail": 2.1271411052494835e-09,
+          "id": "n2-plus0",
+          "member_counts": [
+            [
+              2,
+              0
+            ]
+          ],
+          "probability": 0.05482995722499091
+        },
+        {
+          "accepted_count_inclusive": [
+            7526,
+            8532
+          ],
+          "exact_binomial_false_fail": 2.0681217511874135e-09,
+          "id": "n2-plus1",
+          "member_counts": [
+            [
+              2,
+              1
+            ]
+          ],
+          "probability": 0.12251097314502721
+        },
+        {
+          "accepted_count_inclusive": [
+            4037,
+            4807
+          ],
+          "exact_binomial_false_fail": 2.144344227684054e-09,
+          "id": "n2-plus2",
+          "member_counts": [
+            [
+              2,
+              2
+            ]
+          ],
+          "probability": 0.0674780753647596
+        },
+        {
+          "accepted_count_inclusive": [
+            642,
+            981
+          ],
+          "exact_binomial_false_fail": 3.2848051956855985e-09,
+          "id": "n3-plus0",
+          "member_counts": [
+            [
+              3,
+              0
+            ]
+          ],
+          "probability": 0.01238502437535316
+        },
+        {
+          "accepted_count_inclusive": [
+            2426,
+            3039
+          ],
+          "exact_binomial_false_fail": 2.3253285977773407e-09,
+          "id": "n3-plus1",
+          "member_counts": [
+            [
+              3,
+              1
+            ]
+          ],
+          "probability": 0.041694954121179975
+        },
+        {
+          "accepted_count_inclusive": [
+            2744,
+            3392
+          ],
+          "exact_binomial_false_fail": 2.28430341505309e-09,
+          "id": "n3-plus2",
+          "member_counts": [
+            [
+              3,
+              2
+            ]
+          ],
+          "probability": 0.0468164262012388
+        },
+        {
+          "accepted_count_inclusive": [
+            948,
+            1350
+          ],
+          "exact_binomial_false_fail": 2.7610088864643517e-09,
+          "id": "n3-plus3",
+          "member_counts": [
+            [
+              3,
+              3
+            ]
+          ],
+          "probability": 0.01752652873200856
+        },
+        {
+          "accepted_count_inclusive": [
+            68,
+            208
+          ],
+          "exact_binomial_false_fail": 9.648126513912512e-09,
+          "id": "n4-plus0",
+          "member_counts": [
+            [
+              4,
+              0
+            ]
+          ],
+          "probability": 0.002101940680899998
+        },
+        {
+          "accepted_count_inclusive": [
+            469,
+            765
+          ],
+          "exact_binomial_false_fail": 3.852611349045547e-09,
+          "id": "n4-plus1",
+          "member_counts": [
+            [
+              4,
+              1
+            ]
+          ],
+          "probability": 0.009419480438561714
+        },
+        {
+          "accepted_count_inclusive": [
+            861,
+            1247
+          ],
+          "exact_binomial_false_fail": 2.841443009664654e-09,
+          "id": "n4-plus2",
+          "member_counts": [
+            [
+              4,
+              2
+            ]
+          ],
+          "probability": 0.01608386195966715
+        },
+        {
+          "accepted_count_inclusive": [
+            642,
+            981
+          ],
+          "exact_binomial_false_fail": 3.122275361075356e-09,
+          "id": "n4-plus3",
+          "member_counts": [
+            [
+              4,
+              3
+            ]
+          ],
+          "probability": 0.012380861564128199
+        },
+        {
+          "accepted_count_inclusive": [
+            145,
+            329
+          ],
+          "exact_binomial_false_fail": 6.278585260235691e-09,
+          "id": "n4-plus4",
+          "member_counts": [
+            [
+              4,
+              4
+            ]
+          ],
+          "probability": 0.003616038175008035
+        },
+        {
+          "accepted_count_inclusive": [
+            947,
+            1349
+          ],
+          "exact_binomial_false_fail": 2.905214700905917e-09,
+          "id": "pooled",
+          "member_counts": [],
+          "probability": 0.01751835729408235
+        }
+      ],
+      "cuts": 4,
+      "overflow_probability": 0.01751835729408235,
+      "tree_depth": 4,
+      "truncated_magnetic_moments": {
+        "minus": {
+          "E_Y2_J2": 1.8827589009252133e-18,
+          "E_Y_J": 1.3539944050745522e-09,
+          "conditional_mean_J": 1.3781371032495088e-09,
+          "standard_error_J": 8.68717435175605e-13
+        },
+        "plus": {
+          "E_Y2_J2": 1.8527715599742657e-18,
+          "E_Y_J": 1.3425844153420556e-09,
+          "conditional_mean_J": 1.3665236651591322e-09,
+          "standard_error_J": 8.755460738027031e-13
+        }
+      }
+    },
+    "G4/K2": {
+      "class_bonferroni_upper_bound": 2.934406988850075e-07,
+      "classes": [
+        {
+          "accepted_count_inclusive": [
+            14719,
+            16020
+          ],
+          "exact_binomial_false_fail": 1.9752287192645067e-09,
+          "id": "n0-plus0",
+          "member_counts": [
+            [
+              0,
+              0
+            ]
+          ],
+          "probability": 0.2345217168416689
+        },
+        {
+          "accepted_count_inclusive": [
+            9954,
+            11081
+          ],
+          "exact_binomial_false_fail": 1.9980212017665733e-09,
+          "id": "n1-plus0",
+          "member_counts": [
+            [
+              1,
+              0
+            ]
+          ],
+          "probability": 0.16048407296886366
+        },
+        {
+          "accepted_count_inclusive": [
+            11092,
+            12267
+          ],
+          "exact_binomial_false_fail": 1.998781701817206e-09,
+          "id": "n1-plus1",
+          "member_counts": [
+            [
+              1,
+              1
+            ]
+          ],
+          "probability": 0.1782180831048188
+        },
+        {
+          "accepted_count_inclusive": [
+            3227,
+            3924
+          ],
+          "exact_binomial_false_fail": 2.2270591186903214e-09,
+          "id": "n2-plus0",
+          "member_counts": [
+            [
+              2,
+              0
+            ]
+          ],
+          "probability": 0.05456299341054417
+        },
+        {
+          "accepted_count_inclusive": [
+            7497,
+            8502
+          ],
+          "exact_binomial_false_fail": 2.0174740127687186e-09,
+          "id": "n2-plus1",
+          "member_counts": [
+            [
+              2,
+              1
+            ]
+          ],
+          "probability": 0.1220585391413205
+        },
+        {
+          "accepted_count_inclusive": [
+            4028,
+            4797
+          ],
+          "exact_binomial_false_fail": 2.183554479826396e-09,
+          "id": "n2-plus2",
+          "member_counts": [
+            [
+              2,
+              2
+            ]
+          ],
+          "probability": 0.06733543625298931
+        },
+        {
+          "accepted_count_inclusive": [
+            637,
+            974
+          ],
+          "exact_binomial_false_fail": 3.3643138328287532e-09,
+          "id": "n3-plus0",
+          "member_counts": [
+            [
+              3,
+              0
+            ]
+          ],
+          "probability": 0.012288891855317776
+        },
+        {
+          "accepted_count_inclusive": [
+            2423,
+            3036
+          ],
+          "exact_binomial_false_fail": 2.3296684921673054e-09,
+          "id": "n3-plus1",
+          "member_counts": [
+            [
+              3,
+              1
+            ]
+          ],
+          "probability": 0.041653643172465754
+        },
+        {
+          "accepted_count_inclusive": [
+            2761,
+            3411
+          ],
+          "exact_binomial_false_fail": 2.202068236195904e-09,
+          "id": "n3-plus2",
+          "member_counts": [
+            [
+              3,
+              2
+            ]
+          ],
+          "probability": 0.047084824270138485
+        },
+        {
+          "accepted_count_inclusive": [
+            961,
+            1365
+          ],
+          "exact_binomial_false_fail": 2.9322017127512013e-09,
+          "id": "n3-plus3",
+          "member_counts": [
+            [
+              3,
+              3
+            ]
+          ],
+          "probability": 0.01774335415498485
+        },
+        {
+          "accepted_count_inclusive": [
+            66,
+            204
+          ],
+          "exact_binomial_false_fail": 1.3858394241829388e-08,
+          "id": "n4-plus0",
+          "member_counts": [
+            [
+              4,
+              0
+            ]
+          ],
+          "probability": 0.0020630960710709325
+        },
+        {
+          "accepted_count_inclusive": [
+            471,
+            767
+          ],
+          "exact_binomial_false_fail": 3.602682364014133e-09,
+          "id": "n4-plus1",
+          "member_counts": [
+            [
+              4,
+              1
+            ]
+          ],
+          "probability": 0.009441872011411969
+        },
+        {
+          "accepted_count_inclusive": [
+            883,
+            1273
+          ],
+          "exact_binomial_false_fail": 2.953324211721983e-09,
+          "id": "n4-plus2",
+          "member_counts": [
+            [
+              4,
+              2
+            ]
+          ],
+          "probability": 0.016452025940475862
+        },
+        {
+          "accepted_count_inclusive": [
+            673,
+            1018
+          ],
+          "exact_binomial_false_fail": 3.3754808193070972e-09,
+          "id": "n4-plus3",
+          "member_counts": [
+            [
+              4,
+              3
+            ]
+          ],
+          "probability": 0.012899650873261793
+        },
+        {
+          "accepted_count_inclusive": [
+            157,
+            345
+          ],
+          "exact_binomial_false_fail": 7.211465184033852e-09,
+          "id": "n4-plus4",
+          "member_counts": [
+            [
+              4,
+              4
+            ]
+          ],
+          "probability": 0.0038279614227715356
+        },
+        {
+          "accepted_count_inclusive": [
+            44,
+            166
+          ],
+          "exact_binomial_false_fail": 1.3165373465101358e-08,
+          "id": "n5-plus1",
+          "member_counts": [
+            [
+              5,
+              1
+            ]
+          ],
+          "probability": 0.0015994113243060681
+        },
+        {
+          "accepted_count_inclusive": [
+            157,
+            345
+          ],
+          "exact_binomial_false_fail": 7.1549212505962036e-09,
+          "id": "n5-plus2",
+          "member_counts": [
+            [
+              5,
+              2
+            ]
+          ],
+          "probability": 0.003827647392957575
+        },
+        {
+          "accepted_count_inclusive": [
+            203,
+            412
+          ],
+          "exact_binomial_false_fail": 6.3983379878441175e-09,
+          "id": "n5-plus3",
+          "member_counts": [
+            [
+              5,
+              3
+            ]
+          ],
+          "probability": 0.004697424026965028
+        },
+        {
+          "accepted_count_inclusive": [
+            110,
+            275
+          ],
+          "exact_binomial_false_fail": 8.606445635492746e-09,
+          "id": "n5-plus4",
+          "member_counts": [
+            [
+              5,
+              4
+            ]
+          ],
+          "probability": 0.0029367203051954486
+        },
+        {
+          "accepted_count_inclusive": [
+            7,
+            90
+          ],
+          "exact_binomial_false_fail": 3.984515821255803e-08,
+          "id": "n5-plus5",
+          "member_counts": [
+            [
+              5,
+              5
+            ]
+          ],
+          "probability": 0.0007431220962060097
+        },
+        {
+          "accepted_count_inclusive": [
+            5,
+            83
+          ],
+          "exact_binomial_false_fail": 4.0259644729921295e-08,
+          "id": "n6-plus2",
+          "member_counts": [
+            [
+              6,
+              2
+            ]
+          ],
+          "probability": 0.000666833185848294
+        },
+        {
+          "accepted_count_inclusive": [
+            23,
+            126
+          ],
+          "exact_binomial_false_fail": 2.41185557839725e-08,
+          "id": "n6-plus3",
+          "member_counts": [
+            [
+              6,
+              3
+            ]
+          ],
+          "probability": 0.001141111899136172
+        },
+        {
+          "accepted_count_inclusive": [
+            23,
+            125
+          ],
+          "exact_binomial_false_fail": 2.5550423181425325e-08,
+          "id": "n6-plus4",
+          "member_counts": [
+            [
+              6,
+              4
+            ]
+          ],
+          "probability": 0.0011307484117026932
+        },
+        {
+          "accepted_count_inclusive": [
+            3,
+            77
+          ],
+          "exact_binomial_false_fail": 6.10908046913664e-08,
+          "id": "n6-plus5",
+          "member_counts": [
+            [
+              6,
+              5
+            ]
+          ],
+          "probability": 0.0006087199519434351
+        },
+        {
+          "accepted_count_inclusive": [
+            64,
+            200
+          ],
+          "exact_binomial_false_fail": 1.3021315617746178e-08,
+          "id": "pooled",
+          "member_counts": [
+            [
+              5,
+              0
+            ],
+            [
+              6,
+              0
+            ],
+            [
+              6,
+              1
+            ],
+            [
+              6,
+              6
+            ]
+          ],
+          "probability": 0.002012099913634804
+        }
+      ],
+      "cuts": 2,
+      "overflow_probability": 0.0013522282099014274,
+      "tree_depth": 6,
+      "truncated_magnetic_moments": {
+        "minus": {
+          "E_Y2_J2": 1.9139410696425773e-18,
+          "E_Y_J": 1.3761342490147226e-09,
+          "conditional_mean_J": 1.3779976162646126e-09,
+          "standard_error_J": 5.551219459971952e-13
+        },
+        "plus": {
+          "E_Y2_J2": 1.888276403067608e-18,
+          "E_Y_J": 1.3661398688937384e-09,
+          "conditional_mean_J": 1.3679897031612077e-09,
+          "standard_error_J": 5.785769676316715e-13
+        }
+      }
+    },
+    "G4/K4": {
+      "class_bonferroni_upper_bound": 2.6417554197542435e-07,
+      "classes": [
+        {
+          "accepted_count_inclusive": [
+            14645,
+            15944
+          ],
+          "exact_binomial_false_fail": 1.9651274440561e-09,
+          "id": "n0-plus0",
+          "member_counts": [
+            [
+              0,
+              0
+            ]
+          ],
+          "probability": 0.23337829171891847
+        },
+        {
+          "accepted_count_inclusive": [
+            9937,
+            11063
+          ],
+          "exact_binomial_false_fail": 2.0215695414799784e-09,
+          "id": "n1-plus0",
+          "member_counts": [
+            [
+              1,
+              0
+            ]
+          ],
+          "probability": 0.1602204230478562
+        },
+        {
+          "accepted_count_inclusive": [
+            11076,
+            12250
+          ],
+          "exact_binomial_false_fail": 2.0092950572715125e-09,
+          "id": "n1-plus1",
+          "member_counts": [
+            [
+              1,
+              1
+            ]
+          ],
+          "probability": 0.177960320420671
+        },
+        {
+          "accepted_count_inclusive": [
+            3233,
+            3930
+          ],
+          "exact_binomial_false_fail": 2.2312830904852193e-09,
+          "id": "n2-plus0",
+          "member_counts": [
+            [
+              2,
+              0
+            ]
+          ],
+          "probability": 0.054647068717478625
+        },
+        {
+          "accepted_count_inclusive": [
+            7510,
+            8515
+          ],
+          "exact_binomial_false_fail": 2.096587098203006e-09,
+          "id": "n2-plus1",
+          "member_counts": [
+            [
+              2,
+              1
+            ]
+          ],
+          "probability": 0.12226544192440425
+        },
+        {
+          "accepted_count_inclusive": [
+            4035,
+            4804
+          ],
+          "exact_binomial_false_fail": 2.211108101654819e-09,
+          "id": "n2-plus2",
+          "member_counts": [
+            [
+              2,
+              2
+            ]
+          ],
+          "probability": 0.06743750680149388
+        },
+        {
+          "accepted_count_inclusive": [
+            640,
+            978
+          ],
+          "exact_binomial_false_fail": 3.432207516427275e-09,
+          "id": "n3-plus0",
+          "member_counts": [
+            [
+              3,
+              0
+            ]
+          ],
+          "probability": 0.0123463787275734
+        },
+        {
+          "accepted_count_inclusive": [
+            2436,
+            3050
+          ],
+          "exact_binomial_false_fail": 2.345037693153039e-09,
+          "id": "n3-plus1",
+          "member_counts": [
+            [
+              3,
+              1
+            ]
+          ],
+          "probability": 0.04185554117809954
+        },
+        {
+          "accepted_count_inclusive": [
+            2776,
+            3427
+          ],
+          "exact_binomial_false_fail": 2.2528489706322107e-09,
+          "id": "n3-plus2",
+          "member_counts": [
+            [
+              3,
+              2
+            ]
+          ],
+          "probability": 0.04731947509237066
+        },
+        {
+          "accepted_count_inclusive": [
+            966,
+            1372
+          ],
+          "exact_binomial_false_fail": 2.659726382119991e-09,
+          "id": "n3-plus3",
+          "member_counts": [
+            [
+              3,
+              3
+            ]
+          ],
+          "probability": 0.01783358143198386
+        },
+        {
+          "accepted_count_inclusive": [
+            67,
+            206
+          ],
+          "exact_binomial_false_fail": 1.028055119786727e-08,
+          "id": "n4-plus0",
+          "member_counts": [
+            [
+              4,
+              0
+            ]
+          ],
+          "probability": 0.002079139863646211
+        },
+        {
+          "accepted_count_inclusive": [
+            475,
+            772
+          ],
+          "exact_binomial_false_fail": 4.00363770309254e-09,
+          "id": "n4-plus1",
+          "member_counts": [
+            [
+              4,
+              1
+            ]
+          ],
+          "probability": 0.009517497159828024
+        },
+        {
+          "accepted_count_inclusive": [
+            892,
+            1283
+          ],
+          "exact_binomial_false_fail": 2.983026499558204e-09,
+          "id": "n4-plus2",
+          "member_counts": [
+            [
+              4,
+              2
+            ]
+          ],
+          "probability": 0.016592111146386576
+        },
+        {
+          "accepted_count_inclusive": [
+            680,
+            1027
+          ],
+          "exact_binomial_false_fail": 3.11742023836925e-09,
+          "id": "n4-plus3",
+          "member_counts": [
+            [
+              4,
+              3
+            ]
+          ],
+          "probability": 0.013018469138482102
+        },
+        {
+          "accepted_count_inclusive": [
+            159,
+            348
+          ],
+          "exact_binomial_false_fail": 7.1077555084924405e-09,
+          "id": "n4-plus4",
+          "member_counts": [
+            [
+              4,
+              4
+            ]
+          ],
+          "probability": 0.003866259129388509
+        },
+        {
+          "accepted_count_inclusive": [
+            45,
+            167
+          ],
+          "exact_binomial_false_fail": 1.6625028773935034e-08,
+          "id": "n5-plus1",
+          "member_counts": [
+            [
+              5,
+              1
+            ]
+          ],
+          "probability": 0.001617308745240695
+        },
+        {
+          "accepted_count_inclusive": [
+            159,
+            349
+          ],
+          "exact_binomial_false_fail": 6.212037538190375e-09,
+          "id": "n5-plus2",
+          "member_counts": [
+            [
+              5,
+              2
+            ]
+          ],
+          "probability": 0.0038739614790933062
+        },
+        {
+          "accepted_count_inclusive": [
+            207,
+            417
+          ],
+          "exact_binomial_false_fail": 6.044499101699796e-09,
+          "id": "n5-plus3",
+          "member_counts": [
+            [
+              5,
+              3
+            ]
+          ],
+          "probability": 0.004760497713411445
+        },
+        {
+          "accepted_count_inclusive": [
+            112,
+            279
+          ],
+          "exact_binomial_false_fail": 7.053336514631637e-09,
+          "id": "n5-plus4",
+          "member_counts": [
+            [
+              5,
+              4
+            ]
+          ],
+          "probability": 0.002980661741650885
+        },
+        {
+          "accepted_count_inclusive": [
+            8,
+            91
+          ],
+          "exact_binomial_false_fail": 4.284220325711112e-08,
+          "id": "n5-plus5",
+          "member_counts": [
+            [
+              5,
+              5
+            ]
+          ],
+          "probability": 0.0007553934906013145
+        },
+        {
+          "accepted_count_inclusive": [
+            5,
+            84
+          ],
+          "exact_binomial_false_fail": 3.939119744116117e-08,
+          "id": "n6-plus2",
+          "member_counts": [
+            [
+              6,
+              2
+            ]
+          ],
+          "probability": 0.000677327971365345
+        },
+        {
+          "accepted_count_inclusive": [
+            24,
+            128
+          ],
+          "exact_binomial_false_fail": 2.0971181832870567e-08,
+          "id": "n6-plus3",
+          "member_counts": [
+            [
+              6,
+              3
+            ]
+          ],
+          "probability": 0.001161325397770732
+        },
+        {
+          "accepted_count_inclusive": [
+            24,
+            127
+          ],
+          "exact_binomial_false_fail": 2.4887774009123625e-08,
+          "id": "n6-plus4",
+          "member_counts": [
+            [
+              6,
+              4
+            ]
+          ],
+          "probability": 0.0011533834351040852
+        },
+        {
+          "accepted_count_inclusive": [
+            3,
+            79
+          ],
+          "exact_binomial_false_fail": 3.685335845969666e-08,
+          "id": "n6-plus5",
+          "member_counts": [
+            [
+              6,
+              5
+            ]
+          ],
+          "probability": 0.0006223271279501381
+        },
+        {
+          "accepted_count_inclusive": [
+            66,
+            204
+          ],
+          "exact_binomial_false_fail": 1.2577743004141517e-08,
+          "id": "pooled",
+          "member_counts": [
+            [
+              5,
+              0
+            ],
+            [
+              6,
+              0
+            ],
+            [
+              6,
+              1
+            ],
+            [
+              6,
+              6
+            ]
+          ],
+          "probability": 0.0020603073992304776
+        }
+      ],
+      "cuts": 4,
+      "overflow_probability": 0.0013905307863123866,
+      "tree_depth": 6,
+      "truncated_magnetic_moments": {
+        "minus": {
+          "E_Y2_J2": 1.9139169251702724e-18,
+          "E_Y_J": 1.3760511431379154e-09,
+          "conditional_mean_J": 1.3779672490202082e-09,
+          "standard_error_J": 5.57926511445639e-13
+        },
+        "plus": {
+          "E_Y2_J2": 1.8884373103441174e-18,
+          "E_Y_J": 1.366117511225996e-09,
+          "conditional_mean_J": 1.3680197848531185e-09,
+          "standard_error_J": 5.81496921597523e-13
+        }
+      }
+    }
+  },
+  "deriving_script_sha256": "c4fadf4bb7c2ed20bb973ca989712003a1277fd7b9c0ea9c5a6dc7c5cf388f06",
+  "gate": "FWE27",
+  "independent_tree_sha256": "2a04afed5d7baf8417769f419231fe777d594c44ed5d4e78b4003d260a4ac691",
+  "inputs_sha256": "4e038021058af81be59682be92a3ceee0cc1725969abf5289325421fd6d9504e",
+  "normal_approximation_eight_moment_tails": 1.578540232060322e-08,
+  "numeric_environment": {
+    "numpy": "1.24.4",
+    "python": "3.8.10",
+    "scipy": "1.10.1"
+  },
+  "reference_status": "candidate for A5.9 review",
+  "replicas": 65536,
+  "schema": "A5-G4-statistics-v1"
+}

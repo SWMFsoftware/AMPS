@@ -24,6 +24,15 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "srcsep-routine-fixtures-v1"
 CHECKPOINT_IDS = frozenset(("CP05C01", "CP05C02", "CP05C03", "CP05C04", "CP05C05"))
+# A5 tests the order of a coupled collision/transport split. Its verdict
+# depends on the independently verified collision lattice and WKB operators
+# on the very same executable and rank layout (A5 plan, FWE28). A result
+# from an older build cannot satisfy these physics prerequisites.
+FWE28_PREDECESSORS = ("FWE25", *(f"WKB{i:02d}" for i in range(1, 9)))
+FWE_PREDECESSORS = {"FWE27": ("FWE24",), "FWE28": FWE28_PREDECESSORS}
+
+class MissingPredecessor(Exception):
+    """The requested calculation lacks a required same-build PASS."""
 
 
 def require(condition, message):
@@ -252,7 +261,20 @@ def run(args, framework=None):
         # no callbacks execute when descriptor membership or metadata differs.
         expected = sorted(set(expected) | {row["id"] for row in rows})
     by_id = {row["id"]: row for row in rows}
-    for identity in expected:
+    # The published aggregate keeps its exact requested membership/order.
+    # A request for FWE28 alone still records all nine predecessor reports.
+    # The full routine campaign reuses those reports without duplicate runs.
+    execution_order = list(expected)
+    if not preflight:
+        # Run a prerequisite once, even if the caller selects just its
+        # dependent or selects several cases whose prerequisites overlap.
+        for dependent, prerequisites in FWE_PREDECESSORS.items():
+            if dependent in expected:
+                execution_order.remove(dependent)
+                execution_order.extend(i for i in prerequisites if i not in execution_order)
+                execution_order.append(dependent)
+    outcomes = {}
+    for identity in execution_order:
         started = time.monotonic()
         directory = output / identity
         directory.mkdir()
@@ -262,9 +284,12 @@ def run(args, framework=None):
         case_log.touch()
         route = manifest.get("fixtures", {}).get(identity, {})
         command, status, error, inputs = [], None, preflight, {}
+        missing_pass = [i for i in FWE_PREDECESSORS.get(identity, ()) if outcomes.get(i) != "PASS"]
         try:
             if error:
                 raise ValueError(error)
+            if missing_pass:
+                raise MissingPredecessor(f"same-build {identity} prerequisites without PASS: " + ", ".join(missing_pass))
             kind = route["kind"]
             if kind == "unavailable":
                 raise ValueError("required native fixture is not implemented: " + route["reason"])
@@ -309,6 +334,10 @@ def run(args, framework=None):
                 require(digest(path) == route[name]["sha256"], "fixture input changed during execution")
             require(digest(executable) == before, "executable changed during execution")
             require(digest(args.manifest) == manifest_hash, "parsed fixture manifest changed during execution")
+        except MissingPredecessor as unavailable:
+            error = str(unavailable)
+            result = framework._synthetic_error(identity, error, time.monotonic() - started, case_log)
+            result["status"] = "SKIP"
         except (ValueError, OSError, KeyError, framework.RunnerError) as failure:
             error = str(failure)
             result = framework._synthetic_error(identity, error, time.monotonic() - started, case_log)
@@ -320,7 +349,8 @@ def run(args, framework=None):
         framework._write_junit(junit, {"totals": framework._report_totals([result]), "results": [result]})
         framework._write_json(directory / "process.json", {"argv": command, "cwd": str(directory), "actual_exit_code": status,
                                                             "launch_error": error, "native_report": str(native_json), "metadata": by_id.get(identity)})
-        reports.append(normalized)
+        outcomes[identity] = result["status"]
+    reports = [output / identity / "normalized.json" for identity in expected]
     # Even a campaign consisting entirely of declared unavailable fixtures
     # must bind the exact bytes parsed at startup. Never relabel old execution
     # with a later on-disk manifest hash. A changed declaration cannot qualify.
@@ -345,6 +375,7 @@ def run(args, framework=None):
     framework._write_json(output / "srcsep-tests.json", aggregate)
     framework._write_junit(output / "srcsep-tests.xml", aggregate)
     framework._write_json(output / "run_manifest.json", {"schema": "srcsep-routine-isolation-v1", "expected_ids": expected,
+        "execution_order": execution_order,
         "catalog": rows, "fixture_manifest": str(args.manifest), "fixture_manifest_sha256": manifest_hash, "fixture_manifest_final_sha256": final_manifest_hash,
         "executable": str(executable), "executable_sha256": before, "commands": commands, "actual_exit_code": aggregate["exit_code"],
         "qualification": "required native fixtures and full validation workflows; no missing fixture waiver"})

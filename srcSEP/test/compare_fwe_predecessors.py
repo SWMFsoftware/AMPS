@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare frozen scientific evidence in A1/A2 or A4 verification campaigns."""
+"""Compare frozen scientific evidence in A1/A2, A4 and A5 verification campaigns."""
 
 import argparse
 import hashlib
@@ -154,11 +154,67 @@ def compare_a4(baseline_source, candidate_source, baseline_native, candidate_nat
         compare_layout(f"native n={ranks}", before, after)
 
 
+def a5_layouts(include_a5):
+    """The source runner writes a separate chronology report per compiler.
+    The A4 extended FWE22 remains a separate invocation in all layouts.
+    Extended A5 ensembles have their own global replica coverage gate.
+    """
+    _, routine, native = a4_layouts()
+    result = dict(routine)
+    extra = {"FWE24", "FWE25", "FWE27", "FWE28", "FWE29", "FWE31"}
+    for mode in ("strict", "sanitized"):
+        result["extended-" + mode] = {"FWE22"}
+        if include_a5:
+            result["chronology-" + mode] = extra
+    for ranks in (1, 2):
+        result[f"native-{ranks}"] = native | extra if include_a5 else native
+        result[f"extended-native-{ranks}"] = {"FWE22"}
+    return result
+
+
+def a5_evidence(index, include_a5):
+    """Resolve report paths relative to an explicit campaign index. Reject
+    aliases and absent rank evidence before comparing any predecessor."""
+    layout = a5_layouts(include_a5)
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError(f"duplicate report key in {index}")
+        return dict(pairs)
+    paths = json.loads(index.read_text(), object_pairs_hook=unique)
+    if paths.keys() != layout.keys():
+        raise ValueError(f"incorrect A5 report layout set in {index}")
+    normalized = {label: (index.parent / path).resolve() for label, path in paths.items()}
+    if len(set(normalized.values())) != len(normalized):
+        raise ValueError(f"reused A5 report in {index}")
+    cases = {}
+    for label, path in normalized.items():
+        ids = layout[label]
+        ranks = int(label.split("-")[-1]) if "native-" in label else None
+        rows = evidence(path, ids, expected=ids, mpi_ranks=ranks)
+        for identity, record in rows.items():
+            if identity in A3_IDS or identity in {"FWE17", "FWE18", "FWE19", "FWE20", "FWE21", "FWE22", "FWE23"}:
+                cases[label, identity] = record
+    return cases
+
+
+def compare_a5(baseline, candidate):
+    previous = a5_evidence(baseline, False)
+    current = a5_evidence(candidate, True)
+    if previous.keys() != current.keys():
+        raise ValueError("A5 predecessor coverage differs")
+    for key in sorted(previous):
+        if previous[key] != current[key]:
+            raise ValueError(f"{key}: predecessor seed, rank metrics or CSV bytes changed")
+    print(f"A5: {len(previous)} predecessor case/layout comparisons matched")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="source report parent or native JSON report")
     parser.add_argument("candidate", type=Path, help="matching candidate report parent or native JSON")
-    parser.add_argument("--a4", action="store_true", help="compare all four A4 predecessor layouts")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--a5", action="store_true", help="compare A4 and A5 campaign report-path indices")
+    mode.add_argument("--a4", action="store_true", help="compare all four A4 predecessor layouts")
     parser.add_argument("--baseline-native", nargs=2, type=Path, metavar=("RANK1", "RANK2"))
     parser.add_argument("--candidate-native", nargs=2, type=Path, metavar=("RANK1", "RANK2"))
     args = parser.parse_args()
@@ -169,7 +225,9 @@ if __name__ == "__main__":
     try:
         if args.a4:
             compare_a4(args.baseline, args.candidate, args.baseline_native, args.candidate_native)
+        elif args.a5:
+            compare_a5(args.baseline, args.candidate)
         else:
             compare(args.baseline, args.candidate)
     except (OSError, ValueError, KeyError) as error:
-        parser.exit(1, f"{'A4 predecessor' if args.a4 else 'A1/A2'} preservation failed: {error}\n")
+        parser.exit(1, f"{'A4 predecessor' if args.a4 else 'A5' if args.a5 else 'A1/A2'} preservation failed: {error}\n")

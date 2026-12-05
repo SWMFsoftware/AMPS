@@ -33,6 +33,10 @@
 #include "util/sep_finite_wave_a3_reference.h"
 #include "util/sep_finite_wave_a3_validation.h"
 #include "util/sep_finite_wave_a4_validation.h"
+#include "util/sep_finite_wave_a5_reference_validation.h"
+#include "util/sep_finite_wave_a5_validation.h"
+#include "util/sep_finite_wave_a5_g4_validation.h"
+#include "util/sep_finite_wave_a5_split_validation.h"
 #include "util/sep_checkpoint_native_validation.h"
 #include "util/sep_source_native_validation.h"
 #include "util/sep_maxwellian_native_validation.h"
@@ -1107,6 +1111,10 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
     const auto finite_wave_a4_descriptors=SEP::Testing::FiniteWaveA4Descriptors();
     descriptors.insert(descriptors.end(),finite_wave_a4_descriptors.begin(),
                        finite_wave_a4_descriptors.end());
+    descriptors.push_back(SEP::Testing::FiniteWave24Descriptor());
+    descriptors.push_back(SEP::Testing::FiniteWave25Descriptor());
+    descriptors.push_back(SEP::Testing::FiniteWave27Descriptor());
+    descriptors.push_back(SEP::Testing::FiniteWave28Descriptor());
     const auto checkpoint_descriptors=SEP::Testing::CheckpointNativeDescriptors();
     descriptors.insert(descriptors.end(),checkpoint_descriptors.begin(),
                        checkpoint_descriptors.end());
@@ -1422,6 +1430,42 @@ int RunSelectedComponentTests(
     }
     result.configuration.push_back("run_purpose=controlled-diagnostic");
     result.configuration.push_back("production_polarized_closure=unqualified");
+    if(descriptor.id=="FWE24" || descriptor.id=="FWE27") {
+      // R1/F2 and the keyed G4 ensembles are replicated experiments. Broadcasting the
+      // small digest compares the full-precision scientific CSVs with
+      // rank zero even when both ranks independently meet every tolerance.
+      // All ranks enter this collective, including an errored rank whose
+      // source assets were missing or whose CSV writer failed.
+      const std::string key="scientific_csv_sha256=";
+      std::string local;
+      for(const auto& item:result.configuration)
+        if(item.compare(0,key.size(),key)==0) local=item.substr(key.size());
+      // FWE27's CSV set includes the ordered (replica,n,n+,W+,W-)
+      // terminal hashes for each preparation and fault. Also compare the
+      // status and reported numeric metrics; projected class tables alone
+      // cannot catch an inconsistent metric value on another MPI rank.
+      std::string signature=local;
+      if(descriptor.id=="FWE27") {
+        std::ostringstream canonical;
+        canonical << local << '\n' << static_cast<int>(result.status) << '\n'
+                  << std::hexfloat << result.seed << '\n';
+        for(const auto& metric:result.metrics)
+          canonical << metric.name << '\t' << metric.value << '\t' << metric.tolerance
+                    << '\t' << metric.comparison << '\t' << metric.units << '\n';
+        signature=canonical.str();
+      }
+      std::string rootDigest=signature;
+      BroadcastString(rootDigest);
+      if(result.status==T::Status::Pass) {
+        if(local.size()!=64) {
+          result.status=T::Status::Error;
+          result.message=descriptor.id+" produced no complete scientific CSV digest";
+        } else if(!rootDigest.empty() && signature!=rootDigest) {
+          result.status=T::Status::Fail;
+          result.message=descriptor.id+" scientific receipts differ from rank zero";
+        }
+      }
+    }
     int localIsolationFailure=campaignStateFailed?1:0,globalIsolationFailure=0;
     MPI_Allreduce(&localIsolationFailure,&globalIsolationFailure,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
     if(globalIsolationFailure) {

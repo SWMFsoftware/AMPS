@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -17,7 +18,7 @@ PHYSICS = Path(__file__).resolve().parents[1]/"validation/physics"
 sys.path.insert(0, str(PHYSICS))
 import b11_legacy_benchmark_reference as b11
 from solar_orbiter_joint_continuum import frozen_history
-from solar_orbiter_joint_live import InfeasibleReservoir, ResolvedSlab
+from solar_orbiter_joint_live import InfeasibleReservoir, ResolvedSlab, SlabState
 
 HOST_STEPS = (50., 25., 12.5)
 DENSITY = 250.
@@ -75,7 +76,11 @@ def paired_history(cells):
         assert contrast < -2*WORK_ALLOWANCE_J
         arms[str(dt)] = {"live": live, "frozen": frozen, "live_minus_frozen_particle_work_J": contrast}
         contrasts.append(contrast)
-    return {"axis_cells": cells, "pairs": arms, "feedback_contrasts_J": contrasts,
+    # This second route cancels the identical first interval before forming
+    # the small feedback signal. Compare it with the two decoded full histories.
+    fixed = fixed_batch_contrast(joint)
+    np.testing.assert_allclose(fixed["contrast_J"], contrasts[0], atol=2*WORK_ALLOWANCE_J, rtol=0.)
+    return {"fixed_batch_contrast": fixed, "axis_cells": cells, "pairs": arms, "feedback_contrasts_J": contrasts,
             "independent_broadband_frozen_branch_work_J": independent_branch_work.tolist()}
 
 
@@ -141,6 +146,81 @@ def refusal():
     raise AssertionError("accepted an independently infeasible resolved-wave batch")
 
 
+def fixed_batch_contrast(grid):
+    """Resolve the 100 s feedback signal without subtracting two large histories.
+
+    Both arms start with the same frozen W_j for 50 s, so their populations
+    and realized current integrals are identical at that cut. Only the live
+    arm publishes W_j+ΔW_j. Starting from that common particle population,
+    integrate the next interval twice. The difference in the final decoded
+    particle populations gives ΔK_live−ΔK_frozen, while the independently
+    integrated bin fluxes must give −2 Σ_j (ΔW_live,j−ΔW_frozen,j).
+    This evaluates the actual two-batch policy; it does not extrapolate in time.
+    """
+    mid, first_payment = grid.advance(grid.initial, 50., frozen=False)
+    held = SlabState(mid.population, grid.initial.magnetic_J)
+    final_live, second_live = grid.advance(mid, 50., frozen=False)
+    final_held, second_held = grid.advance(held, 50., frozen=True)
+    delta = final_live.population-final_held.population
+    contrast = grid.count_scale*float(delta @ grid.grid.kinetic_J)
+    bin_difference = second_live-second_held
+    branch_difference = bin_difference.reshape(2, grid.bins).sum(axis=1)
+    if (abs(contrast+2*branch_difference.sum()) > WORK_ALLOWANCE_J
+            or abs(delta.sum()) > 1.e-12):
+        raise ArithmeticError("paired finite-batch contrast violates energy or particle conservation")
+    return dict(contrast_J=contrast, branch_magnetic_differences_J=branch_difference.tolist(),
+                first_payment_J=first_payment.reshape(2,grid.bins).sum(axis=1).tolist(),
+                energy_residual_J=contrast+2*branch_difference.sum())
+
+
+def refine_space(directory):
+    """Size spatial uncertainty at the fixed native host interval.
+
+    Four predeclared relative translations move the two physical resonance
+    walls through the common energy cells. They are deterministic quadrature
+    phases, not independent statistical replicates. Compare phase means and
+    the largest deviations at successive levels; reserve a finer, half-phase-
+    shifted level to expose aliasing. These are sensitivity diagnostics and
+    do not by themselves bound the unknown continuous-space error.
+    """
+    from solar_orbiter_joint_mesh_study import save
+    import time
+
+    directory.mkdir(exist_ok=False, parents=True)
+    levels = (640, 960, 1280, 1920)
+    design = dict(levels=levels, phase=(0., .25, .5, .75),
+                  heldout_phase=(.125, .375, .625, .875), host_step_s=50.,
+                  horizon_s=100., density_per_m3=DENSITY, initial_branch_J=[.75,.25],
+                  reference_allocation=.005, comparison="phase spread plus adjacent mean shift",
+                  source_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in
+                      (Path(__file__), *(PHYSICS/name for name in ("solar_orbiter_joint_live.py",
+                       "solar_orbiter_joint_continuum.py", "solar_orbiter_joint_mesh_study.py",
+                       "solar_orbiter_qualification.py", "solar_orbiter_inputs.py",
+                       "b6_legacy_fixture.json", "b6_legacy_slab_fixture.json",
+                       "solar_orbiter_20220831_qualification_fixture.json")))})
+    save(directory/"design.json", design)
+    summary = []
+    previous = None
+    for cells in levels:
+        results = []
+        for phase in design["heldout_phase" if cells == levels[-1] else "phase"]:
+            started = time.monotonic()
+            grid = ResolvedSlab(cells, density=DENSITY, minus_axis_offset_cells=phase)
+            result = fixed_batch_contrast(grid)
+            del grid
+            result.update(cells=cells, phase=phase, runtime_s=time.monotonic()-started)
+            save(directory/f"n{cells}-phase{phase}.json", result)
+            results.append(result["contrast_J"])
+        mean = math.fsum(results)/len(results)
+        spread = max(abs(value/mean-1) for value in results)
+        shift = abs(previous/mean-1) if previous is not None else None
+        summary.append(dict(cells=cells, phase_mean_J=mean, max_phase_fraction=spread,
+                            adjacent_mean_shift_fraction=shift,
+                            measured_sensitivity_fraction=spread+shift if shift is not None else None))
+        previous = mean
+    save(directory/"summary.json", dict(scope="fixed-batch spatial sensitivity pilot", levels=summary))
+
+
 def refine_host():
     """Estimate host-batch splitting sensitivity on two grids and test a forecast.
 
@@ -200,10 +280,17 @@ def refine_host():
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--refine-space", type=Path, metavar="NEW_DIRECTORY",
+                      help="separate fixed 50 s batch spatial sizing pilot with held-out mesh phases")
     args.add_argument("--pilot", action="store_true", help="run all three energy meshes")
     args.add_argument("--refine-host", action="store_true", help="optional two-grid fine host-step study")
     args.add_argument("--output", type=Path, help="JSON receipt (defaults to a fresh temporary directory)")
     options = args.parse_args()
+    if options.refine_space:
+        if options.output or options.refine_host or options.pilot:
+            args.error("--refine-space publishes its own design and outputs")
+        refine_space(options.refine_space)
+        sys.exit(0)
     path = options.output or Path(tempfile.mkdtemp(prefix="srcsep-so-joint-live."))/"result.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     levels = (128, 256, 512) if options.pilot else (128,)

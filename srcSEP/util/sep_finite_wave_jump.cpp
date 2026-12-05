@@ -819,6 +819,24 @@ JumpStatus ProjectSharedBudget(const SharedBinBudget& budget, double* magneticJ)
   return status;
 }
 
+JumpStatus ProjectSharedBudget(const SharedBinBudget& budget, double* magneticJ,
+                               long double* discardJ) {
+  if (!magneticJ || !discardJ) return Result(JumpCode::InvalidInput, "missing budget projection output");
+  double projected = 0;
+  const auto status = ProjectSharedBudget(budget, &projected);
+  if (!status.ok()) return status;
+  // Subtract the actual binary64 view from the exact expansion. Summing
+  // hi+lo before subtracting would erase the tail that the ledger needs.
+  Expansion residual;
+  if (!AddBudget(budget, residual) || !residual.Grow(-static_cast<long double>(projected)))
+    return Result(JumpCode::Unresolved, "budget projection discard is not representable");
+  long double loss = 0;
+  for (std::size_t i=0; i<residual.size; ++i) loss += residual.terms[i];
+  *magneticJ = projected;
+  *discardJ = loss;
+  return status;
+}
+
 JumpStatus AuditSharedBudgetTransfer(const SharedBinBudget& before, const SharedBinBudget& after,
                                      double pitchBefore, double pitchAfter, long double slopeJ,
                                      bool depletion, long double depletionRoundoffJ,

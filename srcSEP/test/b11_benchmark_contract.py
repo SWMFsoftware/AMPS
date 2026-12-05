@@ -15,6 +15,12 @@ NATIVE_DEPENDENCIES = (
     ROOT / "focused_transport_dmumu.cpp",
     ROOT / "coefficient_providers.cpp", Path(__file__).resolve(),
     Path(__file__).with_name("run_b11_legacy_benchmark.py"),
+    Path(__file__).with_name("b11_source_observations.py"),
+    Path(__file__).with_name("run_b8_native_rates.py"),
+    ROOT / "legacy_b8_source.cpp", ROOT / "util/sep_b8_native_validation.cpp",
+    ROOT / "util/sep_b8_legacy_rates.cpp", ROOT / "util/sep_b8_legacy_rates.h",
+    ROOT / "validation/physics/b11_legacy_benchmark_reference.py",
+    ROOT / "validation/physics/b8_legacy_rates_reference.json",
 )
 STORAGE = {"integrated": "self-consistent-integrated",
            "wave-number-resolved": "self-consistent-spectral"}
@@ -78,14 +84,28 @@ def matrix(suite, contract):
     raise ValueError("unknown B11 suite")
 
 
+def source_keys():
+    """Each storage has an external-drive readback and a continuum onset comparison."""
+    return tuple(f"{model}:{row}" for model in STORAGE for row in
+                 ("externally-maintained-source", "native-initial-slope"))
+
+
+def source_case_names(model, contract):
+    """The signed linear shells and the wave-frame null share both rank layouts."""
+    return {f"{model}-source-b{branch}-o{orientation}-eps{slope}-n{rank}-w1"
+            for branch in (-1, 1) for orientation in (-1, 1)
+            for slope in (-contract["anisotropy"], 0, contract["anisotropy"])
+            for rank in contract["smoke"]["layouts"]}
+
+
 def pending(suite):
     if suite == "smoke":
-        return {f"{model}:{row}": "B8 acceptance is pending for this wave representation"
-                for model in STORAGE for row in ("externally-maintained-source", "native-initial-slope")}
+        return {}
     return {**{f"{model}:powered-feedback":
-               "predecessor acceptance, bias and refusal budgets, and a powered design within 120 minutes are pending"
+               "B9 matched-mesh bias, refusal bound and a powered design within 120 minutes are pending"
                for model in STORAGE},
-            "B11:cascade-disposition": "owner decision on the B7 cascade handoff is pending"}
+            "B11:cascade-disposition": "physical cascade accuracy is open; stationary B7 operator evidence accepted"}
+
 
 
 def campaign_evidence(payload, suite, revision, executable, manifest=FIXTURE):
@@ -94,7 +114,7 @@ def campaign_evidence(payload, suite, revision, executable, manifest=FIXTURE):
         contract = fixture(manifest)
         cases = {case.key: case for case in matrix(suite, contract)}
         skipped = pending(suite)
-        additional = {"B11:native-symmetry"} if suite == "smoke" else {
+        additional = (set(source_keys()) | {"B11:native-symmetry"}) if suite == "smoke" else {
             "B11:refined-reference", "B11:finite-weight-preflight"}
         rows = payload["results"]
         keys = [row["check"] for row in rows]
@@ -123,6 +143,12 @@ def campaign_evidence(payload, suite, revision, executable, manifest=FIXTURE):
                         outcome == "budget-refusal" and (not row["exit_code"] or
                                                           cases[key].arm.endswith("-frozen"))):
                     raise ValueError("inconsistent native B11 outcome: "+key)
+            elif key in source_keys() and verdict == "PASS":
+                # A single signed case, a missing rank, or copied row count
+                # cannot establish the 24 required readbacks per family.
+                if (set(row["observations"]) != source_case_names(key.split(":")[0], contract)
+                        or len(bytes.fromhex(row["parent_report_sha256"])) != 32):
+                    raise ValueError("incomplete B11 native source observations")
             elif verdict == "SKIP":
                 raise ValueError("required B11 control was skipped: "+key)
     except (KeyError, TypeError, ValueError, OSError, AttributeError) as error:

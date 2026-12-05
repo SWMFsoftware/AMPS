@@ -136,6 +136,11 @@ class B11CampaignGate(Fixture):
         extras = ["B11:native-symmetry"] if suite == "smoke" else [
             "B11:refined-reference", "B11:finite-weight-preflight"]
         rows.extend({"check": key, "status": "PASS"} for key in extras)
+        if suite == "smoke":
+            rows.extend({"check": key, "status": "PASS", "parent_report_sha256": "12"*32,
+                         "observations": dict.fromkeys(contract.source_case_names(
+                             key.split(":")[0], contract.fixture()), {})}
+                        for key in contract.source_keys())
         payload = {"schema": 1, "suite": suite, "results": rows, "revision": "1234",
                    "source_sha256": contract.native_hashes(), "omp_threads": 1,
                    "fixture_sha256": contract.digest(contract.FIXTURE),
@@ -150,6 +155,12 @@ class B11CampaignGate(Fixture):
         rows.pop(removed)
         self.assertEqual(score(), "ERROR")
         rows.append(rows[0].copy())
+        self.assertEqual(score(), "ERROR")
+
+    def test_missing_b11_signed_source_observation(self):
+        payload, score = self.campaign("smoke")
+        onset = next(row for row in payload["results"] if row["check"] == "integrated:native-initial-slope")
+        onset["observations"].pop(next(iter(onset["observations"])))
         self.assertEqual(score(), "ERROR")
 
     def test_wrong_seed_and_fixture(self):
@@ -1330,6 +1341,7 @@ class TrackStageCampaigns(Fixture):
         self.assertNotIn("SRCSEP_A5_PYTHON", a5.env)
         names = [step.name for step in orch.srcsep_steps(self.out, argparse.Namespace())]
         source = ["fwe22-layout-checker", "fwe-a3-mutations", "fwe-a4-mutations", "a5-reference",
+                  "a5-lattice-development", "a5-reviewed-lattice", "a5-g4-chronology", "a5-rebase-development", "a5-material-development", "a5-migration-development", "a5-chronology-development",
                   "swcme-material-routine", "swcme-material-sanitized", "swcme-material-mutations",
                   "material-background-sanitized", "b6-legacy-reference", "b7-legacy-transport",
                   "b8-legacy-rates", "b9-legacy-exchange", "solar-orbiter-marked-history",

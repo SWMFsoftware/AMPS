@@ -24,6 +24,8 @@ struct GridResult {Transport::Status status;Grid grid;};
 // User declared the existing k values to be bin centers. With the existing
 // uniform log width, e_j=k_0*exp((j-1/2)*Delta ln k), including both outer
 // half bins. No endpoint truncation or center-as-boundary reinterpretation.
+// A single center is sufficient only with an independently supplied finite
+// positive width. The (count, first, last) overload requires at least two.
 GridResult ResolveCenteredLogGrid(const CenteredLogGrid& grid);
 GridResult ResolveCenteredLogGrid(std::size_t bins,double firstCenterPerM,
                                   double lastCenterPerM);

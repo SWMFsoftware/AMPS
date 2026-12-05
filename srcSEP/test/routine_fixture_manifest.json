@@ -1,6 +1,6 @@
 {
   "schema": "srcsep-routine-fixtures-v1",
-  "scope": "All 244 Routine IDs with reviewed fixture routes",
+  "scope": "All 248 Routine IDs with reviewed fixture routes",
   "expected_ids": [
     "ARB01",
     "ARB02",
@@ -125,6 +125,10 @@
     "FWE20",
     "FWE21",
     "FWE23",
+    "FWE24",
+    "FWE25",
+    "FWE27",
+    "FWE28",
     "INIT01",
     "INIT02",
     "INIT03",
@@ -247,7 +251,7 @@
     "WN05",
     "WN06"
   ],
-  "routine_inventory_sha256": "b1dced37dee5431d0fa76f6e003aa0564825a7090b617225e0c716f931742b37",
+  "routine_inventory_sha256": "7ff988f851125e2080b7ea4dc60b8340c772d35a04556237db5a45f4613776ec",
   "fixtures": {
     "ARB01": {
       "kind": "native"
@@ -665,6 +669,18 @@
       "kind": "native"
     },
     "FWE23": {
+      "kind": "native"
+    },
+    "FWE24": {
+      "kind": "native"
+    },
+    "FWE25": {
+      "kind": "native"
+    },
+    "FWE27": {
+      "kind": "native"
+    },
+    "FWE28": {
       "kind": "native"
     },
     "INIT01": {
