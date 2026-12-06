@@ -6477,6 +6477,12 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
     #define _PARTICLE_LEFT_THE_DOMAIN_       2
     #define _PARTICLE_MOTION_FINISHED_       3
     #define _PARTICLE_IN_NOT_IN_USE_NODE_    4
+    // Return only from a stationary registered sphere's callback in the host
+    // full-orbit Lapenta mover. Leave the supplied contact, incident velocity
+    // and timestep unchanged. The mover reflects the normal velocity and
+    // traces the remaining fraction of its already kicked drift. Existing
+    // callbacks that implement their own bounce keep their existing result.
+    #define _PARTICLE_SPECULAR_CONTINUE_ON_SPHERE_ 5
 
     namespace Sampling {
       namespace Errors {

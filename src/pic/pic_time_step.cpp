@@ -6,6 +6,11 @@
 #include "pic.h"
 #include "global.h"
 #include "PhotolyticReactions.h"
+#if _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _MESH_DIMENSION_ == 3
+#include "ecsim/gauss_correction.h"
+#include "ecsim/insulating_body_charge.h"
+#include "ecsim/sphere_particle_boundary.h"
+#endif
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
 #include "ecsim/gc_surface_loss.h"
 #include "ecsim/gc_inlet.h"
@@ -575,7 +580,13 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 #endif
 
   auto FIELD_SOLVER_Task5 = [=] () {
+#if _MESH_DIMENSION_ == 3 && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+    PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary::BeginSweep();
+#endif
     PIC::Mover::MoveParticles();
+#if _MESH_DIMENSION_ == 3 && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+    PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary::EndSweep();
+#endif
   };
 
   //#if _CUDA_MODE_ == _OFF_ 
@@ -620,6 +631,10 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
       }
     }
 
+#if _MESH_DIMENSION_ == 3
+    if (PIC::FieldSolver::Electromagnetic::ECSIM::DoDivECorrection && PIC::FieldSolver::Electromagnetic::ECSIM::GaussCorrection::Enabled())
+      exit(__LINE__,__FILE__,"Gauss: dual correction before legacy displacement");
+#endif
     if (PIC::FieldSolver::Electromagnetic::ECSIM::DoDivECorrection)
       PIC::FieldSolver::Electromagnetic::ECSIM::divECorrection();
   };
@@ -645,6 +660,14 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
 
   auto FIELD_SOLVER_Task8 = [=] () {
+#if _MESH_DIMENSION_ == 3
+    // Physical impacts and both particle exchanges have finished. Finalize
+    // signed charge at impact sites, then resolve any artificial displacement
+    // before Jhat and M are assembled for the following Maxwell solve.
+    namespace ECSIM=PIC::FieldSolver::Electromagnetic::ECSIM;
+    if (ECSIM::InsulatingBodyCharge::Enabled()) ECSIM::InsulatingBodyCharge::CompleteStep();
+    if (ECSIM::GaussCorrection::Enabled()) ECSIM::GaussCorrection::AfterExchange();
+#endif
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
     PIC::FieldSolver::Electromagnetic::ECSIM::SurfaceLoss::PrintStepIfRequested();
 #endif

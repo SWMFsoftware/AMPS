@@ -2,6 +2,7 @@
 
 
 #include "pic.h"
+#include "ecsim/coupled_restart.h"
 #include "constants.h"
 
 #include <stdio.h>
@@ -168,18 +169,20 @@ void init_from_restart(){
 void saveRestartData(FILE* fname){                                                                                    
   // Only the root processor can write.                                                                                 
   if (PIC::Mesh::mesh->ThisThread==0) {                                                                                
-    fwrite(&PIC::CPLR::FLUID::iCycle, sizeof(long int),1, fname);
-    fwrite(&PIC::FieldSolver::Electromagnetic::ECSIM::PrevBOffset,sizeof(int),1,fname);
-    fwrite(&PIC::FieldSolver::Electromagnetic::ECSIM::CurrentBOffset,sizeof(int),1,fname);
+    using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+    // Preserve the historical three-word payload. The two vector slots
+    // swap after Faraday's update; both offsets must describe one pair.
+    if (!CoupledRestart::Write(fname,PIC::CPLR::FLUID::iCycle,PrevBOffset,CurrentBOffset))
+      exit(__LINE__,__FILE__,"ECSIM_COUPLED_RESTART_INVALID_WRITE");
     std::cout<<"save iter number="<<PIC::CPLR::FLUID::iCycle<<std::endl;                                                            
   }                                                                                                                   
 }                     
 
 
 void readRestartData(FILE* fname){                                                                                    
-  fread(&PIC::CPLR::FLUID::iCycle, sizeof(long int),1, fname);                                                              
-  fread(&PIC::FieldSolver::Electromagnetic::ECSIM::PrevBOffset,sizeof(int),1,fname);
-  fread(&PIC::FieldSolver::Electromagnetic::ECSIM::CurrentBOffset,sizeof(int),1,fname);
+  using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+  if (!CoupledRestart::Read(fname,PIC::CPLR::FLUID::iCycle,PrevBOffset,CurrentBOffset))
+    exit(__LINE__,__FILE__,"ECSIM_COUPLED_RESTART_INVALID_MAGNETIC_HISTORY");
   std::cout<<"read iter number="<<PIC::CPLR::FLUID::iCycle<<std::endl;                                                              
 }             
 

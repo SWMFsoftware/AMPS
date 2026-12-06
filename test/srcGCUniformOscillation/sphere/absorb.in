@@ -1,0 +1,4 @@
+#begin material: sphere
+  particle_boundary = absorb
+  relative_permittivity = 1
+#end material

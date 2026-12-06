@@ -88,7 +88,17 @@ void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,
   }
   // The setter takes the minimum over requests. Set the intended weight on
   // its first call so field initialization and subsequent deposits agree.
-  for (int s:species) PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,initialWeight);
+  for (int s:species) {
+    PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,initialWeight);
+#if _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_
+    // All species use the same physical step in these uniform fixtures.
+    // In local-weight builds SetGlobalParticleWeight only updates the global
+    // minimum. Initialize the actual owner/halo block values used by the
+    // mover and deposition before computing any marker's weight correction
+    // w_individual = requested represented population / w_block.
+    PIC::ParticleWeightTimeStep::AdjustParticleWeight_ConstantWeightOverTimeStep(s,initialWeight/dt);
+#endif
+  }
   PIC::DomainBlockDecomposition::UpdateBlockTable();
   if (periodicScreen) PIC::BC::ExternalBoundary::UpdateData();
   FS::theta=0.5; FS::DoDivECorrection=false;

@@ -3,6 +3,7 @@
 
 #include "pic.h"
 #include "pic_sphere_contact.h"
+#include "ecsim/sphere_particle_boundary.h"
 #if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
 #include "ecsim/boundary_diagnostics.h"
 #endif
@@ -171,34 +172,129 @@ cInternalSphericalData* PIC::Mover::GetRegisteredInternalSphere() {
 #endif
 }
 
-//interaction of a particle with the first internal sphere registered in the mesh (see pic.h)
-bool PIC::Mover::RegisteredInternalSphereInteraction(int spec,long int ptr,const double *xInit,double *xFinal,double *vFinal,double dt,
-    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode) {
+namespace {
+using SphereBlock=cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>;
+
+// A remote endpoint must be in the generic particle exchanger's actual
+// outgoing layer on the launching rank. A replicated tree node alone does
+// not carry particle bins. A failed return path must never silently delete
+// a supposedly reflected ion or electron or strand it in a ghost list.
+bool SphereEndpointRoutable(SphereBlock* node) {
+  if (!node || !node->block || !node->IsUsedInCalculationFlag) return false;
+  const int owner=node->Thread;
+  if (owner==PIC::ThisThread) return true;
+  if (owner<0 || owner>=PIC::nTotalThreads ||
+      !PIC::Mesh::mesh->ParallelSendRecvMap[PIC::ThisThread][owner]) return false;
+  for(auto* layer=PIC::Mesh::mesh->DomainBoundaryLayerNodesList[owner];layer;layer=layer->nextNodeThisThread)
+    if (layer==node) return true;
+  return false;
+}
+
+// Every ordinary transported marker in an ambipolar sweep, including a
+// survivor on later timesteps, must carry the same represented charge. A
+// previously reflected marker has no tag on its next push. Perform this
+// conversion once at the common Lapenta destination, after wall decisions
+// and before the tracker, destination bin insertion and particle exchange.
+void PreserveSphereTransportWeight(long ptr,int spec,SphereBlock* fromBlock,SphereBlock* toBlock,bool reflected) {
+  namespace Boundary=PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary;
+  if (fromBlock==toBlock || (!reflected && Boundary::Selection()!=Boundary::Policy::Ambipolar)) return;
+  if (!SphereEndpointRoutable(toBlock))
+    exit(__LINE__,__FILE__,"sphere transport: endpoint outside allocated particle exchange layer");
+  const bool remote=toBlock->Thread!=PIC::ThisThread;
+  const double from=fromBlock->block->GetLocalParticleWeight(spec);
+  // Ghost copies can carry stale statistical weights. The owner publishes
+  // its value before physical moves; that value remains fixed for the sweep.
+  const double to=remote ? Boundary::PublishedBaseWeight(toBlock,spec) : toBlock->block->GetLocalParticleWeight(spec);
+  if (remote && !(to>0. && std::isfinite(to)))
+    exit(__LINE__,__FILE__,"sphere reflection: remote block-local particle weight requires owner conversion");
+  if (!(from>0. && to>0. && std::isfinite(from) && std::isfinite(to)))
+    exit(__LINE__,__FILE__,"sphere transport: invalid particle weight");
+  if (from==to) return;
+  // W_ind,out=W_ind,in*W_base,in/W_base,out. Velocity is unchanged by this
+  // bookkeeping, so represented charge, mass, momentum and kinetic energy
+  // all carry through the block face together.
+  const double correction=PIC::ParticleBuffer::GetIndividualStatWeightCorrection(ptr)*from/to;
+  if (_INDIVIDUAL_PARTICLE_WEIGHT_MODE_!=_INDIVIDUAL_PARTICLE_WEIGHT_ON_ ||
+      !(correction>=1.e-50 && std::isfinite(correction)))
+    exit(__LINE__,__FILE__,"sphere transport: change of block weight cannot preserve represented charge");
+  PIC::ParticleBuffer::SetIndividualStatWeightCorrection(correction,ptr);
+}
+
+bool InteractWithRegisteredSphere(int spec,long ptr,const double* xInit,double* xFinal,double* vFinal,double dt,
+    SphereBlock* startNode,SphereBlock*& newNode,bool* reflected) {
 #if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
-  auto* Sphere=GetRegisteredInternalSphere();
-  // If a sphere is registered: first contact of the step with the sphere (registered center, no _TARGET_).
-  // Before Phase 1c (finding F26) only xFinal was tested and, if inside, projected radially onto the sphere.
-  if (Sphere!=NULL) {
-    if (SphereContactPoint(xInit,xFinal,Sphere->OriginPosition,Sphere->Radius)==true) {
-      // xFinal is now the contact point on the sphere surface: update node and apply the registered callback
-      newNode=PIC::Mesh::mesh->findTreeNode(xFinal,startNode);
-
-      int code=Sphere->ParticleSphereInteraction(spec,ptr,xFinal,vFinal,dt,(void*)newNode,(void*)Sphere);
-
+  auto* sphere=PIC::Mover::GetRegisteredInternalSphere();
+  if (sphere) {
+    double contact[3],fraction=0.;
+    const auto kind=PIC::SphereContact::FirstContact(xInit ? xInit:xFinal,xFinal,sphere->OriginPosition,
+        sphere->Radius,contact,fraction);
+    if (kind==PIC::SphereContact::Kind::Invalid)
+      exit(__LINE__,__FILE__,"sphere impact: invalid geometry or trajectory");
+    if (kind!=PIC::SphereContact::Kind::None) {
+      newNode=PIC::Mesh::mesh->findTreeNode(contact,startNode);
+      const double incident[]={vFinal[0],vFinal[1],vFinal[2]},step=dt;
+      std::copy_n(contact,3,xFinal);
+      const int code=sphere->ParticleSphereInteraction(spec,ptr,xFinal,vFinal,dt,(void*)newNode,(void*)sphere);
       if (code==_PARTICLE_DELETED_ON_THE_FACE_) {
         PIC::ParticleBuffer::DeleteParticle(ptr);
         return true;
       }
+      if (code!=_PARTICLE_SPECULAR_CONTINUE_ON_SPHERE_) return false;
+      if (!reflected || !xInit)
+        exit(__LINE__,__FILE__,"sphere reflection: continued drift requires host Lapenta2017");
+      if (kind!=PIC::SphereContact::Kind::Entry)
+        exit(__LINE__,__FILE__,"sphere reflection: entry time unresolved for initially interior trajectory");
+      if (!(step>0. && std::isfinite(step) && fraction>=0. && fraction<=1.) ||
+          !std::equal(contact,contact+3,xFinal) || !std::equal(incident,incident+3,vFinal) || dt!=step)
+        exit(__LINE__,__FILE__,"sphere reflection: callback must leave contact, incident velocity and timestep unchanged");
 
+      // Lapenta has already applied the complete electric/magnetic velocity
+      // update and proposed X_end=X_start+dt*v. The surface is stationary.
+      // At first contact Xc the normal impulse gives
+      //   v_out = v - 2 [v.(Xc-C)](Xc-C)/|Xc-C|^2 .
+      // This is an orthogonal reflection in the tangent plane, preserving
+      // kinetic energy and tangential velocity. No second Lorentz kick is
+      // applied. Advance the unspent geometric drift (1-f)*dt with v_out.
+      // Normalizing by n.n also handles rounding of the projected contact.
+      double n[3],n2=0.,vn=0.;
+      for(int d=0;d<3;++d) {
+        n[d]=contact[d]-sphere->OriginPosition[d];n2+=n[d]*n[d];vn+=incident[d]*n[d];
+      }
+      if (!(n2>0. && std::isfinite(n2) && std::isfinite(vn)))
+        exit(__LINE__,__FILE__,"sphere reflection: nonfinite incident velocity or surface normal");
+      const double impulse=2.*vn/n2,remaining=(1.-fraction)*step;
+      for(int d=0;d<3;++d) {
+        vFinal[d]=incident[d]-impulse*n[d];
+        xFinal[d]=contact[d]+remaining*vFinal[d];
+        if (!std::isfinite(xFinal[d]) || !std::isfinite(vFinal[d]))
+          exit(__LINE__,__FILE__,"sphere reflection: nonfinite reflected state");
+      }
+      *reflected=true;
+      newNode=PIC::Mesh::mesh->findTreeNode(xFinal,startNode);
+      if (!newNode) {
+        // The outer DELETE arm needs only the endpoint. Other outer-face
+        // handlers reconstruct a single unbroken trajectory from xInit,
+        // which is incorrect after the reflection. They need a new segment.
+        if (_PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE_!=
+            _PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE__DELETE_)
+          exit(__LINE__,__FILE__,"sphere reflection: second intersection requires a reflected-segment outer boundary handler");
+        return false;
+      }
+      if (!SphereEndpointRoutable(newNode))
+        exit(__LINE__,__FILE__,"sphere reflection: endpoint outside allocated particle exchange layer");
       return false;
     }
   }
-#endif //_INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
-
+#endif
   newNode=PIC::Mesh::mesh->findTreeNode(xFinal,startNode);
   return false;
 }
+}
 
+bool PIC::Mover::RegisteredInternalSphereInteraction(int spec,long int ptr,const double *xInit,double *xFinal,double *vFinal,double dt,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* &newNode) {
+  return InteractWithRegisteredSphere(spec,ptr,xInit,xFinal,vFinal,dt,startNode,newNode,nullptr);
+}
 
 int PIC::Mover::Boris(long int ptr, double dtTotal,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *newNode=NULL;
@@ -895,6 +991,9 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *startNode=data->node,*newNode=NULL;
   int idim,i,j,k,spec;
   double dtTotal;
+#if _CUDA_MODE_ == _OFF_
+  bool reflected=false;
+#endif
 
 #if _AVX_LAPENTA_MOVER_ == _OFF_
   double vInit[3],xInit[3],vFinal[3],xFinal[3];
@@ -1165,6 +1264,8 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
 
     //apply the boundary condition
     code=ParticleSphereInteraction(spec,ptr,xFinal,vFinal,dtTotal,(void*)newNode,BoundaryElement);
+    if (code==_PARTICLE_SPECULAR_CONTINUE_ON_SPHERE_)
+      exit(__LINE__,__FILE__,"sphere reflection: continued drift requires the registered host sphere path");
 
     if (code==_PARTICLE_DELETED_ON_THE_FACE_) {
       PIC::ParticleBuffer::DeleteParticle(ptr);
@@ -1178,7 +1279,7 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
   //no target (e.g. a CCMC run): the sphere registered by the application, as in PIC::Mover::Boris(). The test
   //above needs _RADIUS_(_TARGET_), so particles used to pass through such a sphere (e.g. through the Earth).
   //(data->mesh is PIC::Mesh::mesh, see PIC::Mover::Lapenta2017(ptr,dtTotal,startNode); the helper is host code)
-  if (RegisteredInternalSphereInteraction(spec,ptr,xInit,xFinal,vFinal,dtTotal,startNode,newNode)==true) return _PARTICLE_LEFT_THE_DOMAIN_;
+  if (InteractWithRegisteredSphere(spec,ptr,xInit,xFinal,vFinal,dtTotal,startNode,newNode,&reflected)) return _PARTICLE_LEFT_THE_DOMAIN_;
 #else
   newNode=data->mesh->findTreeNode(xFinal,startNode);
 #endif //_TARGET_ == _TARGET_NONE_
@@ -1298,6 +1399,10 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
       return _PARTICLE_IN_NOT_IN_USE_NODE_;
     }
   }
+
+#if _CUDA_MODE_ == _OFF_ && (_SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_ || _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SINGLE_LOCAL_PARTICLE_WEIGHT_)
+  PreserveSphereTransportWeight(ptr,spec,startNode,newNode,reflected);
+#endif
 
   //save the trajectory point
   if (_PIC_PARTICLE_TRACKER_MODE_ == _PIC_MODE_ON_) {

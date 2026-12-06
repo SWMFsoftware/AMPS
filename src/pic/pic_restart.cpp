@@ -941,3 +941,189 @@ void PIC::Restart::GetParticleDataBlockCheckSum(cTreeNodeAMR<PIC::Mesh::cDataBlo
 
 
 
+#if _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+#include "ecsim/standalone_restart.h"
+#include "ecsim/sphere_material.h"
+#include "ecsim/bounded_full_orbit_fields.h"
+#include "ecsim/gauss_correction.h"
+#if _MESH_DIMENSION_ == 3
+#include "ecsim/insulating_body_charge.h"
+#endif
+#include "ecsim/comoving_current.h"
+#include "ecsim/magnetic_diffusion.h"
+#include <sys/stat.h>
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::StandaloneRestart {
+namespace {
+namespace PF=PIC::PersistentFormat;
+// Keep the descriptor separate from generic sampling/particle readers. Their
+// payload formats and all existing restart users retain their usual behavior.
+// Every word is a little-endian uint64, including binary64 reinterpreted as
+// bits. The two paired native payloads still require the writer's ABI.
+enum Word { Schema,Completed,Step,PhysicalTime,Interval,Slot,MeshID,ConfigID,
+            DriverID,FieldLength,FieldCRC,FieldLayout,ParticleLength,ParticleCRC,
+            ParticleLayout,NumberOfWords };
+using Words=std::array<std::uint64_t,NumberOfWords>;
+constexpr std::uint64_t schemaVersion=1;
+std::uint64_t Bits(double value) {
+  static_assert(sizeof(double)==sizeof(std::uint64_t));
+  std::uint64_t bits;
+  std::memcpy(&bits,&value,sizeof bits);
+  return bits;
+}
+
+void CheckScope(const std::string& directory) {
+  // Generic restart writers still construct per-rank temporary names in
+  // fixed-size buffers. Reject an overlength prefix before reaching them.
+  Mover::RequireECSIMFullOrbitMover();
+  if (directory.empty() || directory.size()>150 ||
+      _MESH_DIMENSION_!=3 || _PIC_COUPLER_MODE_!=_PIC_COUPLER_MODE__OFF_ ||
+      _PIC_GYROKINETIC_MODEL_MODE_!=_PIC_MODE_OFF_ ||
+      _SIMULATION_TIME_STEP_MODE_!=_SINGLE_GLOBAL_TIME_STEP_ ||
+      _PIC_FIELD_SOLVER_B_MODE_!=_PIC_FIELD_SOLVER_B_CENTER_BASED_ ||
+      _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__UNIFORM_ || _PIC_PARTICLE_MOVER__RELATIVITY_MODE_!=_PIC_MODE_OFF_ ||
+      DoDivECorrection || GaussCorrection::Enabled() || ComovingCurrent::Enabled() || MagneticDiffusion::Enabled() ||
+      !std::isfinite(dtTotal) || dtTotal<=0)
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_UNSUPPORTED_CONFIGURATION");
+}
+
+std::uint64_t Config() {
+  auto identity=PF::LayoutIdentity({DIM,_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_,
+      _PIC_BC__PERIODIC_MODE_,_PIC_ECSIM_MODE_,_PIC_STENCIL_NUMBER_,
+      _PIC_FIELD_SOLVER_B_MODE_,_PIC_FIELD_SOLVER_INPUT_UNIT_,_SIMULATION_PARTICLE_WEIGHT_MODE_,
+      static_cast<unsigned>(BoundedFullOrbitFields::enabled),Bits(theta),Bits(corrCoeff),Bits(LightSpeed),Bits(E_conv),Bits(B_conv),Bits(length_conv),
+      Bits(LinearSolverSettings.Tol),static_cast<unsigned>(LinearSolverSettings.MaxIterPerCall),
+      static_cast<unsigned>(LinearSolverSettings.MaxRestarts),static_cast<unsigned>(LinearSolverSettings.Preconditioner),
+      static_cast<unsigned>(LinearSolverSettings.ResidualPolicy),SamplingRestartLayoutIdentity(),ParticleRestartLayoutIdentity()});
+  // The free-charge absorption policy and dielectric constant affect the
+  // next physical sweep even for two equally sized native field records.
+  // Preserve the verified pre-material identity for the historical unity /
+  // absorb configuration. For the ambipolar scheme, an equal-sized centre
+  // buffer need not contain the same physical record. Bind its version and
+  // byte offset explicitly before any old history can be reinterpreted.
+  if (SphereParticleBoundary::Selection()!=SphereParticleBoundary::Policy::Absorb ||
+      SphereMaterial::RelativePermittivity()!=1.) {
+    const int budget=SphereParticleBoundary::BudgetOffset();
+    if (SphereParticleBoundary::Selection()==SphereParticleBoundary::Policy::Ambipolar && budget<0)
+      exit(__LINE__,__FILE__,"ECSIM_RESTART_AMBIPOLAR_LAYOUT_UNREGISTERED");
+    identity=PF::LayoutIdentity({identity,1,Bits(SphereMaterial::RelativePermittivity()),
+        static_cast<unsigned>(SphereParticleBoundary::Selection()),static_cast<std::uint64_t>(budget)});
+  }
+#if _MESH_DIMENSION_ == 3
+  // Equal centre-buffer lengths do not establish the meaning of two
+  // doubles. Bind use of the insulating reservoir, schema and OLD/NEW
+  // offsets to the manifest; its geometry is part of the driver's ID.
+  if (InsulatingBodyCharge::Enabled()) {
+    const auto offset=InsulatingBodyCharge::SlotsOffset();
+    if (offset<0) exit(__LINE__,__FILE__,"ECSIM_RESTART_BODY_CHARGE_LAYOUT_UNREGISTERED");
+    identity=PF::LayoutIdentity({identity,1,1,static_cast<std::uint64_t>(offset),
+        static_cast<std::uint64_t>(offset+sizeof(double))});
+  }
+  else identity=PF::LayoutIdentity({identity,0});
+#endif
+  for (int s=0;s<PIC::nTotalSpecies;++s) identity=PF::LayoutIdentity({identity,Bits(MolecularData::GetMass(s)),
+      Bits(MolecularData::GetElectricCharge(s)),Bits(ParticleWeightTimeStep::GlobalParticleWeight[s])});
+  return identity;
+}
+
+// Read the envelope identities into the manifest. The ordinary file readers
+// subsequently validate the complete payload CRCs, file kinds and layouts.
+void Member(const std::string& name,PF::Kind kind,std::uint64_t* out) {
+  unsigned char header[PF::HeaderSize];
+  FILE* stream=std::fopen(name.c_str(),"rb");
+  if (!stream || std::fread(header,1,sizeof header,stream)!=sizeof header ||
+      std::fclose(stream)!=0 || std::memcmp(header,PF::Magic,sizeof PF::Magic) ||
+      PF::Get16(header+12)!=static_cast<unsigned>(kind) ||
+      PF::Crc32(header,52)!=PF::Get32(header+52))
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_INVALID_PAIR_MEMBER");
+  out[0]=PF::Get64(header+40);
+  out[1]=PF::Get32(header+48);
+  out[2]=PF::Get64(header+32);
+}
+}
+
+void BeginResume() {
+  if (phase!=Phase::Fresh || _PIC_COUPLER_MODE_!=_PIC_COUPLER_MODE__OFF_)
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_INVALID_SETUP_PHASE");
+  phase=Phase::AwaitingFiles;
+}
+
+void Save(const std::string& directory,std::uint64_t driverIdentity) {
+  CheckScope(directory);
+  const long cycle=CPLR::FLUID::iCycle;
+  if (cycle<=0 || !std::isfinite(cycle*dtTotal) ||
+      !ValidMagneticSlots(PrevBOffset,CurrentBOffset) ||
+      (phase!=Phase::Fresh && phase!=Phase::Running))
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_NOT_COMPLETED_STEP");
+  // A new directory reserves one generation. Its manifest is the final
+  // atomic publication; partial writes cannot damage an earlier generation.
+  int ready=1;
+  if (!PIC::ThisThread) ready=(::mkdir(directory.c_str(),0770)==0);
+  MPI_Bcast(&ready,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (!ready) exit(__LINE__,__FILE__,"ECSIM_RESTART_GENERATION_ALREADY_EXISTS_OR_UNWRITABLE");
+  const std::string fields=directory+"/fields",particles=directory+"/particles";
+  Restart::SamplingData::Save(fields.c_str());
+  Restart::SaveParticleData(particles.c_str());
+  const auto meshID=Mesh::mesh->getMeshSignature();
+  // Check the physical clock and history roles on all MPI ranks before a
+  // root-only descriptor is allowed to describe the distributed state.
+  const std::uint64_t local[]={static_cast<std::uint64_t>(cycle),Bits(dtTotal),
+      static_cast<std::uint64_t>(CurrentBOffset),Config(),driverIdentity};
+  std::uint64_t minima[5],maxima[5];
+  MPI_Allreduce(local,minima,5,MPI_UINT64_T,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(local,maxima,5,MPI_UINT64_T,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (!std::equal(minima,minima+5,maxima))
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_RANK_STATE_MISMATCH");
+  if (!PIC::ThisThread) {
+    Words w{};
+    w[Schema]=schemaVersion; w[Completed]=1; w[Step]=cycle;
+    w[PhysicalTime]=Bits(cycle*dtTotal); w[Interval]=Bits(dtTotal);
+    w[Slot]=CurrentBOffset/(3*sizeof(double)); w[MeshID]=meshID;
+    w[ConfigID]=Config(); w[DriverID]=driverIdentity;
+    Member(fields,PF::Kind::SamplingRestart,&w[FieldLength]);
+    Member(particles,PF::Kind::ParticleRestart,&w[ParticleLength]);
+    std::vector<unsigned char> data(8*w.size());
+    for (unsigned i=0;i<w.size();++i) PF::Put64(&data[8*i],w[i]);
+    if (PF::WriteAtomic(directory+"/complete",PF::Kind::EcsimCompletedStep,PF::CanonicalLittleEndian,
+        schemaVersion,data)!=PF::Status::Success)
+      exit(__LINE__,__FILE__,"ECSIM_RESTART_DESCRIPTOR_WRITE_FAILED");
+  }
+  MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
+}
+
+long Restore(const std::string& directory,std::uint64_t driverIdentity) {
+  CheckScope(directory);
+  if (phase!=Phase::AwaitingFiles || ParticleBuffer::GetAllPartNum()!=0)
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_REQUIRES_EMPTY_RESUME_PROCESS");
+  std::uint64_t size=0;
+  FILE* stream=nullptr;
+  std::array<unsigned char,8*NumberOfWords> payload{};
+  if (PF::OpenValidated(directory+"/complete",PF::Kind::EcsimCompletedStep,schemaVersion,false,stream,size)
+      !=PF::Status::Success || size!=payload.size() ||
+      std::fread(payload.data(),1,payload.size(),stream)!=payload.size() || std::fclose(stream)!=0)
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_INVALID_OR_MISSING_DESCRIPTOR");
+  Words w{};
+  for (unsigned i=0;i<w.size();++i) w[i]=PF::Get64(&payload[8*i]);
+  const auto meshID=Mesh::mesh->getMeshSignature();
+  if (w[Schema]!=schemaVersion || w[Completed]!=1 || w[Step]==0 ||
+      w[Step]>static_cast<unsigned long>(std::numeric_limits<long>::max()) ||
+      w[Slot]>1 || w[Interval]!=Bits(dtTotal) || w[PhysicalTime]!=Bits(w[Step]*dtTotal) ||
+      w[MeshID]!=meshID || w[ConfigID]!=Config() || w[DriverID]!=driverIdentity)
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_INCOMPATIBLE_DESCRIPTOR");
+  const std::string fields=directory+"/fields",particles=directory+"/particles";
+  Words members{};
+  Member(fields,PF::Kind::SamplingRestart,&members[FieldLength]);
+  Member(particles,PF::Kind::ParticleRestart,&members[ParticleLength]);
+  if (!std::equal(w.begin()+FieldLength,w.end(),members.begin()+FieldLength))
+    exit(__LINE__,__FILE__,"ECSIM_RESTART_GENERATION_MISMATCH");
+  Restart::SamplingData::Read(fields.c_str());
+  Restart::ReadParticleData(particles.c_str());
+  CurrentBOffset=w[Slot]*3*sizeof(double);
+  PrevBOffset=(1-w[Slot])*3*sizeof(double);
+  CPLR::FLUID::iCycle=static_cast<long>(w[Step]);
+  PublishRestoredFields();
+  phase=Phase::NeedsRebuild;
+  return CPLR::FLUID::iCycle;
+}
+}
+#endif

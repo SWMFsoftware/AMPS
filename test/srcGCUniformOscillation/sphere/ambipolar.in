@@ -1,0 +1,4 @@
+#begin material: sphere
+  particle_boundary = ambipolar
+  relative_permittivity = 1
+#end material

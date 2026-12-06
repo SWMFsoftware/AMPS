@@ -1,3 +1,4 @@
+#include "sphere_material_input.h"
 #include "../pic.h"
 #include "comoving_current.h"
 #include "magnetic_diffusion.h"
@@ -128,6 +129,77 @@ void ObserveSolve() {
   if (previous!=payload.data()) {
     if (!ThisThread) std::printf("ECSIM_SOLVER_CONFIG_V1 {\"step\":%llu,%s}\n",solveCount,payload.data());
     previous=payload.data();
+  }
+}
+}
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::SphereMaterial {
+namespace {
+double epsilonRelative=1.;
+bool configured=false,locked=false,reported=false;
+}
+
+Settings ReadInputFile(const std::string& path) {
+  namespace In=AMPS::Input;
+  int valid=1;
+  Settings value;
+  if (ThisThread==0) {
+    In::Document document;
+    auto status=In::ParseFile(path,&document);
+    if (status.ok() && document.root.blocks.size()!=1)
+      status=In::Status::Error(path+": expected exactly one material: sphere block");
+    if (status.ok()) status=ParseBlock(document.root.blocks.front(),value);
+    if (!status.ok()) {
+      std::fprintf(stderr,"%s\n",status.message.c_str());
+      std::fflush(stderr);
+      valid=0;
+    }
+  }
+  MPI_Bcast(&valid,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (!valid) exit(__LINE__,__FILE__,"ECSIM_SPHERE_MATERIAL_INVALID_INPUT");
+  MPI_Bcast(&value.relativePermittivity,1,MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+  int boundary=static_cast<int>(value.particleBoundary);
+  MPI_Bcast(&boundary,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  value.particleBoundary=static_cast<SphereParticleBoundary::Policy>(boundary);
+  return value;
+}
+
+void Configure(const Settings& settings) {
+  const double value=settings.relativePermittivity;
+  // Direct API callers must agree just as readers of one broadcast .in do.
+  // Reduce both extrema and the validity flag before accepting shared state.
+  if (locked) exit(__LINE__,__FILE__,"ECSIM_SPHERE_MATERIAL_ALREADY_IN_USE");
+  const bool valid=std::isfinite(value) && value>0.;
+  double limits[]={valid ? value : 0.,valid ? -value : 0.,valid ? 0. : 1.};
+  MPI_Allreduce(MPI_IN_PLACE,limits,3,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (limits[2]!=0 || limits[0]!=-limits[1])
+    exit(__LINE__,__FILE__,"ECSIM_SPHERE_MATERIAL_INVALID_OR_INCONSISTENT_VALUE");
+  epsilonRelative=value;
+  SphereParticleBoundary::Select(settings.particleBoundary);
+  configured=true;
+}
+double RelativePermittivity() { return epsilonRelative; }
+
+void RequireMaxwellSupport() {
+  // BuildMatrix uses a unit displacement-current coefficient, Ampere's law
+  // advances E, and the existing Gauss diagnostic computes div_h(E).
+  // A dielectric would require spatial D, div_h(D), and consistent interface
+  // fluxes, including n.(D_out-D_in)=4*pi*sigma_free in Gaussian units.
+  // Scaling the deposited free charge or only changing a diagnostic would
+  // produce inconsistent fields and work. Keep this guard at assembly as
+  // well as initialization for callers that enter via BuildMatrix directly.
+  locked=true;
+  if (epsilonRelative!=1.) {
+    if (!ThisThread) {
+      std::fprintf(stderr,"ECSIM_SPHERE_MATERIAL_UNSUPPORTED requested=%.17g units=dimensionless model=homogeneous-maxwell\n",epsilonRelative);
+      std::fflush(stderr);
+    }
+    exit(__LINE__,__FILE__,"ECSIM_SPHERE_MATERIAL_UNSUPPORTED_NONUNITY");
+  }
+  if (!reported && (configured || SolverConfig::Enabled())) {
+    const char* boundary=SphereParticleBoundary::Selection()==SphereParticleBoundary::Policy::Absorb ? "absorb" : "ambipolar";
+    if (!ThisThread) std::printf("ECSIM_SPHERE_MATERIAL_V1 {\"relative_permittivity\":%.17g,\"units\":\"dimensionless\",\"operator\":\"homogeneous-maxwell\",\"particle_boundary\":\"%s\"}\n",epsilonRelative,boundary);
+    reported=true;
   }
 }
 }

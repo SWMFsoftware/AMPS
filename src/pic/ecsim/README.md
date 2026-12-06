@@ -982,3 +982,23 @@ Priority 2 also pairs a transported magnetic front with a resolved plasma wave. 
 The uniform-periodic MPI electric RHS now uses the same half-open lower corner as the matrix unknown, including across thin periodic MPI edges. A two-step vacuum audit measures owner agreement directly. The limited-reconstruction comparison measures both overshoot and distortion of a resolved circular mode. [Audit and paired test](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md) · [Reconstruction library proposal](MAGNETIC_RECONSTRUCTION_DESIGN.md)
 
 Full-orbit magnetic reconstruction has a shared scalar face library and a runtime block for the supported configuration combinations. The selective-midpoint comparison evaluates a rotation-invariant vector sensor and directly solves the coupled field and cold-species equations for the frozen coefficient. [Startup API and input file](SETTINGS.md#runtime-reconstruction-file-and-typed-startup-api) · [Selective midpoint trial](MAGNETIC_RECONSTRUCTION_DESIGN.md#frozen-first-selective-midpoint-trial)
+
+### Experimental periodic charge-shape projection
+
+The full-orbit host experiment solves for the minimum charge-weighted movement
+of one named species that can reduce a specified Gauss residual. It detects
+charge patterns outside the species' response range and checks the actual
+charge after a constrained move. The local API uses a uniform periodic grid.
+[Equations and settings](SETTINGS.md#constrained-gauss-correction-on-a-small-periodic-full-orbit-mesh) · [Linked test contract](../../../test/srcGCUniformOscillation/FO_GAUSS_PROJECTION.md)
+
+### Sphere collection and the bounded charge-correction work package
+
+Full-orbit applications can select absorbing or ambipolar particle collection
+at a stationary sphere through a runtime input or the C++ library. The
+admission budget, retained contact charge and Maxwell material coefficient
+serve independent roles. [Runtime settings](SETTINGS.md#spherical-particle-collection-in-full-orbit-ecsim) · [Particle policy and controls](../../../test/srcGCUniformOscillation/FO_SPHERE_PARTICLES.md)
+
+The Priority 3 experimental correction now evaluates actual endpoint charges,
+routes cross-block displacements and compares paired physical timesteps on
+small host meshes. Bounded controls exercise inhibited surface displacement,
+retained charge and odd-step restart. [Implementation contract](FULL_ORBIT_GAUSS_CORRECTION_PROPOSAL.md) · [Measured results](../gyro/STATUS.md#bounded-full-orbit-charge-correction-and-sphere-controls)

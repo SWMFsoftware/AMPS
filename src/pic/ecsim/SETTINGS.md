@@ -1805,3 +1805,101 @@ MD::Configure(MD::Settings{MD::TimeTreatment::Lagged, MD::Spatial::Minmod, {.125
 Use `time=lagged` with `space=constant` or `minmod` for old-time B jumps. Use `time=midpoint` with `space=constant` for the existing exact midpoint operator on its supported uniform periodic mesh. The midpoint operator requires equal values of (a_d/c)h_d/2 in every direction. Omit configuration to leave diffusion off, or explicitly use `time=off`, `space=constant` and three zeros. The older enum overload remains supported. The runtime file is read by the application's startup call; placing it beside an executable does not activate it.
 
 Each active step records the time and space methods, fixed-speed policy, sensor selection, maximum Σ_d a_d Δt/h_d, number of transverse slope comparisons and activations, and maximum absolute reconstructed transverse jump in Gaussian magnetic-field units. The midpoint-constant path constructs no face jumps and reports zero for the jump and slope counters. The existing EMF receipt carries all three effective speed fractions and the two signed work terms. MC is available as a scalar comparison kernel. The variable-coefficient selective midpoint method is exercised in the independent evaluator. Both missed the frozen front-suppression requirement. [Example input](../../../test/srcGCUniformOscillation/reconstruction/lagged-minmod.in) · [Reproduction and numerical evidence](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md#adoption-regression-and-selective-midpoint-reference)
+
+### Constrained Gauss correction on a small periodic full-orbit mesh
+
+Use the full-orbit NORM test executable with `--fo-gauss-projection CASE electron`
+or `ion` to select the species whose positions may change. The test requires
+4×4×4 cells per block and two physical blocks per axis. It reads the production
+centre charge and the corner-to-centre divergence at fixed electric field.
+The laboratory current and the ordinary timestep retain their existing
+configuration. Keep `DoDivECorrection=false` for this experiment. The test
+drives the new solve explicitly and measures one correction at the saved state.
+[Build instructions, case names and independent scorer](../../../test/srcGCUniformOscillation/FO_GAUSS_PROJECTION.md)
+
+For represented marker charge Q and common cell volume V, use the periodic
+centre shape S. Define Aᵢ,ₚd=√(|Qₚ|/V) ∂dSᵢ(Xₚ). The requested density change is
+b=η[div E/(4π)−(1−γ)ρold−γρnew]/γ. Taking the smallest-norm solution of
+Ay≈b yields δXₚ=sign(Qₚ)yₚ/√(|Qₚ|/V). The movable species supplies the
+derivative; the residual includes the charge of both species. The solver
+uses the same eight shape gradients for the forward scatter and the adjoint
+gather. It reports directly how much of b remains outside the achieved
+response. On a sparse mesh even a zero-mean residual can contain such a
+component. [Solver and simultaneous displacement policy](periodic_gauss_projection.h)
+
+The local card requests half the residual with γ=0.51 and caps each component
+at 1/64 of its cell width using a single global multiplier. These are fixture
+settings. A compatible capped step can therefore remove considerably less
+than half the residual. The actual endpoint charge also includes terms beyond
+the linear prediction, particularly where a marker crosses a centre-shape
+knot. A fresh deposit measures that effect. The experiment refuses a material
+unsupported source, an initial knot without a unique tangent, or a change of
+particle bin. A refusal preserves every marker. Stored velocities are fixed.
+Subsequent effects on currents, plasma transport and boundary flux require
+time-dependent tests. The small-grid centre reduction replicates the centre
+field on all ranks. Bounded geometry, AMR and production-scale communication
+remain separate work.
+
+### Spherical particle collection in full-orbit ECSIM
+
+A bounded SW-1 full-orbit application reads the following block with
+`-i FILE`. Use `particle_boundary = absorb` for ordinary collection or
+`particle_boundary = ambipolar` for local charge-limited collection. An
+application that omits the new option keeps its existing impact callback.
+The example files select the policy explicitly. [Absorption input](../../../test/srcGCUniformOscillation/sphere/absorb.in) · [Ambipolar input](../../../test/srcGCUniformOscillation/sphere/ambipolar.in)
+
+```text
+#begin material: sphere
+  particle_boundary = ambipolar
+  relative_permittivity = 1
+#end material
+```
+
+The particle policy uses the actual first intersection of a marker's drift
+segment with the stationary sphere. Absorption deletes the incident marker.
+In ambipolar mode each Cartesian contact cell stores the net signed charge
+$Q_c$ it previously admitted. Let $q$ be the signed represented charge of the
+incoming marker. A positive marker is collected if $Q_c<q$. A negative marker
+is collected if $Q_c\ge |q|/2$. Each collection adds $q$ to $Q_c$. Neutrals
+are collected without a charge increment. The other charged markers reflect
+specularly and complete the remaining drift with conserved speed. The rule
+changes each species' collected flux, and nearby density and wake evolution
+can change. Two simultaneous arrivals can have order-dependent outcomes;
+MPI updates a shared cell in one serialized decision. The threshold depends
+on marker weight, so flux comparisons require a marker-weight refinement.
+[Implementation, scope, API, restart and linked commands](../../../test/srcGCUniformOscillation/FO_SPHERE_PARTICLES.md)
+
+The current field solver uses homogeneous Maxwell coefficients, with
+dimensionless relative permittivity 1. A finite positive contrast in the input
+is refused before field evolution. On a bounded full-orbit trajectory call
+`BoundedFullOrbitFields::Enable()` before the first solve for consistent owner
+publication of the electric fields. The SW-1 material case enables this path.
+If the application also retains absorbed free charge on an insulating sphere,
+register `InsulatingBodyCharge` before mesh allocation and initialize its two
+charge-density levels once after mesh setup or checkpoint read. The particle
+callback credits this separate store only for an accepted charged impact.
+[Material input and operator support](../../../test/srcGCUniformOscillation/FO_SPHERE_MATERIAL.md) · [Contact charge and Maxwell controls](../../../test/srcGCUniformOscillation/FO_BODY_CHARGE.md)
+
+### Time-evolved constrained charge correction
+
+The opt-in `ECSIM::GaussCorrection::Configure(settings)` selects one full-orbit
+species after the mesh, weights and global step exist. Call
+`InitializeHistory()` after fresh loading. The supported host reference uses
+NORM, laboratory current, a standalone fixed three-dimensional uniform mesh,
+and Lapenta2017. Keep the legacy displacement correction off. Configure the
+owner electric-field publication before either arm of a bounded paired run.
+At each physical push the timestep publishes physical impacts and advances
+the plasma-charge history once. At the specified cadence it holds the fields,
+the old charge and the target fixed while testing candidate endpoints.
+
+Use physical time for `cadence` (an integral number of global steps). Defaults
+are η=0.5, γ=0.51, maximum move 1/64 cell per axis, a minimum achieved/predicted
+decrease of 1/4 and at most six halvings. The prospective density includes
+spectators. A commit requires a resolved improvement against the actual
+endpoint charge shape. The code checks the owner re-deposit against the
+pre-commit scratch density and the stored old charge. In a calibrated pilot
+specify a positive absolute unsupported-charge budget, with optional indexed
+layer boxes and their budgets. Both the global and each layer's 5% relative
+ceiling and absolute ceiling apply. Missing physical error allocations limit
+interpretation to numerical exposure and measured differences. Reachable-part-only
+correction is disabled. [Projection](../../../test/srcGCUniformOscillation/FO_GAUSS_PROJECTION.md) · [Routing and admission](../../../test/srcGCUniformOscillation/FO_GAUSS_RELOCATION.md) · [Time and grid pairs](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)

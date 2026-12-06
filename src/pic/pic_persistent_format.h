@@ -37,7 +37,7 @@ constexpr unsigned char Magic[8]={'A','M','P','S','P','F','1','\0'};
 constexpr std::uint16_t Version=1;
 enum class Kind : std::uint16_t {
   SamplingRestart=1,ParticleRestart=2,BackgroundData=3,
-  AssociatedNodeData=4,TrajectoryData=5,TestFixture=65535
+  AssociatedNodeData=4,TrajectoryData=5,EcsimCompletedStep=6,TestFixture=65535
 };
 enum Flag : std::uint16_t { NativeLayout=1u,CanonicalLittleEndian=2u };
 enum class Status {

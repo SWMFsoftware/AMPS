@@ -107,6 +107,8 @@ PICOBJ = pic.o \
 	ecsim/update_rhs.o \
 	ecsim/filter_library.o \
 	ecsim/filter_runtime.o \
+	ecsim/gauss_correction.o \
+	ecsim/sphere_particle_boundary.o \
 	ecsim/solver_config.o \
 	ecsim/magnetic_diffusion.o \
 	ecsim/comoving_current.o \

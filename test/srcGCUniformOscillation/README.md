@@ -2716,3 +2716,27 @@ The launcher defaults to one rank per case. To reproduce the four-rank compariso
 ```
 
 The front/wave launcher also accepts `--candidate-input` to exercise the general AMPS block parser, and the paired verification includes an independent selective-midpoint experiment on compressive and rotational fronts. [Commands, gates and evidence](FO_FRONT_WAVE.md#adoption-regression-and-selective-midpoint-reference)
+
+### Constrained periodic Gauss solve
+
+The full-orbit executable supports `--fo-gauss-projection CASE electron|ion` on
+the periodic 8³ NORM fixture. It solves for the displacement supplied by the
+selected species, checks whether all owners can apply it, then measures both
+time-centred residuals from a new production charge deposit. The companion
+scorer compares the displacement to a dense pseudoinverse, the deposited charge
+to independent periodic hats, and the physical results across MPI layouts.
+[Cases, builds, acceptance bounds and commands](FO_GAUSS_PROJECTION.md)
+
+### Bounded sphere and charge-correction runs
+
+Use the bounded NORM full-orbit deck for the spherical absorber and ambipolar
+collection inputs. The two policies run through the physical host mover.
+The prescribed-impact controls distinguish collection, reflection, transfer
+across MPI owners, and the checkpointed per-cell admission budget.
+[Policy switches, input files, commands and acceptance criteria](FO_SPHERE_PARTICLES.md) · [Permittivity parser and solver support](FO_SPHERE_MATERIAL.md)
+
+For the constrained Gauss work package use
+`--fo-gauss-transaction` on the periodic build,
+`--fo-gauss-relocation` on the corresponding topology and
+`--fo-body-charge` on the bounded build. The periodic pilot independently
+varies timestep and mesh spacing. [Transaction](FO_GAUSS_PROJECTION.md) · [Relocation and calibrated admission](FO_GAUSS_RELOCATION.md) · [Impact and field ledger](FO_BODY_CHARGE.md) · [Exposure pilot](FO_GAUSS_PILOT.md) · [Standalone restart](FO_ECSIM_RESTART.md)

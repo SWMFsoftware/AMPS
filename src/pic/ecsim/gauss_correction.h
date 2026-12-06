@@ -1,0 +1,54 @@
+#pragma once
+#include "periodic_gauss_projection.h"
+#include "gauss_trial.h"
+#include <string>
+
+// Experimental reference implementation on a small uniform host mesh.
+// Each physical centre is numbered once. MPI replicates those centre arrays;
+// only the rank owning a particle constructs its three displacement unknowns.
+// Configure and InitializeHistory are collective. New or resumed trajectories
+// must establish charge history before any physical push. Disabled by default.
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::GaussCorrection {
+using Field=PeriodicGauss::Field;
+using Vec=PeriodicGauss::Vec;
+// A diagnostic or qualification region is a predeclared half-open box in
+// physical centre indices. Regions may overlap. Each is scored separately.
+struct Stratum {
+  std::string name;
+  PeriodicGauss::Index first, end;
+  double absoluteUnsupported;
+};
+struct Settings {
+  int movableSpecies=-1;
+  double cadence=0;                 // physical code time; integral number of global steps
+  double eta=.5,gamma=.51,maxCellFraction=1./64;
+  double normalTolerance=1e-14,compatibilityTolerance=1e-10;
+  int maxIterations=1024;
+  double minDecreaseRatio=.25;
+  int maxHalvings=6;
+  bool protectSphere=false;          // exclude centres with contact support and freeze their markers
+  Vec sphereCentre{};
+  double sphereRadius=0;
+  bool calibratedPilot=false;
+  double absoluteUnsupported=0;      // independently calibrated L2(V) density allowance
+  std::vector<Stratum> strata;       // layer or wake budgets in the same units
+
+};
+struct Event {
+  std::string status;
+  int iterations=0;
+  double normalResidual=0;              // norm of the least-squares normal residual
+  long long binChanges=0,knotChanges=0; // committed markers, counted once per category
+  double unsupported=0,scale=0,postDepositError=0,fullRequestNorm=0,fullRequestError=0;
+  Field linearChange,scratch;
+  std::vector<Vec> displacement;    // physical owner traversal order, before the cap
+  GaussTrial::Result trials;
+};
+inline void (*observeEvent)(const Event&)=nullptr;
+bool Enabled();
+void Configure(const Settings& settings);
+void InitializeHistory();            // fresh launch, after particle loading
+void AfterExchange();                // exactly once per physical timestep
+Event CorrectSnapshot();             // use already advanced charge history for a prescribed state
+void AdvanceHistory();               // rotate once after each physical push, including off-cadence steps
+}

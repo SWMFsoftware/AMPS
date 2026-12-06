@@ -6,6 +6,12 @@
 #include "ecsim/spatial_filter.h"
 #include "ecsim/comoving_current.h"
 #include "ecsim/solver_config.h"
+#include "ecsim/standalone_restart.h"
+#include "ecsim/bounded_full_orbit_fields.h"
+#ifdef AMPS_SW1_PURE_ORBIT
+#include "ecsim/insulating_body_charge.h"
+#include "ecsim/sphere_particle_boundary.h"
+#endif
 #include <unistd.h>
 #include "filter_case_input.h"
 #include <array>
@@ -243,7 +249,11 @@ void ConfigureClosureSeed() {
   for (int d=0;d<3;++d) seedE[d]=restElectricFraction*seedB[d]-motional[d]/FS::LightSpeed;
 }
 
+extern int gyrophaseStream;
+#include "fo_restart_trace.h"
+
 void SetFields() {
+  if (RestartTrace::enabled) ++RestartTrace::freshFieldCalls;
   // The test uses a transverse k || B eigenvector. Its field component
   // parallel to k is identically zero, so the discrete corner-to-centre
   // divergence of the seed is zero. Use exp[i(kx - omega*t)] with ring
@@ -312,11 +322,17 @@ double DistanceSquared(const double* x) {
   return r2;
 }
 
-int CollectAtSphere(int spec,long,double* x,double*,double&,void*,void* surface) {
+int CollectAtSphere(int spec,long marker,double* x,double* v,double& dt,void* contactBlock,void* surface) {
   Check(surface==absorbingBody && std::abs(DistanceSquared(x)-sphereRadius*sphereRadius)<1e-12,
       "application screen: mover reported contact off the registered surface");
   const int s=spec==species[0] ? 0 : 1;
   Check(species[s]==spec,"application screen: unknown collected species");
+#ifdef AMPS_SW1_PURE_ORBIT
+  // The registered mover has already replaced x by its segment/sphere first
+  // contact. Read the signed represented charge while the marker still exists.
+  const int result=FS::SphereParticleBoundary::Interaction(spec,marker,x,v,dt,contactBlock,surface);
+  if(result!=_PARTICLE_DELETED_ON_THE_FACE_) return result;
+#endif
   std::lock_guard<std::mutex> lock(pushLock);
   ++sphereHits[s];
   return _PARTICLE_DELETED_ON_THE_FACE_;
@@ -343,6 +359,7 @@ void RegisterScreenSphere() {
 #include "fo_wind_push.h"
 
 void Load() {
+  if (RestartTrace::enabled) ++RestartTrace::freshLoadCalls;
   const Complex I(0,1), omega(frequency,decay);
   const double kx=2*pi/(cells[0]*h);
   ForOwnedCells([&](Block* node,int i,int j,int k,const Index& cell) {
@@ -434,7 +451,7 @@ void Load() {
       if (SignedWind::enabled) {
         iw=SignedWind::Weight(cell[0],1); ew=SignedWind::Weight(cell[0],-1);
       }
-      PB::InitiateParticle(x,v.data(),SignedWind::enabled ? &iw : nullptr,&species[1],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
+      RestartTrace::Tag(PB::InitiateParticle(x,v.data(),SignedWind::enabled ? &iw : nullptr,&species[1],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node),CellID(cell),p,1);
       const double vParallel=Dot(flow,axis)+vt[0]*electronVelocity[p]/std::sqrt(pVariance);
       // In uniform fields U = (U dot b)b + E x B/|B|^2. Store the GC
       // invariants v_parallel and mu = m_e*v_perp^2/(2|B|) alongside the
@@ -446,7 +463,7 @@ void Load() {
         v[1]+=vt[0]*perpendicular[0][p];
         v[0]-=vt[0]*axis[2]*perpendicular[1][p];
         v[2]+=vt[0]*axis[0]*perpendicular[1][p];
-        PB::InitiateParticle(x,v.data(),SignedWind::enabled ? &ew : nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
+        RestartTrace::Tag(PB::InitiateParticle(x,v.data(),SignedWind::enabled ? &ew : nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node),CellID(cell),p,0);
         continue;
       }
       const long ptr=PB::InitiateParticle(x,v.data(),nullptr,&species[0],nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
@@ -1839,8 +1856,9 @@ int Run(int argc,char** argv) {
   // The opted-in linked diagnostic retains the intrinsic/moving J_M
   // production scatter before AMPS allocates its field buffers. The
   // ordinary fixture has no extra corner fields or output records.
-  Check(bool(input>>schema) && (schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1" || schema=="AS_WIND_WORK_1" || schema=="AS_WIND_CELL_1" || schema=="AS_WIND_PUSH_1"),
+  Check(bool(input>>schema) && (schema=="AS_RESTART_1" || schema=="AS_PERIODIC_1" || schema=="AS_PERIODIC_2" || schema=="AS_SIGNED_WIND_1" || schema=="AS_WIND_WORK_1" || schema=="AS_WIND_CELL_1" || schema=="AS_WIND_PUSH_1"),
       "application screen: invalid packet schema");
+  RestartTrace::enabled=schema=="AS_RESTART_1";
   closure=schema=="AS_PERIODIC_2";
   PushEnergy::enabled=schema=="AS_WIND_PUSH_1";
   CellEnergy::enabled=schema=="AS_WIND_CELL_1" || PushEnergy::enabled;
@@ -1869,6 +1887,27 @@ int Run(int argc,char** argv) {
   std::string path,caseName;
   for (int i=1;i<argc;++i) {
     const std::string option=argv[i];
+    if (option=="--k1-rearm") {
+      Check(RestartTrace::enabled,"rearm control requires the K1 fixture");
+      RestartTrace::rearm=true;
+      continue;
+    }
+    if (option=="--legacy-bounded-exchange") {
+      Check(RestartTrace::enabled && !periodicScreen,"legacy exchange control requires the bounded K1 fixture");
+      RestartTrace::legacyExchange=true;
+      continue;
+    }
+    if (option=="--ecsim-resume" || option=="--ecsim-checkpoint") {
+#ifdef AMPS_SW1_PURE_ORBIT
+      Check(i+1<argc && argv[i+1][0] && argv[i+1][0]!='-' &&
+            RestartTrace::writeDirectory.empty() && RestartTrace::readDirectory.empty(),
+            "SW-1 restart: choose one generation directory");
+      (option=="--ecsim-resume" ? RestartTrace::readDirectory : RestartTrace::writeDirectory)=argv[++i];
+      continue;
+#else
+      Check(false,"SW-1 restart requires the standalone full-orbit build");
+#endif
+    }
     const bool file=option=="-i" || option=="-input";
     Check((file || option=="-case") && i+1<argc && argv[i+1][0]!='-' && argv[i+1][0]!='\0',
         "application screen: usage: amps [-i FILE [-case NAME]]");
@@ -1879,15 +1918,14 @@ int Run(int argc,char** argv) {
   const bool hasInput=!path.empty();
   namedFilterCase=!caseName.empty();
   Check(!namedFilterCase || hasInput,"application screen: -case requires -i FILE");
-  bool caseSphere=false;
+  bool caseSphere=false,hasMaterial=false;
   const char* arm=std::getenv("AMPS_SCREEN_SPATIAL_FILTER");
   if (hasInput) {
     Check(!arm,"application screen: choose one of -input and AMPS_SCREEN_SPATIAL_FILTER");
     if (namedFilterCase) {
       Check(!std::getenv("AMPS_SCREEN_ABSORBING_SPHERE"),"application screen: named case owns the sphere selection");
-      caseSphere=ReadFilterCase(path,caseName,filterSelection);
     }
-    else filterSelection=SF::ReadInputFile(path);
+    caseSphere=ReadScreenInput(path,caseName,filterSelection,hasMaterial);
     if (filterSelection.kind==SF::Kind::FullPeriodic) filterArm="combined";
     else if (BoundedBody()) filterArm="bounded-body";
     else if (PlaneSeam()) filterArm=std::string("seam-")+SF::Library::AxisName(filterSelection.axis);
@@ -1920,7 +1958,16 @@ int Run(int argc,char** argv) {
         (amplitude==0 || (frequency>0 && frame=="rest" && angle==0))) &&
       fieldStride>=0 && bins>0 && bins<=64,"application screen: invalid input");
   cells={32*gridFactor,32*gridFactor,16*gridFactor};
-  h=0.5/gridFactor;
+  if (RestartTrace::enabled) {
+#ifdef AMPS_SW1_PURE_ORBIT
+    Check(gridFactor==1 && blockCells==Index{4,4,4},"K1 requires an 8-cubed mesh with 4-cubed blocks");
+    cells={8,8,8};
+    PB::RequestDataStorage(RestartTrace::idOffset,sizeof(std::uint64_t),alignof(std::uint64_t));
+#else
+    Check(false,"K1 requires the full-orbit build");
+#endif
+  }
+  h=RestartTrace::enabled ? 1.0 : 0.5/gridFactor;
   double lo[3]{},hi[3];
   for (int d=0;d<3;++d) hi[d]=h*cells[d];
   for (int i=0;i<bins;++i) {
@@ -1963,11 +2010,21 @@ int Run(int argc,char** argv) {
         selected,flow[0],flow[1],flow[2]);
   }
   srand(100); rnd_seed(100);
-  const int sphereFixture=namedFilterCase ? int(caseSphere) : OptionalInteger("AMPS_SCREEN_ABSORBING_SPHERE",0);
+  const int sphereFixture=namedFilterCase ? int(caseSphere) : OptionalInteger("AMPS_SCREEN_ABSORBING_SPHERE",int(hasMaterial));
   Check(sphereFixture==0 || (sphereFixture==1 && !periodicScreen &&
-      (BoundedBody() || (namedFilterCase && filterSelection.kind==SF::Kind::Off))),
+      (BoundedBody() || ((namedFilterCase || hasMaterial) && filterSelection.kind==SF::Kind::Off))),
       "application screen: a sphere requires the bounded build and bounded-body or a native control");
-  if (sphereFixture) RegisterScreenSphere();
+  Check(!hasMaterial || (sphereFixture && !periodicScreen),"sphere material requires an active bounded sphere");
+#ifdef AMPS_SW1_PURE_ORBIT
+  if (hasMaterial && !RestartTrace::enabled) FS::BoundedFullOrbitFields::Enable();
+#endif
+  if (RestartTrace::enabled && !periodicScreen) {
+    if (!RestartTrace::legacyExchange) FS::BoundedFullOrbitFields::Enable();
+    FS::BoundedFullOrbitFields::observeAdvanceExchange=RestartTrace::ObserveAdvance;
+    sphereCenter={4.125,3.875,4.125};
+    RegisterScreenSphere();
+  }
+  else if (sphereFixture) RegisterScreenSphere();
   BuildScreenMesh(lo,hi);
   for (int s=0;s<PIC::nTotalSpecies;++s) species[PIC::MolecularData::GetElectricCharge(s)<0 ? 0 : 1]=s;
   Check(PIC::nTotalSpecies==2 && species[0]>=0 && species[1]>=0,"application screen: expected electrons and protons");
@@ -1986,7 +2043,7 @@ int Run(int argc,char** argv) {
   Check(OptionalInteger("AMPS_SCREEN_WIND_SOURCE",0)==0,
       "wind source: snapshot requires the instrumented application-screen deck");
 #endif
-  if (fullOrbitElectrons) Check(periodicScreen && !closure && !combinedFilter && !absorbingBody && amplitude==0 &&
+  if (fullOrbitElectrons) Check((RestartTrace::enabled || (hasMaterial && absorbingBody) || (periodicScreen && !absorbingBody)) && !closure && !combinedFilter && amplitude==0 &&
       !std::getenv("AMPS_SCREEN_GC_POPULATION") && !std::getenv("AMPS_SCREEN_INTRINSIC_MOMENTS"),
       "SW-1: full-orbit control requires an unfiltered periodic unseeded deck");
   const int quiet=OptionalInteger("AMPS_SCREEN_QUIET_CIC",0);
@@ -1994,7 +2051,7 @@ int Run(int argc,char** argv) {
         "SW-1: quiet CIC requires an unseeded periodic uniform plasma");
   quietCIC=quiet==1;
 #ifdef AMPS_SW1_PURE_ORBIT
-  Check(fullOrbitElectrons && !hasInput && !quietCIC,"SW-1: pure build requires native full-orbit control");
+  Check(fullOrbitElectrons && (!hasInput || (hasMaterial && !combinedFilter)) && !quietCIC,"SW-1: pure build requires native full-orbit control");
 #else
   PIC::GYROKINETIC::SetGuidingCenterSpecies(species[0],!fullOrbitElectrons);
   PIC::GYROKINETIC::SetGuidingCenterSpecies(species[1],false);
@@ -2033,7 +2090,16 @@ int Run(int argc,char** argv) {
     exclusionMin[d]=0.5*(lo[d]+hi[d])-0.5;
     exclusionMax[d]=0.5*(lo[d]+hi[d])+0.5;
   }
-  for (int s:species) PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,n0*h*h*h/markersPerCell);
+  for (int s:species) {
+    const double baseWeight=n0*h*h*h/markersPerCell;
+    PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,baseWeight);
+#if _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_
+    // The global setter maintains a minimum-weight cache. In local-weight
+    // decks the mover and Jhat/M actually read the owner/ghost BLOCK mass.
+    // This fixture imposes n0 V / N independently on each allocated block.
+    PIC::ParticleWeightTimeStep::AdjustParticleWeight_ConstantWeightOverTimeStep(s,baseWeight/dt);
+#endif
+  }
   PIC::DomainBlockDecomposition::UpdateBlockTable();
   if (periodicScreen) PIC::BC::ExternalBoundary::UpdateData();
 
@@ -2054,6 +2120,7 @@ int Run(int argc,char** argv) {
   // Keep the raw Gauss residual visible. An existing correction would
   // displace particles and change the experiment being compared.
   FS::DoDivECorrection=false;
+  if (!RestartTrace::readDirectory.empty()) FS::StandaloneRestart::BeginResume();
   FS::SetIC=SetFields;
   FS::Init_IC();
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
@@ -2107,7 +2174,16 @@ int Run(int argc,char** argv) {
   }
   if (!PIC::ThisThread && fullOrbitElectrons)
     std::printf("SW1_ORBIT_MODEL Lapenta2017 %d\n",gyrophaseStream);
-  Load();
+  const bool withRestart=RestartTrace::enabled || !RestartTrace::readDirectory.empty() || !RestartTrace::writeDirectory.empty();
+  if (withRestart) RestartTrace::RegisterCounters();
+  Check(!RestartTrace::rearm || !RestartTrace::readDirectory.empty(),"rearm control requires a resume");
+  int firstStep=0;
+  if (!RestartTrace::readDirectory.empty()) {
+    const long completed=FS::StandaloneRestart::Restore(RestartTrace::readDirectory,RestartTrace::Configuration());
+    Check(completed<steps,"SW-1 restart: final step must exceed saved step");
+    firstStep=static_cast<int>(completed);
+  }
+  else Load();
   if (quietCIC) {
     MPI_Allreduce(MPI_IN_PLACE,&worstQuietMoment,1,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
     Check(worstQuietMoment<1e-13,"SW-1: quiet thermal current exceeds the corner budget");
@@ -2117,9 +2193,30 @@ int Run(int argc,char** argv) {
   // The GC-disabled build has no GC field/particle observers. Compare the
   // complete common physical state to the independently instrumented build.
   if (!PIC::ThisThread) std::printf("SW1_COMPILED_GC 0\n");
-  for (step=0;step<=steps;++step) {
-    if (step>0) PIC::TimeStep();
+  if (RestartTrace::enabled) {
+    if (RestartTrace::readDirectory.empty()) {
+      FS::ComputeNetCharge(false);
+      FS::UpdateOldNetCharge();
+    }
+    FS::StandaloneRestart::observeReconstructedDeposit=[](){ RestartTrace::Write(true); };
+  }
+  for (step=firstStep;step<=steps;++step) {
+    if (step>firstStep) {
+      PIC::TimeStep();
+      if (RestartTrace::enabled) FS::ComputeNetCharge(true);
+      // Negative control injects a stale one-shot state only AFTER the
+      // real first resumed step. The next call must refuse before rebuild.
+      if (RestartTrace::rearm && step==firstStep+1) FS::StandaloneRestart::phase=FS::StandaloneRestart::Phase::NeedsRebuild;
+    }
+    if (RestartTrace::enabled) {
+      FS::ComputeDivE();
+      RestartTrace::Write();
+    }
     WriteOrbitDigest();
+  }
+  if (!RestartTrace::writeDirectory.empty()) {
+    MPI_Allreduce(sphereHits,RestartTrace::savedHits,2,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    FS::StandaloneRestart::Save(RestartTrace::writeDirectory,RestartTrace::Configuration());
   }
   if (fieldFile) Check(std::fclose(fieldFile)==0,"SW-1: pure control file close");
 #else

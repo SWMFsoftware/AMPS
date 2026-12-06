@@ -21,9 +21,14 @@ The Maple script used for calculating the lookup tables for the previous impleme
 
 #include "pic.h"
 #include "pic_deposition_kernels.h"
+#include "ecsim/centre_charge_shape.h"
 #include "ecsim/comoving_current.h"
 #include "ecsim/magnetic_diffusion.h"
 #include "ecsim/solver_config.h"
+#include "ecsim/sphere_material.h"
+#include "ecsim/standalone_restart.h"
+#include "ecsim/bounded_full_orbit_fields.h"
+#include "ecsim/coupled_restart.h"
 #include "array_3d.h"
 #include <array>
 #ifdef AMPS_ECSIM_P15_DIAGNOSTICS
@@ -404,7 +409,6 @@ int UnpackBlockData_B(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int Nod
       NULL,NULL,0);
 }
 
-#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
 namespace {
 using TransportBlock=cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>;
 constexpr int transportNy=DIM>=2 ? _BLOCK_CELLS_Y_ : 1;
@@ -543,6 +547,15 @@ void SynchronizeBoundedGCElectric() {
 }
 }
 
+void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedFullOrbitFields::Enable() {
+  if (_PIC_GYROKINETIC_MODEL_MODE_!=_PIC_MODE_OFF_ || _MESH_DIMENSION_!=3 ||
+      _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__UNIFORM_ || !UsesStandaloneBoundedGCElectricExchange())
+    exit(__LINE__,__FILE__,"ECSIM_BOUNDED_CORNER_OWNERS_UNSUPPORTED_CONFIGURATION");
+  enabled=true;
+  if (!PIC::ThisThread) std::printf("ECSIM_BOUNDED_CORNER_OWNERS_V1 current_and_theta_E cell_lower_plus_physical_high\n");
+}
+
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
 void PIC::FieldSolver::Electromagnetic::ECSIM::Magnetization::SynchronizeBoundedTransportField() {
   SynchronizeGCTransportFields<true>();
 }
@@ -631,6 +644,22 @@ int UnpackBlockData_E(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int Nod
       &ibegin,&dataLengthByte,1,
       NULL,NULL,0,
       NULL,NULL,0);
+}
+
+// Checkpoint files contain owned centre values and corner fields. Publish
+// only the two E vectors and two B vectors, before a resumed deposit can
+// use the CIC stencil across a rank seam or periodic image. Jhat and M
+// are rebuilt from particles, once, in the first resumed solver call.
+void PIC::FieldSolver::Electromagnetic::ECSIM::StandaloneRestart::PublishRestoredFields() {
+  if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
+    Parallel::UpdateGhostBlockData(PackBlockData_B,UnpackBlockData_B);
+    Parallel::UpdateGhostBlockData(PackBlockData_E,UnpackBlockData_E);
+  }
+  else {
+    Mesh::mesh->ParallelBlockDataExchange(PackBlockData_B,UnpackBlockData_B);
+    if (BoundedFullOrbitFields::enabled) SynchronizeBoundedGCElectric();
+    else Mesh::mesh->ParallelBlockDataExchange(PackBlockData_E,UnpackBlockData_E);
+  }
 }
 
 //current and massmatrix
@@ -886,6 +915,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::Init() {
 
 //set the initial conditions
 void PIC::FieldSolver::Electromagnetic::ECSIM::Init_IC() {
+  SphereMaterial::RequireMaxwellSupport();
   // Strict full-orbit studies select the same midpoint rotation in the
   // mover as in Jhat + M E^(n+theta). Resolve after application callbacks
   // have been installed and before any field initialization or first solve.
@@ -901,7 +931,12 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::Init_IC() {
   PIC::FieldSolver::Electromagnetic::ECSIM::cDt=LightSpeed*dtTotal;
   
   //PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix();
-  if (!PIC::CPLR::FLUID::IsRestart) {
+  // Only the coupled driver owns #RESTART. A standalone resume needs the
+  // same timestep constants as a fresh start, then restores E and both B
+  // levels from disk before the first reconstruction of Jhat and M.
+  const bool coldFields=(_PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__FLUID_) ?
+      !PIC::CPLR::FLUID::IsRestart : StandaloneRestart::phase!=StandaloneRestart::Phase::AwaitingFiles;
+  if (coldFields) {
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
     PIC::GYROKINETIC::Dbdt::InvalidateMagneticHistory();
 #endif
@@ -1855,6 +1890,15 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::CopyJMassMatrixSpeciesData(char *
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeDivE(){
 #if _MESH_DIMENSION_ == 3
+#if _PIC_COUPLER_MODE_ == _PIC_COUPLER_MODE__OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_OFF_ && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_OFF_ && _AMR_MESH_TYPE_ == _AMR_MESH_TYPE__UNIFORM_
+  // D_h E uses all eight electric corners of an owned cell. The bounded
+  // full-orbit update advances the lower corner of each physical cell;
+  // a rank's upper block face can still hold an earlier E. Publish the
+  // owner fields before measuring divergence. Otherwise even a byte-exact
+  // restart changes Gauss's law when it refreshes those ghost copies.
+  // Only the two electric vectors travel. No charge or particles move.
+  if (BoundedFullOrbitFields::enabled && PIC::nTotalThreads>1) SynchronizeBoundedGCElectric();
+#endif
   for (int nLocalNode=0;nLocalNode<PIC::DomainBlockDecomposition::nLocalBlocks;nLocalNode++) {
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node=PIC::DomainBlockDecomposition::BlockTable[nLocalNode];
     if (node->block==NULL) continue;
@@ -6117,13 +6161,10 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeNetCharge(bool doUpdateOld
               double chargeQ = q_I[spec]*LocalParticleWeight;
 	    
 
-              PIC::InterpolationRoutines::CellCentered::cStencil NetChargeStencil(false);
-	      //interpolate the magnetic field from center nodes to particle location
-	      NetChargeStencil=*(PIC::InterpolationRoutines::CellCentered::Linear::InitStencil(xInit,node));
-
-	      for (int iStencil=0;iStencil<NetChargeStencil.Length;iStencil++) {
-                q_Center[NetChargeStencil.LocalCellID[iStencil]]+=NetChargeStencil.Weight[iStencil]*chargeQ;
-	      }
+              CentreChargeShape::Deposit(xInit,node,chargeQ,
+                  [&](int localID,PIC::Mesh::cDataCenterNode*,double contribution) {
+                    q_Center[localID]+=contribution;
+                  });
 
               if (ptrNext!=-1) ParticleDataNext=PIC::ParticleBuffer::GetParticleDataPointer(ptrNext);
               
@@ -7382,6 +7423,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateE() {
   for (CellCounter=0;CellCounter<CellCounterMax;CellCounter++) if (CellWaveEnergyFlagTable[CellCounter]!=0) WaveEnergySum+=CellWaveEnergyTable[CellCounter];
 #endif
     
+  if (BoundedFullOrbitFields::observeAdvanceExchange) BoundedFullOrbitFields::observeAdvanceExchange(true);
   switch (_PIC_BC__PERIODIC_MODE_) {
   case _PIC_BC__PERIODIC_MODE_OFF_:
 //    PIC::Mesh::mesh->ParallelBlockDataExchange(PackBlockData_E,UnpackBlockData_E);
@@ -7396,7 +7438,13 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateE() {
       break;
     }
 #endif
-    SyncE();
+    // Only the owner of a lower cell corner computed E^(n+1) above.
+    // Forward its value, including physical high-wall BCs. The legacy
+    // inclusive exchange can overwrite it from an adjacent block that
+    // still holds E^n; the response first differs one full step later.
+    if (BoundedFullOrbitFields::enabled) SynchronizeBoundedGCElectric();
+    else SyncE();
+    if (BoundedFullOrbitFields::observeAdvanceExchange) BoundedFullOrbitFields::observeAdvanceExchange(false);
     break;
     
   case _PIC_BC__PERIODIC_MODE_ON_:
@@ -7593,6 +7641,7 @@ double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs_Legacy(int iVar,
 }
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix() {
+  SphereMaterial::RequireMaxwellSupport();
   ValidateGradDivBlend(corrCoeff);
 #if (_PIC_STENCIL_NUMBER_ == 375) && (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_OFF_)
   // The full-orbit RHS builder materializes every +/-2 corner support of
@@ -7849,7 +7898,11 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   static int nMeshCounter=-1;
   
   if (_PIC_COUPLER_MODE_ == _PIC_COUPLER_MODE__FLUID_) {
-    if (PIC::CPLR::FLUID::iCycle==0 || PIC::CPLR::FLUID::IsRestart) {
+    // IsRestart describes how the coupled *run* was launched; the external
+    // driver also consults it after mesh initialization. Give the setup
+    // action its own lifetime so subsequent cycles neither rotate the old
+    // charge a second time nor repeat the initial deposit, output and build.
+    if (CoupledRestart::NeedsSetup(cnt!=0,PIC::CPLR::FLUID::iCycle,PIC::CPLR::FLUID::IsRestart)) {
  
       UpdateJMassMatrix();
       
@@ -7868,19 +7921,34 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
       //set the init value of mesh counter
       PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix();
       nMeshCounter=PIC::Mesh::mesh->nMeshModificationCounter;
+      ++cnt;
     }
   }
   else {
-    if (cnt==0){
+    using namespace StandaloneRestart;
+    if (phase==Phase::AwaitingFiles || (phase==Phase::NeedsRebuild && cnt!=0))
+      exit(__LINE__,__FILE__,"ECSIM_RESTART_INVALID_SETUP_PHASE");
+    if (cnt==0) {
+      const bool resumed=phase==Phase::NeedsRebuild;
       UpdateJMassMatrix();
-      cnt++;
-      PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix();
+      if (resumed) {
+        ++deposits;
+        if (observeReconstructedDeposit) observeReconstructedDeposit();
+      }
+      BuildMatrix();
       nMeshCounter=PIC::Mesh::mesh->nMeshModificationCounter;
-    }    
+      ++cnt;
+      if (resumed) {
+        ++builds;
+        phase=Phase::Running;
+      }
+    }
   }
 
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   const bool publishBoundaryE=gcDepositElectricFieldCaptured && UsesStandaloneBoundedGCElectricExchange();
+#else
+  const bool publishBoundaryE=BoundedFullOrbitFields::enabled;
 #endif
   
   if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ ){
@@ -7890,12 +7958,10 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
     if (setB_corner_BC!=NULL) ECSIM_APPLY_BOUNDARY(setB_corner_BC,StartCornerB,CornerMagnetic,CurrentBOffset);
     ECSIM_OBSERVE_BOUNDARY(AfterStartCornerB);
     if (setE_curr_BC!=NULL) ECSIM_APPLY_BOUNDARY(setE_curr_BC,StartE,Electric,CurrentEOffset);
-#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
     // Keep the collective independent of the rank-local callback pointer.
     // A rank with no boundary work still exchanges E^n with its peers
     // before assembling the RHS. The deposit snapshot keeps its generation.
     if (publishBoundaryE) SynchronizeBoundedGCElectric();
-#endif
     ECSIM_OBSERVE_BOUNDARY(AfterStartE);
   }
   
@@ -7975,9 +8041,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   if ((_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ )&&(setE_half_BC!=NULL)) {
      ECSIM_APPLY_BOUNDARY(setE_half_BC,SolveHalfE,Electric,OffsetE_HalfTimeStep);
   }
-#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   if (publishBoundaryE) SynchronizeBoundedGCElectric(); // Faraday consumes this E^{n+theta}.
-#endif
   ECSIM_OBSERVE_BOUNDARY(AfterSolveHalfE);
 
   UpdateB();
@@ -8015,9 +8079,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   if ((_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ )&&(setE_half_BC!=NULL)) {
     ECSIM_APPLY_BOUNDARY(setE_half_BC,AdvanceHalfE,Electric,OffsetE_HalfTimeStep);
   }
-#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   if (publishBoundaryE) SynchronizeBoundedGCElectric(); // UpdateE and the push consume this half-step field.
-#endif
   ECSIM_OBSERVE_BOUNDARY(AfterAdvanceHalfE);
 
   UpdateE();
@@ -8026,8 +8088,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   if ((_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ )&&(setE_curr_BC!=NULL)) {
     ECSIM_APPLY_BOUNDARY(setE_curr_BC,NewE,Electric,CurrentEOffset);
   }
-#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   if (publishBoundaryE) SynchronizeBoundedGCElectric(); // Next deposit snapshots this E^{n+1}.
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
 #if _MESH_DIMENSION_ == 3
   if (SpatialFilter::IsEnabled()) SpatialFilter::AfterFieldUpdate();
 #endif
@@ -8187,7 +8249,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
     exit(__LINE__,__FILE__,"Error: invalid ECSIM::LinearSolverSettings.ResidualPolicy");
   }
 
-  void (*exchangeSolution)()=nullptr;
+  void (*exchangeSolution)()=BoundedFullOrbitFields::enabled ? SynchronizeBoundedGCElectric : nullptr;
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   // Publish the freshly solved theta-level E before Faraday reads the
   // electric corners in UpdateB. This uses the same field-only wire record.

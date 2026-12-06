@@ -1551,3 +1551,80 @@ The early wave pilot used the shared initializer's smaller particle weight and w
 The scalar reconstruction library, typed and runtime-file selection, and per-step limiter diagnostics are implemented. The two-step native periodic MPI regression passed on the rebuilt one- and four-rank binaries. Every electric and magnetic sample agreed exactly with its canonical owner. The four-rank step-two profile error was 3.33×10⁻¹⁶. All 48 linked regression runs reproduced the previous plane histories byte for byte and the same signed work traces. Minmod retained 7 FAIL and 1 SKIPPED pairs per layout; four-rank constant midpoint retained 2 PASS, 5 FAIL and 1 SKIPPED. API and file selection produced identical fields on the coarse four-rank front. The unqualified MC deck was rejected before stepping. The standalone C++ kernel/parser checks and all 89 Python oracle tests passed. [Regression results](../../../test_output/gc_pic/fo-selective.ZcGJRsNw/regression-summary.json) · [Four-rank MPI audit](../../../test_output/gc_pic/fo-selective.ZcGJRsNw/mpi4/two-step.json)
 
 The independent, jointly solved selective midpoint prototype passed all twelve numerical controls and all four wave criteria. The coarse/base wave lost 0.0464% of fundamental amplitude per period; the coarse/base compressive front rang by 5.229%, above its 3.161% bound. The other two resolvable fronts also failed. The remaining front lacked baseline signal; the four rotational-front runs were diagnostic. The candidate remains offline and application qualification remains open. [Frozen trial and interpretation](../ecsim/MAGNETIC_RECONSTRUCTION_DESIGN.md#frozen-first-selective-midpoint-trial) · [Full physical and numerical metrics](../../../test_output/gc_pic/fo-selective.ZcGJRsNw/selective-final.json)
+
+## Priority 3 constrained full-orbit Gauss solve, 5 December 2026
+
+The local periodic solve and displacement package passed **44 linked cases
+and 22 one-rank/four-rank comparisons**, with zero failures, errors or skips
+in the final sweep. Each of 11 cases used both electron and ion correction.
+Two standalone MPI kernel runs passed and the scorer rejected all four planted
+faults. The solver computes a minimum charge-weighted displacement from the
+actual centre-CIC differential. On the 8³ mesh the maximum error against a
+dense rank-revealing reference was 2.34e−15 cell; the largest discrepancy in
+the independently re-deposited density was 6.67e−16 in NORM units.
+[Test contract](../../../test/srcGCUniformOscillation/FO_GAUSS_PROJECTION.md) · [Run manifests, raw records, early scorer failures and final results](../../../test_output/gc_pic/fo-gauss-solve.zg2Gr1GC/README.md)
+
+With a requested 50% reduction, the uncapped axial and three-direction
+checkerboard cases retained 50.0000% and 49.9999% of their seeded residuals.
+In the strong axial case the 1/64-cell cap allowed only a 2.64% reduction.
+On disconnected support 65.66% of the requested density-change norm was
+unreachable despite zero mean. The correction refused the move on every
+rank. A separate case crossed 256 centre-shape knots inside the owning bins;
+the actual fresh deposit supplied its nonlinear response. An attempted
+change of particle bin was refused atomically. The bounded face/body solve,
+particle transfer and paired corrected/uncorrected physical transport still
+require implementation or qualification. The broader Priority 3 remains
+open. [Settings and scope](../ecsim/SETTINGS.md#constrained-gauss-correction-on-a-small-periodic-full-orbit-mesh)
+
+## Bounded full-orbit charge correction and sphere controls
+
+Priority 3 now includes the nonlinear endpoint transaction, physical particle
+routing, charge retention at an insulating sphere and the standalone
+completed-step restart. These capabilities are experimental. The independent
+periodic projection passed 44 original cases and 22 MPI comparisons. The
+endpoint transaction passed 48 cases and 24 MPI comparisons. Eight injected
+line-search controls and four independent scorer faults passed. The bounded
+and periodic relocation campaign passed 24 controls; both charge signs,
+different block weights and real transfers between owners were exercised.
+The calibrated admission campaign passed 22 controls. One first-layer
+perturbation had relative unsupported density below 0.2% and absolute
+unsupported norm $8.76\times10^{-6}$; changing only the prescribed layer
+budget from $10^{-3}$ to $10^{-6}$ changed acceptance to refusal. [Transaction and fault outputs](../../../test_output/gc_pic/fo-gauss-transaction.b3w9brXS/README.md) · [Relocation](../../../test_output/gc_pic/fo-gauss-relocation.fFCQGV7r/summary.json) · [Calibrated budgets](../../../test_output/gc_pic/fo-gauss-admission.o2SYqmva/final/results.json)
+
+Standalone restart passed eight evolution comparisons, ten fault controls,
+and two MPI layout checks. The bounded owner electric-field exchange
+preserved five impacts on both layouts; the legacy four-rank path produced
+four. Coupled codec controls passed. A linked coupled-driver test is SKIPPED
+pending an installed component and a matching checkpoint. [Restart evidence](../../../test_output/gc_pic/fo-gauss-restart.c0vq7G8j/README.md)
+
+On the 128-event periodic pilot, the coarse uniform electron-corrected run
+reduced the final $\|R_\gamma\|$ from 0.0128560 to 0.00051633. The coarser
+taper also admitted all 128 attempts. On the fine 16³ taper, the strict
+$10^{-10}$ compatibility gate refused all 128 attempts. The unreachable
+fraction ranged from 0.000529 to 0.505. The final corrected and uncorrected
+residuals were identical, 0.0504133. Efficacy for the refined taper is
+**SKIPPED** for insufficient exposure. The separate calibrated-limit
+manufactured controls exercise the approved 5% ceiling. An independently
+budgeted held-out transport or collection comparison remains open. [Grid/time cases and preserved failures](../../../test_output/gc_pic/fo-gauss-transaction.b3w9brXS/README.md)
+
+The retained-charge, correction and closed-volume suite passed 44 numerical
+controls, including both signs, one/four ranks, and an odd-step restart.
+The field/current ledger closed within $1.41\times10^{-7}$ of a marker
+charge. The coarse final electric flux still differed from the measured
+enclosed charge by 5.42–5.45%, and the fine test had up to 9.38% transient
+discrepancy. The corner-current versus centre-charge shape calculation
+reproduces the sign and magnitude of the coarse discrepancy. Near-wall
+field, temperature, and collection accuracy remain unqualified. [Field and charge evidence](../../../test_output/gc_pic/fo-body-charge.eFZjEVhU/README.md)
+
+The bounded full-orbit application now selects `absorb` or `ambipolar`
+particle collection at the registered sphere through its runtime input. On
+one and four ranks the same eight incident markers produced eight absorptions
+in the first policy and four absorptions/four reflections in the second.
+The test included simultaneous cross-rank arrivals and different block
+weights. All twelve linked policy/restart launches and all 24 material,
+input and dispatch checks passed on the final binary. The independently
+tested mover preserved represented charge through two consecutive
+unequal-weight block crossings. At four ranks 20 reflected endpoints and
+five subsequent ordinary unequal-weight transitions crossed ranks. These
+checks establish the implemented decisions and conserved quantities. The
+physical collection law remains an application choice. [Settings](../ecsim/SETTINGS.md#spherical-particle-collection-in-full-orbit-ecsim) · [Policy campaign](../../../test_output/gc_pic/fo-sphere-policies.YbQ7i85T/README.md)

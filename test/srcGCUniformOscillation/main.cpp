@@ -127,6 +127,11 @@
 #include "fo_current_ledger.h"
 #include "fo_loading_refinement.h"
 #include "fo_gauss_diagnostic.h"
+#include "fo_gauss_projection.h"
+#include "fo_gauss_relocation.h"
+#include "fo_body_charge.h"
+#include "fo_sphere_particles.h"
+#include "fo_gauss_pilot.h"
 int main(int argc,char** argv) {
   if (argc>1 && !std::strcmp(argv[1],"--fo-magnetic-diffusion")) return FullOrbitMagnetic::Run(argc,argv);
   // The magnetic similarity test rescales length, time, E and B explicitly.
@@ -142,6 +147,12 @@ int main(int argc,char** argv) {
   if (argc>1 && !std::strcmp(argv[1],"--fo-front-wave")) return FullOrbitTransport::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-loading-refinement")) return FullOrbitRefinement::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-deposit")) return FullOrbitGauss::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-pilot")) return FullOrbitGaussPilot::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-body-charge")) return FullOrbitBodyCharge::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-sphere-particles")) return FullOrbitSphereParticles::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-relocation")) return FullOrbitGaussRelocation::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-transaction")) return FullOrbitGaussProjection::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-projection")) return FullOrbitGaussProjection::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-current-ledger")) return FullOrbitLedger::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-guard")) return FullOrbitGuards::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-charge-advection"))
