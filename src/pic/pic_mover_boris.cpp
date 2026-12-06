@@ -223,6 +223,12 @@ void PreserveSphereTransportWeight(long ptr,int spec,SphereBlock* fromBlock,Sphe
 bool InteractWithRegisteredSphere(int spec,long ptr,const double* xInit,double* xFinal,double* vFinal,double dt,
     SphereBlock* startNode,SphereBlock*& newNode,bool* reflected) {
 #if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
+  // Intersect the discrete drift actually taken by this mover. For Lapenta
+  // it is x(s)=xInit+s*dt*vFinal, 0<=s<=1, after the full velocity kick.
+  // The midpoint velocity in the implicit current is a different quantity.
+  // FirstContact solves |x(s)-C|^2=R^2 for the first entry, including a
+  // chord whose two endpoints are outside. The contact cell sets the
+  // collection budget; the eventual survivor can land in a third block.
   auto* sphere=PIC::Mover::GetRegisteredInternalSphere();
   if (sphere) {
     double contact[3],fraction=0.;
@@ -256,6 +262,12 @@ bool InteractWithRegisteredSphere(int spec,long ptr,const double* xInit,double* 
       // kinetic energy and tangential velocity. No second Lorentz kick is
       // applied. Advance the unspent geometric drift (1-f)*dt with v_out.
       // Normalizing by n.n also handles rounding of the projected contact.
+      // In the body frame the particle momentum impulse is
+      // -2*m*(v.n)*n/(n.n) per physical particle; the surface takes the
+      // opposite impulse. The reflection itself does zero kinetic work.
+      // At f=1 the velocity changes now and the remaining drift is zero.
+      // EndInside has no resolved entry time, so an elastic continuation
+      // from its projected point would invent a flight time and direction.
       double n[3],n2=0.,vn=0.;
       for(int d=0;d<3;++d) {
         n[d]=contact[d]-sphere->OriginPosition[d];n2+=n[d]*n[d];vn+=incident[d]*n[d];

@@ -328,8 +328,13 @@ int CollectAtSphere(int spec,long marker,double* x,double* v,double& dt,void* co
   const int s=spec==species[0] ? 0 : 1;
   Check(species[s]==spec,"application screen: unknown collected species");
 #ifdef AMPS_SW1_PURE_ORBIT
-  // The registered mover has already replaced x by its segment/sphere first
-  // contact. Read the signed represented charge while the marker still exists.
+  // 'x' is the first contact and 'v' is the kicked incident velocity on
+  // the launch rank. The policy decides and credits absorbed charge before
+  // deletion. Return a reflection code immediately so the mover can finish
+  // the remaining drift with those same inputs. sphereHits counts collected
+  // markers by species; a reflected encounter contributes zero. To compute
+  // a physical collection current one must sum signed represented charges
+  // over the observation interval, especially with unequal marker weights.
   const int result=FS::SphereParticleBoundary::Interaction(spec,marker,x,v,dt,contactBlock,surface);
   if(result!=_PARTICLE_DELETED_ON_THE_FACE_) return result;
 #endif
@@ -339,8 +344,11 @@ int CollectAtSphere(int spec,long marker,double* x,double* v,double& dt,void* co
 }
 
 void RegisterScreenSphere() {
-  // The AMR registry must receive every surface before mesh->init(). Keep
-  // the normal fixed-mesh layout, with fields represented on both sides.
+  // Register before mesh->init(). The (8,16) angular subdivision belongs to
+  // the surface registry. First contact uses the analytic centre/radius;
+  // ambipolar admission is indexed by Cartesian contact cell, and retained
+  // charge by Cartesian centre-CIC weights. Neither is binned by the
+  // angular subdivision. The full Maxwell cells extend through the body.
   cInternalSphericalData::SetGeneralSurfaceMeshParameters(8,16);
   PIC::BC::InternalBoundary::Sphere::Init();
   const auto descriptor=PIC::BC::InternalBoundary::Sphere::RegisterInternalSphere();

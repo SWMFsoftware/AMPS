@@ -279,6 +279,14 @@ void Configure(const Settings& s) {
   Require(Mesh::mesh->InternalBoundaryList.empty() || hasSphere,"Gauss: unhandled internal boundary");
 #endif
   Require(!s.protectSphere || hasSphere,"Gauss: protected sphere missing from physical mover");
+  // Physical loss of a marker at fixed contact removes q*S_i/V from plasma
+  // density. At fixed E and old history this alone increases R_gamma by
+  // 4*pi*gamma*q*S_i/V. In retained-charge mode the signed deposit on the
+  // body cancels that bookkeeping jump. In impact-exclusion mode remove
+  // affected rows and freeze markers with intersecting charge support so
+  // this artificial displacement cannot try to supply missing wall charge.
+  // In either mode Preflight rejects a displacement through the solid:
+  // only a physical timestep can generate a collection or reflection event.
   Require(!hasSphere || s.protectSphere || InsulatingBodyCharge::Enabled(),
           "Gauss: absorbing sphere requires impact exclusion or retained charge");
   Require(!s.calibratedPilot || (s.absoluteUnsupported>0 && std::isfinite(s.absoluteUnsupported)),

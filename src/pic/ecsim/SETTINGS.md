@@ -1880,6 +1880,16 @@ charge-density levels once after mesh setup or checkpoint read. The particle
 callback credits this separate store only for an accepted charged impact.
 [Material input and operator support](../../../test/srcGCUniformOscillation/FO_SPHERE_MATERIAL.md) · [Contact charge and Maxwell controls](../../../test/srcGCUniformOscillation/FO_BODY_CHARGE.md)
 
+When interpreting output, `absorbed_positive` and `absorbed_negative`
+are marker counts. To obtain electric current into the body, accumulate
+each absorbed marker's signed species charge times its represented weight
+and divide by the measurement interval. For a local current density also
+divide by the sampled surface area. A Cartesian admission cell stores charge
+in solver units; it has no surface-area normalization. The insulating store
+uses charge per full Cartesian cell volume. The solver README gives the
+threshold equalities, reflection equations, and the two charge histories
+with their precise locations and time levels. [Impact algorithm](README.md#from-incoming-marker-to-boundary-flux) · [Charge and fields](README.md#charge-and-fields-at-the-sphere)
+
 ### Time-evolved constrained charge correction
 
 The opt-in `ECSIM::GaussCorrection::Configure(settings)` selects one full-orbit

@@ -998,6 +998,94 @@ at a stationary sphere through a runtime input or the C++ library. The
 admission budget, retained contact charge and Maxwell material coefficient
 serve independent roles. [Runtime settings](SETTINGS.md#spherical-particle-collection-in-full-orbit-ecsim) · [Particle policy and controls](../../../test/srcGCUniformOscillation/FO_SPHERE_PARTICLES.md)
 
+#### From incoming marker to boundary flux
+
+In the body frame the host Lapenta2017 mover first advances the velocity in
+the gathered fields. Let $\mathbf v_*$ be that returned velocity. The trial
+drift is $\mathbf x(s)=\mathbf x_0+s\Delta t\,\mathbf v_*$, $0\le s\le1$.
+Intersect this segment with $|\mathbf x-\mathbf C|=R$ using the smaller
+entry root. A fast marker can enter and leave between two exterior endpoints.
+The callback receives the first contact $\mathbf x_c$, the incident velocity
+and the still-live marker. Its charge is $q=q_s W_b w_p$, where $q_s$
+is the signed species charge in solver units, $W_b$ is the launch block's
+base statistical weight, and $w_p$ is the marker's individual correction.
+[Segment intersection](../pic_sphere_contact.h) · [Host mover](../pic_mover_boris.cpp)
+
+| At first contact | When the marker is absorbed | Result |
+|---|---|---|
+| Absorbing surface | Every impact | Remove the marker. This policy allocates no admission budget. |
+| Ambipolar, $q>0$ | The pre-impact cell budget satisfies $Q_c<q$ | Add $q$ to $Q_c$ and remove the marker. Equality reflects. |
+| Ambipolar, $q<0$ | $Q_c\geq \lvert q\rvert/2$ | Add $q$ to $Q_c$ and remove the marker. Equality collects. |
+| Ambipolar, $q=0$ | Every impact | Remove the neutral. The cell budget is unchanged. |
+
+Here $c$ is the Cartesian cell containing the contact. Each budget starts
+at zero on a fresh run and persists across sweeps. It is a signed charge.
+For example, successive arrivals $+a,+a,-2a$ in the same initially empty
+cell leave $Q_c=+a,+a,-a$, respectively. The rule regulates discrete
+collected charge locally. The particle counts, weights and arrival order
+therefore matter when interpreting a collection rate. For an interval
+$\Delta T$, the mean current **into** the body is
+$\sum_{\rm absorbed} q/\Delta T$. A species hit count alone suffices to
+recover that current only if its charge per represented marker is known
+and constant. [Admission and MPI implementation](sphere_particle_boundary.cpp)
+
+A rejected charged marker reflects about the outward unit normal
+$\hat{\mathbf n}=(\mathbf x_c-\mathbf C)/R$. Its velocity becomes
+$\mathbf v'=\mathbf v_*-2(\mathbf v_*\cdot\hat{\mathbf n})\hat{\mathbf n}$,
+and its endpoint is $\mathbf x_c+(1-s)\Delta t\,\mathbf v'$. A stationary
+surface reverses normal momentum and preserves tangential velocity and
+kinetic energy at the instant of reflection. The electric and magnetic
+kick has already occurred. For $s=1$ the velocity changes at the endpoint
+with zero remaining drift. If entry time cannot be reconstructed, a request
+to continue specularly stops with a diagnostic. [Reflection controls](../../../test/srcGCUniformOscillation/FO_SPHERE_REFLECTION.md)
+
+On multiple ranks, the launch rank can hit a cell owned by another rank.
+For ambipolar collection, an exclusive MPI owner lock covers the read,
+decision and update of $Q_c$. This prevents two ranks spending the same
+available charge. Lock acquisition does not impose physical-time ordering
+within the step. For block-local weights, the mover rescales a survivor's
+individual weight by $W_{\rm launch}/W_{\rm destination}$ on transfer.
+This preserves its represented population on reflection and on subsequent
+ordinary ambipolar sweeps. A remote endpoint must have an allocated outgoing
+block in the particle exchange layer. A second outer-box crossing during
+the reflected drift is supported for the outer deletion rule. Other
+outer-wall responses require their own second-segment treatment. [Policy API and sweep order](sphere_particle_boundary.h)
+
+#### Charge and fields at the sphere
+
+The optional insulating store retains absorbed free charge at the point
+where it landed. On a uniform mesh, centre $i$ receives
+$\Delta b_i=qS_i(\mathbf x_c)/V$, where $S_i$ is the production
+centre-CIC shape and $V=h_xh_yh_z$ is the full Cartesian cell volume.
+The weights sum to one, so $\sum_i V\Delta b_i=q$. This density can span
+eight centres and multiple MPI owners. The ambipolar budget uses the
+whole $q$ in one contact cell. Reflection credits neither quantity.
+There is no surface redistribution or emission in these policies.
+[Retained-charge implementation](insulating_body_charge.h)
+
+After particle exchange, publish $b_{\rm old}$ and $b_{\rm new}$ from
+the owners, including on a step without hits. The constrained correction
+uses $\rho=\rho_{\rm plasma}+b$ at **each** time level in
+$R_\gamma=\nabla_h\cdot E-4\pi[(1-\gamma)\rho_{\rm old}+\gamma\rho_{\rm new}]$.
+At fixed contact and fixed $E$, replacing the deleted particle's charge
+by the identical stationary shape cancels its deletion contribution to
+this residual. The particle's preceding flight still affects charge and
+current. With impact exclusion enabled, the correction freezes markers
+whose support reaches the protected region. In both modes a numerical
+relocation that touches the sphere is refused before it can generate a
+spurious impact. [Gauss correction](gauss_correction.cpp) · [Signed-impact checks](../../../test/srcGCUniformOscillation/FO_BODY_CHARGE.md)
+
+Maxwell fields extend through the sphere on the filled Cartesian mesh with
+$\epsilon_r=1$. The material guard rejects a dielectric contrast. The
+stored charge enters the Gauss accounting; it supplies no independent
+surface-current term or imposed surface potential in the Maxwell solve.
+The bounded test application sets Dirichlet conditions on the **outer box**.
+Its owner-to-ghost publication copies both electric time levels, including
+the physical high faces, edges and vertices. Each corner therefore has one
+authoritative value for the curl and the particle gather. The measured
+near-body electric flux and the resulting physical collection rate require
+separate qualification. [Bounded field exchange](bounded_full_orbit_fields.h) · [Material support](sphere_material.h) · [Measured field discrepancy](../gyro/STATUS.md#bounded-full-orbit-charge-correction-and-sphere-controls)
+
 The Priority 3 experimental correction now evaluates actual endpoint charges,
 routes cross-block displacements and compares paired physical timesteps on
 small host meshes. Bounded controls exercise inhibited surface displacement,

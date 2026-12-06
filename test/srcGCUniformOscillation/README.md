@@ -2735,6 +2735,43 @@ The prescribed-impact controls distinguish collection, reflection, transfer
 across MPI owners, and the checkpointed per-cell admission budget.
 [Policy switches, input files, commands and acceptance criteria](FO_SPHERE_PARTICLES.md) · [Permittivity parser and solver support](FO_SPHERE_MATERIAL.md)
 
+The impact fixture has zero prescribed fields. It sends eight markers in
+six sweeps to two surface cells on a stationary sphere. The input file
+selects the production particle policy. The positional argument selects
+the expected answer independently. From the repository root, set
+`AMPS_BIN` to the absolute path of the bounded full-orbit executable
+built with the settings in the policy test card. Run in fresh directories
+so the two layouts and policies retain separate logs and mesh products.
+
+```sh
+(
+set -eu
+: "${AMPS_BIN:?Set AMPS_BIN to the absolute path of the bounded full-orbit executable}"
+repo=$(pwd)
+out=$(mktemp -d)
+echo "Sphere test logs: $out"
+export OMP_NUM_THREADS=1
+export AMPS_SCREEN_CURRENT_ESTIMATOR=laboratory
+for policy in absorb ambipolar; do
+  for ranks in 1 4; do
+    run="$out/$policy-$ranks"
+    mkdir -p "$run/PT/plots"
+    (cd "$run" && mpiexec -n "$ranks" "$AMPS_BIN" --fo-sphere-particles "$policy" \
+      -i "$repo/test/srcGCUniformOscillation/sphere/$policy.in") >"$run/run.log" 2>&1
+    grep -E "^FO_SPHERE_PARTICLES_V1 policy=$policy ranks=$ranks .* PASS$" "$run/run.log"
+  done
+done
+)
+```
+
+| What to inspect | Numerical check and its interpretation |
+|---|---|
+| Particle outcome | Absorption collects eight. Ambipolar collects three positive markers and one negative marker and reflects four. Two positive markers compete for the same cell. On four ranks they must originate on different owners. The counts check the serialized threshold; either identical positive marker can win. |
+| Charge location | The oracle puts the entire accepted charge in the contacted Cartesian cell for the admission budget. It separately evaluates the centre-CIC weights of the contact for the insulating density. Its unit-volume NORM cells make the integrated densities numerically equal to charge. Each centre is compared individually so a deposit into the wrong cell fails even if the global sum closes. |
+| Reflection and transfer | The separate reflection fixture compares the velocity and remaining drift to an analytic trajectory at axial and oblique contacts. Its uniform-electric-field case detects a second Lorentz kick. Its unequal-block-weight case follows the survivor through a second push and checks the weight on its physical owner. [Reflection tests](FO_SPHERE_REFLECTION.md) |
+| Restart | A positive impact, an empty step, then a negative impact in the same cell distinguish restored history from a budget reset to zero. The split run saves after the first completed step. A reset would reflect the final negative marker. [Policy restart](FO_SPHERE_PARTICLES.md) |
+| Electric response | The closed-volume test independently integrates normal electric flux on six faces and compares it with the enclosed mobile plus retained charge. The recorded fine-grid transient discrepancy reached 9.38% of one represented incident charge. A correct impact count or charge integral alone cannot establish surface-field or physical collection accuracy. [Maxwell test and normalization](FO_BODY_CHARGE.md) · [Recorded results](../../src/pic/gyro/STATUS.md#bounded-full-orbit-charge-correction-and-sphere-controls) |
+
 For the constrained Gauss work package use
 `--fo-gauss-transaction` on the periodic build,
 `--fo-gauss-relocation` on the corresponding topology and

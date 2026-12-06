@@ -1628,3 +1628,11 @@ unequal-weight block crossings. At four ranks 20 reflected endpoints and
 five subsequent ordinary unequal-weight transitions crossed ranks. These
 checks establish the implemented decisions and conserved quantities. The
 physical collection law remains an application choice. [Settings](../ecsim/SETTINGS.md#spherical-particle-collection-in-full-orbit-ecsim) · [Policy campaign](../../../test_output/gc_pic/fo-sphere-policies.YbQ7i85T/README.md)
+
+The boundary documentation replay compiled the first-contact kernel from
+source and passed all nine geometry cases. The new README commands used
+the archived bounded executable and explicit input files. Both MPI layouts
+collected five positive and three negative markers under absorption. Under
+ambipolar collection each collected three positive and one negative marker
+and reflected four. All four runs reported zero maximum fixture error.
+[Geometry results](../../../test_output/gc_pic/sphere-bc-documentation.iVjrjFm4/contact/amps-core-tests.json) · [MPI run logs](../../../test_output/gc_pic/sphere-bc-documentation.iVjrjFm4/tmp.1ktOIC0E8x) · [Reproduction commands](../../../test/srcGCUniformOscillation/README.md#bounded-sphere-and-charge-correction-runs)

@@ -150,6 +150,14 @@ inline void InitializeRestored() { Initialize(true); }
 // block can be different. The represented weight belongs to the launch block.
 // Positive ion charge and negative electron charge are retained with sign.
 // Threaded pushers share the accumulator; collectives belong to CompleteStep.
+// For an interior contact on the uniform grid, with centre coordinates X_i,
+// S_i(x) = product_d max(0, 1-|x_d-X_i,d|/h_d). The production centre
+// stencil below supplies the weights, including its boundary convention.
+// Sum_i S_i=1 implies sum_i V_i*delta_rho_i=q even when different owners
+// hold the centres. V_i is the full Cartesian cell volume, including cells
+// intersecting the sphere. The stored quantity is volumetric free-charge
+// density; integrating over these cells recovers the charge at the impact.
+// Using one cell's admission Q_c here would give the wrong spatial shape.
 inline void RecordAbsorption(int species,long marker,double* contact,Block* contactBlock) {
   Require(initialized && meshGeneration==Mesh::mesh->nMeshModificationCounter,"body charge: uninitialized or changed mesh");
   Require(contactBlock && contactBlock->block,"body charge: unavailable contact stencil");
@@ -174,6 +182,13 @@ inline void RecordAbsorption(int species,long marker,double* contact,Block* cont
   Require(std::abs(shapeSum-1.)<=32*std::numeric_limits<double>::epsilon(),"body charge: incomplete contact shape");
 }
 inline void CompleteStep() {
+  // If b is the retained density at the preceding completed push, write
+  // (b_old,b_new)=(b, b+sum_of_this_push_increments) once per step. An
+  // empty push therefore produces (b,b). The Gauss residual samples
+  // (1-gamma)*(rho_plasma_old+b_old)+gamma*(rho_plasma_new+b_new).
+  // Keeping both levels matters for the impact step and for the first
+  // residual after restart. This stationary store contributes no Jhat or
+  // mass matrix to Ampere's solve; that solve still sees the mobile plasma.
   Require(initialized && meshGeneration==Mesh::mesh->nMeshModificationCounter,"body charge: uninitialized or changed mesh");
   MPI_Allreduce(MPI_IN_PLACE,increments.data(),static_cast<int>(increments.size()),MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   // Obtain the new total from the old *owner* exactly once. Copying the

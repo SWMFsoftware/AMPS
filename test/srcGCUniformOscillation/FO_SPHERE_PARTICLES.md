@@ -48,7 +48,9 @@ bracket its call itself. [Library API](../../src/pic/ecsim/sphere_particle_bound
 In the stationary body's frame let the incoming marker carry signed charge
 $q=w_{\rm block}w_{\rm individual}q_s$. For each physical Cartesian cell
 containing a first contact the admission policy stores a signed charge $Q_c$.
-All cells begin at zero. In `absorb` every incident marker is removed. In
+On a fresh ambipolar launch all budgets begin at zero. A completed-step
+restart restores each signed budget before the first resumed push. In
+`absorb` every incident marker is removed. In
 `ambipolar` the decisions at contact are:
 
 | Incident marker | Absorption condition | New cell budget on absorption |
@@ -64,6 +66,14 @@ arrivals the serial order can change which markers are collected. The
 parallel implementation serializes decisions on each owner. It provides no
 ordering by continuous impact time across MPI ranks. Changing marker weights
 or the mesh can change the modeled collection.
+
+For a single cell and a positive charge magnitude $a$, a sequence
+$+a,+a,-2a$ makes both equality cases observable. The first marker brings
+the budget to $a$. The second sees that exact budget and reflects. The third
+meets the negative-species threshold at equality, is collected in full, and
+leaves $-a$. The linked fixture exercises these thresholds with two competing
+positive arrivals and an independent contact cell. The numerical model
+admits whole markers, so a negative final budget is a legitimate result.
 
 A refused charged marker reflects at the geometric first contact. For outward
 unit normal $n$ the outgoing velocity is $v'=v-2(v\cdot n)n$. The host

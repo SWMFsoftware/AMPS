@@ -114,10 +114,18 @@ void Initialize() {
 }
 bool Admits(double cellCharge,double incidentCharge) {
   Require(std::isfinite(cellCharge),"sphere particle boundary: nonfinite cell budget");
-  // Q is charge per represented marker, not charge density. Positive ions
-  // are collected until this incident weight's cap is met. A negative
-  // marker neutralizes an already positive cell down to half its own
-  // weight. Unequal marker weights can legitimately leave negative Q_cell.
+  // Q_c = sum of signed represented charges previously collected in this
+  // contact cell, including accepted arrivals earlier in the same sweep.
+  // q = q_species * W_base(launch) * W_individual is the incoming charge.
+  // Both have the same solver charge units. The thresholds apply BEFORE
+  // the impact, to the entire indivisible marker:
+  //   q > 0: accept for Q_c < q;       equality reflects.
+  //   q < 0: accept for Q_c >= |q|/2;  equality collects.
+  // On acceptance Q_c <- Q_c + q; on reflection retain Q_c. Thus at the
+  // negative threshold the new budget is -|q|/2. Clamping it to zero, or
+  // capping the result of a positive collection at q, loses charge. As a
+  // check, successive impacts +a,+a,-2a (a>0) into an initially empty cell
+  // are collected, reflected, collected, leaving -a. Neutrals bypass Admits.
   return incidentCharge>0 ? cellCharge<incidentCharge :
          static_cast<long double>(cellCharge)>=-.5L*incidentCharge;
 }
@@ -219,6 +227,14 @@ bool AbsorbContact(int species,long marker,double* contact,void* contactBlock) {
           "sphere particle boundary: contact outside physical cell");
   const int address=firstSlot.at(node)+i+nx*(j+ny*k), owner=node->Thread;
   double before;
+  // This is a conditional update: two ranks sending +q into a cell with
+  // Q_c=0 must collectively admit exactly one. Complete the remote read
+  // before using 'before', then hold the same exclusive owner lock through
+  // the accepted write. MPI orders access to the target; it does not sort
+  // encounters by their substep contact times. Mixed weights and signs can
+  // therefore produce different per-marker outcomes for different arrival
+  // orders, even though each accepted event transfers its exact signed q
+  // up to floating-point roundoff.
   if(nTotalThreads==1) before=localBudget.at(address);
   else {
     MPI_Win_lock(MPI_LOCK_EXCLUSIVE,owner,0,window);
@@ -241,6 +257,12 @@ bool AbsorbContact(int species,long marker,double* contact,void* contactBlock) {
 #endif
 }
 int Interaction(int species,long marker,double* contact,double*,double&,void* contactBlock,void*) {
+  // The mover holds the pre-impact particle data until this callback returns.
+  // Returning SPECULAR leaves both the admission budget and the insulating
+  // density unchanged. For an accepted charged hit, record the contact shape
+  // while the launch weight is still accessible, then let the mover delete
+  // the marker once. Only the ambipolar policy keeps an admission budget;
+  // either policy can transfer free charge to the optional insulating store.
   if(!AbsorbContact(species,marker,contact,contactBlock))
     return _PARTICLE_SPECULAR_CONTINUE_ON_SPHERE_;
 #if _MESH_DIMENSION_ == 3
