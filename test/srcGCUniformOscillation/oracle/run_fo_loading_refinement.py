@@ -71,11 +71,16 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
         cmd.append('--edge-attribution')
     env={k:v for k,v in os.environ.items() if not k.startswith('AMPS_SCREEN_')}
     env.update(AMPS_SCREEN_CURRENT_ESTIMATOR=arm,OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')
+    # Wall time includes matrix setup and every time step. Tile controls use
+    # their original budget; only fine, full-volume cluster jobs need six hours.
+    timeout_seconds=1800
+    if not tile and grid>=8:
+        timeout_seconds=21600 if grid>=16 else 7200
     write_json(directory/'manifest.json',dict(case=case,command=cmd,binary_sha256=binary_hash,
-                                               contract_sha256=contract_hash,threads=1))
+                                               contract_sha256=contract_hash,threads=1,timeout_seconds=timeout_seconds))
     try:
         with (directory/'run.log').open('x') as stream:
-            rc=subprocess.run(cmd,env=env,cwd=directory,stdout=stream,stderr=subprocess.STDOUT,timeout=7200 if grid>=8 and not tile else 1800).returncode
+            rc=subprocess.run(cmd,env=env,cwd=directory,stdout=stream,stderr=subprocess.STDOUT,timeout=timeout_seconds).returncode
         if rc:
             raise ValueError(f'linked process exited {rc}')
         expected=cold_expected(arm,1)

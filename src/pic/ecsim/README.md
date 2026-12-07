@@ -1,5 +1,7 @@
 # ECSIM field solver: units and the particle-moment deposit
 
+The original ECSIM work packages and their numerical gates precede either planetary experiment. The Priority 1 full-box return reproduced the cluster score locally. It identifies a storage fix for large blocks and a remaining error in the signed current at the plasma edge. [Development plan and results](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#1-a-moving-frame-current-through-a-sparse-plasma-edge)
+
 This note documents the units used inside the AMPS implementation of the
 energy-conserving semi-implicit method (ECSIM, Lapenta 2017,
 J. Comput. Phys. 334, 349) and the contract of
@@ -487,7 +489,7 @@ The matvec is AMPS's callback (`ECSIM::matvec` → `MultiplyVector`).
    no matvec for the initial residual. They are obtained by counting the
    callback invocations.
 
-**Defaults are the original solve, bit for bit.** With `MaxRestarts = 0` and
+For the same tolerance and iteration cap, with `MaxRestarts = 0` and
 `Preconditioner = None`:
 
 - the `linear_solver_wrapper` call and every matvec that determines x are those
@@ -499,15 +501,17 @@ The matvec is AMPS's callback (`ECSIM::matvec` → `MultiplyVector`).
 The original `Solve(…, Tol, nMaxIter, …)` interface remains. It is
 `SolveControlled` with a default control.
 
-### 5.2 Settings: `ECSIM::LinearSolverSettings` (driver-settable; no input-file keys)
+### 5.2 ECSIM linear-solver settings
 
 | Field | Default | Meaning |
 |---|---|---|
 | `Tol` | −1 | relative tolerance of each GMRES call. ≤ 0: `PIC::CPLR::FLUID::EFieldTol` (1e-6, or the value set by a driver or by `#EFIELDSOLVER`) |
-| `MaxIterPerCall` | −1 | iterations per GMRES call. ≤ 0: `(int)PIC::CPLR::FLUID::EFieldIter` (200) |
+| `MaxIterPerCall` | −1 | iterations per GMRES call. ≤ 0: `(int)PIC::CPLR::FLUID::EFieldIter` (default 30) |
 | `MaxRestarts` | 0 | iterative-refinement restarts (must be ≥ 0) |
 | `Preconditioner` | `LinearSolverPreconditioner::None` | `None`, `BlockJacobiMass`, `BlockJacobiFull` |
 | `ResidualPolicy` | `LinearSolverResidualPolicy::Report` | `Report`: store only, print nothing. `Warn`: one line on rank 0 for each solve that ends with ρ > Tol or a non-finite ρ. `Error`: `exit` in that case, after all restarts |
+
+The `linear_solver: ecsim` runtime block accepts `max_iter_per_call` and applies it to the Maxwell solve. An AMPS `#General` build deck can set the shared default with `ECSIMMaxIterPerCall=`. [Examples and precedence](SETTINGS.md#setting-the-gmres-iteration-budget)
 
 Usage in a driver, before `PIC::TimeStep()`:
 

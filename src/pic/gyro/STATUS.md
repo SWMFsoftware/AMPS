@@ -15,6 +15,44 @@ Phase 2 started from `6f3fb72` using [the reviewed design](PHASE2_DESIGN.md) and
 | WI-7, injection | Standalone sampler, routing matrix and static linked pilot PASS | GCV-18 routing and D36 passed 19/19 with a D37 restart. Sixteen linked NORM runs tested the sampled static reservoir. The (a)/(a′) statistical power, integration enclosure and confirmation remain open. [The derivation](PHASE2_DERIVATIONS.md#g-2c-discrete-polarization-displacement-and-inlet-limits) shows the missing polarization flux in a driven counterexample. |
 | WI-8, surface and field boundary diagnostics | Prescribed loss and callback checks PASS | The push ledger passed 20 SI and NORM hit/miss controls. The inlet pre-step ledger passed a separate local hit and miss with distinct B time levels. The callback report matched 64 production records. GCV-23 still needs its coupled fixtures. |
 
+## Full-orbit ECSIM Priority 1 cluster return · 7 December 2026
+
+The local re-score of the returned cold-edge full boxes gives **1 PASS, 3
+FAIL, 2 SKIPPED** across the six grid/frame gates. G=8 moving passed. G=8
+rest and G=16 rest failed at the first occupied layer. G=16 moving failed
+the independent quadrature control in the second time window. Both G=32
+cases exceeded cluster resources. The 32 completed signed trajectories
+supplied 320 certified solves, with a largest relative residual of
+4.991e-13 (rounded upward). One- and four-rank results agreed within budget.
+The initial integration applied the shorter GMRES call and longer wall-time
+allowance to fine, full-box refinement tests. Eight matched one/four-rank cold
+runs gave byte-identical current records. The G=16 compiler stack estimate
+for `MoveParticles()` fell from 8,388,720 to 96 bytes. The small periodic
+restart suite and four old/new checkpoint cross-reads passed. OpenMP tracker,
+dust and stopping-power paths compiled at G=16 block dimensions. The
+original ECSIM work packages precede either planetary experiment.
+[Verification and open gates](../../../test_output/gc_pic/p1-return-verify.9pC9h7vB/README.md)
+
+### Configurable GMRES iteration budget · 7 December 2026
+
+The production ECSIM electric-field solve now defaults to 30 iterations per
+GMRES call. The SW-1 and cold-refinement drivers accept a runtime
+`linear_solver: ecsim` block. Traditional build decks can set the shared
+fallback through `ECSIMMaxIterPerCall`. Explicit budgets in dedicated
+verification drivers still apply. New checkpoints identify the effective cap.
+
+The eight-step cold-edge test passed on one and four ranks with the default
+and with a cap of 2. On four ranks the smaller cap took 16 GMRES calls,
+used at most two matrix-vector products per call, and gave a largest
+independent relative residual of 3.20e-15 against the 1e-12 limit.
+The default and an explicit 30 produced byte-identical current files on
+one rank. Restart with the same cap passed, changing 41 to 42 was refused,
+and the new executable resumed the earlier 200-iteration checkpoint with
+an explicit 200. These are local solver checks. The cluster verdicts above
+stand on the budgets used in that campaign.
+[Settings and example](../ecsim/SETTINGS.md#setting-the-gmres-iteration-budget) ·
+[Linked verification](../../../test_output/gc_pic/fo-gmres-cap.qRCz6Uz4/README.md)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.

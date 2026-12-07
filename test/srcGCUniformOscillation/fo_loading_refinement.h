@@ -135,9 +135,19 @@ double CurlAt(const std::vector<double>& b,Index c,int component) {
 
 int Run(int argc,char** argv) {
   PIC::InitMPI();
-  const bool audit=argc==9 && std::string(argv[8])=="--edge-attribution";
-  const bool tile=argc==9 && std::string(argv[8])=="--transverse-tile";
-  Check(argc==8 || audit || tile,"usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature [--edge-attribution|--transverse-tile]");
+  const char* usage="usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature [--edge-attribution|--transverse-tile] [-i solver.in]";
+  Check(argc>=8,usage);
+  bool audit=false,tile=false;
+  std::string solverFile;
+  for (int i=8;i<argc;++i) {
+    const std::string option=argv[i];
+    if (option=="--edge-attribution" && !audit && !tile) audit=true;
+    else if (option=="--transverse-tile" && !tile && !audit) tile=true;
+    else if ((option=="-i" || option=="-input") && solverFile.empty() &&
+             i+1<argc && argv[i+1][0] && argv[i+1][0]!='-') solverFile=argv[++i];
+    else Check(false,usage);
+  }
+  if (!solverFile.empty()) FS::SolverConfig::ConfigureLinearSolverFromFile(solverFile);
   const std::string shape=argv[2],frame=argv[3];
   const int sign=std::stoi(argv[4]),grid=std::stoi(argv[5]),time=std::stoi(argv[6]),q=std::stoi(argv[7]);
   // In a cold axial launch every transverse cell carries a translated copy
@@ -157,7 +167,8 @@ int Run(int argc,char** argv) {
          Current::Selection()==Current::Mode::Solenoidal),
         "refinement: wrong field configuration");
   FS::LinearSolverSettings.Tol=5e-13;
-  FS::LinearSolverSettings.MaxIterPerCall=200;
+  // Inherit the production default or -i override on every mesh. Returning
+  // from a GMRES call lets iterative refinement recompute the true b-Ax.
   FS::LinearSolverSettings.MaxRestarts=3;
   Load(shape=="taper",sign,q);
   Ledger::SetLaunch(0,false);

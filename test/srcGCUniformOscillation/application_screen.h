@@ -1926,14 +1926,16 @@ int Run(int argc,char** argv) {
   const bool hasInput=!path.empty();
   namedFilterCase=!caseName.empty();
   Check(!namedFilterCase || hasInput,"application screen: -case requires -i FILE");
-  bool caseSphere=false,hasMaterial=false;
+  bool caseSphere=false,hasFilter=false,hasMaterial=false;
   const char* arm=std::getenv("AMPS_SCREEN_SPATIAL_FILTER");
   if (hasInput) {
-    Check(!arm,"application screen: choose one of -input and AMPS_SCREEN_SPATIAL_FILTER");
     if (namedFilterCase) {
       Check(!std::getenv("AMPS_SCREEN_ABSORBING_SPHERE"),"application screen: named case owns the sphere selection");
     }
-    caseSphere=ReadScreenInput(path,caseName,filterSelection,hasMaterial);
+    caseSphere=ReadScreenInput(path,caseName,filterSelection,hasFilter,hasMaterial);
+  }
+  if (hasFilter) {
+    Check(!arm,"application screen: choose one of field_solver input and AMPS_SCREEN_SPATIAL_FILTER");
     if (filterSelection.kind==SF::Kind::FullPeriodic) filterArm="combined";
     else if (BoundedBody()) filterArm="bounded-body";
     else if (PlaneSeam()) filterArm=std::string("seam-")+SF::Library::AxisName(filterSelection.axis);
@@ -1995,7 +1997,7 @@ int Run(int argc,char** argv) {
     closurePush.resize(12*modes.size());
   }
   if (SignedWind::enabled)
-    Check(bool(input>>SignedWind::level) && angle==45 && !hasInput && !combinedFilter,
+    Check(bool(input>>SignedWind::level) && angle==45 && !hasFilter && !hasMaterial && !combinedFilter,
           "signed wind: expected signed level and unfiltered 45-degree packet");
   input>>std::ws;
   Check(input.eof(),"application screen: extra input");
@@ -2059,7 +2061,7 @@ int Run(int argc,char** argv) {
         "SW-1: quiet CIC requires an unseeded periodic uniform plasma");
   quietCIC=quiet==1;
 #ifdef AMPS_SW1_PURE_ORBIT
-  Check(fullOrbitElectrons && (!hasInput || (hasMaterial && !combinedFilter)) && !quietCIC,"SW-1: pure build requires native full-orbit control");
+  Check(fullOrbitElectrons && (!hasFilter || (hasMaterial && !combinedFilter)) && !quietCIC,"SW-1: pure build requires native full-orbit control");
 #else
   PIC::GYROKINETIC::SetGuidingCenterSpecies(species[0],!fullOrbitElectrons);
   PIC::GYROKINETIC::SetGuidingCenterSpecies(species[1],false);
@@ -2141,7 +2143,7 @@ int Run(int argc,char** argv) {
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
   FS::LinearSolverSettings.MaxRestarts=3;
   FS::LinearSolverSettings.Tol=1e-12;
-  FS::LinearSolverSettings.MaxIterPerCall=200;
+  // Inherit the production iteration budget or the runtime linear_solver block.
   // SingleGlobalTimeStep stores the common step in slot zero, which is
   // independent of the compiled order of the electron and proton IDs.
   Check(FS::corrCoeff==0 && FS::LightSpeed==1 && PIC::ParticleWeightTimeStep::GlobalTimeStep[0]==dt,
@@ -2261,7 +2263,7 @@ int Run(int argc,char** argv) {
       // The step-zero diagnostic samples the prescribed raw fields. The
       // first production deposit initializes both filtered B levels and
       // E^n before any enabled gather or affine response can use them.
-      if ((combinedFilter || hasInput) && step==1) {
+      if ((combinedFilter || hasFilter) && step==1) {
         if (filterArm=="interior-box")
           FS::SpatialFilter::EnableInteriorMatched(interiorGuard,exclusionMin.data(),exclusionMax.data());
         else if (filterArm=="interior") FS::SpatialFilter::EnableInteriorMatched(interiorGuard);

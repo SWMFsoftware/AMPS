@@ -29,6 +29,15 @@ the MPI selector fix. The later coupled and warm trials still
 determine whether the change is appropriate for a planetary wake.
 [Implementation status](../gyro/STATUS.md#full-orbit-configuration-guards-and-cold-transported-current-verification) · [Reproducible current equations and tests](FULL_ORBIT_CHARGE_TRANSPORT.md)
 
+**Full-box cold-edge return, 7 December 2026.** The laboratory-reference sweep
+ran at G=8 and 16 on one and four ranks. All 320 solves met the independent
+residual bound. Only G=8 moving passed the full card. G=16 moving missed the
+0.2% quadrature budget (0.2098%). G=16 rest improved from about 5.45% to 1.55%
+at the edge, above the 1% bound. G=32 exceeded the cluster allocation.
+Priority 1 stays open. Complete and test the original ECSIM work packages,
+including the resolution-change gates, before starting Moon or Enceladus
+experiments. [Verification report](../../../test_output/gc_pic/p1-return-verify.9pC9h7vB/README.md) · [Frozen card](../../../test/srcGCUniformOscillation/FO_WIND_AND_FINE_EDGE.md)
+
 ### Candidate algorithms
 
 `ComovingCurrent::Prepare` reduces charged-marker mass $m_g$ and laboratory momentum $\mathbf p_g$ at each corner, forms $\mathbf u_g=\mathbf p_g/m_g$, then applies a separable binomial smoother $F$ with strides 1, 2, 1, 2, 1 along each axis. The prepared current uses the smoothed velocity gathered back to particles, their individual magnetic rotations, an additional single-stride smoothing $S_1$ of the peculiar current, and the *full* consistent mass response. Keep all those operations, their order and units fixed while varying the velocity estimate. The strict comoving mode stops at exactly zero deposited mass. The zero-filled reference assigns zero raw velocity there before smoothing. [AMPS prepare and signed work](comoving_current.cpp)

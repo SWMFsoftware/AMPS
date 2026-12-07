@@ -517,6 +517,7 @@
 
 //contains routines that are used when AMPS is used in a 'particle tracker' mode
 
+#include <vector>
 #include "pic.h"
 
 // Byte offset of the cParticleData record inside each particle's raw data buffer.
@@ -1107,7 +1108,7 @@ void PIC::ParticleTracker::OutputTrajectory(const char *fname) {
 
   //save a temporary file that contains the trajectory information of the particles that are currently in the system
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node;
-  long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_],ptr;
+  long int ptr;
   long int i,j,k;
   PIC::ParticleBuffer::byte *ParticleData;
   cParticleData ParticleTrajectoryRecord;
@@ -1124,7 +1125,7 @@ void PIC::ParticleTracker::OutputTrajectory(const char *fname) {
 
   //calculate the number of the particles that will be placed into the list
   for (node=PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::Mesh::mesh->ThisThread];node!=NULL;node=node->nextNodeThisThread) if (node->block!=NULL) {
-    memcpy(FirstCellParticleTable,node->block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+    const long int* FirstCellParticleTable=node->block->FirstCellParticleTable;
 
     for (k=0;k<_BLOCK_CELLS_Z_;k++) {
       for (j=0;j<_BLOCK_CELLS_Y_;j++)  {
@@ -1151,7 +1152,7 @@ void PIC::ParticleTracker::OutputTrajectory(const char *fname) {
 
   //save the list
   for (node=PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::Mesh::mesh->ThisThread];node!=NULL;node=node->nextNodeThisThread) if (node->block!=NULL) {
-    memcpy(FirstCellParticleTable,node->block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+    const long int* FirstCellParticleTable=node->block->FirstCellParticleTable;
 
     for (k=0;k<_BLOCK_CELLS_Z_;k++) {
       for (j=0;j<_BLOCK_CELLS_Y_;j++)  {
@@ -1952,9 +1953,7 @@ void PIC::ParticleTracker::SetDefaultParticleTrackingFlag(void* StartNodeVoid) {
 
   //reset the particles
   if (StartNode->block!=NULL) {
-    long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-
-    memcpy(FirstCellParticleTable,StartNode->block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+    const long int* FirstCellParticleTable=StartNode->block->FirstCellParticleTable;
 
     for (k=0;k<_BLOCK_CELLS_Z_;k++) for (j=0;j<_BLOCK_CELLS_Y_;j++)  for (i=0;i<_BLOCK_CELLS_X_;i++)  {
       ptr=FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)];
@@ -2059,9 +2058,9 @@ void PIC::ParticleTracker::ApplyTrajectoryTrackingCondition(void* StartNodeVoid)
 
   //reset the particles
   if (StartNode->block!=NULL) {
-    long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-
-    memcpy(FirstCellParticleTable,StartNode->block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+    // Keep the block-entry snapshot across application-supplied tracking callbacks.
+    const long int* heads=StartNode->block->FirstCellParticleTable;
+    const std::vector<long int> FirstCellParticleTable(heads,heads+(std::size_t{_BLOCK_CELLS_X_} * _BLOCK_CELLS_Y_ * _BLOCK_CELLS_Z_));
 
     for (k=0;k<_BLOCK_CELLS_Z_;k++) for (j=0;j<_BLOCK_CELLS_Y_;j++)  for (i=0;i<_BLOCK_CELLS_X_;i++)  {
       ptr=FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)];

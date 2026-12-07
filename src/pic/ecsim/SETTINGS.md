@@ -146,7 +146,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | Which species are GC | driver: `PIC::GYROKINETIC::SetGuidingCenterSpecies` | in a GC build: the electron species |
 | GC polarization term | driver: `PIC::GYROKINETIC::Implicit::PolarizationEnabled` | `true` |
 | θ | driver: `ECSIM::theta` | 0.5 |
-| Linear solver (tolerance, iterations, restarts, preconditioner, residual policy) | driver: `ECSIM::LinearSolverSettings` | GMRES, 1e-6, 200, 0, none, report |
+| Linear solver (tolerance, iterations, restarts, preconditioner, residual policy) | runtime `linear_solver: ecsim` or driver `ECSIM::LinearSolverSettings` | GMRES, 1e-6, 30, 0, none, report |
 | div E correction | driver: `ECSIM::DoDivECorrection`. **FLUID coupler only**; it stops any other run | `false` |
 | Permission for GC with ECSIM | driver: `ECSIM::AllowExperimentalGuidingCenterCoupling`, or environment `AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1` | not allowed |
 | Spatial filter | driver: `ECSIM::SpatialFilter::Configure`; a run-time file only if the driver reads one | `off` |
@@ -819,7 +819,7 @@ Set these before the first `PIC::TimeStep()` and do not change them afterwards:
 |---|---|---|
 | `ECSIM::theta` | 0.5 | implicitness. With GC species it must lie in [1/2, 1]; the spatial filter requires 0.5 |
 | `ECSIM::LinearSolverSettings.Tol` | −1, meaning `PIC::CPLR::FLUID::EFieldTol` = 1e-6 | relative GMRES tolerance. An active filter caps it at 9e-13 |
-| `ECSIM::LinearSolverSettings.MaxIterPerCall` | −1, meaning `EFieldIter` = 200 | iterations per GMRES call |
+| `ECSIM::LinearSolverSettings.MaxIterPerCall` | −1, inheriting `EFieldIter` (default 30) | iterations per GMRES call |
 | `ECSIM::LinearSolverSettings.MaxRestarts` | 0 | extra GMRES calls (iterative refinement) |
 | `ECSIM::LinearSolverSettings.Preconditioner` | `None` | `BlockJacobiMass` uses the local mass response and `BlockJacobiFull` uses the full diagonal block. The SW-1 driver selects `BlockJacobiMass`. Its iteration cost depends on loading and on the relative sizes of the mass and curl terms. Compare against `None` at the same true-residual target for a new application |
 | `ECSIM::LinearSolverSettings.ResidualPolicy` | `Report` | `Warn` prints, `Error` stops when a solve ends above `Tol` |
@@ -834,7 +834,7 @@ Set these before the first `PIC::TimeStep()` and do not change them afterwards:
   The periodic build selects this behaviour automatically, including with `DoDivECorrection=false`.
   `DoDivECorrection` controls the separate correction of particle positions. [Charge implementation](../pic_field_solver_ecsim.cpp)
 - **Complete GC example.** The SW-1 driver (`application_screen.h:1668-1679`) uses θ = 0.5, no div E correction,
-  `BlockJacobiMass`, policy `Error`, 3 restarts, tolerance 1e-12 and 200 iterations per call.
+  `BlockJacobiMass`, policy `Error`, 3 restarts, tolerance 1e-12 and the configured iteration budget (default 30).
 
 ### 7.12 Between time steps
 
@@ -1913,3 +1913,40 @@ layer boxes and their budgets. Both the global and each layer's 5% relative
 ceiling and absolute ceiling apply. Missing physical error allocations limit
 interpretation to numerical exposure and measured differences. Reachable-part-only
 correction is disabled. [Projection](../../../test/srcGCUniformOscillation/FO_GAUSS_PROJECTION.md) · [Routing and admission](../../../test/srcGCUniformOscillation/FO_GAUSS_RELOCATION.md) · [Time and grid pairs](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)
+
+## Setting the GMRES iteration budget
+
+The production electric-field solve defaults to **30 iterations per GMRES call**. To use 60, save the following in `solver.in` and pass it to a runtime-input-aware application. This changes the Krylov dimension of the initial solve for `A x = b` and of each enabled refinement solve for `A δx = b − A x`. A call can finish earlier. AMPS recomputes the true residual after each call. The tolerance, preconditioner, and maximum number of restarts are independent settings. General production defaults allow zero restarts and record the residual in `LinearSolverReport`. The cold-edge driver allows three restarts and checks the final residual independently.
+
+```text
+#begin linear_solver: ecsim
+  max_iter_per_call = 60
+#end linear_solver
+```
+
+The SW-1 executable accepts `./amps -i solver.in` alongside its usual `application-screen.params`. The block also works inside a named SW-1 case. For a cold G=1 full-box build, use `./amps --fo-loading-refinement taper rest 1 1 4 16 -i solver.in`. Both paths use the generic AMPS grammar, including relative includes and duplicate-key checks. Rank zero validates the positive decimal integer and broadcasts the choice before the first solve. The backend uses signed integers for its `nKrylov+2` workspace dimension. Practical limits depend on available memory.
+
+Applications that own a standalone solver file can call `ECSIM::SolverConfig::ConfigureLinearSolverFromFile(path)` collectively after MPI initialization. An application that already parses a combined runtime document can dispatch its resolved block to `SolverConfig::ParseLinearSolverBlock` and distribute the validated value. Direct API callers set `ECSIM::LinearSolverSettings.MaxIterPerCall` before the first solve. The runtime file sets that same API field. A later explicit assignment by an application takes precedence.
+
+For traditional AMPS **build decks**, place `ECSIMMaxIterPerCall=60` in `#General` and configure and rebuild. This sets the initial shared `PIC::CPLR::FLUID::EFieldIter`. A coupled run can set that shared value at startup with `#EFIELDSOLVER` in `PARAM.in`. The optional legacy FLUID divergence-correction Poisson solve also reads this shared budget. The standalone runtime block overrides the **Maxwell** budget only. An explicit `MaxIterPerCall` in a frozen verification driver retains that driver's budget. Check the effective cap in `LinearSolverReport.MaxIterPerCall` or, on the SW-1 and refinement drivers, in the first-solve settings line.
+
+## Full-box cold-edge refinement driver
+
+The `--fo-loading-refinement` driver uses the selected physical timestep and
+the full-orbit field and particle operators. Its GMRES tolerance is
+`5e-13`, with at most three restarts. All meshes now inherit the production
+30-iteration budget unless explicitly configured. The returned cluster
+campaign used 200 for G=8 and 30 for G=16. Use 200 explicitly to reproduce
+the historical G=8 setting. Every reported step must satisfy the independent
+`||b-Ax||/||b|| <= 1e-12` certificate.
+
+The launcher records the wall-time allowance in seconds in each new case
+manifest. Full G=16 and finer cases receive 21,600 s, full G=8 receives
+7,200 s, and tiles and smaller grids receive 1,800 s. Wall time includes
+matrix setup. The largest blocks also require heap space for particle and
+field scratch and adequate memory for the three matrix rows at every
+corner. On the returned G=16 fixture a single block contained 256 × 64 × 64
+cells. Its former list of 64-bit particle heads alone occupied an 8 MiB
+stack. The production mover now clears empty lists in place and puts the
+worker's gather buffers and required snapshots on the heap.
+[Refinement card](../../../test/srcGCUniformOscillation/FO_WIND_AND_FINE_EDGE.md) · [Cluster and local verification](../../../test_output/gc_pic/p1-return-verify.9pC9h7vB/README.md)

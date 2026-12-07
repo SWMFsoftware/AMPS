@@ -46,7 +46,10 @@ double PIC::CPLR::FLUID::dt  = 0;
 
 // #EFIELDSOLVER
 double PIC::CPLR::FLUID::EFieldTol = 1.0e-6;
-double PIC::CPLR::FLUID::EFieldIter = 200;
+// Default shared by the Maxwell solve and the legacy FLUID Poisson solve.
+// #EFIELDSOLVER can replace it. The standalone linear_solver: ecsim block
+// instead sets the per-call Maxwell control, leaving the Poisson input alone.
+double PIC::CPLR::FLUID::EFieldIter = 30;
 
 void PIC::CPLR::FLUID::ConvertMpiCommunicatorFortran2C(signed int* iComm,signed int* iProc,signed int* nProc) {
   MPI_GLOBAL_COMMUNICATOR=MPI_Comm_f2c(*iComm);

@@ -1,6 +1,7 @@
 //$Id$
 //the restart procedures of AMPS
 
+#include <memory>
 #include "pic.h"
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
 #include "ecsim/gc_inlet.h"
@@ -436,12 +437,13 @@ int PIC::Restart::SaveParticleDataBlock(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* 
 
       //determine the number of the model particle in the each cell of the block
       int nTotalParticleNumber=0;
-      int ParticleNumberTable[_BLOCK_CELLS_X_][_BLOCK_CELLS_Y_][_BLOCK_CELLS_Z_];
-      long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-
       if (node->block!=NULL) {
+        // The file stores contiguous counts in [i][j][k] order (k fastest).
+        // Keep this layout irrespective of block dimensions or process stack size.
+        using CountPlane=int[_BLOCK_CELLS_Y_][_BLOCK_CELLS_Z_];
+        std::unique_ptr<CountPlane[]> ParticleNumberTable(new CountPlane[_BLOCK_CELLS_X_]);
         nSavedBlocks++;
-        memcpy(FirstCellParticleTable,node->block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+        const long int* FirstCellParticleTable=node->block->FirstCellParticleTable;
 
         for (i=0;i<_BLOCK_CELLS_X_;i++) for (j=0;j<_BLOCK_CELLS_Y_;j++) for (k=0;k<_BLOCK_CELLS_Z_;k++) {
           ParticleNumberTable[i][j][k]=0;
@@ -642,9 +644,11 @@ int PIC::Restart::ReadParticleDataBlock(FILE* fRestart,int &nReadBlocks,int &nRe
 
   // Read the concatenated per-rank block records. In local-weight mode even
   // empty blocks have a record because their associated state is physical.
+  // Reuse the on-disk count layout for every record, including skipped remote blocks.
+  using CountPlane=int[_BLOCK_CELLS_Y_][_BLOCK_CELLS_Z_];
+  std::unique_ptr<CountPlane[]> ParticleNumberTable(new CountPlane[_BLOCK_CELLS_X_]);
   while ((!feof(fRestart))&&(nReadBytes<st_size)) {
     int nTotalParticleNumber=0;
-    int ParticleNumberTable[_BLOCK_CELLS_X_][_BLOCK_CELLS_Y_][_BLOCK_CELLS_Z_];
     long int *FirstCellParticleTable;
     cAMRnodeID NodeId;
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* Node;
@@ -905,11 +909,10 @@ void PIC::Restart::GetParticleDataBlockCheckSum(cTreeNodeAMR<PIC::Mesh::cDataBlo
     if (node->Thread==PIC::ThisThread) {
       int i,j,k;
       long int ptr;
-      long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
       char tempParticleData[PIC::ParticleBuffer::ParticleDataLength];
 
       if (node->block!=NULL) {
-        memcpy(FirstCellParticleTable,node->block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+        const long int* FirstCellParticleTable=node->block->FirstCellParticleTable;
 
         for (i=0;i<_BLOCK_CELLS_X_;i++) for (j=0;j<_BLOCK_CELLS_Y_;j++) for (k=0;k<_BLOCK_CELLS_Z_;k++) {
           ptr=FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)];
@@ -987,12 +990,15 @@ void CheckScope(const std::string& directory) {
     exit(__LINE__,__FILE__,"ECSIM_RESTART_UNSUPPORTED_CONFIGURATION");
 }
 
-std::uint64_t Config() {
+std::uint64_t Config(int capIdentity=LinearSolverSettings.EffectiveMaxIterPerCall()) {
+  // Changing the Krylov dimension can change the returned field and every
+  // later particle push. Fingerprint the effective dimension so a deck
+  // fallback and an explicit request for the same solve can interoperate.
   auto identity=PF::LayoutIdentity({DIM,_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_,
       _PIC_BC__PERIODIC_MODE_,_PIC_ECSIM_MODE_,_PIC_STENCIL_NUMBER_,
       _PIC_FIELD_SOLVER_B_MODE_,_PIC_FIELD_SOLVER_INPUT_UNIT_,_SIMULATION_PARTICLE_WEIGHT_MODE_,
       static_cast<unsigned>(BoundedFullOrbitFields::enabled),Bits(theta),Bits(corrCoeff),Bits(LightSpeed),Bits(E_conv),Bits(B_conv),Bits(length_conv),
-      Bits(LinearSolverSettings.Tol),static_cast<unsigned>(LinearSolverSettings.MaxIterPerCall),
+      Bits(LinearSolverSettings.Tol),static_cast<unsigned>(capIdentity),
       static_cast<unsigned>(LinearSolverSettings.MaxRestarts),static_cast<unsigned>(LinearSolverSettings.Preconditioner),
       static_cast<unsigned>(LinearSolverSettings.ResidualPolicy),SamplingRestartLayoutIdentity(),ParticleRestartLayoutIdentity()});
   // The free-charge absorption policy and dielectric constant affect the
@@ -1105,10 +1111,16 @@ long Restore(const std::string& directory,std::uint64_t driverIdentity) {
   Words w{};
   for (unsigned i=0;i<w.size();++i) w[i]=PF::Get64(&payload[8*i]);
   const auto meshID=Mesh::mesh->getMeshSignature();
+  // Old standalone descriptors stored -1 for an inherited budget and could
+  // not distinguish custom FLUID values. Read that legacy encoding only at
+  // the historical standalone default of 200. New writers always store a
+  // hash of the resolved value, even when the application inherits 200.
+  const bool configMatches=w[ConfigID]==Config() ||
+      (LinearSolverSettings.EffectiveMaxIterPerCall()==200 && w[ConfigID]==Config(-1));
   if (w[Schema]!=schemaVersion || w[Completed]!=1 || w[Step]==0 ||
       w[Step]>static_cast<unsigned long>(std::numeric_limits<long>::max()) ||
       w[Slot]>1 || w[Interval]!=Bits(dtTotal) || w[PhysicalTime]!=Bits(w[Step]*dtTotal) ||
-      w[MeshID]!=meshID || w[ConfigID]!=Config() || w[DriverID]!=driverIdentity)
+      w[MeshID]!=meshID || !configMatches || w[DriverID]!=driverIdentity)
     exit(__LINE__,__FILE__,"ECSIM_RESTART_INCOMPATIBLE_DESCRIPTOR");
   const std::string fields=directory+"/fields",particles=directory+"/particles";
   Words members{};

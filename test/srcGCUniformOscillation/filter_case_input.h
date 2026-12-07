@@ -3,6 +3,7 @@
 // A named SW-1 case owns the sphere geometry selection independently of both.
 #pragma once
 #include "ecsim/filter_input.h"
+#include "ecsim/linear_solver_input.h"
 #include "ecsim/sphere_material_input.h"
 
 namespace ApplicationScreen {
@@ -10,9 +11,9 @@ namespace SF=PIC::FieldSolver::Electromagnetic::ECSIM::SpatialFilter;
 namespace SphereInput=PIC::FieldSolver::Electromagnetic::ECSIM::SphereMaterial;
 
 inline bool ReadScreenInput(const std::string& path,const std::string& name,
-                            SF::Settings& filterSelection,bool& hasMaterial) {
+                            SF::Settings& filterSelection,bool& hasFilter,bool& hasMaterial) {
   namespace In=AMPS::Input;
-  int wire[5]{}; // filter, seam axis, named geometry, material block, particle policy
+  int wire[7]{}; // filter, axis, sphere, material, particle policy, GMRES cap, filter block
   SphereInput::Settings material;
   int valid=1;
   if (PIC::ThisThread==0) {
@@ -37,7 +38,12 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
     if (status.ok() && options->blocks.empty()) status=In::Status::Error(path+": expected an ECSIM or sphere material block");
     for (const auto& child:options->blocks) {
       if (!status.ok()) break;
-      if (child.Label()=="field_solver: ecsim") status=SF::ParseBlock(child,filterSelection);
+      if (child.Label()=="field_solver: ecsim") {
+        status=SF::ParseBlock(child,filterSelection);
+        wire[6]=1;
+      }
+      else if (child.Label()=="linear_solver: ecsim")
+        status=PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig::ParseLinearSolverBlock(child,wire[5]);
       else if (child.Label()=="material: sphere") {
         status=SphereInput::ParseBlock(child,material);
         wire[3]=1;
@@ -56,7 +62,9 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
   }
   MPI_Bcast(&valid,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   if (!valid) exit(__LINE__,__FILE__,"application screen: invalid runtime input");
-  MPI_Bcast(wire,5,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,7,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (wire[5]>0) PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverSettings.MaxIterPerCall=wire[5];
+  hasFilter=wire[6]!=0;
   filterSelection={static_cast<SF::Kind>(wire[0]),static_cast<SF::Axis>(wire[1])};
   hasMaterial=wire[3]!=0;
   if (hasMaterial) {

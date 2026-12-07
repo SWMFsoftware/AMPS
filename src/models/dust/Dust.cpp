@@ -1607,8 +1607,6 @@ void ElectricallyChargedDust::GrainVelocityGroup::AdjustParticleVelocityGroup() 
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node=PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::Mesh::mesh->ThisThread];
   PIC::Mesh::cDataBlockAMR *block;
 
-  long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-
   //sample the processor load
 //#if _PIC_DYNAMIC_LOAD_BALANCING_MODE_ == _PIC_DYNAMIC_LOAD_BALANCING_EXECUTION_TIME_
   double StartTime;
@@ -1617,7 +1615,7 @@ void ElectricallyChargedDust::GrainVelocityGroup::AdjustParticleVelocityGroup() 
   //move existing particles
 #if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
 //**************************  OpenMP + MPI + block's splitting *********************************
-#pragma omp parallel for schedule(dynamic,1) default (none) private (node,FirstCellParticleTable,block,StartTime)  \
+#pragma omp parallel for schedule(dynamic,1) default (none) private (node,block,StartTime)  \
   shared (PIC::DomainBlockDecomposition::BlockTable,PIC::DomainBlockDecomposition::nLocalBlocks,PIC::Mesh::mesh,ElectricallyChargedDust::GrainVelocityGroup::nGroups)
 #endif
   for (int nLocalNode=0;nLocalNode<PIC::DomainBlockDecomposition::nLocalBlocks;nLocalNode++) {
@@ -1631,7 +1629,9 @@ void ElectricallyChargedDust::GrainVelocityGroup::AdjustParticleVelocityGroup() 
     }
 
     block=node->block;
-    memcpy(FirstCellParticleTable,block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+    // Each worker owns this block. Changing a grain's species and weight
+    // does not relink it, so its cell heads can be read directly.
+    const long int* FirstCellParticleTable=block->FirstCellParticleTable;
 
     for (k=0;k<_BLOCK_CELLS_Z_;k++) {
        for (j=0;j<_BLOCK_CELLS_Y_;j++) {

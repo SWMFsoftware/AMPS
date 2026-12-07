@@ -527,6 +527,7 @@ ignored (`AMPS::Input::RequireOnlyBlocks`).
 | `run` | AMPS core / application | time stepping, stop condition, random seed; nested `restart` |
 | `mesh` | AMPS core mesh / application | AMR levels and cell sizes; nested `domain`, `field_line`, `refinement: NAME`, `active_region`, `memory` |
 | `field_solver: ecsim` | ECSIM spatial-filter library | `filter` and, for the flat seam, its Cartesian `seam_axis` |
+| `linear_solver: ecsim` | ECSIM electric-field GMRES | `max_iter_per_call = 60` sets a positive decimal iteration budget per call. The production default is 30. SW-1 and the cold-refinement driver accept this block with `-i FILE`. [Solver settings](pic/ecsim/SETTINGS.md#setting-the-gmres-iteration-budget) |
 | `material: sphere` | ECSIM sphere material and particle interaction | Dimensionless `relative_permittivity` (default 1) and `particle_boundary` with values `absorb` (default) or `ambipolar`. The homogeneous Maxwell solver requires unity. |
 | `species` | AMPS core | runtime settings of compiled species (e.g. statistical weight) |
 | `body: NAME` | core or the planet/moon model | internal bodies (radius, surface model, boundary condition) |

@@ -2053,6 +2053,19 @@ sub ReadGeneralBlock {
 
     }
 
+    # Build-deck fallback for applications which use the traditional .input
+    # path. Legacy EFieldIter is also used by the FLUID Poisson solve. A
+    # runtime linear_solver: ecsim block overrides only the Maxwell solve.
+    elsif ($InputLine eq "ECSIMMAXITERPERCALL") {
+      my ($cap) = $line =~ /^\s*ECSIMMaxIterPerCall\s*=\s*([0-9]+)\s*(?:!.*)?$/i;
+      # Emit decimal even for e.g. 0030. GMRES allocates nKrylov+2 columns
+      # in the backend's signed 32-bit index type.
+      $cap =~ s/^0+(?=[0-9])// if defined $cap;
+      die "ECSIMMaxIterPerCall requires an integer from 1 to 2147483645 at $FileName:$InputFileLineNumber\n"
+        unless defined $cap && length($cap)<=10 && $cap>=1 && $cap<=2147483645;
+      ampsConfigLib::ChangeValueOfVariable("double PIC::CPLR::FLUID::EFieldIter",$cap,"pic/pic_fluid.cpp");
+    }
+
     ## Div E correction factor
     elsif ($InputLine eq "CORRECTIONFACTORDIVE") {
       ($InputLine,$InputComment)=split(' ',$InputComment,2);

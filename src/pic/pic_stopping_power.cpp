@@ -141,34 +141,6 @@ void PIC::MolecularCollisions::StoppingPowerModel::Interpolate(PIC::Mesh::cDataC
 void PIC::MolecularCollisions::StoppingPowerModel::ModelProcessor() {
   int i,j,k,thread,LocalCellNumber;
 
-  //the table of increments for accessing the cells in the block
-  static bool initTableFlag=false;
-  static int centerNodeIndexTable_Glabal[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-  static int nTotalCenterNodes=-1;
-
-  if (initTableFlag==false) {
-    //init thr center node table
-    nTotalCenterNodes=0,initTableFlag=true;
-
-#if DIM == 3
-    for (k=0;k<_BLOCK_CELLS_Z_;k++) for (j=0;j<_BLOCK_CELLS_Y_;j++) for (i=0;i<_BLOCK_CELLS_X_;i++) {
-      centerNodeIndexTable_Glabal[nTotalCenterNodes++]=_getCenterNodeLocalNumber(i,j,k);
-    }
-#elif DIM == 2
-    for (j=0;j<_BLOCK_CELLS_Y_;j++) for (i=0;i<_BLOCK_CELLS_X_;i++) {
-      centerNodeIndexTable_Glabal[nTotalCenterNodes++]=_getCenterNodeLocalNumber(i,j,k);
-    }
-#elif DIM == 1
-    for (i=0;i<_BLOCK_CELLS_X_;i++) {
-      centerNodeIndexTable_Glabal[nTotalCenterNodes++]=_getCenterNodeLocalNumber(i,j,k);
-    }
-#endif
-  }
-
-  int centerNodeIndexTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-
-  memcpy(centerNodeIndexTable,centerNodeIndexTable_Glabal,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(int));
-
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node=PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::Mesh::mesh->ThisThread];
   PIC::Mesh::cDataCenterNode *cell;
 
@@ -192,7 +164,7 @@ void PIC::MolecularCollisions::StoppingPowerModel::ModelProcessor() {
       node,cell,modelParticle,modelParticleData, \
       block,thread) \
      \
-    shared(PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRate,PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRateOffset,centerNodeIndexTable_Glabal,nTotalCenterNodes,centerNodeIndexTable, \
+    shared(PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRate,PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRateOffset, \
       PIC::DomainBlockDecomposition::nLocalBlocks,PIC::DomainBlockDecomposition::BlockTable,PIC::Mesh::mesh, \
       PIC::Mesh::collectingCellSampleDataPointerOffset, \
       PIC::MolecularCollisions::BackgroundAtmosphere::LocalEnergyTransferRateSamplingOffset)
@@ -201,7 +173,7 @@ void PIC::MolecularCollisions::StoppingPowerModel::ModelProcessor() {
       node,cell,modelParticle,modelParticleData, block, \
       thread) \
      \
-    shared(PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRate,PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRateOffset,centerNodeIndexTable_Glabal,nTotalCenterNodes,centerNodeIndexTable, \
+    shared(PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRate,PIC::MolecularCollisions::StoppingPowerModel::TotalModelParticleEnergyLossRateOffset, \
       PIC::DomainBlockDecomposition::nLocalBlocks,PIC::DomainBlockDecomposition::BlockTable,PIC::Mesh::mesh, \
       PIC::Mesh::collectingCellSampleDataPointerOffset, \
       PIC::MolecularCollisions::BackgroundAtmosphere::LocalEnergyTransferRateSamplingOffset)

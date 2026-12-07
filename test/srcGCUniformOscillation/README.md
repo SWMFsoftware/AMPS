@@ -2591,6 +2591,22 @@ done
 
 The score retains the original continuum point and complex fundamental at the same physical planes and times in both domains. It compares the two signed trajectories corner by corner, propagates the numerical uncertainty in the reference, and reports missing full-box configurations separately. The full box contains `(32g)(8g)^2` physical corners at grid factor `g`; three allocated rows of 11,952 bytes per corner already require 280.125 GiB at `g=16` and 2,241 GiB at `g=32`. Allow additional memory for periodic images, particle storage and communication when sizing cluster jobs. [Campaign results](../../test_output/gc_pic/fo-priority1.u6V0r3z8/README.md)
 
+The 7 December full-box return covers G=8 and 16. The returned G=8 runs used 200 GMRES iterations per call and G=16 used 30.
+The current driver defaults to 30 for all grids. To reproduce an old cap, pass
+`-i solver.in` after the refinement arguments or set the build-deck default.
+The launcher allows six hours for a G=16 full box. [Runtime input example](../../src/pic/ecsim/SETTINGS.md#setting-the-gmres-iteration-budget)
+Use the same `fo_fine_resolution.py score` command on the returned `results/cold`
+directory and the original handoff containing `reference/`. The exit code
+is 1 for this return. All trajectories completed at both sizes, but only
+the G=8 moving configuration passed all spatial and quadrature checks.
+[Independent re-score and build checks](../../test_output/gc_pic/p1-return-verify.9pC9h7vB/README.md)
+
+
+To rerun the linked input regression, set `AMPS_FO_GRID1_BINARY` to the
+absolute path of a default G=1 full-box executable and run
+`/usr/bin/python3 -B -m unittest discover -s test/srcGCUniformOscillation/oracle -p test_fo_loading_refinement.py -v`.
+The test checks the actual GMRES matvec count and residual on one and four ranks with the default budget and with a runtime cap of two.
+
 The December transfer archive contains the three pinned source snapshots, numerical references, frozen decks and build/array instructions. The unpack and build helpers verify source and input hashes. Use a fresh private directory per compiled grid. [Cluster instructions](../../test_output/gc_pic/fo-priority1.u6V0r3z8/CLUSTER.md) · [Transfer archive](../../test_output/gc_pic/fo-priority1.u6V0r3z8/cluster-handoff.tar.gz)
 
 ### Local full-orbit solver development

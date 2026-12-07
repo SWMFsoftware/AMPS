@@ -1,17 +1,38 @@
 """Numerical controls for the full-orbit continuum refinement fixture."""
+import json
+import os
+import re
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
 from fo_continuum_reference import initial, loading, rhs
 from fo_fine_resolution import compare_domains, cases as fine_cases
 from fo_warm_comparison import snapshot_energy_change
-from run_fo_loading_refinement import cases, errors, prepare_deck
+from run_fo_loading_refinement import cases, errors, launch, prepare_deck
 
 
 class LoadingControls(unittest.TestCase):
+    def test_timeout_matches_recorded_mesh_budget(self):
+        # Exercise the same dispatch as the cluster array without allocating
+        # its matrix. A stopped job remains an infrastructure ERROR.
+        with TemporaryDirectory() as temporary:
+            for grid,tile,seconds in ((4,False,1800),(8,False,7200),
+                                      (16,False,21600),(32,False,21600),(16,True,1800)):
+                with self.subTest(grid=grid,tile=tile):
+                    directory=Path(temporary)/f'{grid}-{tile}'
+                    case=(grid,4,32,1,'taper','rest','laboratory',1)
+                    expired=subprocess.TimeoutExpired('mpiexec',seconds)
+                    with patch('run_fo_loading_refinement.subprocess.run',side_effect=expired) as run:
+                        self.assertEqual(launch('amps',directory,case,'mpiexec','build','card',tile=tile),'ERROR')
+                    self.assertEqual(run.call_args.kwargs['timeout'],seconds)
+                    manifest=json.loads((directory/'manifest.json').read_text())
+                    self.assertEqual(manifest['timeout_seconds'],seconds)
+
     def test_warm_signed_energy_includes_motional_background(self):
         # In a single h=2 cell, B0=3 zhat, U=1/4 xhat gives E0=3/4 yhat.
         # For dE_y=+1/2 and dB_z=-1 the change in E²+B² is 1-5=-4.
@@ -122,6 +143,44 @@ class LoadingControls(unittest.TestCase):
         self.assertEqual(len(study),104)
         self.assertTrue(all((g,4,16,4,'taper','moving','advective',1) in study for g in (1,2,4)))
         self.assertTrue(all((1,t,16,4,'taper','moving','laboratory',1) in study for t in (1,2,4)))
+
+
+@unittest.skipUnless(os.environ.get('AMPS_FO_GRID1_BINARY'), 'requires the linked full-box G=1 executable')
+class LinkedGmresBudget(unittest.TestCase):
+    def test_runtime_cap_changes_the_actual_krylov_calls(self):
+        binary=Path(os.environ['AMPS_FO_GRID1_BINARY']).resolve()
+        env={key:value for key,value in os.environ.items() if not key.startswith('AMPS_SCREEN_')}
+        env.update(AMPS_SCREEN_CURRENT_ESTIMATOR='laboratory',OMP_NUM_THREADS='1')
+        # Compare the same physical charge perturbation on the same binary.
+        # The production wrapper prints the actual matvec count after each
+        # call. The fixture independently bounds ||b-Ax|| on every step.
+        with TemporaryDirectory() as tmp:
+            for ranks in (1,4):
+                for cap in (30,2):
+                    with self.subTest(ranks=ranks,cap=cap):
+                        path=Path(tmp)/f'r{ranks}-c{cap}'
+                        path.mkdir()
+                        args=['mpiexec','-n',str(ranks),str(binary),'--fo-loading-refinement',
+                              'taper','rest','1','1','4','16']
+                        if cap==2:
+                            (path/'solver.in').write_text('#begin linear_solver: ecsim\nmax_iter_per_call = 2\n#end linear_solver\n')
+                            args.extend(['-i','solver.in'])
+                        run=subprocess.run(args,cwd=path,env=env,stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT,text=True,timeout=120)
+                        self.assertEqual(run.returncode,0,run.stdout[-3000:])
+                        self.assertIn(f'MaxIterPerCall={cap} (',run.stdout)
+                        counts=list(map(int,re.findall(r'After nMatVec, Error, iError=\s+(\d+)',run.stdout)))
+                        self.assertTrue(counts)
+                        self.assertLessEqual(max(counts),cap)
+                        if cap==2:
+                            self.assertIn(cap,counts)
+                            self.assertGreater(len(counts),8)  # at least one refinement call
+                        else:
+                            self.assertGreater(max(counts),2)
+                        cert=[line.split() for line in run.stdout.splitlines() if line.startswith('FO_REFINE_SOLVE ')]
+                        self.assertEqual([int(row[1]) for row in cert],list(range(1,9)))
+                        for _,_,residual,rhs in cert:
+                            self.assertLessEqual(float(residual),1e-12*float(rhs))
 
 
 if __name__=='__main__':

@@ -1,4 +1,5 @@
 #include "sphere_material_input.h"
+#include "linear_solver_input.h"
 #include "../pic.h"
 #include "comoving_current.h"
 #include "magnetic_diffusion.h"
@@ -11,6 +12,26 @@
 #include <string>
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig {
+
+void ConfigureLinearSolverFromFile(const std::string& path) {
+  namespace In=AMPS::Input;
+  int cap=0; // A valid input is strictly positive on every rank.
+  if (ThisThread==0) {
+    In::Document document;
+    auto status=In::ParseFile(path,&document);
+    if (status.ok() && document.root.blocks.size()!=1)
+      status=In::Status::Error(path+": expected exactly one linear_solver: ecsim block");
+    if (status.ok()) status=ParseLinearSolverBlock(document.root.blocks.front(),cap);
+    if (!status.ok()) {
+      std::fprintf(stderr,"%s\n",status.message.c_str());
+      std::fflush(stderr);
+    }
+  }
+  MPI_Bcast(&cap,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (cap==0) exit(__LINE__,__FILE__,"ECSIM_INVALID_LINEAR_SOLVER_INPUT");
+  LinearSolverSettings.MaxIterPerCall=cap;
+}
+
 namespace {
 bool enabled=false;
 unsigned long long solveCount=0;

@@ -5,6 +5,8 @@
 //====================================================
 //the functions that controls the particle motion
 
+#include <algorithm>
+#include <memory>
 #include "pic.h"
 #include "ecsim/gc_magnetization.h"
 #include <cfloat>
@@ -806,14 +808,17 @@ void LapentaMultiThreadedMover(int this_thread_id,int thread_id_table_size) {
   chrono::high_resolution_clock::time_point start_time;
   PIC::Mesh::cDataBlockAMR *block;
 
-  double E_corner[(_TOTAL_BLOCK_CELLS_X_+1)*(_TOTAL_BLOCK_CELLS_Y_+1)*(_TOTAL_BLOCK_CELLS_Z_+1)*3];
-  double B_C[(_TOTAL_BLOCK_CELLS_X_+1)*(_TOTAL_BLOCK_CELLS_Y_+1)*(_TOTAL_BLOCK_CELLS_Z_+1)*3];
-  double B_corner[(_TOTAL_BLOCK_CELLS_X_+1)*(_TOTAL_BLOCK_CELLS_Y_+1)*(_TOTAL_BLOCK_CELLS_Z_+1)*3];
+  // Per-worker gather scratch. Each component still uses the existing corner
+  // stride (including ghosts); a fine block can exceed the host thread stack.
+  const std::size_t fieldEntries=std::size_t{_TOTAL_BLOCK_CELLS_X_+1} *
+      (_TOTAL_BLOCK_CELLS_Y_+1) * (_TOTAL_BLOCK_CELLS_Z_+1) * 3;
+  std::unique_ptr<double[]> E_corner(new double[fieldEntries]);
+  std::unique_ptr<double[]> B_C(new double[fieldEntries]);
 
   PIC::Mover::cLapentaInputData data;
 
-  data.E_Corner=E_corner;
-  data.B_C=B_C;
+  data.E_Corner=E_corner.get();
+  data.B_C=B_C.get();
   data.MolMass=MolMass;
   data.ElectricChargeTable=ElectricChargeTable;
   data.TimeStepTable=TimeStepTable;
@@ -852,8 +857,8 @@ void LapentaMultiThreadedMover(int this_thread_id,int thread_id_table_size) {
       if ((block=node->block)==NULL) continue;
 
 #if  _PIC_FIELD_SOLVER_MODE_==_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
-      PIC::Mover::SetBlock_E(E_corner,node,PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset);
-      PIC::Mover::SetBlock_B(B_C,node,PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset,PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset);
+      PIC::Mover::SetBlock_E(E_corner.get(),node,PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset);
+      PIC::Mover::SetBlock_B(B_C.get(),node,PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset,PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset);
 #endif
 
       for (int i=0;i<_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;i++) {
@@ -1601,42 +1606,10 @@ void PIC::Mover::MoveParticles() {
   }
 
 
-  //the table of increments for accessing the cells in the block
-  static bool initTableFlag=false;
-  static int centerNodeIndexTable_Glabal[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-  static int nTotalCenterNodes=-1;
-
-  if (initTableFlag==false) {
-    nTotalCenterNodes=0,initTableFlag=true;
-
-    switch (DIM) {
-    case 3:
-      for (k=0;k<_BLOCK_CELLS_Z_;k++) for (j=0;j<_BLOCK_CELLS_Y_;j++) for (i=0;i<_BLOCK_CELLS_X_;i++) {
-        centerNodeIndexTable_Glabal[nTotalCenterNodes++]=PIC::Mesh::mesh->getCenterNodeLocalNumber(i,j,k);
-      }
-
-      break;
-    case 2:
-      for (j=0;j<_BLOCK_CELLS_Y_;j++) for (i=0;i<_BLOCK_CELLS_X_;i++) {
-        centerNodeIndexTable_Glabal[nTotalCenterNodes++]=PIC::Mesh::mesh->getCenterNodeLocalNumber(i,j,k);
-      }
-
-      break;
-    case  1:
-      for (i=0;i<_BLOCK_CELLS_X_;i++) {
-        centerNodeIndexTable_Glabal[nTotalCenterNodes++]=PIC::Mesh::mesh->getCenterNodeLocalNumber(i,j,k);
-      }
-    }
-  }
-
-  int centerNodeIndexTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-
-  memcpy(centerNodeIndexTable,centerNodeIndexTable_Glabal,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(int));
-
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node=PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::Mesh::mesh->ThisThread];
   PIC::Mesh::cDataBlockAMR *block;
 
-  long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
+  constexpr std::size_t blockCells=std::size_t{_BLOCK_CELLS_X_} * _BLOCK_CELLS_Y_ * _BLOCK_CELLS_Z_;
 
 
   if  (_PIC_FIELD_SOLVER_MODE_==_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_) {
@@ -1922,7 +1895,8 @@ void PIC::Mover::MoveParticles() {
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node;
     PIC::Mesh::cDataBlockAMR *block;
     int i,j,k,s;
-    long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
+    // The push may change cell lists. Snapshot heads before processing a block.
+    std::unique_ptr<long int[]> FirstCellParticleTable(new long int[blockCells]);
     long int ParticleList,ptr;
     double LocalTimeStep;
 
@@ -1937,7 +1911,7 @@ void PIC::Mover::MoveParticles() {
 
       if ((block=node->block)==NULL) continue;
 
-      memcpy(FirstCellParticleTable,block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+      memcpy(FirstCellParticleTable.get(),block->FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
 
       for (k=0;k<_BLOCK_CELLS_Z_;k++) {
         for (j=0;j<_BLOCK_CELLS_Y_;j++) {
@@ -2120,7 +2094,7 @@ void PIC::Mover::MoveParticles() {
 
 #if _COMPILATION_MODE_ == _COMPILATION_MODE__MPI_
     memcpy(block->FirstCellParticleTable,block->tempParticleMovingListTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
-    memcpy(block->tempParticleMovingListTable,FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+    std::fill_n(block->tempParticleMovingListTable,blockCells,-1L);
 #endif
   };
 
@@ -2133,7 +2107,7 @@ void PIC::Mover::MoveParticles() {
     if (!block) return;
 
 #if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
-    memcpy(block->FirstCellParticleTable,FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+    std::fill_n(block->FirstCellParticleTable,blockCells,-1L);
 
     //link the lists created by each OpenMP threads
     long int FirstParticle,LastParticle=-1;
@@ -2222,18 +2196,7 @@ void PIC::Mover::MoveParticles() {
     }
   }
 
-  //update the particle lists (The connecting and local processors)
-  for (k=0;k<_BLOCK_CELLS_Z_;k++) {
-    for (j=0;j<_BLOCK_CELLS_Y_;j++) {
-      for (i=0;i<_BLOCK_CELLS_X_;i++) {
-
-        //LocalCellNumber=PIC::Mesh::mesh->getCenterNodeLocalNumber(i,j,k);
-
-        FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)]=-1;
-      }
-    }
-  }
-
+  // The list-update routines reset each destination head to the empty sentinel in place.
   //sparse update: only the blocks that hold the moved particles, when they are verified to hold all particles
   //(the update of any other block would copy an empty list over an empty list)
   if ((_COMPILATION_MODE_==_COMPILATION_MODE__MPI_)&&(SparseCollect==true)&&(SparseVerifyMovedToNodes(SparseMovedToNodes,SparseAllocationCounter)==true)) {

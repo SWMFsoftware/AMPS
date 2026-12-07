@@ -11084,7 +11084,7 @@ bool ProcessCell(int iCellIn,int jCellIn,int kCellIn,cTreeNodeAMR<PIC::Mesh::cDa
             class cLinearSolverSettings {
             public:
               double Tol;          //relative tolerance of each GMRES call; <= 0 (default -1): PIC::CPLR::FLUID::EFieldTol (1e-6)
-              int MaxIterPerCall;  //max iterations (matvecs) per GMRES call; <= 0 (default -1): (int)PIC::CPLR::FLUID::EFieldIter (200)
+              int MaxIterPerCall;  //max iterations (matvecs) per GMRES call; <= 0 (default -1): (int)PIC::CPLR::FLUID::EFieldIter (default 30)
               int MaxRestarts;     //iterative-refinement restarts after the first GMRES call (default 0); must be >= 0.
                                    //A restart solves A d = r to ||r - A d|| <= Tol ||b|| (tol_inner = Tol ||b||/||r||)
               LinearSolverPreconditioner Preconditioner;  //default None

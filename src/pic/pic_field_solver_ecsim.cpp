@@ -19,6 +19,8 @@ The Maple script used for calculating the lookup tables for the previous impleme
 */
 
 
+#include <algorithm>
+#include <memory>
 #include "pic.h"
 #include "pic_deposition_kernels.h"
 #include "ecsim/centre_charge_shape.h"
@@ -5728,22 +5730,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::divECorrection(){
 }
 
 void exchangeParticleLocal(){
-  
-   long int FirstCellParticleTable[_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_];
-  /*
-  for (k=0;k<_BLOCK_CELLS_Z_;k++) {
-    for (j=0;j<_BLOCK_CELLS_Y_;j++) {
-      for (i=0;i<_BLOCK_CELLS_X_;i++) {
-        
-        //LocalCellNumber=PIC::Mesh::mesh->getCenterNodeLocalNumber(i,j,k);
-        
-          FirstCellParticleTable[i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)]=-1;
-      }
-    }
-  }
-  */
-  for (int ii=0;ii<_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;ii++)
-    FirstCellParticleTable[ii]=-1;  
+  // Reset list heads in place. Each MPI or OpenMP list uses -1 for an empty cell.
+  constexpr std::size_t blockCells=std::size_t{_BLOCK_CELLS_X_} * _BLOCK_CELLS_Y_ * _BLOCK_CELLS_Z_;
 
   for (int thread=0;thread<PIC::Mesh::mesh->nTotalThreads;thread++) {
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *  node=(thread==PIC::Mesh::mesh->ThisThread) ? PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::Mesh::mesh->ThisThread] : PIC::Mesh::mesh->DomainBoundaryLayerNodesList[thread];
@@ -5757,11 +5745,11 @@ void exchangeParticleLocal(){
       if (!block) continue;
 #if _COMPILATION_MODE_ == _COMPILATION_MODE__MPI_
       memcpy(block->FirstCellParticleTable,block->tempParticleMovingListTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
-      memcpy(block->tempParticleMovingListTable,FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+      std::fill_n(block->tempParticleMovingListTable,blockCells,-1L);
 #elif _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
       int thread_OpenMP;
 
-      memcpy(block->FirstCellParticleTable,FirstCellParticleTable,_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_*sizeof(long int));
+      std::fill_n(block->FirstCellParticleTable,blockCells,-1L);
 
       //link the lists created by each OpenMP threads
       long int FirstParticle,LastParticle=-1;
@@ -5818,6 +5806,11 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::CorrectParticleLocation(){
   }
 
   
+  // One serial block at a time. Preserve Phi[i+1][j+1][k+1], including the
+  // halo used by the potential gradient that displaces each particle.
+  using PotentialPlane=double[_BLOCK_CELLS_Y_+2][_BLOCK_CELLS_Z_+2];
+  std::unique_ptr<PotentialPlane[]> Phi(new PotentialPlane[_BLOCK_CELLS_X_+2]);
+
   for (int nLocalNode=0;nLocalNode<PIC::DomainBlockDecomposition::nLocalBlocks;nLocalNode++) {
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node=PIC::DomainBlockDecomposition::BlockTable[nLocalNode];
     if (node->block==NULL) continue;
@@ -5849,7 +5842,6 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::CorrectParticleLocation(){
     for (int iDim=0; iDim<3;iDim++) CellVolume*=dx[iDim];
     
     
-    double Phi[_BLOCK_CELLS_X_+2][_BLOCK_CELLS_Y_+2][_BLOCK_CELLS_Z_+2];
     //calculate grad phi for every corner node
     for (int k=-1;k<_BLOCK_CELLS_Z_+1;k++) {
       for (int j=-1;j<_BLOCK_CELLS_Y_+1;j++) {
@@ -6084,6 +6076,12 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeNetCharge(bool doUpdateOld
   }
    
   
+  // Deposit q*w with the native centre shape. Reuse one heap buffer across
+  // owned blocks; the loop below clears each participating centre and halo.
+  const std::size_t chargeEntries=std::size_t{_TOTAL_BLOCK_CELLS_X_} *
+      _TOTAL_BLOCK_CELLS_Y_ * _TOTAL_BLOCK_CELLS_Z_;
+  std::unique_ptr<double[]> q_Center(new double[chargeEntries]);
+
   for (int nLocalNode=0;nLocalNode<PIC::DomainBlockDecomposition::nLocalBlocks;nLocalNode++) {
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node=PIC::DomainBlockDecomposition::BlockTable[nLocalNode];
     if (node->block==NULL) continue;
@@ -6114,7 +6112,6 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeNetCharge(bool doUpdateOld
     for (int iDim=0; iDim<3;iDim++) CellVolume*=dx[iDim];
     
     
-    double q_Center[_TOTAL_BLOCK_CELLS_X_*_TOTAL_BLOCK_CELLS_Y_*_TOTAL_BLOCK_CELLS_Z_];
     /*
     for (int k=-_GHOST_CELLS_Z_;k<_BLOCK_CELLS_Z_+_GHOST_CELLS_Z_;k++) {
       for (int j=-_GHOST_CELLS_Y_;j<_BLOCK_CELLS_Y_+_GHOST_CELLS_Y_;j++) {
