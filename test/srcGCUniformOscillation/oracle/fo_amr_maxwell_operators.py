@@ -7,6 +7,7 @@ metric. It does not supply an AMR path to the production field solver.
 
 import argparse
 import json
+from dataclasses import dataclass
 from functools import lru_cache
 from itertools import product
 from pathlib import Path
@@ -139,7 +140,24 @@ def defect(matrix, locations):
     return witness
 
 
-def evaluate(cells, faults=False):
+@dataclass
+class Operators:
+    """Geometry and metrics of the existing offline composite stencil."""
+
+    p: sparse.csr_matrix
+    vertices: np.ndarray
+    independent: np.ndarray
+    keys: np.ndarray
+    widths: np.ndarray
+    faraday: sparse.csr_matrix
+    ampere: sparse.csr_matrix
+    db: sparse.csr_matrix
+    de: sparse.csr_matrix
+    ge: np.ndarray
+    vb: np.ndarray
+
+
+def assemble(cells):
     p, vertices, independent = prolongation(cells)
     d, keys, widths = gradient_maps(cells, vertices)
     grad = [g @ p for g in d]
@@ -166,7 +184,16 @@ def evaluate(cells, faults=False):
     # component on the leaf after P. This makes both tests reduce to the
     # native staggered divergence formulas on an unrefined periodic grid.
     db = -sparse.diags(1/electric_metric) @ sparse.hstack([g.T @ sparse.diags(volume) for g in grad])
-    de = sparse.hstack(grad)
+    de = sparse.hstack(grad, format='csr')
+    return Operators(p, vertices, independent, keys, widths, faraday, ampere, db.tocsr(), de, ge, vb)
+
+
+def evaluate(cells, faults=False):
+    model = assemble(cells)
+    p, vertices, independent = model.p, model.vertices, model.independent
+    keys, widths, faraday, ampere = model.keys, model.widths, model.faraday, model.ampere
+    db, de, ge, vb = model.db, model.de, model.ge, model.vb
+    volume, electric_metric = vb[:len(cells)], ge[:len(independent)]
 
     ones_error = maxabs(p @ np.ones(len(independent))-1.)
     pi, pj = p.nonzero()

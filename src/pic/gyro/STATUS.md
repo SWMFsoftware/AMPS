@@ -194,6 +194,32 @@ evolved-field check detected those last-bit differences. Local timings
 support the recorder check. Cluster whole-step performance remains open.
 [Wire comparison](../../../test_output/gc_pic/fo-local-closeout.trEm8O5A/p4/local/wire.json) · [Timing and passivity check](../../../test_output/gc_pic/fo-local-closeout.trEm8O5A/p4/timing/smoke-final.json)
 
+### Charge-compatibility, AMR and timing controls · 7 December 2026
+
+The offline Gauss control used all nine frozen active-support snapshots.
+Subtracting each active component's mean from a diagnostic copy of the
+request gave 54/54 linear and 54/54 endpoint regional admissions under
+the existing relative and absolute limits. The largest relative unresolved
+norm was `1.34e-13`. Re-deposition preserved total represented charge to
+`6.89e-16` NORM. Restoring the removed mean reproduced 54/54 original
+regional linear decisions, including the seven sampled gap refusals.
+The original 128-event exposure verdict stays SKIPPED. [Charge-compatibility results](../../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/p3/result.json)
+
+The offline two-sided AMR projection passed both fixed-interface divergence
+identities to `3.18e-15` and `1.68e-15` and the weighted work check to
+`1.34e-14`. The uniform curl changed by at most `2.78e-16` per entry.
+Baseline divergence defects occurred at interface faces, edges and corners.
+The dense projected matrix changed 5.69 million entries beyond two coarse
+cell widths, and truncating those changes brought back the divergence
+defects. The projection is a compatibility reference. Linked AMR wave and
+particle solves remain SKIPPED. [Fixed-interface results](../../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/amr/result.json)
+
+The P4 paired timing scorer passed nine software controls. Incomplete or
+overlapping receipts and changes in the field residual, drift or signed
+work prevent a speedup result. The real archived numerical receipt also
+passed schema and residual checks with manufactured profile records used
+only for parsing. No cluster timing verdict was evaluated. [Timing contract](../../../test/srcGCUniformOscillation/FO_P4_TIMING.md) · [Scorer tests](../../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/p4/unit-final.log)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.

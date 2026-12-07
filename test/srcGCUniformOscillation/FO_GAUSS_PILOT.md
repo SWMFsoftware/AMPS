@@ -120,3 +120,38 @@ relocation. Even when every active row has support, displacement preserves
 total represented charge, so a nonzero mean over a connected active support
 component is outside the Jacobian range. Preserve both diagnostics rather
 than interpreting a small normal residual as an attainable charge request.
+
+### Matched charge-compatibility control
+
+The offline control keeps the particle coordinates, charges, active mask,
+and volume norm from each recorded snapshot. It first verifies that the
+Jacobian columns sum to zero on each connected active component. It then
+subtracts that component's mean from a **copy** of the active request to
+make a manufactured zero-net-charge request on the same support. The
+original request and a control with the removed mean added back retain the
+archived imbalance. This procedure tests the cause of the refusals without
+changing the request that AMPS used in the exposure pilot.
+
+For every branch, an LSMR solve computes the tangent displacement in the
+charge-weighted metric. A distinct centre-CIC re-deposit measures the
+hypothetical endpoint response at the same 1/64-cell cap. The small C++
+adapter calls the actual `GaussAdmission::Review` routine for the linear
+and endpoint regional norms, with the previously frozen absolute budgets
+and 5% relative limit.
+
+```sh
+c++ -std=c++17 -O2 -Isrc/pic/ecsim \
+  test/srcGCUniformOscillation/oracle/fo_gauss_compatibility_gate.cpp -o /tmp/amps-gauss-policy
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/fo_gauss_compatibility.py \
+  /path/to/audited-on /path/to/frozen-budgets.json /tmp/amps-gauss-policy \
+  /path/to/new/compatibility.json
+```
+
+The nine manufactured requests passed all 54 linear and 54 endpoint
+regional checks. Their largest relative unresolved norm was $1.34\times10^{-13}$
+and the largest signed re-deposit change was $6.89\times10^{-16}$ in
+normalized charge. Adding back the removed conservation mode reproduced
+all 54 original regional linear decisions. The original physical pilot
+still has 15 accepted corrections in 128 requests and remains SKIPPED for
+efficacy. [Compatibility control results](../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/p3/result.json)

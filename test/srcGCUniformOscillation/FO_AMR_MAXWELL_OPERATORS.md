@@ -16,3 +16,24 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B \
 ```
 
 The December 7 model used 448 coarse leaves, 512 fine leaves, 828 independent corners and 288 constrained corners. Its interpolation, direct-action, work and fault checks passed. The refined magnetic and electric divergence identities failed with maximum entries 0.08333 and 0.94896. The uniform controls were exactly zero. The proposed composite operator needs a compatible divergence/curl design or an independently frozen convergence budget before a linked wave test. No particle crossing, live refinement or production AMR qualification is scored by this evidence. [Local matrix and fault receipts](../../test_output/gc_pic/fo-local-closeout.trEm8O5A/amr/operators-final.json)
+
+## Two-sided compatible reference
+
+Scale the curl to Euclidean coordinates with the electric metric and leaf volumes. In these coordinates the divergence maps are $L_E=D_EG_E^{-1/2}$ and $L_B=D_BV_B^{-1/2}$. Write $\bar C=V_B^{1/2}C_PG_E^{-1/2}$. Compute orthonormal bases $Q_E,Q_B$ of the two row spaces with SVD, then project
+
+\[
+\bar C'=(I-Q_B^TQ_B)\,\bar C\,(I-Q_E^TQ_E).
+\]
+
+The left factor enforces $D_B C'=0$. The right factor enforces $D_E A'=0$ when Ampère uses the weighted adjoint of the same $C'$. Orthogonal projection gives the smallest Frobenius change in the energy coordinates among matrices with these constraints. It solves a dense reference problem with no restriction on the distances coupled by the matrix.
+
+```sh
+OPENBLAS_NUM_THREADS=2 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/fo_amr_compatible_curl.py \
+  /path/to/one-rank/mesh-levels.txt /path/to/four-rank/mesh-levels.txt \
+  /path/to/new/compatible.json
+```
+
+In the fixed geometry, the original magnetic defects affected 54 face, 36 edge and eight corner nodes. The electric defects affected 240 face, 144 edge and 64 corner leaves. All rows classified as away from the interface were exact. The two-sided reference reduced the maximum magnetic and electric defects to $3.18\times10^{-15}$ and $1.68\times10^{-15}$ in inverse squared normalized length, with a work mismatch of $1.34\times10^{-14}$ in the deterministic vector control. The uniform curl changed by at most $2.78\times10^{-16}$ per entry. A magnetic-only projection left the electric defect at 0.949.
+
+The projection changed roughly 5.69 million entries farther than two coarse cell widths from their row centres, out of 7.08 million changed entries on this mesh. Removing the distant changes restored magnetic and electric defects of 0.0659 and 0.0343. The change to the curl of the smooth transverse test fields was 0.60% and 6.42% of the continuum curl norm for the axial and oblique modes. These are diagnostic field changes. The projection supplies a compatibility reference for future local interface work. [Projection, localization and truncation results](../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/amr/result.json)

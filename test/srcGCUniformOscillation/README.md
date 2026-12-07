@@ -2678,6 +2678,8 @@ when another rank writes the regular solver summary. Record setup and
 the initial matrix-building step separately from steady steps. Run the
 PMPI byte tracer in a separate pass. Its log writes add work to the MPI
 collectives being timed. [Local timing control and cluster workflow](../../test_output/gc_pic/fo-local-closeout.trEm8O5A/handoff/README.md)
+The [paired P4 scorer](FO_P4_TIMING.md) documents the frozen launch receipts,
+numerical-equivalence checks, and speedup confidence bounds.
 
 ### Signed charge response in a warm moving plasma
 
