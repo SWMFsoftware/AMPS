@@ -26,6 +26,10 @@ LABELS = ("Adsorption", "Specular", "Diffuse", "Maxwell", "CLL", "Quasi-specular
 PALETTE = ("#121620", "#005d79", "#b14500", "#6737ab", "#177245", "#af5365",
            "#3977a9", "#6c4f30", "#777000")
 FRAME = np.array([[0.8, 0.48, 0.36], [-0.6, 0.64, 0.48], [0.0, -0.6, 0.8]])
+# The velocity figure shows probability densities of the 45-degree cases per unit of v/a, a = sqrt(2 k_B T_w/m),
+# averaged over bins DENSITY_BIN wide that cover DENSITY_RANGE. It is a picture of the data, not a check.
+DENSITY_RANGE = (-4.0, 8.0)
+DENSITY_BIN = 0.05
 
 
 def metric(metrics, case, name, actual, expected, se=0.0, roundoff=0.0):
@@ -57,15 +61,22 @@ def distribution_metrics(metrics, case, sample, kernel, reference):
                 metric(metrics, case, f"reference_cdf_{coordinate}_{probability:g}", fraction, probability, se)
 
 
-def save_curves(case, sample, kernel, grids, scope="velocity"):
-    for dimension, coordinate in enumerate(COMPONENTS[:len(grids)]):
-        if kernel.atom is not None and kernel.diffuse_fraction is None:
-            expected = (grids[dimension] >= kernel.atom[dimension]).astype(float)
-        else:
-            expected = [kernel.cdf[dimension](x) for x in grids[dimension]]
-        empirical = np.searchsorted(np.sort(sample[:, dimension]), grids[dimension], side="right")/len(sample)
-        for x, f, ref in zip(grids[dimension], empirical, expected):
-            yield (case["model"], case["angle_deg"], scope, coordinate, x, f, ref)
+def save_densities(case, sample, cdfs, weight, impacts):
+    """Rows of the normal and tangential outgoing-velocity probability densities, per unit of v/a.
+
+    `sample` holds the particles of the continuous part of the kernel, `cdfs` its theoretical cumulative
+    distributions and `weight` its probability; `impacts` counts all impacts. The AMPS value of a bin is the
+    fraction of all impacts in it divided by the bin width. The theory value is `weight` times the CDF
+    difference across the same bin divided by the width. Both are averages over the same bin, so they compare
+    exactly, and the density of a partly specular kernel integrates to its diffuse fraction."""
+    bins = round((DENSITY_RANGE[1]-DENSITY_RANGE[0])/DENSITY_BIN)
+    edges = np.linspace(DENSITY_RANGE[0], DENSITY_RANGE[1], bins+1)
+    centres = (edges[:-1]+edges[1:])/2
+    for dimension, coordinate in enumerate(COMPONENTS[:2]):
+        measured = np.histogram(sample[:, dimension], edges)[0]/impacts/DENSITY_BIN
+        expected = weight*np.diff([float(cdfs[dimension](x)) for x in edges])/DENSITY_BIN
+        for x, f, ref in zip(centres, measured, expected):
+            yield (case["model"], case["angle_deg"], "velocity_density", coordinate, x, f, ref)
 
 
 def analyze_case(root, case, input_path, reference=None, required_ranks=None):
@@ -142,10 +153,18 @@ def analyze_case(root, case, input_path, reference=None, required_ranks=None):
             metric(metrics, case, "outside_schamberg_cone", np.count_nonzero(cosine < bound-1e-11), 0)
 
         if case["angle_deg"] == 45:
-            grids = [np.linspace(-2.7, 7, 137), np.linspace(-2.7, 7, 137)]
+            continuous, cdfs, weight = observed, kernel.cdf, 1.0
             if kernel.atom is not None:
-                grids = [np.sort(np.r_[x, v-1e-10, v+1e-10]) for x, v in zip(grids, kernel.atom)]
-            curves.extend(save_curves(case, observed, kernel, grids))
+                # Specular reflection is a point mass (all of the specular kernel, 1-alpha of the Maxwell
+                # kernel). It has no density, so it gets its own rows: location and probability.
+                at_atom = np.max(np.abs(observed-kernel.atom), axis=1) < 1e-11
+                alpha = kernel.diffuse_fraction or 0.0
+                for dimension, coordinate in enumerate(COMPONENTS[:2]):
+                    curves.append((case["model"], case["angle_deg"], "velocity_point_mass", coordinate,
+                                   float(kernel.atom[dimension]), float(at_atom.mean()), 1-alpha))
+                continuous, cdfs, weight = observed[~at_atom], diffuse().cdf, alpha
+            if weight > 0:
+                curves.extend(save_densities(case, continuous, cdfs, weight, samples))
         if model in ("diffuse", "schamberg"):
             mu = observed[:, 0]/np.sqrt(speed2)
             grid = np.linspace(0., 1., 101)
@@ -156,7 +175,7 @@ def analyze_case(root, case, input_path, reference=None, required_ranks=None):
             else:
                 expected = [kernel.cdf[0](u*math.sqrt(kernel.speed2)) for u in grid]
             measured = np.searchsorted(np.sort(mu), grid, side="right")/samples
-            curves.extend((case["model"], case["angle_deg"], "angle", "normal", x, f, ref)
+            curves.extend((case["model"], case["angle_deg"], "angle_cdf", "normal", x, f, ref)
                           for x, f, ref in zip(grid, measured, expected))
 
     measured = np.array(summary["wall_stress_pa"])
@@ -204,37 +223,77 @@ def save_figure(fig, output, name):
 
 
 def velocity_figure(output, curves):
-    fig, panels = plt.subplots(3, 3, figsize=(11.0, 7.7), sharex=True, sharey=True)
+    """Probability densities of the outgoing normal and tangential velocity at 45 degrees incidence.
+
+    Shaded steps are the AMPS histograms and lines the theory, both averaged over the same bins. A specular
+    point mass is drawn as an arrow whose height is not a density; its measured and expected probabilities
+    are printed next to it."""
+    fig, panels = plt.subplots(3, 3, figsize=(11.0, 8.2), sharex=True)
+    mass_color = "#40444d"
+    colors = {"normal": "#007577", "tangential": "#ba4b18"}
+    # EPS has no transparency, so the histogram fills are opaque colours mixed as 30% of the line colour over
+    # white, and the overlap of the two histograms gets the colour of the tangential fill laid over the normal one.
+    def over(color, under, alpha=0.3):
+        return tuple(alpha*c+(1-alpha)*u for c, u in zip(matplotlib.colors.to_rgb(color), under))
+    fills = {k: over(c, (1.0, 1.0, 1.0)) for k, c in colors.items()}
+    overlap = over(colors["tangential"], fills["normal"])
     for ax, name, title in zip(panels.flat, MODELS, LABELS):
         ax.set_title(title, loc="left", fontsize=11, fontweight="bold")
-        for coordinate, color, symbol, offset in (("normal", "#007577", "o", 2),
-                                                   ("tangential", "#ba4b18", "s", 6)):
-            rows = np.array([row[4:] for row in curves if row[:4] == (name, 45, "velocity", coordinate)])
-            if not len(rows):
-                continue
-            ax.plot(rows[:, 0], rows[:, 2], c=color, lw=1.4, label=f"{coordinate.capitalize()} theory")
-            indices = np.arange(offset, len(rows), 8)
-            ax.plot(rows[indices, 0], rows[indices, 1], marker=symbol, linestyle="none", markeredgewidth=0.65,
-                    ms=3.0, markerfacecolor="white", markeredgecolor=color, label=f"{coordinate.capitalize()} AMPS")
+        densities = {}
+        for coordinate in colors:
+            rows = np.array([row[4:] for row in curves if row[:4] == (name, 45, "velocity_density", coordinate)])
+            if len(rows):
+                densities[coordinate] = rows
+        for coordinate, rows in densities.items():
+            ax.fill_between(rows[:, 0], rows[:, 1], step="mid", color=fills[coordinate], lw=0,
+                            label=f"{coordinate.capitalize()} AMPS")
+        if len(densities) == 2:
+            ax.fill_between(densities["normal"][:, 0], np.minimum(densities["normal"][:, 1],
+                            densities["tangential"][:, 1]), step="mid", color=overlap, lw=0)
+        for coordinate, rows in densities.items():
+            ax.plot(rows[:, 0], rows[:, 2], c=colors[coordinate], lw=1.3, label=f"{coordinate.capitalize()} theory")
+        top = max((rows[:, 1:].max() for rows in densities.values()), default=0.0)
+        masses = {}
+        for row in curves:
+            if row[:3] == (name, 45, "velocity_point_mass"):
+                masses.setdefault(round(row[4], 9), []).append(row)
+        for x, rows in masses.items():
+            ax.annotate("", xy=(x, 0.86), xytext=(x, 0.0), xycoords=("data", "axes fraction"),
+                        textcoords=("data", "axes fraction"),
+                        arrowprops=dict(arrowstyle="-|>", color=mass_color, lw=1.4, shrinkA=0, shrinkB=0))
+            parts = " and ".join(row[3] for row in rows)
+            ax.text(x-0.25, 0.97, f"Specular point mass\nat {x:.2f} ({parts})\n"
+                    f"AMPS {rows[0][5]:.2%}, theory {rows[0][6]:.0%}",
+                    transform=ax.get_xaxis_transform(), ha="right", va="top", color=mass_color, fontsize=8,
+                    bbox=dict(facecolor="white", edgecolor="none", pad=1.5))
         if name == "adsorption":
-            ax.text(0.5, 0.51, "All incident particles absorbed", transform=ax.transAxes,
-                    ha="center", va="center", color="#40444d", fontsize=9)
-        if name == "specular":
-            ax.text(0.04, 0.73, "Normal and tangential\ncurves coincide", transform=ax.transAxes,
-                    va="center", color="#40444d", fontsize=8.5)
-        ax.set(xlim=(-2.7, 7), ylim=(-0.035, 1.035))
+            ax.text(0.5, 0.5, "All incident particles absorbed", transform=ax.transAxes,
+                    ha="center", va="center", color=mass_color, fontsize=9)
+        if top > 0:  # leave room above the densities for the point-mass label
+            ax.set_ylim(0, top*(1.55 if masses else 1.08))
+        else:
+            ax.set_ylim(0, 1)
+            ax.set_yticks([])
+        ax.set_xlim(*DENSITY_RANGE)
+        ax.axvline(0, color="#9aa0a6", lw=0.6, zorder=0)
         ax.grid(axis="y", color="#e3e6e9", lw=0.65)
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
-    fig.text(0.032, 0.53, "Cumulative probability", rotation=90, va="center", fontsize=12)
-    fig.text(0.52, 0.075, r"Outgoing velocity component / $\sqrt{2k_{\mathrm{B}}T_w/m}$",
+    fig.text(0.025, 0.52, r"Probability density (per unit of $v/\sqrt{2k_{\mathrm{B}}T_w/m}$)", rotation=90,
+             va="center", fontsize=12)
+    fig.text(0.52, 0.083, r"Outgoing velocity component / $\sqrt{2k_{\mathrm{B}}T_w/m}$",
              ha="center", fontsize=12)
-    fig.legend(*panels[0, 2].get_legend_handles_labels(), ncol=4, loc="lower center",
-               bbox_to_anchor=(0.5, 0.006), frameon=False)
-    fig.subplots_adjust(left=0.094, bottom=0.145, right=0.985, top=0.86, wspace=0.15, hspace=0.32)
-    fig.text(0.093, 0.965, "Velocity distributions after a single wall impact", fontsize=17, fontweight="bold")
-    fig.text(0.093, 0.925, "H₂O beam · 3 km/s · 45° incidence · 300 K wall", fontsize=10.5, color="#454d57")
-    save_figure(fig, output, "outgoing_velocity_cdf")
+    handles, labels = panels[0, 2].get_legend_handles_labels()
+    handles.append(matplotlib.lines.Line2D([], [], color=mass_color, marker=r"$\uparrow$", ms=11, ls="none"))
+    labels.append("Specular point mass")
+    fig.legend(handles, labels, ncol=5, loc="lower center", bbox_to_anchor=(0.5, 0.006), frameon=False)
+    fig.subplots_adjust(left=0.085, bottom=0.15, right=0.985, top=0.845, wspace=0.2, hspace=0.34)
+    fig.text(0.084, 0.965, "Velocity distributions after a single wall impact", fontsize=17, fontweight="bold")
+    fig.text(0.084, 0.928, f"H₂O beam · 3 km/s · 45° incidence · 300 K wall · bins {DENSITY_BIN:g} wide",
+             fontsize=10.5, color="#454d57")
+    fig.text(0.084, 0.898, "Normal is positive away from the wall (grey line: 0). Tangential is positive "
+             "along the beam's motion parallel to the wall.", fontsize=10.5, color="#454d57")
+    save_figure(fig, output, "outgoing_velocity_density")
 
 
 def force_figure(output, forces):
@@ -272,7 +331,7 @@ def angle_figure(output, curves):
         ax.set_title(title, loc="left", fontweight="bold")
         for angle, color, marker, offset in zip(ANGLES, ("#005d79", "#b14500", "#7137a2"),
                                                 ("o", "s", "^"), (3, 7, 11)):
-            rows = np.array([row[4:] for row in curves if row[:4] == (model, angle, "angle", "normal")])
+            rows = np.array([row[4:] for row in curves if row[:4] == (model, angle, "angle_cdf", "normal")])
             if model == "diffuse":
                 if angle == ANGLES[0]:
                     ax.plot(rows[:, 0], rows[:, 2], c="#40444d", lw=1.4)
@@ -337,7 +396,9 @@ def main():
             writer.writerows(rows)
     with (args.runs / "curve_data.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(("case", "incidence_deg", "distribution", "component", "x", "AMPS_CDF", "theory_CDF"))
+        # distribution: velocity_density (x = bin centre in v/a, values per unit of v/a), velocity_point_mass
+        # (x = location in v/a, values = probability) or angle_cdf (x = outgoing cosine, cumulative probability).
+        writer.writerow(("case", "incidence_deg", "distribution", "component", "x", "AMPS", "theory"))
         writer.writerows(curves)
     failed = [row for row in metrics if not row["pass"]]
     worst = sorted((row for row in metrics if row["standardized_error"] is not None),
