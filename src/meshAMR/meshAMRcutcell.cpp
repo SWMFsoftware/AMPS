@@ -1817,6 +1817,88 @@ bool CutCell::GetClosestSurfaceIntersectionPoint(double *x0,double *lSearch,doub
 }
 
 
+// Preserve the intersection decisions used for recursive cell-volume
+// integration. This path uses a contracted interior for the volume test below,
+// with its own tolerance and quadrature behavior. The closed BlockIntersection
+// predicate keeps conservative collision candidates for AMR leaves.
+bool CutCell::CellMeasureBoxIntersection(const cTriangleFace& face,const double *xmin,const double *xmax,double EPS) {
+  const double *vertices[3]={face.x0Face,face.x1Face,face.x2Face};
+
+  const auto pointNearBox=[&](const double *point,int skipAxis) {
+    for (int axis=0;axis<3;axis++) {
+      if (axis==skipAxis) continue;
+      if (point[axis]<xmin[axis]-EPS || point[axis]>xmax[axis]+EPS) return false;
+    }
+    return true;
+  };
+
+  for (auto point : vertices) if (pointNearBox(point,-1)) return true;
+
+  for (int axis=0;axis<3;axis++) {
+    const double a=vertices[0][axis],b=vertices[1][axis],c=vertices[2][axis];
+    const double triangleMin=std::min(a,std::min(b,c))-EPS;
+    const double triangleMax=std::max(a,std::max(b,c))+EPS;
+    if (triangleMax<xmin[axis]-EPS || triangleMin>xmax[axis]+EPS) return false;
+  }
+
+  // Test the triangle's edges against the box faces.
+  for (int axis=0;axis<3;axis++) {
+    for (int edge=0;edge<3;edge++) {
+      const double *start=vertices[edge],*end=vertices[(edge+1)%3];
+      for (int side=0;side<2;side++) {
+        const double plane=side==0 ? xmin[axis] : xmax[axis];
+        if (std::min(start[axis],end[axis])>plane+EPS || std::max(start[axis],end[axis])<plane-EPS) continue;
+        const double direction[3]={end[0]-start[0],end[1]-start[1],end[2]-start[2]};
+        if (std::abs(direction[axis])<EPS) continue;
+        const double t=(plane-start[axis])/direction[axis];
+        if (t < -EPS || t > 1.0+EPS) continue;
+
+        double point[3];
+        for (int d=0;d<3;d++) point[d]=start[d]+t*direction[d];
+        if (pointNearBox(point,axis)) return true;
+      }
+    }
+  }
+
+  // Retain the edge-intersection criterion used in the volume quadrature.
+  const double *origin=vertices[0];
+  const double e1[3]={vertices[1][0]-origin[0],vertices[1][1]-origin[1],vertices[1][2]-origin[2]};
+  const double e2[3]={vertices[2][0]-origin[0],vertices[2][1]-origin[1],vertices[2][2]-origin[2]};
+  const auto edgeIntersectsTriangle=[&](const double *start,const double *direction) {
+    const double h[3]={direction[1]*e2[2]-direction[2]*e2[1],
+        direction[2]*e2[0]-direction[0]*e2[2],direction[0]*e2[1]-direction[1]*e2[0]};
+    const double determinant=e1[0]*h[0]+e1[1]*h[1]+e1[2]*h[2];
+    if (std::abs(determinant)<EPS) return false;
+    const double factor=1.0/determinant;
+    const double s[3]={start[0]-origin[0],start[1]-origin[1],start[2]-origin[2]};
+    const double u=factor*(s[0]*h[0]+s[1]*h[1]+s[2]*h[2]);
+    if (u < -EPS || u > 1.0+EPS) return false;
+
+    const double q[3]={s[1]*e1[2]-s[2]*e1[1],s[2]*e1[0]-s[0]*e1[2],s[0]*e1[1]-s[1]*e1[0]};
+    const double v=factor*(direction[0]*q[0]+direction[1]*q[1]+direction[2]*q[2]);
+    if (v < -EPS || u+v > 1.0+EPS) return false;
+
+    const double t=factor*(e2[0]*q[0]+e2[1]*q[1]+e2[2]*q[2]);
+    return t>EPS && t>=0.0 && t<=1.0;
+  };
+
+  for (int axis=0;axis<3;axis++) {
+    const int a=(axis+1)%3,b=(axis+2)%3;
+    for (int i=0;i<2;i++) {
+      for (int j=0;j<2;j++) {
+        double start[3],direction[3]={0.0,0.0,0.0};
+        start[axis]=i==0 ? xmin[axis] : xmax[axis];
+        start[a]=j==0 ? xmin[a] : xmax[a];
+        start[b]=xmin[b];
+        direction[b]=xmax[b]-xmin[b];
+        if (edgeIntersectsTriangle(start,direction)) return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 //calculate the part of the block that is within the computational domain
 
 /*class cCutBlockNode {
@@ -1948,16 +2030,14 @@ double CutCell::GetRemainedBlockVolume(double* xCellMin,double* xCellMax,
   list<cTriangleFace*>::iterator BlockTriangulationItr;
   bool IntersectionFound=false;
 
-  /* BlockIntersection() is deliberately inclusive: a triangle coincident
-   * with a block face counts as an intersection.  That is the safe convention
-   * for building candidate lists, but it is not a volume intersection.  A
+  /* A closed collision candidate may touch a block only on its boundary. A
    * surface touching only the boundary has zero three-dimensional measure;
    * sending such a block through the terminal tetrahedral reconstruction
    * perturbs an otherwise exact, grid-aligned cut on both sides of the shared
    * face.  Test the open block by contracting every face by a length margin
    * larger than the geometry tolerance.  The 4*EPS term keeps a triangle at
-   * x=xmax outside even though BlockIntersection applies EPS once to both the
-   * triangle and box bounds.  The roundoff term has the same coordinate units
+   * x=xmax outside the tolerance of the integration intersection test.
+   * The roundoff term has the same coordinate units
    * as the mesh and prevents an exactly shared IEEE-754 face from leaking back
    * into the open box when EPS is zero.
    *
@@ -1982,8 +2062,8 @@ double CutCell::GetRemainedBlockVolume(double* xCellMin,double* xCellMax,
 
   for (BlockTriangulationItr=BlockTriangulationSet.begin();BlockTriangulationItr!=BlockTriangulationSet.end();BlockTriangulationItr++) {
     const bool IntersectsVolume=OpenBlockIsResolvable ?
-        (*BlockTriangulationItr)->BlockIntersection(xOpenMin,xOpenMax,EPS) :
-        (*BlockTriangulationItr)->BlockIntersection(xCellMin,xCellMax,EPS);
+        CellMeasureBoxIntersection(**BlockTriangulationItr,xOpenMin,xOpenMax,EPS) :
+        CellMeasureBoxIntersection(**BlockTriangulationItr,xCellMin,xCellMax,EPS);
 
     if (IntersectsVolume==true) {
       IntersectionFound=true;
@@ -2154,7 +2234,7 @@ double CutCell::GetRemainedBlockVolume(double* xCellMin,double* xCellMax,
         BlockTriangulationSubSet.clear();
 
         for (BlockTriangulationItr=BlockTriangulationSet.begin();BlockTriangulationItr!=BlockTriangulationSet.end();BlockTriangulationItr++) {
-          if ((*BlockTriangulationItr)->BlockIntersection(x0,x1,EPS)==true) {
+          if (CellMeasureBoxIntersection(**BlockTriangulationItr,x0,x1,EPS)) {
           BlockTriangulationSubSet.push_back(*BlockTriangulationItr);
           }
         }

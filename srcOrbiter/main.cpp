@@ -486,15 +486,17 @@ int main(int argc,char **argv) {
   char mesh[400];
   bool NewMeshGeneratedFlag=false;
 
-  FILE *fmesh=NULL;
-
   sprintf(mesh,"%s/amr.sig=%s.mesh.bin",PIC::UserModelInputDataPath,Orbiter::Mesh::sign);
-  fmesh=fopen(mesh,"r");
-
+  FILE *fmesh=fopen(mesh,"r");
+  bool useCachedMesh=false;
   if (fmesh!=NULL) {
+    useCachedMesh=PIC::Mesh::mesh->HasCurrentMeshCutFaces(fmesh);
+    fclose(fmesh);
+  }
+
+  if (useCachedMesh) {
     if (PIC::ThisThread==0) printf("$PREFIX: mesh %s is found: loading.... ",mesh);
 
-    fclose(fmesh);
     PIC::Mesh::mesh->readMeshFile(mesh);
 
     MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
@@ -503,7 +505,7 @@ int main(int argc,char **argv) {
   else {
     NewMeshGeneratedFlag=true;
     if (PIC::ThisThread==0) {
-      printf("$PREFIX: mesh %s is not found: generating.... ",mesh);
+      printf("$PREFIX: no current mesh at %s: generating.... ",mesh);
       fflush(stdout);
     }
 

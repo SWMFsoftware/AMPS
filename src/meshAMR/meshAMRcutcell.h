@@ -2,6 +2,8 @@
 //  For more information, see http://csem.engin.umich.edu/tools/swmf
 //$Id$
 //the cut-cell's functions
+#include <algorithm>
+#include <array>
 #include <iostream>
 #include <list>
 #include <limits>
@@ -441,190 +443,85 @@ unsigned long int GetTriangulationSignature();
     }
 
 
-/**
- * Determines if this triangular face intersects with a block defined by min/max bounds
- * Uses a conservative approach to ensure consistency with block subdivision
- * Determines if this triangular face intersects with a block defined by min/max bounds
- * Checks three types of intersections:
- * 1. Any triangle vertex lies inside the block
- * 2. Any triangle edge intersects with block faces
- * 3. Any block edge intersects with the triangle face
- * 
- * @param xmin Minimum coordinates of the block
- * @param xmax Maximum coordinates of the block
- * @param EPS Epsilon value for floating-point comparisons
- * @return true if any intersection is detected, false otherwise
- */
-bool BlockIntersection(double *xmin, double *xmax, double EPS) {
-    // Helper function to check if a 3D point lies inside the block
-    
-  auto isPointNearBlock = [&](const double* point, const double* xmin, const double* xmax) -> bool {
-    for (int i = 0; i < 3; i++) {
-        if (point[i] < xmin[i] - EPS || point[i] > xmax[i] + EPS) return false;
-    }
-    return true;
-   };
+    // Conservative overlap of a closed triangle and a closed Cartesian block.
+    // EPS is a length in mesh coordinates. Apply it to the block once so a face
+    // at a shared boundary can be a collision candidate in both blocks.
+    bool BlockIntersection(const double *xmin,const double *xmax,double EPS) const {
+      using Point=std::array<double,3>;
+      const double *vertices[3]={x0Face,x1Face,x2Face};
+      Point triangle[3],lower,upper;
+      bool inside[3]={true,true,true};
 
-    //-------------------------------------------------------------------------
-    // PART 1: Check if any triangle vertex is inside the block
-    //-------------------------------------------------------------------------
-    if (isPointNearBlock(x0Face, xmin, xmax)) return true;
-    if (isPointNearBlock(x1Face, xmin, xmax)) return true;
-    if (isPointNearBlock(x2Face, xmin, xmax)) return true;
-
-    // Helper function to check if a line segment intersects with an axis-aligned plane
-auto lineIntersectsPlane = [EPS](const double* p1, const double* p2, double planePos, int axis) -> bool {
-    const double min_val = std::min(p1[axis], p2[axis]);
-    const double max_val = std::max(p1[axis], p2[axis]);
-    return (min_val <= planePos + EPS && max_val >= planePos - EPS);
-};
-
-    // Compute triangle bounds with epsilon tolerance
-    double triMin[3], triMax[3];
-    for (int i = 0; i < 3; i++) {
-        triMin[i] = std::min(x0Face[i],std::min(x1Face[i],x2Face[i])) - EPS;
-        triMax[i] = std::max(x0Face[i],std::max(x1Face[i],x2Face[i])) + EPS;
-    }
-
-    // Quick reject if bounding boxes don't overlap
-    bool boxesOverlap = true;
-    for (int i = 0; i < 3; i++) {
-        if (triMax[i] < xmin[i] - EPS || triMin[i] > xmax[i] + EPS) {
-            boxesOverlap = false;
-            break;
+      for (int axis=0;axis<3;axis++) {
+        const double width=xmax[axis]-xmin[axis];
+        double scale=width;
+        for (int i=0;i<3;i++) {
+          triangle[i][axis]=vertices[i][axis]-xmin[axis];
+          scale=std::max(scale,std::abs(triangle[i][axis]));
         }
-    }
-    if (!boxesOverlap) return false;
 
+        // Local coordinates avoid dependence on a common translation. Allow
+        // rounding in the bounds and the at most six stages of interpolation.
+        const double padding=std::abs(EPS)+32.0*std::numeric_limits<double>::epsilon()*scale;
+        lower[axis]=-padding;
+        upper[axis]=width+padding;
 
-    // Store triangle edges for easier access
-    const double* edges[3][2] = {
-        {x0Face, x1Face},  // First edge
-        {x1Face, x2Face},  // Second edge
-        {x2Face, x0Face}   // Third edge
-    };
+        const double a=triangle[0][axis],b=triangle[1][axis],c=triangle[2][axis];
+        if (std::max({a,b,c})<lower[axis] || std::min({a,b,c})>upper[axis]) return false;
+        for (int i=0;i<3;i++) {
+          const double x=triangle[i][axis];
+          inside[i]=inside[i] && x>=lower[axis] && x<=upper[axis];
+        }
+      }
 
-    //-------------------------------------------------------------------------
-    // PART 2: Check intersection of triangle edges with block faces
-    //-------------------------------------------------------------------------
-    for (int axis = 0; axis < 3; axis++) {
-        for (int e = 0; e < 3; e++) {
-            // Check both min and max planes with tolerance
-            //for (const double planePos : {xmin[axis], xmax[axis]}) {
-            for (int ii=0;ii<2;ii++) {
-              double planePos=(ii==0) ? xmin[axis] : xmax[axis];
+      if (inside[0] || inside[1] || inside[2]) return true;
 
+      // A planar convex polygon gains at most one vertex at each of the six
+      // clipping planes. Allow scratch space for both outputs of every edge.
+      constexpr int maxVertices=3+6;
+      Point storage[2][2*maxVertices];
+      Point *polygon=storage[0],*clipped=storage[1];
+      std::copy(triangle,triangle+3,polygon);
+      int count=3;
 
-                if (lineIntersectsPlane(edges[e][0], edges[e][1], planePos, axis)) {
-                    // Compute intersection point with tolerance
-                    const double edge_vector[3] = {
-                        edges[e][1][0] - edges[e][0][0],
-                        edges[e][1][1] - edges[e][0][1],
-                        edges[e][1][2] - edges[e][0][2]
-                    };
-                    
-                    if (std::abs(edge_vector[axis]) < EPS) continue;  // Edge parallel to plane
+      for (int axis=0;axis<3;axis++) {
+        for (int side=0;side<2;side++) {
+          const double plane=side==0 ? lower[axis] : upper[axis];
+          const double sense=side==0 ? 1.0 : -1.0;
+          int nextCount=0;
+          const Point *prev=&polygon[count-1];
+          double prevDist=sense*((*prev)[axis]-plane);
 
-                    const double t = (planePos - edges[e][0][axis]) / edge_vector[axis];
-                    if (t < -EPS || t > 1.0 + EPS) continue;  // Intersection outside edge
-
-                    double intersectPoint[3];
-                    for (int i = 0; i < 3; i++) {
-                        intersectPoint[i] = edges[e][0][i] + t * edge_vector[i];
-                    }
-
-                    // Check if intersection point is within block face bounds (with tolerance)
-                    bool isInFace = true;
-                    for (int i = 0; i < 3; i++) {
-                        if (i != axis) {  // Skip check for intersection axis
-                            if (intersectPoint[i] < xmin[i] - EPS || 
-                                intersectPoint[i] > xmax[i] + EPS) {
-                                isInFace = false;
-                                break;
-                            }
-                        }
-                    }
-                    if (isInFace) return true;
-                }
+          for (int i=0;i<count;i++) {
+            const Point &curr=polygon[i];
+            const double currDist=sense*(curr[axis]-plane);
+            if ((prevDist<0.0 && currDist>0.0) || (prevDist>0.0 && currDist<0.0)) {
+              // Interpolate from the closer endpoint and set the clipped
+              // coordinate exactly on the plane. An endpoint on the plane
+              // is emitted by the inside test below.
+              const bool prevCloser=std::abs(prevDist)<=std::abs(currDist);
+              const Point &near=prevCloser ? *prev : curr;
+              const Point &far=prevCloser ? curr : *prev;
+              const double weight=std::abs(prevCloser ? prevDist : currDist)/std::abs(prevDist-currDist);
+              Point &hit=clipped[nextCount++];
+              for (int d=0;d<3;d++) hit[d]=near[d]+weight*(far[d]-near[d]);
+              hit[axis]=plane;
             }
+            if (currDist>=0.0) clipped[nextCount++]=curr;
+            prev=&curr;
+            prevDist=currDist;
+          }
+
+          if (nextCount==0) return false;
+          // If roundoff broke the convex vertex bound, keep the candidate.
+          if (nextCount>maxVertices) return true;
+          std::swap(polygon,clipped);
+          count=nextCount;
         }
-    } 
+      }
 
-
-
-
-    /**
-     * Helper function implementing Möller–Trumbore ray-triangle intersection algorithm
-     */
-    auto rayTriangleIntersect = [&](const double* orig, const double* dir, double& t) -> bool {
-        const double edge1[3] = {x1Face[0] - x0Face[0], x1Face[1] - x0Face[1], x1Face[2] - x0Face[2]};
-        const double edge2[3] = {x2Face[0] - x0Face[0], x2Face[1] - x0Face[1], x2Face[2] - x0Face[2]};
-
-        // Calculate cross product of ray direction and edge2
-        const double h[3] = {
-            dir[1] * edge2[2] - dir[2] * edge2[1],
-            dir[2] * edge2[0] - dir[0] * edge2[2],
-            dir[0] * edge2[1] - dir[1] * edge2[0]
-        };
-
-        // Calculate determinant
-        const double a = edge1[0] * h[0] + edge1[1] * h[1] + edge1[2] * h[2];
-	if (std::abs(a) < EPS) return false;
-
-        const double f = 1.0 / a;
-        
-        // Calculate s vector
-        const double s[3] = {orig[0] - x0Face[0], orig[1] - x0Face[1], orig[2] - x0Face[2]};
-
-        // Calculate u parameter
-        const double u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
-	if (u < -EPS || u > 1.0 + EPS) return false;  // Added tolerance
-
-        // Calculate q vector
-        const double q[3] = {
-            s[1] * edge1[2] - s[2] * edge1[1],
-            s[2] * edge1[0] - s[0] * edge1[2],
-            s[0] * edge1[1] - s[1] * edge1[0]
-        };
-
-        // Calculate v parameter
-        const double v = f * (dir[0] * q[0] + dir[1] * q[1] + dir[2] * q[2]);
-	if (v < -EPS || u + v > 1.0 + EPS) return false;  // Added tolerance
-
-        // Calculate t
-        t = f * (edge2[0] * q[0] + edge2[1] * q[1] + edge2[2] * q[2]);
-
-        return t > EPS;
-    };
-
-    //-------------------------------------------------------------------------
-    // PART 3: Check intersection of block edges with triangle face
-    //-------------------------------------------------------------------------
-    for (int axis = 0; axis < 3; axis++) {
-        for (int i = 0; i < 2; i++) {
-            for (int j = 0; j < 2; j++) {
-                // Create edge start point and direction
-                double start[3] = {0, 0, 0}, dir[3] = {0, 0, 0};
-                
-                start[axis] = i == 0 ? xmin[axis] : xmax[axis];
-                start[(axis + 1) % 3] = j == 0 ? xmin[(axis + 1) % 3] : xmax[(axis + 1) % 3];
-                start[(axis + 2) % 3] = xmin[(axis + 2) % 3];
-                
-                dir[(axis + 2) % 3] = xmax[(axis + 2) % 3] - xmin[(axis + 2) % 3];
-
-                // Check intersection with triangle
-                double t;
-                if (rayTriangleIntersect(start, dir, t)) {
-                    if (t >= 0.0 && t <= 1.0) {
-                        return true;
-                    }
-                }
-            }
-        }
+      return true;
     }
-
-    return false;
-}
 
     cTriangleFace() {
       SurfaceArea=0.0,CharacteristicFaceSize=0.0;
@@ -878,6 +775,9 @@ auto lineIntersectsPlane = [EPS](const double* p1, const double* p2, double plan
     cVolumeIntegrationAcceleration(const cVolumeIntegrationAcceleration&);
     cVolumeIntegrationAcceleration& operator=(const cVolumeIntegrationAcceleration&);
   };
+
+  // Intersection test used by the recursive planar cut-cell volume integrator.
+  bool CellMeasureBoxIntersection(const cTriangleFace& face,const double *xmin,const double *xmax,double EPS);
 
   double GetRemainedBlockVolume(double* xCellMin,double* xCellMax,double EPS,double RelativeError, cTriangleFace* SurfaceTriangulation,int nSurfaceTriangulation,cTriangleFaceDescriptor* TriangleCutFaceDescriptorList);
   //double GetRemainedBlockVolume(double* xCellMin,double* xCellMax,double EPS,double RelativeError, cTriangleFace* SurfaceTriangulation,int nSurfaceTriangulation,cTriangleFaceDescriptor* TriangleCutFaceDescriptorList,int maxIntegrationLevel,int IntegrationLevel);

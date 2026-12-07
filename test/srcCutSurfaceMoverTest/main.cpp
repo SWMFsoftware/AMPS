@@ -275,6 +275,38 @@ bool TriangleBoxOverlap(const double *c,const double *h,const double *v0,const d
   return true;
 }
 
+void CheckSharedBlockFaceContact() {
+  // GOCE nose face 53 and the two leaves from the missed collision.
+  // The triangle covers the projected interface, with all its vertices
+  // outside both boxes. The unrounded plane is one ULP into the gas block.
+  const double interface=2.91249990459999974;
+  const double lowerY=0.253199994574999976,upperY=0.379799991862499964;
+  const double lowerZ=-0.147874996062500014;
+  const double solidLower[3]={2.58059366044374983,lowerY,lowerZ};
+  const double solidUpper[3]={interface,upperY,0.0};
+  const double gasLower[3]={interface,lowerY,lowerZ};
+  const double gasUpper[3]={3.24440614875624966,upperY,0.0};
+  const double eps=0.0001*(4.0*1.0127999783)/3.0/128.0;
+  double p[3]={interface,-0.343512475490000024,0.343512475490000024};
+  double q[3]={interface,0.343512475490000024,-0.343512475490000024};
+  double r[3]={interface,0.485799998040000014,-1.59594559789999989e-16};
+  CutCell::cTriangleFace face;
+  int contacts=0;
+
+  for (double plane : {std::nextafter(interface,solidLower[0]),interface,std::nextafter(interface,gasUpper[0])}) {
+    p[0]=q[0]=r[0]=plane;
+    face.SetFaceNodes(p,q,r);
+    contacts+=face.BlockIntersection(solidLower,solidUpper,eps);
+    contacts+=face.BlockIntersection(gasLower,gasUpper,eps);
+  }
+
+  p[0]=q[0]=r[0]=gasUpper[0]+2.0*eps;
+  face.SetFaceNodes(p,q,r);
+  const bool rejected=!face.BlockIntersection(gasLower,gasUpper,eps);
+  Check(contacts==6 && rejected,"shared-block-face",
+      "%i/6 near-interface candidates, separated triangle rejected: %s",contacts,rejected ? "yes" : "no");
+}
+
 //the present step; the state of every particle at the beginning of the step (one process: the buffer index identifies
 //the particle; for the diagnostics of leaks and wrong hits)
 int CurrentStep=-1;
@@ -1097,6 +1129,8 @@ int main(int argc,char **argv) {
   }
   sprintf(fname,"cut-surface-mover.%s.%s.np%i.report",MoverName.c_str(),Mode.c_str(),PIC::nTotalThreads);
   if (PIC::ThisThread==0) Report=fopen(fname,"w");
+
+  CheckSharedBlockFaceContact();
 
   //1. the scene, written as a NASTRAN file and read as every surface
   BuildScene();

@@ -9718,6 +9718,28 @@ nMPIops++;
     fwrite(field,sizeof(char),STRING_LENGTH,fout);
   }
 
+  static const char *TriangulatedMeshCacheMarker() {
+    return "AMR-MESH-FILE-MARKER:CUT-FACES-V2";
+  }
+
+  // Older mesh files ended before the version marker. Their topology can
+  // still be read, but their serialized cut-face lists must be rebuilt.
+  static bool HasCurrentMeshCutFaces(FILE *file) {
+#if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
+    if (CutCell::nBoundaryTriangleFaces!=0) {
+      const long offset=ftell(file);
+      if (offset<0) return false;
+
+      char marker[STRING_LENGTH];
+      const bool current=fseek(file,-static_cast<long>(sizeof(marker)),SEEK_END)==0 &&
+          fread(marker,sizeof(marker),1,file)==1 &&
+          strncmp(marker,TriangulatedMeshCacheMarker(),sizeof(marker))==0;
+      return fseek(file,offset,SEEK_SET)==0 && current;
+    }
+#endif
+    return true;
+  }
+
   void saveMeshFile(const char *MeshFileName=NULL) {
     FILE *fout=NULL;
     long int countingNumber,ThisThread=0;
@@ -9826,6 +9848,9 @@ nMPIops++;
 
       //save the 'end' marker
       saveMeshFileString("AMR-MESH-FILE-MARKER:END",fout);
+#if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
+      if (CutCell::nBoundaryTriangleFaces!=0) saveMeshFileString(TriangulatedMeshCacheMarker(),fout);
+#endif
       fclose(fout);
     }
   }
@@ -9838,6 +9863,8 @@ nMPIops++;
     //the 'global' parameters of the mesh is saved in the file by the root processor only
 //    if (ThisThread==0) {
       fout=fopen(MeshFileName,"r");
+      if (fout==NULL) exit(__LINE__,__FILE__,"Cannot open the AMR mesh file");
+      const bool currentCutFaces=HasCurrentMeshCutFaces(fout);
 
       //save the mesh parameters: in the beginig of the mesh file keep the name of the mesh!
       if (fread(MeshName,sizeof(char),STRING_LENGTH,fout)!=STRING_LENGTH) exit(__LINE__,__FILE__,"Error fread has failed");  
@@ -9892,34 +9919,33 @@ nMPIops++;
     if (CutCell::nBoundaryTriangleFaces!=0) {
 
       struct {
-        void LoadBlock(cTreeNodeAMR<cBlockAMR> *node,FILE *fout) {
+        void LoadBlock(cTreeNodeAMR<cBlockAMR> *node,FILE *fout,bool keepFaces) {
           if (node->lastBranchFlag()==_BOTTOM_BRANCH_TREE_) {
             //the node is at the bottom of the tree -> save the list of the NASTRAN cut cells;
-            CutCell::cTriangleFaceDescriptor *t;
             bool NextTriangleFaceExist=false;
             std::ptrdiff_t TriangleFaceID;
 
             if (fread(&NextTriangleFaceExist,sizeof(bool),1,fout)!=1)  ::exit(__LINE__,__FILE__,"Error: fread has failed"); 
 
             while (NextTriangleFaceExist==true) {
-              //set up the description of the cut face
-              CutCell::cTriangleFaceDescriptor *t=CutCell::BoundaryTriangleFaceDescriptor.newElement();
-
               if (fread(&TriangleFaceID,sizeof(std::ptrdiff_t),1,fout)!=1) ::exit(__LINE__,__FILE__,"Error fread has failed"); 
-              t->TriangleFace=CutCell::BoundaryTriangleFaces+TriangleFaceID;
+              if (keepFaces) {
+                CutCell::cTriangleFaceDescriptor *t=CutCell::BoundaryTriangleFaceDescriptor.newElement();
+                t->TriangleFace=CutCell::BoundaryTriangleFaces+TriangleFaceID;
 
-              t->prev=NULL,t->next=node->FirstTriangleCutFace;
-              if (node->FirstTriangleCutFace!=NULL) node->FirstTriangleCutFace->prev=t;
-              node->FirstTriangleCutFace=t;
+                t->prev=NULL,t->next=node->FirstTriangleCutFace;
+                if (node->FirstTriangleCutFace!=NULL) node->FirstTriangleCutFace->prev=t;
+                node->FirstTriangleCutFace=t;
+              }
 
               if (fread(&NextTriangleFaceExist,sizeof(bool),1,fout)!=1) ::exit(__LINE__,__FILE__,"Error fread has failed"); 
             }
           }
-          else for (int nDownNode=0;nDownNode<(1<<_MESH_DIMENSION_);nDownNode++) LoadBlock(node->downNode[nDownNode],fout);
+          else for (int nDownNode=0;nDownNode<(1<<_MESH_DIMENSION_);nDownNode++) LoadBlock(node->downNode[nDownNode],fout,keepFaces);
         }
       } LoadBlockCutCellDistribution;
 
-      LoadBlockCutCellDistribution.LoadBlock(rootTree,fout);
+      LoadBlockCutCellDistribution.LoadBlock(rootTree,fout,currentCutFaces);
     }
 #endif
 
@@ -9934,6 +9960,10 @@ nMPIops++;
     if (fread(marker,sizeof(char),STRING_LENGTH,fout)!=STRING_LENGTH) exit(__LINE__,__FILE__,"Error fread has failed"); 
     if (strcmp("AMR-MESH-FILE-MARKER:END",marker)!=0) exit(__LINE__,__FILE__,"SectionMarker in the mesh file is wrong");
     fclose(fout);
+
+    // Reading a mesh need not be collective (rank zero can just have written
+    // it). Redistribute stale lists locally, without MPI communication.
+    if (!currentCutFaces) DistributeBoundaryCutBlocks(rootTree,false);
 
     //determine the range of a block neighbor's relution level
     SetNodeNeibResolutionLevelLimit();
@@ -9965,15 +9995,9 @@ nMPIops++;
   }
 
   //distribute the cut-faces among the blocks
-  void DistributeBoundaryCutBlocks(cTreeNodeAMR<cBlockAMR> *startNode=NULL) {
+  void DistributeBoundaryCutBlocks(cTreeNodeAMR<cBlockAMR> *startNode=NULL,bool allowParallel=true) {
     int nDownNode;
-    static bool initflag=false;
-
-
-    if ((startNode==NULL)||(startNode==rootBlock)) {
-      if (initflag!=false) exit(__LINE__,__FILE__,"Error: repeated call of 'DistributeBoundaryCutBlocks'");
-      initflag=true;
-    }
+    const bool parallel=allowParallel && ParallelMeshGenerationFlag;
 
     if (startNode==NULL) {
       startNode=rootTree;
@@ -9991,6 +10015,7 @@ nMPIops++;
           CutCell::BoundaryTriangleFaceDescriptor.deleteElement(t);
           t=tnext;
         }
+        startNode->FirstTriangleCutFace=NULL;
       }
 
       //check all boundary faces for intersection with the block
@@ -10018,14 +10043,17 @@ nMPIops++;
       cBitwiseFlagTable IntersectionFlagTable(CutCell::nBoundaryTriangleFaces);
 
       #if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
-      #pragma omp parallel for schedule(dynamic,1) default (none) shared(CutCell::BoundaryTriangleFaces,CutCell::nBoundaryTriangleFaces,nTotalThreads,ThisThread,ParallelMeshGenerationFlag,IntersectionFlagTable,xmin,xmax,EPS)
+      #pragma omp parallel for schedule(dynamic,1) default (none) shared(CutCell::BoundaryTriangleFaces,CutCell::nBoundaryTriangleFaces,nTotalThreads,ThisThread,parallel,IntersectionFlagTable,xmin,xmax,EPS)
       #endif
-      for (nface=0;nface<CutCell::nBoundaryTriangleFaces;nface++) if ((nface%nTotalThreads==ThisThread)||(ParallelMeshGenerationFlag==false)) {
+      for (nface=0;nface<CutCell::nBoundaryTriangleFaces;nface++) if ((nface%nTotalThreads==ThisThread)||!parallel) {
         IntersectionFlagTable.SetFlag(CutCell::BoundaryTriangleFaces[nface].BlockIntersection(xmin,xmax,EPS),nface);
       }
 
-      if (ParallelMeshGenerationFlag==true) {
+      if (parallel) {
         IntersectionFlagTable.Gather();
+      }
+      else {
+        IntersectionFlagTable.GatherFlagsOpenMP();
       }
 
       for (nface=0;nface<CutCell::nBoundaryTriangleFaces;nface++) {
@@ -10041,7 +10069,7 @@ nMPIops++;
         }
       }
     }
-    else for (nDownNode=0;nDownNode<(1<<_MESH_DIMENSION_);nDownNode++) DistributeBoundaryCutBlocks(startNode->downNode[nDownNode]);
+    else for (nDownNode=0;nDownNode<(1<<_MESH_DIMENSION_);nDownNode++) DistributeBoundaryCutBlocks(startNode->downNode[nDownNode],allowParallel);
   }
 
 
@@ -10770,8 +10798,10 @@ nMPIops++;
    *   version 3: the classification of a point against a triangulated surface rejects a ray that passes within the
    *              tolerance of an edge or a vertex of the surface (PointInTriangulatedComputationalDomain() in
    *              meshAMRcutcell.cpp): such a ray misclassified sub-cells, a part of 1/8^k of a cell was lost or added.
+   * Version 4: closed overlap was applied to both block candidate lists and cell-volume quadrature.
+   * Version 5: retain established cell-volume quadrature and use the repaired block cut-face lists as input.
    * The header holds a marker, the version, the number of the records per leaf of the tree and the number of the leaves. */
-  static int GetCenterNodeMeasureFileVersion() {return 3;}
+  static int GetCenterNodeMeasureFileVersion() {return 5;}
 
   static void GetCenterNodeMeasureFileName(char *fname,const char *path,unsigned long Signature) {
     if (path==NULL) sprintf(fname,"amr.sig=0x%lx.CenterNodeMeasure.v%i.bin",Signature,GetCenterNodeMeasureFileVersion());
@@ -11516,7 +11546,7 @@ nMPIops++;
 
     vector<CutCell::cTriangleFace*> CutFaces;
 
-    for (size_t n=0;n<faces.size();n++) if (faces[n]->BlockIntersection(g.xmin,g.xmax,EPS)==true) CutFaces.push_back(faces[n]);
+    for (size_t n=0;n<faces.size();n++) if (CutCell::CellMeasureBoxIntersection(*faces[n],g.xmin,g.xmax,EPS)) CutFaces.push_back(faces[n]);
 
     g.CutFaceBuffer.resize(CutFaces.size());
 

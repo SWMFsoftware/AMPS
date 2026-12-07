@@ -517,6 +517,36 @@ int main(int argc,char **argv) {
     PIC::Mesh::mesh->InitCellMeasure();
   }
 
+  if (shape=="box") {
+    // Probe the positive-x face of AlignedBox away from its edges. The gas
+    // occupies the part of each probe with x beyond the plane of the face.
+    const double plane=0.4,width=0.125,area=width*width,eps=PIC::Mesh::mesh->EPS;
+    double maxError=0.0;
+    int count=0;
+    for (double offset : {-width,-3.0*width/8.0,0.0}) {
+      double lo[3]={plane+offset,-width/2.0,-width/2.0};
+      double hi[3]={lo[0]+width,width/2.0,width/2.0};
+      std::vector<CutCell::cTriangleFaceDescriptor> candidates(CutCell::nBoundaryTriangleFaces);
+      CutCell::cTriangleFaceDescriptor *head=NULL;
+      for (int i=0;i<CutCell::nBoundaryTriangleFaces;i++) {
+        auto &face=CutCell::BoundaryTriangleFaces[i];
+        if (face.BlockIntersection(lo,hi,eps)) {
+          candidates[i].TriangleFace=&face;
+          candidates[i].next=head;
+          head=&candidates[i];
+        }
+      }
+
+      const double expected=std::max(0.0,hi[0]-std::max(lo[0],plane))*area;
+      const double actual=CutCell::GetRemainedBlockVolume(lo,hi,eps,1.0e-2,
+          CutCell::BoundaryTriangleFaces,CutCell::nBoundaryTriangleFaces,head);
+      if (std::isfinite(actual) && head!=NULL) count++;
+      maxError=std::max(maxError,std::fabs(actual-expected)/(width*area));
+    }
+    Check(count==3 && maxError<1.0e-9,"planar-measure",
+        "%i/3 probes evaluated (gas fractions 0, 5/8, 1); max error %.3e V_cell",count,maxError);
+  }
+
   tMeasure=MPI_Wtime();
   //the external normals point out of the body: the bodies of the test are wound counterclockwise seen from outside, so the
   //normal of the vertex order is outward; a surface read from a file must have the same sign everywhere (it is closed and
