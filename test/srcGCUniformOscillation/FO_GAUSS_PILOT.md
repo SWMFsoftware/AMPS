@@ -410,3 +410,26 @@ therefore certified incompatible with the linear material limits and
 one has a constructive feasible alternative on the recorded state. The
 physical trajectory still committed 47/128, short of the 64 required
 for efficacy. [Step-99 direction and controls](../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/STEP99_RESULTS.md)
+
+### Trace the Ampère flux across the unsupported plane
+
+For the four-rank 16³ Q1 phase-2 taper set
+`AMPS_GAUSS_AMPERE_AUDIT=1`. Use the frozen OFF arm with
+`--write-requests` and the same six calibrated allowances for the regional
+arm with `--audit-linear --source-history --box-direction`. The observer
+records the normal E rows at x=4 and x=4.5 before and after field storage.
+It reads the original assembled centre-B coefficients, the explicit
+particle current and both parts of the mass response. The signed Krylov
+residual uses the returned unpreconditioned increment and the assembled
+matrix with its actual remote columns. The field-storage remainder uses
+both stored integer-time E buffers and the same returned increment.
+
+The standalone scorer reconstructs the centre-to-corner magnetic curl
+from the unique physical B slabs and tests the normal Ampère balance on
+each row, each full transverse face and the face difference. Taking the
+signed flux difference gives the volume-integrated divergence on the
+x=4.25 centre plane. In the regional run both deposited charge histories
+there vanish throughout, so this electric flux determines the signed
+request that balances the support. Extracting the separate explicit and
+implicit currents distinguishes a real current term in the discretized
+solve from Krylov error and rounding. [Ampère replay and outputs](../../test_output/gc_pic/fo-gauss-ampere.mAkNSSdd/README.md)

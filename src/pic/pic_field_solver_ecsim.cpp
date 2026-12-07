@@ -30,6 +30,7 @@ The Maple script used for calculating the lookup tables for the previous impleme
 #include "ecsim/sphere_material.h"
 #include "ecsim/standalone_restart.h"
 #include "ecsim/bounded_full_orbit_fields.h"
+#include "ecsim/ampere_audit.h"
 #include "ecsim/coupled_restart.h"
 #include "array_3d.h"
 #include <array>
@@ -8030,6 +8031,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   //  Solver->Solve(SetInitialGuess,ProcessFinalSolution,PIC::CPLR::FLUID::EFieldTol,PIC::CPLR::FLUID::EFieldIter,PackBlockData_E,UnpackBlockData_E);
   //plus the read-only residual evaluation.
   SolveFieldLinearSystem();
+  if (AmpereAudit::observe) AmpereAudit::observe(AmpereAudit::Stage::AfterSolve);
   if (MagneticDiffusion::IsMidpoint()) MagneticDiffusion::RecoverMidpointEMF();
   if (ComovingCurrent::Enabled()) ComovingCurrent::RecordWork();
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _MESH_DIMENSION_ == 3
@@ -8098,6 +8100,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
 #endif
 #endif
   ECSIM_OBSERVE_BOUNDARY(AfterNewE);
+  if (AmpereAudit::observe) AmpereAudit::observe(AmpereAudit::Stage::AfterUpdate);
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   BoundaryDiagnostics::PrintStepIfRequested();
 #endif

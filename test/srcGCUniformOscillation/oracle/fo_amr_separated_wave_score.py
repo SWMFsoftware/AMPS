@@ -14,7 +14,9 @@ from fo_amr_vacuum_wave import CENTER, STEPS_PER_TIME, write_json
 from fo_amr_vacuum_wave_score import history_checks, peak, read_histories, reflection, scorer_control, transmission
 
 
-def compare(root, name):
+def compare(root, name, steps_per_time=STEPS_PER_TIME):
+    if len(steps_per_time) != 2 or steps_per_time[1] != 2 * steps_per_time[0]:
+        raise ValueError("Expected a timestep pair with an independent halving")
     setup = SETUPS[name]
     packet = setup.packet()
     fields, histories, topology = {}, {}, {}
@@ -22,7 +24,8 @@ def compare(root, name):
         arms = [("mixed", n) for n in WIDTHS]
         if domain == "primary":
             arms += [("uniform", n) for n in UNIFORM]
-        f, h, meta = read_histories(case_dir(root, name, domain), arms, [setup.angle], setup.end_time)
+        f, h, meta = read_histories(case_dir(root, name, domain), arms, [setup.angle], setup.end_time,
+                                    steps_per_time)
         fields.update({(domain, arm, n, s): v for (arm, n, _, s), v in f.items()})
         histories.update({f"{domain}/{key}": values for key, values in h.items()})
         topology.update({f"{domain}/{key}": values for key, values in meta.items()})
@@ -33,7 +36,7 @@ def compare(root, name):
                for k, v in topology.items() if "/mixed-" in k):
             raise ValueError("Mixed propagation did not follow the frozen selection")
     rows = {}
-    for steps in STEPS_PER_TIME:
+    for steps in steps_per_time:
         t = np.arange(setup.end_time * steps + 1) * (1 / steps)
         inc, ret, tx = setup.windows(t)
         reference = packet.analytic(setup.down, t[tx])
@@ -65,7 +68,7 @@ def compare(root, name):
                     "uniform_fine_vs_continuum": transmission(fine[tx, 1, p], reference)}
     for (n, steps, pol), row in rows.items():
         paired_n = next(k for k in WIDTHS if k != n)
-        paired_steps = next(k for k in STEPS_PER_TIME if k != steps)
+        paired_steps = next(k for k in steps_per_time if k != steps)
         r = row["reflection"]["amplitude_ratio"]
         parts = {"raw_uniform": row["reflection"]["raw_uniform_background"],
                  "grid_pair": abs(r - rows[paired_n, steps, pol]["reflection"]["amplitude_ratio"]),
@@ -77,7 +80,7 @@ def compare(root, name):
                    reflection_plus_support=r + support, amplitude_pass=r <= .01,
                    support_pass=support <= .002)
     fine_n, coarse_n = max(WIDTHS), min(WIDTHS)
-    small_step = max(STEPS_PER_TIME)
+    small_step = max(steps_per_time)
     refinements = {}
     for pol in ("TE", "TM"):
         fine = rows[fine_n, small_step, pol]["mixed_vs_continuum"]

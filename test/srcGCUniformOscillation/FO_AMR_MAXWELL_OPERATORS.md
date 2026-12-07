@@ -327,3 +327,38 @@ physical waveform criterion failed per angle. This closes the reflection
 screen for the frozen standalone packets. Linked AMPS AMR propagation,
 particle crossings, ownership changes and regridding remain SKIPPED.
 [Reproduction, boundary controls and complete midpoint attribution](../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/README.md) · [All comparisons](../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/result.json)
+
+## Independent timestep halving at fixed packet and mesh pair
+
+Advance the preceding normal and oblique packets independently at
+$\Delta t=1/160$ and $1/320$, on the same $h=1/8$ and $h=1/16$ mixed
+geometries. Both use matched uniform $h=1/8,1/16,1/32$ controls. The
+physical reference remains the continuous-time Fourier sum. A separate
+diagnostic retains each mode's exact time-discrete midpoint frequency
+and isolates the spatial contribution to the waveform. The fixed probes
+and windows remove any post-run window selection.
+[Pre-run test contract](../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/card.md)
+
+The normal campaign passed its 11 numerical and scattering checks, and
+all eight reflection comparisons met both of their limits. The largest
+normal reflection was 0.10570% of incidence and the largest support
+estimate was 0.13536 percentage points. The transmission waveform error
+decreased on grid refinement for both polarizations at each of the two
+new timesteps. At $\Delta t=1/320$ the error decreased from 1.319% to
+0.0983% for TE and from 1.475% to 0.3744% for TM. The archived
+$\Delta t=1/80$ result retains its original FAIL verdict.
+
+The newer oblique formal return screen was **SKIPPED** when the
+coarse uniform TM background exceeded 0.1% of incidence at both
+new timesteps (0.10097% and 0.10018%). The independently preregistered
+oblique transmission diagnostic used the same mixed matrices and
+downstream window, with two separate domain perturbations. Both
+physical waveform errors increased under grid refinement at
+$\Delta t=1/160$ and decreased at $\Delta t=1/320$. At the smaller
+step they declined from 0.3226% to 0.1815% for TE and from 0.5418%
+to 0.2943% for TM. Analysis on a common physical time grid yielded
+temporal orders of 1.851–2.0003 across the eight mesh/angle/polarization
+channels. The concurrent decrease of spatial and temporal errors
+removes enough coarse-grid cancellation to recover the correct
+physical refinement trend. Linked AMPS AMR qualification remains
+SKIPPED. [Campaign results and reproduction](../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/README.md) · [Independent common-time comparison](../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/COMMON_TIMES.md)

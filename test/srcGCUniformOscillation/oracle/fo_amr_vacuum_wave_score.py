@@ -47,14 +47,15 @@ def scorer_control():
             "phase_error": abs(gain["phase_rad"] + .21)}
 
 
-def read_histories(directory, arms=ARMS, angles=ANGLES, end_time=END_TIME):
+def read_histories(directory, arms=ARMS, angles=ANGLES, end_time=END_TIME,
+                   steps_per_time=STEPS_PER_TIME):
     fields, histories, topology = {}, {}, {}
     for arm, n in arms:
         for angle in angles:
             prefix = f"{arm}-{n}-{angle}"
             description = json.loads((directory / f"{prefix}.json").read_text())
             topology[prefix] = description
-            for steps in STEPS_PER_TIME:
+            for steps in steps_per_time:
                 name = f"{prefix}-{steps}"
                 with np.load(directory / f"{name}.npz", allow_pickle=False) as data:
                     t, field = data["time"], data["fields"]

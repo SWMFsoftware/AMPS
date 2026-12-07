@@ -4,6 +4,7 @@
 #include "ecsim/magnetic_diffusion.h"
 #include "fo_gauss_box_direction.h"
 #include "fo_gauss_history.h"
+#include "fo_gauss_ampere.h"
 #include <cstdint>
 #include <fstream>
 
@@ -261,6 +262,14 @@ inline int Run(int argc,char** argv) {
     Check(bool(request),"pilot: could not open centre density request output");
   }
   if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::Open();
+  const char* diagnose=std::getenv("AMPS_GAUSS_AMPERE_AUDIT");
+  int requested=diagnose!=nullptr, participating=0;
+  if(requested) Check(std::string(diagnose)=="1" && which=="electron" && phase=="phase2" &&
+      density=="taper" && n==16 && quadrature==1 && (enabled ? boxDirection : saveRequest),
+      "Ampere audit: select the frozen correction-off or regional taper arm");
+  MPI_Allreduce(&requested,&participating,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  Check(!participating || participating==PIC::nTotalThreads,"Ampere audit: ranks disagree on option");
+  if(requested) FullOrbitGaussAmpere::Open();
   Moments(0,saveRequest,request,cfg.eta,cfg.gamma);
   if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(0,cfg);
   for(int t=1;t<=physicalSteps;++t) {
@@ -269,6 +278,7 @@ inline int Run(int argc,char** argv) {
     Moments(t,saveRequest,request,cfg.eta,cfg.gamma);
     if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(t,cfg);
   }
+  if(requested) FullOrbitGaussAmpere::Close(physicalSteps);
   if(FullOrbitGaussHistory::enabled){
     FullOrbitGaussHistory::Close();
     if(!PIC::ThisThread) std::printf("FO_GAUSS_SOURCE_HISTORY_V1 pre=%d post=%d mesh=%d witness=%llu electric_component=x\n",

@@ -386,6 +386,59 @@ the physical convergence result. **20 checks passed and two failed;
 linked ECSIM AMR wave propagation and particle crossing remain SKIPPED.**
 [Pre-run contract](../../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/card.md) · [Wave results](../../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/result.json) · [Midpoint analysis and reproduction](../../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/README.md)
 
+### Ampère current through the unsupported taper plane · 7 December 2026
+
+The read-only Ampère ledger replayed 128 pushes each with correction off
+and with the linked regional direction. All 256 field solves met the
+original $10^{-6}$ residual tolerance. The ledger used the assembled
+Maxwell source and the returned solve increment, checked the actual
+magnetic curl against the canonical periodic field, and tracked field
+storage separately. The largest error in the difference of face fluxes
+was $2.29\times10^{-20}$ in NORM units.
+
+On both trajectories the explicit and implicit normal-current terms
+vanished at $x=4$ throughout. At $x=4.5$ the first explicit deposit
+changed the electric flux by $-4.51042\times10^{-4}$, 99.92% of the
+observed increment. An independent calculation from the original
+marker loading recovered that deposit. The nearest electrons were
+at $x=4.875$. Their corner-CIC current reached $x=4.5$, while their
+centre-CIC charge could reach only $x=4.75$ and $5.25$. The implicit
+mass response contributed $-3.59565\times10^{-7}$ on that push.
+Over 128 pushes its RMS flux contribution was about 3.1% of the
+explicit current contribution. The transverse plane sum of the
+magnetic curl was at roundoff and the largest signed solve
+contribution was $2.04\times10^{-9}$. This identifies the current
+term producing the imbalance on the fixed taper. The regional arm
+reproduced 47/128 commits and **P3 efficacy remains SKIPPED**.
+[Linked report and reproduction](../../../test_output/gc_pic/fo-gauss-ampere.mAkNSSdd/README.md) · [Independent first deposit and integrated histories](../../../test_output/gc_pic/fo-gauss-ampere.mAkNSSdd/FIRST_DEPOSIT.md)
+
+### Independent timestep refinement at the fixed planar 2:1 interface · 7 December 2026
+
+The standalone vacuum rerun kept the original packets, meshes, probes
+and physical waveform reference and added $\Delta t=1/160$ and $1/320$.
+The physical waveform error decreased on halving the grid spacing in
+both normal channels at both new timesteps. At $1/320$ the normal TE
+error fell from 1.319% to 0.098%, and the TM error fell from 1.475% to
+0.374%. All 11 normal-incidence checks passed. The largest reflected
+amplitude was 0.10570% of incidence against a 1% limit, and the largest
+support estimate was 0.13536 percentage points against 0.2. The prior
+$1/80$ physical-refinement failure is retained.
+
+The two coarse oblique TM uniform backgrounds, 0.100968% and 0.100183%,
+exceeded the frozen 0.1% pre-mixed prerequisite. The formal oblique
+result is **SKIPPED**. A separately preregistered transmission-only
+diagnostic measured the same physical window at both new timesteps.
+At $1/160$ the oblique physical waveform error increased on grid
+refinement for both polarizations. At $1/320$ it decreased from 0.323%
+to 0.181% for TE and from 0.542% to 0.294% for TM. Independent nested
+time differences gave observed temporal orders of 1.851 to 2.0003
+across the eight primary mesh and polarization channels. The tested
+period and far-interface sensitivities were smaller than the observed
+oblique grid improvements at $1/320$. The full campaign completed
+36 trajectories and 129,600 midpoint steps. Production
+AMPS AMR wave and particle crossing remain **SKIPPED**.
+[Run report](../../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/README.md) · [Independent common-time comparisons](../../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/COMMON_TIMES.md)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.
