@@ -320,7 +320,7 @@ def force_figure(output, forces):
                bbox_to_anchor=(0.5, 0.005), fontsize=8.7)
     fig.subplots_adjust(left=0.085, right=0.98, top=0.78, bottom=0.23, wspace=0.28)
     fig.text(0.085, 0.94, "Momentum transfer to a flat plate", fontsize=17, fontweight="bold")
-    fig.text(0.085, 0.875, "Lines connect theoretical values at the three test angles. Circles show AMPS with 95% intervals.",
+    fig.text(0.085, 0.875, "Lines connect theoretical values at the test angles. Circles show AMPS with 95% intervals.",
              fontsize=9.2, color="#454d57")
     save_figure(fig, output, "wall_pressure_and_shear")
 
@@ -329,8 +329,9 @@ def angle_figure(output, curves):
     fig, panels = plt.subplots(1, 2, figsize=(9.5, 4.2), sharex=True, sharey=True)
     for ax, model, title in zip(panels, ("diffuse", "quasi-specular-schamberg"), ("Diffuse", "Schamberg")):
         ax.set_title(title, loc="left", fontweight="bold")
-        for angle, color, marker, offset in zip(ANGLES, ("#005d79", "#b14500", "#7137a2"),
-                                                ("o", "s", "^"), (3, 7, 11)):
+        styles = (("#005d79", "o", 2), ("#b14500", "s", 6), ("#7137a2", "^", 10), ("#177245", "D", 14))
+        assert len(ANGLES) <= len(styles), "add a colour, marker and offset for every test angle"
+        for angle, (color, marker, offset) in zip(ANGLES, styles):
             rows = np.array([row[4:] for row in curves if row[:4] == (model, angle, "angle_cdf", "normal")])
             if model == "diffuse":
                 if angle == ANGLES[0]:
@@ -344,7 +345,7 @@ def angle_figure(output, curves):
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
     panels[0].set_ylabel("Cumulative probability")
-    fig.legend(*panels[1].get_legend_handles_labels(), loc="lower center", frameon=False, ncol=3,
+    fig.legend(*panels[1].get_legend_handles_labels(), loc="lower center", frameon=False, ncol=len(ANGLES),
                bbox_to_anchor=(0.5, 0.01), fontsize=9)
     fig.subplots_adjust(left=0.09, right=0.98, top=0.76, bottom=0.19, wspace=0.15)
     fig.text(0.09, 0.94, "Angular distributions in the outgoing hemisphere", fontsize=16, fontweight="bold")
@@ -370,7 +371,7 @@ def main():
                     parser.error(f"duplicate reference for {name}")
                 references[name] = row
         if set(references) != {case["name"] for case in cases}:
-            parser.error("reference case list differs from the 27 runtime input cases")
+            parser.error(f"reference case list differs from the {len(cases)} runtime input cases")
     else:
         cases = json.loads((args.runs / "cases.json").read_text())
         if not input_path.exists():  # Paper campaigns made with the sphere model inputs.

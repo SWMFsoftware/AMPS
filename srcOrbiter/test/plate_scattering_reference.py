@@ -2,7 +2,7 @@
 """Generate the flat-plate reference from the input and theoretical scattering laws.
 
 The module also holds the case catalogue of the benchmark: read_cases() checks that the runtime input
-defines exactly the 27 model and incidence cases. The analyzer srcOrbiter/tool/plot_plate_scattering.py
+defines exactly the 36 model and incidence cases. The analyzer srcOrbiter/tool/plot_plate_scattering.py
 uses it. The nightly test (MakefileTest/Table, test_flat-plate-scattering) starts each case directly as
 "mpiexec -n 4 ../amps -i ../flat-plate-scattering.in -case NAME" from run_test_flat-plate-scattering/NAME.
 """
@@ -26,16 +26,17 @@ QUANTILES = (0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99)
 INPUT_NAME = "flat-plate-scattering.in"
 MODELS = ("adsorption", "specular", "diffuse", "maxwell", "cll", "quasi-specular-cll",
           "quasi-specular-nocilla", "quasi-specular-schamberg", "quasi-specular-nocilla-hs")
-ANGLES = (0, 45, 75)  # incidence from the inward normal [deg]
+ANGLES = (0, 45, 75, 85)  # incidence from the inward normal [deg]; 85 is near-grazing
 
 
 def read_cases(path):
-    """The 27 cases of the runtime input, in input order, with incidence, sample count and seed."""
+    """The len(MODELS) x len(ANGLES) cases of the runtime input, in input order, with incidence, sample count
+    and seed."""
     app = parse_input(path).find("application", "orbiter")
     names = [b.name for b in app.blocks if b.kind == "case"]
     expected = {f"{model}-{angle:02d}" for model in MODELS for angle in ANGLES}
     if len(names) != len(expected) or set(names) != expected:
-        raise ValueError(f"{path} must define exactly the 27 model and incidence combinations")
+        raise ValueError(f"{path} must define exactly the {len(expected)} model and incidence combinations")
     cases = []
     for name in names:
         model, suffix = name.rsplit("-", 1)
