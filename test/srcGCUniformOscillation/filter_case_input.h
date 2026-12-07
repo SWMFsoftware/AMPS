@@ -13,7 +13,9 @@ namespace SphereInput=PIC::FieldSolver::Electromagnetic::ECSIM::SphereMaterial;
 inline bool ReadScreenInput(const std::string& path,const std::string& name,
                             SF::Settings& filterSelection,bool& hasFilter,bool& hasMaterial) {
   namespace In=AMPS::Input;
-  int wire[7]{}; // filter, axis, sphere, material, particle policy, GMRES cap, filter block
+  // Filter, axis, sphere, material, particle policy, GMRES cap, filter block,
+  // GMRES restarts (-1 means no runtime override).
+  int wire[]{0,0,0,0,0,0,0,-1};
   SphereInput::Settings material;
   int valid=1;
   if (PIC::ThisThread==0) {
@@ -42,8 +44,13 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
         status=SF::ParseBlock(child,filterSelection);
         wire[6]=1;
       }
-      else if (child.Label()=="linear_solver: ecsim")
-        status=PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig::ParseLinearSolverBlock(child,wire[5]);
+      else if (child.Label()=="linear_solver: ecsim") {
+        namespace SolverInput=PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig;
+        SolverInput::LinearSolverInput options;
+        status=SolverInput::ParseLinearSolverBlock(child,options);
+        wire[5]=options.maxIterPerCall;
+        wire[7]=options.maxRestarts;
+      }
       else if (child.Label()=="material: sphere") {
         status=SphereInput::ParseBlock(child,material);
         wire[3]=1;
@@ -62,8 +69,8 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
   }
   MPI_Bcast(&valid,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   if (!valid) exit(__LINE__,__FILE__,"application screen: invalid runtime input");
-  MPI_Bcast(wire,7,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
-  if (wire[5]>0) PIC::FieldSolver::Electromagnetic::ECSIM::LinearSolverSettings.MaxIterPerCall=wire[5];
+  MPI_Bcast(wire,8,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig::ApplyLinearSolverInput({wire[5],wire[7]});
   hasFilter=wire[6]!=0;
   filterSelection={static_cast<SF::Kind>(wire[0]),static_cast<SF::Axis>(wire[1])};
   hasMaterial=wire[3]!=0;

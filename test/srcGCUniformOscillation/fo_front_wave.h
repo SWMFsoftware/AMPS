@@ -128,8 +128,9 @@ int Run(int argc,char** argv) {
   Check(!audit || (!wave && arm=="off"),"halo audit requires the native vacuum front");
   const auto active=arm=="minmod" ? MD::Reconstruction::Minmod : MD::Reconstruction::MidpointConstant;
   if (file) MD::ConfigureFromFile(argv[7]);
-  else MD::Configure(arm=="off" ? MD::Reconstruction::Off : active,
-                arm=="off" ? Vec{} : Vec{.125,.125,.125});
+  // With no file, the off comparison exercises the solver's process-start
+  // default. An explicit Configure(Off) here would hide a default-on defect.
+  else if (arm!="off") MD::Configure(active,{.125,.125,.125});
   Check(std::string(MD::Name())==(arm=="off" ? "off" : arm=="minmod" ? "lagged-minmod" : "midpoint-constant"),
         "front/wave: effective reconstruction differs from requested arm");
   omegaMesh=BranchFrequency(1./g);

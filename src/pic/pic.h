@@ -10275,6 +10275,11 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
 
         //init the boundary conditions manager and the mesh that will be used in the simulation
         void Init(double* xmin,double* xmax,double (*localResuestedResolutionFunction)(double*));
+        // Uniform periodic lattice with a power-of-two physical leaf count
+        // per axis. The octree includes a half-period of image leaves on
+        // each side. Intended for fixed uniform boxes without AMR, with
+        // dyadic coordinates whose leaf bounds and translations are exact.
+        void InitUniformBox(double* xmin,double* xmax,int blocksPerAxis);
 
         //processing 'corner' and 'center' node associated data vectors when perform syncronization
         typedef void (*fUserDefinedProcessNodeAssociatedData)(char *TargetBlockAssociatedData,char *SourceBlockAssociatedData);
@@ -11085,13 +11090,13 @@ bool ProcessCell(int iCellIn,int jCellIn,int kCellIn,cTreeNodeAMR<PIC::Mesh::cDa
             public:
               double Tol;          //relative tolerance of each GMRES call; <= 0 (default -1): PIC::CPLR::FLUID::EFieldTol (1e-6)
               int MaxIterPerCall;  //max iterations (matvecs) per GMRES call; <= 0 (default -1): (int)PIC::CPLR::FLUID::EFieldIter (default 30)
-              int MaxRestarts;     //iterative-refinement restarts after the first GMRES call (default 0); must be >= 0.
-                                   //A restart solves A d = r to ||r - A d|| <= Tol ||b|| (tol_inner = Tol ||b||/||r||)
+              int MaxRestarts;     //extra GMRES calls after the first; default comes from ECSIMMaxRestarts (normally 0).
+                                   //Each restart solves A d = b - A x, then updates the current estimate x <- x + d.
               LinearSolverPreconditioner Preconditioner;  //default None
               LinearSolverResidualPolicy ResidualPolicy;  //default Report
 
               cLinearSolverSettings() {
-                Tol=-1.0,MaxIterPerCall=-1,MaxRestarts=0;
+                Tol=-1.0,MaxIterPerCall=-1,MaxRestarts=_PIC_ECSIM_MAX_RESTARTS_;
                 Preconditioner=LinearSolverPreconditioner::None,ResidualPolicy=LinearSolverResidualPolicy::Report;
               }
 

@@ -445,10 +445,11 @@ The matvec is AMPS's callback (`ECSIM::matvec` → `MultiplyVector`).
    extra call of the same matvec callback, and
    ρ = ‖r‖₂/‖b‖₂ with MPI-global sums (`MPI_Allreduce`). This is read only.
    ρ = 0 if ‖b‖ = ‖r‖ = 0, and +∞ if only ‖b‖ = 0.
-2. **Restart by iterative refinement** (`MaxRestarts`, default 0). While
-   ρ > Tol and restarts remain: solve A δ = r with the same GMRES call (zero
-   guess), set x ← x + δ, and recompute r and ρ from scratch. A non-finite ρ is
-   not refined.
+2. **Restart from the current estimate** (`MaxRestarts`, default 0). While
+   ρ > Tol and restarts remain, solve A δ = r and set x ← x + δ. GMRES
+   initializes the correction δ to zero, so the new Krylov cycle begins at
+   the accumulated estimate x of the outer system. Recompute r and ρ from
+   the updated x. A non-finite ρ ends the solve.
    - A restart targets the absolute residual of the outer system,
      ‖b − A(x + δ)‖ = ‖r − Aδ‖ ≤ Tol‖b‖. GMRES stops on ‖r − Aδ‖ ≤ tol‖r‖, so
      the restart call uses
@@ -511,7 +512,7 @@ The original `Solve(…, Tol, nMaxIter, …)` interface remains. It is
 | `Preconditioner` | `LinearSolverPreconditioner::None` | `None`, `BlockJacobiMass`, `BlockJacobiFull` |
 | `ResidualPolicy` | `LinearSolverResidualPolicy::Report` | `Report`: store only, print nothing. `Warn`: one line on rank 0 for each solve that ends with ρ > Tol or a non-finite ρ. `Error`: `exit` in that case, after all restarts |
 
-The `linear_solver: ecsim` runtime block accepts `max_iter_per_call` and applies it to the Maxwell solve. An AMPS `#General` build deck can set the shared default with `ECSIMMaxIterPerCall=`. [Examples and precedence](SETTINGS.md#setting-the-gmres-iteration-budget)
+Set `max_iter_per_call` and `max_restarts` in the `linear_solver: ecsim` runtime block. In a traditional `#General` build deck use `ECSIMMaxIterPerCall=` and `ECSIMMaxRestarts=`. [Examples and precedence](SETTINGS.md#setting-the-gmres-iteration-budget)
 
 Usage in a driver, before `PIC::TimeStep()`:
 

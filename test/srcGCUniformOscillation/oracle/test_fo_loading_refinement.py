@@ -11,12 +11,36 @@ from unittest.mock import patch
 import numpy as np
 
 from fo_continuum_reference import initial, loading, rhs
-from fo_fine_resolution import compare_domains, cases as fine_cases
+from fo_fine_resolution import compare_domains, prepare, cases as fine_cases
 from fo_warm_comparison import snapshot_energy_change
 from run_fo_loading_refinement import cases, errors, launch, prepare_deck
 
 
 class LoadingControls(unittest.TestCase):
+    def test_split_full_box_deck_and_cluster_plan(self):
+        template=Path(__file__).resolve().parents[3]/'input/test/fo-application-screen-norm.input'
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            prepare_deck(template,root/'deck',32,blocks_per_axis=8,particle_capacity=28_000_000)
+            text=(root/'deck'/template.name).read_text()
+            self.assertIn('BlockCells=128,32,32',text)
+            self.assertIn('RequestedParticleBufferLength=28000000',text)
+            self.assertIn('AMPS_MESH_BLOCK_EXCHANGE_ROUND_BYTES 536870912',text)
+            binary=root/'dummy'
+            binary.write_text('test only')
+            plan=prepare(binary,root/'batch',32,'full',48,True,blocks_per_axis=8,timeout_seconds=86400,
+                         balanced_partition=True)
+            recorded=json.loads((plan/'plan.json').read_text())
+            self.assertEqual(recorded['blocks_per_axis'],8)
+            self.assertEqual(recorded['timeout_seconds'],86400)
+            self.assertTrue(recorded['balanced_partition'])
+            self.assertEqual(len(recorded['cases']),12)
+            self.assertTrue(all(case[3]==48 for case in recorded['cases']))
+            with self.assertRaises(ValueError):
+                prepare(binary,root/'invalid',32,'full',48,True)
+            with self.assertRaises(ValueError):
+                prepare_deck(template,root/'tile',32,tile=True,blocks_per_axis=8)
+
     def test_timeout_matches_recorded_mesh_budget(self):
         # Exercise the same dispatch as the cluster array without allocating
         # its matrix. A stopped job remains an infrastructure ERROR.
@@ -147,7 +171,7 @@ class LoadingControls(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('AMPS_FO_GRID1_BINARY'), 'requires the linked full-box G=1 executable')
 class LinkedGmresBudget(unittest.TestCase):
-    def test_runtime_cap_changes_the_actual_krylov_calls(self):
+    def test_runtime_budgets_change_the_actual_krylov_calls(self):
         binary=Path(os.environ['AMPS_FO_GRID1_BINARY']).resolve()
         env={key:value for key,value in os.environ.items() if not key.startswith('AMPS_SCREEN_')}
         env.update(AMPS_SCREEN_CURRENT_ESTIMATOR='laboratory',OMP_NUM_THREADS='1')
@@ -156,27 +180,42 @@ class LinkedGmresBudget(unittest.TestCase):
         # call. The fixture independently bounds ||b-Ax|| on every step.
         with TemporaryDirectory() as tmp:
             for ranks in (1,4):
-                for cap in (30,2):
-                    with self.subTest(ranks=ranks,cap=cap):
-                        path=Path(tmp)/f'r{ranks}-c{cap}'
+                for cap,restarts in ((30,None),(2,None),(2,1),(2,0),(30,0)):
+                    with self.subTest(ranks=ranks,cap=cap,restarts=restarts):
+                        path=Path(tmp)/f'r{ranks}-c{cap}-s{restarts}'
                         path.mkdir()
                         args=['mpiexec','-n',str(ranks),str(binary),'--fo-loading-refinement',
                               'taper','rest','1','1','4','16']
+                        settings=[]
                         if cap==2:
-                            (path/'solver.in').write_text('#begin linear_solver: ecsim\nmax_iter_per_call = 2\n#end linear_solver\n')
+                            settings.append('max_iter_per_call = 2')
+                        if restarts is not None:
+                            settings.append(f'max_restarts = {restarts}')
+                        if settings:
+                            (path/'solver.in').write_text('\n'.join([
+                                '#begin linear_solver: ecsim',*settings,'#end linear_solver','']))
                             args.extend(['-i','solver.in'])
                         run=subprocess.run(args,cwd=path,env=env,stdout=subprocess.PIPE,
                                            stderr=subprocess.STDOUT,text=True,timeout=120)
-                        self.assertEqual(run.returncode,0,run.stdout[-3000:])
                         self.assertIn(f'MaxIterPerCall={cap} (',run.stdout)
+                        self.assertIn(f'MaxRestarts={3 if restarts is None else restarts},',run.stdout)
                         counts=list(map(int,re.findall(r'After nMatVec, Error, iError=\s+(\d+)',run.stdout)))
                         self.assertTrue(counts)
                         self.assertLessEqual(max(counts),cap)
+                        if cap==2 and restarts==0:
+                            self.assertIn('refinement: returned solve misses independent certificate',run.stdout)
+                            self.assertEqual(counts,[2])
+                            self.assertNotIn('FO_REFINE_SOLVE ',run.stdout)
+                            continue
+                        self.assertEqual(run.returncode,0,run.stdout[-3000:])
                         if cap==2:
                             self.assertIn(cap,counts)
                             self.assertGreater(len(counts),8)  # at least one refinement call
                         else:
                             self.assertGreater(max(counts),2)
+                            self.assertEqual(len(counts),8)
+                        if restarts==1:
+                            self.assertLessEqual(len(counts),16)
                         cert=[line.split() for line in run.stdout.splitlines() if line.startswith('FO_REFINE_SOLVE ')]
                         self.assertEqual([int(row[1]) for row in cert],list(range(1,9)))
                         for _,_,residual,rhs in cert:

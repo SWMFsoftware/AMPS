@@ -12,7 +12,8 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig {
 void Enable();
 // Standalone .in containing one linear_solver: ecsim block. Call collectively
 // after InitMPI and before the first field step. Rank zero reads and validates
-// the input; every rank installs the same cap in ECSIM::LinearSolverSettings.
+// the input; every rank installs the same explicit iteration/restart budgets
+// in ECSIM::LinearSolverSettings.
 void ConfigureLinearSolverFromFile(const std::string& path);
 bool Enabled();
 // ECSIM::TimeStep calls this collectively after mesh/matrix initialization

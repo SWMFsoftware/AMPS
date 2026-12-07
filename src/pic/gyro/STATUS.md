@@ -53,6 +53,99 @@ stand on the budgets used in that campaign.
 [Settings and example](../ecsim/SETTINGS.md#setting-the-gmres-iteration-budget) ·
 [Linked verification](../../../test_output/gc_pic/fo-gmres-cap.qRCz6Uz4/README.md)
 
+### Local P1 quadrature and P2 front comparison · 7 December 2026
+
+Eight new four-rank G=16 cold-edge tile trajectories held the grid and
+timestep fixed and doubled axial particle quadrature from 32 to 64. All 64
+linear solves met the independent residual limit. The moving-frame
+second-window edge sensitivity fell from 0.2098% on the earlier Q16→32 pair
+to 0.03173% on Q32→64. At rest the Q32→64 sensitivity also passed (maximum
+0.14634%), but the Q=64 edge errors still reached 1.2123% against 1%.
+The archived G=32 tile at the same Q and timestep reached 0.3356% or less.
+All 16 available G=8/G=16 full-box/tile comparisons met the 0.2% bound.
+The original full-box scores stand. New G=32 full-box evidence is pending.
+
+The P2 analysis located the three measurable selective-midpoint front
+peaks 2.25–2.50 NORM length units behind the front. All three failed the
+overshoot gate while meeting the width gate. At the native coarse/base
+peak, the exact-in-time staggered-grid evolution added 7.018 percentage
+points relative to continuum translation, and the time integrator added
+1.522 points. Continuum translation at that cell lay 2.219 points below
+the plateau, giving the measured 6.322% overshoot. The selective model
+remains offline. [Report, data, and reproduction](../../../test_output/gc_pic/p1-quadrature-p2-front.nQcXo9ZJ/README.md)
+
+### Magnetic-diffusion input and local full-orbit follow-up · 7 December 2026
+
+The linked default-off front fixture now leaves startup magnetic settings to
+ECSIM. On one and four ranks, the no-file and explicit-off field histories
+matched byte for byte. Explicit lagged-minmod and constant-midpoint `.in`
+files reproduced their respective API runs byte for byte. All 12 linked
+cases and three invalid-input controls passed. The 12 field histories also
+matched byte for byte after the periodic image ownership fix. These were
+configuration checks on the supported uniform periodic deck. [Settings and verification](../../../test_output/gc_pic/fo-magnetic-periodic-recheck.mADu61EN/README.md)
+
+The G=32 sizing model uses the returned G=16 memory and wall-time data.
+Its first pilot is conditional on realizing the proposed smaller-block
+layout. The three allocated matrix rows per physical corner alone require
+about 2,241 GiB across the ranks. The allocation-free rehearsal of the
+48-rank mesh found up to 128 physical leaves on one rank under the old
+partition cost. The new test-only 128:1 physical-to-image cost gives 7–12
+physical leaves on every rank. The real G=32 binary and one-case pilot
+plan were prepared locally. [Sizing and cluster pilot plan](../../../test_output/gc_pic/p4-g32-sizing.an0q0iNX/README.md)
+
+The eight-block-per-axis layout exposed extra implicit rows on image
+leaves internal to the padded octree. Using the image flag in matrix
+assembly, particle-moment deposition, and field updates restored one
+set of rows per physical corner. In the matched G=4 four-rank moving
+control the row count fell from 2,107,392 to 393,216 and the highest
+rank RSS from 27.63 GiB to 7.92 GiB. The corrected current differed
+from the ordinary layout by at most 9.54e-18 in NORM. All 12 signed
+layout comparisons passed the 0.2% limit. The largest edge difference
+was 7.64e-13 of the reference scale. Including the balanced partition
+controls, all 22 trajectories and 176 independent solves completed.
+The largest relative solve residual was 4.73e-13. The coarse G=4 edge
+accuracy and the full-box G=32 qualification remain separate gates.
+[Layout and ownership regression](../../../test_output/gc_pic/p1-block-layout.20261207/README.md)
+
+The complete four-rank shared Table replay on the image-ownership
+snapshot produced 15 PASS, 11 numerical FAIL and zero infrastructure
+ERROR. All failures were fast-wave variants with the 30-iteration
+default. Each hit the cap above the requested 1e-8 tolerance on 59 of
+60 calls. The standard case produced the same three nonempty diffs
+byte for byte with the pre-image-fix code and the same cap. All 11
+fast-wave targets passed on the image-ownership snapshot with a cap
+of 200 and needed at most 33 iterations. The other 15 targets passed
+on their unchanged decks, including all seven comparisons for
+`const-field-bc`. [Table replay and isolation](../../../test_output/gc_pic/table-after-image-fix.PkVtYttb/README.md) · [26-target result matrix](../../../test_output/gc_pic/table-after-image-fix.PkVtYttb/edited-deck-matrix.json)
+
+The seven fast-wave decks specify `ECSIMMaxIterPerCall=200` and
+`ECSIMMaxRestarts=0`. The standalone `.in` block accepts the same
+limits as `max_iter_per_call` and `max_restarts`. The latter counts
+additional Krylov calls within a field solve. Each new cycle solves
+for a correction to the accumulated estimate using the recomputed
+residual `b − Ax`. [GMRES settings](../ecsim/SETTINGS.md#setting-the-gmres-iteration-budget)
+
+All 11 fast-wave targets passed the four-rank Table replay with the
+final decks and used at most 33 iterations per solve. The standard
+30-iteration/one-restart control met the true `1e-8` solver tolerance
+on all 60 solves and reproduced the expected numerical difference
+against the Table trajectory. With two iterations per call and one
+restart, the separate cold-edge control passed all eight independent
+residual checks on one and four ranks. Its largest certified relative
+residual was `3.20e-15` against the `1e-12` limit. Disabling restarts
+with that cap failed the first certificate as expected. The four-rank
+named SW-1 case verified the two runtime keys and the inherited cap
+with a restart-only override. [Final deck and runtime results](../../../test_output/gc_pic/gmres-deck-restarts.FIYw0fqy/README.md)
+
+The four-rank, 16³ periodic taper used disjoint correction-off runs to
+freeze the absolute admission budgets. The calibrated pilot resolved
+128 requests and committed 15, short of the required 64. The central-gap
+rows exceeded the 5% relative allowance in 110 of 128 requests. All
+113 refusals occurred in linear admission. The final Gauss norm was
+0.0553279 with correction off and 0.00633044 with correction on. Efficacy
+remains SKIPPED for insufficient exposure. The strict control reproduced
+all 129 archived moment records byte for byte. [Pilot and event audit](../../../test_output/gc_pic/fo-gauss-exposure.c0uSsgEa/README.md)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.

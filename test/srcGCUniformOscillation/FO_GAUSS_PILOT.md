@@ -43,3 +43,47 @@ correction off and on. Score the 128-event exposure card separately on
 each trajectory. Record the signed ON/OFF change in the final residual and
 species moments for each independent refinement. Unbudgeted changes remain
 development measurements.
+
+## Calibrated exposure on the 16³ taper
+
+The strict pilot above uses its original arguments and compatibility limit.
+The refined periodic taper also admits the following development-only
+options with the 8³-block build. Launch each command in a fresh directory.
+
+```sh
+mpiexec -n 4 /path/to/amps --fo-gauss-pilot electron off phase0 taper half-h --write-requests
+mpiexec -n 4 /path/to/amps --fo-gauss-pilot electron off phase0 taper half-h --write-requests --double-axial-quadrature
+mpiexec -n 4 /path/to/amps --fo-gauss-pilot electron off phase2 taper half-h --write-requests
+mpiexec -n 4 /path/to/amps --fo-gauss-pilot electron on phase2 taper half-h --calibrated "$B_domain" "$B_left" "$B_left_flank" "$B_gap" "$B_right_flank" "$B_right"
+```
+
+Repeat the two OFF calibration commands with `phase1` before setting the
+budgets. Both calibration phases are disjoint from the development pair at
+`phase2` (1/8 cycle). The same particle-state launch is used for both
+`phase2` arms. The optional auxiliary quadrature replaces each marker by
+two half-weight markers at the same velocity and transverse position and
+at axial offsets ±h/8. Linear centre-CIC and corner-CIC weights preserve
+the initial charge and current moments because both points are in the
+original shape segments.
+
+The OFF file `gauss-density-request.f64` contains 129 frames including launch.
+Each frame contains native `double` values in x-fastest order over unique
+periodic centres. The saved value is the density request
+`b = eta R_gamma/(4 pi gamma)` with the advanced charge history and
+`R_gamma = div(E) - 4 pi ((1-gamma) rho_old + gamma rho_new)`.
+The concrete development calibration takes one tenth of the largest
+volume-weighted L2 difference between the two OFF quadratures after launch,
+over both phases and 128 steps. Compute one budget over the domain and one
+for each half-open range of x centre indices in argument order
+`[0,5), [5,7), [7,9), [9,11), [11,16)`. These arguments are absolute
+density norms. The production check applies each together with the
+approved 5% relative ceiling and uses the stricter bound on active rows.
+
+Validate the budget receipt and all 128 event records. The
+`FO_GAUSS_PILOT_REQUEST` norm and error distinguish real requests from
+unresolved ones. A commit counts toward exposure only if the actual
+objective decrease exceeds its arithmetic enclosure. Group the
+`FO_GAUSS_BUDGET` linear and endpoint results by region and review the
+excluded request. This deterministic calibration measures sensitivity to
+particle quadrature. Physical accuracy and any statistical interpretation
+require independent application-specific budgets and additional tests.

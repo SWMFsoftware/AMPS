@@ -31,14 +31,25 @@ def cases(grid,ranks,controls):
             for (t,quadrature),frame,sign in product(settings,('moving','rest'),(1,-1))]
 
 
-def prepare(binary,out,grid,geometry,ranks,controls):
+def prepare(binary,out,grid,geometry,ranks,controls, *, blocks_per_axis=2, timeout_seconds=None,
+            balanced_partition=False):
     """Freeze the case ordering once, before serial or scheduler-array execution."""
+    if blocks_per_axis not in (2,4,8) or (blocks_per_axis!=2 and geometry!='full'):
+        raise ValueError('split blocks require a full box')
+    if ranks not in (1,4) and (blocks_per_axis==2 or not 1<=ranks<=blocks_per_axis**3):
+        raise ValueError('alternate rank count requires sufficient physical blocks in the split layout')
+    if timeout_seconds is not None and (blocks_per_axis==2 or timeout_seconds<=0):
+        raise ValueError('an explicit wall time applies only to split full-box pilots')
+    if balanced_partition and blocks_per_axis==2:
+        raise ValueError('balanced partition requires a split full box')
     base=out/geometry/f'rank-{ranks}'
     path=base/f'grid-{grid}'
     path.mkdir(parents=True)
     series=cases(grid,ranks,controls)
     digest=sha(binary)
-    write_json(path/'plan.json',dict(binary=digest,geometry=geometry,cases=series,contract=sha(CARD)))
+    write_json(path/'plan.json',dict(binary=digest,geometry=geometry,cases=series,contract=sha(CARD),
+                                   blocks_per_axis=blocks_per_axis,timeout_seconds=timeout_seconds,
+                                   balanced_partition=balanced_partition))
     return path
 
 
@@ -57,7 +68,10 @@ def execute(binary, path, indices, jobs, launcher):
         series=[plan['cases'][i] for i in indices]
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         result=Counter(pool.map(lambda c: launch(binary,path/key(c),c,launcher,plan['binary'],plan['contract'],
-                                                tile=plan['geometry']=='tile'),series))
+                                                tile=plan['geometry']=='tile',
+                                                blocks_per_axis=plan.get('blocks_per_axis',2),
+                                                timeout_seconds=plan.get('timeout_seconds'),
+                                                balanced_partition=plan.get('balanced_partition',False)),series))
     if indices is None:
         write_json(path/'summary.json',dict(counts=result))
     return int(result['ERROR']>0)
@@ -111,7 +125,9 @@ def score(root,archive):
                     process=plan_file.parent/key((*case,sign))
                     manifest=json.loads((process/'manifest.json').read_text())
                     if (manifest['binary_sha256']!=plan['binary'] or manifest['contract_sha256']!=sha(CARD)
-                           or ('--transverse-tile' in manifest['command'])!=(geometry=='tile')):
+                           or ('--transverse-tile' in manifest['command'])!=(geometry=='tile')
+                           or manifest.get('blocks_per_axis',2)!=plan.get('blocks_per_axis',2)
+                           or manifest.get('balanced_partition',False)!=plan.get('balanced_partition',False)):
                         raise ValueError('signed partner used different mesh or binary')
                 j=signed(base,case)
                 val=errors(j-point[:,None,None],point)
@@ -201,7 +217,10 @@ if __name__=='__main__':
         r.add_argument('out',type=Path)
         r.add_argument('--grid',choices=(4,8,16,32),type=int,required=True)
         r.add_argument('--geometry',choices=('full','tile'),required=True)
-        r.add_argument('--ranks',type=int,choices=(1,4),required=True)
+        r.add_argument('--ranks',type=int,required=True)
+        r.add_argument('--blocks-per-axis',type=int,choices=(2,4,8),default=2)
+        r.add_argument('--balanced-partition',action='store_true')
+        r.add_argument('--timeout-seconds',type=int)
         r.add_argument('--controls',action='store_true')
         if mode=='run':
             r.add_argument('--jobs',type=int,default=1)
@@ -218,7 +237,9 @@ if __name__=='__main__':
         raise SystemExit(execute(a.binary.resolve(),a.plan_directory.resolve(),[a.index],1,a.launcher))
     if a.action in ('run','plan'):
         binary=a.binary.resolve()
-        path=prepare(binary,a.out.resolve(),a.grid,a.geometry,a.ranks,a.controls)
+        path=prepare(binary,a.out.resolve(),a.grid,a.geometry,a.ranks,a.controls,
+                     blocks_per_axis=a.blocks_per_axis,timeout_seconds=a.timeout_seconds,
+                     balanced_partition=a.balanced_partition)
         if a.action=='plan':
             print(path)
             raise SystemExit(0)

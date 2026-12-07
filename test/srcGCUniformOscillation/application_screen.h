@@ -207,6 +207,26 @@ double* Centre(Block* node,int i,int j,int k) {
       ->GetAssociatedDataBufferPointer()+PIC::CPLR::DATAFILE::Offset::MagneticField.RelativeOffset);
 }
 
+// The magnetic-divergence observer is centred on a corner and uses the four
+// centre-to-centre differences normal to each face. Each pair is one cell
+// wide. The caller must have full eight-centre support (or an independently
+// specified boundary closure) and published the current centre field.
+double CornerMagneticDivergence(Block* node,int i,int j,int k) {
+  double divB=0;
+  for (int d=0;d<3;++d) {
+    const int a=(d+1)%3, c=(d+2)%3;
+    for (int u=0;u<2;++u) for (int v=0;v<2;++v) {
+      Index high{i,j,k};
+      high[a]-=u; high[c]-=v;
+      auto low=high; --low[d];
+      divB+=Centre(node,high[0],high[1],high[2])[FS::CurrentBOffset/sizeof(double)+d]
+           -Centre(node,low[0],low[1],low[2])[FS::CurrentBOffset/sizeof(double)+d];
+    }
+  }
+  return divB/(4*h);
+}
+
+
 #include "fo_signed_wind.h"
 
 void AddCircular(double* field,Complex value) {
@@ -1547,20 +1567,12 @@ void State() {
     // corner lacks a full set of incident physical centres. Its flux
     // needs a boundary oracle, so this bulk diagnostic skips that row.
     const bool fullDivergenceSupport=periodicScreen || std::min({x[0],x[1],x[2]})>0;
-    double divB=0;
+    const double divB=fullDivergenceSupport ? CornerMagneticDivergence(node,i,j,k) : 0.;
     for (int d=0;d<3;++d) {
-      const int a=(d+1)%3, c=(d+2)%3;
-      if (fullDivergenceSupport) for (int u=0;u<2;++u) for (int v=0;v<2;++v) {
-        Index high{i,j,k};
-        high[a]-=u; high[c]-=v;
-        auto low=high; --low[d];
-        divB+=Centre(node,high[0],high[1],high[2])[FS::CurrentBOffset/sizeof(double)+d]
-             -Centre(node,low[0],low[1],low[2])[FS::CurrentBOffset/sizeof(double)+d];
-      }
       maxima[3]=std::max(maxima[3],std::abs(b[d]-b0*axis[d]));
       maxima[3]=std::max(maxima[3],std::abs(e[d]-electric[d]));
     }
-    maxima[2]=std::max(maxima[2],std::abs(divB)/(4*h));
+    maxima[2]=std::max(maxima[2],std::abs(divB));
     if (fieldFile && (step%fieldStride==0 || step==steps))
       std::fprintf(fieldFile,"%d %d %d %d %a %a %a %a %a %a\n",step,x[0],x[1],x[2],
           e[0]-electric[0],e[1]-electric[1],e[2]-electric[2],b[0]-b0*axis[0],b[1]-b0*axis[1],b[2]-b0*axis[2]);
@@ -1764,9 +1776,14 @@ int RunSW1PrescribedInduction(const char* induced);
 // physical positions, CIC weights and volumes fixed. This lets the taper
 // put an occupied scoring plane next to a real MPI seam. InitCellMeasure
 // supplies the volume V_g used in the current-density normalization.
-void BuildScreenMesh(double* lo,double* hi,double (*partitionWeight)(Block*)=nullptr) {
+void BuildScreenMesh(double* lo,double* hi,double (*partitionWeight)(Block*)=nullptr,
+                     int uniformPeriodicBlocks=0) {
   PIC::Mesh::mesh->AllowBlockAllocation=false;
-  if (periodicScreen) Periodic::Init(lo,hi,Resolution);
+  if (uniformPeriodicBlocks) {
+    Check(periodicScreen,"application screen: uniform periodic layout requires periodic boundaries");
+    Periodic::InitUniformBox(lo,hi,uniformPeriodicBlocks);
+  }
+  else if (periodicScreen) Periodic::Init(lo,hi,Resolution);
   else PIC::Mesh::mesh->init(lo,hi,Resolution);
   if (PIC::ThisThread==0) {
     PIC::Mesh::mesh->buildMesh();
@@ -1926,6 +1943,9 @@ int Run(int argc,char** argv) {
   const bool hasInput=!path.empty();
   namedFilterCase=!caseName.empty();
   Check(!namedFilterCase || hasInput,"application screen: -case requires -i FILE");
+  // Set the fixture's restart allowance before the runtime input can override
+  // it. A cap-only file retains three restarts, while an explicit zero is valid.
+  FS::LinearSolverSettings.MaxRestarts=3;
   bool caseSphere=false,hasFilter=false,hasMaterial=false;
   const char* arm=std::getenv("AMPS_SCREEN_SPATIAL_FILTER");
   if (hasInput) {
@@ -2141,7 +2161,6 @@ int Run(int argc,char** argv) {
 #endif
   FS::LinearSolverSettings.Preconditioner=FS::LinearSolverPreconditioner::BlockJacobiMass;
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
-  FS::LinearSolverSettings.MaxRestarts=3;
   FS::LinearSolverSettings.Tol=1e-12;
   // Inherit the production iteration budget or the runtime linear_solver block.
   // SingleGlobalTimeStep stores the common step in slot zero, which is

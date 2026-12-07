@@ -5,6 +5,7 @@
 // and two time intervals are independent of h and dt. Only this test driver
 // uses the small transverse period; the AMPS solve and mover remain 3-D.
 #include "fo_edge_attribution.h"
+#include <sys/resource.h>
 
 namespace FullOrbitRefinement {
 using namespace ApplicationScreen;
@@ -44,7 +45,7 @@ void CheckLongBlockInterpolation() {
   if (!PIC::ThisThread) std::printf("FO_REFINE_CACHE_V1 %d %d\n",blockCells[0]-1,checked);
 }
 
-void Load(bool taper,int sign,int quadrature) {
+int Load(bool taper,int sign,int quadrature,bool balancedPartition) {
   std::array<double,32> t{},wave{};
   double weight=0,average=0;
   for (int i=0;i<32;++i) {
@@ -95,12 +96,34 @@ void Load(bool taper,int sign,int quadrature) {
   ForOwnedCells([&](Block*,int,int,int,const Index& c) {
     ++count;
     Check(owners[CellID(c)]==PIC::ThisThread+1,"refinement: duplicate cell ownership");
-    if (c[0]==int(16/h) && owners[CellID(c)]!=owners[CellID({c[0]-1,c[1],c[2]})]) ++cross;
+    if (balancedPartition) {
+      // This partition distributes the entire box. Require a rank seam
+      // between physical cells without pinning it to the legacy dry plane.
+      for (int d=0;d<3;++d) if (c[d]>0) {
+        auto adjacent=c;
+        --adjacent[d];
+        if (owners[CellID(c)]!=owners[CellID(adjacent)]) ++cross;
+      }
+    }
+    else if (c[0]==int(16/h) && owners[CellID(c)]!=owners[CellID({c[0]-1,c[1],c[2]})]) ++cross;
   });
+  const int localBlocks=count/(blockCells[0]*blockCells[1]*blockCells[2]);
   MPI_Allreduce(MPI_IN_PLACE,&count,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(MPI_IN_PLACE,&cross,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   Check(count==CellCount() && (PIC::nTotalThreads==1 || cross>0),"refinement: incomplete mesh or missing rank seam");
   if (!PIC::ThisThread) std::printf("FO_REFINE_LOAD %d %d %.17g %.17g %.17g\n",count,cross,total[0],total[1],expected);
+  return localBlocks;
+}
+
+// AMPS allocates leaf blocks on the physical owner and where it needs
+// replicas. Count the actual allocations, including periodic images, on
+// this process. MatrixRowTableLength counts linear-system unknowns instead.
+int AllocatedLeaves(Block* node) {
+  if (!node) return 0;
+  if (node->lastBranchFlag()==_BOTTOM_BRANCH_TREE_) return node->block ? 1 : 0;
+  int leaves=0;
+  for (auto* child:node->downNode) leaves+=AllocatedLeaves(child);
+  return leaves;
 }
 
 std::vector<double> Magnetic() {
@@ -135,18 +158,29 @@ double CurlAt(const std::vector<double>& b,Index c,int component) {
 
 int Run(int argc,char** argv) {
   PIC::InitMPI();
-  const char* usage="usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature [--edge-attribution|--transverse-tile] [-i solver.in]";
+  const char* usage="usage: --fo-loading-refinement full|taper rest|moving +/-1 gridFactor timeFactor quadrature [--edge-attribution|--transverse-tile] [--blocks-per-axis 4|8] [--balanced-partition] [-i solver.in]";
   Check(argc>=8,usage);
   bool audit=false,tile=false;
+  bool balancedPartition=false;
+  int blocksPerAxis=2;
   std::string solverFile;
   for (int i=8;i<argc;++i) {
     const std::string option=argv[i];
     if (option=="--edge-attribution" && !audit && !tile) audit=true;
     else if (option=="--transverse-tile" && !tile && !audit) tile=true;
+    else if (option=="--balanced-partition" && !balancedPartition) balancedPartition=true;
+    else if (option=="--blocks-per-axis" && blocksPerAxis==2 && i+1<argc) {
+      const std::string count=argv[++i];
+      Check(count=="4" || count=="8",usage);
+      blocksPerAxis=count=="4" ? 4 : 8;
+    }
     else if ((option=="-i" || option=="-input") && solverFile.empty() &&
              i+1<argc && argv[i+1][0] && argv[i+1][0]!='-') solverFile=argv[++i];
     else Check(false,usage);
   }
+  // Keep the original fixture's refinement allowance unless its runtime
+  // input supplies another value. The per-call cap inherits the build deck.
+  FS::LinearSolverSettings.MaxRestarts=3;
   if (!solverFile.empty()) FS::SolverConfig::ConfigureLinearSolverFromFile(solverFile);
   const std::string shape=argv[2],frame=argv[3];
   const int sign=std::stoi(argv[4]),grid=std::stoi(argv[5]),time=std::stoi(argv[6]),q=std::stoi(argv[7]);
@@ -158,8 +192,16 @@ int Run(int argc,char** argv) {
   Check((shape=="full" || shape=="taper") && (frame=="rest" || frame=="moving") && std::abs(sign)==1 &&
         (grid==1 || grid==2 || grid==4 || grid==8 || grid==16 || grid==32) &&
         (time==1 || time==2 || time==4 || time==8) && (q==16 || q==32 || q==64 || q==128) && q>=grid &&
-        periodicScreen && blockCells==Index{16*grid,transverse/2,transverse/2},"refinement: unsupported fixture/deck");
-  FullOrbitSparse::Initialize(frame,{32*grid,transverse,transverse},1./grid,.25/time);
+        periodicScreen && (blocksPerAxis==2 || (!tile && !audit)) &&
+        (!balancedPartition || blocksPerAxis>2) &&
+        blockCells==Index{32*grid/blocksPerAxis,transverse/blocksPerAxis,transverse/blocksPerAxis} &&
+        transverse/blocksPerAxis>=4,"refinement: unsupported fixture/deck");
+  // Smaller uniform leaves change rank ownership and replica storage only.
+  // Build the same physical box at the same h. Load() independently checks
+  // every physical cell width, volume and owner before the field solve.
+  FullOrbitSparse::Initialize(frame,{32*grid,transverse,transverse},1./grid,.25/time,
+      FullOrbitSparse::DiagnosticDomain::Periodic,SetFields,1./16,blocksPerAxis==2 ? 0 : blocksPerAxis,
+      balancedPartition ? FullOrbitSparse::PhysicalPartitionWeight : FullOrbitSparse::SparsePartitionWeight);
   CheckLongBlockInterpolation();
   Check(FS::theta==.5 && FS::corrCoeff==0 && !FS::DoDivECorrection && FS::E_conv==1 && FS::B_conv==1 &&
         _PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ &&
@@ -167,10 +209,12 @@ int Run(int argc,char** argv) {
          Current::Selection()==Current::Mode::Solenoidal),
         "refinement: wrong field configuration");
   FS::LinearSolverSettings.Tol=5e-13;
-  // Inherit the production default or -i override on every mesh. Returning
-  // from a GMRES call lets iterative refinement recompute the true b-Ax.
-  FS::LinearSolverSettings.MaxRestarts=3;
-  Load(shape=="taper",sign,q);
+  const int ownedBlocks=Load(shape=="taper",sign,q,balancedPartition);
+  const int expectedBlocks=blocksPerAxis*blocksPerAxis*blocksPerAxis;
+  int totalBlocks=0;
+  MPI_Allreduce(&ownedBlocks,&totalBlocks,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  Check(totalBlocks==expectedBlocks,"refinement: unexpected physical leaf count");
+  if (!PIC::ThisThread && balancedPartition) std::printf("FO_REFINE_PARTITION_V1 128 1\n");
   Ledger::SetLaunch(0,false);
   if (!PIC::ThisThread) std::printf("FO_REFINE_V1 %s %s %s %d %d %d %d %d %.17g %.17g\n",
       Current::Name(Current::Selection()),shape.c_str(),frame.c_str(),sign,grid,time,q,PIC::nTotalThreads,h,dt);
@@ -185,6 +229,14 @@ int Run(int argc,char** argv) {
   for(int step=1;step<=2*time;++step) {
     if (audit) observer.Begin();
     PIC::TimeStep();
+    if (step==1) {
+      // Each physical cell contributes its lower corner and three electric
+      // components. Periodic copies contribute zero independent rows.
+      const int localRows=FS::Solver->MatrixRowTableLength;
+      int rows=0;
+      MPI_Allreduce(&localRows,&rows,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+      Check(rows==3*CellCount(),"refinement: matrix allocates rows outside physical owners");
+    }
     auto next=Magnetic();
     if (audit) observer.AfterPush(step,oldB,next);
     for(std::size_t i=0;i<next.size();++i) oldB[i]=.5*(oldB[i]+next[i]);
@@ -215,6 +267,14 @@ int Run(int argc,char** argv) {
       std::fill(integral.begin(),integral.end(),0);
     }
   }
+  // Report the process high-water mark after the field solve and diagnostics
+  // have run, rather than extrapolating their transient allocations from
+  // the number of physical cells. Linux getrusage reports RSS in KiB.
+  struct rusage usageRecord{};
+  Check(getrusage(RUSAGE_SELF,&usageRecord)==0,"refinement: could not obtain process memory");
+  std::printf("FO_REFINE_LAYOUT_V1 %d %d %d %d %d %ld\n",PIC::ThisThread,blocksPerAxis,ownedBlocks,
+      AllocatedLeaves(PIC::Mesh::mesh->rootTree),
+      FS::Solver->MatrixRowTableLength,usageRecord.ru_maxrss);
   MPI_Finalize();
   return 0;
 }

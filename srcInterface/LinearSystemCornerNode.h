@@ -2339,9 +2339,11 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
     if (node->block==NULL) continue;
     //in case of the periodic boundary condition it is only the points that are inside the "real" computational domain that are considered
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      // Periodic image leaves are copies of physical unknowns. An image
+      // may be internal to the padded octree and have all six neighbours.
+      bool BoundaryBlock=node->IsGhostNodeFlag;
 
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -2447,9 +2449,11 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
 
           //check whether the periodic boundary conditions are in use, and the new block is on the boundary of the domain
           if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-            bool BoundaryBlock=false;
+            // Keep the original image for its coefficient data. Fold the
+            // unknown onto the corresponding physical leaf.
+            bool BoundaryBlock=MatrixRowNonZeroElementTable[ii].Node->IsGhostNodeFlag;
 
-            for (int iface=0;iface<6;iface++) if (MatrixRowNonZeroElementTable[ii].Node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+            for (int iface=0;!BoundaryBlock && iface<6;iface++) if (MatrixRowNonZeroElementTable[ii].Node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
               //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
               BoundaryBlock=true;
               break;
@@ -3784,7 +3788,11 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
 
   RecordCall(nIterations,rho,Control.Tol);
 
-  //restarts by iterative refinement: A d = r, x <- x + d.  Not attempted for a non-finite residual.
+  // Restart the outer solve from its current estimate x. In correction form,
+  // A d = b - A x and x <- x + d. The backend uses a zero guess only for d,
+  // which is equivalent to starting a fresh Krylov cycle from x on A x = b.
+  // Keep x fixed until the correction is available. A non-finite residual
+  // cannot define a correction right-hand side.
   //Target of a restart: the absolute residual of the outer system, ||b - A (x + d)||_2 = ||r - A d||_2 <= Tol ||b||_2.
   //GMRES stops on ||r - A d|| <= tol_inner ||r||, hence tol_inner = Tol ||b||/||r||, clamped to [DBL_EPSILON, 1):
   //below DBL_EPSILON a relative reduction is not meaningful in double precision; tol_inner >= 1 means that

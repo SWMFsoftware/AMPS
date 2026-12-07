@@ -544,6 +544,10 @@ when each MPI process that runs AMPS is discunected from each other (_PIC_DISCON
 #define _PIC_ECSIM_MODE_NEW_      1
 #define _PIC_ECSIM_MODE_ _PIC_ECSIM_MODE_NEW_
 
+// Extra GMRES correction calls permitted after the first ECSIM Maxwell solve.
+// ECSIMMaxRestarts in #General may set this default at configure time.
+#define _PIC_ECSIM_MAX_RESTARTS_ 0
+
 //The settings of the application input ('define MACRO VALUE' lines and what ampsConfig.pl and the application's
 //configuration scripts derive from the input) are inserted above the marker line below
 //(ampsConfigLib::InsertText2File), i.e. inside the include guard: a repeated #include of this file must not

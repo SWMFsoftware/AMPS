@@ -1,6 +1,8 @@
 #pragma once
 #include "ecsim/gauss_admission.h"
 #include "ecsim/gauss_correction.h"
+#include "ecsim/magnetic_diffusion.h"
+#include <fstream>
 
 // Development exposure test. A quiet sinusoidal electron velocity perturbation
 // on a neutral periodic pair loading excites a real, finite-k plasma response.
@@ -14,6 +16,9 @@ namespace Admission=FS::GaussAdmission;
 inline Admission::Pilot coverage;
 inline std::map<std::string,int> outcomes;
 inline double maxRequest=0.,maxError=0.;
+inline constexpr std::array<int,6> TaperCuts{0,5,7,9,11,16};
+inline constexpr std::array<const char*,5> TaperStrata{
+    "left-bulk","left-flank","central-gap","right-flank","right-bulk"};
 inline void Observe(const Correction::Event& e) {
   Check(std::isfinite(e.fullRequestNorm) && std::isfinite(e.fullRequestError),"pilot: invalid request enclosure");
   const bool resolved=e.fullRequestNorm>e.fullRequestError;
@@ -21,22 +26,33 @@ inline void Observe(const Correction::Event& e) {
   coverage.Record(resolved,committed);
   ++outcomes[e.status];
   maxRequest=std::max(maxRequest,e.fullRequestNorm); maxError=std::max(maxError,e.fullRequestError);
+  if (!PIC::ThisThread) std::printf("FO_GAUSS_PILOT_REQUEST event=%zu norm=%.17g error=%.17g committed=%d\n",
+      coverage.scheduled,e.fullRequestNorm,e.fullRequestError,int(committed));
 }
 // All moments use represented particles, gathered from unique physical owner
 // bins. T/m below is the per-component three-dimensional velocity variance.
 // The cold coherent wave contributes to the volume-wide velocity spread; this
 // number alone cannot diagnose irreversible numerical heating.
-inline void Moments(int cycle) {
+inline void Moments(int cycle,bool saveRequest,std::ofstream& request,double eta,double gamma) {
   double sums[2][5]{};
   long double norms[2]{};
+  std::vector<double> requestDensity(saveRequest ? CellCount() : 0);
   FS::ComputeDivE();
-  ForOwnedCells([&](Block* b,int i,int j,int k,const Index&) {
+  ForOwnedCells([&](Block* b,int i,int j,int k,const Index& c) {
     const auto* row=Centre(b,i,j,k);
     int index=0;
     for (double gamma:{.5,.51}) {
       const long double r=row[FS::divEIndex]-4*pi*((1-gamma)*row[FS::netChargeOldIndex]+gamma*row[FS::netChargeNewIndex]);
       norms[index++]+=r*r*h*h*h;
     }
+    // In Gaussian solver units, the density request b = eta R_gamma /
+    // (4 pi gamma) has the same sign and units as the requested change
+    // of the new centre charge. OFF advances both charge time levels
+    // after each physical push. Write the canonical x-fastest lattice to
+    // compare the local OFF requests with matched marker quadrature.
+    if (saveRequest) requestDensity[c[0]+cells[0]*(c[1]+cells[1]*c[2])]=
+        eta*(row[FS::divEIndex]/(4*pi)-(1-gamma)*row[FS::netChargeOldIndex]-
+            gamma*row[FS::netChargeNewIndex])/gamma;
     const int bin=i+blockCells[0]*(j+blockCells[1]*k);
     for(long p=b->block->FirstCellParticleTable[bin];p!=-1;p=PB::GetNext(p)) {
       auto* record=PB::GetParticleDataPointer(p);
@@ -49,6 +65,13 @@ inline void Moments(int cycle) {
   });
   MPI_Allreduce(MPI_IN_PLACE,sums,10,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(MPI_IN_PLACE,norms,2,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if (saveRequest) {
+    MPI_Allreduce(MPI_IN_PLACE,requestDensity.data(),CellCount(),MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    if (!PIC::ThisThread) {
+      request.write(reinterpret_cast<const char*>(requestDensity.data()),sizeof(double)*requestDensity.size());
+      Check(bool(request),"pilot: could not write centre density request");
+    }
+  }
   if(!PIC::ThisThread){
     std::printf("FO_GAUSS_PILOT_MOMENTS step=%d Rhalf=%.17Lg Rgamma=%.17Lg",cycle,std::sqrt(norms[0]),std::sqrt(norms[1]));
     for(int s=0;s<2;++s) {
@@ -63,23 +86,53 @@ inline void Moments(int cycle) {
 }
 inline int Run(int argc,char** argv) {
   PIC::InitMPI();
-  Check((argc==5 || argc==7) && periodicScreen,
-        "usage: periodic 4-cell blocks --fo-gauss-pilot electron|ion on|off phase0|phase1 [uniform|taper base|half-dt|half-h]");
+  Check((argc==5 || argc>=7) && periodicScreen,
+        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right]]");
   const std::string which=argv[2],mode=argv[3],phase=argv[4];
   Check((which=="electron" || which=="ion") && (mode=="on" || mode=="off") &&
-        (phase=="phase0" || phase=="phase1"),"unknown pilot setting");
-  const std::string density=argc==7 ? argv[5] : "uniform";
-  const std::string refinement=argc==7 ? argv[6] : "base";
+        (phase=="phase0" || phase=="phase1" || phase=="phase2"),"unknown pilot setting");
+  const std::string density=argc>=7 ? argv[5] : "uniform";
+  const std::string refinement=argc>=7 ? argv[6] : "base";
   Check((density=="uniform" || density=="taper") &&
         (refinement=="base" || refinement=="half-dt" || refinement=="half-h"),"unknown pilot refinement");
   const int n=refinement=="half-h" ? 16 : 8;
   const double spacing=8./n, interval=refinement=="half-dt" ? .0625 : .125;
   const int physicalSteps=refinement=="half-dt" ? 256 : 128;
+  const bool enabled=mode=="on";
+  bool saveRequest=false;
+  int quadrature=1;
+  Correction::Settings cfg;
+  if (argc>7) {
+    Check(density=="taper" && n==16,"pilot: calibrated diagnostics require the 16^3 taper");
+    const std::string option=argv[7];
+    if (!enabled && option=="--write-requests") {
+      saveRequest=true;
+      Check(argc==8 || (argc==9 && std::string(argv[8])=="--double-axial-quadrature"),
+          "pilot: invalid OFF calibration arguments");
+      quadrature=argc==9 ? 2 : 1;
+      Check(quadrature==1 || phase!="phase2","pilot: phase2 is reserved for the matched exposure pair");
+    } else {
+      Check(enabled && phase=="phase2" && option=="--calibrated" && argc==14,
+          "pilot: invalid calibrated exposure arguments");
+      auto budget=[](const char* argument) {
+        char* end=nullptr;
+        const double value=std::strtod(argument,&end);
+        Check(end!=argument && *end=='\0' && std::isfinite(value) && value>0.,
+            "pilot: budget must be a finite positive density norm");
+        return value;
+      };
+      cfg.calibratedPilot=true;
+      cfg.absoluteUnsupported=budget(argv[8]);
+      for (size_t r=0;r<TaperStrata.size();++r)
+        cfg.strata.push_back({TaperStrata[r],{TaperCuts[r],0,0},{TaperCuts[r+1],n,n},budget(argv[9+r])});
+    }
+  }
   // The periodic AMPS mesh adds one image block at either end. Four
   // physical blocks plus two image blocks cannot tile the dyadic root.
   // Double cells per block at h/2 to preserve the physical box exactly.
   const int perBlock=n/2;
   Check(blockCells==Index{perBlock,perBlock,perBlock},"pilot: compile two physical blocks per dimension");
+  Check(!FS::MagneticDiffusion::Enabled(),"pilot: expected magnetic diffusion off");
   FullOrbitSparse::Initialize("rest",{n,n,n},spacing,interval);
   int physicalCells=0;
   ForOwnedCells([&](Block* block,int,int,int,const Index&) {
@@ -89,8 +142,9 @@ inline int Run(int argc,char** argv) {
   });
   MPI_Allreduce(MPI_IN_PLACE,&physicalCells,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   Check(physicalCells==n*n*n,"pilot: incorrect physical cell count");
-  const bool enabled=mode=="on";
-  const int active=species[which=="electron" ? 0 : 1];
+  cfg.movableSpecies=species[which=="electron" ? 0 : 1];
+  cfg.cadence=.125;
+  const double phaseShift=phase=="phase0" ? 0. : phase=="phase1" ? 1./16 : 1./8;
   ForOwnedCells([&](Block* b,int,int,int,const Index& c) {
     Vec x{(c[0]+.75)*h,(c[1]+.75)*h,(c[2]+.75)*h};
     // Fixed 8-unit domain and profile sampled at the actual particle
@@ -98,23 +152,39 @@ inline int Run(int argc,char** argv) {
     // same physical density. A one-unit-wide central region is empty.
     const double relativeDensity=density=="taper" ? std::clamp(std::abs(x[0]-4.)-.5,0.,1.) : 1.;
     if(relativeDensity==0) return;
-    for(int sp:species) {
-      Vec v{};
-      if(sp==species[0]) v[0]=std::cos(2*pi*(x[0]/8.+(phase=="phase0" ? 0. : 1./16)))/128.;
-      double w=(relativeDensity*h*h*h/16.)/b->block->GetLocalParticleWeight(sp);
-      PB::InitiateParticle(x.data(),v.data(),&w,&sp,nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,b);
+    for (int point=0;point<quadrature;++point) {
+      Vec position=x;
+      // Two half-weight markers bracket the original x sample inside the
+      // same initial CIC segment. Keeping the original velocity preserves
+      // initial centre/corner charge and current moments in exact arithmetic.
+      if (quadrature==2) position[0]+=(point==0 ? -.125 : .125)*h;
+      for(int sp:species) {
+        Vec v{};
+        if(sp==species[0]) v[0]=std::cos(2*pi*(x[0]/8.+phaseShift))/128.;
+        double w=(relativeDensity*h*h*h/(16.*quadrature))/b->block->GetLocalParticleWeight(sp);
+        PB::InitiateParticle(position.data(),v.data(),&w,&sp,nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,b);
+      }
     }
   });
   if (enabled) {
-    Correction::Settings cfg;
-    cfg.movableSpecies=active; cfg.cadence=.125;
     Correction::Configure(cfg); Correction::InitializeHistory(); Correction::observeEvent=Observe;
   } else { FS::ComputeNetCharge(false); FS::UpdateOldNetCharge(); }
-  Moments(0);
+  std::ofstream request;
+  if (saveRequest && !PIC::ThisThread) {
+    request.open("gauss-density-request.f64",std::ios::out|std::ios::binary|std::ios::trunc);
+    Check(bool(request),"pilot: could not open centre density request output");
+  }
+  Moments(0,saveRequest,request,cfg.eta,cfg.gamma);
   for(int t=1;t<=physicalSteps;++t) {
     PIC::TimeStep();
     if(!enabled) FS::ComputeNetCharge(true);
-    Moments(t);
+    Moments(t,saveRequest,request,cfg.eta,cfg.gamma);
+  }
+  if (saveRequest && !PIC::ThisThread) {
+    request.close();
+    Check(bool(request),"pilot: could not close centre density request output");
+    std::printf("FO_GAUSS_PILOT_CALIBRATION mesh=%d samples=%d axial_quadrature=%d eta=%.17g gamma=%.17g\n",
+        n,physicalSteps+1,quadrature,cfg.eta,cfg.gamma);
   }
   const bool qualified=coverage.Qualified();
   Check(!enabled || (!coverage.invalid && coverage.scheduled==128),"pilot: inconsistent or missing event witness");
@@ -123,6 +193,9 @@ inline int Run(int argc,char** argv) {
        which.c_str(),mode.c_str(),phase.c_str(),PIC::nTotalThreads,physicalSteps,coverage.scheduled,coverage.requested,coverage.accepted,maxRequest,maxError,
        !enabled ? "control" : qualified ? "met" : "insufficient");
     std::printf("FO_GAUSS_REFINEMENT density=%s mesh=%d spacing=%.17g dt=%.17g cadence=.125 duration=16\n",density.c_str(),n,h,dt);
+    const auto& report=FS::LinearSolverReport;
+    std::printf("FO_GAUSS_PILOT_SOLVES solves=%ld cap=%d tolerance=%.17g relative_residual=%.17g not_converged=%ld nonfinite=%ld\n",
+        report.nSolves,report.MaxIterPerCall,report.Tol,report.MaxRelativeResidual,report.nNotConverged,report.nNonFinite);
     for(const auto& e:outcomes) std::printf("FO_GAUSS_PILOT_OUTCOME %s %d\n",e.first.c_str(),e.second);
   }
   MPI_Finalize();

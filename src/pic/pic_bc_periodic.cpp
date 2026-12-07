@@ -30,6 +30,10 @@ double PIC::BC::ExternalBoundary::Periodic::HighestBoundaryResolution;
 double PIC::BC::ExternalBoundary::Periodic::BoundaryDx[3]={0.0,0.0,0.0}; //extension length outside the oringal user requested domain
 PIC::BC::ExternalBoundary::Periodic::fUserResolutionFunction PIC::BC::ExternalBoundary::Periodic::localUserResolutionFunction=NULL;
 
+namespace {
+int uniformPeriodicBlocksPerAxis=0;
+}
+
 PIC::BC::ExternalBoundary::Periodic::cBlockPairTable *PIC::BC::ExternalBoundary::Periodic::BlockPairTable=NULL;
 int PIC::BC::ExternalBoundary::Periodic::BlockPairTableLength=0;
 
@@ -570,7 +574,9 @@ cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* PIC::BC::ExternalBoundary::Periodic::fin
 }
 
 //Initialize the periodic boundary manager
-void PIC::BC::ExternalBoundary::Periodic::Init(double* xmin,double* xmax,double (*localRequestedResolutionFunction)(double*)) {
+namespace PIC::BC::ExternalBoundary::Periodic {
+namespace {
+void InitMesh(double* xmin,double* xmax,double (*localRequestedResolutionFunction)(double*),int blocksPerAxis) {
   int idim;
 
   //init the pipe for message exchange between MPI processes
@@ -586,7 +592,26 @@ void PIC::BC::ExternalBoundary::Periodic::Init(double* xmin,double* xmax,double 
   }
 
   localUserResolutionFunction=localRequestedResolutionFunction;
-  GetBoundaryExtensionLength();
+  uniformPeriodicBlocksPerAxis=blocksPerAxis;
+  if (blocksPerAxis==0) GetBoundaryExtensionLength();
+  else {
+    // A legacy single-image-layer root has 2^ell−2 physical blocks.
+    // To fit a power-of-two physical lattice, double the root period
+    // instead. At depth log2(2*blocksPerAxis) the octree tiles the physical
+    // interval exactly. Both sides have blocksPerAxis/2 image leaves.
+    const int blockCells[3]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
+    double diagonalSquared=0.;
+    for (int d=0;d<3;++d) {
+      if (!(std::isfinite(L[d]) && L[d]>0))
+        exit(__LINE__,__FILE__,"periodic uniform box: invalid physical extent");
+      BoundaryDx[d]=L[d]/2.;
+      const double width=L[d]/blocksPerAxis/blockCells[d];
+      diagonalSquared+=width*width;
+    }
+    // On the desired octree level the cell diagonal is smaller than
+    // the splitting threshold; on its parent it is twice as large.
+    HighestBoundaryResolution=1.05*std::sqrt(diagonalSquared);
+  }
 
 
   if (PIC::ThisThread==0) printf("$PREFIX: BoundaryDx: ");
@@ -601,6 +626,18 @@ void PIC::BC::ExternalBoundary::Periodic::Init(double* xmin,double* xmax,double 
 
   //initiate the mesh  
   PIC::Mesh::mesh->init(xminDomain,xmaxDomain,ModifiedLocalResolution);
+}
+}
+
+void Init(double* xmin,double* xmax,double (*localRequestedResolutionFunction)(double*)) {
+  InitMesh(xmin,xmax,localRequestedResolutionFunction,0);
+}
+
+void InitUniformBox(double* xmin,double* xmax,int blocksPerAxis) {
+  if (DIM!=3 || blocksPerAxis<2 || (blocksPerAxis&(blocksPerAxis-1)))
+    exit(__LINE__,__FILE__,"periodic uniform box: expected a power of two physical blocks per axis");
+  InitMesh(xmin,xmax,nullptr,blocksPerAxis);
+}
 }
 
 void PIC::BC::ExternalBoundary::Periodic::InitBlockPairTable(bool RebuildBlockPairTable){
@@ -618,6 +655,18 @@ void PIC::BC::ExternalBoundary::Periodic::InitBlockPairTable(bool RebuildBlockPa
   for (int iPair=0; iPair<BlockPairTableLength; iPair++) {
     BlockPairTable[iPair].GhostBlock = GhostBlockVector[iPair];
     BlockPairTable[iPair].RealBlock = findCorrespondingRealBlock(BlockPairTable[iPair].GhostBlock);
+    if (uniformPeriodicBlocksPerAxis) {
+      const auto* ghost=BlockPairTable[iPair].GhostBlock;
+      const auto* real=BlockPairTable[iPair].RealBlock;
+      if (!real || real->IsGhostNodeFlag)
+        exit(__LINE__,__FILE__,"periodic uniform box: image has no physical partner");
+      for (int d=0;d<3;++d) {
+        const double shift=ghost->xmin[d]>=xmaxOriginal[d] ? L[d] :
+                           ghost->xmax[d]<=xminOriginal[d] ? -L[d] : 0.;
+        if (ghost->xmin[d]-shift!=real->xmin[d] || ghost->xmax[d]-shift!=real->xmax[d])
+          exit(__LINE__,__FILE__,"periodic uniform box: image and partner are not congruent");
+      }
+    }
   }
 }
 
@@ -704,6 +753,7 @@ void PIC::BC::ExternalBoundary::Periodic::AssignGhostBlockThreads(cTreeNodeAMR<P
 }
 
 double PIC::BC::ExternalBoundary::Periodic::ModifiedLocalResolution(double* x) {
+  if (uniformPeriodicBlocksPerAxis) return HighestBoundaryResolution;
   for (int iDim=0;iDim<3;iDim++) {
     if ((x[iDim]<xminDomain[iDim]+2*BoundaryDx[iDim]) || (x[iDim]>xmaxDomain[iDim]-2*BoundaryDx[iDim])) return HighestBoundaryResolution;
   }
@@ -812,7 +862,18 @@ void PIC::BC::ExternalBoundary::Periodic::PopulateGhostBlockVector(std::vector<c
     }
   }
 
-  if ((NullNodeNum==8)&&(PIC::Mesh::mesh->ExternalBoundaryBlock(startNode)==_EXTERNAL_BOUNDARY_BLOCK_)) {
+  if (NullNodeNum!=8) return;
+  bool image=false;
+  if (uniformPeriodicBlocksPerAxis) {
+    for (int d=0;d<3;++d) {
+      if ((startNode->xmin[d]<xminOriginal[d] && startNode->xmax[d]>xminOriginal[d]) ||
+          (startNode->xmin[d]<xmaxOriginal[d] && startNode->xmax[d]>xmaxOriginal[d]))
+        exit(__LINE__,__FILE__,"periodic uniform box: leaf straddles a physical face");
+      image|=startNode->xmax[d]<=xminOriginal[d] || startNode->xmin[d]>=xmaxOriginal[d];
+    }
+  }
+  else image=PIC::Mesh::mesh->ExternalBoundaryBlock(startNode)==_EXTERNAL_BOUNDARY_BLOCK_;
+  if (image) {
     BlockVector.push_back(startNode);
     startNode->IsGhostNodeFlag=true;
   }

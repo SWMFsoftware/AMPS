@@ -52,6 +52,8 @@ CouplerMode=off !!file(tecplot) !!off, file,  swmf
 
 
 #General
+  ECSIMMaxIterPerCall=200
+  ECSIMMaxRestarts=0
   RequestedParticleBufferLength=10000000
   FirstPrintedOutputFile=0
 

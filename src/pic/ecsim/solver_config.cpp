@@ -13,23 +13,32 @@
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig {
 
+void ApplyLinearSolverInput(const LinearSolverInput& options) {
+  if (options.maxIterPerCall>0) LinearSolverSettings.MaxIterPerCall=options.maxIterPerCall;
+  if (options.maxRestarts>=0) LinearSolverSettings.MaxRestarts=options.maxRestarts;
+}
+
 void ConfigureLinearSolverFromFile(const std::string& path) {
   namespace In=AMPS::Input;
-  int cap=0; // A valid input is strictly positive on every rank.
+  int wire[]{0,-1}; // An invalid or absent input leaves both keys unset.
   if (ThisThread==0) {
     In::Document document;
     auto status=In::ParseFile(path,&document);
     if (status.ok() && document.root.blocks.size()!=1)
       status=In::Status::Error(path+": expected exactly one linear_solver: ecsim block");
-    if (status.ok()) status=ParseLinearSolverBlock(document.root.blocks.front(),cap);
-    if (!status.ok()) {
+    LinearSolverInput options;
+    if (status.ok()) status=ParseLinearSolverBlock(document.root.blocks.front(),options);
+    if (status.ok()) {
+      wire[0]=options.maxIterPerCall;
+      wire[1]=options.maxRestarts;
+    } else {
       std::fprintf(stderr,"%s\n",status.message.c_str());
       std::fflush(stderr);
     }
   }
-  MPI_Bcast(&cap,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
-  if (cap==0) exit(__LINE__,__FILE__,"ECSIM_INVALID_LINEAR_SOLVER_INPUT");
-  LinearSolverSettings.MaxIterPerCall=cap;
+  MPI_Bcast(wire,2,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (wire[0]==0 && wire[1]<0) exit(__LINE__,__FILE__,"ECSIM_INVALID_LINEAR_SOLVER_INPUT");
+  ApplyLinearSolverInput({wire[0],wire[1]});
 }
 
 namespace {

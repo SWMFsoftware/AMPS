@@ -1906,9 +1906,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeDivE(){
     if (node->block==NULL) continue;
     
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
       
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -2000,9 +2000,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::testValueAtGivenPoint(){
     if (node->block==NULL) continue;
     iBlk++;
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
       
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -4873,8 +4873,12 @@ barrier.Sync();
     auto* node=BlockTable[ib];
     if (node->block==NULL || node->Thread!=ThisThread) continue;
     bool boundary=false;
-    if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_)
-      for (int face=0;face<6;face++) if (node->GetNeibFace(face,0,0,mesh_ptr)==NULL) boundary=true;
+    if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
+      // Image leaves can be internal to the padded mesh. Assemble the
+      // current and mass response only from physical particle owners.
+      boundary=node->IsGhostNodeFlag;
+      for (int face=0;!boundary && face<6;face++) if (node->GetNeibFace(face,0,0,mesh_ptr)==NULL) boundary=true;
+    }
     if (boundary) continue;
     block_active[ib]=1;
     block_data[ib].CellVolume=1.0;
@@ -5525,9 +5529,9 @@ __syncwarp;
 #endif
 
       if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-        bool BoundaryBlock=false;
+        bool BoundaryBlock=node->IsGhostNodeFlag;
 
-        for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,mesh_ptr)==NULL) {
+        for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,mesh_ptr)==NULL) {
           //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
           BoundaryBlock=true;
           break;
@@ -5816,9 +5820,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::CorrectParticleLocation(){
     if (node->block==NULL) continue;
   
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
       
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -6087,9 +6091,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::ComputeNetCharge(bool doUpdateOld
     if (node->block==NULL) continue;
   
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
       
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -6230,9 +6234,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateOldNetCharge(){
     if (node->block==NULL) continue;
   
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
       
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -6276,9 +6280,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SetBoundaryPHI(){
     if (node->block==NULL) continue;
   
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
       
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -6364,9 +6368,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SetBoundaryChargeDivE(){
     if (node->block==NULL) continue;
   
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
       
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -6476,7 +6480,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SetBoundaryChargeDivE(){
 //  ------------------------
 //  When periodic mode is ON, AMPS may allocate/keep "boundary helper blocks" used to
 //  impose periodic conditions. These blocks are detected by missing face neighbors
-//  (GetNeibFace(...) == NULL) and are skipped here. Their data are refreshed by the
+//  (image flag or an outer octree face) and are skipped here. Their data are refreshed by the
 //  ghost/periodic update after the swap.
 //
 //  PERFORMANCE NOTES
@@ -6593,6 +6597,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateB() {
   auto isPeriodicGhostBoundaryBlock =
     [&](cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node) -> bool {
       if (_PIC_BC__PERIODIC_MODE_!=_PIC_BC__PERIODIC_MODE_ON_) return false;
+      // An image may be inside the padded octree, away from its outer faces.
+      if (node->IsGhostNodeFlag) return true;
       for (int iface=0; iface<6; iface++) {
         if (node->GetNeibFace(iface,0,0,mesh)==NULL) return true;
       }
@@ -7161,9 +7167,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::InterpolateB_C2N() {
     if ((node->block==NULL)||(node->Thread!=PIC::ThisThread)) continue;
 
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
 
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -7225,9 +7231,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::InterpolateB_N2C() {
     if ((node->block==NULL)||(node->Thread!=PIC::ThisThread)) continue;
 
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
 
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -7290,9 +7296,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::InterpolateB_N2C_Block(cTreeNodeA
     //if ((node->block==NULL)||(node->Thread!=PIC::ThisThread)) return;
 
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
 
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;
@@ -7368,9 +7374,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateE() {
     if ((node->block==NULL)||(node->Thread!=PIC::ThisThread)) continue;
 
     if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
-      bool BoundaryBlock=false;
+      bool BoundaryBlock=node->IsGhostNodeFlag;
 
-      for (int iface=0;iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
+      for (int iface=0;!BoundaryBlock && iface<6;iface++) if (node->GetNeibFace(iface,0,0,PIC::Mesh::mesh)==NULL) {
         //the block is at the domain boundary, and thresefor it is a 'ghost' block that is used to impose the periodic boundary conditions
         BoundaryBlock=true;
         break;

@@ -40,12 +40,24 @@ double SparsePartitionWeight(Block* block) {
   return x>0 && x<cells[0]*h && y>0 && y<cells[1]*h && z>0 && z<cells[2]*h/2 ? 128. : 1.;
 }
 
+// For a many-rank full-box pilot give both halves of the physical domain
+// the same cost. Each physical leaf contributes implicit matrix rows plus
+// particles. Periodic images reserve storage and communication, but do
+// not own rows or sample particles. The 128:1 operational cost was checked
+// by replaying the proposed G=32 partition without field allocations.
+double PhysicalPartitionWeight(Block* block) {
+  for (int d=0;d<3;++d)
+    if (block->xmin[d]<0. || block->xmax[d]>cells[d]*h) return 1.;
+  return 128.;
+}
+
 // Shared manufactured NORM mesh and particle units for the sparse-current
 // and integrator/grad-div checks. Guard tests deliberately vary corrCoeff.
 enum class DiagnosticDomain { Periodic, PinnedFace, PinnedFaceAndSphere };
 void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,double timeStep=.25,
                 DiagnosticDomain domain=DiagnosticDomain::Periodic,FS::fSetIC initialFields=SetFields,
-                double initialWeight=1./16) {
+                double initialWeight=1./16,int uniformPeriodicBlocks=0,
+                double (*partitionWeight)(Block*)=SparsePartitionWeight) {
   ConfigureCurrentEstimator();
   PIC::Init_BeforeParser();
   cells=mesh; h=spacing; dt=timeStep; b0=0.125; axis={0,0,1};
@@ -57,7 +69,7 @@ void Initialize(const std::string& frame,Index mesh={32,32,16},double spacing=1,
   double lo[3]{},hi[]={cells[0]*h,cells[1]*h,cells[2]*h};
   Check(periodicScreen==(domain==DiagnosticDomain::Periodic),"full-orbit fixture: compiled topology mismatch");
   if (domain==DiagnosticDomain::PinnedFaceAndSphere) RegisterScreenSphere();
-  BuildScreenMesh(lo,hi,SparsePartitionWeight);
+  BuildScreenMesh(lo,hi,partitionWeight,uniformPeriodicBlocks);
   Check(PIC::nTotalSpecies==2,"sparse-current: expected exactly two charged species");
   for (int s=0;s<PIC::nTotalSpecies;++s) species[PIC::MolecularData::GetElectricCharge(s)<0 ? 0 : 1]=s;
   Check(species[0]>=0 && species[1]>=0,"sparse-current: invalid species pair");

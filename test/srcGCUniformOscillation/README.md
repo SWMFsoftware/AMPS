@@ -2592,8 +2592,12 @@ done
 The score retains the original continuum point and complex fundamental at the same physical planes and times in both domains. It compares the two signed trajectories corner by corner, propagates the numerical uncertainty in the reference, and reports missing full-box configurations separately. The full box contains `(32g)(8g)^2` physical corners at grid factor `g`; three allocated rows of 11,952 bytes per corner already require 280.125 GiB at `g=16` and 2,241 GiB at `g=32`. Allow additional memory for periodic images, particle storage and communication when sizing cluster jobs. [Campaign results](../../test_output/gc_pic/fo-priority1.u6V0r3z8/README.md)
 
 The 7 December full-box return covers G=8 and 16. The returned G=8 runs used 200 GMRES iterations per call and G=16 used 30.
-The current driver defaults to 30 for all grids. To reproduce an old cap, pass
-`-i solver.in` after the refinement arguments or set the build-deck default.
+The current driver defaults to 30 iterations per call and permits three
+restarts on all grids. To change either budget, pass `-i solver.in` after the
+refinement arguments and set `max_iter_per_call` or `max_restarts` in its
+`linear_solver: ecsim` block. An explicit `max_restarts = 0` allows only the
+initial GMRES call. The iteration budget also inherits the build-deck default
+when omitted from the runtime block.
 The launcher allows six hours for a G=16 full box. [Runtime input example](../../src/pic/ecsim/SETTINGS.md#setting-the-gmres-iteration-budget)
 Use the same `fo_fine_resolution.py score` command on the returned `results/cold`
 directory and the original handoff containing `reference/`. The exit code
@@ -2606,6 +2610,28 @@ To rerun the linked input regression, set `AMPS_FO_GRID1_BINARY` to the
 absolute path of a default G=1 full-box executable and run
 `/usr/bin/python3 -B -m unittest discover -s test/srcGCUniformOscillation/oracle -p test_fo_loading_refinement.py -v`.
 The test checks the actual GMRES matvec count and residual on one and four ranks with the default budget and with a runtime cap of two.
+
+### Smaller blocks for the full-box cold-edge fixture
+
+The deck generator supports `--blocks-per-axis 4` and
+`--blocks-per-axis 8` for the full box. The physical extent remains
+32 × 8 × 8 and the cells remain cubic with width `1/G`. Only the numbers
+of cells in each leaf change. For example, G=32 with eight blocks per axis
+uses `BlockCells=128,32,32`. The driver checks the realized cell widths,
+cell volumes, physical leaf count, and unique ownership. Its
+`FO_REFINE_LAYOUT_V1` receipt gives each MPI rank's physical leaf count,
+allocated leaves including replicas, local matrix rows, and peak process
+RSS in KiB on Linux.
+
+Pass the same `--blocks-per-axis` to `fo_fine_resolution.py plan` or
+`run`. A split-layout plan can select a larger rank count and a recorded
+`--timeout-seconds` for a resource pilot. The deck generator also accepts
+`--particle-capacity` for explicitly sized per-rank marker storage on a
+split layout. Use `--balanced-partition` in the G=32 pilot plan to give all
+physical leaves equal weight and to record the physical-to-image cost.
+The original full-box test requires its original layout
+controls. The pilot establishes capacity and supplies measurements for a
+separate layout comparison. See the [local layout contract](../../test_output/gc_pic/p1-block-layout.20261207/contract.md).
 
 The December transfer archive contains the three pinned source snapshots, numerical references, frozen decks and build/array instructions. The unpack and build helpers verify source and input hashes. Use a fresh private directory per compiled grid. [Cluster instructions](../../test_output/gc_pic/fo-priority1.u6V0r3z8/CLUSTER.md) · [Transfer archive](../../test_output/gc_pic/fo-priority1.u6V0r3z8/cluster-handoff.tar.gz)
 

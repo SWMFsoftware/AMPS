@@ -60,7 +60,16 @@ Repeat the last command with a new directory and `--ranks 1`. The nonlinear orac
 
 ## Adoption regression and selective midpoint reference
 
-The production driver accepts an explicit reconstruction file on its candidate arm. The launcher copies the file into the evidence packet, records its hash and passes that copy to each candidate run. The scorer checks the effective settings, owner slope counts, Courant number and jump diagnostics.
+The driver exercises the ECSIM process-start default for its `off` arm when the command omits `--input`. On a supported uniform periodic full-orbit deck, run the following commands in separate output directories with `coarse` set to the absolute path of the coarse executable and `selector` set to the absolute path of [lagged-minmod.in](reconstruction/lagged-minmod.in).
+
+```sh
+mpiexec -n 4 "$coarse" --fo-front-wave front off    1 1
+mpiexec -n 4 "$coarse" --fo-front-wave front minmod 1 1 --input "$selector"
+```
+
+For exact midpoint diffusion, use the `midpoint` arm with a block specifying `time = midpoint`, `space = constant` and `fixed_speed_over_c = 0.125 0.125 0.125`. Explicit off uses the `off` arm with `time = off`, `space = constant` and `fixed_speed_over_c = 0 0 0`. Each file uses a standalone `#begin magnetic_diffusion` / `#end magnetic_diffusion` block. The fixture checks that the effective setting matches the requested arm. Application drivers can read the same standalone file by calling `MagneticDiffusion::ConfigureFromFile` collectively before their first solve.
+
+The paired launcher copies its candidate file into the evidence packet, records its hash and passes that copy to each candidate run. The scorer checks the effective settings, owner slope counts, Courant number and jump diagnostics.
 
 ```sh
 oracle=test/srcGCUniformOscillation/oracle

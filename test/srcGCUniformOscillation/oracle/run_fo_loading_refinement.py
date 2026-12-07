@@ -19,16 +19,22 @@ def key(case):
     return '-'.join(map(str,case))
 
 
-def prepare_deck(template,out,grid, *, tile=False):
+def prepare_deck(template,out,grid, *, tile=False, blocks_per_axis=2, particle_capacity=None):
     """Emit the two mesh/storage substitutions used by the private builds."""
     text=template.read_text()
     transverse=8 if tile else 8*grid
+    if blocks_per_axis not in (2,4,8) or (tile and blocks_per_axis!=2):
+        raise ValueError('smaller blocks require a full box with 4 or 8 blocks per axis')
     # A full-box one-rank quadrature replay can hold all particles on one
     # process. Allow both species, vacuum and populated cells, and headroom
     # above the formal doubled quadrature q=max(32,2*grid). The small decks
     # preserve their archived capacity and hashes.
     capacity=2400000 if grid<=4 or tile else 2*32*max(32,2*grid)*transverse**2+600000
-    changes={'BlockCells=16,16,8':f'BlockCells={16*grid},{transverse//2},{transverse//2}',
+    if particle_capacity is not None:
+        if blocks_per_axis==2 or particle_capacity<=0:
+            raise ValueError('set positive per-rank particle capacity only for a split full-box layout')
+        capacity=particle_capacity
+    changes={'BlockCells=16,16,8':f'BlockCells={32*grid//blocks_per_axis},{transverse//blocks_per_axis},{transverse//blocks_per_axis}',
              'RequestedParticleBufferLength=600000':f'RequestedParticleBufferLength={capacity}'}
     # AMPS packs complete masked blocks. A 512x4x4 block on four ranks
     # exceeded the old 10 MB round before loading any plasma. Provision
@@ -59,7 +65,8 @@ def cases():
             yield 4,4,q,rank,'taper','moving',arm,sign
 
 
-def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edge_attribution=False, tile=False):
+def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edge_attribution=False,
+           tile=False, blocks_per_axis=2, timeout_seconds=None, balanced_partition=False):
     grid,time,q,ranks,shape,frame,arm,sign=case
     directory.mkdir()
     cmd=[launcher,'-n',str(ranks),str(binary),'--fo-loading-refinement',
@@ -69,15 +76,21 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
         cmd.append('--transverse-tile')
     if edge_attribution:
         cmd.append('--edge-attribution')
+    if blocks_per_axis!=2:
+        cmd.extend(['--blocks-per-axis',str(blocks_per_axis)])
+    if balanced_partition:
+        cmd.append('--balanced-partition')
     env={k:v for k,v in os.environ.items() if not k.startswith('AMPS_SCREEN_')}
     env.update(AMPS_SCREEN_CURRENT_ESTIMATOR=arm,OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')
     # Wall time includes matrix setup and every time step. Tile controls use
     # their original budget; only fine, full-volume cluster jobs need six hours.
-    timeout_seconds=1800
-    if not tile and grid>=8:
-        timeout_seconds=21600 if grid>=16 else 7200
+    if timeout_seconds is None:
+        timeout_seconds=1800
+        if not tile and grid>=8:
+            timeout_seconds=21600 if grid>=16 else 7200
     write_json(directory/'manifest.json',dict(case=case,command=cmd,binary_sha256=binary_hash,
-                                               contract_sha256=contract_hash,threads=1,timeout_seconds=timeout_seconds))
+                                               contract_sha256=contract_hash,threads=1,timeout_seconds=timeout_seconds,
+                                               blocks_per_axis=blocks_per_axis,balanced_partition=balanced_partition))
     try:
         with (directory/'run.log').open('x') as stream:
             rc=subprocess.run(cmd,env=env,cwd=directory,stdout=stream,stderr=subprocess.STDOUT,timeout=timeout_seconds).returncode
@@ -87,6 +100,9 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
         expected['dt']=.25/time
         check_receipts(directory/'run.log',[expected])
         lines=(directory/'run.log').read_text().splitlines()
+        partition=[l for l in lines if l.startswith('FO_REFINE_PARTITION_V1 ')]
+        if partition!=(['FO_REFINE_PARTITION_V1 128 1'] if balanced_partition else []):
+            raise ValueError('wrong physical-to-image partition cost')
         receipt,=[l.split()[1:] for l in lines if l.startswith('FO_REFINE_V1 ')]
         if receipt[:3]!=[arm,shape,frame] or list(map(float,receipt[3:]))!=[sign,grid,time,q,ranks,1/grid,.25/time]:
             raise ValueError('incorrect physical case receipt')
@@ -94,10 +110,19 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
             geom, = [l.split() for l in lines if l.startswith('FO_REFINE_GEOMETRY_V1 ')]
             if geom[1]!=('tile' if tile else 'full') or list(map(int,geom[2:5]))!=[32*grid,transverse,transverse] or int(geom[5])<=0:
                 raise ValueError('wrong realized transverse domain or matrix-row allocation')
-        if grid>=16:
+        block_nx=32*grid//blocks_per_axis
+        if block_nx>=256:
             cached,=[l.split() for l in lines if l.startswith('FO_REFINE_CACHE_V1 ')]
-            if len(cached)!=3 or int(cached[1])!=16*grid-1 or not 1<=int(cached[2])<=ranks:
+            if len(cached)!=3 or int(cached[1])!=block_nx-1 or not 1<=int(cached[2])<=ranks:
                 raise ValueError('missing long-block canonical-index control')
+        layout=sorted(tuple(map(int,l.split()[1:])) for l in lines if l.startswith('FO_REFINE_LAYOUT_V1 '))
+        if layout or blocks_per_axis!=2:
+            rows_per_block=3*block_nx*(transverse//blocks_per_axis)**2
+            if (len(layout)!=ranks or [r[0] for r in layout]!=list(range(ranks)) or
+                sum(r[2] for r in layout)!=blocks_per_axis**3 or
+                any(b!=blocks_per_axis or not 0<owned<=allocated or rows!=owned*rows_per_block or peak<=0
+                    for _,b,owned,allocated,rows,peak in layout)):
+                raise ValueError('wrong rank ownership, realized block layout, or memory receipt')
         norms=np.array([list(map(float,l.split()[1:])) for l in lines if l.startswith('FO_REFINE_SOLVE ')])
         if norms.shape!=(2*time,3) or not np.array_equal(norms[:,0],np.arange(1,2*time+1)) or not np.isfinite(norms).all() or np.any(norms[:,1]>1e-12*norms[:,2]):
             raise ValueError('missing or invalid returned solve certificate')
@@ -114,7 +139,9 @@ def launch(binary, directory, case, launcher, binary_hash, contract_hash, *, edg
         with (directory/'current.npz').open('xb') as stream:
             np.savez_compressed(stream,current=np.array(profiles))
         ratio=np.divide(norms[:,1],norms[:,2],out=np.zeros(2*time),where=norms[:,2]>0)
-        result=dict(status='PASS',certified_steps=2*time,max_relative_solve=float(max(ratio)))
+        result=dict(status='PASS',certified_steps=2*time,max_relative_solve=float(max(ratio)),
+                    rank_resources=[dict(rank=r,owned_blocks=o,allocated_leaves=a,matrix_rows=m,peak_rss_kib=p)
+                                    for r,_,o,a,m,p in layout])
     except (ValueError,OSError,IndexError,subprocess.SubprocessError) as exc:
         result=dict(status='ERROR',reason=str(exc))
     write_json(directory/'result.json',result)
@@ -215,6 +242,8 @@ if __name__=='__main__':
     deck.add_argument('output',type=Path)
     deck.add_argument('--grid',type=int,required=True,choices=(1,2,4,8,16,32))
     deck.add_argument('--tile',action='store_true')
+    deck.add_argument('--blocks-per-axis',type=int,choices=(2,4,8),default=2)
+    deck.add_argument('--particle-capacity',type=int)
     run=cmd.add_parser('run')
     run.add_argument('binary',type=Path)
     run.add_argument('directory',type=Path)
@@ -227,7 +256,8 @@ if __name__=='__main__':
         assess.add_argument(item,type=Path)
     args=parser.parse_args()
     if args.action=='deck':
-        prepare_deck(args.template,args.output,args.grid,tile=args.tile)
+        prepare_deck(args.template,args.output,args.grid,tile=args.tile,blocks_per_axis=args.blocks_per_axis,
+                     particle_capacity=args.particle_capacity)
         raise SystemExit(0)
     if args.action=='score':
         raise SystemExit(score(args.runs,args.references,args.output))

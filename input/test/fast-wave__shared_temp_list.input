@@ -2,6 +2,8 @@
 #include input/test/fast-wave.input
 
 #General
+  ECSIMMaxIterPerCall=200
+  ECSIMMaxRestarts=0
   define _PIC_TEMP_PARTICLE_LIST_MODE_ _PIC_TEMP_PARTICLE_LIST_MODE__SHARED_
 #endGeneral
 

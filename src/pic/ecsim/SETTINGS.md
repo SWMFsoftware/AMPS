@@ -820,7 +820,7 @@ Set these before the first `PIC::TimeStep()` and do not change them afterwards:
 | `ECSIM::theta` | 0.5 | implicitness. With GC species it must lie in [1/2, 1]; the spatial filter requires 0.5 |
 | `ECSIM::LinearSolverSettings.Tol` | −1, meaning `PIC::CPLR::FLUID::EFieldTol` = 1e-6 | relative GMRES tolerance. An active filter caps it at 9e-13 |
 | `ECSIM::LinearSolverSettings.MaxIterPerCall` | −1, inheriting `EFieldIter` (default 30) | iterations per GMRES call |
-| `ECSIM::LinearSolverSettings.MaxRestarts` | 0 | extra GMRES calls (iterative refinement) |
+| `ECSIM::LinearSolverSettings.MaxRestarts` | 0 | extra GMRES correction calls, initialized by `ECSIMMaxRestarts` in a build deck |
 | `ECSIM::LinearSolverSettings.Preconditioner` | `None` | `BlockJacobiMass` uses the local mass response and `BlockJacobiFull` uses the full diagonal block. The SW-1 driver selects `BlockJacobiMass`. Its iteration cost depends on loading and on the relative sizes of the mass and curl terms. Compare against `None` at the same true-residual target for a new application |
 | `ECSIM::LinearSolverSettings.ResidualPolicy` | `Report` | `Warn` prints, `Error` stops when a solve ends above `Tol` |
 | `ECSIM::DoDivECorrection` | `false` | **Only with `CouplerMode=fluid`**; any other run stops ("the divE correction is implemented for the FLUID coupler only", `pic_field_solver_ecsim.cpp:954-958`) |
@@ -1203,8 +1203,9 @@ both stand-alone and coupled runs.
   - Uniform meshes only. ECSIM on meshes with refinement jumps is not verified; GC builds stop on them.
   - 3-D only: the ECSIM stencils, `UpdateE` and `ProcessCell` stop in 1-D and 2-D builds.
 - **Hardware.** GC requires the host deposit without AVX, with no CUDA.
-- **Linear solver.** GMRES starts from zero with no restart inside a call. The block-Jacobi preconditioners cover
-  only the 3×3 self block ([README.md](README.md) §5.4).
+- **Linear solver.** Each GMRES call builds one Krylov basis. The first call starts from a zero field increment.
+  Optional correction calls carry forward the current estimate and build a fresh basis. The block-Jacobi
+  preconditioners cover only the 3×3 self block. [GMRES budgets](#setting-the-gmres-iteration-budget) · [Solver design](README.md#52-ecsim-linear-solver-settings)
 - **div E correction.** FLUID coupler only.
 - **GC+ECSIM is experimental.** The coupling guard stays until every roadmap gate passes on one revision.
   - Phase 1 passed K1, GCV-01, GCV-03a, GCV-03, GCV-04, the GCV-05 Phase-1 gate and GCV-11. GCV-06 (whistler)
@@ -1916,19 +1917,78 @@ correction is disabled. [Projection](../../../test/srcGCUniformOscillation/FO_GA
 
 ## Setting the GMRES iteration budget
 
-The production electric-field solve defaults to **30 iterations per GMRES call**. To use 60, save the following in `solver.in` and pass it to a runtime-input-aware application. This changes the Krylov dimension of the initial solve for `A x = b` and of each enabled refinement solve for `A δx = b − A x`. A call can finish earlier. AMPS recomputes the true residual after each call. The tolerance, preconditioner, and maximum number of restarts are independent settings. General production defaults allow zero restarts and record the residual in `LinearSolverReport`. The cold-edge driver allows three restarts and checks the final residual independently.
+ECSIM solves $Ax=b$ for the scaled midpoint electric-field increment $x=E_{\rm conv}(E^{n+\theta}-E^n)$ at each Maxwell step. The iteration budget limits the number of Krylov iterations in each GMRES call. The restart budget controls how many additional correction calls the solver can make if the first call leaves the true residual above tolerance. The production defaults are **30 iterations per call and zero restarts**.
+
+| Meaning | Traditional `.input` build deck | Runtime `.in` block | Production default |
+|---|---|---|---:|
+| Maximum iterations in each GMRES call | `ECSIMMaxIterPerCall` | `max_iter_per_call` | 30 |
+| Maximum additional GMRES calls after the initial call | `ECSIMMaxRestarts` | `max_restarts` | 0 |
+
+For a per-call cap of $m$ and a restart limit of $s$, the solve can make at most $1+s$ GMRES calls and use at most $m(1+s)$ GMRES iterations. The solver can finish before either limit. For example, `60` iterations and `2` restarts allow up to three calls and 180 GMRES iterations. True-residual checks use an extra matrix-vector product after each call and are outside the GMRES iteration count.
+
+### Traditional AMPS build deck
+
+Add these lines to the existing `#General` section of the application's `.input` file, then configure and rebuild the executable through the normal AMPS build path.
+
+```text
+#General
+  ECSIMMaxIterPerCall=60
+  ECSIMMaxRestarts=2
+#endGeneral
+```
+
+`ECSIMMaxIterPerCall` initializes the shared `PIC::CPLR::FLUID::EFieldIter`. In FLUID-coupled runs, `#EFIELDSOLVER` in `PARAM.in` can replace this shared value at startup. The legacy FLUID divergence-correction Poisson solve also reads the shared per-call limit. `ECSIMMaxRestarts` initializes the restart budget for the ECSIM Maxwell solve.
+
+### Runtime input and API
+
+Save this block as `solver.in` for an application that reads ECSIM runtime settings. Both keys apply to the Maxwell solve.
 
 ```text
 #begin linear_solver: ecsim
   max_iter_per_call = 60
+  max_restarts = 2
 #end linear_solver
 ```
 
-The SW-1 executable accepts `./amps -i solver.in` alongside its usual `application-screen.params`. The block also works inside a named SW-1 case. For a cold G=1 full-box build, use `./amps --fo-loading-refinement taper rest 1 1 4 16 -i solver.in`. Both paths use the generic AMPS grammar, including relative includes and duplicate-key checks. Rank zero validates the positive decimal integer and broadcasts the choice before the first solve. The backend uses signed integers for its `nKrylov+2` workspace dimension. Practical limits depend on available memory.
+The SW-1 executable accepts `./amps -i solver.in` alongside its usual `application-screen.params`. The block can also be placed in a named SW-1 case. In the cold G=1 full-box build, the corresponding command is `./amps --fo-loading-refinement taper rest 1 1 4 16 -i solver.in`.
 
-Applications that own a standalone solver file can call `ECSIM::SolverConfig::ConfigureLinearSolverFromFile(path)` collectively after MPI initialization. An application that already parses a combined runtime document can dispatch its resolved block to `SolverConfig::ParseLinearSolverBlock` and distribute the validated value. Direct API callers set `ECSIM::LinearSolverSettings.MaxIterPerCall` before the first solve. The runtime file sets that same API field. A later explicit assignment by an application takes precedence.
+Supply either key or both. The rank-zero parser validates the settings and broadcasts the values to the other ranks. Relative includes and duplicate-key checks follow the generic AMPS input grammar. The iteration cap must be a positive decimal integer and the restart count a nonnegative decimal integer. `max_restarts = 0` allows only the initial GMRES call. Omitted keys inherit their current values. In particular, SW-1 and the cold-refinement driver set a fixture default of three restarts before reading the runtime block, so an iteration-only file retains those three restarts. The integer limits reserve space for the Krylov workspace's two extra columns and for counting the initial call. Available memory and runtime determine the practical budgets.
 
-For traditional AMPS **build decks**, place `ECSIMMaxIterPerCall=60` in `#General` and configure and rebuild. This sets the initial shared `PIC::CPLR::FLUID::EFieldIter`. A coupled run can set that shared value at startup with `#EFIELDSOLVER` in `PARAM.in`. The optional legacy FLUID divergence-correction Poisson solve also reads this shared budget. The standalone runtime block overrides the **Maxwell** budget only. An explicit `MaxIterPerCall` in a frozen verification driver retains that driver's budget. Check the effective cap in `LinearSolverReport.MaxIterPerCall` or, on the SW-1 and refinement drivers, in the first-solve settings line.
+Applications that own a standalone solver file can call `ECSIM::SolverConfig::ConfigureLinearSolverFromFile(path)` collectively after MPI initialization. An application that already parses a combined runtime document can call `SolverConfig::ParseLinearSolverBlock`, distribute the resulting `LinearSolverInput`, and call `SolverConfig::ApplyLinearSolverInput` on each rank. Direct callers can set `ECSIM::LinearSolverSettings.MaxIterPerCall` and `MaxRestarts` before the first solve. A later explicit assignment by an application takes precedence.
+
+### How a restart uses the current estimate
+
+At a new Maxwell step, the first call starts with a zero increment for the new system $Ax=b$. After each call ECSIM recomputes the residual of the accumulated estimate $x_k$ using the Maxwell operator for that solve and the MPI-global Euclidean norm.
+
+$$
+r_k=b-Ax_k, \qquad \rho_k=\frac{\|r_k\|_2}{\|b\|_2}.
+$$
+
+If $\rho_k$ is finite and above the effective tolerance $\tau$, and a restart remains, ECSIM solves for a correction and adds it to the existing estimate.
+
+$$
+A\delta_k=r_k, \qquad x_{k+1}=x_k+\delta_k, \qquad b-Ax_{k+1}=r_k-A\delta_k.
+$$
+
+The zero initial guess in the restart applies to $\delta_k$. The outer estimate $x_k$ carries forward into the fresh Krylov cycle. The inner call targets $\tau\|b\|_2/\|r_k\|_2$ relative to its correction right-hand side, with a lower bound of machine epsilon. ECSIM then evaluates the updated estimate against the **original** right-hand side and tolerance. If $b=0$, the reported relative residual is zero when the residual is zero and infinite otherwise.
+
+Increasing the per-call cap lets GMRES retain more directions in one Krylov basis and increases the workspace allocated on each rank. Increasing the restart count allows more calls at the same per-call workspace size, with a fresh basis and an additional true-residual check each time. The two choices can give different convergence rates and final field values at the same tolerance. Both budgets operate on the assembled system for the current Maxwell step. The timestep, deposition scheme and Maxwell discretization are specified separately.
+
+### Checking the effective budgets and convergence
+
+Read `ECSIM::LinearSolverReport` after a field solve. When ECSIM prints its non-default settings, rank zero reports the configured budgets at the start of the solve. Use the report for the effective settings and the measured residual.
+
+| Report field | What to inspect |
+|---|---|
+| `MaxIterPerCall`, `MaxRestarts`, `Tol` | The effective budgets and tolerance used for the last solve |
+| `nGmresCalls`, `nRestarts`, `nGmresIterations` | The total calls, additional calls and GMRES iterations actually used in that solve |
+| `IterationsPerCall`, `nCallsAtIterationCap` | How much of the per-call cap each call used |
+| `RelativeResidualFirstCall`, `RelativeResidualPerCall`, `RelativeResidual` | The true relative residual of the accumulated solution after the first call, after every call, and on return |
+| `Status`, `nNotConverged`, `nNonFinite` | The outcome of the last solve and counts of unresolved or non-finite solves across the run |
+
+Reaching the iteration cap counts work. The returned residual determines convergence. GMRES output for a correction call uses that call's correction right-hand side for normalization, so compare `RelativeResidual` with `Tol` to judge the Maxwell solve. If the final check fails, `ResidualPolicy::Report` records the result and continues, `Warn` logs it and continues, and `Error` stops the run.
+
+The seven fast-wave Table decks specify `ECSIMMaxIterPerCall=200` and `ECSIMMaxRestarts=0` to reproduce the historical trajectories. All 11 affected targets passed on four ranks and needed at most 33 iterations per solve. A separate standard fast-wave control with a 30-iteration cap and one restart met the `1e-8` solver tolerance on all 60 solves while yielding a different Table trajectory. In the cold-edge control, a cap of two iterations with one restart passed all eight independent `1e-12` residual checks on one and four ranks. The same cap with zero restarts missed the first residual check on both layouts. [Table and runtime verification](../../../test_output/gc_pic/gmres-deck-restarts.FIYw0fqy/README.md)
 
 ## Full-box cold-edge refinement driver
 

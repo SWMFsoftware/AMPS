@@ -2066,6 +2066,16 @@ sub ReadGeneralBlock {
       ampsConfigLib::ChangeValueOfVariable("double PIC::CPLR::FLUID::EFieldIter",$cap,"pic/pic_fluid.cpp");
     }
 
+    # This budget belongs to the ECSIM Maxwell solve. It counts extra
+    # correction solves A delta = b - A x after the initial GMRES call.
+    elsif ($InputLine eq "ECSIMMAXRESTARTS") {
+      my ($restarts) = $line =~ /^\s*ECSIMMaxRestarts\s*=\s*([0-9]+)\s*(?:!.*)?$/i;
+      $restarts =~ s/^0+(?=[0-9])// if defined $restarts;
+      die "ECSIMMaxRestarts requires an integer from 0 to 2147483646 at $FileName:$InputFileLineNumber\n"
+        unless defined $restarts && length($restarts)<=10 && $restarts<=2147483646;
+      ampsConfigLib::RedefineMacro("_PIC_ECSIM_MAX_RESTARTS_",$restarts,"pic/picGlobal.dfn");
+    }
+
     ## Div E correction factor
     elsif ($InputLine eq "CORRECTIONFACTORDIVE") {
       ($InputLine,$InputComment)=split(' ',$InputComment,2);
