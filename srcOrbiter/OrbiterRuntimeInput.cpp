@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <cmath>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +13,7 @@
 #include "pic.h"
 #include "Surface.h"
 #include "OrbiterRuntimeInput.h"
+#include "PlateScatteringTest.h"
 #include "src/general/input/amps_input.h"
 
 bool Orbiter::RuntimeInput::Loaded=false;
@@ -24,6 +26,10 @@ namespace {
   struct cValues {
     double Velocity[3],Temperature,NumberDensity[PIC::nTotalSpecies],CharacteristicSpeed;
     long int nIterations;
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+    double wallAngle=45.0;
+    int wallSamples=1000000,wallSeed=1729;
+#endif
   };
 
   bool Fail(const In::Assignment &a,const std::string &reason,std::string *error) {
@@ -99,6 +105,23 @@ namespace {
 
       for (const std::string &r : required) if (r==k.first) known=true;
       if (known) continue;
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+      if (k.first=="run.wall_angle_deg" || k.first=="run.wall_samples" || k.first=="run.wall_seed") {
+        const auto &a=*k.second;
+        double x;
+        if (!ParseNumber(a,a.value,&x,error)) return false;
+        if (k.first=="run.wall_angle_deg") {
+          if (x<0.0 || x>=90.0) return Fail(a,"wall_angle_deg must be in [0,90)",error);
+          v->wallAngle=x;
+        }
+        else {
+          if (x<1 || x>INT_MAX || x!=floor(x)) return Fail(a,"expected a positive integer in range",error);
+          if (k.first=="run.wall_samples") v->wallSamples=static_cast<int>(x);
+          else v->wallSeed=static_cast<int>(x);
+        }
+        continue;
+      }
+#endif
 
       const std::string prefix="upstream.species.";
       if (k.first.compare(0,prefix.size(),prefix)==0) {
@@ -241,6 +264,9 @@ bool Orbiter::RuntimeInput::LoadAndApply(const std::string &path,const std::stri
   Orbiter::CharacteristicSpeed=values.CharacteristicSpeed;
   nTotalIterations=(int)values.nIterations;
 
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+  Orbiter::PlateScatteringTest::SetRunParameters(values.wallAngle,values.wallSamples,values.wallSeed);
+#endif
   Loaded=true;
   LoadedPath=path;
   SelectedCase=caseName;

@@ -1,0 +1,375 @@
+! Single-impact H2O beam, 3 km/s, on a 300 K flat plate.
+! Each model is tested at 0, 45, and 75 degrees from the inward normal.
+#begin application: orbiter
+  schema = 1
+
+  #begin upstream
+    velocity_m_s = -3000, 0, 0
+    temperature_k = 293
+    #begin species: H2O
+      number_density_m-3 = 1.5e21
+    #end species
+  #end upstream
+
+  #begin time_step
+    characteristic_speed_m_s = 5000
+  #end time_step
+
+  #begin run
+    iterations = 100
+    wall_samples = 1000000
+  #end run
+
+  #begin physics: gas_surface_interaction
+    wall_temperature_k = 300
+  #end physics
+
+  #begin case: adsorption-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 1729
+    #end run
+    #begin physics: gas_surface_interaction
+      model = adsorption
+    #end physics
+  #end case
+
+  #begin case: adsorption-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 1774
+    #end run
+    #begin physics: gas_surface_interaction
+      model = adsorption
+    #end physics
+  #end case
+
+  #begin case: adsorption-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 1804
+    #end run
+    #begin physics: gas_surface_interaction
+      model = adsorption
+    #end physics
+  #end case
+
+  #begin case: specular-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 1829
+    #end run
+    #begin physics: gas_surface_interaction
+      model = specular
+    #end physics
+  #end case
+
+  #begin case: specular-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 1874
+    #end run
+    #begin physics: gas_surface_interaction
+      model = specular
+    #end physics
+  #end case
+
+  #begin case: specular-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 1904
+    #end run
+    #begin physics: gas_surface_interaction
+      model = specular
+    #end physics
+  #end case
+
+  #begin case: diffuse-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 1929
+    #end run
+    #begin physics: gas_surface_interaction
+      model = diffuse
+    #end physics
+  #end case
+
+  #begin case: diffuse-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 1974
+    #end run
+    #begin physics: gas_surface_interaction
+      model = diffuse
+    #end physics
+  #end case
+
+  #begin case: diffuse-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2004
+    #end run
+    #begin physics: gas_surface_interaction
+      model = diffuse
+    #end physics
+  #end case
+
+  #begin case: maxwell-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 2029
+    #end run
+    #begin physics: gas_surface_interaction
+      model = maxwell
+      #begin species: H2O
+        accommodation = 0.75
+      #end species
+    #end physics
+  #end case
+
+  #begin case: maxwell-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2074
+    #end run
+    #begin physics: gas_surface_interaction
+      model = maxwell
+      #begin species: H2O
+        accommodation = 0.75
+      #end species
+    #end physics
+  #end case
+
+  #begin case: maxwell-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2104
+    #end run
+    #begin physics: gas_surface_interaction
+      model = maxwell
+      #begin species: H2O
+        accommodation = 0.75
+      #end species
+    #end physics
+  #end case
+
+  #begin case: cll-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 2129
+    #end run
+    #begin physics: gas_surface_interaction
+      model = cll
+      #begin species: H2O
+        normal_energy_accommodation = 0.3
+        tangential_momentum_accommodation = 0.8
+      #end species
+    #end physics
+  #end case
+
+  #begin case: cll-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2174
+    #end run
+    #begin physics: gas_surface_interaction
+      model = cll
+      #begin species: H2O
+        normal_energy_accommodation = 0.3
+        tangential_momentum_accommodation = 0.8
+      #end species
+    #end physics
+  #end case
+
+  #begin case: cll-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2204
+    #end run
+    #begin physics: gas_surface_interaction
+      model = cll
+      #begin species: H2O
+        normal_energy_accommodation = 0.3
+        tangential_momentum_accommodation = 0.8
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-cll-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 2229
+    #end run
+    #begin physics: gas_surface_interaction
+      model = quasi_specular_cll
+      #begin species: H2O
+        normal_energy_accommodation = 0.05
+        tangential_momentum_accommodation = 0.15
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-cll-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2274
+    #end run
+    #begin physics: gas_surface_interaction
+      model = quasi_specular_cll
+      #begin species: H2O
+        normal_energy_accommodation = 0.05
+        tangential_momentum_accommodation = 0.15
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-cll-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2304
+    #end run
+    #begin physics: gas_surface_interaction
+      model = quasi_specular_cll
+      #begin species: H2O
+        normal_energy_accommodation = 0.05
+        tangential_momentum_accommodation = 0.15
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-nocilla-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 2329
+    #end run
+    #begin physics: gas_surface_interaction
+      model = nocilla
+      #begin species: H2O
+        drift_speed_m_s = 1000
+        drift_angle_deg = 45
+        temperature_k = 600
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-nocilla-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2374
+    #end run
+    #begin physics: gas_surface_interaction
+      model = nocilla
+      #begin species: H2O
+        drift_speed_m_s = 1000
+        drift_angle_deg = 45
+        temperature_k = 600
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-nocilla-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2404
+    #end run
+    #begin physics: gas_surface_interaction
+      model = nocilla
+      #begin species: H2O
+        drift_speed_m_s = 1000
+        drift_angle_deg = 45
+        temperature_k = 600
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-schamberg-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 2429
+    #end run
+    #begin physics: gas_surface_interaction
+      model = schamberg
+      #begin species: H2O
+        energy_accommodation = 0.5
+        nu = 2
+        beam_half_angle_deg = 60
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-schamberg-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2474
+    #end run
+    #begin physics: gas_surface_interaction
+      model = schamberg
+      #begin species: H2O
+        energy_accommodation = 0.5
+        nu = 2
+        beam_half_angle_deg = 60
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-schamberg-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2504
+    #end run
+    #begin physics: gas_surface_interaction
+      model = schamberg
+      #begin species: H2O
+        energy_accommodation = 0.5
+        nu = 2
+        beam_half_angle_deg = 60
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-nocilla-hs-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 2529
+    #end run
+    #begin physics: gas_surface_interaction
+      model = nocilla
+      #begin species: H2O
+        normal_momentum_accommodation = 0.6
+        tangential_momentum_accommodation = 0.7
+        energy_accommodation = 0.5
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-nocilla-hs-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2574
+    #end run
+    #begin physics: gas_surface_interaction
+      model = nocilla
+      #begin species: H2O
+        normal_momentum_accommodation = 0.6
+        tangential_momentum_accommodation = 0.7
+        energy_accommodation = 0.5
+      #end species
+    #end physics
+  #end case
+
+  #begin case: quasi-specular-nocilla-hs-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2604
+    #end run
+    #begin physics: gas_surface_interaction
+      model = nocilla
+      #begin species: H2O
+        normal_momentum_accommodation = 0.6
+        tangential_momentum_accommodation = 0.7
+        energy_accommodation = 0.5
+      #end species
+    #end physics
+  #end case
+
+#end application

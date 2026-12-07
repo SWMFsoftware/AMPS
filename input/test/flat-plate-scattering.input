@@ -1,0 +1,65 @@
+! Monoenergetic molecular-beam verification with the production srcOrbiter wall.
+! Build with -amps-test=on and select a scattering law with
+! amps -i flat-plate-scattering.in -case NAME.
+#main
+SpeciesList=H2O
+makefile SOURCES=src
+makefile RUNDIR=run
+makefile MPIRUN=mpirun -np 4
+makefile ExternalModules=models/exosphere models/surface
+ProjectSourceDirectory=srcOrbiter
+SourceDirectory=src
+ErrorLog=PT/amps_error.log
+Prefix=AMPS
+DiagnosticStream=PT
+OutputDirectory=PT/plots
+StdoutErrorLog=on
+ForceRepeatableSimulationPath=on
+CouplerMode=off
+TimeStepMode=SpeciesGlobalTimeStep
+ParticleWeightMode=SpeciesGlobalParticleWeight
+ParticleWeightCorrectionMode=on
+MoverIntegratorMode=ForceFreeCutSurface
+#endmain
+
+#include species.input
+
+#General
+  BlockCells=3,3,3
+  GhostCells=1,1,1
+  MaxMeshRefinmentLevel=4
+  EnforceRequestedMeshResolution=off
+  InternalBoundary=on
+  NastranSurfaceUserData=on
+  ControlParticleInsideNastranSurface=off
+  UserDefinedSurfaceTriangulationData::mode=on,class=cSurfaceDataOrbiter,header=SurfaceDataOrbiter.h
+  RequestedParticleBufferLength=1000
+  Rnd=MersenneTwister
+  define _PIC_NIGHTLY_TEST__GRID_RESOLUTION_FLOOR_VALUE_ 0.2
+  define _ORBITER_EXECUTE_NEW_TEST_ _PIC_MODE_ON_
+  define _ORBITER_PLATE_SCATTERING_TEST_ _PIC_MODE_ON_
+#endGeneral
+
+#ParticleCollisions
+  model=off
+#endParticleCollisions
+
+#block ../input/orbiter.input.pl
+  SurfaceModel=meshfile=plate.mail
+  SurfaceModelFormat=CEA
+  SurfaceMeshScalingFactor=1
+  MeshSignature=0
+  DomainLimits= \\
+    xMinOffset=0.5,0.5,0.5 \\
+    xMaxOffset=0.5,0.5,0.5
+  CalculateDragCoefficient=on
+  ParticleSurfaceInteractionProcessor=DragCoefficientTest::ParticleSurfaceInteractionProcessor_TEST
+#endblock
+
+#block ../exosphere.pl
+  SPICE=off
+  define _TARGET_ _TARGET_NONE_
+  addPhysicalModelHeader=Orbiter.h
+#endblock
+
+#end

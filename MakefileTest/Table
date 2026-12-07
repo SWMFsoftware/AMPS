@@ -6300,6 +6300,59 @@ Check=
 
 /------------------------------------------------------------------------------
 #>
+Name=test/flat-plate-scattering@@(0+passion)
+Family=mesh-geometry
+Time=15
+Keys=-openmp=off -model-data-path=$(CURDIR)/srcOrbiter/test/flat-plate
+
+Outs=adsorption-00 adsorption-45 adsorption-75 specular-00 specular-45 specular-75 diffuse-00 diffuse-45 diffuse-75 maxwell-00 maxwell-45 maxwell-75 cll-00 cll-45 cll-75 quasi-specular-cll-00 quasi-specular-cll-45 quasi-specular-cll-75 quasi-specular-nocilla-00 quasi-specular-nocilla-45 quasi-specular-nocilla-75 quasi-specular-schamberg-00 quasi-specular-schamberg-45 quasi-specular-schamberg-75 quasi-specular-nocilla-hs-00 quasi-specular-nocilla-hs-45 quasi-specular-nocilla-hs-75
+
+Rundir=
+>>>@echo "test_flat-plate-scattering_rundir..." >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
+>>>rm -rf   $(TESTflat-plate-scatteringDIR)
+>>>mkdir -p $(TESTflat-plate-scatteringDIR)
+>>>mv amps  $(TESTflat-plate-scatteringDIR)
+>>>cp input/test/flat-plate-scattering.in $(TESTflat-plate-scatteringDIR)
+>>>cd $(TESTflat-plate-scatteringDIR) && mkdir $(TESTflat-plate-scatteringOUTFILES)
+>>>@echo "test_flat-plate-scattering_rundir... done" >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
+
+Run=
+>>>@echo "test_flat-plate-scattering_run..." >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
+>>>@echo Test test_flat-plate-scattering has started: `date`
+>>>@# Single-impact H2O beam on the production srcOrbiter wall (srcOrbiter/PlateScatteringTest.cpp, srcOrbiter/STATUS.md).
+>>>@# The names in Outs are the 27 cases of input/test/flat-plate-scattering.in: 9 gas-surface models x incidence
+>>>@# 0, 45 and 75 deg from the inward normal, 10^6 impacts each. Each case runs on 4 MPI ranks in its own directory:
+>>>@#   cd run_test_flat-plate-scattering/<case> && mpiexec -n 4 ../amps -i ../flat-plate-scattering.in -case <case>
+>>>@# (TESTMPIRUN4 replaces "mpiexec -n 4"). The executable writes wall-events.f64 and wall-summary.json there; its
+>>>@# output goes to amps.log and its exit status to run.status, which the Check requires to be 0. A failed case does not
+>>>@# stop the others: its status line and the end of its amps.log are printed here. The drag sampling that the wall
+>>>@# accumulator needs also writes the 2000x2000 projection map PT/plots/OrbiterProjectionArea.dat (116 MB of text per
+>>>@# case, 3.1 GB for the test); the Check does not use it, so it is removed after each case.
+>>>for C in $(TESTflat-plate-scatteringOUTFILES); do (cd $(TESTflat-plate-scatteringDIR)/$$C && \
+>>>$(or $(TESTMPIRUN4),mpiexec -n 4) ../amps -i ../flat-plate-scattering.in -case $$C > amps.log 2>&1; S=$$?; echo $$S > run.status; \
+>>>rm -f PT/plots/OrbiterProjectionArea.dat; \
+>>>echo "flat-plate-scattering case $$C: exit status $$S"; if [ $$S != 0 ]; then tail -20 amps.log; fi); done
+>>>@echo "test_flat-plate-scattering_run... done" >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
+
+Check=
+>>>@echo "test_flat-plate-scattering_check..." >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
+>>>@# srcOrbiter/tool/plot_plate_scattering.py post-processes all 27 cases. It requires exit status 0, 4 MPI ranks whose
+>>>@# impact counts sum to the declared 10^6, and the declared seed and incidence of every case. It compares the sampled
+>>>@# outgoing velocities and the production wall stress with the independent theory (srcOrbiter/test/plate_scattering_theory.py)
+>>>@# and with the frozen reference solutions srcOrbiter/test/flat-plate/reference.csv (made by
+>>>@# srcOrbiter/test/plate_scattering_reference.py from the runtime input): 5 standard errors plus 1e-10 and the binary64
+>>>@# summation bound. It writes checks.csv, force_comparison.csv, curve_data.csv, verification.json, check.log and the
+>>>@# PNG and EPS figures (figures/) into the run directory. The result file is empty when every check passed.
+>>>@d=$(TESTflat-plate-scatteringDIR); f=test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff; \
+>>>if OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$(or $(FLATPLATEPYTHON),/usr/bin/python3)" -B srcOrbiter/tool/plot_plate_scattering.py $$d \
+>>>  --ranks 4 --reference srcOrbiter/test/flat-plate/reference.csv > $$d/check.log 2>&1; then \
+>>>  : > $$f; else echo "Flat-plate scattering check failed. See $$d/check.log" > $$f; tail -30 $$d/check.log >> $$f; exit 1; fi
+>>>@ls -l test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
+>>>@echo Test test_flat-plate-scattering has finished: `date`
+<#
+
+/------------------------------------------------------------------------------
+#>
 Name=test/Sphere-drag-coefficient@@(0+passion) 
 Family=mesh-geometry
 Time=12

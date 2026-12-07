@@ -27,6 +27,7 @@
 #include "meshAMRcutcell.h"
 #include "cCutBlockSet.h"
 #include "OrbiterRuntimeInput.h"
+#include "PlateScatteringTest.h"
 
 double BulletLocalResolution(double *x) {
   int idim;
@@ -307,6 +308,11 @@ static void PrintUsage(const char *program) {
   printf("usage: %s [-i|--input FILE [-case|--case NAME]]\n"
       "  -i FILE    the runtime input (src/INPUT_FILE.md; the drag-coefficient test: input/test/sphere-drag-coefficient.in)\n"
       "  -case NAME the case of FILE; required when FILE has cases\n",program);
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+  printf("  -wall-angle DEG  beam incidence from the inward normal (default 45)\n"
+         "  -wall-samples N  number of incident particles (default 1000000)\n"
+         "  -wall-seed SEED  scattering random-number seed (default 1729)\n");
+#endif
 }
 
 int main(int argc,char **argv) {
@@ -321,6 +327,9 @@ int main(int argc,char **argv) {
   for (int i=1;i<argc;i++) {
     std::string option=argv[i];
 
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+    if (Orbiter::PlateScatteringTest::ParseOption(option,argc,argv,i,CommandLineError)) continue;
+#endif
     if ((option=="-i")||(option=="--input")||(option=="-input")) {
       if ((++i>=argc)||(RuntimeInputPath.empty()==false)) {
         if (PIC::ThisThread==0) fprintf(stderr,"%s requires exactly one file\n",option.c_str());
@@ -395,6 +404,9 @@ int main(int argc,char **argv) {
     }
   }
 
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+  Orbiter::PlateScatteringTest::ConfigureBeam();
+#endif
 
   double xmin[3]={0.0,-1.0,1.0};
   double xmax[3]={1.0,1.0,2.0};
@@ -606,6 +618,12 @@ int main(int argc,char **argv) {
 
   PIC::Init_AfterParser ();
   PIC::Mover::Init();
+
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+  Orbiter::PlateScatteringTest::Run(SurfaceBoundaryCondition);
+  MPI_Finalize();
+  return EXIT_SUCCESS;
+#endif
 
   //set up the time step
   PIC::ParticleWeightTimeStep::LocalTimeStep=localTimeStep;
