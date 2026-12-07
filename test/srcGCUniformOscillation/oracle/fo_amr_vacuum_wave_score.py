@@ -47,10 +47,10 @@ def scorer_control():
             "phase_error": abs(gain["phase_rad"] + .21)}
 
 
-def read_histories(directory):
+def read_histories(directory, arms=ARMS, angles=ANGLES, end_time=END_TIME):
     fields, histories, topology = {}, {}, {}
-    for arm, n in ARMS:
-        for angle in ANGLES:
+    for arm, n in arms:
+        for angle in angles:
             prefix = f"{arm}-{n}-{angle}"
             description = json.loads((directory / f"{prefix}.json").read_text())
             topology[prefix] = description
@@ -59,7 +59,7 @@ def read_histories(directory):
                 with np.load(directory / f"{name}.npz", allow_pickle=False) as data:
                     t, field = data["time"], data["fields"]
                     h, quadrature = data["history"], data["quadrature_energy"]
-                count = END_TIME * steps + 1
+                count = end_time * steps + 1
                 if (not np.array_equal(t, np.arange(count) * (1 / steps)) or
                         h.shape != (count, 5) or field.shape != (count, 2, 2) or
                         quadrature.shape != (2,) or not all(np.isfinite(a).all() for a in (h, field, quadrature))):
@@ -75,6 +75,22 @@ def read_histories(directory):
                     maximum_relative_energy_drift=peak(h[:, 0] / h[0, 0] - 1),
                     independent_endpoint_energy_error=peak(quadrature / h[[0, -1], 0] - 1))
     return fields, histories, topology
+
+
+def history_checks(histories, topology, controls):
+    return {
+        "commuting_identities": all(max(*v["topology"]["transfer_commutators"], v["topology"]["curl_grad"],
+                                        v["topology"]["div_curl"]) <= ALGEBRA_LIMIT for v in topology.values()),
+        "midpoint_equations": all(max(h["ampere_residual"], h["faraday_residual"]) <= ALGEBRA_LIMIT
+                                  for h in histories.values()),
+        "divergences": all(max(h["weak_electric_div"], h["magnetic_div"]) <= HISTORY_LIMIT for h in histories.values()),
+        "energy_history": all(h["maximum_relative_energy_drift"] <= HISTORY_LIMIT for h in histories.values()),
+        "independent_endpoint_energy": all(h["independent_endpoint_energy_error"] <= ALGEBRA_LIMIT for h in histories.values()),
+        "sensitivity_controls": (max(controls.values()) <= ALGEBRA_LIMIT and
+                                 all(v["diagnostic_faults"]["gradient_electric_div"] > .01 and
+                                     v["diagnostic_faults"]["flux_magnetic_div"] > .01 and
+                                     abs(v["diagnostic_faults"]["scaled_field_energy_ratio"] - .99**2) <= ALGEBRA_LIMIT
+                                     for v in topology.values()))}
 
 
 def run(directory):
@@ -133,19 +149,7 @@ def run(directory):
                 "fine_phase_within_limit": abs(fine["phase_rad"]) <= .15,
                 "fine_amplitude_within_limit": abs(fine["amplitude_ratio"] - 1) <= .02}
     controls = scorer_control()
-    statuses = {
-        "commuting_identities": all(max(*v["topology"]["transfer_commutators"], v["topology"]["curl_grad"],
-                                        v["topology"]["div_curl"]) <= ALGEBRA_LIMIT for v in topology.values()),
-        "midpoint_equations": all(max(h["ampere_residual"], h["faraday_residual"]) <= ALGEBRA_LIMIT
-                                  for h in histories.values()),
-        "divergences": all(max(h["weak_electric_div"], h["magnetic_div"]) <= HISTORY_LIMIT for h in histories.values()),
-        "energy_history": all(h["maximum_relative_energy_drift"] <= HISTORY_LIMIT for h in histories.values()),
-        "independent_endpoint_energy": all(h["independent_endpoint_energy_error"] <= ALGEBRA_LIMIT for h in histories.values()),
-        "sensitivity_controls": (max(controls.values()) <= ALGEBRA_LIMIT and
-                                 all(v["diagnostic_faults"]["gradient_electric_div"] > .01 and
-                                     v["diagnostic_faults"]["flux_magnetic_div"] > .01 and
-                                     abs(v["diagnostic_faults"]["scaled_field_energy_ratio"] - .99**2) <= ALGEBRA_LIMIT
-                                     for v in topology.values())),
+    statuses = {**history_checks(histories, topology, controls),
         "reflection_amplitude": all(v["reflection_below_one_percent"] for v in rows.values()),
         "reflection_support": all(v["reflection_support_below_point_two_percent"] for v in rows.values()),
         "transmitted_waveform_refinement": all(v["waveform_improves"] for v in refinement.values()),

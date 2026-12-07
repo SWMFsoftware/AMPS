@@ -31,10 +31,10 @@ def take(stream, dtype, count):
     return values
 
 
-def read_centres(path, n):
+def read_centres(path, n, steps=STEPS):
     count = n**3
     with path.open('rb') as stream:
-        for expected in STEPS:
+        for expected in steps:
             (step,) = take(stream, '=u8', 1)
             if step != expected:
                 raise ValueError('centre snapshot step mismatch')
@@ -48,9 +48,9 @@ def read_centres(path, n):
             raise ValueError('unexpected extra centre data')
 
 
-def read_markers(path):
+def read_markers(path, steps=STEPS):
     with path.open('rb') as stream:
-        for expected in STEPS:
+        for expected in steps:
             step, count = take(stream, '=u8', 2)
             if step != expected:
                 raise ValueError('marker snapshot step mismatch')

@@ -334,6 +334,58 @@ residuals stayed below $2.5\times10^{-14}$ and $3.5\times10^{-15}$.
 Linked ECSIM AMR propagation and particle crossing remain SKIPPED.
 [Vacuum-wave contract](../../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/card.md) · [Results and individual controls](../../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/result.json)
 
+### Per-cell source of the Gauss refusals on the periodic taper · 7 December 2026
+
+On the four-rank $16^3$ taper, the read-only field and particle histories
+account for all 81 refusals of the regional direction. At every one of the
+128 steps the 256 centres in the plane $x=4.25$ lacked a movable-electron
+charge derivative. Both stored net-charge densities were zero in every cell
+of this plane. Its signed Gauss request came from electric flux through the
+faces at $x=4$ and $x=4.5$. An independent sum of corner $E_x$ reproduced
+the plane's integrated request to $2.2\times10^{-19}$ NORM charge. The
+support stayed fixed through the physical pushes and numerical relocations.
+The correction-off control already had a plane imbalance on the first push.
+
+For 80 refused events the compensating signed request over the active
+cells exceeded the charge that could remain under the frozen regional
+limits. At the remaining refusal, step 99, the returned direction exceeded
+the left-bulk allowance by 1.88%. An independent displacement on the same
+captured particles used 88.003% of each of the six allowances at the
+re-deposited endpoint. Its largest component was $0.0013182h$ against
+the $h/64$ cap. The full-domain residual decreased at full length, and
+reversing the displacement failed all six linear checks. Five linked runs,
+including two same-binary observer-disabled controls, completed 640 field
+solves. The observer preserved every regional and legacy step decision.
+The regional trajectory still committed
+47/128 events against the required 64. **P3 efficacy remains SKIPPED.**
+[Source attribution and controls](../../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/ATTRIBUTION_RESULTS.md) · [Step-99 witness and replay](../../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/STEP99_RESULTS.md) · [Pilot configuration](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)
+
+### Reflection and transmitted-wave accuracy on the finer planar 2:1 mesh · 7 December 2026
+
+All 16 reflected-amplitude comparisons passed the 1% limit and the
+0.2-percentage-point allowance for estimating reflection. The test used
+normal and oblique incidence, two polarizations, two grid pairs and
+two timesteps. The largest reflected amplitude was 0.09515% of incident
+amplitude and the largest uncertainty estimate was 0.10179 percentage points.
+The oblique incident and return windows were selected from the analytic
+packet and uniform-grid controls before the mixed-grid runs. Extending
+the periodic box and shifting the downstream interface were scored
+independently. The campaign scored 30 new trajectories and six
+hash-verified trajectories from the preceding normal-incidence campaign.
+
+The absolute transmitted-phase and amplitude checks passed, along with
+the energy and divergence checks. At fixed $\Delta t=1/80$, halving the
+coarse spacing from $1/8$ to $1/16$ increased the normal TE waveform
+error against continuous-time Maxwell propagation from 1.611% to 2.939%.
+The physical waveform refinement check failed for both polarizations at
+both angles. Comparing the same traces against the independently computed
+dispersion of the midpoint time integrator isolated a decreasing spatial
+error in each channel. For normal TE that error fell from 1.503% to
+0.0972%. The opposing spatial and temporal errors matter when interpreting
+the physical convergence result. **20 checks passed and two failed;
+linked ECSIM AMR wave propagation and particle crossing remain SKIPPED.**
+[Pre-run contract](../../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/card.md) · [Wave results](../../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/result.json) · [Midpoint analysis and reproduction](../../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/README.md)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.

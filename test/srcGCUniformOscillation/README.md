@@ -2670,9 +2670,10 @@ an independent range projection and re-deposit audit.
 
 The standalone fixed-interface vacuum packet tracks normal and oblique
 incidence on compatible edge/face fields with matched uniform controls.
-The finest reflected-amplitude estimates ranged from 0.0104% to 0.0909%
-at the smaller timestep. All cases missed the 0.2% reflection-support
-limit. [Wave setup, phase, divergence and energy results](FO_AMR_MAXWELL_OPERATORS.md#time-dependent-vacuum-packet-at-a-fixed-planar-interface)
+The first campaign missed the 0.2% reflection-support limit. The finer
+mesh pair and independently screened oblique packet passed the reflection
+limits in all 16 comparisons. The fixed-timestep physical waveform
+refinement criterion failed at both angles. [Wave setup, phase, divergence and energy results](FO_AMR_MAXWELL_OPERATORS.md#finer-meshes-and-separated-oblique-reflection)
 
 Set `AMPS_SCREEN_PROFILE_STEP=1` on a fresh SW-1 run to record
 `APP_PROFILE_SETUP_V1` and `APP_PROFILE_STEP_V1`. The timing bracket around

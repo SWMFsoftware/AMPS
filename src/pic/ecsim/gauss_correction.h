@@ -1,6 +1,7 @@
 #pragma once
 #include "periodic_gauss_projection.h"
 #include "gauss_trial.h"
+#include <cstdint>
 #include <string>
 
 // Experimental reference implementation on a small uniform host mesh.
@@ -45,6 +46,16 @@ struct Event {
   GaussTrial::Result trials;
 };
 inline void (*observeEvent)(const Event&)=nullptr;
+// Read-only point immediately after building the physical request and before
+// the first possible refusal. All arrays use unique physical centre order.
+// The full signed request includes excluded cells. active is the tested
+// centre support of the actual movable species at this instant. This observer
+// does not trigger a new deposit, change history levels, or choose a direction.
+struct RequestAudit {
+  const Field &divE,&oldPlasma,&newPlasma,&fullRequest;
+  const std::vector<int>& active;
+};
+inline void (*observeRequest)(std::uint64_t,const RequestAudit&)=nullptr;
 // Optional read-only witness of one tangent solve, before admission, capping,
 // trial deposition or relocation. Requests and masks use the global physical
 // centre ordering. Marker records and trial directions are local to each

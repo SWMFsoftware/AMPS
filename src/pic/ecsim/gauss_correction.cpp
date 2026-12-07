@@ -421,6 +421,7 @@ Event CorrectSnapshot() {
   }
   event.fullRequestNorm=std::sqrt(fullNorm2);
   event.fullRequestError=std::nextafter(static_cast<double>(std::sqrt(fullError2)),INFINITY);
+  if(observeRequest) observeRequest(steps,{div,old,now,requestsAll,scoreRow});
   if(knot && !zero){event.status="initial-knot";return event;}
   if(zero){
     event.status=cfg.calibratedPilot && event.fullRequestNorm>event.fullRequestError ?

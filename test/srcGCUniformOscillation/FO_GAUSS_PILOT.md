@@ -333,8 +333,8 @@ unresolved density. Cauchy–Schwarz bounds that integral for the domain and
 each nonoverlapping layer under its respective norm budget. The signed
 request exceeded the necessary bound for 80 of the 81 refused states on
 this trajectory. Increasing the number of tangent iterations cannot recover
-those 80 on their recorded states. The remaining refusal needs a stronger
-witness or a verified admissible direction. The reachable exposure on a
+those 80 on their recorded states. The integral bound left step 99 open;
+the independent endpoint replay below resolved it. The reachable exposure on a
 different time evolution or a different physical loading is a separate
 question. [Signed-charge check](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/INDEPENDENT_DIRECTION.md)
 
@@ -345,3 +345,68 @@ species. The pulse is periodic and has no physical surface; these results
 measure numerical exposure and Gauss residuals on this fixture. Application
 transport and collection claims still require separate error budgets and
 paired bounded runs. [Test contract](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/TEST_CARD.md) · [Build and reproduction](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/BUILD.md) · [Independent scoring](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/SCORES.md)
+
+### Separating the physical timestep from the numerical relocation
+
+Add `--source-history` to either calibrated, `--audit-linear` enabled
+16³ Q1 electron command above. The driver saves the real centre buffers
+for $\nabla_h\cdot E$, $\rho_{\rm old}$ and $\rho_{\rm new}$, the full
+signed density request $b$, and the current support of the movable
+electrons. It takes the **PRE** frame after the physical push, particle
+exchange and charge-history rotation and before testing the correction.
+It takes **POST** after the scheduled correction has finished. POST frame
+zero stores the initial state. Canonical lower-corner $E_x$ at each POST
+time level provides a separate face-flux check across the taper.
+
+Across consecutive steps, compare POST at $n-1$ with PRE at $n$ to
+measure the field, physical charge and support changes caused by the
+normal timestep. Compare PRE and POST at $n$ to isolate the direct
+effect of electron relocation. An accepted correction can change the
+new density and derivative support at that step. The electric field and
+old charge remain fixed during the relocation. At step 99 additional
+per-rank records preserve all owner particles of both species and the
+candidate displacements of the eligible electrons. The archived nine-step
+audit keeps its original file format.
+
+Each enabled run saved all 128 PRE and 129 POST states. The two enabled
+arms reproduced all 256 earlier correction decisions. The step-99
+snapshot contained 3,584 electrons and 3,584 ions, with represented weight
+24 for each species in both arms. All eligible electron positions and signed
+charges matched the independent full-particle inventory on each rank.
+[Capture and replay instructions](../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/BUILD.md) · [Attribution contract](../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/ATTRIBUTION_CARD.md) · [Particle and frame checks](../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/check_capture.json)
+
+### Source of the active charge imbalance and the step-99 direction
+
+In both linked replays the eligible electrons had centre-CIC derivative
+support on 3,840 of 4,096 centres throughout. The 256 excluded centres form
+the single transverse plane at $x=4.25$. Both old and new net charge density
+were zero at every excluded centre in every frame. The integrated electric
+flux difference between $x=4.5$ and $x=4$ reproduced the entire excluded
+request within $2.17\times10^{-19}$ NORM charge on the regional trajectory.
+That excluded contribution balanced the active rows. At the 80 regional
+refusals with an active-charge certificate, the magnitude of the active
+signed request ranged from $1.42\times10^{-4}$ to $1.09\times10^{-3}$.
+The sum of the magnitudes of its old- and new-charge contributions stayed
+below $5.56\times10^{-16}$. The largest complete-domain signed request was
+$5.55\times10^{-16}$.
+
+The electric flux changed during the physical timesteps, while the support
+mask stayed fixed through all pushes and relocations. The two enabled arms
+and the fresh OFF control already had the same plane request after the
+first physical push, before any correction. This identifies the field term
+and the geometric origin of the active-subset imbalance on this fixture.
+An event can reduce the residual norm by redistributing charge among
+supported cells while retaining their signed integral.
+[Source history, plot and reproduction](../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/ATTRIBUTION_RESULTS.md)
+
+The regional fit's remaining linear refusal occurred at step 99. On the
+recorded particle state its returned direction consumed 101.878% of the
+left-bulk allowance. The independent fit found a direction whose worst
+regional ratio was 88.003% for both the tangent and the actual nonlinear
+endpoint. It passed the frozen full-scale trial policy with maximum
+component $0.00131817h$, below the $h/64$ cap. Reversing its sign failed
+all six regional material checks. Among the 81 linked refusals, 80 are
+therefore certified incompatible with the linear material limits and
+one has a constructive feasible alternative on the recorded state. The
+physical trajectory still committed 47/128, short of the 64 required
+for efficacy. [Step-99 direction and controls](../../test_output/gc_pic/fo-gauss-attribution.3oxg5UUh/STEP99_RESULTS.md)

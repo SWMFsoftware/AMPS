@@ -270,3 +270,60 @@ coarse-to-fine planar vacuum propagation. Edge/corner illumination,
 reverse incidence, plasma dispersion, particle crossings, MPI ownership,
 live regridding and production ECSIM field storage each require separate
 coverage. [Frozen experiment card](../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/card.md) · [Results and reproduction](../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/README.md) · [All grid/time and uniform comparisons](../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/result.json)
+
+## Finer meshes and separated oblique reflection
+
+The follow-up compared mixed h=1/8 and 1/16 against uniform h=1/8,
+1/16 and 1/32, at dt=1/40 and 1/80 for each mesh. It retained the
+original normal pulse and windows. The first of three preregistered
+oblique candidates passed its independent screening. Moving the upstream
+probe to x=6.03125 and increasing the Gaussian spectral-width parameter
+sigma_x from 0.75 to 1 narrowed the incident spectrum. The downstream
+probe stayed at x=12.03125. The oblique incident, return and transmitted
+time windows were [0.28906,4.78906], [9.96094,14.96094] and
+[7.53906,12.53906]. The exact return-window signal was bounded by
+0.02247% of incidence. All 12 uniform grid/time/polarization backgrounds
+passed the 0.1% screening limit, with a maximum of 0.09404%. A hash of
+those uniform records, the analytic screen, inputs and propagation source
+was saved before the first oblique mixed launch. [Frozen candidate order](../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/card.md) · [Pre-mixed selection](../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/oblique-lock.json)
+
+The length-20 baseline and length-28 control shared the [10,18) refined
+slab. A second length-28 control moved its far interface from x=18 to
+x=22. The maximum return-window change between the two periods was
+0.08547% at normal incidence and 0.04148% at oblique incidence. Moving
+the far interface changed the return signal by at most 0.01061% over
+both angles. The comparisons use the peak complex waveform difference
+scaled by matched incident amplitude, with identical receiver locations
+and times. The two changes enter the reflection support estimate alongside
+the raw uniform background and grid/timestep changes. These empirical
+bounds apply to the tested periodic lengths and slab ends.
+
+**All 16 reflection comparisons passed the 1% amplitude and 0.2% support
+limits.** Across both timesteps and spacings, the largest measured R,
+support estimate and R plus support were 0.09515%, 0.10179% and 0.19268%.
+
+| Angle/polarization, dt=1/80 | R, h=1/8 → 1/16 | Support at h=1/16 | Continuum phase at h=1/16 | Full waveform error, h=1/8 → 1/16 |
+|---|---:|---:|---:|---:|
+| Normal TE | 0.02065% → 0.00105% | 0.01960% | +0.02692 rad | 1.611% → 2.939% |
+| Normal TM | 0.09089% → 0.00110% | 0.08979% | +0.02720 rad | 1.729% → 2.997% |
+| Oblique TE | 0.00877% → 0.00040% | 0.02064% | +0.03290 rad | 2.912% → 3.370% |
+| Oblique TM | 0.09515% → 0.00080% | 0.09435% | +0.03305 rad | 2.938% → 3.395% |
+
+All four finest waveforms passed the absolute phase and amplitude checks.
+All four **failed** the frozen requirement for decreasing physical
+waveform error on spatial refinement at dt=1/80. An auxiliary reference
+advances each continuum Fourier mode with the exact implicit-midpoint
+frequency. At normal incidence its phase error alone is +0.02769 rad;
+at oblique incidence it is +0.03318 rad. The coarser spatial phase error
+partly cancels this temporal contribution. Relative to the time-discrete
+continuum, the normal TE spatial waveform error fell from 1.503% to
+0.0972% and the oblique TE error from 0.5182% to 0.0330%. The original
+physical-reference verdict remains FAIL for both polarizations and angles.
+
+Across 36 trajectories, normalized weak electric and magnetic residuals
+peaked at 3.94e−14 and 5.30e−15. The largest closed-field energy drift
+was 1.85e−13. Each angle passed ten of its eleven local checks. One
+physical waveform criterion failed per angle. This closes the reflection
+screen for the frozen standalone packets. Linked AMPS AMR propagation,
+particle crossings, ownership changes and regridding remain SKIPPED.
+[Reproduction, boundary controls and complete midpoint attribution](../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/README.md) · [All comparisons](../../test_output/gc_pic/fo-amr-separated-wave.JQgvmp4O/result.json)

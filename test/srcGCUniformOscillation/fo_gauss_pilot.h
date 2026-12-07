@@ -3,6 +3,7 @@
 #include "ecsim/gauss_correction.h"
 #include "ecsim/magnetic_diffusion.h"
 #include "fo_gauss_box_direction.h"
+#include "fo_gauss_history.h"
 #include <cstdint>
 #include <fstream>
 
@@ -37,27 +38,44 @@ inline constexpr std::array<std::uint64_t,9> AuditSteps{1,16,32,48,64,80,96,112,
 // Spell out the scalar layout so the Python side need not match C++ padding.
 inline void WriteLinearAudit(const Correction::LinearAudit& audit) {
   const std::uint64_t step=coverage.scheduled+1;
-  if (std::find(AuditSteps.begin(),AuditSteps.end(),step)==AuditSteps.end()) return;
+  // Preserve the nine-frame binary replay format. The additional step-99
+  // witness uses the same scalar layout in dedicated one-frame files, so the
+  // existing independent nine-frame readers keep their exact contract.
+  const bool extra=FullOrbitGaussHistory::enabled && step==FullOrbitGaussHistory::witnessStep;
+  if (!extra && std::find(AuditSteps.begin(),AuditSteps.end(),step)==AuditSteps.end()) return;
+  std::ofstream extraCentre,extraMarkers;
+  if(extra){
+    if(!PIC::ThisThread) extraCentre.open("gauss-99-centres.bin",FullOrbitGaussHistory::binary);
+    extraMarkers.open("gauss-99-markers-r"+std::to_string(PIC::ThisThread)+".bin",FullOrbitGaussHistory::binary);
+    FullOrbitGaussHistory::AllMarkers();
+  }
+  auto& centres=extra ? extraCentre : linearCentres;
+  auto& markers=extra ? extraMarkers : linearMarkers;
   auto write=[](std::ofstream& stream,const auto& value) {
     stream.write(reinterpret_cast<const char*>(&value),sizeof(value));
   };
   if (!PIC::ThisThread) {
-    write(linearCentres,step);
-    for(double x:audit.request) write(linearCentres,x);
-    for(double x:audit.solution.linearChange) write(linearCentres,x);
-    for(int active:audit.active) write(linearCentres,std::uint8_t(active!=0));
-    Check(bool(linearCentres),"pilot: failed writing tangent centre state");
+    write(centres,step);
+    for(double x:audit.request) write(centres,x);
+    for(double x:audit.solution.linearChange) write(centres,x);
+    for(int active:audit.active) write(centres,std::uint8_t(active!=0));
+    Check(bool(centres),"pilot: failed writing tangent centre state");
   }
   const std::uint64_t count=audit.markers.size();
   Check(count==audit.solution.displacement.size(),"pilot: tangent directions do not match marker order");
-  write(linearMarkers,step);
-  write(linearMarkers,count);
+  write(markers,step);
+  write(markers,count);
   for(size_t i=0;i<count;++i) {
-    for(double x:audit.markers[i].position) write(linearMarkers,x);
-    write(linearMarkers,audit.markers[i].charge);
-    for(double x:audit.solution.displacement[i]) write(linearMarkers,x);
+    for(double x:audit.markers[i].position) write(markers,x);
+    write(markers,audit.markers[i].charge);
+    for(double x:audit.solution.displacement[i]) write(markers,x);
   }
-  Check(bool(linearMarkers),"pilot: failed writing tangent marker state");
+  Check(bool(markers),"pilot: failed writing tangent marker state");
+  if(extra){
+    extraMarkers.close();
+    if(!PIC::ThisThread) extraCentre.close();
+    Check(extraMarkers && (PIC::ThisThread || extraCentre),"pilot: failed to close step-99 witness");
+  }
 }
 inline void Observe(const Correction::Event& e) {
   Check(std::isfinite(e.fullRequestNorm) && std::isfinite(e.fullRequestError),"pilot: invalid request enclosure");
@@ -127,7 +145,7 @@ inline void Moments(int cycle,bool saveRequest,std::ofstream& request,double eta
 inline int Run(int argc,char** argv) {
   PIC::InitMPI();
   Check((argc==5 || argc>=7) && periodicScreen,
-        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h|quarter-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right [--audit-linear] [--double-axial-quadrature] [--box-direction]]]");
+        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h|quarter-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right [--audit-linear] [--double-axial-quadrature] [--box-direction] [--source-history]]]");
   const std::string which=argv[2],mode=argv[3],phase=argv[4];
   Check((which=="electron" || which=="ion") && (mode=="on" || mode=="off") &&
         (phase=="phase0" || phase=="phase1" || phase=="phase2"),"unknown pilot setting");
@@ -152,7 +170,7 @@ inline int Run(int argc,char** argv) {
           "pilot: invalid OFF calibration arguments");
       quadrature=argc==9 ? 2 : 1;
     } else {
-      Check(enabled && phase=="phase2" && option=="--calibrated" && argc>=14 && argc<=17,
+      Check(enabled && phase=="phase2" && option=="--calibrated" && argc>=14 && argc<=18,
           "pilot: invalid calibrated exposure arguments");
       // Use the same particle quadrature in the correction-off and
       // correction-on arms. The phase still separates the exposed runs
@@ -161,6 +179,7 @@ inline int Run(int argc,char** argv) {
         const std::string flag=argv[argument];
         if (flag=="--audit-linear" && !auditLinear) auditLinear=true;
         else if (flag=="--box-direction" && !boxDirection) boxDirection=true;
+        else if (flag=="--source-history" && !FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::enabled=true;
         else if (flag=="--double-axial-quadrature" && quadrature==1) quadrature=2;
         else Check(false,"pilot: unknown or repeated calibrated option");
       }
@@ -185,6 +204,8 @@ inline int Run(int argc,char** argv) {
   // and the periodic image topology exactly. The time step is unchanged
   // for spatial refinement, and the displacement cap remains 1/64 cell.
   const int perBlock=n/2;
+  Check(!FullOrbitGaussHistory::enabled || (auditLinear && n==16 && quadrature==1 && which=="electron"),
+        "pilot history: calibrated 16^3 Q1 electron pilot with linear audit required");
   Check(blockCells==Index{perBlock,perBlock,perBlock},"pilot: compile two physical blocks per dimension");
   Check(!FS::MagneticDiffusion::Enabled(),"pilot: expected magnetic diffusion off");
   FullOrbitSparse::Initialize("rest",{n,n,n},spacing,interval);
@@ -239,11 +260,19 @@ inline int Run(int argc,char** argv) {
     request.open("gauss-density-request.f64",std::ios::out|std::ios::binary|std::ios::trunc);
     Check(bool(request),"pilot: could not open centre density request output");
   }
+  if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::Open();
   Moments(0,saveRequest,request,cfg.eta,cfg.gamma);
+  if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(0,cfg);
   for(int t=1;t<=physicalSteps;++t) {
     PIC::TimeStep();
     if(!enabled) FS::ComputeNetCharge(true);
     Moments(t,saveRequest,request,cfg.eta,cfg.gamma);
+    if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(t,cfg);
+  }
+  if(FullOrbitGaussHistory::enabled){
+    FullOrbitGaussHistory::Close();
+    if(!PIC::ThisThread) std::printf("FO_GAUSS_SOURCE_HISTORY_V1 pre=%d post=%d mesh=%d witness=%llu electric_component=x\n",
+        physicalSteps,physicalSteps+1,n,static_cast<unsigned long long>(FullOrbitGaussHistory::witnessStep));
   }
   if (auditLinear) {
     Correction::observeLinearAudit=nullptr;

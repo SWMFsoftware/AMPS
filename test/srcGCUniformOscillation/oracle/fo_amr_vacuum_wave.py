@@ -30,12 +30,12 @@ HISTORY_LIMIT = 2e-11
 
 
 class Packet:
-    def __init__(self, angle):
+    def __init__(self, angle, length=LENGTH, sigma=.75):
         self.vx, sy = ANGLES[angle]
         self.ky = 2 * np.pi * sy
-        self.k = 2 * np.pi * np.arange(1, 65) / LENGTH
+        self.k = 2 * np.pi * np.arange(1, 64 * length // LENGTH + 1) / length
         self.w = np.hypot(self.k, self.ky)
-        amplitude = np.exp(-0.5 * (0.75 * (self.k - 2 * np.pi * self.vx))**2)
+        amplitude = np.exp(-0.5 * (sigma * (self.k - 2 * np.pi * self.vx))**2)
         self.amplitude = amplitude / amplitude.sum()
 
     def analytic(self, x, times):
@@ -61,18 +61,18 @@ class Packet:
             values[j] = h**degree * (weights @ np.exp(1j * (self.k * (x - CENTER) + self.ky * y)))
         return values
 
-    def windows(self, t):
-        travel = (UPSTREAM - CENTER, 2 * FINE_BEGIN - UPSTREAM - CENTER,
-                  DOWNSTREAM - CENTER)
+    def windows(self, t, upstream=UPSTREAM, downstream=DOWNSTREAM, interface=FINE_BEGIN):
+        travel = (upstream - CENTER, 2 * interface - upstream - CENTER,
+                  downstream - CENTER)
         return tuple(np.abs(self.vx * t - distance) <= half_width
                      for distance, half_width in zip(travel, (1.8, 2., 2.)))
 
 
-def slab(arm, cells_per_length):
+def slab(arm, cells_per_length, length=LENGTH, fine_begin=FINE_BEGIN, fine_end=FINE_END):
     width = 2 * cochain.ORDER
-    for cell in range(LENGTH * cells_per_length):
+    for cell in range(length * cells_per_length):
         x = cell * width
-        if arm == "mixed" and FINE_BEGIN * cells_per_length <= cell < FINE_END * cells_per_length:
+        if arm == "mixed" and fine_begin * cells_per_length <= cell < fine_end * cells_per_length:
             for dx, dy, dz in product((0, width // 2), repeat=3):
                 yield cochain.Leaf((x + dx, dy, dz), width // 2, "fine")
         else:
@@ -130,18 +130,18 @@ def physical_energy(geometry, trace, e, b):
 
 
 class Geometry:
-    def __init__(self, arm, n):
+    def __init__(self, arm, n, length=LENGTH, fine_begin=FINE_BEGIN, fine_end=FINE_END):
         self.tick = 1 / (2 * cochain.ORDER * n)
         self.area = 1 / n**2
-        self.leaves = tuple(slab(arm, n))
-        self.extent = (LENGTH * n * 2 * cochain.ORDER, 2 * cochain.ORDER, 2 * cochain.ORDER)
+        self.leaves = tuple(slab(arm, n, length, fine_begin, fine_end))
+        self.extent = (length * n * 2 * cochain.ORDER, 2 * cochain.ORDER, 2 * cochain.ORDER)
         self.trace = [cochain.transfers(self.leaves, degree) for degree in range(4)]
         self.metric = {d: cochain.metric(self.leaves, self.trace[d][0], d, self.tick).astype(float)
                        for d in (1, 2)}
 
 
 class Maxwell:
-    def __init__(self, geometry, packet):
+    def __init__(self, geometry, packet, planes=(UPSTREAM, DOWNSTREAM)):
         self.geometry = geometry
         traces = [bloch_trace(t, geometry.extent, packet.ky, geometry.tick) for t in geometry.trace]
         self.trace = [t for t, _ in traces]
@@ -158,7 +158,7 @@ class Maxwell:
         self.weak = (self.g.getH() @ self.m1).tocsr()
         self.curl_curl = (self.adjoint @ self.c).tocsc()
         self.probes = [(probe(geometry, self.trace, 1, x, packet.ky),
-                        -probe(geometry, self.trace, 2, x, packet.ky)) for x in (UPSTREAM, DOWNSTREAM)]
+                        -probe(geometry, self.trace, 2, x, packet.ky)) for x in planes]
 
         # The two independent polarizations excite both physical constraints.
         # B_TE is a primal curl; E_TM is a consistent-metric dual curl.
@@ -189,11 +189,11 @@ class Maxwell:
                 "flux_magnetic_div": self.divergences(self.e0, b)[1],
                 "scaled_field_energy_ratio": self.energy(.99 * self.e0, .99 * self.b0) / self.initial_energy}
 
-    def advance(self, steps_per_time, path):
+    def advance(self, steps_per_time, path, end_time=END_TIME):
         dt = 1 / steps_per_time
         solve = splu(self.m1 + (dt**2 / 4) * self.curl_curl)
         e, b = self.e0.copy(), self.b0.copy()
-        count = END_TIME * steps_per_time + 1
+        count = end_time * steps_per_time + 1
         fields = np.zeros((count, 2, 2), dtype=complex)
         records = np.zeros((count, 5))
         for i in range(count):
