@@ -7,6 +7,8 @@
 
 //$Id$
 
+#include <string>
+
 #include "pic.h"
 #include "global.h"
 
@@ -219,11 +221,9 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
 
     //output the particle statistics for the nightly tests
     if (_PIC_NIGHTLY_TEST_MODE_ == _PIC_MODE_ON_) {
-      char fname[400];
-      FILE *fout;
-
-      sprintf(fname,"%s/test_Orbiter_Drag_Coefficient.dat",PIC::OutputDataFileDirectory);
-      fout=fopen(fname,"w");
+      //the path is built without a fixed buffer: PIC::OutputDataFileDirectory can be longer than one
+      const std::string fname=std::string(PIC::OutputDataFileDirectory)+"/test_Orbiter_Drag_Coefficient.dat";
+      FILE *fout=fopen(fname.c_str(),"w");
 
       fprintf(fout,"Mass Density:\n%e\ndp/dt:\n%e %e %e\n",TotalMassDensity,dpTotal[0],dpTotal[1],dpTotal[2]);
       fprintf(fout,"dpProjection\n%e\nSpeed\n%e\n",dpProjection,speed);
@@ -434,11 +434,10 @@ double Orbiter::CalculateProjectionArea() {
 
   //prepare the projection map of the orbiter
   if (PIC::ThisThread==0) {
-    FILE *fout;
-    char fname[100];
-
-    sprintf(fname,"%s/OrbiterProjectionArea.dat",PIC::OutputDataFileDirectory);
-    fout=fopen(fname,"w");
+    //the path is built without a fixed buffer: the earlier char[100] overflowed for output directories
+    //longer than 73 characters (PIC::OutputDataFileDirectory can hold up to _MAX_STRING_LENGTH_PIC_-1)
+    const std::string fname=std::string(PIC::OutputDataFileDirectory)+"/OrbiterProjectionArea.dat";
+    FILE *fout=fopen(fname.c_str(),"w");
     fprintf(fout,"VARIABLE=\"X\",\"Y\",\"Surface Projection Flag\"\n");
     fprintf(fout,"ZONE I=%i, J=%i, DATAPACKING=POINT\n",nPixels,nPixels);
 

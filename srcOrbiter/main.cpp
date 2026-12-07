@@ -29,6 +29,13 @@
 #include "OrbiterRuntimeInput.h"
 #include "PlateScatteringTest.h"
 
+//The path of an output file in the AMPS output directory. PIC::OutputDataFileDirectory can hold up to
+//_MAX_STRING_LENGTH_PIC_-1 characters, more than the fixed char buffers the paths used to be written into
+//with sprintf (GCC -Wformat-overflow). A std::string cannot overflow; the file names are unchanged.
+static std::string OutputFilePath(const char *name) {
+  return std::string(PIC::OutputDataFileDirectory)+"/"+name;
+}
+
 double BulletLocalResolution(double *x) {
   int idim;
   double res,r;
@@ -114,16 +121,11 @@ namespace DragCoefficientTest {
     }
 
     //output the particle statistics for the nightly tests
-    char fname[400];
-
-    sprintf(fname,"%s/test_Orbiter.dat",PIC::OutputDataFileDirectory);
-    PIC::RunTimeSystemState::GetMeanParticleMicroscopicParameters(fname);
+    PIC::RunTimeSystemState::GetMeanParticleMicroscopicParameters(OutputFilePath("test_Orbiter.dat").c_str());
 
     //the result of the case: the input and the drag coefficient of the last sample
     if (PIC::ThisThread==0) {
-      sprintf(fname,"%s/drag-coefficient-test.dat",PIC::OutputDataFileDirectory);
-
-      FILE *fout=fopen(fname,"w");
+      FILE *fout=fopen(OutputFilePath("drag-coefficient-test.dat").c_str(),"w");
       if (fout==NULL) exit(__LINE__,__FILE__,"Error: cannot open the test result file");
 
       std::string gsi=Surface::RuntimeInput::Describe();
@@ -316,7 +318,6 @@ static void PrintUsage(const char *program) {
 }
 
 int main(int argc,char **argv) {
-  char fname[_MAX_STRING_LENGTH_PIC_];
   std::string RuntimeInputPath,RuntimeCaseName;
   bool CommandLineError=false,HelpRequested=false;
 
@@ -420,7 +421,9 @@ int main(int argc,char **argv) {
   //load the surface model
   for (int iSurfaceModelPart=0;iSurfaceModelPart<Orbiter::SurfaceModel::nTotalSurfaceModelFiles;iSurfaceModelPart++) {
     MeshFile.faceat=Orbiter::SurfaceModel::SurfaceModelSet[iSurfaceModelPart].faceat;
-    sprintf(MeshFile.MeshFileName,"%s/%s",PIC::UserModelInputDataPath,Orbiter::SurfaceModel::SurfaceModelSet[iSurfaceModelPart].FileName);
+    //MeshFileName is a fixed buffer of the core cut-cell library: write at most its size and stop if the path does not fit
+    int length=snprintf(MeshFile.MeshFileName,sizeof(MeshFile.MeshFileName),"%s/%s",PIC::UserModelInputDataPath,Orbiter::SurfaceModel::SurfaceModelSet[iSurfaceModelPart].FileName);
+    if ((length<0)||(length>=(int)sizeof(MeshFile.MeshFileName))) exit(__LINE__,__FILE__,"Error: the surface mesh path does not fit CutCell::cSurfaceMeshFile::MeshFileName");
 
     SurfaceMeshFileList.push_back(MeshFile);
   }
@@ -451,8 +454,7 @@ int main(int argc,char **argv) {
 //  PIC::Mesh::IrregularSurface::SmoothRefine(0.5);
 
   if (PIC::ThisThread==0) {
-    sprintf(fname,"%s/SurfaceTriangulation.dat",PIC::OutputDataFileDirectory);
-    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(fname);
+    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(OutputFilePath("SurfaceTriangulation.dat").c_str());
   }
 
 
@@ -495,11 +497,10 @@ int main(int argc,char **argv) {
   //PIC::Mesh::mesh->buildMesh();
 
   //generate mesh or read from file
-  char mesh[400];
+  const std::string mesh=std::string(PIC::UserModelInputDataPath)+"/amr.sig="+Orbiter::Mesh::sign+".mesh.bin";
   bool NewMeshGeneratedFlag=false;
 
-  sprintf(mesh,"%s/amr.sig=%s.mesh.bin",PIC::UserModelInputDataPath,Orbiter::Mesh::sign);
-  FILE *fmesh=fopen(mesh,"r");
+  FILE *fmesh=fopen(mesh.c_str(),"r");
   bool useCachedMesh=false;
   if (fmesh!=NULL) {
     useCachedMesh=PIC::Mesh::mesh->HasCurrentMeshCutFaces(fmesh);
@@ -507,9 +508,9 @@ int main(int argc,char **argv) {
   }
 
   if (useCachedMesh) {
-    if (PIC::ThisThread==0) printf("$PREFIX: mesh %s is found: loading.... ",mesh);
+    if (PIC::ThisThread==0) printf("$PREFIX: mesh %s is found: loading.... ",mesh.c_str());
 
-    PIC::Mesh::mesh->readMeshFile(mesh);
+    PIC::Mesh::mesh->readMeshFile(mesh.c_str());
 
     MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
     if (PIC::ThisThread==0) printf("done. \n");
@@ -517,7 +518,7 @@ int main(int argc,char **argv) {
   else {
     NewMeshGeneratedFlag=true;
     if (PIC::ThisThread==0) {
-      printf("$PREFIX: no current mesh at %s: generating.... ",mesh);
+      printf("$PREFIX: no current mesh at %s: generating.... ",mesh.c_str());
       fflush(stdout);
     }
 
@@ -559,19 +560,13 @@ int main(int argc,char **argv) {
   double xLightSource[3]={6000.0e3,0,0.0};
 
   if (PIC::ThisThread==0) {
-    char fname[_MAX_STRING_LENGTH_PIC_];
-
-    sprintf(fname,"%s/SurfaceTriangulation.dat",PIC::OutputDataFileDirectory);
-    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(fname);
+    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(OutputFilePath("SurfaceTriangulation.dat").c_str());
   }
 
   PIC::Mesh::IrregularSurface::InitExternalNormalVector();
 
   if (PIC::ThisThread==0) {
-    char fname[_MAX_STRING_LENGTH_PIC_];
-
-    sprintf(fname,"%s/SurfaceTriangulation.dat",PIC::OutputDataFileDirectory);
-    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(fname);
+    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(OutputFilePath("SurfaceTriangulation.dat").c_str());
   }
 
   //test the shadow procedure
@@ -579,15 +574,11 @@ int main(int argc,char **argv) {
   PIC::RayTracing::SetCutCellShadowAttribute(xLightSource,true);
 
   if (PIC::ThisThread==0) {
-    char fname[_MAX_STRING_LENGTH_PIC_];
-
-    sprintf(fname,"%s/SurfaceTriangulation-shadow.dat",PIC::OutputDataFileDirectory);
-    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(fname);
+    PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(OutputFilePath("SurfaceTriangulation-shadow.dat").c_str());
   }
 
   //output the volume mesh
-  sprintf(fname,"%s/VolumeMesh.dat",PIC::OutputDataFileDirectory);
-  PIC::Mesh::mesh->outputMeshTECPLOT(fname);
+  PIC::Mesh::mesh->outputMeshTECPLOT(OutputFilePath("VolumeMesh.dat").c_str());
 
   //init the volume of the cells'
   PIC::Mesh::mesh->InitCellMeasure();
@@ -603,8 +594,9 @@ int main(int argc,char **argv) {
 
       printf("$PREFIX: Renaming the mesh file to amr.sig=0x%lx.mesh.bin.....  ",MeshSignature);
       sprintf(command,"mv mesh.msh amr.sig=0x%lx.mesh.bin",MeshSignature);
-      system(command);
-      printf(" done.\n");
+      //a failed rename only means that the next run generates the mesh again
+      if (system(command)==0) printf(" done.\n");
+      else printf(" failed (\"%s\"): the new mesh is not cached.\n",command);
     }
   }
 
@@ -687,10 +679,7 @@ int main(int argc,char **argv) {
 
   //output the particle statistics for the nightly tests
   if (_PIC_NIGHTLY_TEST_MODE_ == _PIC_MODE_ON_) {
-    char fname[400];
-
-    sprintf(fname,"%s/test_Orbiter.dat",PIC::OutputDataFileDirectory);
-    PIC::RunTimeSystemState::GetMeanParticleMicroscopicParameters(fname);
+    PIC::RunTimeSystemState::GetMeanParticleMicroscopicParameters(OutputFilePath("test_Orbiter.dat").c_str());
   }
 
   MPI_Finalize();
