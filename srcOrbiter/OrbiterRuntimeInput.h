@@ -20,6 +20,7 @@
 //     #end time_step
 //     #begin run
 //       iterations = 100                       ! the run ends at the first output after this number of iterations
+//       seed = 7                               ! optional: the random-number seed of the run (see below)
 //     #end run
 //     #begin physics: gas_surface_interaction  ! owned by src/models/surface (Surface.h)
 //       ...
@@ -29,8 +30,23 @@
 //     #end case
 //   #end application
 //
-//When the file has cases, -case is required; an unknown case is an error.  Every key is required, an unknown key or
-//block is an error, and the file is checked before the mesh is built.
+//When the file has cases, -case is required; an unknown case is an error.  Every key is required except run.seed, an
+//unknown key or block is an error, and the file is checked before the mesh is built.
+//
+//run.seed (optional, an integer in [1, 2147483647]; change 1a of studies/spacecraft_drag/CAMPAIGN_PLAN.md, WP1):
+//  Without it nothing is reseeded, and the run is the same as before the key existed: in the MPI mode every process
+//  keeps the generator's built-in state (std::mt19937 seeded with 42 in src/general/rnd.cpp, the same on every process),
+//  in the hybrid mode main() calls rnd_seed(100).  The archived nightly references were made that way.
+//  With it, MPI process r restarts its generator, before the mesh is read or built, with the seed
+//      RankSeed(r) = 1 + ((seed - 1 + r) mod INT_MAX)
+//  (the rule of the plate-scattering test, PlateScatteringTest.cpp), so the processes draw from distinct streams and
+//  process 0 uses the seed itself.  Different seeds give statistically independent replicates of one case, which a
+//  convergence or uncertainty statement needs.
+//  It is refused (an input error, before the mesh is built) in two builds:
+//   - the plate-scattering test, whose seed is run.wall_seed (its Run() reseeds every process with that seed);
+//   - the hybrid MPI+OpenMP mode: rnd_seed() derives the seeds of the OpenMP threads of a process from the process seed
+//     as seed+thread+rank*nThreads, so with the per-process seeds above a thread of one process can get the seed of
+//     thread 0 of another (e.g. rank 0 thread 1 and rank 1 thread 0 both get seed+1) and the streams would repeat.
 
 #ifndef _ORBITER_RUNTIME_INPUT_H_
 #define _ORBITER_RUNTIME_INPUT_H_
@@ -48,6 +64,12 @@ namespace Orbiter {
 
     //run.iterations
     extern int nTotalIterations;
+
+    //run.seed: 0 when the key is not given (nothing is reseeded), otherwise the seed in [1, INT_MAX]
+    extern int Seed;
+
+    //the seed of MPI process 'rank' for run.seed (valid only when Seed>0): 1+((Seed-1+rank) mod INT_MAX), in [1, INT_MAX]
+    int RankSeed(int rank);
 
     //a description of the installed input (for the run log and the test result file)
     std::string Describe();

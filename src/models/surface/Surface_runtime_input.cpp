@@ -32,6 +32,7 @@ namespace {
     case Surface::Model::QuasiSpecularNocilla: return {{"drift_speed_m_s","drift_angle_deg","temperature_k"},
         {"normal_momentum_accommodation","tangential_momentum_accommodation","energy_accommodation"}};
     case Surface::Model::QuasiSpecularSchamberg: return {{"energy_accommodation","nu","beam_half_angle_deg"}};
+    case Surface::Model::DRIA: return {{"energy_accommodation"}};
     }
 
     return {{}};
@@ -47,7 +48,7 @@ namespace {
   bool UsesWallTemperature(int model) {
     switch (model) {
     case Surface::Model::Diffuse: case Surface::Model::Maxwell: case Surface::Model::CLL: case Surface::Model::QuasiSpecularCLL:
-    case Surface::Model::QuasiSpecularSchamberg:
+    case Surface::Model::QuasiSpecularSchamberg: case Surface::Model::DRIA:
       return true;
     }
 
@@ -96,10 +97,10 @@ namespace {
   //the parameter tables of all models, saved and restored as one state (Apply() installs all or nothing)
   struct cState {
     int Selected[PIC::nTotalSpecies],NocillaMode[PIC::nTotalSpecies];
-    double Temp,p[14][PIC::nTotalSpecies];
+    double Temp,p[15][PIC::nTotalSpecies];
 
     static double* Table(int i) {
-      static double *t[14]={Surface::MaxwellReflection::AccommodationCoefficient,
+      static double *t[15]={Surface::MaxwellReflection::AccommodationCoefficient,
         Surface::CLL::NormalPartKineticEnergyAccommodationCoefficient,Surface::CLL::TangentialMomentumAccommodationCoefficient,
         Surface::QuasiSpecularReflection::CLL::NormalPartKineticEnergyAccommodationCoefficient,
         Surface::QuasiSpecularReflection::CLL::TangentialMomentumAccommodationCoefficient,
@@ -109,14 +110,15 @@ namespace {
         Surface::QuasiSpecularReflection::Schamberg::Nu,Surface::QuasiSpecularReflection::Schamberg::BeamHalfAngle,
         Surface::QuasiSpecularReflection::Nocilla::NormalMomentumAccommodation,
         Surface::QuasiSpecularReflection::Nocilla::TangentialMomentumAccommodation,
-        Surface::QuasiSpecularReflection::Nocilla::EnergyAccommodation};
+        Surface::QuasiSpecularReflection::Nocilla::EnergyAccommodation,
+        Surface::DRIA::EnergyAccommodationCoefficient};
       return t[i];
     }
 
     void Save() {
       for (int s=0;s<PIC::nTotalSpecies;s++) {
         Selected[s]=Surface::Model::Selected[s],NocillaMode[s]=Surface::QuasiSpecularReflection::Nocilla::Mode[s];
-        for (int i=0;i<14;i++) p[i][s]=Table(i)[s];
+        for (int i=0;i<15;i++) p[i][s]=Table(i)[s];
       }
 
       Temp=Surface::Temperature::Isothremal::Temp;
@@ -125,7 +127,7 @@ namespace {
     void Restore() const {
       for (int s=0;s<PIC::nTotalSpecies;s++) {
         Surface::Model::Selected[s]=Selected[s],Surface::QuasiSpecularReflection::Nocilla::Mode[s]=NocillaMode[s];
-        for (int i=0;i<14;i++) Table(i)[s]=p[i][s];
+        for (int i=0;i<15;i++) Table(i)[s]=p[i][s];
       }
 
       Surface::Temperature::Isothremal::Temp=Temp;
@@ -160,12 +162,12 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
   }
 
   //the model
-  if (keys.count("model")==0) return Fail(block,"block '"+block.Label()+"': the key 'model' is required (one of: diffuse, specular, maxwell, cll, quasi_specular_cll, nocilla, schamberg, adsorption)",error);
+  if (keys.count("model")==0) return Fail(block,"block '"+block.Label()+"': the key 'model' is required (one of: diffuse, specular, maxwell, cll, quasi_specular_cll, nocilla, schamberg, dria, adsorption)",error);
 
   const In::Assignment &am=*keys["model"];
   const int model=Model::Code(am.value);
 
-  if (model<0) return Fail(am,"unknown gas-surface interaction model '"+am.value+"' (one of: diffuse, specular, maxwell, cll, quasi_specular_cll, nocilla, schamberg, adsorption)",error);
+  if (model<0) return Fail(am,"unknown gas-surface interaction model '"+am.value+"' (one of: diffuse, specular, maxwell, cll, quasi_specular_cll, nocilla, schamberg, dria, adsorption)",error);
 
   //the wall temperature
   double Tw=Surface::Temperature::Isothremal::Temp;
@@ -298,6 +300,9 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
       QuasiSpecularReflection::Schamberg::Nu[s]=v["nu"];
       QuasiSpecularReflection::Schamberg::BeamHalfAngle[s]=v["beam_half_angle_deg"]*Pi/180.0;
       break;
+    case Model::DRIA:
+      DRIA::EnergyAccommodationCoefficient[s]=v["energy_accommodation"];
+      break;
     }
 
     std::string reason;
@@ -352,6 +357,9 @@ std::string Surface::RuntimeInput::Describe() {
       snprintf(buf,sizeof(buf),", alpha=%.9g, nu=%.9g, phi0=%.9g deg",QuasiSpecularReflection::Schamberg::EnergyAccommodationCoefficient[s],
           QuasiSpecularReflection::Schamberg::Nu[s],QuasiSpecularReflection::Schamberg::BeamHalfAngle[s]*180.0/Pi);
       break;
+    case Model::DRIA:
+      snprintf(buf,sizeof(buf),", alpha_E=%.9g (convention: 3/2 k T_r = (1-alpha_E) m v^2/2 + alpha_E 3/2 k Tw)",DRIA::EnergyAccommodationCoefficient[s]);
+      break;
     default:
       buf[0]='\0';
     }
@@ -400,6 +408,9 @@ std::string Surface::RuntimeInput::ParameterLines() {
       p={{"energy_accommodation",QuasiSpecularReflection::Schamberg::EnergyAccommodationCoefficient[s]},
          {"nu",QuasiSpecularReflection::Schamberg::Nu[s]},
          {"beam_half_angle_deg",QuasiSpecularReflection::Schamberg::BeamHalfAngle[s]*180.0/Pi}};
+      break;
+    case Model::DRIA:
+      p={{"energy_accommodation",DRIA::EnergyAccommodationCoefficient[s]}};
       break;
     }
 

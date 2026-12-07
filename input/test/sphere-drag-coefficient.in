@@ -18,6 +18,15 @@
 ! drift, nu = 1 instead of 2) change it by 5 to 100 standard deviations. The values in the comments below are those
 ! of the exact sphere; the faces of the triangulated sphere, with the projected area that AMPS computes (a pixel map,
 ! 0.12 % larger than the exact projected area of the faces), give 0.12-0.17 % less.
+!
+! Added 2026-12-07 (studies/spacecraft_drag/CAMPAIGN_PLAN.md, WP1 changes 1a and 1e):
+!   dria-000, dria-085, dria-100  the DRIA law (studies/spacecraft_drag/notes/DRIA_DEFINITION.md) at alpha_E = 0 (no wall
+!                                 temperature used), 0.85 (the study's value) and 1. Physics as for every case; in
+!                                 addition dria-100 must reproduce the outputs of the case diffuse exactly (alpha_E = 1
+!                                 draws the same random numbers as diffuse, and neither case sets a seed).
+!   diffuse-seed11                the case diffuse with run.seed = 11, run twice (the Table's Run starts the second run
+!                                 in the directory diffuse-seed11-repeat with -case diffuse-seed11): the two runs must
+!                                 give byte-identical results, different from the unseeded case diffuse.
 
 #begin application: orbiter
   schema = 1
@@ -134,6 +143,49 @@
         tangential_momentum_accommodation = 0.7
         energy_accommodation = 0.5
       #end species
+    #end physics
+  #end case
+
+  ! DRIA (diffuse re-emission at T_r = (1-alpha_E) m|v|^2/(3k) + alpha_E Tw for each incident molecule, v its velocity
+  ! relative to the wall). The checker's reference is a quadrature of that law over the incident Maxwellian. Exact
+  ! sphere: Cd = 3.0533 (alpha_E = 0), 2.4899 (0.85), 2.2671 (1, the diffuse value). The per-particle law exceeds the
+  ! Moe/Sentman closed form (T_r from the freestream speed) by 0.95 % and 0.42 % at alpha_E = 0 and 0.85: about 1.6 and
+  ! 0.8 standard deviations of this test, so this test checks the law and leaves the size of that effect to
+  ! studies/spacecraft_drag/verification/v4 (8 times longer samples).
+  #begin case: dria-000
+    #begin physics: gas_surface_interaction
+      model = dria
+      #begin species: H2O
+        energy_accommodation = 0
+      #end species
+    #end physics
+  #end case
+
+  #begin case: dria-085
+    #begin physics: gas_surface_interaction
+      model = dria
+      #begin species: H2O
+        energy_accommodation = 0.85
+      #end species
+    #end physics
+  #end case
+
+  #begin case: dria-100
+    #begin physics: gas_surface_interaction
+      model = dria
+      #begin species: H2O
+        energy_accommodation = 1
+      #end species
+    #end physics
+  #end case
+
+  ! run.seed (rank seed 1+((seed-1+rank) mod 2147483647)): the case diffuse with a seed. Cd = 2.2671 (exact sphere).
+  #begin case: diffuse-seed11
+    #begin run
+      seed = 11
+    #end run
+    #begin physics: gas_surface_interaction
+      model = diffuse
     #end physics
   #end case
 #end application

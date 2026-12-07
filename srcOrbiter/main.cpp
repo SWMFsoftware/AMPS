@@ -93,7 +93,9 @@ namespace DragCoefficientTest {
     int LastDataOutputFileNumber=-1,nTotalIterations=Orbiter::RuntimeInput::nTotalIterations;
 
     if (Orbiter::RuntimeInput::Loaded==false) exit(__LINE__,__FILE__,"Error: the drag-coefficient test requires the runtime input (amps -i FILE -case NAME)");
-    if (PIC::nTotalSpecies!=1) exit(__LINE__,__FILE__,"Error: the test is set to be exdcuted only with a single model speceis");
+    //Any number of species (change 1b): the drag coefficient uses the total upstream mass density, and the force record
+    //(ForceRecord.h) gives the force of every species. The nightly sphere check itself (srcOrbiter/test/sphere_drag_check.py)
+    //accepts one species only, so the nightly test stays a single-species build.
 
     PIC::DataOutputFileNumber=0;
 
@@ -241,6 +243,30 @@ int SurfaceBoundaryCondition(long int ptr,double* xInit,double* vInit,CutCell::c
   if (speed>0.0) {
     for (int idim=0;idim<3;idim++) dpProjection+=dp[idim]*Orbiter::UpstreamBC::Velocity[idim]/speed;
     Orbiter::Sampling::DragCoefficient::dpProjection2[thread]+=dpProjection*dpProjection;
+  }
+
+  //the per-species sums (change 1b, Orbiter.h): the same contribution dp of this hit, added to the sums of its species
+  //with |dp_i| (the round-off scale of the sums) and the products dp_i dp_j (the statistical covariance of the force).
+  //The totals above are not touched, so the existing outputs do not change. Each OpenMP thread has its own element.
+  {
+    namespace D=Orbiter::Sampling::DragCoefficient;
+    double *s=D::SpeciesSums+(thread*PIC::nTotalSpecies+spec)*D::nSpeciesSumFields;
+
+    s[D::SpeciesSumDpX]+=dp[0];
+    s[D::SpeciesSumDpY]+=dp[1];
+    s[D::SpeciesSumDpZ]+=dp[2];
+    s[D::SpeciesSumAbsDpX]+=fabs(dp[0]);
+    s[D::SpeciesSumAbsDpY]+=fabs(dp[1]);
+    s[D::SpeciesSumAbsDpZ]+=fabs(dp[2]);
+    s[D::SpeciesSumDpXX]+=dp[0]*dp[0];
+    s[D::SpeciesSumDpYY]+=dp[1]*dp[1];
+    s[D::SpeciesSumDpZZ]+=dp[2]*dp[2];
+    s[D::SpeciesSumDpXY]+=dp[0]*dp[1];
+    s[D::SpeciesSumDpXZ]+=dp[0]*dp[2];
+    s[D::SpeciesSumDpYZ]+=dp[1]*dp[2];
+    s[D::SpeciesSumDpProjection2]+=dpProjection*dpProjection;   //0 when the upstream speed is 0, as in the total
+    s[D::SpeciesSumFlux]+=ParticleWeight/dt;
+    D::SpeciesHits[thread*PIC::nTotalSpecies+spec]++;
   }
 
   //the rate of the kinetic energy gain by the gas
@@ -396,6 +422,12 @@ int main(int argc,char **argv) {
       MPI_Finalize();
       return EXIT_FAILURE;
     }
+
+    //run.seed (change 1a, OrbiterRuntimeInput.h): every MPI process restarts its generator with its own seed
+    //1+((seed-1+rank) mod INT_MAX) before the surface and the mesh are read or built and before any particle is
+    //injected. Without the key nothing is reseeded and the run is the one of the archived nightly references.
+    //(LoadAndApply refuses the key in the plate-scattering test and in the hybrid mode.)
+    if (Orbiter::RuntimeInput::Seed>0) rnd_seed(Orbiter::RuntimeInput::RankSeed(PIC::ThisThread));
 
     if (PIC::ThisThread==0) {
       printf("$PREFIX: runtime input=%s case=%s\n",RuntimeInputPath.c_str(),RuntimeCaseName.c_str());

@@ -202,6 +202,25 @@ using namespace Exosphere;
        extern double LastCd,LastCdSigma,LastProjectionArea;
        extern long int LastnHits,LastSampleLength;
 
+       //Per-species sums of the surface hits (change 1b, studies/spacecraft_drag/CAMPAIGN_PLAN.md WP1).
+       //SurfaceBoundaryCondition() (main.cpp) adds every hit to the totals above and, by its species, to these sums;
+       //nothing else reads or changes the totals, so the existing outputs are unchanged. Each OpenMP thread adds to its
+       //own element (no atomics), like the totals. PrintOutputFile() sums the threads and the MPI processes, writes
+       //them to the force record (ForceRecord.h) and resets them with the totals.
+       //Layout: SpeciesSums[(thread*PIC::nTotalSpecies+spec)*nSpeciesSumFields+field], SpeciesHits[thread*PIC::nTotalSpecies+spec].
+       //For a hit with the momentum transfer rate dp = -(v_out-v_in) m w/dt [N] (w the statistical weight, dt the
+       //local time step of the species, v in the frame of the surface mesh), the fields are the sums over the hits of:
+       const int SpeciesSumDpX=0,SpeciesSumDpY=1,SpeciesSumDpZ=2;               //dp_x, dp_y, dp_z [N]
+       const int SpeciesSumAbsDpX=3,SpeciesSumAbsDpY=4,SpeciesSumAbsDpZ=5;      //|dp_x|, |dp_y|, |dp_z| [N]: the scale of the
+                                                                               //round-off of the sums (gamma_N sum|x|)
+       const int SpeciesSumDpXX=6,SpeciesSumDpYY=7,SpeciesSumDpZZ=8;            //dp_x^2, dp_y^2, dp_z^2 [N^2]
+       const int SpeciesSumDpXY=9,SpeciesSumDpXZ=10,SpeciesSumDpYZ=11;          //dp_x dp_y, dp_x dp_z, dp_y dp_z [N^2]
+       const int SpeciesSumDpProjection2=12;                                    //(dp.U/|U|)^2 [N^2], U the upstream velocity
+       const int SpeciesSumFlux=13;                                             //w/dt [1/s]
+       const int nSpeciesSumFields=14;
+       extern double *SpeciesSums;
+       extern long long *SpeciesHits;   //64-bit: the number of hits (the int ModelParticleCounter can overflow in a long sample)
+
        void Init();
 
        void SamplingProcessor();

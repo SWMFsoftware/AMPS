@@ -19,6 +19,7 @@
 bool Orbiter::RuntimeInput::Loaded=false;
 std::string Orbiter::RuntimeInput::LoadedPath,Orbiter::RuntimeInput::SelectedCase;
 int Orbiter::RuntimeInput::nTotalIterations=0;
+int Orbiter::RuntimeInput::Seed=0;
 
 namespace {
   namespace In=AMPS::Input;
@@ -26,6 +27,7 @@ namespace {
   struct cValues {
     double Velocity[3],Temperature,NumberDensity[PIC::nTotalSpecies],CharacteristicSpeed;
     long int nIterations;
+    int Seed=0;   //run.seed; 0: the key is not given
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
     double wallAngle=45.0;
     int wallSamples=1000000,wallSeed=1729;
@@ -105,6 +107,26 @@ namespace {
 
       for (const std::string &r : required) if (r==k.first) known=true;
       if (known) continue;
+
+      //run.seed (optional): the seed of the run, an integer in [1, INT_MAX] (OrbiterRuntimeInput.h). It is refused in
+      //the builds where it could not do what it says: the plate-scattering test reseeds itself with run.wall_seed, and
+      //rnd_seed() of the hybrid mode would give some OpenMP threads of different processes the same stream.
+      if (k.first=="run.seed") {
+        const auto &a=*k.second;
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+        return Fail(a,"run.seed is not used by the plate-scattering test: its seed is run.wall_seed",error);
+#elif _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+        return Fail(a,"run.seed is not supported in the hybrid MPI+OpenMP mode: rnd_seed() would give OpenMP threads of "
+            "different MPI processes the same seed (OrbiterRuntimeInput.h)",error);
+#else
+        double x;
+
+        if (ParseNumber(a,a.value,&x,error)==false) return false;
+        if ((x<1.0)||(x>(double)INT_MAX)||(x!=floor(x))) return Fail(a,"run.seed must be an integer in [1, 2147483647]",error);
+        v->Seed=(int)x;
+        continue;
+#endif
+      }
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
       if (k.first=="run.wall_angle_deg" || k.first=="run.wall_samples" || k.first=="run.wall_seed") {
         const auto &a=*k.second;
@@ -263,6 +285,7 @@ bool Orbiter::RuntimeInput::LoadAndApply(const std::string &path,const std::stri
   for (int s=0;s<PIC::nTotalSpecies;s++) Orbiter::UpstreamBC::NumberDensity[s]=values.NumberDensity[s];
   Orbiter::CharacteristicSpeed=values.CharacteristicSpeed;
   nTotalIterations=(int)values.nIterations;
+  Seed=values.Seed;
 
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
   Orbiter::PlateScatteringTest::SetRunParameters(values.wallAngle,values.wallSamples,values.wallSeed);
@@ -291,5 +314,19 @@ std::string Orbiter::RuntimeInput::Describe() {
 
   snprintf(buf,sizeof(buf),"characteristic_speed_m_s=%.9e\niterations=%i\nboltzmann_constant=%.9e\n",Orbiter::CharacteristicSpeed,nTotalIterations,Kbol);
   res+=buf;
+
+  //the seed only when run.seed is given: without it the description (and the result file of the drag-coefficient test,
+  //compared with archived references) is the same as before the key existed
+  if (Seed>0) {
+    snprintf(buf,sizeof(buf),"seed=%i\nrank_seed_rule=1+((seed-1+rank) mod 2147483647)\n",Seed);
+    res+=buf;
+  }
+
   return res;
+}
+
+//the seed of one MPI process (OrbiterRuntimeInput.h): the sum is formed in 64 bits, so seed-1+rank cannot overflow, and
+//the result is in [1, INT_MAX]
+int Orbiter::RuntimeInput::RankSeed(int rank) {
+  return 1+(int)(((long long)Seed-1+(long long)rank)%(long long)INT_MAX);
 }

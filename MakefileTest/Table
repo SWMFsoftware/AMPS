@@ -2688,22 +2688,25 @@ Run=
 >>>@echo "test_unit_test_gas_surface_interaction_run..." >> test_unit_test_gas_surface_interaction.diff
 >>>@# the gas-surface interaction models of src/models/surface (test/srcGasSurfaceInteractionTest/main.cpp): the moments
 >>>@# of the re-emitted velocities against theory (specular, diffuse, Maxwell, CLL with its limits and reciprocity,
->>>@# quasi-specular CLL, Nocilla, Schamberg), adsorption, and the runtime input block 'physics: gas_surface_interaction'
+>>>@# quasi-specular CLL, Nocilla, Schamberg, DRIA), adsorption, and the runtime input block 'physics: gas_surface_interaction'
 >>>-cd ${TESTunit_test_gas_surface_interactionDIR}; $(or ${TESTMPIRUN1},mpirun -np 1) ./amps
 >>>@# a model must stop the run when the wall temperature or a parameter is not set (the output goes into the run directory)
 >>>-cd ${TESTunit_test_gas_surface_interactionDIR}; $(or ${TESTMPIRUN1},mpirun -np 1) ./amps unset-wall-temperature > unset-wall-temperature.log 2>&1; echo $$? > unset-wall-temperature.status
 >>>-cd ${TESTunit_test_gas_surface_interactionDIR}; $(or ${TESTMPIRUN1},mpirun -np 1) ./amps unset-parameter > unset-parameter.log 2>&1; echo $$? > unset-parameter.status
+>>>-cd ${TESTunit_test_gas_surface_interactionDIR}; $(or ${TESTMPIRUN1},mpirun -np 1) ./amps unset-dria > unset-dria.log 2>&1; echo $$? > unset-dria.status
 >>>@echo "test_unit_test_gas_surface_interaction_run... done" >> test_unit_test_gas_surface_interaction.diff
 
 Check=
 >>>@echo "test_unit_test_gas_surface_interaction_check..." >> test_unit_test_gas_surface_interaction.diff
->>>@# every check of the report must PASS, and both "unset" runs must have stopped with their messages
+>>>@# every check of the report must PASS, and the three "unset" runs must have stopped with their messages
 >>>-@(cd ${TESTunit_test_gas_surface_interactionDIR}; r=gas-surface-interaction.report;                          \
 >>>if [ -f $$r ] && grep -q "^INFO .* checks passed" $$r; then grep -v -e "^PASS" -e "^INFO" $$r; else echo "$$r is missing or incomplete"; fi; \
 >>>if [ "`cat unset-wall-temperature.status`" = 0 ] || ! grep -q "the wall temperature is not set" unset-wall-temperature.log; then \
 >>>echo "amps unset-wall-temperature did not stop with the message of the unset wall temperature"; fi;          \
 >>>if [ "`cat unset-parameter.status`" = 0 ] || ! grep -q "alpha_n of species H2O is not set" unset-parameter.log; then \
->>>echo "amps unset-parameter did not stop with the message of the unset CLL coefficient"; fi) > test_unit_test_gas_surface_interaction.diff
+>>>echo "amps unset-parameter did not stop with the message of the unset CLL coefficient"; fi;                  \
+>>>if [ "`cat unset-dria.status`" = 0 ] || ! grep -q "alpha_E of species H2O is not set" unset-dria.log; then \
+>>>echo "amps unset-dria did not stop with the message of the unset DRIA coefficient"; fi) > test_unit_test_gas_surface_interaction.diff
 >>>@ls -l test_unit_test_gas_surface_interaction.diff
 >>>@echo Test test_unit_test_gas_surface_interaction has finished: `date`
 <#
@@ -6305,7 +6308,7 @@ Family=mesh-geometry
 Time=15
 Keys=-openmp=off -model-data-path=$(CURDIR)/srcOrbiter/test/flat-plate
 
-Outs=adsorption-00 adsorption-45 adsorption-75 adsorption-85 specular-00 specular-45 specular-75 specular-85 diffuse-00 diffuse-45 diffuse-75 diffuse-85 maxwell-00 maxwell-45 maxwell-75 maxwell-85 cll-00 cll-45 cll-75 cll-85 quasi-specular-cll-00 quasi-specular-cll-45 quasi-specular-cll-75 quasi-specular-cll-85 quasi-specular-nocilla-00 quasi-specular-nocilla-45 quasi-specular-nocilla-75 quasi-specular-nocilla-85 quasi-specular-schamberg-00 quasi-specular-schamberg-45 quasi-specular-schamberg-75 quasi-specular-schamberg-85 quasi-specular-nocilla-hs-00 quasi-specular-nocilla-hs-45 quasi-specular-nocilla-hs-75 quasi-specular-nocilla-hs-85
+Outs=adsorption-00 adsorption-45 adsorption-75 adsorption-85 specular-00 specular-45 specular-75 specular-85 diffuse-00 diffuse-45 diffuse-75 diffuse-85 maxwell-00 maxwell-45 maxwell-75 maxwell-85 cll-00 cll-45 cll-75 cll-85 quasi-specular-cll-00 quasi-specular-cll-45 quasi-specular-cll-75 quasi-specular-cll-85 quasi-specular-nocilla-00 quasi-specular-nocilla-45 quasi-specular-nocilla-75 quasi-specular-nocilla-85 quasi-specular-schamberg-00 quasi-specular-schamberg-45 quasi-specular-schamberg-75 quasi-specular-schamberg-85 quasi-specular-nocilla-hs-00 quasi-specular-nocilla-hs-45 quasi-specular-nocilla-hs-75 quasi-specular-nocilla-hs-85 dria-00 dria-45 dria-75 dria-85
 
 Rundir=
 >>>@echo "test_flat-plate-scattering_rundir..." >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
@@ -6320,7 +6323,7 @@ Run=
 >>>@echo "test_flat-plate-scattering_run..." >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
 >>>@echo Test test_flat-plate-scattering has started: `date`
 >>>@# Single-impact H2O beam on the production srcOrbiter wall (srcOrbiter/PlateScatteringTest.cpp, srcOrbiter/STATUS.md).
->>>@# The names in Outs are the 36 cases of input/test/flat-plate-scattering.in: 9 gas-surface models x incidence
+>>>@# The names in Outs are the 40 cases of input/test/flat-plate-scattering.in: 10 gas-surface models x incidence
 >>>@# 0, 45, 75 and 85 (near-grazing) deg from the inward normal, 10^6 impacts each. Each case runs on 4 MPI ranks in
 >>>@# its own directory:
 >>>@#   cd run_test_flat-plate-scattering/<case> && mpiexec -n 4 ../amps -i ../flat-plate-scattering.in -case <case>
@@ -6328,7 +6331,7 @@ Run=
 >>>@# output goes to amps.log and its exit status to run.status, which the Check requires to be 0. A failed case does not
 >>>@# stop the others: its status line and the end of its amps.log are printed here. The drag sampling that the wall
 >>>@# accumulator needs also writes the 2000x2000 projection map PT/plots/OrbiterProjectionArea.dat (116 MB of text per
->>>@# case, 4.2 GB for the test); the Check does not use it, so it is removed after each case.
+>>>@# case, 4.6 GB for the test); the Check does not use it, so it is removed after each case.
 >>>for C in $(TESTflat-plate-scatteringOUTFILES); do (cd $(TESTflat-plate-scatteringDIR)/$$C && \
 >>>$(or $(TESTMPIRUN4),mpiexec -n 4) ../amps -i ../flat-plate-scattering.in -case $$C > amps.log 2>&1; S=$$?; echo $$S > run.status; \
 >>>rm -f PT/plots/OrbiterProjectionArea.dat; \
@@ -6337,7 +6340,7 @@ Run=
 
 Check=
 >>>@echo "test_flat-plate-scattering_check..." >> test_flat-plate-scattering$(TESTflat-plate-scattering-REF).diff
->>>@# srcOrbiter/tool/plot_plate_scattering.py post-processes all 36 cases. It requires exit status 0, 4 MPI ranks whose
+>>>@# srcOrbiter/tool/plot_plate_scattering.py post-processes all 40 cases. It requires exit status 0, 4 MPI ranks whose
 >>>@# impact counts sum to the declared 10^6, and the declared seed and incidence of every case. It compares the sampled
 >>>@# outgoing velocities and the production wall stress with the independent theory (srcOrbiter/test/plate_scattering_theory.py)
 >>>@# and with the frozen reference solutions srcOrbiter/test/flat-plate/reference.csv (made by
@@ -6356,11 +6359,11 @@ Check=
 #>
 Name=test/Sphere-drag-coefficient@@(0+passion) 
 Family=mesh-geometry
-Time=12
+Time=16
 
 Keys=-model-data-path=${PTDIR}/data/input/DragCoefficient
 
-Outs=adsorption specular diffuse maxwell cll quasi-specular-cll quasi-specular-nocilla quasi-specular-schamberg quasi-specular-nocilla-hs
+Outs=adsorption specular diffuse maxwell cll quasi-specular-cll quasi-specular-nocilla quasi-specular-schamberg quasi-specular-nocilla-hs dria-000 dria-085 dria-100 diffuse-seed11
 
 Rundir=
 >>>@echo "test_Sphere-drag-coefficient_rundir..." >> test_Sphere-drag-coefficient$(TESTSphere-drag-coefficient-REF).diff
@@ -6368,7 +6371,7 @@ Rundir=
 >>>mkdir -p $(TESTSphere-drag-coefficientDIR)
 >>>mv amps  $(TESTSphere-drag-coefficientDIR)
 >>>cp input/test/sphere-drag-coefficient.in $(TESTSphere-drag-coefficientDIR)
->>>cd $(TESTSphere-drag-coefficientDIR) && mkdir $(TESTSphere-drag-coefficientOUTFILES)
+>>>cd $(TESTSphere-drag-coefficientDIR) && mkdir $(TESTSphere-drag-coefficientOUTFILES) diffuse-seed11-repeat
 >>>@echo "test_Sphere-drag-coefficient_rundir... done" >> test_Sphere-drag-coefficient$(TESTSphere-drag-coefficient-REF).diff
 
 Run=
@@ -6382,6 +6385,9 @@ Run=
 >>>-cd $(TESTSphere-drag-coefficientDIR) && ${MPIRUN} ./amps -i sphere-drag-coefficient.in -case no-such-case > cli-unknown-case.log 2>&1; echo $$? > cli-unknown-case.status
 >>>@# Each case runs in its own directory (AMPS writes PT/ and the mesh files into the current directory).
 >>>for C in $(TESTSphere-drag-coefficientOUTFILES); do (cd $(TESTSphere-drag-coefficientDIR)/$$C && ${MPIRUN} ../amps -i ../sphere-drag-coefficient.in -case $$C 2>&1 | tee amps.log); done
+>>>@# The run seed (run.seed, WP1 change 1a of studies/spacecraft_drag/CAMPAIGN_PLAN.md): the seeded case diffuse-seed11
+>>>@# runs a second time, with the same input, case and seed, in the directory diffuse-seed11-repeat (Check, part 4).
+>>>cd $(TESTSphere-drag-coefficientDIR)/diffuse-seed11-repeat && ${MPIRUN} ../amps -i ../sphere-drag-coefficient.in -case diffuse-seed11 2>&1 | tee amps.log
 >>>@echo "test_Sphere-drag-coefficient_run... done" >> test_Sphere-drag-coefficient$(TESTSphere-drag-coefficient-REF).diff
 
 Check=
@@ -6408,9 +6414,10 @@ Check=
 >>>@# the number of MPI processes of the case (its amps.log) and REFDIR is output/test_DragCoefficient/Sphere (or the make
 >>>@# variable SPHEREDRAGREFDIR). A reference larger than ~100 KB is gzipped (<file>.ref_np<N>.gz) and unpacked into the run
 >>>@# directory, so SWMF_data is never modified; a missing reference is reported as a difference. The volume data
->>>@# (pic.H2O.s=0.out=2.dat, every 10th line) are compared for the diffuse case only.
+>>>@# (pic.H2O.s=0.out=2.dat, every 10th line) are compared for the diffuse case only. The seeded case diffuse-seed11 has
+>>>@# no references: it is checked against its repeat (part 4) and by the physics (part 2).
 >>>-@R=$(or $(SPHEREDRAGREFDIR),output/test_DragCoefficient/Sphere);                                                \
->>>$(foreach C,$(TESTSphere-drag-coefficientOUTFILES),                                                             \
+>>>$(foreach C,$(filter-out diffuse-seed11,$(TESTSphere-drag-coefficientOUTFILES)),                               \
 >>>(D=$(TESTSphere-drag-coefficientDIR)/$(C); NP=`grep -m1 'The total number of the MPI processes=' $$D/amps.log | sed 's/.*=//'`; \
 >>>FILES="test_Orbiter_Drag_Coefficient.dat test_Orbiter.dat drag-coefficient-test.dat amps.cut-cell.surface-data.out=2.dat"; \
 >>>if [ "$(C)" = diffuse ]; then utility/ReduceFile.pl $$D/PT/plots/pic.H2O.s=0.out=2.dat 10 > /dev/null; FILES="$$FILES pic.H2O.s=0.out=2.dat.Reduced.Step=10"; fi; \
@@ -6418,11 +6425,82 @@ Check=
 >>>if [ -f $$REF.gz ]; then gunzip -c $$REF.gz > $$D/$$F.ref; elif [ -f $$REF ]; then cp $$REF $$D/$$F.ref;        \
 >>>else echo "reference $$REF is missing"; continue; fi;                                                          \
 >>>${SCRIPTDIR}/DiffNum.pl $$D/PT/plots/$$F $$D/$$F.ref; done) > test_Sphere-drag-coefficient--$(C).diff;)
+>>>@# 4. The run seed (WP1 change 1a): the repeat of diffuse-seed11 is byte-identical to it (the drag outputs, the
+>>>@# surface data, the force record and its history), the force record names run seed 11, and the seeded Cd differs
+>>>@# from that of the unseeded case diffuse (else the seed was not applied).
+>>>-@(D=$(TESTSphere-drag-coefficientDIR); A=$$D/diffuse-seed11/PT/plots; B=$$D/diffuse-seed11-repeat/PT/plots;   \
+>>>for F in drag-coefficient-test.dat test_Orbiter_Drag_Coefficient.dat test_Orbiter.dat amps.cut-cell.surface-data.out=2.dat \
+>>>force.json force-history.jsonl; do cmp -s $$A/$$F $$B/$$F || echo "the repeat of diffuse-seed11 differs in $$F (or it is missing)"; done; \
+>>>grep -Eq '"run_seed": *11,' $$A/force.json || echo "the force record of diffuse-seed11 does not name run seed 11"; \
+>>>CA=`grep '^Cd=' $$A/drag-coefficient-test.dat`; CB=`grep '^Cd=' $$D/diffuse/PT/plots/drag-coefficient-test.dat`; \
+>>>if [ -z "$$CA" ] || [ "$$CA" = "$$CB" ]; then echo "diffuse-seed11 has no Cd or the Cd of the unseeded case diffuse"; fi) \
+>>>> test_Sphere-drag-coefficient--seed.diff
+>>>@# 5. DRIA at alpha_E = 1 (WP1 change 1e): dria-100 reproduces the case diffuse exactly. Neither sets a seed, and DRIA
+>>>@# at alpha_E = 1 re-emits with the diffuse kernel at T_r = Tw from the same random numbers (unit_test_gas_surface_
+>>>@# interaction checks the kernel bitwise). The drag outputs and the surface data are therefore byte-identical, and
+>>>@# drag-coefficient-test.dat differs only in the lines that name the case, the model and its parameter.
+>>>-@(D=$(TESTSphere-drag-coefficientDIR); A=$$D/dria-100/PT/plots; B=$$D/diffuse/PT/plots;                       \
+>>>for F in test_Orbiter_Drag_Coefficient.dat test_Orbiter.dat amps.cut-cell.surface-data.out=2.dat; do          \
+>>>cmp -s $$A/$$F $$B/$$F || echo "dria-100 (alpha_E = 1) differs from diffuse in $$F (or it is missing)"; done;   \
+>>>grep -Ev '^(case=|model\[|species\.|# species )' $$A/drag-coefficient-test.dat > $$D/dria-100-vs-diffuse.dria 2>&1; \
+>>>grep -Ev '^(case=|model\[|species\.|# species )' $$B/drag-coefficient-test.dat > $$D/dria-100-vs-diffuse.diffuse 2>&1; \
+>>>if ! grep -q '^Cd=' $$D/dria-100-vs-diffuse.dria || ! cmp -s $$D/dria-100-vs-diffuse.dria $$D/dria-100-vs-diffuse.diffuse; then \
+>>>echo "drag-coefficient-test.dat of dria-100 differs from that of diffuse beyond the case, model and parameter lines"; fi) \
+>>>> test_Sphere-drag-coefficient--dria-identity.diff
 >>>@# The test's own result file gets all differences (empty: every check passed).
 >>>@cat test_Sphere-drag-coefficient--command-line.diff test_Sphere-drag-coefficient--physics.diff \
->>>$(foreach C,$(TESTSphere-drag-coefficientOUTFILES),test_Sphere-drag-coefficient--$(C).diff) > test_Sphere-drag-coefficient$(TESTSphere-drag-coefficient-REF).diff
+>>>$(foreach C,$(filter-out diffuse-seed11,$(TESTSphere-drag-coefficientOUTFILES)),test_Sphere-drag-coefficient--$(C).diff) \
+>>>test_Sphere-drag-coefficient--seed.diff test_Sphere-drag-coefficient--dria-identity.diff > test_Sphere-drag-coefficient$(TESTSphere-drag-coefficient-REF).diff
 >>>@ls -l test_Sphere-drag-coefficient--*.diff test_Sphere-drag-coefficient$(TESTSphere-drag-coefficient-REF).diff
 >>>@echo Test test_Sphere-drag-coefficient has finished: `date`
+<#
+
+/------------------------------------------------------------------------------
+#>
+Name=test/Sphere-drag-two-species@@(0+passion)
+Family=mesh-geometry
+Time=6
+
+Keys=-model-data-path=${PTDIR}/data/input/DragCoefficient
+
+Outs=diffuse diffuse-seed7
+
+Rundir=
+>>>@echo "test_Sphere-drag-two-species_rundir..." >> test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
+>>>rm -rf   $(TESTSphere-drag-two-speciesDIR)
+>>>mkdir -p $(TESTSphere-drag-two-speciesDIR)
+>>>mv amps  $(TESTSphere-drag-two-speciesDIR)
+>>>cp input/test/sphere-drag-two-species.in $(TESTSphere-drag-two-speciesDIR)
+>>>cd $(TESTSphere-drag-two-speciesDIR) && mkdir $(TESTSphere-drag-two-speciesOUTFILES)
+>>>@echo "test_Sphere-drag-two-species_rundir... done" >> test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
+
+Run=
+>>>@echo "test_Sphere-drag-two-species_run..." >> test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
+>>>@echo Test test_Sphere-drag-two-species has started: `date`
+>>>@# The single-species sphere test with two species, N2 and O (input/test/sphere-drag-two-species.conf, masses from
+>>>@# input/test/nrlmsis-species.input), for the per-species force record (WP1 changes 1b and 1c of
+>>>@# studies/spacecraft_drag/CAMPAIGN_PLAN.md). The two cases of input/test/sphere-drag-two-species.in differ only in the
+>>>@# run seed. Each runs in its own directory; amps.log gets its output and run.status its exit status, which the
+>>>@# Check requires to be 0 (a failed case does not stop the other).
+>>>-for C in $(TESTSphere-drag-two-speciesOUTFILES); do (cd $(TESTSphere-drag-two-speciesDIR)/$$C && ${MPIRUN} ../amps -i ../sphere-drag-two-species.in -case $$C > amps.log 2>&1; echo $$? > run.status); done
+>>>@echo "test_Sphere-drag-two-species_run... done" >> test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
+
+Check=
+>>>@echo "test_Sphere-drag-two-species_check..." >> test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
+>>>@# srcOrbiter/test/species_sum_check.py (criteria S1-S6 in its docstring): each run exited with 0 and wrote its
+>>>@# outputs; the force record agrees with the text outputs and its species sums (hits exact; momentum, hit rate and
+>>>@# (dp.U/|U|)^2 within the binary64 bound) and species drags equal the totals; the species are those of the input with
+>>>@# the masses of the species file; the history ends with the record; the recorded run seed is that of the input; the
+>>>@# two cases have different drag coefficients within 4 combined sigma. Its report (species-sum-check.report in the run
+>>>@# directory) has one line per criterion; any line but PASS/INFO is a failure. There are no regression references:
+>>>@# every criterion is an identity, a bound or a statistical comparison of the two runs.
+>>>-@python3 -B srcOrbiter/test/species_sum_check.py --runs $(TESTSphere-drag-two-speciesDIR) --in input/test/sphere-drag-two-species.in \
+>>>--species-file input/test/nrlmsis-species.input $(foreach C,$(TESTSphere-drag-two-speciesOUTFILES),--case $(C)) \
+>>>--report $(TESTSphere-drag-two-speciesDIR)/species-sum-check.report > $(TESTSphere-drag-two-speciesDIR)/species-sum-check.log 2>&1; \
+>>>if [ -f $(TESTSphere-drag-two-speciesDIR)/species-sum-check.report ]; then grep -v -e "^PASS" -e "^INFO" $(TESTSphere-drag-two-speciesDIR)/species-sum-check.report; \
+>>>else echo "the force records were not checked: see $(TESTSphere-drag-two-speciesDIR)/species-sum-check.log"; fi > test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
+>>>@ls -l test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
+>>>@echo Test test_Sphere-drag-two-species has finished: `date`
 <#
 
 -------------------------------------------------------------------------------

@@ -44,6 +44,21 @@ nodes changes the result by less than 1e-9.  The flow, the model and its paramet
 file must agree with them, so the check fails if AMPS ran another input.  The mass and the Boltzmann constant are those
 that AMPS reports (18 amu, 1.3806503e-23 J/K).
 
+The force record.  Next to drag-coefficient-test.dat, AMPS writes the machine-readable record of the last sample,
+PT/plots/force.json (srcOrbiter/ForceRecord.h).  For every case it must parse and agree with the text outputs:
+    - with drag-coefficient-test.dat (printed with %.9e): Cd, sigma_Cd, the projected area (relative 1e-9), the number of
+      hits, the sample length and the number of MPI processes (exactly), the inflow and the species masses (relative
+      1e-9), and the run seed (run.seed, or no seed in either);
+    - with test_Orbiter_Drag_Coefficient.dat (printed with %e, 7 significant digits): the mass density, the three
+      components of dp/dt (the sum of the momentum transfer rates over the sample), dpProjection (the drag force), the
+      speed, the projected area and Cd (relative 1e-6);
+    - inside the record: force = momentum_rate_sum/L and sigma = sqrt(diagonal of the covariance) (relative 1e-15);
+    - the per-species sums against the total (change 1b): the numbers of hits exactly, and every component of the
+      momentum-rate sum, the hit rate and the sum of the squared drag contributions within 2 gamma_N sum|x|, the
+      round-off bound of two binary64 summations of the same N terms in different orders (gamma_N = N u/(1 - N u),
+      u = 2^-53, N = hits + MPI processes x OpenMP threads + species), with sum|x| the recorded sum of |dp|.
+The line "PASS|FAIL <case> force record ..." reports it; a missing or unreadable record is a failure.
+
 Usage:
   sphere_drag_check.py --in sphere-drag-coefficient.in --conf sphere-drag-coefficient.conf --mesh sphere.bdf \
       --result CASE=PATH [--result CASE=PATH ...] [--sigmas 4] [--report FILE]
@@ -51,7 +66,9 @@ The exit status is 0 when every case passes.
 """
 
 import argparse
+import json
 import math
+import os
 import re
 import sys
 
@@ -166,6 +183,110 @@ def read_result(path):
             k, v = line.rstrip("\n").split("=", 1)
             res[k.strip()] = v.strip()
     return res
+
+
+# ------------------------------------------------------------------------------------------------- the force record
+def read_drag_text(path):
+    """test_Orbiter_Drag_Coefficient.dat (Orbiter::Sampling::DragCoefficient::PrintOutputFile): label lines, each
+    followed by a line of values printed with %e; returned as {label: [values]}."""
+    with open(path) as f:
+        lines = [line.strip() for line in f if line.strip()]
+    if len(lines) % 2:
+        raise ValueError("%s: odd number of lines" % path)
+    return {lines[i].rstrip(":"): [float(x) for x in lines[i + 1].split()] for i in range(0, len(lines), 2)}
+
+
+def check_force_record(case, result_path, r):
+    """Check PT/plots/force.json of one case against the text outputs and the per-species sums against the total
+    (the module docstring lists the criteria).  Returns (ok, report lines)."""
+    plots = os.path.dirname(result_path)
+    path = os.path.join(plots, "force.json")
+    try:
+        with open(path) as f:
+            rec = json.load(f)
+        text = read_drag_text(os.path.join(plots, "test_Orbiter_Drag_Coefficient.dat"))
+    except (OSError, ValueError) as e:
+        return False, ["FAIL %s force record: cannot read it (%s)" % (case, e)]
+
+    bad = []
+
+    def close(a, b, rel, name):
+        if a is None or b is None or not math.isclose(float(a), float(b), rel_tol=rel, abs_tol=0.0):
+            bad.append("%s (%r vs %r)" % (name, a, b))
+
+    def equal(a, b, name):
+        if a != b:
+            bad.append("%s (%r vs %r)" % (name, a, b))
+
+    try:
+        tot, species, inflow = rec["total"], rec["species"], rec["inflow"]
+        L = rec["sample_length_iterations"]
+        equal(rec["schema"], "amps-orbiter-force-record/1", "schema")
+
+        # 1. drag-coefficient-test.dat (%.9e: 10 significant digits)
+        close(tot["Cd"], r["Cd"], 1e-9, "Cd")
+        close(tot["sigma_Cd"], r["sigma_Cd"], 1e-9, "sigma_Cd")
+        close(rec["projected_area_m2"], r["projection_area_m2"], 1e-9, "projected area")
+        equal(tot["hits"], int(r["hits"]), "hits")
+        equal(tot["hit_counter"], int(r["hits"]), "hit counter")
+        equal(L, int(r["sample_length"]), "sample length")
+        equal(rec["mpi_processes"], int(r["mpi_processes"]), "MPI processes")
+        for a, b, i in zip(inflow["velocity_m_s"], [float(x) for x in r["upstream_velocity_m_s"].split()], "xyz"):
+            close(a, b, 1e-9, "upstream velocity " + i)
+        close(inflow["temperature_k"], r["upstream_temperature_k"], 1e-9, "upstream temperature")
+        for sp in inflow["species"]:
+            close(sp["number_density_m-3"], r["upstream_number_density_m-3[%s]" % sp["name"]], 1e-9, "density " + sp["name"])
+            close(sp["mass_kg"], r["mass_kg[%s]" % sp["name"]], 1e-9, "mass " + sp["name"])
+        seed = rec["random_seed"]
+        if "seed" in r:
+            equal(seed and seed["run_seed"], int(r["seed"]), "run seed")
+        else:
+            equal(seed, None, "run seed (the run was not reseeded)")
+
+        # 2. test_Orbiter_Drag_Coefficient.dat (%e: 7 significant digits)
+        close(inflow["mass_density_kg_m-3"], text["Mass Density"][0], 1e-6, "mass density")
+        for a, b, i in zip(tot["momentum_rate_sum_N"], text["dp/dt"], "xyz"):
+            close(a, b, 1e-6, "dp/dt " + i)
+        close(tot["drag_N"], text["dpProjection"][0], 1e-6, "dpProjection")
+        close(inflow["speed_m_s"], text["Speed"][0], 1e-6, "speed")
+        close(rec["projected_area_m2"], text["ProjectionOrbiterSurfaceArea"][0], 1e-6, "projected area (text)")
+        close(tot["Cd"], text["Calculated Drag Coefficient"][0], 1e-6, "Cd (text)")
+
+        # 3. inside the record
+        for item in species + [tot]:
+            name = item.get("name", "total")
+            for k in range(3):
+                close(item["force_N"][k], item["momentum_rate_sum_N"][k] / L, 1e-15, "force %s %d" % (name, k))
+                close(item["sigma_force_N"][k], math.sqrt(item["force_covariance_N2"][k][k]), 1e-15, "sigma %s %d" % (name, k))
+
+        # 4. the species against the total (round-off bound of two summation orders)
+        equal(sum(sp["hits"] for sp in species), tot["hits"], "sum of the species hits")
+        u = 2.0 ** -53
+        n = tot["hits"] + rec["mpi_processes"] * rec["openmp_threads_per_process"] + len(species)
+        gamma = n * u / (1.0 - n * u)
+        worst = 0.0
+        pairs = [("momentum rate sum %s" % "xyz"[k], [sp["momentum_rate_sum_N"][k] for sp in species],
+                  tot["momentum_rate_sum_N"][k], sum(sp["abs_momentum_rate_sum_N"][k] for sp in species)) for k in range(3)]
+        pairs.append(("hit rate", [sp["hit_rate_s-1"] for sp in species], tot["hit_rate_s-1"],
+                      sum(sp["hit_rate_s-1"] for sp in species)))
+        pairs.append(("dp projection^2 sum", [sp["dp_projection2_sum_N2"] for sp in species], tot["dp_projection2_sum_N2"],
+                      sum(sp["dp_projection2_sum_N2"] for sp in species)))
+        for name, parts, total, scale in pairs:
+            bound = 2.0 * gamma * scale
+            diff = abs(math.fsum(parts) - total)
+            if diff > bound:
+                bad.append("sum over the species: %s (|difference| %.3e > bound %.3e)" % (name, diff, bound))
+            elif bound > 0.0:
+                worst = max(worst, diff / bound)
+    except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError) as e:
+        return False, ["FAIL %s force record: malformed (%r)" % (case, e)]
+
+    if bad:
+        return False, ["FAIL %s force record: %s" % (case, "; ".join(bad))]
+    return True, ["PASS %s force record: agrees with the text outputs; %d species, sum over the species within "
+                  "%.2g of the round-off bound; force %s N, sigma %s N" % (
+                      case, len(species), worst, ", ".join("%.6e" % x for x in tot["force_N"]),
+                      ", ".join("%.3e" % x for x in tot["sigma_force_N"]))]
 
 
 # ------------------------------------------------------------------------------------------------- the body
@@ -358,6 +479,22 @@ def plate(cos_th, U, T, mass, kB, Tw, model, par, beam_table=None):
         un = np.sum(W2 * Vr * Mn)
         ut = np.sum(W2 * Vr * Mt * (vt / rho)[None, :])
         return P_in + un, S_in - ut
+    if model == "dria":
+        # per-particle DRIA (studies/spacecraft_drag/notes/DRIA_DEFINITION.md): a molecule with the speed |v| is re-emitted
+        # diffusely at T_r = (1-alpha) m|v|^2/(3k) + alpha Tw, so its mean re-emitted velocity is sqrt(pi)/2 c_r along n,
+        # c_r = sqrt(2kT_r/m) = sqrt((1-alpha) 2/3 |v|^2 + alpha a^2), and nothing tangential: the shear is the incident one.
+        # The mean of c_r over the incident flux is a quadrature over the normal and tangential nodes (|v|^2 = w^2 + rho^2).
+        al = par["energy_accommodation"]
+        vt, vb, rho, wt = tangent_polar_nodes(Ut, c)
+        V2 = w[:, None] ** 2 + rho[None, :] ** 2
+        cr = np.sqrt((1 - al) * 2.0 / 3.0 * V2 + (al * aw * aw if al > 0 else 0.0))
+        return P_in + SQRT_PI / 2 * np.sum(fw[:, None] * wt[None, :] * cr), S_in
+    if model == "dria-closed-form":
+        # NOT a model of AMPS: the Moe/Sentman closed form of DRIA, T_r from the freestream speed U instead of each |v|
+        # (used only to report the size of the per-particle thermal-motion effect, never as a criterion)
+        al = par["energy_accommodation"]
+        cr = math.sqrt((1 - al) * 2.0 / 3.0 * U * U + (al * aw * aw if al > 0 else 0.0))
+        return P_in + Ndot * SQRT_PI / 2 * cr, S_in
     raise ValueError("unknown model '%s'" % model)
 
 
@@ -466,6 +603,11 @@ def main():
                    "faces %.6e m^2 (ratio %.6f); fit residual %.1e" % (
                        case, ref["cd_sphere"], ref["cd_faces_exact_area"], A, ref["A_exact"], A / ref["A_exact"],
                        ref["fit_residual"]))
+
+        # the machine-readable force record (PT/plots/force.json) of the same sample
+        ok, lines = check_force_record(case, path, r)
+        failed += 0 if ok else 1
+        out.extend(lines)
 
     text = "\n".join(out) + "\n"
     sys.stdout.write(text)

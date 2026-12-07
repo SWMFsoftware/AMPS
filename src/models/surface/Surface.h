@@ -112,6 +112,21 @@
  *                mean is then not Phi(phi0) times the axis).  Parameters per species:
  *                QuasiSpecularReflection::Schamberg::EnergyAccommodationCoefficient (0..1), Nu (> 0, may be inf),
  *                BeamHalfAngle [rad] (0..pi/2).
+ *  dria          diffuse reflection with incomplete energy accommodation (DRIA), in the energy convention of the
+ *                Moe/Sentman closed forms as used by TU Delft (March et al. 2021, J. Space Weather Space Clim. 11, 54,
+ *                Eqs. 3-4) and by the GRACE-FO storm study whose drag model the spacecraft-drag study reproduces
+ *                (studies/spacecraft_drag/notes/DRIA_DEFINITION.md; decision D1 of studies/spacecraft_drag/CAMPAIGN_PLAN.md).
+ *                Each molecule, with its velocity v in the frame of the wall, is re-emitted diffusely (the kernel of
+ *                'diffuse' above) at the temperature
+ *                  T_r = (1-alpha_E) m |v|^2/(3k) + alpha_E Tw,   i.e. 3/2 k T_r = (1-alpha_E) m|v|^2/2 + alpha_E 3/2 k Tw,
+ *                with alpha_E the energy accommodation coefficient of the species (DRIA::EnergyAccommodationCoefficient,
+ *                0..1; m|v|^2/(3k) is the "kinetic temperature" of the molecule).  Mean re-emitted velocity
+ *                sqrt(pi)/2 c_r n, c_r = sqrt(2kT_r/m); mean square speed 4kT_r/m.  alpha_E = 1 is 'diffuse' bit for bit
+ *                (T_r = Tw exactly, the same random numbers); alpha_E = 0 does not use Tw.  The law is per particle: no
+ *                freestream quantity enters it.  For a single-speed beam V it gives the closed-form speed ratio
+ *                  sqrt(2kT_r/m)/V = sqrt(2/3 [1 + alpha_E (3kTw/(m V^2) - 1)]).
+ *                A flux Maxwellian at T_r carries 2kT_r per molecule, so the energy accommodation actually realised is
+ *                (E_i - 2kT_r)/(E_i - 2kTw), E_i = m|v|^2/2, i.e. (4 alpha_E - 1)/3 when E_i >> kTw.
  */
 
 #ifndef _MODELS_SURFACE_SURFACE_H_
@@ -154,11 +169,13 @@ namespace Surface {
      const int Adsorption=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__ADSORPTION_;
      const int QuasiSpecularNocilla=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__QUASI_SPECULAR_NOCILLA_;
      const int QuasiSpecularSchamberg=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__QUASI_SPECULAR_SCHAMBERG_;
-     const int nTotalModels=8;
+     const int DRIA=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__DRIA_;
+     const int nTotalModels=9;
 
      extern int Selected[PIC::nTotalSpecies];
 
-     //names used in the runtime input: diffuse, specular, cll, maxwell, quasi_specular_cll, adsorption, nocilla, schamberg
+     //names used in the runtime input: diffuse, specular, cll, maxwell, quasi_specular_cll, adsorption, nocilla, schamberg,
+     //dria
      const char* Name(int model);
      int Code(const std::string& name);   //-1: unknown name
 
@@ -281,6 +298,23 @@ namespace Surface {
      int Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
    }
 
+   //diffuse reflection with incomplete energy accommodation (the equations are in the comment at the top of the file)
+   namespace DRIA {
+     extern double EnergyAccommodationCoefficient[PIC::nTotalSpecies];   //alpha_E, 0..1 (NaN: not set)
+
+     //set (and check) the coefficient of a species (spec<0: all species)
+     bool SetEnergyAccommodationCoefficient(int spec,double alpha,std::string *error=NULL);
+
+     //the re-emission temperature [K] of a molecule of the species with the squared speed v2 [m^2/s^2] in the frame of
+     //the wall: (1-alpha) m v2/(3k) + alpha Tw (Tw is not used when alpha = 0)
+     double ReemissionTemperature(double v2,double alpha,double Tw,int spec);
+
+     //re-emit v (the incident velocity on input) from the face
+     void Reflect(double *v,double alpha,double Tw,int spec,CutCell::cTriangleFace *TriangleCutFace);
+
+     int Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
+   }
+
    //process gas/surface interaction event with the model of the species
    int ParticleInteractionProcessor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
 
@@ -288,9 +322,9 @@ namespace Surface {
    //
    //   #begin physics: gas_surface_interaction
    //     model = cll                     ! diffuse, specular, maxwell, cll, quasi_specular_cll, nocilla, schamberg,
-   //                                     ! adsorption (all species)
-   //     wall_temperature_k = 300        ! required by diffuse, maxwell, cll, quasi_specular_cll, schamberg, and nocilla
-   //                                     ! with accommodation coefficients
+   //                                     ! dria, adsorption (all species)
+   //     wall_temperature_k = 300        ! required by diffuse, maxwell, cll, quasi_specular_cll, schamberg, dria, and
+   //                                     ! nocilla with accommodation coefficients
    //     #begin species: H2O             ! the parameters of the selected model, for every species
    //       normal_energy_accommodation = 0.3          ! cll, quasi_specular_cll: alpha_n
    //       tangential_momentum_accommodation = 0.8    ! cll, quasi_specular_cll: sigma_t
@@ -299,6 +333,7 @@ namespace Surface {
    //       !            Sherman; requires wall_temperature_k) normal_momentum_accommodation,
    //       !            tangential_momentum_accommodation, energy_accommodation
    //       ! schamberg: energy_accommodation, nu, beam_half_angle_deg
+   //       ! dria:      energy_accommodation (alpha_E)
    //     #end species
    //   #end physics
    //

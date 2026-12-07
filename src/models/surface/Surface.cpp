@@ -34,6 +34,7 @@ const char* Surface::Model::Name(int model) {
   case Adsorption: return "adsorption";
   case QuasiSpecularNocilla: return "nocilla";
   case QuasiSpecularSchamberg: return "schamberg";
+  case DRIA: return "dria";
   }
 
   return "unknown";
@@ -67,6 +68,8 @@ bool Surface::Model::UsesWallTemperature(int spec) {
     return MaxwellReflection::AccommodationCoefficient[spec]>0.0;
   case QuasiSpecularSchamberg:
     return QuasiSpecularReflection::Schamberg::EnergyAccommodationCoefficient[spec]>0.0;
+  case DRIA:
+    return DRIA::EnergyAccommodationCoefficient[spec]>0.0;
   case QuasiSpecularNocilla:
     return QuasiSpecularReflection::Nocilla::Mode[spec]==QuasiSpecularReflection::Nocilla::AccommodationCoefficients;
   }
@@ -129,6 +132,10 @@ bool Surface::CheckParameters(int spec,int model,std::string *error) {
     if (!InRange(QuasiSpecularReflection::Schamberg::BeamHalfAngle[spec],0.0,0.5*Pi)) return bad("the beam half-angle phi0 [rad]",QuasiSpecularReflection::Schamberg::BeamHalfAngle[spec],"0..pi/2");
     break;
 
+  case Model::DRIA:
+    if (!InRange(DRIA::EnergyAccommodationCoefficient[spec],0.0,1.0)) return bad("the energy accommodation coefficient alpha_E",DRIA::EnergyAccommodationCoefficient[spec],"0..1");
+    break;
+
   default: {
       char buf[200];
 
@@ -168,6 +175,9 @@ int Surface::ParticleInteractionProcessor(long int ptr,double* xInit,double* vIn
     break;
   case Model::QuasiSpecularSchamberg:
     res=QuasiSpecularReflection::Schamberg::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
+    break;
+  case Model::DRIA:
+    res=DRIA::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
     break;
   default:
     exit(__LINE__,__FILE__,"Error: the gas-surface interaction model of the species is unknown");

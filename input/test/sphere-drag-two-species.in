@@ -1,0 +1,46 @@
+! Runtime input of the two-species drag-coefficient test (MakefileTest/Table, test "Sphere-drag-two-species"; the
+! executable is the build of input/test/sphere-drag-two-species.conf):
+!   cd <case> && mpirun -np 8 ../amps -i ../sphere-drag-two-species.in -case <case>
+! The single-species test's free stream (3 km/s, 293 K, input/test/sphere-drag-coefficient.in) as a mixture of N2 and
+! O at 1.0e21 m^-3 each, diffuse walls at 300 K. The two cases differ only in the run seed, so their drag coefficients
+! must differ and agree statistically (srcOrbiter/test/species_sum_check.py, criterion S6).
+! Grammar: src/INPUT_FILE.md; the application keys: srcOrbiter/OrbiterRuntimeInput.h.
+
+#begin application: orbiter
+  schema = 1
+
+  #begin upstream
+    velocity_m_s = -3000, 0, 0
+    temperature_k = 293
+    #begin species: N2
+      number_density_m-3 = 1.0e21
+    #end species
+    #begin species: O
+      number_density_m-3 = 1.0e21
+    #end species
+  #end upstream
+
+  #begin time_step
+    characteristic_speed_m_s = 5000
+  #end time_step
+
+  #begin run
+    iterations = 100
+  #end run
+
+  #begin physics: gas_surface_interaction
+    wall_temperature_k = 300
+    model = diffuse
+  #end physics
+
+  ! the default generator state (no run.seed)
+  #begin case: diffuse
+  #end case
+
+  ! the same with a run seed
+  #begin case: diffuse-seed7
+    #begin run
+      seed = 7
+    #end run
+  #end case
+#end application

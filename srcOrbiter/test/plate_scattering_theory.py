@@ -218,4 +218,13 @@ def theory(model, incident, a, parameters):
         return nocilla(incident, a, dict(p, wall_temperature_k=parameters["wall_temperature"]))
     if model == "schamberg":
         return schamberg(incident, p)
+    if model == "dria":
+        # DRIA (studies/spacecraft_drag/notes/DRIA_DEFINITION.md, convention of the Moe/Sentman closed forms): a single-
+        # speed molecule is re-emitted diffusely at T_r = (1-alpha) m|v|^2/(3k) + alpha Tw. In units of a = sqrt(2kTw/m),
+        # m|v|^2/(3k Tw) = (2/3)|v/a|^2, so T_r/Tw = (1-alpha)(2/3)|w|^2 + alpha and every outgoing velocity component of
+        # the diffuse kernel scales by sqrt(T_r/Tw).
+        alpha = p["energy_accommodation"]
+        scale = math.sqrt((1-alpha)*2.0/3.0*float(np.dot(incident, incident)) + alpha)
+        return independent(stats.rayleigh(scale=scale*math.sqrt(0.5)),
+                           stats.norm(scale=scale*math.sqrt(0.5)), stats.norm(scale=scale*math.sqrt(0.5)))
     raise ValueError(f"no independent reference for model {model}")

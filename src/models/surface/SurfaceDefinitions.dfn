@@ -21,5 +21,6 @@
 #define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__ADSORPTION_                  5   //every incident particle is adsorbed (removed)
 #define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__QUASI_SPECULAR_NOCILLA_      6   //Nocilla drifting half-range Maxwellian
 #define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__QUASI_SPECULAR_SCHAMBERG_    7   //Schamberg conical beam
+#define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__DRIA_                        8   //diffuse reflection with incomplete energy accommodation
 
 #endif

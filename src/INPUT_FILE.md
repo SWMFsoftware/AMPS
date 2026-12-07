@@ -443,7 +443,7 @@ both are reported before the mesh is built.  Other Orbiter builds reject `-i`.
 The block `physics: gas_surface_interaction` is owned by the library
 `src/models/surface` (`Surface::RuntimeInput::Apply`, vocabulary and model
 equations in `src/models/surface/Surface.h`): `model` (diffuse, specular,
-maxwell, cll, quasi_specular_cll, nocilla, schamberg, adsorption),
+maxwell, cll, quasi_specular_cll, nocilla, schamberg, dria, adsorption),
 `wall_temperature_k`, and the parameters of the selected model per species in
 `#begin species: NAME` (or `species.NAME.KEY`).  Every parameter of the
 selected model is required for every species, a parameter of another model is

@@ -1,6 +1,8 @@
 ! Single-impact H2O beam, 3 km/s, on a 300 K flat plate.
 ! Each model is tested at 0, 45, 75, and 85 (near-grazing) degrees from the inward normal.
 ! The seed of a case is 1729 + 100 x (model number, from 0) + incidence in degrees.
+! DRIA (model 9, added 2026-12-07 for the spacecraft-drag study; studies/spacecraft_drag/notes/DRIA_DEFINITION.md):
+! energy_accommodation 0.85 is the study's primary alpha_E (decision D8), in the Moe/Sentman convention.
 #begin application: orbiter
   schema = 1
 
@@ -485,6 +487,58 @@
         normal_momentum_accommodation = 0.6
         tangential_momentum_accommodation = 0.7
         energy_accommodation = 0.5
+      #end species
+    #end physics
+  #end case
+
+  #begin case: dria-00
+    #begin run
+      wall_angle_deg = 0
+      wall_seed = 2629
+    #end run
+    #begin physics: gas_surface_interaction
+      model = dria
+      #begin species: H2O
+        energy_accommodation = 0.85
+      #end species
+    #end physics
+  #end case
+
+  #begin case: dria-45
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2674
+    #end run
+    #begin physics: gas_surface_interaction
+      model = dria
+      #begin species: H2O
+        energy_accommodation = 0.85
+      #end species
+    #end physics
+  #end case
+
+  #begin case: dria-75
+    #begin run
+      wall_angle_deg = 75
+      wall_seed = 2704
+    #end run
+    #begin physics: gas_surface_interaction
+      model = dria
+      #begin species: H2O
+        energy_accommodation = 0.85
+      #end species
+    #end physics
+  #end case
+
+  #begin case: dria-85
+    #begin run
+      wall_angle_deg = 85
+      wall_seed = 2714
+    #end run
+    #begin physics: gas_surface_interaction
+      model = dria
+      #begin species: H2O
+        energy_accommodation = 0.85
       #end species
     #end physics
   #end case

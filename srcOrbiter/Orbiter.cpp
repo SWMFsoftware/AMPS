@@ -8,9 +8,11 @@
 //$Id$
 
 #include <string>
+#include <vector>
 
 #include "pic.h"
 #include "global.h"
+#include "ForceRecord.h"
 
 //the object name and the names of the frames
 /*char Exosphere::ObjectName[_MAX_STRING_LENGTH_PIC_]="Orbiter";
@@ -46,6 +48,8 @@ double *Orbiter::Sampling::DragCoefficient::dpProjection2=NULL;
 double Orbiter::Sampling::DragCoefficient::LastCd=0.0,Orbiter::Sampling::DragCoefficient::LastCdSigma=0.0;
 double Orbiter::Sampling::DragCoefficient::LastProjectionArea=0.0;
 long int Orbiter::Sampling::DragCoefficient::LastnHits=0,Orbiter::Sampling::DragCoefficient::LastSampleLength=0;
+double *Orbiter::Sampling::DragCoefficient::SpeciesSums=NULL;
+long long *Orbiter::Sampling::DragCoefficient::SpeciesHits=NULL;
 
 Orbiter::Sampling::DragCoefficient::ResetUpstreamFlowDirection::cSampledData *Orbiter::Sampling::DragCoefficient::ResetUpstreamFlowDirection::SampledData=NULL;
 double Orbiter::Sampling::DragCoefficient::ResetUpstreamFlowDirection::EndFlowDirection[3]={0.0,0.0,0.0};
@@ -72,6 +76,13 @@ void Orbiter::Sampling::DragCoefficient::Init() {
     ModelParticleCounter[thread]=0;
     dpProjection2[thread]=0.0;
   }
+
+  //the per-species sums (change 1b, Orbiter.h): one set of fields per OpenMP thread and species, zero at the start
+  SpeciesSums=new double [PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies*nSpeciesSumFields];
+  SpeciesHits=new long long [PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies];
+
+  for (int i=0;i<PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies*nSpeciesSumFields;i++) SpeciesSums[i]=0.0;
+  for (int i=0;i<PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies;i++) SpeciesHits[i]=0;
 
   PIC::Sampling::ExternalSamplingLocalVariables::RegisterSamplingRoutine(SamplingProcessor,PrintOutputFile);
 
@@ -155,6 +166,15 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
     dpProjection2[0]+=dpProjection2[thread];
   }
 
+  //the per-species sums (change 1b, Orbiter.h): the threads are added into the elements of thread 0 in the same order
+  //as the totals above
+  const int nSpeciesFields=PIC::nTotalSpecies*nSpeciesSumFields;
+
+  for (thread=1;thread<PIC::nTotalThreadsOpenMP;thread++) {
+    for (int i=0;i<nSpeciesFields;i++) SpeciesSums[i]+=SpeciesSums[thread*nSpeciesFields+i];
+    for (int s=0;s<PIC::nTotalSpecies;s++) SpeciesHits[s]+=SpeciesHits[thread*PIC::nTotalSpecies+s];
+  }
+
   //collect the momentum exchange rate from all processors
   MPI_Reduce(dpX,dpTotal+0,1,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Reduce(dpY,dpTotal+1,1,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
@@ -162,6 +182,14 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
   MPI_Reduce(Flux,&FluxTotal,1,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Reduce(ModelParticleCounter,&ModelParticleCounterTotal,1,MPI_INT,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Reduce(dpProjection2,&dpProjection2Total,1,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
+
+  //the per-species sums of all processes (on process 0; the order of the additions over the processes may differ from
+  //that of the totals, so the sum over the species equals the total to round-off, not bit for bit)
+  std::vector<double> SpeciesSumsTotal(nSpeciesFields,0.0);
+  std::vector<long long> SpeciesHitsTotal(PIC::nTotalSpecies,0);
+
+  MPI_Reduce(SpeciesSums,SpeciesSumsTotal.data(),nSpeciesFields,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Reduce(SpeciesHits,SpeciesHitsTotal.data(),PIC::nTotalSpecies,MPI_LONG_LONG,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
 
   if (PIC::ThisThread==0) {
     //calculate the drag coefficient 
@@ -206,6 +234,29 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
     printf("$PREFIX: Total number of the model particle that have intersected the surface = %i\n",ModelParticleCounterTotal);
     printf("$PREFIX: Total number of the model particle that have intersected the surface / ProjectionOrbiterSurfaceArea= %e\n",ModelParticleCounterTotal/ProjectionOrbiterSurfaceArea);
 
+    //the machine-readable force record of this sample (change 1c, ForceRecord.h): PT/plots/force.json and a line of
+    //PT/plots/force-history.jsonl. It holds the totals printed above and the per-species sums. The upstream velocity is
+    //the one of this sample (a reset of the flow direction happens below, after the output).
+    {
+      ForceRecord::cSample r;
+
+      r.OutputNumber=nfile;
+      r.SampleLength=PIC::LastSampleLength;
+      for (idim=0;idim<3;idim++) r.MomentumRateSum[idim]=dpTotal[idim];
+      r.DpProjection2Sum=dpProjection2Total;
+      r.HitRate=FluxTotal;   //already divided by the sample length above
+      r.HitCounter=ModelParticleCounterTotal;
+      r.DragForce=dpProjection;
+      r.Cd=Cd;
+      r.CdSigma=LastCdSigma;
+      r.MassDensity=TotalMassDensity;
+      r.ProjectionArea=ProjectionOrbiterSurfaceArea;
+      r.SpeciesSums=SpeciesSumsTotal.data();
+      r.SpeciesHits=SpeciesHitsTotal.data();
+
+      ForceRecord::Write(r);
+    }
+
     
     //output sampeled drag coefficients calculated for different directions of the upstream flow
     if (ResetUpstreamFlowDirection::ResetUpstreamFlowMode==true) {
@@ -244,6 +295,9 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
     ModelParticleCounter[thread]=0;
     dpProjection2[thread]=0.0;
   }  
+
+  for (int i=0;i<PIC::nTotalThreadsOpenMP*nSpeciesFields;i++) SpeciesSums[i]=0.0;
+  for (int i=0;i<PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies;i++) SpeciesHits[i]=0;
 
   //reset the direction of the unstrean flow if needed
   if ((ResetUpstreamFlowDirection::ResetUpstreamFlowMode==true)&&(nfile!=0)&&(nfile%ResetUpstreamFlowDirection::ResetOutputNumberInterval==0)) {

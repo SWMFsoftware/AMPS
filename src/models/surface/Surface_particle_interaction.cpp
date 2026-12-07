@@ -31,6 +31,7 @@ int Surface::QuasiSpecularReflection::Nocilla::Mode[PIC::nTotalSpecies];   //Dir
 double Surface::QuasiSpecularReflection::Nocilla::NormalMomentumAccommodation[PIC::nTotalSpecies];
 double Surface::QuasiSpecularReflection::Nocilla::TangentialMomentumAccommodation[PIC::nTotalSpecies];
 double Surface::QuasiSpecularReflection::Nocilla::EnergyAccommodation[PIC::nTotalSpecies];
+double Surface::DRIA::EnergyAccommodationCoefficient[PIC::nTotalSpecies];
 long int Surface::QuasiSpecularReflection::Nocilla::nInconsistentReemissions=0;
 long int Surface::QuasiSpecularReflection::Nocilla::nColdLimitReemissions=0;
 
@@ -52,6 +53,7 @@ namespace {
         Surface::QuasiSpecularReflection::Nocilla::NormalMomentumAccommodation[s]=NAN;
         Surface::QuasiSpecularReflection::Nocilla::TangentialMomentumAccommodation[s]=NAN;
         Surface::QuasiSpecularReflection::Nocilla::EnergyAccommodation[s]=NAN;
+        Surface::DRIA::EnergyAccommodationCoefficient[s]=NAN;
       }
     }
   } InitUnsetParameters;
@@ -621,3 +623,40 @@ int Surface::QuasiSpecularReflection::Schamberg::Processor(long int ptr,double* 
 }
 
 
+//------------------------------------------------------------------------------------------------------------------
+//DRIA: diffuse reflection with incomplete energy accommodation (Surface.h; studies/spacecraft_drag/notes/DRIA_DEFINITION.md).
+//Each molecule is re-emitted with the diffuse kernel (DiffuseReflection::Reemit) at its own re-emission temperature
+//  T_r = (1-alpha_E) m |v|^2/(3k) + alpha_E Tw   [K],
+//v the incident velocity [m/s] in the frame of the wall, m the mass of the species [kg], k = Kbol [J/K], Tw [K].
+bool Surface::DRIA::SetEnergyAccommodationCoefficient(int spec,double alpha,std::string *error) {
+  return SetForSpecies(spec,Model::DRIA,error,[&](int s,double *backup,bool restore) {
+    if (restore) EnergyAccommodationCoefficient[s]=backup[0];
+    else backup[0]=EnergyAccommodationCoefficient[s],EnergyAccommodationCoefficient[s]=alpha;
+  });
+}
+
+double Surface::DRIA::ReemissionTemperature(double v2,double alpha,double Tw,int spec) {
+  //the incident kinetic temperature m|v|^2/(3k); with alpha = 0 the wall temperature is not used (it may be unset), and
+  //with alpha = 1 the result is Tw exactly ((1-1)*x = 0 and 0 + 1*Tw = Tw in binary64), i.e. the 'diffuse' model
+  const double Tk=PIC::MolecularData::GetMass(spec)*v2/(3.0*Kbol);
+
+  return (alpha>0.0) ? (1.0-alpha)*Tk+alpha*Tw : Tk;
+}
+
+void Surface::DRIA::Reflect(double *vInit,double alpha,double Tw,int spec,CutCell::cTriangleFace *TriangleCutFace) {
+  //Reemit() stops the run for a non-positive or infinite temperature (impossible for an incident molecule, |v| > 0,
+  //with 0 <= alpha <= 1 and Tw > 0)
+  DiffuseReflection::Reemit(vInit,ReemissionTemperature(Dot(vInit,vInit),alpha,Tw,spec),spec,TriangleCutFace);
+}
+
+int Surface::DRIA::Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
+  int spec=PIC::ParticleBuffer::GetI(ptr);
+  const double alpha=EnergyAccommodationCoefficient[spec];
+
+  //an unset (NaN) or out-of-range coefficient stops the run with a message naming the species
+  if (!((alpha>=0.0)&&(alpha<=1.0))) RequireValidParameters(spec,Model::DRIA);
+
+  //the wall temperature is needed (and must be set) only when alpha > 0
+  Reflect(vInit,alpha,(alpha>0.0) ? Surface::GetSurfaceTemperature(TriangleCutFace,startNode) : 0.0,spec,TriangleCutFace);
+  return _PARTICLE_REJECTED_ON_THE_FACE_;
+}

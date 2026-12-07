@@ -4,7 +4,7 @@ DEFAULT_TARGET : lib
 
 include ../../Makefile.conf
 
-MAINLIBOBJ = main_lib.o Orbiter.o BoundaryInjection.o SurfaceDataOrbiter.o ParticleInjection.o OrbiterRuntimeInput.o PlateScatteringTest.o
+MAINLIBOBJ = main_lib.o Orbiter.o BoundaryInjection.o SurfaceDataOrbiter.o ParticleInjection.o OrbiterRuntimeInput.o PlateScatteringTest.o ForceRecord.o
 MAINOBJ = main.o
 
 lib : $(MAINLIBOBJ)

@@ -4,6 +4,7 @@
  * Usage: amps                          the checks (report gas-surface-interaction.report)
  *        amps unset-wall-temperature   a diffuse reflection without a wall temperature: must stop with a message
  *        amps unset-parameter          a CLL reflection without coefficients: must stop with a message
+ *        amps unset-dria               a DRIA reflection without the energy accommodation coefficient: must stop
  *
  * Every check calls the model through Surface::ParticleInteractionProcessor() (the run-time selection of the model of
  * the species, Surface::Model::Set() or the runtime input block 'physics: gas_surface_interaction') with a particle of
@@ -40,6 +41,12 @@
  *                Mostaza Prieto et al. 2014); nu = 1, phi0 = 0, alpha = 0 is specular (exactly); nu = inf, phi0 = 90,
  *                alpha = 1 is the cosine law (<cos> = 2/3, <cos^2> = 1/2) at sqrt(4kTw/m); a beam that reaches below
  *                the surface re-emits only above it
+ *   dria         (studies/spacecraft_drag/notes/DRIA_DEFINITION.md) the diffuse moments above at the temperature
+ *                T_r = (1-alpha_E) m|v|^2/(3k) + alpha_E Tw (a computed here from T_r), for every species, alpha_E = 0,
+ *                0.5, 0.85 and 1 and two incident speeds (|v| = 2.30 a and 11.5 a); T_r against the closed-form beam
+ *                speed ratio sqrt(2kT_r/m)/|v| = sqrt(2/3 [1 + alpha_E (3kTw/(m|v|^2) - 1)]) (to 1e-13); alpha_E = 1
+ *                gives bit for bit the 'diffuse' velocities from the same random-number state; alpha_E = 0 runs
+ *                without a wall temperature; out-of-range coefficients are rejected
  *   adsorption   the particle is removed
  *   input        the block 'physics: gas_surface_interaction' installs a valid model and rejects invalid ones with a
  *                message (and installs nothing then)
@@ -284,8 +291,20 @@ int main(int argc,char **argv) {
     return 0;
   }
 
+  if (mode=="unset-dria") {
+    double v[3];
+
+    FromFrame(v,700.0,-400.0,-900.0);
+    Surface::Temperature::Isothremal::Temp=Tw;
+    Surface::Model::Set(-1,Surface::Model::DRIA);
+    Interact(0,v);
+    printf("ERROR: the DRIA reflection ran without the energy accommodation coefficient\n");
+    MPI_Finalize();
+    return 0;
+  }
+
   if (mode!="checks") {
-    printf("usage: %s [unset-wall-temperature|unset-parameter]\n",argv[0]);
+    printf("usage: %s [unset-wall-temperature|unset-parameter|unset-dria]\n",argv[0]);
     MPI_Finalize();
     return 2;
   }
@@ -786,6 +805,81 @@ int main(int argc,char **argv) {
     {error.clear(); bool ok=Surface::QuasiSpecularReflection::Schamberg::SetParameters(0,0.5,2.0,2.0,&error); Check((ok==false)&&(error.empty()==false),"schamberg-parameters","phi0 = 2 rad is rejected: %s",error.c_str());}
   }
 
+  //------------------------------------------------------------------------- DRIA
+  {
+    std::string error;
+    namespace DR=Surface::DRIA;
+    Surface::Model::Set(-1,Surface::Model::DRIA);
+    Surface::Temperature::Isothremal::Temp=Tw;
+
+    //the re-emitted velocities are the diffuse ones at T_r = (1-alpha) m|v|^2/(3k) + alpha Tw, computed here
+    const double alphas[4]={0.0,0.5,0.85,1.0},speedFactor[2]={1.0,5.0};
+
+    for (int s=0;s<PIC::nTotalSpecies;s++) for (double alpha : alphas) for (double f : speedFactor) {
+      const double mass=PIC::MolecularData::GetMass(s);
+      double v[3],v2;
+      char name[150];
+
+      for (int i=0;i<3;i++) v[i]=f*vin[s][i];
+      v2=Dot(v,v);
+
+      const double Tr=(1.0-alpha)*mass*v2/(3.0*Kbol)+alpha*Tw;
+      const double cr=MostProbableSpeed(s,Tr);
+
+      DR::SetEnergyAccommodationCoefficient(s,alpha,&error);
+      snprintf(name,sizeof(name),"dria[%s,alpha_E=%g,|v|=%.3g a]",PIC::MolecularData::GetChemSymbol(s),alpha,sqrt(v2)/aw[s]);
+
+      //the production re-emission temperature against the closed-form beam speed ratio (an algebraically different
+      //expression of the same law)
+      const double ratio=sqrt(2.0/3.0*(1.0+alpha*(3.0*Kbol*Tw/(mass*v2)-1.0)));
+      const double prod=sqrt(2.0*Kbol*DR::ReemissionTemperature(v2,alpha,Tw,s)/mass)/sqrt(v2);
+      Check(fabs(prod-ratio)<=1.0E-13*ratio,name,"sqrt(2kT_r/m)/|v| = %.15f, closed-form beam ratio sqrt(2/3 [1 + alpha (3kTw/(m v^2) - 1)]) = %.15f",prod,ratio);
+
+      cMoments m=Sample(s,v,N);
+      CheckDiffuseMoments(name,m,cr);
+    }
+
+    //alpha_E = 1 is the diffuse model bit for bit (T_r = Tw exactly, the same random numbers)
+    {
+      const long int nb=100000;
+      std::vector<double> diffuse(3*nb),dria(3*nb);
+      double v[3];
+
+      DR::SetEnergyAccommodationCoefficient(-1,1.0,&error);
+      for (int pass=0;pass<2;pass++) {
+        Surface::Model::Set(-1,(pass==0) ? Surface::Model::Diffuse : Surface::Model::DRIA);
+        rnd_seed(4711);
+        for (long int i=0;i<nb;i++) {
+          memcpy(v,vin[i%PIC::nTotalSpecies],sizeof(v));
+          Interact(i%PIC::nTotalSpecies,v);
+          memcpy(((pass==0) ? diffuse.data() : dria.data())+3*i,v,sizeof(v));
+        }
+      }
+
+      Check(memcmp(diffuse.data(),dria.data(),3*nb*sizeof(double))==0,"dria-limit-diffuse",
+          "alpha_E = 1 re-emits the same %ld velocities as 'diffuse' from the same random-number state (bitwise)",nb);
+      Surface::Model::Set(-1,Surface::Model::DRIA);
+    }
+
+    //alpha_E = 0 does not use the wall temperature: it runs with the wall temperature unset (0 K)
+    {
+      const double TwSaved=Surface::Temperature::Isothremal::Temp;
+      double v[3];
+
+      DR::SetEnergyAccommodationCoefficient(-1,0.0,&error);
+      Surface::Temperature::Isothremal::Temp=0.0;
+      memcpy(v,vin[0],sizeof(v));
+      int code=Interact(0,v);
+      Surface::Temperature::Isothremal::Temp=TwSaved;
+      Check((code==_PARTICLE_REJECTED_ON_THE_FACE_)&&(Dot(v,n)>0.0),"dria-alpha0-no-wall-temperature",
+          "alpha_E = 0 re-emits without a wall temperature (T_r = m|v|^2/(3k))");
+    }
+
+    {error.clear(); bool ok=DR::SetEnergyAccommodationCoefficient(0,1.5,&error); Check((ok==false)&&(error.empty()==false),"dria-parameters","alpha_E = 1.5 is rejected: %s",error.c_str());}
+    {error.clear(); bool ok=DR::SetEnergyAccommodationCoefficient(0,-0.1,&error); Check((ok==false)&&(error.empty()==false),"dria-parameters","alpha_E = -0.1 is rejected: %s",error.c_str());}
+    {error.clear(); bool ok=DR::SetEnergyAccommodationCoefficient(0,NAN,&error); Check((ok==false)&&(error.empty()==false),"dria-parameters","alpha_E = NaN is rejected: %s",error.c_str());}
+  }
+
   //------------------------------------------------------------------------- the runtime input block
   {
     std::string error;
@@ -825,6 +919,15 @@ int main(int argc,char **argv) {
         (Surface::QuasiSpecularReflection::Nocilla::NormalMomentumAccommodation[0]==0.6)&&(Surface::Temperature::Isothremal::Temp==280.0),
         "input","the Nocilla accommodation coefficients are accepted and installed%s%s",ok ? "" : ": ",error.c_str());
 
+    //the DRIA model with per-species energy accommodation coefficients
+    text="#begin physics: gas_surface_interaction\n  model = dria\n  wall_temperature_k = 310\n";
+    for (int s=0;s<PIC::nTotalSpecies;s++) text+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),"      energy_accommodation = "+std::to_string(0.8+0.05*s)+"\n");
+    text+="#end physics\n";
+    ok=ApplyBlock(text,&error);
+    installed=ok&&(Surface::Temperature::Isothremal::Temp==310.0);
+    for (int s=0;s<PIC::nTotalSpecies;s++) installed&=(Surface::Model::Selected[s]==Surface::Model::DRIA)&&(fabs(Surface::DRIA::EnergyAccommodationCoefficient[s]-(0.8+0.05*s))<1e-12);
+    Check(installed,"input","model 'dria': the wall temperature and the per-species energy_accommodation are installed%s%s",ok ? "" : ": ",error.c_str());
+
     //invalid blocks: each must be rejected with a message, and leave the installed state unchanged
     struct cCase {const char *what,*block,*expect;};
     std::string s1=std::string("    #begin species: ")+sp+"\n      accommodation = 0.5\n    #end species\n";
@@ -834,6 +937,13 @@ int main(int argc,char **argv) {
       nocillaHS+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),"      normal_momentum_accommodation = 0.6\n      tangential_momentum_accommodation = 0.7\n      energy_accommodation = 0.5\n");
       nocillaMixed+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),"      normal_momentum_accommodation = 0.6\n      tangential_momentum_accommodation = 0.7\n      energy_accommodation = 0.5\n"
           "      drift_speed_m_s = 1000\n      drift_angle_deg = 45\n      temperature_k = 600\n");
+    }
+
+    //DRIA blocks: every species, and the first one out of range
+    std::string driaAll,driaBad;
+    for (int s=0;s<PIC::nTotalSpecies;s++) {
+      driaAll+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),"      energy_accommodation = 0.85\n");
+      driaBad+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),(s==0) ? "      energy_accommodation = 1.2\n" : "      energy_accommodation = 0.85\n");
     }
 
     //every species has the accommodation coefficient, the first one out of range
@@ -853,6 +963,10 @@ int main(int argc,char **argv) {
       {"an unknown child block","#begin physics: gas_surface_interaction\n  model = specular\n  #begin wall\n    t = 1\n  #end wall\n#end physics\n"},
       {"Nocilla with both parameter sets","#begin physics: gas_surface_interaction\n  model = nocilla\n  wall_temperature_k = 300\n"+nocillaMixed+"#end physics\n"},
       {"Nocilla accommodation coefficients without the wall temperature","#begin physics: gas_surface_interaction\n  model = nocilla\n"+nocillaHS+"#end physics\n"},
+      {"DRIA without the wall temperature","#begin physics: gas_surface_interaction\n  model = dria\n"+driaAll+"#end physics\n"},
+      {"DRIA without energy_accommodation","#begin physics: gas_surface_interaction\n  model = dria\n  wall_temperature_k = 300\n#end physics\n"},
+      {"DRIA with an out-of-range energy_accommodation","#begin physics: gas_surface_interaction\n  model = dria\n  wall_temperature_k = 300\n"+driaBad+"#end physics\n"},
+      {"DRIA with a parameter of another model","#begin physics: gas_surface_interaction\n  model = dria\n  wall_temperature_k = 300\n"+s1+"#end physics\n"},
     };
 
     for (auto &b : bad) {

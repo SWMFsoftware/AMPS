@@ -2,7 +2,7 @@
 """Generate the flat-plate reference from the input and theoretical scattering laws.
 
 The module also holds the case catalogue of the benchmark: read_cases() checks that the runtime input
-defines exactly the 36 model and incidence cases. The analyzer srcOrbiter/tool/plot_plate_scattering.py
+defines exactly the 40 model and incidence cases (10 models x 4 angles). The analyzer srcOrbiter/tool/plot_plate_scattering.py
 uses it. The nightly test (MakefileTest/Table, test_flat-plate-scattering) starts each case directly as
 "mpiexec -n 4 ../amps -i ../flat-plate-scattering.in -case NAME" from run_test_flat-plate-scattering/NAME.
 """
@@ -25,7 +25,7 @@ QUANTILES = (0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99)
 
 INPUT_NAME = "flat-plate-scattering.in"
 MODELS = ("adsorption", "specular", "diffuse", "maxwell", "cll", "quasi-specular-cll",
-          "quasi-specular-nocilla", "quasi-specular-schamberg", "quasi-specular-nocilla-hs")
+          "quasi-specular-nocilla", "quasi-specular-schamberg", "quasi-specular-nocilla-hs", "dria")
 ANGLES = (0, 45, 75, 85)  # incidence from the inward normal [deg]; 85 is near-grazing
 
 

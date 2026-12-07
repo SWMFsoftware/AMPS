@@ -21,10 +21,15 @@ from plate_scattering_theory import diffuse, theory
 from sphere_drag_check import case_parameters
 LIMIT = 5.0
 FLOOR = 1e-10
+# The figures show the nine models of the plate-scattering paper (FIGURE_MODELS, with LABELS and PALETTE in the same
+# order). DRIA, added on 2026-12-07 for the spacecraft-drag study, is checked like every model but not drawn: a tenth
+# panel would change the paper's 3 x 3 figure.
+FIGURE_MODELS = MODELS[:9]
 LABELS = ("Adsorption", "Specular", "Diffuse", "Maxwell", "CLL", "Quasi-specular CLL",
           "Nocilla", "Schamberg", "Nocilla–HS")
 PALETTE = ("#121620", "#005d79", "#b14500", "#6737ab", "#177245", "#af5365",
            "#3977a9", "#6c4f30", "#777000")
+assert len(FIGURE_MODELS) == len(LABELS) == len(PALETTE), "every figure model needs a label and a colour"
 FRAME = np.array([[0.8, 0.48, 0.36], [-0.6, 0.64, 0.48], [0.0, -0.6, 0.8]])
 # The velocity figure shows probability densities of the 45-degree cases per unit of v/a, a = sqrt(2 k_B T_w/m),
 # averaged over bins DENSITY_BIN wide that cover DENSITY_RANGE. It is a picture of the data, not a check.
@@ -165,10 +170,10 @@ def analyze_case(root, case, input_path, reference=None, required_ranks=None):
                 continuous, cdfs, weight = observed[~at_atom], diffuse().cdf, alpha
             if weight > 0:
                 curves.extend(save_densities(case, continuous, cdfs, weight, samples))
-        if model in ("diffuse", "schamberg"):
+        if model in ("diffuse", "schamberg", "dria"):
             mu = observed[:, 0]/np.sqrt(speed2)
             grid = np.linspace(0., 1., 101)
-            if model == "diffuse":
+            if model in ("diffuse", "dria"):  # DRIA re-emits with the diffuse cosine law at any T_r
                 expected = grid**2
                 for q in QUANTILES:
                     mean_metric(metrics, case, f"diffuse_outgoing_cosine_cdf_{q:g}", mu<=math.sqrt(q), q)
@@ -237,7 +242,7 @@ def velocity_figure(output, curves):
         return tuple(alpha*c+(1-alpha)*u for c, u in zip(matplotlib.colors.to_rgb(color), under))
     fills = {k: over(c, (1.0, 1.0, 1.0)) for k, c in colors.items()}
     overlap = over(colors["tangential"], fills["normal"])
-    for ax, name, title in zip(panels.flat, MODELS, LABELS):
+    for ax, name, title in zip(panels.flat, FIGURE_MODELS, LABELS):
         ax.set_title(title, loc="left", fontsize=11, fontweight="bold")
         densities = {}
         for coordinate in colors:
@@ -297,10 +302,10 @@ def velocity_figure(output, curves):
 
 
 def force_figure(output, forces):
-    rows = {model: [row for row in forces if row["model"] == model] for model in MODELS}
+    rows = {model: [row for row in forces if row["model"] == model] for model in FIGURE_MODELS}
     fig, panels = plt.subplots(1, 2, figsize=(10.2, 4.6))
     for ax, key, title in zip(panels, ("pressure", "shear"), ("Normal pressure", "Tangential shear")):
-        for model, label, color in zip(MODELS, LABELS, PALETTE):
+        for model, label, color in zip(FIGURE_MODELS, LABELS, PALETTE):
             values = rows[model]
             x = [r["angle_deg"] for r in values]
             ax.plot(x, [r[f"{key}_ref_pa"] for r in values], lw=1.2, c=color, label=label)
