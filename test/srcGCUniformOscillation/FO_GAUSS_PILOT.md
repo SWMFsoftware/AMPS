@@ -155,3 +155,193 @@ normalized charge. Adding back the removed conservation mode reproduced
 all 54 original regional linear decisions. The original physical pilot
 still has 15 accepted corrections in 128 requests and remains SKIPPED for
 efficacy. [Compatibility control results](../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/p3/result.json)
+
+### Independent grid and particle-quadrature comparisons
+
+The fixed-budget comparison adds $h=1/4$ to the $h=1/2$ taper and
+runs Q1 and Q2 correction-off/on pairs at each spacing. The NORM box is
+$[0,8)^3$, the taper and perturbation have the same physical profiles,
+and the field timestep remains $1/8$ through $t=16$. Only electrons
+are eligible for relocation. The displacement cap remains $h/64$ on
+both meshes. Linear admission precedes that cap and can therefore expose
+support limitations separately from the size of an accepted relocation.
+
+Use the original six absolute allowances as the fixed numerical
+comparison thresholds on both meshes. They were set from OFF-only Q1/Q2
+differences at phases 0 and $1/16$, before those ON data were available.
+The new pairs replay the development phase $1/8$ for comparability.
+They do not establish a fresh held-out application result. Report the
+new OFF sensitivity at each spacing separately. Do not refit the
+allowances to those comparison runs. The cut coordinates are
+$x=0, 2.5, 3.5, 4.5, 5.5, 8$ at both spacings. They correspond
+to index cuts `[0,5,7,9,11,16]` and `[0,10,14,18,22,32]`.
+This holds the physical stratification fixed. The 5% relative ceiling,
+whole-event refusal and 128-event exposure criteria still apply.
+
+Compile two copies of the normal `test/fo-application-screen-norm`
+fixture with `BlockCells=8,8,8` and `BlockCells=16,16,16`,
+respectively. This keeps the same two physical blocks per axis while
+refining the cell spacing. Using the script for each copy preserves
+the ON/OFF load, true solver receipt, logs and replay arrays.
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/fo_gauss_support.py \
+  16 /path/to/build8/amps /path/to/build8/input/test/fo-application-screen-norm.input \
+  /path/to/frozen-budgets.json /path/to/new/run16
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/fo_gauss_support.py \
+  32 /path/to/build16/amps /path/to/build16/input/test/fo-application-screen-norm.input \
+  /path/to/frozen-budgets.json /path/to/new/run32
+```
+
+To parallelize independent arms on one mesh, make the output directory
+once and copy the frozen allowance file there as `frozen-budget.json`.
+Append one of `--case off-q1`, `--case on-q1`, `--case off-q2` or
+`--case on-q2` to each launch, with disjoint rank resources. Each case
+claims its own subdirectory before MPI starts. After all four exit, use
+`--summarize` instead of `--case` to check the build, deck and budget
+hashes and match the four receipts.
+
+The script also verifies the signed charge in each of the six recorded
+regions at nine pre-admission snapshots. It differentiates the CIC
+shape independently using the recorded positions and represented charges,
+confirms that each active derivative column sums to zero, and computes
+the mean request on each connected support component. Such a component's
+mean cannot be removed by relocating markers. The spatial support of
+that mode, the excluded rows and the actual linear refusal are retained
+separately. All of these are deterministic development measurements.
+
+All eight local cases on the `2102cd7` production solver completed 128
+steps each. Every field solve met the inherited $10^{-6}$ tolerance.
+
+| Mesh | Axial quadrature | Committed / resolved | Final $\lVert R_\gamma\rVert_V$, OFF → ON |
+|---|---|---:|---:|
+| 16³ | Q1 | 15 / 128 | 0.055328 → 0.0063304 |
+| 16³ | Q2 | 20 / 128 | 0.047093 → 0.020541 |
+| 32³ | Q1 | 2 / 128 | 0.092457 → 0.13037 |
+| 32³ | Q2 | 10 / 128 | 0.082385 → 0.044439 |
+
+All four efficacy results are SKIPPED because exposure required 64
+resolvable commits. Changing axial quadrature left the active fraction
+of the gap unchanged at each spacing. Refining the mesh reduced that
+fraction from one half to one quarter. The complete-box signed request
+was below $4\times10^{-16}$ in NORM charge at the captured steps, but
+the signed request on the active rows reached $1.09\times10^{-3}$. This
+imbalance accounts for the unsupported linear component.
+
+The refined Q1/Q2 arms had 43/10 refusals after linear admission.
+Every recorded trial endpoint for those events failed a regional
+materiality gate. At step 64 of refined Q1, the cap scaled the requested
+displacement to 0.66126 of its original length. The gap remainder rose
+from 1.04% of the request for the uncapped tangent to 33.19% for the
+first capped trial. An independent re-evaluation of the tangent at that
+scale agrees with the production endpoint re-deposit. The admissible
+displacement bound and the linear conservation constraint can therefore
+limit different events. [Results and reproduction](../../test_output/gc_pic/fo-gauss-support.zIWiLFAo/README.md)
+
+### Offline fit with a componentwise displacement bound
+
+The offline follow-up rebuilt all 36 captured tangent systems against the
+original request, cap and row masks. It fitted the displacement directly
+inside the componentwise $h/64$ box while minimizing the excess over the
+six volume-weighted regional allowances. Each candidate was scored with
+the original linear and nonlinear material tests, independent centre-CIC
+re-deposition and the production seven-length trial policy. The legacy
+global-scaling replay reproduced all 36 archived decisions.
+
+The box fit produced admissible directions in 25 frozen states, including
+all eight archived applied events and 17 archived linear refusals. It found
+none for the four archived fine-Q1 line-search refusals. Every one of the
+11 states with no admissible direction had a positive support-function
+separation for both the linear model and the true endpoint density. The
+uncapped charge invariant independently proves impossibility in both
+16³ step-16 states. For the fine-Q1 step-64 witness, the eligible gap
+centres form one transverse plane. The projected response permitted by
+the displacement cap is at most $2.44141\times10^{-4}$, while the minimum
+response allowed by the request and its budget is $3.47140\times10^{-4}$.
+The bound uses the periodic one-dimensional CIC hat along the plane normal
+and retains the actual archived charge and positions of every eligible
+marker. It requires no symmetry of the particle state.
+
+These counts characterize the archived states. The linked exposure test below
+advances each field/particle trajectory after every accepted displacement.
+[Offline method, controls and results](../../test_output/gc_pic/fo-gauss-bounded.iYYgKhl3/README.md)
+
+### Linked regional displacement pilot on the 16³ Q1 taper
+
+The optional test-driver flag `--box-direction` selects the fit for each new
+physical request after the production push and owner exchange. Use the
+periodic `fo-application-screen-norm` deck with eight cells per block per
+axis, electron relocation, the Q1 taper and phase2. Start each arm in its
+own empty directory with the same executable. The budget arguments below
+are the six frozen OFF-calibration values in domain and layer order.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 AMPS_SCREEN_CURRENT_ESTIMATOR=laboratory
+pilot=(--fo-gauss-pilot electron)
+case_args=(phase2 taper half-h)
+allow=(--calibrated 0.00023626671164484467 0.00010087400063393152 6.230632921575977e-05 3.9699264400072414e-05 0.00020343314177544776 9.490537512473233e-05)
+(cd off && mpiexec -n 4 --bind-to none "$exe" "${pilot[@]}" off "${case_args[@]}" --write-requests)
+(cd legacy && mpiexec -n 4 --bind-to none "$exe" "${pilot[@]}" on "${case_args[@]}" "${allow[@]}" --audit-linear)
+(cd box && mpiexec -n 4 --bind-to none "$exe" "${pilot[@]}" on "${case_args[@]}" "${allow[@]}" --audit-linear --box-direction)
+```
+
+Set `exe` to the absolute path to the linked binary. The mathematical
+unknown is $z_{pd}=\delta x_{pd}/(h_d/64)$ for each movable electron and
+coordinate. For each region $r$, the physical density norm has allowance
+$T_r=\min(T_{r,\mathrm{abs}},0.05\|\sqrt V b_r\|_2)$. The accelerated
+projected-gradient iteration minimizes
+$\frac12\sum_r[\max(0,\|(\sqrt V b-Az)_r\|_2/(0.98T_r)-1)]^2$
+with $A_{i,pd}=Q_p(\partial_d S_i)(h_d/64)/\sqrt V$ and $|z_{pd}|\le1$.
+The starting point is the componentwise clipped legacy least-squares
+direction. A region with zero radius produces a typed refusal. The driver
+retains the best in-box iterate over at most 600 iterations. Reaching the
+iteration cap does not certify that the request is unreachable.
+
+On return, AMPS checks the displacement count, bounds and finite values,
+forms the signed tangent density change from its own centre hats, then
+applies the ordinary linear and true endpoint allowance tests, geometric
+preflight, descent and post-commit re-deposition. Each field in
+`FO_GAUSS_BOX` describes the proposal before a line-search multiplier.
+`peak_fraction` is the largest $|\delta x_d|/h_d$ over unique owners,
+and `peak_budget_ratio` uses the original $T_r$. The force law, field
+solve, particle velocity and accepted momentum update follow the ordinary
+full-orbit timestep. Relocation can still change future dynamics by changing
+the next charge deposition, field and subsequent push.
+
+| 16³ Q1 arm | Resolved requests | Committed | Final $\|R_{1/2}\|_V$ | Final $\|R_\gamma\|_V$ |
+|---|---:|---:|---:|---:|
+| Correction off | — | 0 | 0.0553002 | 0.0553279 |
+| Legacy direction with global cap | 128 | 15 | 0.00626789 | 0.00633044 |
+| Regional fit inside componentwise box | 128 | 47 | 0.00157853 | 0.00160702 |
+
+The regional arm admitted 47 events (36.72%), 32 more than the legacy
+trajectory. It missed the original 64-commit exposure requirement by 17,
+so **efficacy remains SKIPPED**. All 81 refusals occurred at linear
+admission after 600 optimizer iterations. Six accepted candidates also
+used all 600 iterations. Across the 128 returned directions the maximum
+component magnitude was $0.005285h$, below the allowed $0.015625h$.
+These measurements associate the gain with the regional proposal; attributing
+it specifically to the component bound would require an independent control.
+
+An independent post-run test bounds the signed integral that can remain
+under the frozen regional allowances. Relocating an electron preserves its
+represented charge. When the active-row Jacobian columns sum to zero, a
+nonzero integral of the requested active charge must remain in the
+unresolved density. Cauchy–Schwarz bounds that integral for the domain and
+each nonoverlapping layer under its respective norm budget. The signed
+request exceeded the necessary bound for 80 of the 81 refused states on
+this trajectory. Increasing the number of tangent iterations cannot recover
+those 80 on their recorded states. The remaining refusal needs a stronger
+witness or a verified admissible direction. The reachable exposure on a
+different time evolution or a different physical loading is a separate
+question. [Signed-charge check](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/INDEPENDENT_DIRECTION.md)
+
+The final regional Gauss norm was 25.39% of the legacy norm and 2.90% of
+the correction-off norm. All 384 field solves met the frozen $10^{-6}$
+relative tolerance. The three trajectories retain represented weight 24 per
+species. The pulse is periodic and has no physical surface; these results
+measure numerical exposure and Gauss residuals on this fixture. Application
+transport and collection claims still require separate error budgets and
+paired bounded runs. [Test contract](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/TEST_CARD.md) · [Build and reproduction](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/BUILD.md) · [Independent scoring](../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/SCORES.md)

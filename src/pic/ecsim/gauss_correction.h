@@ -61,6 +61,16 @@ struct LinearAudit {
   const PeriodicGauss::Solution& solution;
 };
 inline void (*observeLinearAudit)(const LinearAudit&)=nullptr;
+// Optional experiment hook between the converged tangent fit and the existing
+// whole-event admission. A proposal may replace only the owner displacements
+// of the movable species. The solver reconstructs their tangent image before
+// geometry, true CIC re-deposition,
+// descent, particle exchange and post-commit checks still run in CorrectSnapshot.
+// `b` is zero on excluded rows. Region lists may overlap (domain and layers).
+// The registered function is collective, including ranks owning no movers.
+struct Region {std::vector<int> centres; double budget; std::string name;};
+inline bool (*proposeDirection)(const std::vector<PeriodicGauss::Row>&,const Field&,
+    const std::vector<Region>&,const Vec&,double,std::vector<Vec>&)=nullptr;
 bool Enabled();
 void Configure(const Settings& settings);
 void InitializeHistory();            // fresh launch, after particle loading

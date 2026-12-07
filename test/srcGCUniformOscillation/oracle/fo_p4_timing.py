@@ -56,6 +56,25 @@ def values(log, tag, nkeys, width, expected):
     return records
 
 
+def verify_profile_path(path, log, layout, plan):
+    check(sha(path/'solver.in') == plan['solver_sha256'], 'different runtime solver input')
+    # Read Linux affinity independently of the launcher's plan. A layout
+    # specifies one hardware CPU per rank in global MPI rank order.
+    for rank, slot in enumerate(layout['placement']):
+        row = json.loads((path/f'rank-{rank}.json').read_text())
+        check(row['rank'] == rank and len(row['cpus']) == 1
+              and f"{row['host']}:{row['cpus'][0]}" == slot, 'different recorded rank binding')
+    # Identical input files are insufficient if a driver silently ignores
+    # the cap and restarts. Verify the settings AMPS actually applied.
+    pattern = re.compile(r'ECSIM linear solver settings \(non-default\): Tol=([\deE+.-]+) \([^)]*\), '
+                         r'MaxIterPerCall=(\d+) \([^)]*\), MaxRestarts=(\d+), '
+                         r'Preconditioner=(\w+), ResidualPolicy=(\w+)')
+    budgets = [match.groups() for line in log for match in pattern.finditer(line)]
+    check(len(budgets) == 1 and float(budgets[0][0]) == SOLVE_LIMIT
+          and budgets[0][1:] == ('200', '3', 'BlockJacobiMass', 'Error'),
+          'missing or different applied linear solver settings')
+
+
 def score_run(path, arm, layout, plan):
     manifest = json.loads((path/'run.json').read_text())
     check(manifest['returncode'] == 0 and manifest['mpi_tracing'] is False,
@@ -78,6 +97,8 @@ def score_run(path, arm, layout, plan):
               'time_step_mode':'single-global', 'ecsim_assembly':'NEW', 'unit_system':'NORM',
               'relativistic_push':False, 'coupler':'off', 'spatial_filter':'off'}
     log = stdout.read_text().splitlines()
+    if plan.get('campaign') in ('local-smoke', 'cluster-v1'):
+        verify_profile_path(path, log, layout, plan)
     path_receipts = [json.loads(line.split(' ', 1)[1]) for line in log if line.startswith('ECSIM_SOLVER_CONFIG_V1 ')]
     check(len(path_receipts) == 1 and all(path_receipts[0].get(k) == v for k, v in wanted.items()),
           'missing or different production solver selection')
@@ -144,6 +165,34 @@ def compare(baseline, cached):
                 max_residual=max(baseline['max_residual'], cached['max_residual']))
 
 
+def score_local_smoke(root):
+    """Check one real AB pair from a shared local workstation.
+
+    The launch and physical receipts meet the same requirements as one
+    pair in a qualification campaign. There is no independent replication
+    or exclusive allocation, so even clean receipts yield no speedup.
+    """
+    plan = json.loads((root/'plan.json').read_text())
+    keys = plan['executables']
+    layout = plan['layout']
+    check(plan.get('campaign') == 'local-smoke' and plan.get('pairs') == 1,
+          'expected a local-smoke plan with one pair')
+    check(set(keys) == set(ARMS) and all(digest(x) for x in keys.values())
+          and len(set(keys.values())) == 2 and digest(plan['input_sha256'])
+          and digest(plan['solver_sha256']), 'unfrozen executable or input identity')
+    check(plan['estimator'] in ('local-smoothed', 'support-normalized'), 'unsupported timed estimator')
+    placement = layout['placement']
+    check(layout['allocation'] and isinstance(placement, list) and placement
+          and all(isinstance(core, str) and core for core in placement) and len(set(placement)) == len(placement),
+          'invalid frozen allocation or placement')
+
+    baseline, cached = (score_run(root/arm, arm, layout, plan) for arm in ARMS)
+    check(baseline['interval'][1] <= cached['interval'][0], 'overlapping arms or incorrect AB execution order')
+    result = compare(baseline, cached)
+    return dict(status='PASS', numerical_checks='PASS', numerical=result,
+                profile_records_per_arm=STEPS, performance_status='SKIPPED')
+
+
 def interval(pairs):
     # Compute one fractional time saving per pair of launches, neither a
     # ratio of unrelated batch means nor a confidence interval over timesteps
@@ -157,6 +206,9 @@ def interval(pairs):
 
 def score(root):
     plan = json.loads((root/'plan.json').read_text())
+    check(plan.get('campaign') != 'local-smoke', 'local receipt pairs require --local-smoke')
+    if plan.get('campaign') == 'cluster-v1':
+        check(digest(plan.get('solver_sha256')), 'unfrozen runtime solver input')
     keys = plan['executables']
     check(set(keys) == set(ARMS) and all(digest(x) for x in keys.values())
           and len(set(keys.values())) == 2 and digest(plan['input_sha256']), 'unfrozen executable or input identity')
@@ -208,9 +260,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('campaign', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--local-smoke', action='store_true', help='validate one recorded AB pair without scoring speedup')
     args = parser.parse_args()
     try:
-        result = score(args.campaign)
+        result = score_local_smoke(args.campaign) if args.local_smoke else score(args.campaign)
     except NumericalMismatch as error:
         result = dict(status='FAIL', numerical_checks='FAIL', reason=str(error))
     except (OSError, ValueError, KeyError, TypeError) as error:

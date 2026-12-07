@@ -113,6 +113,24 @@ def fields(lines, tag):
             yield dict(re.findall(r'(\w+)=([^ ]+)', line))
 
 
+def moment_rows(lines):
+    """Read both species from the repeated ux, uy, uz and variance columns."""
+    tag = 'FO_GAUSS_PILOT_MOMENTS '
+    columns = ('ux', 'uy', 'uz', 'variance')
+    expected = ['step', 'Rhalf', 'Rgamma', 's0_W', *columns, 's1_W', *columns]
+    names = ['step', 'Rhalf', 'Rgamma', 's0_W', *('s0_'+c for c in columns),
+             's1_W', *('s1_'+c for c in columns)]
+    for line in lines:
+        if line.startswith(tag):
+            tokens = [token.split('=', 1) for token in line[len(tag):].split()]
+            if any(len(item) != 2 for item in tokens) or [k for k, v in tokens] != expected:
+                raise ValueError('incomplete or misordered species moment columns')
+            values = [float(v) for k, v in tokens]
+            if not np.isfinite(values).all():
+                raise ValueError('nonfinite species moment or Gauss norm')
+            yield dict(zip(names, values))
+
+
 def history(lines):
     events = list(fields(lines, 'FO_GAUSS_EVENT'))
     counts = Counter(e['status'] for e in events)

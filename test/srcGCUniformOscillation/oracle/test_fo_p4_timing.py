@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 from application_screen import sha
 from fo_p4_timing import NumericalMismatch, score
+from run_fo_p4_cluster import assemble
+from run_fo_p4_local_smoke import SOLVER as RUNTIME_SOLVER
 
 
 PACKET = ('AS_PERIODIC_1 moving 45 1 32 101 0.015239900142573676 0.006095960057029471 '
@@ -65,6 +67,32 @@ class PerformanceGateTest(unittest.TestCase):
 
     def arm(self):
         return self.root/'target/pair-01/cached'
+
+    def populate_cluster(self):
+        self.populate()
+        full_plan = self.root/'plan.json'
+        plan = json.loads(full_plan.read_text())
+        full_plan.unlink()
+        plan.pop('layouts')
+        applied = ('ECSIM linear solver settings (non-default): Tol=1e-12 (runtime), '
+                   'MaxIterPerCall=200 (runtime), MaxRestarts=3, Preconditioner=BlockJacobiMass, '
+                   'ResidualPolicy=Error\n')
+        for name, layout in self.layouts.items():
+            for pair in (self.root/name).iterdir():
+                # The assembler's completion witness is independent of
+                # the scorer, which still reads every raw receipt.
+                self.write(pair/'numerical.json', {})
+                for path in (pair/'baseline', pair/'cached'):
+                    (path/'solver.in').write_text(RUNTIME_SOLVER)
+                    for rank, slot in enumerate(layout['placement']):
+                        host, cpu = slot.split(':')
+                        self.write(path/f'rank-{rank}.json', dict(host=host, cpus=[int(cpu)], rank=rank))
+                    log, manifest = path/'stdout.log', path/'run.json'
+                    with log.open('a') as stream:
+                        stream.write(applied)
+                    self.write(manifest, dict(json.loads(manifest.read_text()), stdout_sha256=sha(log)))
+            self.write(self.root/name/'layout-plan.json', dict(plan, layout=layout, campaign='cluster-v1',
+                       solver_sha256=sha(self.arm()/'solver.in'), source_revision='f'*40))
 
     @staticmethod
     def write(path, data):
@@ -139,6 +167,40 @@ class PerformanceGateTest(unittest.TestCase):
         self.assertEqual(result['status'], 'INCONCLUSIVE')
         self.assertLess(result['timing']['target']['lower95'], .05)
         self.assertGreater(result['timing']['target']['upper95'], .05)
+
+    def test_cluster_assembles_and_scores_both_layouts(self):
+        self.populate_cluster()
+        assemble(self.root)
+        self.assertEqual(score(self.root)['status'], 'PASS')
+
+    def test_cluster_assembly_requires_every_pair(self):
+        self.populate_cluster()
+        (self.root/'small/pair-05/numerical.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'small pair 5 did not complete'):
+            assemble(self.root)
+
+    def test_cluster_assembly_refuses_mixed_layout_inputs(self):
+        self.populate_cluster()
+        plan = self.root/'small/layout-plan.json'
+        self.write(plan, dict(json.loads(plan.read_text()), estimator='support-normalized'))
+        with self.assertRaisesRegex(ValueError, 'layouts differ'):
+            assemble(self.root)
+
+    def test_cluster_checks_actual_rank_binding(self):
+        self.populate_cluster()
+        assemble(self.root)
+        self.write(self.arm()/'rank-0.json', dict(host='n1', cpus=[1], rank=0))
+        with patch('fo_p4_timing.interval', side_effect=AssertionError('timing must not run')):
+            with self.assertRaisesRegex(ValueError, 'different recorded rank binding'):
+                score(self.root)
+
+    def test_cluster_checks_applied_solver_defaults(self):
+        self.populate_cluster()
+        assemble(self.root)
+        self.change_log('MaxRestarts=3', 'MaxRestarts=0')
+        with patch('fo_p4_timing.interval', side_effect=AssertionError('timing must not run')):
+            with self.assertRaisesRegex(ValueError, 'different applied linear solver settings'):
+                score(self.root)
 
 
 if __name__ == '__main__':

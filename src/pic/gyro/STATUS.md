@@ -220,6 +220,120 @@ work prevent a speedup result. The real archived numerical receipt also
 passed schema and residual checks with manufactured profile records used
 only for parsing. No cluster timing verdict was evaluated. [Timing contract](../../../test/srcGCUniformOscillation/FO_P4_TIMING.md) · [Scorer tests](../../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/p4/unit-final.log)
 
+### Local compact-interface, Gauss and timing trials · 7 December 2026
+
+The offline AMR fit varied curl coefficients within two and three fine
+tiles of the fixed 2:1 interface. Both fits preserved the weighted
+field-work identity and reproduced the uniform mesh operator. Both
+failed the `2e-13` divergence and affine-action limits. The three-tile
+fit reduced the maximum magnetic and electric divergence defects to
+`1.128e-3` and `3.265e-3`, while worsening both smooth-field curl
+comparisons. The least-squares solves reached their iteration cap. The
+results reject the fitted stencils, and linked AMR remains SKIPPED.
+[Compact AMR test and reproduction](../../../test/srcGCUniformOscillation/FO_AMR_MAXWELL_OPERATORS.md)
+
+The P4 local timing workflow passed with genuine 32-step profile
+records from each of two matched four-rank builds. Across 64 solves the
+largest independently bounded relative residual was `9.867e-13`
+against `1e-12`. The maximum paired temperature and drift differences
+were `4.45e-14` and `3.17e-15` percentage points. Signed work differed
+by at most `8.14e-20` in normalized units. A missing step from a copy of
+the real receipt scored ERROR, and all nine existing scorer controls
+passed. Cluster performance remains SKIPPED. [Local timing result](../../../test_output/gc_pic/fo-p4-local-receipts.xF8cBvuY/local-result-verified.json) · [Timing workflow](../../../test/srcGCUniformOscillation/FO_P4_TIMING.md)
+
+The four-rank periodic Gauss trial ran all eight 128-step trajectories
+at fixed timestep and physical taper with the original regional
+allowances. The largest reported electric solve residual across 1,024
+solves was `9.984e-7`, within the fixture's `1e-6` tolerance. The
+single/split axial rules gave 15/20 commits on `16³` and 2/10 on `32³`,
+each out of 128 resolved requests. All four efficacy verdicts remain
+SKIPPED because 64 commits are required. Splitting axial quadrature
+left the gap support counts at `256/512` and `1024/4096` on the two
+meshes, respectively. On the fine mesh, 43 single-rule events and 10
+split-rule events passed linear admission and then failed endpoint
+admission. The independent step-64 re-deposit reproduced the capped
+endpoint gap remainder of `1.213e-4` in the volume-weighted density
+norm. It was 33.2% of the gap request, up from 1.04% before applying
+the displacement cap. The linked fixture build used an enumerated,
+hashed overlay of existing diagnostic headers absent from `2102cd7`.
+[Gauss grid and quadrature results](../../../test_output/gc_pic/fo-gauss-support.zIWiLFAo/results.json) · [Pilot settings](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md#independent-grid-and-particle-quadrature-comparisons)
+
+### Constrained Gauss replay and compatible AMR transfer · 7 December 2026
+
+The regional Gauss fit imposed the existing per-coordinate `h/64`
+displacement cap directly and retained every regional allowance. It
+replayed 36 archived pre-admission states. The earlier direction passed
+the production admission and endpoint policy on eight states. The new
+direction passed on 25, including 17 earlier linear refusals, with
+independent endpoint re-deposition. A support-function bound certified
+that the other 11 states cannot meet the same limits within the same
+displacement box, even allowing the CIC knot crossings. Two coarse
+states also failed the active-charge compatibility condition without
+the cap. These are fixed-state results. The linked 128-event efficacy
+gate remains SKIPPED. [Bounded Gauss replay and reproduction](../../../test_output/gc_pic/fo-gauss-bounded.iYYgKhl3/README.md)
+
+The fixed 2:1 AMR prototype uses edge-integral electric and face-flux
+magnetic unknowns with compatible hanging transfers. All 10 offline
+checks passed on the uniform and mixed face, edge and corner cases.
+The transfer commutators and magnetic divergence of curl were exactly
+zero. The largest electric divergence defect and relative work defect
+were `1.39e-15` and `3.03e-15`. Halving the spacing reduced the smooth
+Faraday error from 2.660% to 0.804% and the projected Ampère error from
+1.619% to 0.403%. Equivalent rational integration resolved an initial
+roundoff miss in the finer constant-field control. The prototype's
+field storage differs from native ECSIM. Linked wave and particle
+crossing checks remain SKIPPED. [AMR prototype and verified receipt](../../../test_output/gc_pic/fo-amr-transfer.mAJKd6CQ/README.md)
+
+The refreshed P4 handoff includes pinned source exports, a tested private
+build script, the frozen input, the site MPI recorder and the formal
+scorer. Both arms rebuilt cleanly and the extracted recorder passed a
+genuine four-rank, 32-step-per-arm smoke pair. All 64 independent solve
+residuals met `1e-12`, with a maximum of `9.867e-13`. The recorder's
+affinity check rejected an altered rank receipt, and all 14 software
+controls passed. Cluster performance remains SKIPPED. [P4 transfer archive](../../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/ecs-p4-cluster-handoff.2102cd7.tar.gz) · [Local verification](../../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/README.md)
+
+### Linked regional Gauss correction and standalone AMR vacuum propagation · 7 December 2026
+
+Three four-rank, 128-step trajectories used the same linked full-orbit
+executable, $16^3$ periodic taper, electron load, and field timestep.
+With correction off, the final volume norm of the Gauss residual
+$R_\gamma$ was 0.0553279. The existing least-squares direction accepted
+15 of 128 resolved requests and gave 0.00633044. The opt-in regional
+direction accepted 47 and gave 0.00160702. Both enabled arms used the
+same six absolute allowances, 5% relative ceilings, $h/64$ displacement
+cap and true endpoint tests. Both missed the 64-commit exposure gate.
+**P3 efficacy remains SKIPPED.** All 384 field solves met the $10^{-6}$
+relative tolerance. Independent scoring recovered both species' moments
+from the original logs and checked every regional decision. An older
+summary reader had retained only the second species' velocity fields
+under the repeated column names. [Pilot and commands](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md) · [Three-arm scores](../../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/linked-scores-final.json)
+
+For 80 of the 81 regional refusals the signed charge requested on the
+active cells exceeded what could remain within the regional error
+allowances. A tangent displacement conserves signed charge across these
+cells. This rules out linear admission for any direction on those
+recorded states, even without the cap. Step 99 remains undecided by
+this bound. All nine sampled directions per arm reproduced their
+independent centre-CIC derivatives and regional trial re-deposits.
+[Compatibility bound and MPI controls](../../../test_output/gc_pic/fo-gauss-linked-box.SpDSxuvt/INDEPENDENT_DIRECTION.md)
+
+The standalone AMR test sent normally and obliquely incident vacuum
+packets with both transverse polarizations across a fixed planar 2:1
+interface. The 20 trajectories span mixed and uniform meshes and an
+independent timestep halving. Ten numerical checks passed. The
+reflection uncertainty check failed. The largest matched reflected
+amplitude was 0.524% of the incident amplitude (upper-rounded), below
+the 1% screen. The normal-incidence estimate changed by over 0.40
+percentage points under grid refinement and the oblique uniform-grid
+return window already contained 1.69–1.81% of the incident signal.
+Both exceed the 0.2% allowance for establishing reflection accuracy.
+The fine-grid transmitted packet passed the phase and amplitude
+limits. Across all trajectories the largest relative energy drift was
+$1.19\times10^{-13}$ and the normalized electric and magnetic divergence
+residuals stayed below $2.5\times10^{-14}$ and $3.5\times10^{-15}$.
+Linked ECSIM AMR propagation and particle crossing remain SKIPPED.
+[Vacuum-wave contract](../../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/card.md) · [Results and individual controls](../../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/result.json)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.

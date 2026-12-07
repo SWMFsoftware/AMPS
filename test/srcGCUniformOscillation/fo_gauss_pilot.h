@@ -2,6 +2,7 @@
 #include "ecsim/gauss_admission.h"
 #include "ecsim/gauss_correction.h"
 #include "ecsim/magnetic_diffusion.h"
+#include "fo_gauss_box_direction.h"
 #include <cstdint>
 #include <fstream>
 
@@ -17,7 +18,10 @@ namespace Admission=FS::GaussAdmission;
 inline Admission::Pilot coverage;
 inline std::map<std::string,int> outcomes;
 inline double maxRequest=0.,maxError=0.;
-inline constexpr std::array<int,6> TaperCuts{0,5,7,9,11,16};
+// Stratum edges in half-length units. Both the 16^3 and 32^3 mesh
+// put cell faces at these positions, so changing h does not move a
+// physical stratum or count a cut cell in two budgets.
+inline constexpr std::array<int,6> TaperCutsInHalfUnits{0,5,7,9,11,16};
 inline constexpr std::array<const char*,5> TaperStrata{
     "left-bulk","left-flank","central-gap","right-flank","right-bulk"};
 inline std::ofstream linearCentres,linearMarkers;
@@ -123,34 +127,43 @@ inline void Moments(int cycle,bool saveRequest,std::ofstream& request,double eta
 inline int Run(int argc,char** argv) {
   PIC::InitMPI();
   Check((argc==5 || argc>=7) && periodicScreen,
-        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right [--audit-linear]]]");
+        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h|quarter-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right [--audit-linear] [--double-axial-quadrature] [--box-direction]]]");
   const std::string which=argv[2],mode=argv[3],phase=argv[4];
   Check((which=="electron" || which=="ion") && (mode=="on" || mode=="off") &&
         (phase=="phase0" || phase=="phase1" || phase=="phase2"),"unknown pilot setting");
   const std::string density=argc>=7 ? argv[5] : "uniform";
   const std::string refinement=argc>=7 ? argv[6] : "base";
   Check((density=="uniform" || density=="taper") &&
-        (refinement=="base" || refinement=="half-dt" || refinement=="half-h"),"unknown pilot refinement");
-  const int n=refinement=="half-h" ? 16 : 8;
+        (refinement=="base" || refinement=="half-dt" || refinement=="half-h" ||
+         refinement=="quarter-h"),"unknown pilot refinement");
+  const int n=refinement=="quarter-h" ? 32 : refinement=="half-h" ? 16 : 8;
   const double spacing=8./n, interval=refinement=="half-dt" ? .0625 : .125;
   const int physicalSteps=refinement=="half-dt" ? 256 : 128;
   const bool enabled=mode=="on";
-  bool saveRequest=false,auditLinear=false;
+  bool saveRequest=false,auditLinear=false,boxDirection=false;
   int quadrature=1;
   Correction::Settings cfg;
   if (argc>7) {
-    Check(density=="taper" && n==16,"pilot: calibrated diagnostics require the 16^3 taper");
+    Check(density=="taper" && (n==16 || n==32),"pilot: calibrated diagnostics require the 16^3 or 32^3 taper");
     const std::string option=argv[7];
     if (!enabled && option=="--write-requests") {
       saveRequest=true;
       Check(argc==8 || (argc==9 && std::string(argv[8])=="--double-axial-quadrature"),
           "pilot: invalid OFF calibration arguments");
       quadrature=argc==9 ? 2 : 1;
-      Check(quadrature==1 || phase!="phase2","pilot: phase2 is reserved for the matched exposure pair");
     } else {
-      auditLinear=argc==15 && std::string(argv[14])=="--audit-linear";
-      Check(enabled && phase=="phase2" && option=="--calibrated" && (argc==14 || auditLinear),
+      Check(enabled && phase=="phase2" && option=="--calibrated" && argc>=14 && argc<=17,
           "pilot: invalid calibrated exposure arguments");
+      // Use the same particle quadrature in the correction-off and
+      // correction-on arms. The phase still separates the exposed runs
+      // from the phases used to set the absolute refusal allowances.
+      for (int argument=14;argument<argc;++argument) {
+        const std::string flag=argv[argument];
+        if (flag=="--audit-linear" && !auditLinear) auditLinear=true;
+        else if (flag=="--box-direction" && !boxDirection) boxDirection=true;
+        else if (flag=="--double-axial-quadrature" && quadrature==1) quadrature=2;
+        else Check(false,"pilot: unknown or repeated calibrated option");
+      }
       auto budget=[](const char* argument) {
         char* end=nullptr;
         const double value=std::strtod(argument,&end);
@@ -160,13 +173,17 @@ inline int Run(int argc,char** argv) {
       };
       cfg.calibratedPilot=true;
       cfg.absoluteUnsupported=budget(argv[8]);
+      const int cellsPerHalfUnit=n/16;
       for (size_t r=0;r<TaperStrata.size();++r)
-        cfg.strata.push_back({TaperStrata[r],{TaperCuts[r],0,0},{TaperCuts[r+1],n,n},budget(argv[9+r])});
+        cfg.strata.push_back({TaperStrata[r],{cellsPerHalfUnit*TaperCutsInHalfUnits[r],0,0},
+            {cellsPerHalfUnit*TaperCutsInHalfUnits[r+1],n,n},budget(argv[9+r])});
     }
   }
   // The periodic AMPS mesh adds one image block at either end. Four
   // physical blocks plus two image blocks cannot tile the dyadic root.
-  // Double cells per block at h/2 to preserve the physical box exactly.
+  // Scale cells per block with the resolution to preserve the physical box
+  // and the periodic image topology exactly. The time step is unchanged
+  // for spatial refinement, and the displacement cap remains 1/64 cell.
   const int perBlock=n/2;
   Check(blockCells==Index{perBlock,perBlock,perBlock},"pilot: compile two physical blocks per dimension");
   Check(!FS::MagneticDiffusion::Enabled(),"pilot: expected magnetic diffusion off");
@@ -204,6 +221,7 @@ inline int Run(int argc,char** argv) {
     }
   });
   if (enabled) {
+    if(boxDirection) Correction::proposeDirection=FullOrbitGaussBox::Propose;
     Correction::Configure(cfg); Correction::InitializeHistory(); Correction::observeEvent=Observe;
   } else { FS::ComputeNetCharge(false); FS::UpdateOldNetCharge(); }
   if (auditLinear) {
@@ -251,6 +269,7 @@ inline int Run(int argc,char** argv) {
        which.c_str(),mode.c_str(),phase.c_str(),PIC::nTotalThreads,physicalSteps,coverage.scheduled,coverage.requested,coverage.accepted,maxRequest,maxError,
        !enabled ? "control" : qualified ? "met" : "insufficient");
     std::printf("FO_GAUSS_REFINEMENT density=%s mesh=%d spacing=%.17g dt=%.17g cadence=.125 duration=16\n",density.c_str(),n,h,dt);
+    std::printf("FO_GAUSS_PILOT_LOADING axial_quadrature=%d block_cells=%d\n",quadrature,perBlock);
     const auto& report=FS::LinearSolverReport;
     std::printf("FO_GAUSS_PILOT_SOLVES solves=%ld cap=%d tolerance=%.17g relative_residual=%.17g not_converged=%ld nonfinite=%ld\n",
         report.nSolves,report.MaxIterPerCall,report.Tol,report.MaxRelativeResidual,report.nNotConverged,report.nNonFinite);

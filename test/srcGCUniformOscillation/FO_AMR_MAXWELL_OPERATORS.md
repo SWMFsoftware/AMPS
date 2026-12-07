@@ -37,3 +37,236 @@ OPENBLAS_NUM_THREADS=2 /usr/bin/python3 -B \
 In the fixed geometry, the original magnetic defects affected 54 face, 36 edge and eight corner nodes. The electric defects affected 240 face, 144 edge and 64 corner leaves. All rows classified as away from the interface were exact. The two-sided reference reduced the maximum magnetic and electric defects to $3.18\times10^{-15}$ and $1.68\times10^{-15}$ in inverse squared normalized length, with a work mismatch of $1.34\times10^{-14}$ in the deterministic vector control. The uniform curl changed by at most $2.78\times10^{-16}$ per entry. A magnetic-only projection left the electric defect at 0.949.
 
 The projection changed roughly 5.69 million entries farther than two coarse cell widths from their row centres, out of 7.08 million changed entries on this mesh. Removing the distant changes restored magnetic and electric defects of 0.0659 and 0.0343. The change to the curl of the smooth transverse test fields was 0.60% and 6.42% of the continuum curl norm for the axial and oblique modes. These are diagnostic field changes. The projection supplies a compatibility reference for future local interface work. [Projection, localization and truncation results](../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/amr/result.json)
+
+## Compact interface coefficient trial
+
+The trial fits the curl coefficients directly within a fixed neighbourhood. It uses the same two rank-layout receipts, hanging-node prolongation, energy metrics and divergence maps as the dense reference. In each arm the magnetic row centre must lie within the given periodic Chebyshev radius of a level-jump vertex. Each changed coefficient must also connect that centre to an independent electric corner within that radius. The two arms use two and three finest tiles, or one and one and a half coarse cell widths. The fit includes every field-component pair and retains the original coefficients outside this support. It assembles the constraints globally on this frozen geometry. The resulting matrices have compact actions, while coefficient construction for arbitrary patches remains open.
+
+For each support the fit assembles linear equations for
+
+\[
+D_B(C_P+\Delta C)=0,\qquad
+D_EG_E^{-1}(C_P+\Delta C)^T V_B=0.
+\]
+
+Both the Faraday and weighted-adjoint Ampère curls must also annihilate constants and return $\hat e_d\times\hat e_j$ for the affine input $x_d\hat e_j$. Each row uses a locally unwrapped coordinate offset to represent that input on the periodic geometry. The fit uses column-equilibrated sparse least squares. The scorer reconstructs the actual sparse operators and checks the two identities, the constant and affine moments, and field work with the existing $2\times10^{-13}$ arithmetic criterion. It reports separate defects for interface face, edge and corner rows and rows away from those geometric features. Smooth analytic modes give curl-error measurements for the trial. The linked wave gate has its own propagation and reflection criteria.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/fo_amr_local_curl.py \
+  /path/to/one-rank/mesh-levels.txt /path/to/four-rank/mesh-levels.txt \
+  /path/to/new/compact.json
+```
+
+A completed fit writes its receipt and returns exit 1 if either candidate misses the arithmetic criterion. Use `--radius 2` or `--radius 3` to run the fits in separate processes. The uniform control has an empty change support and exercises the original uniform curl and its adjoint. At the iteration cap, the fit gives the measured residual of that candidate. An infeasibility claim requires independent certification.
+
+Both compact trials failed. The uniform control reproduced the original matrix exactly and passed both identities, the constant and affine checks, and the weighted work check.
+
+| Stencil | Nonzero curl entries | Magnetic / electric divergence maxima | Faraday / Ampère constant defects | Faraday / Ampère affine defects | Work defect |
+|---|---:|---:|---:|---:|---:|
+| Native refined witness | 46,080 | 0.08333 / 0.94896 | 0 / $5.55\times10^{-16}$ | 0 / 0.06667 | $5.55\times10^{-15}$ |
+| Radius two | 186,480 | 0.01721 / 0.03739 | 0.02029 / 0.05946 | 0.09868 / 0.02892 | $4.00\times10^{-15}$ |
+| Radius three | 796,200 | 0.001128 / 0.003265 | 0.000679 / 0.000540 | 0.000948 / 0.000507 | $2.66\times10^{-15}$ |
+
+The radius-three band covers 952 of 960 leaves on this particular periodic mesh. Both candidates left divergence defects at faces, edges and corners and introduced defects on rows whose geometry is classified as away from the interface. The relative curl errors of the analytic axial and oblique fields were 3.78% and 26.75% with the native refined witness, 8.42% and 32.98% at radius two, and 8.50% and 36.04% at radius three. Both compact fits preserved the adjoint work identity and degraded the smooth consistency checks. Both trials reached the 1,600 iteration cap. The existing prolongation, energy metrics and divergence definitions were held fixed. The linked AMR wave and particle gates remain SKIPPED. [Trial card](../../test_output/gc_pic/fo-amr-local-stencil.EKe8hFSr/card.md) · [Radius two](../../test_output/gc_pic/fo-amr-local-stencil.EKe8hFSr/radius-2-final.json) · [Radius three](../../test_output/gc_pic/fo-amr-local-stencil.EKe8hFSr/radius-3-final.json)
+
+For the original packed system $A\delta=b$, a dual vector $y$ gives a diagnostic coefficient bound. A fit meeting the maximum equation residual $\epsilon$ must have $\|\delta\|_\infty\|A^T y\|_1\ge |y^Tb|-\epsilon\|y\|_1$. Using the attained residual as $y$, the radius-two double-precision estimate was about 72.3 for $\|\delta\|_\infty$, compared with 1.125 for the largest original coefficient. For radius three it fell to 0.071, below the fitted change of 0.843. The estimates apply to these systems and dual vectors. A claim for a different metric, divergence pair or support requires its own analysis.
+
+## Tensor-product edge and face transfer prototype
+
+The prototype uses electric line integrals on oriented edges and magnetic
+fluxes through oriented faces. The associated scalar unknowns are point
+values and volume integrals. Each hexahedral leaf has quadratic nodal
+polynomials in one-dimensional factors and linear integral polynomials.
+For example, the x component of the edge basis has degrees `(1,2,2)`
+and the x component of the face basis has degrees `(2,1,1)`. The two
+integral polynomials integrate to the identity on the two half intervals
+of a leaf. Taking differences of nodal values therefore gives the
+coefficient of the derivative in the integral basis. This is a
+tensor-product discrete de Rham complex. [Finite element exterior calculus](https://arxiv.org/abs/0906.4325)
+
+For each degree, `P[k]` maps independent degrees of freedom to the leaf's
+local degrees. A shared entity of the same size has one owner. A hanging
+edge or face uses the integral of the coarse trace polynomial over the
+fine edge or face. The scalar transfer uses the point value of the same
+coarse tensor polynomial. The two coarse traces agree on intersections
+because their shared degrees identify the same polynomial restriction.
+The incidence matrices use oriented differences of these integrals.
+For each degree, the code assembles the global derivative from the
+representative rows and checks all leaf incidences against it.
+
+```text
+d[k] P[k] = P[k+1] D[k]
+G = D[0], C = D[1], D = D[2]
+C G = 0, D C = 0
+```
+
+With the exact-volume L² metrics `M1` and `M2`, the Faraday and Ampère
+spatial pair is `dot B = -C E`, `dot E = inv(M1) C^T M2 B`, with
+normalized light speed. The weak electric divergence is proportional to
+`G^T M1`. Its product with the Ampère operator is
+`G^T C^T M2 = (C G)^T M2`. The energy rate cancels between
+`E^T M1 dot E` and `B^T M2 dot B` for zero external load. Both metrics
+are restrictions of positive leaf Gram matrices. The global transfer
+includes an identity row for every independent degree, so the resulting
+metrics are positive definite. The exact rational tensor Gram is checked
+independently against Gauss integration and local Cholesky factorization.
+The analytic bounded Ampère cases prescribe the boundary term
+`integral e dot (B cross n)`, with `n` the outward normal.
+
+The standalone fixture uses the normalized cube `[0,2)^3` and a fixed
+refined octant `[0,1)^3` at two spacings. This exposes coarse cells that
+touch the interface along faces, edges and a corner. It includes a
+uniform control. The analytic tests use independent integrated
+constant and affine fields and an oblique smooth mode. Halving the mesh
+spacing keeps the physical refined octant fixed.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/fo_amr_cochain_transfer.py \
+  /path/to/fresh/cochain-result.json
+```
+
+The final prototype passed all ten checks. The three transfer
+commutators, curl of gradient and magnetic divergence of curl were
+exactly zero. Summing fine edge/face integrals reproduced all 30/12
+base and 108/48 finer coarse interface degrees exactly. The maximum
+metric-dual electric identity defect was $1.39\times10^{-15}$.
+Relative field-work discrepancy was at most $3.03\times10^{-15}$.
+Constant and affine curls met the original $2\times10^{-13}$ limit in
+all regions, with a worst error of $5.78\times10^{-15}$. The hanging
+edge coefficient fault and modified
+interface curl incidence produced defects of 0.15625 and 0.25,
+respectively. The first execution isolated a numerical cancellation in
+the constant-field Ampère test on the finer mesh. The initial Gaussian
+assembly of polynomial mass and prescribed boundary loads gave
+$2.50\times10^{-13}$. The final execution evaluated the same
+polynomial integrals from their rational moments with extended
+precision before the double-precision solve. The tolerance and
+physical fields were held fixed.
+
+| Relative smooth curl error on the whole domain | Base | Finer | Reduction |
+|---|---:|---:|---:|
+| Faraday, integrated edge data | 2.660% | 0.804% | 3.31 |
+| Ampère, metric-projected face data | 1.619% | 0.403% | 4.02 |
+| Ampère, directly interpolated face data | 1.895% | 0.472% | 4.01 |
+
+Both scored smooth errors are below the frozen 10% base limit and
+decrease by more than two when halving the spacing. The directly
+interpolated face diagnostic compares divergence against the analytic
+volume integral. Its maximum integrated error falls from
+$1.75\times10^{-3}$ to $1.20\times10^{-4}$ on the mixed meshes.
+Independent smooth face interpolation can introduce a divergence
+defect at a hanging trace. Magnetic initialization from a compatible
+curl has the exact discrete identity `D C = 0`. The fine-region
+Faraday error is 5.76% on the base mesh and 2.15% on the finer mesh,
+above the corresponding whole-domain values.
+
+This witness changes field storage relative to both the refined and
+uniform AMPS ECSIM operators, which store vectors at corners and
+centres. The metric-weighted transpose here is sparse, and application
+of its inverse metric requires a separate solve. A linked variant
+would need a consistent particle gather, its weighted transpose
+current deposit, a charge map compatible with weak electric divergence,
+and appropriate physical boundary loads. Linked AMR propagation, wave
+reflection and particle crossings remain SKIPPED. [Frozen card](../../test_output/gc_pic/fo-amr-transfer.mAJKd6CQ/card.md) · [Results](../../test_output/gc_pic/fo-amr-transfer.mAJKd6CQ/result-verified.json) · [Initial cancellation receipt](../../test_output/gc_pic/fo-amr-transfer.mAJKd6CQ/result.json)
+
+## Time-dependent vacuum packet at a fixed planar interface
+
+The standalone time integrator uses the tensor edge and face fields above on
+a slab refined isotropically by 2:1 over `10 ≤ x < 18` in a periodic
+box of length 20. The incident pulse travels toward increasing x. The
+coarse widths are 1/4 and 1/8, with matching uniform coarse and uniform
+fine controls at each resolution. Wavelength, interface positions and
+receiver planes are fixed in physical coordinates. Both timesteps, 1/40
+and 1/80, run on each grid through time 15. Vacuum light speed, permittivity
+and permeability are one. The 20 deterministic trajectories comprise
+18,000 single-level or common two-level midpoint steps.
+
+Each calculation retains all three-dimensional field components. Planar
+translation symmetry allows one coarse repeat cell in each transverse
+direction. The y-boundary degrees differ by the phase exp(i k_y h), while
+z is periodic. Each fine leaf has half the coarse width in all three
+directions, giving four fine faces per coarse face. The periods tile a
+common physical cross section of size 5 by 1 at both angles. The solver
+restricts the existing consistent mass matrices by the conjugate
+transpose of these periodic identifications and checks the derivatives on
+all copies. The two mixed meshes have 304 and 608 leaves per repeat cell,
+respectively. Writing a star for conjugate transpose, the midpoint stage
+solves
+
+```text
+(M1 + dt² C* M2 C / 4) E_mid = M1 E_n + dt C* M2 B_n / 2
+B_next = B_n - dt C E_mid
+E_next = 2 E_mid - E_n
+```
+
+The exact reference is a sum of 64 positive-x Fourier modes centered at
+x=4 with Gaussian spectral weights and fixed carrier wavelength 1. The
+normal carrier has direction (1,0,0), the oblique carrier (0.8,0.6,0).
+The probe fields are E_z for transverse electric polarization (TE) and
+−B_z for transverse magnetic polarization (TM). The launch superposes
+both in a linear vacuum. For each mode the magnetic part of TE comes from
+a primal curl and the electric part of TM from a metric-dual curl. The
+complementary z components use analytical edge/face integrals. A complex
+field encodes two real quadratures. The continuum mode frequencies are
+computed independently of the discrete operator.
+
+At x=7+1/32 and x=12+1/32, transverse Gauss integration extracts the
+complex plane amplitudes at each timestep. With v_x=1 or 0.8, the upstream
+incident window is centered at (x_up−4)/v_x with half-width 1.8/v_x. The
+upstream return window is centered at (16−x_up)/v_x with half-width
+2/v_x. The transmission window is centered at (x_down−4)/v_x with the
+same half-width. These windows encompass the first passage at the x=10
+interface. The central ray returning from x=18 reaches the downstream
+probe at about 19.97/v_x. The recorded raw uniform and continuum
+backgrounds quantify overlap with the initial packet.
+
+The reflected-amplitude estimate R is the peak absolute mixed-minus-
+uniform-coarse return, divided by the matched coarse incident peak. The
+support estimate takes the maximum of the raw coarse return divided by
+that same peak, the change in R across the grid pair, and the change
+across the timestep pair. Transmission uses the complex least-squares
+gain in its fixed window. Its argument gives a phase in radians without
+adjusting the time origin. Every step records both endpoint equation
+residuals, the magnetic flux divergence, the weak electric divergence and
+closed-domain energy. The divergence scales are the largest initial
+magnetic flux and electric dual flux, respectively. The energy includes
+both quadratures per unit transverse area.
+
+| Angle and polarization, dt=1/80 | Matched R at h=1/4 | Matched R at h=1/8 | Fine support estimate | Fine transmitted gain amplitude / phase vs continuum | Waveform L2 error, coarse → fine |
+|---|---:|---:|---:|---:|---:|
+| Normal TE | 0.43147% | 0.02065% | 0.41081% | 1.00046 / +0.01562 rad | 17.49% → 1.61% |
+| Normal TM | 0.52314% | 0.09089% | 0.43226% | 0.99418 / +0.01562 rad | 17.86% → 1.73% |
+| Oblique TE | 0.17357% | 0.01041% | 1.77297% | 1.00031 / +0.02892 rad | 5.84% → 2.95% |
+| Oblique TM | 0.33748% | 0.06633% | 1.77979% | 0.99621 / +0.02889 rad | 6.03% → 2.98% |
+
+**All 16 matched reflected amplitudes fell below 1%. All 16 support
+estimates exceeded the frozen 0.2% limit.** At normal incidence, the
+change across grids reached 0.441 percentage points. At oblique
+incidence, the exact continuum incident tail contributed 1.69–1.79% of
+the incident peak in the return window. The largest change in R on
+halving the timestep was 0.0315 percentage points. The packet experiment
+therefore leaves the 1% reflection claim unresolved.
+
+All four finest-grid, smallest-step transmitted waveforms improved on
+mesh refinement and met the frozen phase (0.15 rad) and amplitude (2%)
+limits. At h=1/8 the normal TE phase was +0.09865 rad at dt=1/40 and
++0.01562 rad at dt=1/80. The oblique TE phase changed from +0.13068 to
++0.02892 rad. At h=1/4 temporal and spatial errors partially canceled
+for normal incidence at the larger timestep. The fine-step comparison
+keeps the two effects visible.
+
+Across the 20 histories, the largest normalized weak electric and
+magnetic divergence residuals were 2.40e−14 and 3.39e−15. Maximum
+relative energy drift was 1.19e−13. Independent physical-field quadrature
+reproduced the endpoint energies to 1.11e−15. The two midpoint equations
+closed to 2.19e−15 in initial-cochain units. Gradient, flux, energy,
+reflection-amplitude and phase fault controls passed. Independently
+extracting 376 metrics from the stored time histories agreed to 1.34e−15.
+The 11 local checks yielded ten PASS and one FAIL. Linked AMR wave and
+particle verification remains SKIPPED. This experiment covers
+coarse-to-fine planar vacuum propagation. Edge/corner illumination,
+reverse incidence, plasma dispersion, particle crossings, MPI ownership,
+live regridding and production ECSIM field storage each require separate
+coverage. [Frozen experiment card](../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/card.md) · [Results and reproduction](../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/README.md) · [All grid/time and uniform comparisons](../../test_output/gc_pic/fo-amr-vacuum-wave.yEBAeJHH/result.json)

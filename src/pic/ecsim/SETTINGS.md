@@ -1915,6 +1915,19 @@ ceiling and absolute ceiling apply. Missing physical error allocations limit
 interpretation to numerical exposure and measured differences. Reachable-part-only
 correction is disabled. [Projection](../../../test/srcGCUniformOscillation/FO_GAUSS_PROJECTION.md) · [Routing and admission](../../../test/srcGCUniformOscillation/FO_GAUSS_RELOCATION.md) · [Time and grid pairs](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)
 
+The periodic test driver accepts `--box-direction` after the six
+`--calibrated` allowances in an enabled `--fo-gauss-pilot` run. The default
+pilot direction is the charge-weighted least-squares displacement. The
+experimental direction starts with that displacement, then fits the charge
+request over the domain and five layers simultaneously with
+$|\delta x_{pd}|\leq h_d/64$ for each marker $p$ and axis $d$.
+The objective uses 98% of each numerical allowance to leave room for the
+nonlinear endpoint re-deposit and its rounding error. The original limits
+still decide whether the particles move. This changes particle positions
+after the physical push. Future field solves and particle motions can
+therefore differ even though the correction holds the current fields and
+velocities fixed. The switch belongs to this development driver. [Pilot setup and evidence](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)
+
 ### Selecting the full-orbit charge-transport experiment
 
 The regular full-orbit ECSIM solve assembles the laboratory corner current from the explicit deposit and its consistent mass response. To measure how this current transports direct centre-CIC charge, use the separate `fo-face-cloud-bounded` or `fo-face-cloud-periodic` test build. The `--fo-charge-cloud` command selects `native` or `project` at startup. Both use the same native field solve and particle push with relocation off. After a completed push, `project` corrects only the integer-time electric field by the smallest free-corner increment that removes its representable Gauss residual. The driver measures the resulting energy impulse, species collection and the field that the next step actually reads. `prescribed` in a periodic build advances the production mover in the imposed uniform guide and gives an independent orbital control. `--fo-face-orbit` in the smaller periodic deck measures the unmodified native current over exact prescribed cycles. The standalone S1 midpoint reference uses a distinct charge definition and requires its own work and wave tests. [Decks, time levels, CLI and diagnostics](../../../test/srcGCUniformOscillation/FO_FACE_ORBITS_AND_CLOUD.md) · [S1 equations and test criteria](../../../test/srcGCUniformOscillation/fo_s1_midpoint.md)

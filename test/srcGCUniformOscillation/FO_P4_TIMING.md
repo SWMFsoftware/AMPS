@@ -16,3 +16,67 @@ Before computing any benefit, the scorer requires the independent relative field
 The sum of maximum-rank step durations from steps 9 through 32 gives one steady-time sample per arm. For each independent matched pair, the scorer forms `(baseline − cached)/baseline`, then reports the mean and one-sided 95% Student-t bounds over the pairs. The target lower bound must exceed 5%. The small-layout lower bound must exclude a slowdown greater than 2%. A confidence interval crossing either criterion gives `INCONCLUSIVE`. Use repeated uncontended allocations and review the paired samples before promotion. Setup and steps 1–8 are required receipts and remain separate from the timed average.
 
 The local unit controls use manufactured durations to test the scorer. The archived warm-run parser check reuses real numerical receipts and inserts sample profile records solely to exercise the parser. Cluster speedup remains unmeasured. [Unit tests](../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/p4/unit-final.log) · [Archived numerical receipt check](../../test_output/gc_pic/fo-compatibility-followup.tgIsHrun/p4/archived-receipt-result.json)
+
+## Local launcher and receipt check
+
+Build the cached and per-call arms in separate clean source exports of the
+same AMPS revision with `test/gc-application-screen-norm`. Apply the handoff's
+`p4/allocate-per-call.patch` only to the baseline source. Use the identical
+compiler, MPI, and build options for both exports. The local pair uses the
+handoff's 32-step `p4/application-screen.params` and a common
+`linear_solver: ecsim` runtime input with 200 iterations per call and up to
+three restarts. The current default cap can divide the Krylov basis across
+calls. The explicit cap retains enough directions for the historical SW-1
+first-call trajectory class, with the same `1e-12` acceptance limit.
+
+On a Linux/Open MPI workstation, select four available distinct physical
+cores. Both arms use the same operating system CPU IDs in MPI rank order.
+The rank wrapper installs and records the binding before executing AMPS.
+Use a fresh output path.
+
+```sh
+oracle=test/srcGCUniformOscillation/oracle
+/usr/bin/python3 -B "$oracle/run_fo_p4_local_smoke.py" \
+  /path/to/baseline/amps /path/to/cached/amps /path/to/p4/application-screen.params \
+  /path/to/fresh/local-pair --revision COMMIT --cpus 12,13,14,15
+/usr/bin/python3 -B "$oracle/fo_p4_timing.py" \
+  /path/to/fresh/local-pair /path/to/local-result.json --local-smoke
+```
+
+This verifies actual binary and input identities, rank binding, serialized
+launches, solver settings, complete measured profile records and numerical
+agreement. `PASS` is the workflow verdict for one AB pair. Performance is
+`SKIPPED` because the shared machine and single pair cannot estimate the
+repeatability of a speedup on the target allocation. The formal scorer
+still requires both target and small layouts, each with five or more
+independent pairs.
+
+The four-rank local workflow passed with both 32-step profile histories.
+The maximum independent residual was `9.867e-13`. The maximum paired
+changes were `4.441e-14` percentage points for temperature, `3.164e-15`
+percentage points for drift, and `8.132e-20` NORM for signed work. Removing
+step 9 from a copy of the measured profile produced the expected
+incomplete-history error. A launcher failure kept its original exit code
+and stopped the sequence before the cached arm. The formal timing gate
+remains open. [Local workflow evidence](../../test_output/gc_pic/fo-p4-local-receipts.xF8cBvuY/README.md)
+
+## Cluster handoff with recorded MPI placement
+
+The refreshed P4 archive pins the tested AMPS, SHARE and util inputs and
+contains a baseline-only allocation patch, the frozen 32-step SW-1
+packet, private build commands, and the launcher and scorer. Use the
+site's MPI command to bind one CPU per rank. The `--rank` probe records
+the actual Linux affinity before AMPS starts. Freeze its host and CPU
+entries in rank order and run `run-layout` once per allocation. Keep the
+`target` and `small` outputs under the same campaign root. The launcher
+records every arm, alternates AB and BA with serial launches, and stops
+after a launcher or numerical failure. Once both layouts are complete,
+`assemble` writes the common plan for the formal scorer. The scorer
+verifies the actual rank bindings and applied GMRES budgets before
+evaluating the existing numerical and performance gates.
+
+The cluster launcher recorded a genuine four-rank workstation pair with
+the same pinned source, rank probes and physics checks. Its `smoke` scope
+retains `SKIPPED` for performance. The formal plan requires both layouts
+and at least five matched pairs on each. Archive packaging and cluster
+commands are documented next to the downloadable artifact. [Handoff guide](../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/p4-cluster/README.md) · [Transfer archive](../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/ecs-p4-cluster-handoff.2102cd7.tar.gz) · [Local recorder validation](../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/local-result.json)

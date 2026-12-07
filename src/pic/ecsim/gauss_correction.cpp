@@ -32,7 +32,6 @@ GaussRelocation::Layout layout;
 GaussRelocation::Sphere sphere{};
 bool hasSphere=false;
 std::vector<int> active;
-struct Region {std::vector<int> centres; double budget; std::string name;};
 std::vector<Region> regions;
 constexpr Index nb{_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
 constexpr bool periodic=_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_;
@@ -220,7 +219,7 @@ void Configure(const Settings& s) {
   const double local[] = {double(s.movableSpecies),s.cadence,s.eta,s.gamma,s.maxCellFraction,
       s.normalTolerance,s.compatibilityTolerance,double(s.maxIterations),s.minDecreaseRatio,
       double(s.maxHalvings),double(s.protectSphere),s.sphereCentre[0],s.sphereCentre[1],s.sphereCentre[2],
-      s.sphereRadius,double(s.calibratedPilot),s.absoluteUnsupported,dtTotal};
+      s.sphereRadius,double(s.calibratedPilot),s.absoluteUnsupported,dtTotal,double(proposeDirection!=nullptr)};
   std::vector<double> root(std::begin(local),std::end(local));
   MPI_Bcast(root.data(),int(root.size()),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   int mismatch=!std::equal(root.begin(),root.end(),std::begin(local));
@@ -262,6 +261,8 @@ void Configure(const Settings& s) {
           "Gauss: cadence must be a positive integral number of global timesteps");
   stride=static_cast<std::uint64_t>(count);
   cfg=s;grid.Build();Validate();layout.Initialize(nTotalSpecies);
+  Require(!proposeDirection || (periodic && s.calibratedPilot),
+          "Gauss: pilot direction requires periodic geometry and calibrated admission");
   // The physical mover below the target-independent path supports one
   // registered sphere. Other inner surfaces need their own segment test.
 #if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
@@ -428,6 +429,33 @@ Event CorrectSnapshot() {
   }
   auto sol=PeriodicGauss::Solve(rows,b,MPI_GLOBAL_COMMUNICATOR,cfg.normalTolerance,cfg.compatibilityTolerance,cfg.maxIterations);
   Require(sol.converged,"Gauss: least-squares solve failed normal residual test");
+  if(proposeDirection){
+    // Admission must see the image of the returned displacement, including
+    // its represented-charge sign, computed from the actual production
+    // rows on each owner. A trial routine cannot supply its own image or
+    // overwrite the convergence diagnostics of the CGLS warm start.
+    const bool proposed=proposeDirection(rows,b,regions,grid.h,cfg.maxCellFraction,sol.displacement);
+    int votes=proposed;
+    MPI_Allreduce(MPI_IN_PLACE,&votes,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    Require(votes==0 || votes==nTotalThreads,"Gauss: direction ranks disagree on request support");
+    if(!votes){event.status="unsupported-direction";return event;}
+    Require(sol.displacement.size()==rows.size(),"Gauss: proposed direction size mismatch");
+    std::fill(sol.linearChange.begin(),sol.linearChange.end(),0.);
+    for(size_t a=0;a<rows.size();++a) for(int d=0;d<3;++d){
+      const double dx=sol.displacement[a][d];
+      Require(std::isfinite(dx) && std::abs(dx)<=cfg.maxCellFraction*grid.h[d],
+              "Gauss: invalid or unbounded displacement proposal");
+      for(int j=0;j<8;++j) sol.linearChange[rows[a].centre[j]]+=
+          (rows[a].signedCharge/grid.volume)*rows[a].gradient[j][d]*dx;
+    }
+    MPI_Allreduce(MPI_IN_PLACE,sol.linearChange.data(),grid.size,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    double unresolved2=0.;
+    for(int i=0;i<grid.size;++i){
+      Require(std::isfinite(sol.linearChange[i]),"Gauss: nonfinite proposed density change");
+      unresolved2+=std::pow(b[i]-sol.linearChange[i],2);
+    }
+    sol.relativeUnresolved=std::sqrt(unresolved2/PeriodicGauss::SquaredNorm(b));
+  }
   if(observeLinearAudit){
     // Record actual pre-displacement positions plus signed represented
     // charges. An independent replay can differentiate the centre tents or
@@ -467,9 +495,9 @@ Event CorrectSnapshot() {
       }
       const auto decision=GaussAdmission::Review(std::sqrt(request2),std::sqrt(unsupported2),
           std::sqrt(requestErr2),std::sqrt(unsupportedErr2),{.05,region.budget});
-      if(!ThisThread) std::printf("FO_GAUSS_BUDGET phase=%s region=%s active=%zu total=%zu request=%.17Lg unsupported=%.17Lg excluded=%.17Lg signed=%.17Lg decision=%d\n",
+      if(!ThisThread) std::printf("FO_GAUSS_BUDGET phase=%s region=%s active=%zu total=%zu request=%.17Lg unsupported=%.17Lg excluded=%.17Lg signed=%.17Lg decision=%d request_error=%.19Lg unsupported_error=%.19Lg\n",
           phase,region.name.c_str(),counted,region.centres.size(),std::sqrt(request2),std::sqrt(unsupported2),
-          std::sqrt(excluded2),signedCharge,int(decision));
+          std::sqrt(excluded2),signedCharge,int(decision),std::sqrt(requestErr2),std::sqrt(unsupportedErr2));
       ok&=decision==GaussAdmission::Decision::Admit || decision==GaussAdmission::Decision::NoRequest;
     }
     return ok;
