@@ -428,6 +428,17 @@ Event CorrectSnapshot() {
   }
   auto sol=PeriodicGauss::Solve(rows,b,MPI_GLOBAL_COMMUNICATOR,cfg.normalTolerance,cfg.compatibilityTolerance,cfg.maxIterations);
   Require(sol.converged,"Gauss: least-squares solve failed normal residual test");
+  if(observeLinearAudit){
+    // Record actual pre-displacement positions plus signed represented
+    // charges. An independent replay can differentiate the centre tents or
+    // re-deposit at hypothetical endpoints without reusing BuildRow or
+    // inferring the pre-correction state from already relocated particles.
+    // In particular this hook sees refused directions before the 5% gate.
+    std::vector<LinearMarker> auditMarkers;
+    auditMarkers.reserve(eligible.size());
+    for(size_t p:eligible) auditMarkers.push_back({markers[p].x,markers[p].charge});
+    observeLinearAudit({requestsAll,scoreRow,auditMarkers,sol});
+  }
   event.linearChange=sol.linearChange;event.displacement=sol.displacement;
   event.unsupported=sol.relativeUnresolved;event.iterations=sol.iterations;
   event.normalResidual=sol.normalResidual;

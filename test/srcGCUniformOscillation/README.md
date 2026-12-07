@@ -11,6 +11,20 @@ This test extends the full-orbit analogue GCV-03a (`test/srcECSIMUniformOscillat
 including its section 12 addendum) to guiding-centre (GC) electrons.  The GC build configuration
 follows GCV-01 (`test/srcGCMagnetizationCurrent/`).
 
+The optional three-dimensional S1 experiment is paused until the native ECSIM improvements and both Moon and Enceladus application tests are complete. The commands below document the archived tests. The fresh-seed screen was inconclusive and the formal seeds remain reserved. [Pause and restart handoff](../../S1/handoff.md) · [Historical development and reference card](FO_S1_STAGE0.md)
+
+Run `/usr/bin/python3 test/srcGCUniformOscillation/fo_s1_paths_test.py OUTPUT.json` from the repository root to repeat the standalone prescribed-path check. It compares all three current components, charge at cell centres and electric work on cubic and anisotropic periodic grids. Use a fresh output filename. The [S1-01 card](FO_S1_STAGE0.md#s1-01-independent-periodic-prescribed-path-check) gives the path conventions, tolerances and fault controls.
+
+Run `/usr/bin/python3 test/srcGCUniformOscillation/fo_s1_magnetic_paths_test.py MAGNETIC.json` for the corresponding magnetic field check. It integrates all three centre-field components along the same type of unwrapped particle path, including periodic crossings and changes in interpolation slope at cell centres. The [magnetic test card](FO_S1_STAGE0.md#s1-01-magnetic-gather-on-prescribed-periodic-chords) describes the independent polynomial reference and the faults the comparisons must detect.
+
+The [periodic Maxwell card](FO_S1_MAXWELL.md) gives the linked operator and ghost-exchange commands on one and four ranks. For bounded sphere runs, the [GMRES sensitivity card](FO_S1_STAGE0.md#bounded-sphere-sensitivity-to-native-gmres-convergence) gives the tolerance switch and the command for comparing the archived particle impacts with both solver settings.
+
+For the bounded S1 development decision, the [impact attribution card](FO_S1_IMPACT_ATTRIBUTION.md) shows how to match collected particles across field treatments and meshes. The [uncertainty audit](FO_S1_UNCERTAINTY_AUDIT.md) specifies how to compare the charge response with mesh, timestep, loading and solver effects and how to interpret the empty-box field controls.
+
+The [third-mesh test card](FO_S1_STAGE0.md#third-spatial-mesh-and-local-resource-measurement) describes the 64³ bounded rerun at fixed physical particle count. Its [campaign record](../../test_output/gc_pic/fo-s1-mesh64.iQRuiN8Q/README.md) identifies the executable, inputs, resource measurements, independent checks and endpoint comparison.
+
+The fresh calibration extends the paired sphere and empty controls to 19 new seeds at the three decision settings. The test card describes the predicted coverage of the observed refinement shift and its scope. [Calibration card](FO_S1_STAGE0.md#fresh-calibration-at-the-three-decision-settings) · [Completed runs and results](../../test_output/gc_pic/fo-s1-independent-calibration.Bkxv3FKp/README.md)
+
 ## 1. Purpose
 
 **GCV-05.**  Show, with the unmodified production ECSIM time step and the Phase-1 implicit GC
@@ -2646,6 +2660,25 @@ The December transfer archive contains the three pinned source snapshots, numeri
 | Fixed-density wind particle-count scan | Run 16, 64 and 256 markers per species per cell at one grid and timestep, with matched rest controls. Compare the second-step RMS charge and current at wavelengths of four cells or shorter with the electron and ion temperatures through step 32. The same card specifies the independent signed cold-charge control. [Inputs, scoring and commands](FO_WIND_HEATING_ATTRIBUTION.md#particle-count-comparison-at-fixed-physical-loading) |
 | Current-preparation halo | Compare the field values at every owner and replica with and without retained packing storage, and measure MPI bytes by peer. [Linked workspace control](../srcGCCenterHalo/README.md) |
 
+#### Related operator and timing controls
+
+The [fixed 2:1 Maxwell operator witness](FO_AMR_MAXWELL_OPERATORS.md) uses
+the one- and four-rank AMPS mesh receipts, then checks a candidate
+prolongated curl offline. The [Gauss pilot](FO_GAUSS_PILOT.md#read-only-audit-of-the-refused-tangent-requests)
+can capture the production tangent request and pre-displacement markers for
+an independent range projection and re-deposit audit.
+
+Set `AMPS_SCREEN_PROFILE_STEP=1` on a fresh SW-1 run to record
+`APP_PROFILE_SETUP_V1` and `APP_PROFILE_STEP_V1`. The timing bracket around
+each regular `PIC::TimeStep()` includes the field update, particle push and
+production exchanges. It excludes the surrounding diagnostic sampling.
+Rank-local durations are reduced after the last step. Rank zero reports
+the maximum for each step, so the comparison can see a slow rank even
+when another rank writes the regular solver summary. Record setup and
+the initial matrix-building step separately from steady steps. Run the
+PMPI byte tracer in a separate pass. Its log writes add work to the MPI
+collectives being timed. [Local timing control and cluster workflow](../../test_output/gc_pic/fo-local-closeout.trEm8O5A/handoff/README.md)
+
 ### Signed charge response in a warm moving plasma
 
 Build the periodic NORM application screen with the full field and push observers (`test/gc-application-screen-norm`, section “Full-orbit wind and finer cold-edge comparisons”). Use the same executable for all 20 trajectories. In this test both ions and electrons use the full-orbit mover. The launcher creates a fresh SW-1 input packet and passes the signed density fraction separately from the magnetic-wave amplitude. Use a fresh output directory for each launch or score.
@@ -2819,3 +2852,17 @@ For the constrained Gauss work package use
 `--fo-gauss-relocation` on the corresponding topology and
 `--fo-body-charge` on the bounded build. The periodic pilot independently
 varies timestep and mesh spacing. [Transaction](FO_GAUSS_PROJECTION.md) · [Relocation and calibrated admission](FO_GAUSS_RELOCATION.md) · [Impact and field ledger](FO_BODY_CHARGE.md) · [Exposure pilot](FO_GAUSS_PILOT.md) · [Standalone restart](FO_ECSIM_RESTART.md)
+
+The fixed-trajectory transport test uses the same closed measurement surface
+with a single live marker in prescribed zero fields. It compares the production
+enclosed charge and face current at every step with the analytic straight
+orbit. Its two-push ledger separates spatial interpolation and current time
+sampling, with independent mesh and timestep pairs. [Test card, equations and commands](FO_FIXED_TRANSPORT.md)
+
+### Bounded full-orbit cell continuity
+
+The `--fo-cell-continuity` driver and its independent scorer record signed charge transport at each physical cell and face. The coupled sphere and empty-box runs use the regular field solve and particle sweep. Prescribed orbits independently exercise charge shape, wall support, sphere contact and MPI ownership. The campaign includes recording-on/off pairs and known corruptions of the numerical ledger. [Configuration, equations, result fields and replay commands](FO_CELL_CONTINUITY.md)
+
+### Full-orbit face-current development fixtures
+
+Run `--fo-face-orbit` for a prescribed straight path or a closed gyration. Run `--fo-charge-cloud` to compare the same particle loading with the native laboratory solve and a diagnostic field projection. Periodic and pinned geometries have separate input decks. Numerical scoring uses the recorded owner fields, signed sphere contacts and both position and velocity time levels. The single-leg S1 reference solves the coupled particle and Maxwell equations in a periodic 1D3V problem. [Inputs, equations and launch commands](FO_FACE_ORBITS_AND_CLOUD.md) · [Direct-centre trajectory ledger](FO_CELL_CONTINUITY.md) · [Current-space analysis](fo_current_space.md) · [S1 results and test contract](fo_s1_midpoint.md)

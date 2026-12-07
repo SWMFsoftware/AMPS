@@ -123,6 +123,7 @@
 #include "fo_sparse_current.h"
 #include "fo_configuration_guards.h"
 #include "fo_magnetic_diffusion.h"
+#include "fo_s1_maxwell.h"
 #include "fo_front_wave.h"
 #include "fo_current_ledger.h"
 #include "fo_loading_refinement.h"
@@ -130,9 +131,14 @@
 #include "fo_gauss_projection.h"
 #include "fo_gauss_relocation.h"
 #include "fo_body_charge.h"
+#include "fo_fixed_transport.h"
+#include "fo_cell_continuity.h"
+#include "fo_face_orbits.h"
+#include "fo_charge_cloud.h"
 #include "fo_sphere_particles.h"
 #include "fo_gauss_pilot.h"
 int main(int argc,char** argv) {
+  if (argc>1 && !std::strcmp(argv[1],"--fo-s1-maxwell")) return FullOrbitS1Maxwell::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-magnetic-diffusion")) return FullOrbitMagnetic::Run(argc,argv);
   // The magnetic similarity test rescales length, time, E and B explicitly.
   // Historical sparse, wind and ledger fixtures specify their launches in NORM.
@@ -149,6 +155,10 @@ int main(int argc,char** argv) {
   if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-deposit")) return FullOrbitGauss::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-pilot")) return FullOrbitGaussPilot::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-body-charge")) return FullOrbitBodyCharge::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-cell-continuity")) return FullOrbitCellContinuity::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-face-orbit")) return FullOrbitFaceOrbits::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-charge-cloud")) return FullOrbitChargeCloud::Run(argc,argv);
+  if (argc>1 && !std::strcmp(argv[1],"--fo-fixed-transport")) return FullOrbitFixedTransport::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-sphere-particles")) return FullOrbitSphereParticles::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-relocation")) return FullOrbitGaussRelocation::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-gauss-transaction")) return FullOrbitGaussProjection::Run(argc,argv);

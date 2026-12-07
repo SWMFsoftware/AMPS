@@ -2,6 +2,7 @@
 #include "ecsim/gauss_admission.h"
 #include "ecsim/gauss_correction.h"
 #include "ecsim/magnetic_diffusion.h"
+#include <cstdint>
 #include <fstream>
 
 // Development exposure test. A quiet sinusoidal electron velocity perturbation
@@ -19,6 +20,41 @@ inline double maxRequest=0.,maxError=0.;
 inline constexpr std::array<int,6> TaperCuts{0,5,7,9,11,16};
 inline constexpr std::array<const char*,5> TaperStrata{
     "left-bulk","left-flank","central-gap","right-flank","right-bulk"};
+inline std::ofstream linearCentres,linearMarkers;
+inline constexpr std::array<std::uint64_t,9> AuditSteps{1,16,32,48,64,80,96,112,128};
+
+// A diagnostic of the already-frozen exposure run. Neither the capture
+// times nor the correction admission decision depend on the audit data.
+// The fields describe the request in density units and the uncapped image
+// of A, with A = d(rho)/d(x) after charge-metric scaling. Marker positions
+// and directions use the solver's normalized length. Charges are signed
+// represented charges, including the local particle weight. A field file
+// exists only on rank zero; particle files contain only unique local owners.
+// Spell out the scalar layout so the Python side need not match C++ padding.
+inline void WriteLinearAudit(const Correction::LinearAudit& audit) {
+  const std::uint64_t step=coverage.scheduled+1;
+  if (std::find(AuditSteps.begin(),AuditSteps.end(),step)==AuditSteps.end()) return;
+  auto write=[](std::ofstream& stream,const auto& value) {
+    stream.write(reinterpret_cast<const char*>(&value),sizeof(value));
+  };
+  if (!PIC::ThisThread) {
+    write(linearCentres,step);
+    for(double x:audit.request) write(linearCentres,x);
+    for(double x:audit.solution.linearChange) write(linearCentres,x);
+    for(int active:audit.active) write(linearCentres,std::uint8_t(active!=0));
+    Check(bool(linearCentres),"pilot: failed writing tangent centre state");
+  }
+  const std::uint64_t count=audit.markers.size();
+  Check(count==audit.solution.displacement.size(),"pilot: tangent directions do not match marker order");
+  write(linearMarkers,step);
+  write(linearMarkers,count);
+  for(size_t i=0;i<count;++i) {
+    for(double x:audit.markers[i].position) write(linearMarkers,x);
+    write(linearMarkers,audit.markers[i].charge);
+    for(double x:audit.solution.displacement[i]) write(linearMarkers,x);
+  }
+  Check(bool(linearMarkers),"pilot: failed writing tangent marker state");
+}
 inline void Observe(const Correction::Event& e) {
   Check(std::isfinite(e.fullRequestNorm) && std::isfinite(e.fullRequestError),"pilot: invalid request enclosure");
   const bool resolved=e.fullRequestNorm>e.fullRequestError;
@@ -87,7 +123,7 @@ inline void Moments(int cycle,bool saveRequest,std::ofstream& request,double eta
 inline int Run(int argc,char** argv) {
   PIC::InitMPI();
   Check((argc==5 || argc>=7) && periodicScreen,
-        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right]]");
+        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right [--audit-linear]]]");
   const std::string which=argv[2],mode=argv[3],phase=argv[4];
   Check((which=="electron" || which=="ion") && (mode=="on" || mode=="off") &&
         (phase=="phase0" || phase=="phase1" || phase=="phase2"),"unknown pilot setting");
@@ -99,7 +135,7 @@ inline int Run(int argc,char** argv) {
   const double spacing=8./n, interval=refinement=="half-dt" ? .0625 : .125;
   const int physicalSteps=refinement=="half-dt" ? 256 : 128;
   const bool enabled=mode=="on";
-  bool saveRequest=false;
+  bool saveRequest=false,auditLinear=false;
   int quadrature=1;
   Correction::Settings cfg;
   if (argc>7) {
@@ -112,7 +148,8 @@ inline int Run(int argc,char** argv) {
       quadrature=argc==9 ? 2 : 1;
       Check(quadrature==1 || phase!="phase2","pilot: phase2 is reserved for the matched exposure pair");
     } else {
-      Check(enabled && phase=="phase2" && option=="--calibrated" && argc==14,
+      auditLinear=argc==15 && std::string(argv[14])=="--audit-linear";
+      Check(enabled && phase=="phase2" && option=="--calibrated" && (argc==14 || auditLinear),
           "pilot: invalid calibrated exposure arguments");
       auto budget=[](const char* argument) {
         char* end=nullptr;
@@ -169,6 +206,16 @@ inline int Run(int argc,char** argv) {
   if (enabled) {
     Correction::Configure(cfg); Correction::InitializeHistory(); Correction::observeEvent=Observe;
   } else { FS::ComputeNetCharge(false); FS::UpdateOldNetCharge(); }
+  if (auditLinear) {
+    const auto binary=std::ios::out|std::ios::binary|std::ios::trunc;
+    if (!PIC::ThisThread) {
+      linearCentres.open("gauss-linear-centres.bin",binary);
+      Check(bool(linearCentres),"pilot: could not open tangent centre output");
+    }
+    linearMarkers.open("gauss-linear-markers-r"+std::to_string(PIC::ThisThread)+".bin",binary);
+    Check(bool(linearMarkers),"pilot: could not open tangent marker output");
+    Correction::observeLinearAudit=WriteLinearAudit;
+  }
   std::ofstream request;
   if (saveRequest && !PIC::ThisThread) {
     request.open("gauss-density-request.f64",std::ios::out|std::ios::binary|std::ios::trunc);
@@ -179,6 +226,17 @@ inline int Run(int argc,char** argv) {
     PIC::TimeStep();
     if(!enabled) FS::ComputeNetCharge(true);
     Moments(t,saveRequest,request,cfg.eta,cfg.gamma);
+  }
+  if (auditLinear) {
+    Correction::observeLinearAudit=nullptr;
+    linearMarkers.close();
+    Check(bool(linearMarkers),"pilot: could not close tangent marker output");
+    if (!PIC::ThisThread) {
+      linearCentres.close();
+      Check(bool(linearCentres),"pilot: could not close tangent centre output");
+      std::printf("FO_GAUSS_LINEAR_AUDIT_V1 mesh=%d ranks=%d spacing=%.17g cap=%.17g\n",
+          n,PIC::nTotalThreads,h,cfg.maxCellFraction);
+    }
   }
   if (saveRequest && !PIC::ThisThread) {
     request.close();

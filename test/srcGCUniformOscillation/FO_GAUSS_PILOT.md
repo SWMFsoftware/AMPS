@@ -87,3 +87,36 @@ objective decrease exceeds its arithmetic enclosure. Group the
 excluded request. This deterministic calibration measures sensitivity to
 particle quadrature. Physical accuracy and any statistical interpretation
 require independent application-specific budgets and additional tests.
+
+### Read-only audit of the refused tangent requests
+
+Append `--audit-linear` to the calibrated phase2 ON command. Keep the
+same six budgets. The observer records events 1, 16, 32, 48, 64, 80, 96, 112
+and 128 before linear admission, geometrical clipping or relocation. The
+offending request is therefore paired with the particle state that produced
+it, including on a refused step.
+
+`gauss-linear-centres.bin` uses native-endian unsigned 64-bit event numbers,
+then full-request and projected-density arrays of `double` in physical
+x-fastest centre order, followed by one active byte per centre. Each
+`gauss-linear-markers-rN.bin` uses native-endian unsigned 64-bit event and
+marker count, followed by seven `double` values per locally owned movable
+marker. The values are its three positions, signed represented charge and
+three unconstrained displacement components. The ownership files are
+disjoint. The nonlinear check independently deposits a hypothetical capped
+move at fixed fields and never makes that move in AMPS.
+
+```sh
+/usr/bin/python3 -B test/srcGCUniformOscillation/oracle/fo_gauss_linear_audit.py \
+  /path/to/new/audited-on /path/to/archived/pilot-on/run.log /path/to/new/audit.json
+```
+
+The replay independently differentiates the periodic centre-CIC hats,
+tests the recorded displacement image, and computes a second range projection
+with LSMR. It reports the active/excluded signed requests, the component
+mean, and the difference between the linear prediction and the endpoint
+deposit. A centre with no selected-particle derivative cannot be supplied by
+relocation. Even when every active row has support, displacement preserves
+total represented charge, so a nonzero mean over a connected active support
+component is outside the Jacobian range. Preserve both diagnostics rather
+than interpreting a small normal residual as an attainable charge request.

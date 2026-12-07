@@ -45,6 +45,22 @@ struct Event {
   GaussTrial::Result trials;
 };
 inline void (*observeEvent)(const Event&)=nullptr;
+// Optional read-only witness of one tangent solve, before admission, capping,
+// trial deposition or relocation. Requests and masks use the global physical
+// centre ordering. Marker records and trial directions are local to each
+// rank, in the same order. The direction is still unconstrained by geometry.
+// All references remain valid only during the collective observer call.
+struct LinearMarker {
+  Vec position;
+  double charge;
+};
+struct LinearAudit {
+  const Field& request;
+  const std::vector<int>& active;
+  const std::vector<LinearMarker>& markers;
+  const PeriodicGauss::Solution& solution;
+};
+inline void (*observeLinearAudit)(const LinearAudit&)=nullptr;
 bool Enabled();
 void Configure(const Settings& settings);
 void InitializeHistory();            // fresh launch, after particle loading

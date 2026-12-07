@@ -1814,7 +1814,7 @@ void CheckScreenOptions() {
     "AMPS_SCREEN_COMOVING_CURRENT","AMPS_SCREEN_COUNTER_STRIDE",
     "AMPS_SCREEN_CURRENT_ESTIMATOR","AMPS_SCREEN_FILTER_AUDIT_RHS",
     "AMPS_SCREEN_FLOW_COMPONENT","AMPS_SCREEN_FULL_ORBIT","AMPS_SCREEN_GC_POPULATION",
-    "AMPS_SCREEN_GYROPHASE","AMPS_SCREEN_INTRINSIC_MOMENTS","AMPS_SCREEN_MARKERS_PER_SPECIES",
+    "AMPS_SCREEN_GYROPHASE","AMPS_SCREEN_INTRINSIC_MOMENTS","AMPS_SCREEN_MARKERS_PER_SPECIES","AMPS_SCREEN_PROFILE_STEP",
     "AMPS_SCREEN_QUIET_CIC","AMPS_SCREEN_SPATIAL_FILTER","AMPS_SCREEN_TERMINAL_FIELDS",
     "AMPS_SCREEN_WORK_GRID","AMPS_SCREEN_WIND_SOURCE"};
   for (char** env=::environ;*env;++env) {
@@ -1876,6 +1876,10 @@ int Run(int argc,char** argv) {
   static_assert(_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_OFF_,"pure orbit control requires GC disabled");
 #endif
   PIC::InitMPI();
+  const double setupStart=MPI_Wtime();
+  int profileStep=PIC::ThisThread==0 ? OptionalInteger("AMPS_SCREEN_PROFILE_STEP",0) : 0;
+  MPI_Bcast(&profileStep,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  Check(profileStep==0 || profileStep==1,"application screen: expected profile-step switch 0 or 1");
   std::ifstream input("application-screen.params");
   std::string schema,frame;
   // The opted-in linked diagnostic retains the intrinsic/moving J_M
@@ -2218,6 +2222,14 @@ int Run(int argc,char** argv) {
     Check(worstQuietMoment<1e-13,"SW-1: quiet thermal current exceeds the corner budget");
     if (!PIC::ThisThread) std::printf("SW1_QUIET_CIC %.17g\n",worstQuietMoment);
   }
+  // Keep the timing reduction outside the time loop. A barrier or reduction
+  // at every step would add synchronization to the communication pattern
+  // under study. Each duration brackets only the production PIC::TimeStep:
+  // field solve, deposition, particle push and ordinary particle/field MPI.
+  // Startup and the first call that assembles the matrix are separate samples.
+  Check(!profileStep || (firstStep==0 && steps<std::numeric_limits<int>::max()),
+      "application screen: profile requires a fresh step sequence fitting one MPI count");
+  std::vector<double> profile(profileStep ? steps+1 : 0);
 #ifdef AMPS_SW1_PURE_ORBIT
   // The GC-disabled build has no GC field/particle observers. Compare the
   // complete common physical state to the independently instrumented build.
@@ -2229,9 +2241,12 @@ int Run(int argc,char** argv) {
     }
     FS::StandaloneRestart::observeReconstructedDeposit=[](){ RestartTrace::Write(true); };
   }
+  if (profileStep) profile[0]=MPI_Wtime()-setupStart;
   for (step=firstStep;step<=steps;++step) {
     if (step>firstStep) {
+      const double start=profileStep ? MPI_Wtime() : 0.;
       PIC::TimeStep();
+      if (profileStep) profile[step]=MPI_Wtime()-start;
       if (RestartTrace::enabled) FS::ComputeNetCharge(true);
       // Negative control injects a stale one-shot state only AFTER the
       // real first resumed step. The next call must refuse before rebuild.
@@ -2277,6 +2292,7 @@ int Run(int argc,char** argv) {
   // population and integer fields. Each subsequent step samples the
   // completed transition. APP_COMPLETE is emitted only after the
   // expected last diagnostic and a successful close of the field trace.
+  if (profileStep) profile[0]=MPI_Wtime()-setupStart;
   for (step=0;step<=steps;++step) {
     if (step>0) {
       // The step-zero diagnostic samples the prescribed raw fields. The
@@ -2291,6 +2307,7 @@ int Run(int argc,char** argv) {
       if (closure) std::fill(closurePush.begin(),closurePush.end(),0.0L);
       const double start=MPI_Wtime();
       PIC::TimeStep();
+      if (profileStep) profile[step]=MPI_Wtime()-start;
       if (intrinsicFile) {
         MPI_Allreduce(MPI_IN_PLACE,parallelWork.data(),parallelWork.size(),MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
         if (PIC::ThisThread==0) {
@@ -2344,6 +2361,14 @@ int Run(int argc,char** argv) {
   if (workStream) Check(std::fclose(workStream)==0,"SW-1: grid work close");
   if (intrinsicFile) Check(std::fclose(intrinsicFile)==0,"application screen: could not close GC cell moments");
 #endif
+  if (profileStep) {
+    std::vector<double> maximum(profile.size());
+    MPI_Reduce(profile.data(),maximum.data(),profile.size(),MPI_DOUBLE,MPI_MAX,0,MPI_GLOBAL_COMMUNICATOR);
+    if (PIC::ThisThread==0) {
+      std::printf("APP_PROFILE_SETUP_V1 %.17g\n",maximum[0]);
+      for (int s=1;s<=steps;++s) std::printf("APP_PROFILE_STEP_V1 %d %.17g\n",s,maximum[s]);
+    }
+  }
   if (PIC::ThisThread==0) std::printf("APP_COMPLETE %d\n",steps);
   MPI_Finalize();
   return EXIT_SUCCESS;

@@ -1,5 +1,7 @@
 # ECSIM field solver: units and the particle-moment deposit
 
+**Optional S1 development is paused as of 7 December 2026.** The next application work uses native full-orbit ECSIM for the Moon and Enceladus. The archive records the S1 prototype, the latest independent review, the inconclusive sphere screen and the criteria for reconsidering an optional solver after both application tests. [S1 handoff](../../../S1/handoff.md)
+
 The original ECSIM work packages and their numerical gates precede either planetary experiment. The Priority 1 full-box return reproduced the cluster score locally. It identifies a storage fix for large blocks and a remaining error in the signed current at the plasma edge. [Development plan and results](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#1-a-moving-frame-current-through-a-sparse-plasma-edge)
 
 This note documents the units used inside the AMPS implementation of the
@@ -1095,3 +1097,21 @@ The Priority 3 experimental correction now evaluates actual endpoint charges,
 routes cross-block displacements and compares paired physical timesteps on
 small host meshes. Bounded controls exercise inhibited surface displacement,
 retained charge and odd-step restart. [Implementation contract](FULL_ORBIT_GAUSS_CORRECTION_PROPOSAL.md) · [Measured results](../gyro/STATUS.md#bounded-full-orbit-charge-correction-and-sphere-controls)
+
+The fixed-trajectory face-crossing diagnostic measures a separate source
+of local Gauss error. Even in zero fields, a live marker traversing an
+interior face supplies a triangular corner-current pulse over two cell
+widths. Its enclosed direct-centre charge changes linearly over one cell
+width. Over a complete crossing both pulses transfer the same total charge,
+but their time integrals differ during the transit. A stationary insulating
+charge store only accounts for charge that actually hits the body. The
+fixed-trajectory diagnostic measures the transport discrepancy independently of
+surface collection, particle forces and the field solve. [Equations, production paths and reproduction commands](../../../test/srcGCUniformOscillation/FO_FIXED_TRANSPORT.md)
+
+### Bounded per-cell charge continuity
+
+The full-orbit development driver can record the native current and an independent trajectory-based charge balance over every cell in a bounded uniform box. Use `--fo-cell-continuity pair-sphere ion base on` on the bounded NORM test build. The two-push balance uses the electric solve's time centring and includes charge retained by the insulating sphere. The local ledger resolves a surface hit, an MPI crossing and a true outer exit, distinguishes pinned-field reactions from interior Ampère terms, and locates discrepancies that cancel when summed over a closed surface. Units, build and run commands, record layouts and scorer controls are in the [cell continuity test card](../../../test/srcGCUniformOscillation/FO_CELL_CONTINUITY.md).
+
+### Full-orbit face current and particle work
+
+`CentreChargeTransport::Grid` integrates signed represented charge along a supplied unwrapped particle path onto oriented Cartesian faces. Its per-cell divergence balances the existing direct centre-CIC charge change. The AMPS full-orbit tests call this header as a passive observer alongside the native implicit current. The optional field-only intervention measures how much the field-visible continuity error affects particle collection. The periodic 1D3V reference implements a separate node-averaged charge and matched current/gather with a fully coupled implicit midpoint step. All three use different equations and have separate evidence. [Face kernel](centre_charge_transport.h) · [Linked cases and run commands](../../../test/srcGCUniformOscillation/FO_FACE_ORBITS_AND_CLOUD.md) · [Midpoint reference](../../../test/srcGCUniformOscillation/fo_s1_midpoint.md)
