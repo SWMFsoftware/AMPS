@@ -7,6 +7,7 @@
 
 
 #include "pic.h"
+#include "ecsim/particle_weight_transport.h"
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
 #include "ecsim/gc_inlet.h"
 #endif
@@ -22,6 +23,15 @@ namespace {
 // record leaves the same typed field misaligned in every later record unless
 // the complete record stride is also a multiple of that alignment.
 std::size_t RequestedParticleDataAlignment=1;
+#if _CUDA_MODE_ == _OFF_ && _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_
+inline void RecordWeightTransportBirth(long marker) {
+  // Both independent host allocation entry points pass here. An emitted
+  // marker can reuse the just-deleted parent's slot. Tracking the allocation
+  // lets the mover preserve the emitted marker's own birth weight.
+  namespace Transport=PIC::FieldSolver::Electromagnetic::ECSIM::ParticleWeightTransport;
+  if(Transport::trackingBirths) Transport::RecordBirth(marker);
+}
+#endif
 }
 
 _TARGET_DEVICE_ _CUDA_MANAGED_ long int PIC::ParticleBuffer::ParticleDataLength=_PIC_PARTICLE_DATA__FULL_DATA_LENGTH_;
@@ -560,6 +570,9 @@ long int PIC::ParticleBuffer::GetNewParticle(bool RandomThreadOpenMP) {
   PIC::Mover::SetLocalTimeStepRemainderFraction(0.0,pdataptr);
 #endif
 
+#if _CUDA_MODE_ == _OFF_ && _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_
+  RecordWeightTransportBirth(newptr);
+#endif
   return newptr;
 }
 
@@ -710,6 +723,9 @@ long int PIC::ParticleBuffer::GetNewParticle(long int &ListFirstParticle,bool Ra
 #endif
 
   ListFirstParticle=newptr;
+#if _CUDA_MODE_ == _OFF_ && _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_
+  RecordWeightTransportBirth(newptr);
+#endif
   return newptr;
 }
 

@@ -15,6 +15,7 @@ namespace FullOrbitChargeCloud {
 using namespace ApplicationScreen;
 using FullOrbitFieldProjection::Lattice;
 namespace Body=FS::InsulatingBodyCharge;
+namespace Correction=FS::GaussCorrection;
 inline Vec guide;
 inline long idOffset=-1;
 inline int cloudStep;
@@ -179,14 +180,14 @@ inline void WriteArray(const char* name,const std::vector<double>& values) {
   Check(std::fwrite(values.data(),sizeof(double),values.size(),f)==values.size() && std::fclose(f)==0,
         "cloud: unable to write complete canonical field record");
 }
-inline void Markers(int last) {
+inline void Markers(int last,bool beforeCorrection=false) {
   // Archive every particle at both endpoints even in compact mode. Use
   // the production centre shape to keep both species' densities on the
   // field grid. This recovers a neutral co-flow even where its signed net
   // charge is tiny. Occupied cut cells use the Cartesian field volume h^3.
   FILE* f=(extraTrace || cloudStep==0 || cloudStep==last) ?
-    FullOrbitLedger::Open("cloud-particles",cloudStep) : nullptr;
-  std::vector<double> density(2*grid->cellCount());
+    FullOrbitLedger::Open(beforeCorrection?"cloud-physical-particles":"cloud-particles",cloudStep) : nullptr;
+  std::vector<double> density(beforeCorrection?0:2*grid->cellCount());
   std::array<double,4> inventory{};
   ForOwnedCells([&](Block* b,int i,int j,int k,const Index&) {
     const auto origin=BlockOrigin(b);
@@ -196,6 +197,17 @@ inline void Markers(int last) {
       std::memcpy(&key,p+idOffset,sizeof key);
       const int sp=PB::GetI(p), s=int(sp==species[1]); double* x=PB::GetX(p);const double* v=PB::GetV(p);
       const double number=b->block->GetLocalParticleWeight(sp)*PB::GetIndividualStatWeightCorrection(p);
+      if(f) FullOrbitLedger::Write(f,std::array<double,9>{double(key),double(s),number,x[0],x[1],x[2],v[0],v[1],v[2]});
+      if(beforeCorrection) {
+        // Germane only to the padded development card. The outer pinned
+        // layer cannot be part of an eligible marker's charge support.
+        // This check precedes every trial. Include the whole h/64 trial
+        // box and terminate the pilot on loss of that support clearance.
+        const double margin=(1.5+1./64)*h;
+        for (int d=0;d<3;++d)
+          Check(x[d]>margin && x[d]<cells[d]*h-margin,"cloud: physical endpoint reached pinned charge support");
+        continue;
+      }
       inventory[s]+=1.; inventory[2+s]+=number;
       FS::CentreChargeShape::Deposit(x,b,number,[&](int cell,PIC::Mesh::cDataCenterNode*,double share) {
         Index at{origin[0]+cell%_TOTAL_BLOCK_CELLS_X_-ghostCells[0],
@@ -205,21 +217,35 @@ inline void Markers(int last) {
           Check(at[d]>=0 && at[d]<cells[d],"cloud: sampled charge support outside physical box");
         density[2*CellID(at)+s]+=share/(h*h*h);
       });
-      if(f) FullOrbitLedger::Write(f,std::array<double,9>{double(key),double(s),number,x[0],x[1],x[2],v[0],v[1],v[2]});
     }
   });
   if(f) Check(std::fclose(f)==0,"cloud: unable to close particle record");
+  if(beforeCorrection) return;
   Reduce(density);
   WriteArray("cloud-species",density);
   MPI_Allreduce(MPI_IN_PLACE,inventory.data(),4,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   if(!PIC::ThisThread) std::printf("FO_CLOUD_INVENTORY %d %.0f %.0f %.17g %.17g\n",cloudStep,
     inventory[0],inventory[1],inventory[2],inventory[3]);
 }
+inline void PilotRequest(std::uint64_t step,const Correction::RequestAudit& request) {
+  Check(step==static_cast<std::uint64_t>(cloudStep),"cloud: correction cadence is off the physical push");
+  Markers(cloudStep,true);
+  WriteArray("cloud-gauss-request",request.fullRequest);
+  WriteArray("cloud-gauss-supported",std::vector<double>(request.active.begin(),request.active.end()));
+}
+inline void PilotEvent(const Correction::Event& event) {
+  if (!PIC::ThisThread)
+    std::printf("FO_CLOUD_ADMISSION %d %s %.17g %.17g %.17g %lld\n",
+      cloudStep,event.status.c_str(),event.fullRequestNorm,event.fullRequestError,
+      event.unsupported,event.binChanges);
+}
 inline int Run(int argc,char** argv) {
   PIC::InitMPI();
-  Check(argc==7,"usage: --fo-charge-cloud sphere|empty|periodic native|project|prescribed packet.txt steps compact|trace");
+  Check(argc==7 || argc==8,"usage: --fo-charge-cloud sphere|empty|periodic native|project|prescribed|relocate|relocate-box packet.txt steps compact|trace [budget.txt]");
   const std::string geometry=argv[2],mode=argv[3];
   const bool sphere=geometry=="sphere", projected=mode=="project", prescribed=mode=="prescribed";
+  const bool boxDirection=mode=="relocate-box";
+  const bool relocate=mode=="relocate" || boxDirection;
   // The native and projected trajectories both use exactly one ECSIM field
   // solve per push. The projection on the latter trajectory runs separately
   // after the push with its own fixed least-squares stopping rule.
@@ -227,12 +253,12 @@ inline int Run(int argc,char** argv) {
   // sphere. Publishing its achieved residual makes the two geometries
   // comparable in grid-cost studies. The tolerance override remains scoped
   // to the sphere sensitivity experiment.
-  const bool selfConsistent=(mode=="native" || projected);
+  const bool selfConsistent=(mode=="native" || projected || relocate);
   const bool reportFieldSolve=selfConsistent && (sphere || geometry=="empty");
   const double solverTolerance=FieldSolverTolerance(sphere && selfConsistent);
   Check((periodicScreen && geometry=="periodic") || (!periodicScreen && (sphere || geometry=="empty")),
     "cloud: wrong build for requested domain");
-  Check(mode=="native" || projected || (prescribed && periodicScreen),"cloud: invalid evolution mode");
+  Check(mode=="native" || projected || relocate || (prescribed && periodicScreen),"cloud: invalid evolution mode");
   extraTrace=std::string(argv[6])=="trace";
   Check(extraTrace || std::string(argv[6])=="compact","cloud: invalid trace mode");
   int last=0; const char* end=argv[5]+std::strlen(argv[5]);
@@ -240,13 +266,23 @@ inline int Run(int argc,char** argv) {
   Check(parsed.ec==std::errc{} && parsed.ptr==end && last>0,"cloud: invalid step count");
   std::ifstream stream(argv[4]); std::string format,kind;
   int count=0,n=0; double spacing=0.,interval=0.;
-  Check(bool(stream>>format>>kind>>n>>spacing>>interval>>guide[0]>>guide[1]>>guide[2]>>count) &&
-    format=="FO_CLOUD_V1" && kind==(periodicScreen?"periodic":"bounded") && n>=8 && n<=64 &&
-    spacing*n==8. && (interval==.125 || interval==.0625) && std::abs(Dot(guide,guide)-1.)<1e-13 &&
-    count>0,"cloud: malformed or incompatible particle packet");
+  Check(bool(stream>>format>>kind>>n>>spacing>>interval>>guide[0]>>guide[1]>>guide[2]>>count),
+        "cloud: malformed particle packet header");
+  const bool padded=format=="FO_CLOUD_PADDED_V1";
+  const double domainWidth=padded?16.:8.;
+  Check((format=="FO_CLOUD_V1" || (padded && !periodicScreen)) &&
+    kind==(periodicScreen?"periodic":"bounded") && n>=8 && n<=64 &&
+    spacing*n==domainWidth && (interval==.125 || interval==.0625) &&
+    std::abs(Dot(guide,guide)-1.)<1e-13 && count>0,"cloud: incompatible particle packet");
+  Check(relocate ? (padded && sphere && extraTrace && argc==8 && interval==.125) : argc==7,
+        "cloud: relocate requires padded traced sphere, 1/8 timestep and a calibration file");
   PIC::Mover::RequireECSIMFullOrbitMover();
   PB::RequestDataStorage(idOffset,sizeof(std::uint64_t),alignof(std::uint64_t));
-  if(sphere) { sphereCenter={4.125,3.875,4.125}; Body::Register(); }
+  if(sphere) {
+    sphereCenter={4.125,3.875,4.125};
+    if(padded) for(double& x:sphereCenter) x+=4.;
+    Body::Register();
+  }
   const auto domain=periodicScreen ? FullOrbitSparse::DiagnosticDomain::Periodic :
     (sphere ? FullOrbitSparse::DiagnosticDomain::PinnedFaceAndSphere : FullOrbitSparse::DiagnosticDomain::PinnedFace);
   FullOrbitSparse::Initialize("rest",{n,n,n},spacing,interval,domain,Fields);
@@ -269,7 +305,7 @@ inline int Run(int argc,char** argv) {
     Check(bool(stream>>key>>s>>number>>x[0]>>x[1]>>x[2]>>v[0]>>v[1]>>v[2]) &&
       key==static_cast<unsigned>(i) && (s==0 || s==1) && number>0 && std::isfinite(number) &&
       Dot(v,v)<1.,"cloud: invalid marker");
-    for(double pos:x) Check(pos>=0 && pos<8.,"cloud: particle outside physical box");
+    for(double pos:x) Check(pos>=0 && pos<domainWidth,"cloud: particle outside physical box");
     auto* owner=PIC::Mesh::mesh->findTreeNode(x.data()); Check(owner,"cloud: missing owner");
     if(owner->Thread!=PIC::ThisThread) continue;
     double weight=number/owner->block->GetLocalParticleWeight(species[s]);
@@ -282,6 +318,26 @@ inline int Run(int argc,char** argv) {
   long double totals[]={chargeSum,absSum};
   MPI_Allreduce(MPI_IN_PLACE,totals,2,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   Check(localCount==count && std::abs(totals[0])<1e-12L*totals[1],"cloud: incorrect count or net charge");
+  if(relocate) {
+    Correction::Settings cfg;
+    cfg.movableSpecies=species[0];
+    cfg.cadence=.125;
+    cfg.protectSphere=true;
+    cfg.sphereCentre=sphereCenter;
+    cfg.sphereRadius=sphereRadius;
+    cfg.calibratedPilot=true;
+    cfg.sphereBoxDirection=boxDirection;
+    // The budget comes from disjoint correction-off particle packets.
+    // It is in units of volume-weighted request density, rather than E.
+    std::ifstream budget(argv[7]);
+    Check(bool(budget>>cfg.absoluteUnsupported) && !(budget>>unexpected),
+          "cloud: expected one frozen domain calibration allowance");
+    cfg.compatibilityTolerance=.05;
+    Correction::Configure(cfg);
+    Correction::observeRequest=PilotRequest;
+    Correction::observeEvent=PilotEvent;
+    Correction::InitializeHistory();
+  }
   if(!PIC::ThisThread) std::printf("FO_CLOUD_V1 %s %s %d %.17g %.17g %d %d %d\n",geometry.c_str(),mode.c_str(),n,h,dt,count,last,PIC::nTotalThreads);
   if(!prescribed) FS::BoundedFullOrbitFields::observeAdvanceExchange=ObserveSolve;
   std::vector<double> previous,older;

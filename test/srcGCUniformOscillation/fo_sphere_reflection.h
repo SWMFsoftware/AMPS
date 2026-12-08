@@ -16,8 +16,13 @@ inline std::vector<Ray> rays;
 inline std::vector<int> hits;
 inline std::string mode;
 inline int which=0,sweep=0;
+inline int threeBlockTag=-1;
 inline double largestContactError=0.;
 inline long long remoteContacts=0;
+
+inline bool VaryingWeights(const std::string& name) {
+  return name=="reflect-weight" || name=="reflect-weight-third";
+}
 
 inline double WeightOf(const Block* block,int sp) {
   // Owner bases 1,2,4 vary by block and species. On each rank's allocated
@@ -39,7 +44,7 @@ inline void InstallWeightContrast(Block* b) {
 inline int Tag(long marker,Block* owner) {
   // A dyadic, unique represented weight survives reordering and particle
   // exchange without a test field. Use the independently known OWNER base.
-  const double w=(mode=="reflect-weight" ? WeightOf(owner,which):1.)*PB::GetIndividualStatWeightCorrection(marker);
+  const double w=(VaryingWeights(mode) ? WeightOf(owner,which):1.)*PB::GetIndividualStatWeightCorrection(marker);
   const int id=static_cast<int>(std::lround((w-1)*256));
   Check(id>=0 && id<int(rays.size()) && w==1.+id/256.,"sphere reflection card: damaged marker tag");
   return id;
@@ -51,7 +56,14 @@ inline int Decide(int s,long marker,double* x,double* v,double& step,void* node,
   auto* contactBlock=static_cast<Block*>(node);
   auto* launchBlock=PIC::Mesh::mesh->findTreeNode(PB::GetX(marker));
   const int id=Tag(marker,launchBlock);
-  const auto& ray=rays[id];
+  auto& ray=rays[id];
+  if(id==threeBlockTag) {
+    // Prove where the callback actually ran for THIS marker. A joint count
+    // of remote contacts and remote endpoints can mix two different rays.
+    auto* expectedContact=PIC::Mesh::mesh->findTreeNode(ray.contact.data());
+    Check(contactBlock==expectedContact && contactBlock!=launchBlock,
+          "sphere reflection card: wrong intermediate physical block on tagged ray");
+  }
   // A single hook call and the true incident state distinguish a new physical
   // bounce from repeated callbacks at the previous step's surface endpoint.
   Check(sweep==0 && s==which && ray.impacts && body==absorbingBody && step==dt &&
@@ -68,13 +80,13 @@ inline int Decide(int s,long marker,double* x,double* v,double& step,void* node,
 }
 
 inline bool Select(const std::string& m) {
-  return m=="reflect" || m=="reflect-weight" || m=="reflect-kick" || m=="reflect-interior" || m=="reflect-mutation" || m=="reflect-layer";
+  return m=="reflect" || VaryingWeights(m) || m=="reflect-kick" || m=="reflect-interior" || m=="reflect-mutation" || m=="reflect-layer";
 }
 
 inline int Run(const std::string& control,int sp) {
   Check(!periodicScreen,"sphere reflection card: requires bounded full-orbit build");
   mode=control;which=sp;
-  const bool varying=mode=="reflect-weight";
+  const bool varying=VaryingWeights(mode);
   const bool physical=mode=="reflect" || mode=="reflect-kick" || varying;
   if(varying){
     Check(_SIMULATION_PARTICLE_WEIGHT_MODE_==_SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_ &&
@@ -125,6 +137,27 @@ inline int Run(const std::string& control,int sp) {
       r.first[d]=r.contact[d]+.75*out;r.second[d]=r.first[d]+out;
     }
     r.second[1]+=dt*kick;rays.push_back(r);
+  }
+  if(mode=="reflect-weight-third") {
+    // R=17/16, h=1, block length=4, dt=32 in NORM. Prescribe a contact
+    // at (−3/5,0,−4/5) on the unit sphere of directions. Over one full
+    // timestep the incident displacement is (−1,1,3/2). Its component
+    // along the normal is −3/5; reversing that component gives the exact
+    // reflected displacement (−43/25,1,27/50). Use fixed rational values
+    // here so this oracle is independent of the mover's mesh search,
+    // intersection time and vector reflection routines. The two straight
+    // segments meet at t=3dt/4. The wall changes direction. The card also
+    // checks the kinetic energy and the represented charge after the bounce.
+    Ray r{};r.impacts=true;
+    const Vec normal{-3./5,0.,-4./5},incident{-1.,1.,1.5},outgoing{-43./25,1.,27./50};
+    for(int d=0;d<3;++d) {
+      r.contact[d]=sphereCenter[d]+sphereRadius*normal[d];
+      r.launch[d]=r.contact[d]-.75*incident[d];
+      r.first[d]=r.contact[d]+.25*outgoing[d];
+      r.second[d]=r.first[d]+outgoing[d];
+      r.incident[d]=incident[d]/dt;r.outgoing[d]=outgoing[d]/dt;
+    }
+    threeBlockTag=static_cast<int>(rays.size());rays.push_back(r);
   }
   // A launch exactly on the surface and directed outward has no hit. The
   // final ray takes the unmodified physical absorption path, which removes
@@ -184,8 +217,26 @@ inline int Run(const std::string& control,int sp) {
     ForOwnedCells([&](Block* b,int i,int j,int k,const Index& cell){
       const int bin=i+blockCells[0]*(j+blockCells[1]*k);
       for(long p=b->block->FirstCellParticleTable[bin];p>=0;p=PB::GetNext(p)){
-        const int id=Tag(p,b);const auto& r=rays[id];auto* record=PB::GetParticleDataPointer(p);
+        const int id=Tag(p,b);auto& r=rays[id];auto* record=PB::GetParticleDataPointer(p);
         const double* x=PB::GetX(record);const double* v=PB::GetV(record);
+        if(id==threeBlockTag && sweep==0) {
+          auto* start=PIC::Mesh::mesh->findTreeNode(r.launch.data());
+          auto* contact=PIC::Mesh::mesh->findTreeNode(r.contact.data());
+          auto* end=PIC::Mesh::mesh->findTreeNode(r.first.data());
+          const double launchBase=WeightOf(start,which),contactBase=WeightOf(contact,which),finalBase=WeightOf(end,which);
+          const double represented=1.+id/256.;
+          // The launch, contact and final blocks have different bases, so
+          // converting at the wrong stop changes the received correction.
+          // Each number is dyadic: exact equality checks catch a skipped,
+          // duplicate, ghost-based, or contact-based conversion. The parent
+          // physics does no work at the sphere and changes no marker weight.
+          Check(start!=contact && start!=end && contact!=end && b==end && b->Thread==PIC::ThisThread &&
+                (PIC::nTotalThreads!=4 || start->Thread!=end->Thread) &&
+                launchBase!=contactBase && launchBase!=finalBase && contactBase!=finalBase &&
+                b->block->GetLocalParticleWeight(which)==finalBase &&
+                PB::GetIndividualStatWeightCorrection(p)==represented/finalBase,
+                "sphere reflection card: tagged survivor does not carry the final owner's correction");
+        }
         Check(!r.absorbs && PB::GetI(record)==which && b->block->GetLocalParticleWeight(which)==(varying ? WeightOf(b,which):1.),
               "sphere reflection card: lost species, absorbed marker or incorrect represented weight");
         const auto& expected=sweep==0 ? r.first:r.second;
@@ -224,6 +275,18 @@ inline int Run(const std::string& control,int sp) {
                                "sphere reflection card: missing unequal-weight block crossings");
     if(!PIC::ThisThread) std::printf("FO_SPHERE_WEIGHT first=%d ordinary_second=%d remote_first=%d remote_second=%d ghost_weight=32\n",
       changes[0],changes[1],remoteChanges[0],remoteChanges[1]);
+    if(threeBlockTag>=0 && !PIC::ThisThread) {
+      // seen[id] and hits[id] have already required a unique receiver and
+      // real contact globally. Emit the path for the identical tagged ray.
+      auto& ray=rays[threeBlockTag];
+      auto* start=PIC::Mesh::mesh->findTreeNode(ray.launch.data());
+      auto* contact=PIC::Mesh::mesh->findTreeNode(ray.contact.data());
+      auto* end=PIC::Mesh::mesh->findTreeNode(ray.first.data());
+      const double w=1.+threeBlockTag/256.;
+      std::printf("FO_SPHERE_WEIGHT_THIRD id=%d owners=%d,%d,%d bases=%.17g,%.17g,%.17g represented=%.17g final_correction=%.17g\n",
+                  threeBlockTag,start->Thread,contact->Thread,end->Thread,WeightOf(start,which),WeightOf(contact,which),
+                  WeightOf(end,which),w,w/WeightOf(end,which));
+    }
   }
   if(!PIC::ThisThread) std::printf("FO_SPHERE_REFLECTION ranks=%d species=%d loaded=%zu contacts=%zu reflected=%zu absorbed=1 outbound=1 cells=%d remoteEnds=%d remoteContacts=%lld Xc=%.17g X=%.17g V=%.17g speed2=%.17g\n",
       PIC::nTotalThreads,sp,rays.size(),rays.size()-1,rays.size()-2,cellCrossings,remoteDest,remoteContacts,

@@ -1,4 +1,5 @@
 #pragma once
+#include "ecsim/gc_center_halo.h"
 #include <iomanip>
 #include <unordered_map>
 
@@ -49,6 +50,14 @@ double PhysicalPartitionWeight(Block* block) {
   for (int d=0;d<3;++d)
     if (block->xmin[d]<0. || block->xmax[d]>cells[d]*h) return 1.;
   return 128.;
+}
+
+// Reverse the weighted z slab for a real load-balancing event on the
+// same lattice. Only the computational load changes. Particle weights,
+// centre keys, fields and the physical timestep retain their meanings.
+double RepartitionWeight(Block* block) {
+  const double z=(block->xmin[2]+block->xmax[2])/2;
+  return z>cells[2]*h/2 && z<cells[2]*h ? PhysicalPartitionWeight(block) : 1.;
 }
 
 // Shared manufactured NORM mesh and particle units for the sparse-current
@@ -176,12 +185,52 @@ void LoadMarkers(const std::string& shape,int level,int waveAxis=0) {
 
 }
 
+void WriteRepartitionState(int phase,const std::vector<double>& rhs) {
+  std::ofstream out("repartition-"+std::to_string(phase)+"-rank-"+
+                    std::to_string(PIC::ThisThread)+".tsv");
+  Check(out.good(),"sparse-current: cannot open repartition receipt");
+  // Keep staggered field source and marker records keyed to the
+  // physical lattice, not by pointer or position in rank-local lists.
+  out<<std::setprecision(17)
+     <<"H "<<PIC::ThisThread<<' '<<PIC::Mesh::mesh->nMeshModificationCounter
+     <<' '<<Current::HaloBuildCount()<<' '<<FS::dtTotal<<'\n';
+  ForOwnedCells([&](Block* node,int i,int j,int k,const Index& x) {
+    if (i==0 && j==0 && k==0) out<<"B "<<x[0]<<' '<<x[1]<<' '<<x[2]<<'\n';
+    const auto& bulk=prepared.at(reinterpret_cast<const char*>(Corner(node,i,j,k)));
+    out<<"C "<<x[0]<<' '<<x[1]<<' '<<x[2];
+    for (double value:bulk) out<<' '<<value;
+    for (int d=0;d<3;++d) out<<' '<<rhs.at(3*CellID(x)+d);
+    out<<'\n';
+    // The mover stores positions on this fixture's half-cell grid.
+    // Before any push there is at most one marker of each species
+    // at that position. Species plus physical cell is its unique key.
+    for (long p=node->block->FirstCellParticleTable[i+blockCells[0]*(j+blockCells[1]*k)];
+         p!=-1;p=PB::GetNext(p)) {
+      double position[3],velocity[3];
+      auto* data=PB::GetParticleDataPointer(p);
+      const int spec=PB::GetI(data);
+      PB::GetX(position,p);
+      PB::GetV(velocity,p);
+      out<<"P "<<x[0]<<' '<<x[1]<<' '<<x[2]<<' '<<spec<<' '
+         <<PB::GetIndividualStatWeightCorrection(data)<<' '
+         <<node->block->GetLocalParticleWeight(spec);
+      for (double value:position) out<<' '<<value;
+      for (double value:velocity) out<<' '<<value;
+      out<<'\n';
+    }
+  });
+  out.close();
+  Check(out.good(),"sparse-current: could not write repartition receipt");
+}
+
 int Run(int argc,char** argv) {
   PIC::InitMPI();
   const bool firstSolve=argc>=6 && std::string(argv[5])=="--first-solve";
   const bool localMeshChange=argc==7 && std::string(argv[6])=="--rank-local-mesh-change";
-  Check(argc==5 || (firstSolve && (argc==6 || localMeshChange)),
-        "usage: amps --fo-charge-advection full|taper|wide|node|shear moving|rest -2|-1|0|1|2 [--first-solve [--rank-local-mesh-change]]");
+  const bool staleHalo=argc==7 && std::string(argv[6])=="--stale-halo-after-repartition";
+  const bool repartition=staleHalo || (argc==7 && std::string(argv[6])=="--repartition");
+  Check(argc==5 || (firstSolve && (argc==6 || localMeshChange || repartition)),
+        "usage: amps --fo-charge-advection full|taper|wide|node|shear moving|rest -2|-1|0|1|2 [--first-solve [--rank-local-mesh-change|--repartition|--stale-halo-after-repartition]]");
   const std::string shape=argv[2],frame=argv[3],level=argv[4];
   Check(shape=="full" || shape=="taper" || shape=="wide" || shape=="node" || shape=="shear","sparse-current: unknown shape");
   Check(frame=="moving" || frame=="rest","sparse-current: unknown frame");
@@ -194,6 +243,9 @@ int Run(int argc,char** argv) {
       _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_OFF_,"sparse-current: incompatible build");
   Initialize(frame);
   Check(FS::corrCoeff==0,"sparse-current: expected zero grad-div blend");
+  if (repartition)
+    Check(PIC::nTotalThreads==4 && Current::Selection()==Current::Mode::SupportNormalized &&
+          shape=="taper" && frame=="moving" && level=="1","sparse-current: invalid repartition control");
 
   LoadMarkers(shape,std::stoi(level));
 
@@ -219,11 +271,44 @@ int Run(int argc,char** argv) {
   assembleRhs();
   const double beta=4*Pi*FS::dtTotal*FS::theta;
   std::vector<double> rhs(3*CellCount(),std::numeric_limits<double>::quiet_NaN());
-  for (int n=0;n<FS::Solver->MatrixRowTableLength;++n) {
-    const auto* row=FS::Solver->MatrixRowTable[n];
-    const int key=3*CellID(RowIndex(row))+row->iVar;
-    Check(std::isnan(rhs.at(key)) && std::isfinite(row->Rhs),"sparse-current: invalid Maxwell row");
-    rhs[key]=row->Rhs;
+  auto captureRhs=[&]() {
+    std::fill(rhs.begin(),rhs.end(),std::numeric_limits<double>::quiet_NaN());
+    for (int n=0;n<FS::Solver->MatrixRowTableLength;++n) {
+      const auto* row=FS::Solver->MatrixRowTable[n];
+      const int key=3*CellID(RowIndex(row))+row->iVar;
+      Check(std::isnan(rhs.at(key)) && std::isfinite(row->Rhs),"sparse-current: invalid Maxwell row");
+      rhs[key]=row->Rhs;
+    }
+  };
+  captureRhs();
+  if (repartition) {
+    WriteRepartitionState(0,rhs);
+    // In the negative arm retain the original plan only long enough to
+    // ask its generation guard about the new mesh. The guard must stop
+    // before exposing any retired block address or entering exchange.
+    std::unique_ptr<FS::CenterMagnetizationHalo> oldHalo;
+    if (staleHalo) oldHalo=std::make_unique<FS::CenterMagnetizationHalo>();
+    PIC::Mesh::mesh->SetParallelLoadMeasure(RepartitionWeight);
+    PIC::Mesh::mesh->CreateNewParallelDistributionLists(_PIC_DYNAMIC_BALANCE_SEND_RECV_MESH_NODE_EXCHANGE_TAG_);
+    PIC::DomainBlockDecomposition::UpdateBlockTable();
+    if (oldHalo) {
+      std::printf("FO_P4_STALE_AFTER_REPARTITION rank=%d\n",PIC::ThisThread);
+      std::fflush(stdout);
+      oldHalo->PhysicalBlocks();
+      Check(false,"sparse-current: stale halo accepted a new generation");
+    }
+    // Re-publish the periodic fields after physical ownership has moved.
+    // Rebuild the current from the migrated particle lists, without
+    // advancing them, and observe only new owner pointers.
+    PIC::BC::ExternalBoundary::UpdateData();
+    FS::UpdateJMassMatrix();
+    FS::BuildMatrix();
+    prepared.clear();
+    Current::Prepare(Observe);
+    Check(Current::HaloBuildCount()==2,"sparse-current: expected one new halo after repartition");
+    assembleRhs();
+    captureRhs();
+    WriteRepartitionState(1,rhs);
   }
   if (localMeshChange) {
     // Invalidate only rank zero's local cache key with the fixed geometry,

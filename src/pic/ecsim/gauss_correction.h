@@ -33,6 +33,10 @@ struct Settings {
   bool calibratedPilot=false;
   double absoluteUnsupported=0;      // independently calibrated L2(V) density allowance
   std::vector<Stratum> strata;       // layer or wake budgets in the same units
+  // Opt-in, uniform bounded domain with one protected insulating sphere.
+  // Solve a least-squares direction inside per-marker boxes before any
+  // unconstrained CGLS call. All physical admission checks still run.
+  bool sphereBoxDirection=false;
 
 };
 struct Event {

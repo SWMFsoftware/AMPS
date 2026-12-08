@@ -2027,3 +2027,32 @@ cells. Its former list of 64-bit particle heads alone occupied an 8 MiB
 stack. The production mover now clears empty lists in place and puts the
 worker's gather buffers and required snapshots on the heap.
 [Refinement card](../../../test/srcGCUniformOscillation/FO_WIND_AND_FINE_EDGE.md) · [Cluster and local verification](../../../test_output/gc_pic/p1-return-verify.9pC9h7vB/README.md)
+
+## Conserving marker weight on a fixed refinement hierarchy
+
+For a three-dimensional host MPI full-orbit run with Lapenta2017, one global timestep, species-dependent **local** block weights and individual marker corrections, enable conservative transport in the AMPS build input.
+
+```text
+#General
+  define _PIC_ECSIM_CONSERVATIVE_WEIGHT_TRANSPORT_ _PIC_MODE_ON_
+#endGeneral
+```
+
+Alternatively an application can include `ecsim/particle_weight_transport.h` and call `ECSIM::ParticleWeightTransport::Enable()` collectively after configuring the mover and before its first sweep. The ordinary transport option defaults off. The existing ambipolar sphere policy also uses the common weight conversion for local weights.
+
+A marker on block A represents the number of real particles $N=W_s(A)c$, where $W_s$ is the species base weight and $c$ is the marker's individual correction. At the final destination B the mover sets $c'=N/W_s(B)$. At fixed velocity this preserves the same total charge, mass, momentum and kinetic energy across a numerical interface. For example, a marker representing 8 particles with $W_s(A)=8$ must have correction 4 on a block with $W_s(B)=2$. There is still one simulation marker. This operation addresses transport conservation. Separate tests are needed to establish adequate sampling inside a refined block.
+
+At the beginning of each sweep the owner publishes its species base weights. A periodic image resolves to its real block. For a reflected survivor the conversion uses the final block after the reflected part of the trajectory. An absorbed particle books its incoming represented charge at the contact. Local and remote endpoints use the same conversion, before insertion in the destination particle list. Equal base weights preserve the correction bits. A newborn receives its weight from its source procedure and is exempt from reinterpreting that birth weight as an incoming marker weight during the birth sweep. Rank zero prints `FO_WEIGHT_TRANSPORT_V1` when the conservative policy first runs. A changed mesh generation or an unavailable destination owner is an error for this fixed-hierarchy policy. [Crossing tests and activation examples](../../../test/srcGCCenterHalo/HALO_WORKSPACE.md)
+
+## Bounded sphere correction direction in the uniform full-orbit pilot
+
+A development driver can select `ECSIM::GaussCorrection::Settings::sphereBoxDirection = true` in the settings passed to the collective `Configure` call. The solver requires a registered protected sphere, bounded uniform geometry and the calibrated domain admission policy. The default value is false. The test driver selects the option with `relocate-box`. For a matched 128-push pair, run these commands in **different empty output directories**, with the same executable, seed-101 particle packet and four MPI ranks. Supply absolute file paths.
+
+```sh
+mpiexec -n 4 "$amps" --fo-charge-cloud sphere native "$packet" 128 trace
+mpiexec -n 4 "$amps" --fo-charge-cloud sphere relocate-box "$packet" 128 trace "$budget"
+```
+
+The bounded direction solves a constrained charge-density fit on the state after the physical push and exchange. A marker displacement $d_p$ induces the first-order change $J_{ip}d_p=(q_p/V)\nabla S_i(x_p)\cdot d_p$ in the centre-CIC deposit. Here $q_p$ is the represented charge, $V$ is cell volume and $d_p$ has solver length units. The original request is fitted using owner-local particle coordinates. Each component is bounded by $h_d/64$ on this card. Markers whose displacement box approaches excluded support can have narrower admissible intervals. The algorithm minimizes the residual within these intervals with a row-space solve and componentwise projection. It can move several eligible particles to satisfy a request that a single capped, unconstrained displacement misses.
+
+Admission still tests the original linear request and the actual nonlinear charge re-deposit, geometry, predicted and observed residual reduction, and the post-commit exchange. The corrected positions change where the next physical particle push starts. `FO_GAUSS_BOX` reports the upper and lower bounds and the sparse-row contribution at each direction evaluation. `full-cap-linear-refusal` certifies a linear obstruction even under the full displacement cap. `inner-box-linear-refusal` applies to this direction's narrower allowed intervals. A work-limit or invalid numerical certificate stops the qualification run. The efficacy score also requires at least 32 genuine requests in 128 events, at least half admitted and usable common exposure before depletion or wall loss. This setting is experimental. [Implementation](gauss_box_direction.h) · [Pilot and scope](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)

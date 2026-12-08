@@ -75,13 +75,14 @@ def analytic_state(x, v, field, dt, n, *, continuum=False):
     )
 
 
-def read_case(path, mesh, ranks, case):
+def read_case(path, mesh, ranks, case, *, local_weights=False, fine_base=8., charge_sign=1):
     dt, steps, field, launches = case_setup(case)
     species = set()
     leaves = []
     states = {}
     for rank in range(ranks):
-        filename = path / f"crossing-rank-{rank:03}.txt"
+        prefix = "negative" if charge_sign < 0 else "crossing"
+        filename = path / f"{prefix}-rank-{rank:03}.txt"
         with filename.open(encoding="utf8") as file:
             tag, r, nr, mixed, run_case, hdt, ns, b, total, spec, mover, route = file.readline().split()
             if (tag, int(r), int(nr), int(mixed), run_case, float(hdt), int(ns), float(b),
@@ -112,16 +113,21 @@ def read_case(path, mesh, ranks, case):
                 if len(data) != 6 or not all(math.isfinite(z) for z in (*x, *v)):
                     raise ValueError(f"invalid particle coordinates in {filename}")
                 width, correction, weight, q, m = map(float, (width, correction, weight, q, m))
-                require(correction == 1 + marker / 16 and weight == 2 * correction
-                        and q == m == 1, f"wrong weight, represented charge, or mass at {(n, marker)}")
+                base = fine_base if local_weights and width == 0.5 else 2
+                require(q == charge_sign and m == 1 and math.isfinite(correction) and correction > 0
+                        and weight == base * correction,
+                        f"wrong weight, represented charge, or mass receipt at {(n, marker)}")
+                if not local_weights:
+                    require(correction == 1 + marker / 16,
+                            f"wrong uniform-block correction at {(n, marker)}")
                 states[n, marker] = (rank, width, weight, x, v)
     require(len(species) == 1, "species index differs across ranks")
     return leaves, states
 
 
-def score_case(path, mesh, ranks, case):
+def score_case(path, mesh, ranks, case, *, local_weights=False, fine_base=8., charge_sign=1):
     dt, steps, field, launches = case_setup(case)
-    leaves, states = read_case(path, mesh, ranks, case)
+    leaves, states = read_case(path, mesh, ranks, case, local_weights=local_weights, fine_base=fine_base, charge_sign=charge_sign)
     require(len(states) == (steps + 1) * len(launches), "missing particle record")
     expected_block_width = 2.0 if mesh == "mixed" else 4.0
     require(len(leaves) == (15 if mesh == "mixed" else 8) and

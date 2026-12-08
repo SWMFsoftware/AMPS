@@ -3,7 +3,7 @@
 
 #include "pic.h"
 #include "pic_sphere_contact.h"
-#include "ecsim/sphere_particle_boundary.h"
+#include "ecsim/particle_weight_transport.h"
 #if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
 #include "ecsim/boundary_diagnostics.h"
 #endif
@@ -175,50 +175,7 @@ cInternalSphericalData* PIC::Mover::GetRegisteredInternalSphere() {
 namespace {
 using SphereBlock=cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>;
 
-// A remote endpoint must be in the generic particle exchanger's actual
-// outgoing layer on the launching rank. A replicated tree node alone does
-// not carry particle bins. A failed return path must never silently delete
-// a supposedly reflected ion or electron or strand it in a ghost list.
-bool SphereEndpointRoutable(SphereBlock* node) {
-  if (!node || !node->block || !node->IsUsedInCalculationFlag) return false;
-  const int owner=node->Thread;
-  if (owner==PIC::ThisThread) return true;
-  if (owner<0 || owner>=PIC::nTotalThreads ||
-      !PIC::Mesh::mesh->ParallelSendRecvMap[PIC::ThisThread][owner]) return false;
-  for(auto* layer=PIC::Mesh::mesh->DomainBoundaryLayerNodesList[owner];layer;layer=layer->nextNodeThisThread)
-    if (layer==node) return true;
-  return false;
-}
-
-// Every ordinary transported marker in an ambipolar sweep, including a
-// survivor on later timesteps, must carry the same represented charge. A
-// previously reflected marker has no tag on its next push. Perform this
-// conversion once at the common Lapenta destination, after wall decisions
-// and before the tracker, destination bin insertion and particle exchange.
-void PreserveSphereTransportWeight(long ptr,int spec,SphereBlock* fromBlock,SphereBlock* toBlock,bool reflected) {
-  namespace Boundary=PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary;
-  if (fromBlock==toBlock || (!reflected && Boundary::Selection()!=Boundary::Policy::Ambipolar)) return;
-  if (!SphereEndpointRoutable(toBlock))
-    exit(__LINE__,__FILE__,"sphere transport: endpoint outside allocated particle exchange layer");
-  const bool remote=toBlock->Thread!=PIC::ThisThread;
-  const double from=fromBlock->block->GetLocalParticleWeight(spec);
-  // Ghost copies can carry stale statistical weights. The owner publishes
-  // its value before physical moves; that value remains fixed for the sweep.
-  const double to=remote ? Boundary::PublishedBaseWeight(toBlock,spec) : toBlock->block->GetLocalParticleWeight(spec);
-  if (remote && !(to>0. && std::isfinite(to)))
-    exit(__LINE__,__FILE__,"sphere reflection: remote block-local particle weight requires owner conversion");
-  if (!(from>0. && to>0. && std::isfinite(from) && std::isfinite(to)))
-    exit(__LINE__,__FILE__,"sphere transport: invalid particle weight");
-  if (from==to) return;
-  // W_ind,out=W_ind,in*W_base,in/W_base,out. Velocity is unchanged by this
-  // bookkeeping, so represented charge, mass, momentum and kinetic energy
-  // all carry through the block face together.
-  const double correction=PIC::ParticleBuffer::GetIndividualStatWeightCorrection(ptr)*from/to;
-  if (_INDIVIDUAL_PARTICLE_WEIGHT_MODE_!=_INDIVIDUAL_PARTICLE_WEIGHT_ON_ ||
-      !(correction>=1.e-50 && std::isfinite(correction)))
-    exit(__LINE__,__FILE__,"sphere transport: change of block weight cannot preserve represented charge");
-  PIC::ParticleBuffer::SetIndividualStatWeightCorrection(correction,ptr);
-}
+namespace WeightTransport=PIC::FieldSolver::Electromagnetic::ECSIM::ParticleWeightTransport;
 
 bool InteractWithRegisteredSphere(int spec,long ptr,const double* xInit,double* xFinal,double* vFinal,double dt,
     SphereBlock* startNode,SphereBlock*& newNode,bool* reflected) {
@@ -292,7 +249,7 @@ bool InteractWithRegisteredSphere(int spec,long ptr,const double* xInit,double* 
           exit(__LINE__,__FILE__,"sphere reflection: second intersection requires a reflected-segment outer boundary handler");
         return false;
       }
-      if (!SphereEndpointRoutable(newNode))
+      if (!WeightTransport::Routable(newNode))
         exit(__LINE__,__FILE__,"sphere reflection: endpoint outside allocated particle exchange layer");
       return false;
     }
@@ -1413,7 +1370,7 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
   }
 
 #if _CUDA_MODE_ == _OFF_ && (_SIMULATION_PARTICLE_WEIGHT_MODE_ == _SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_ || _SIMULATION_PARTICLE_WEIGHT_MODE_ == _SINGLE_LOCAL_PARTICLE_WEIGHT_)
-  PreserveSphereTransportWeight(ptr,spec,startNode,newNode,reflected);
+  WeightTransport::Finish(ptr,spec,startNode,newNode,reflected);
 #endif
 
   //save the trajectory point

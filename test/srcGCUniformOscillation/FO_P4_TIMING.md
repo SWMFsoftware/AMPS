@@ -80,3 +80,9 @@ the same pinned source, rank probes and physics checks. Its `smoke` scope
 retains `SKIPPED` for performance. The formal plan requires both layouts
 and at least five matched pairs on each. Archive packaging and cluster
 commands are documented next to the downloadable artifact. [Handoff guide](../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/p4-cluster/README.md) · [Transfer archive](../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/ecs-p4-cluster-handoff.2102cd7.tar.gz) · [Local recorder validation](../../test_output/gc_pic/fo-p4-cluster-refresh.A9OyG2uP/local-result.json)
+
+The 8 December transfer pins AMPS `36e9331` and supplies a rank-layout
+generator plus a return collector for complete and incomplete campaigns.
+Both rebuilt variants passed the four-rank 32-step smoke comparison on
+that source. The packet includes the corresponding logs and scorer result.
+[Current transfer archive](../../test_output/gc_pic/fo-p4-cluster-handoff.LA4nl4F3/ecs-p4-cluster-handoff.36e9331.tar.gz) · [Agent instructions](../../test_output/gc_pic/fo-p4-cluster-handoff.LA4nl4F3/p4-cluster/AGENT_INSTRUCTIONS.md)

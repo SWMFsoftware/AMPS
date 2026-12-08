@@ -426,3 +426,9 @@ prescribed particle transit and uniform-field rotation on the fixed mesh.
 Adaptive field solve, nonconstant-field work, level-dependent particle
 weights, local time stepping and regridding have separate test contracts.
 [Card and raw evidence](../../test_output/gc_pic/fo-amr-particle-crossing.VqCpUjhU/README.md)
+
+The opt-in fixed-mesh weight campaign repeats these orbits with unequal
+species base weights, real MPI and periodic crossings, controls for newborns
+and a native first-deposit check. The card gives the deck/API selections,
+separate build commands, launcher and acceptance bounds.
+[Owner-published weight transport](HALO_WORKSPACE.md#owner-published-weight-transport-on-the-fixed-amr-hierarchy)

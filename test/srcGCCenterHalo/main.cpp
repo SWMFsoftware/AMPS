@@ -1,5 +1,6 @@
 #include "pic.h"
 #include "ecsim/gc_center_halo.h"
+#include "ecsim/particle_weight_transport.h"
 #include "ecsim/gc_magnetization.h"
 #include "gyro/gc_implicit_response.h"
 #ifdef AMPS_GC_PERIODIC_MARKER_WITNESS
@@ -320,11 +321,12 @@ int main(int argc, char** argv) {
   const bool vacuum = mode=="--linked-vacuum-amr" || mode=="--linked-vacuum-uniform";
   const bool particleWork = mode=="--linked-particle-work-amr" || mode=="--linked-particle-work-uniform";
   const bool cochain = particleWork || vacuum || mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
-  const bool crossing = mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
+  const bool weightPeriodic = mode=="--periodic-weight-crossing";
+  const bool crossing = weightPeriodic || mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
   if(cochain && (periodic || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
     Fail("cochain AMR: expected bounded non-uniform mesh build");
   if(particleWork && si) Fail("cochain particle work: expected NORM build");
-  if(crossing && (periodic || si || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
+  if(crossing && (periodic!=weightPeriodic || si || (!weightPeriodic && _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_)))
     Fail("AMR particle crossing: expected bounded NORM non-uniform mesh build");
   const bool meshOnly = mode=="--amr-mesh-only" || mode=="--uniform-mesh-only" || mode=="--amr-mesh-only-flat-control";
   const bool refined = meshOnly && mode!="--uniform-mesh-only";
@@ -371,7 +373,8 @@ int main(int argc, char** argv) {
   if(cochain) amr_probe=mode=="--linked-cochain-amr" || mode=="--linked-vacuum-amr" ||
                        mode=="--linked-particle-work-amr";
   if(crossing) amr_probe=mode=="--amr-crossing-mixed";
-  if (periodic) PIC::BC::ExternalBoundary::Periodic::Init(xmin, xmax, Resolution);
+  if(weightPeriodic) PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,2);
+  else if (periodic) PIC::BC::ExternalBoundary::Periodic::Init(xmin, xmax, Resolution);
   else PIC::Mesh::mesh->init(xmin, xmax, Resolution);
   if (PIC::ThisThread == 0) {
     PIC::Mesh::mesh->buildMesh();
@@ -403,7 +406,8 @@ int main(int argc, char** argv) {
 
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
   if (crossing) {
-    LinkedAMRParticleCrossing::Run(amr_probe);
+    if(weightPeriodic) LinkedAMRParticleCrossing::PeriodicRun();
+    else LinkedAMRParticleCrossing::Run(amr_probe);
     MPI_Finalize();
     return 0;
   }

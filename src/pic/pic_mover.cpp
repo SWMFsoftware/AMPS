@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <memory>
 #include "pic.h"
+#include "ecsim/particle_weight_transport.h"
 #include "ecsim/gc_magnetization.h"
 #include <cfloat>
 
@@ -1552,6 +1553,10 @@ void PIC::Mesh::cDataBlockAMR::ClearSharedModeForeignLists(int nThreads) {
 #endif
 
 void PIC::Mover::MoveParticles() {
+  // Both the ordinary timestep and prescribed-field drivers enter here.
+  // A single sweep pins the owner weights before any list is popped and
+  // releases the publication on every mover exit, including fast paths.
+  FieldSolver::Electromagnetic::ECSIM::ParticleWeightTransport::Sweep weightSweep;
   int s,i,j,k;
   long int ParticleList,ptr;
   double LocalTimeStep;

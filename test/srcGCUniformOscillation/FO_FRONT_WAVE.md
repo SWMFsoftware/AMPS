@@ -82,3 +82,16 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 "$oracle/fo_selective_midpoint.py" "$res
 ```
 
 The last command creates a fresh reference result and returns 1 when a physical gate fails. Its coupled model uses the full spatially varying corner diffusivity inside Faraday's curl and rechecks the stored Ampère, Faraday and both species equations after the sparse solve. The rotating constant-magnitude front tests activation and covariance. The compressive front and resolved circular wave use the existing physical criteria. A linked benchmark for a new method requires the paired offline gates first. [Frozen selective-midpoint card](../../src/pic/ecsim/MAGNETIC_RECONSTRUCTION_DESIGN.md#frozen-first-selective-midpoint-trial)
+
+## One-step sensor-feedback, signed modes and front qualification
+
+The B-P2 screen takes a fresh output directory and the archived saturating-law scores. It uses NumPy and SciPy, one BLAS thread, and the same coupled physical scoring code used for the original front and wave. Run from the AMPS root.
+
+```sh
+archive=test_output/gc_pic/fo-three-local.4amDN8Vl/p2/result.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcGCUniformOscillation/oracle/fo_magnetic_feedback.py \
+  /path/to/new-feedback-results "$archive"
+```
+
+The `spectral` rows in `feedback.json` include the physical and carrier-relative one-step radii, eigenvector conditioning, analytic-versus-secant comparisons, and growth of signed magnetic probes. The `wiring` record checks a saved, spatially varying coefficient history against independent curl and energy evaluations, then moves that coefficient by one corner as a negative control. Each compressed history retains the field and species velocity arrays; the physical complex Fourier coefficients include both signed wavenumbers and the stored centre/corner offsets. The probes archive the two actual perturbed trajectories, their coefficient histories, Fourier odd response, work and equation residuals. The `candidate` rows use the existing three-period wave, transported front, rotating front and original thresholds. The run returns 1 on the frozen candidate's physical failure. Return codes 0, 2 and 3 designate PASS, ERROR and SKIPPED respectively on their evaluated gates. The dedicated `linked_trial_eligible` flag checks all applicable rows and allows an expected below-floor native overshoot to remain unscored. [Full scheme and decisions](../../src/pic/ecsim/MAGNETIC_RECONSTRUCTION_DESIGN.md#b-p2-magnetic-feedback-and-transported-front-decision--8-december-2026)

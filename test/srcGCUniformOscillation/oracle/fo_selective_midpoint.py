@@ -66,7 +66,26 @@ def midpoint_system(nx, plasma):
     return sparse.bmat(blocks,format="csc"), curl
 
 
-def run(kind, grid, time, angle=0., speed=.125):
+def frozen_generator(native, curl, kappa, groups):
+    """Assemble L(K) for one midpoint solve. K is sampled at corners.
+
+    Faraday gains -C diag(K) C† B_mid on the B rows; every other
+    equation and all units are those of midpoint_system(). The same
+    assembly supports prescribed K histories in the feedback test.
+    """
+    nx = len(kappa)
+    zero = sparse.csc_matrix((nx, nx))
+    bb = -curl@sparse.diags(kappa)@curl.getH()
+    return native+sparse.block_diag([zero, bb]+[zero]*(groups-2), format="csc")
+
+
+def midpoint_step(old, dt, identity, generator):
+    """Solve for the stored increment under a fixed operator L(K)."""
+    delta = spsolve(identity-.5*dt*generator, dt*(generator@old.ravel()))
+    return old+delta.reshape(old.shape)
+
+
+def run(kind, grid, time, angle=0., speed=.125, activation=sensor):
     nx = 32*grid
     h = 32/nx
     plasma = kind=="wave"
@@ -87,7 +106,7 @@ def run(kind, grid, time, angle=0., speed=.125):
     closure = first_peak = 0.
     sensor_min, sensor_max = 1., 0.
     for step in range(steps):
-        chi = sensor(old[1])
+        chi = activation(old[1])
         if step==0:
             first_peak = float(max(chi))
         sensor_min = min(sensor_min, min(chi))
@@ -96,12 +115,8 @@ def run(kind, grid, time, angle=0., speed=.125):
         # Freeze K once. Solve all field and particle increments in the
         # same midpoint system. The B-B block is -C diag(K) C†. Its order
         # matters even on a uniform mesh because K varies across corners.
-        bb = -curl@sparse.diags(kappa)@curl.getH()
-        diffusion = sparse.block_diag([sparse.csc_matrix((nx,nx)),bb]+
-                    [sparse.csc_matrix((nx,nx))]*(len(old)-2),format="csc")
-        generator = native+diffusion
-        delta = spsolve(identity-.5*dt*generator, dt*(generator@old.ravel())).reshape(old.shape)
-        new = old+delta
+        generator = frozen_generator(native, curl, kappa, len(old))
+        new = midpoint_step(old, dt, identity, generator)
         mid = .5*(old+new)
         # Re-evaluate both ORIGINAL equations from the returned states.
         # Use periodic differences on stored samples, independently of the
@@ -154,15 +169,15 @@ def front_measures(trace,h,dt):
                 added_width=None if None in widths else float(max(widths)-physical))
 
 
-def campaign():
+def campaign(speed=.125, activation=sensor):
     rows = {}
     for grid in (1,2):
         h = 1/grid
         for time in (1,2):
             for kind in ("front","rotation","wave"):
-                trace, d, dt = run(kind,grid,time)
+                trace, d, dt = run(kind,grid,time,speed=speed,activation=activation)
                 angle = .37
-                rotated, rd, _ = run(kind,grid,time,angle)
+                rotated, rd, _ = run(kind,grid,time,angle,speed=speed,activation=activation)
                 covariance = float(np.max(abs(trace*np.exp(1j*angle)-rotated)/
                                           np.max(abs(trace[0]),axis=1)[:,None]))
                 numerical = (covariance<1e-10 and all(max(m["max_residual_by_equation"])<1e-10

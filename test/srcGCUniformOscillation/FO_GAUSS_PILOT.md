@@ -514,3 +514,92 @@ changes the population by a factor of eight and retains the equilibrium
 species charge totals. Interpret the grid comparison as a comparison of
 both the field discretization and the loading quadrature.
 [Refinement card, reproduction and results](../../test_output/gc_pic/fo-gauss-refinement.INAVyFlD/README.md)
+
+### Fit a bounded displacement around the absorbing sphere
+
+Use the Gaussian NORM, full-orbit, laboratory-current bounded cloud deck.
+The launch uses the same physical marker records for both arms. The body
+retains collected charge, and the correction freezes markers whose
+centre-charge support touches the protected sphere mask. The physical
+mover still resolves the curved surface and actual contact point.
+Select the test arm at startup in two separate working directories.
+
+```sh
+mpiexec -n 4 "$AMPS" --fo-charge-cloud sphere native "$PACKET" 128 trace
+mpiexec -n 4 "$AMPS" --fo-charge-cloud sphere relocate-box "$PACKET" 128 trace "$BUDGET"
+```
+
+The reviewed test uses the padded 32³ cloud, $h=1/2$, $\Delta t=1/8$ and
+the seed-101 input. The single number in the budget file is the absolute
+unreachable-charge allowance from the separate correction-off seeds 203
+and 307. Archive each arm under `off-101` or `on-101`, including the
+launcher exit status in `exit.status`. The calibration used in this
+experiment is $0.0037633234089945178$ in density times square-root volume.
+The driver configures `GaussCorrection::Settings::sphereBoxDirection`. Its
+default is false. Selecting `relocate` runs the earlier CGLS direction.
+The bounded alternative accepts the protected-sphere pilot with its one
+calibrated centre domain. Arbitrary AMR spacing and additional regional
+budgets need their own implementation and tests.
+
+At the completed physical step the request to the movable species is
+$b_i=\eta R_{\gamma,i}/(4\pi\gamma)$. The physical field and both charge
+histories enter $R_\gamma$. A marker of signed represented charge $Q_p$
+has tangent $J_{ipd}=(Q_p/V)\partial_d S_i(x_p)$ for the production
+centre-CIC weight $S_i$ and cell volume $V$. Fit
+$\min_{l\leq d\leq u}\|b-Jd\|_2$ with $|d_{pd}|\leq h_d/64$.
+Shrink a marker's box to its present CIC interval where moving across
+a knot could newly touch an excluded centre. The score includes cells
+touched by only one or two movable markers. Report their signed request
+and its norm, since dropping these cells would change the fit.
+
+The solver splits the tangent displacement from a feasible copy by
+ADMM. With $w=z-u_s$, where $u_s$ is the scaled multiplier, the inner
+update is $d=w+J^T(JJ^T+\beta I)^{-1}(b-Jw)$. A banded Cholesky solve
+on the active centre rows uses $\beta=0.001\max_i(JJ^T)_{ii}$. The
+regularization occurs only inside that update. Overrelax by 1.6 and
+project onto the marker boxes. The measured residual of a feasible
+iterate supplies an upper bound. A unit vector $v$ also supplies the
+lower bound $v^Tb-\max_d v^TJd$. Two support functions distinguish a
+proof for the full component cap from a refusal restricted to the
+smaller allowed box. Every bound refers to the unregularized residual
+and accounts for numerical uncertainty. A linear exclusion says what
+the original tangent can achieve. The independent offline oracle can
+also maximize the signed nonlinear deposit over the vertices of every
+knot-split candidate box, which gives a separate certificate for the
+actual centre charge.
+
+A feasible direction must pass the production Jacobian audit, the
+nonlinear endpoint deposit and geometry, the quarter-predicted-decrease
+test, the full-domain bound and the post-exchange charge check. This
+artificial displacement changes particle coordinates at fixed particle
+velocities and fixed body charge. The scorer counts physical flight and
+surface impacts using the pre-correction endpoint. An uncertified
+iteration limit or corrupt input stops the run with ERROR.
+
+Use the independent archived-state and linked scorers from the AMPS root.
+
+```sh
+python3 -B test/srcGCUniformOscillation/oracle/fo_sphere_box_direction.py \
+  "$ARCHIVED_ON" "$BUDGET" "$OUT/reference.jsonl"
+python3 -B test/srcGCUniformOscillation/oracle/fo_gauss_padded_pilot.py "$OUT" off
+python3 -B test/srcGCUniformOscillation/oracle/fo_gauss_padded_pilot.py "$OUT" on
+```
+
+The one- and four-rank direct kernel replays admitted the first four saved
+states. Independent endpoint residuals were 2.08%, 2.86%, 3.01% and
+4.48% of the request. The next three saved states had full-cap linear
+and nonlinear exclusion certificates. A successful earlier correction
+changes the subsequent trajectory, so these seven saved events give no
+estimate of the live acceptance rate. [Reference, kernel replays and linked pilot](../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p3/)
+
+The linked seed-101 comparison completed 128 pushes per arm. All 128
+requests were genuine. Events 1–6 committed and 7–128 had a full-cap
+linear refusal. Admission was 6/128 overall and 6/88 through the common
+pre-depletion time of 11 NORM units. Both values fall below the required
+one half. **Correction efficacy remains SKIPPED.** Independent nonlinear
+endpoint bounds exclude events 7 and 8 even on the new trajectory. The
+remaining refusals have the original-start linear certificate. Both arms
+had zero outer-wall losses and per-step Maxwell residuals below
+$1.69\times10^{-13}$ against the $5\times10^{-13}$ limit. Maximum
+live-versus-scratch density discrepancy at a successful commit was
+$1.05\times10^{-17}$ or smaller. [Independent paired score](../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p3/paired-metrics.json)

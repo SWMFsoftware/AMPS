@@ -1,6 +1,7 @@
 #include "pic.h"
 #include "Exosphere.dfn"
 #include "sphere_particle_boundary.h"
+#include "particle_weight_transport.h"
 #include "standalone_restart.h"
 #include "particle_units.h"
 #if _MESH_DIMENSION_ == 3
@@ -37,16 +38,6 @@ int AllocateBudget(int first) {
 constexpr int nx=_BLOCK_CELLS_X_,ny=_BLOCK_CELLS_Y_,nz=_BLOCK_CELLS_Z_;
 constexpr int cellsPerBlock=nx*ny*nz;
 std::unordered_map<Block*,int> firstSlot;
-// A reflected endpoint may leave the block containing the impact and land
-// on an allocated remote block. Preserve represented weight w_base*C across
-// exchange using the destination owner's physical weight. The replicated
-// indices are fixed for this mesh. Publish only scalar species weights,
-// never field data, and only for a build using block-local weights.
-constexpr bool localWeights=_SIMULATION_PARTICLE_WEIGHT_MODE_==_SINGLE_LOCAL_PARTICLE_WEIGHT_ ||
-                            _SIMULATION_PARTICLE_WEIGHT_MODE_==_SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_;
-std::vector<Block*> leaves;
-std::unordered_map<Block*,size_t> weightIndex;
-std::vector<double> baseWeights;
 std::vector<double*> owned;
 std::vector<double> localBudget;
 MPI_Win window=MPI_WIN_NULL;
@@ -57,7 +48,6 @@ void IndexSurface(Block* node,cInternalSphericalData* sphere,std::vector<int>& c
     return;
   }
   if(!node->IsUsedInCalculationFlag) return;
-  if(localWeights){weightIndex.emplace(node,leaves.size());leaves.push_back(node);}
   long double nearest=0,farthest=0;
   for(int d=0;d<3;++d) {
     const long double low=node->xmin[d]-sphere->OriginPosition[d],high=node->xmax[d]-sphere->OriginPosition[d];
@@ -99,11 +89,6 @@ void Initialize() {
   std::vector<int> counts(nTotalThreads);
   IndexSurface(Mesh::mesh->rootTree,sphere,counts);
   Require(!firstSlot.empty(),"sphere particle boundary: no surface cells");
-  if(localWeights){
-    Require(nTotalSpecies>0 && leaves.size()<=static_cast<size_t>(std::numeric_limits<int>::max()/nTotalSpecies),
-            "sphere particle boundary: distributed weight table exceeds MPI count");
-    baseWeights.resize(leaves.size()*nTotalSpecies);
-  }
   meshGeneration=Mesh::mesh->nMeshModificationCounter;
   // StandaloneRestart restores the static centre slots before its first
   // physical push. On a fresh launch all budget cells start uncharged.
@@ -140,13 +125,7 @@ void Transfer(bool put,int owner,int address,double* value,int count) {
 Policy Selection(){ return selected; }
 int BudgetOffset(){return offset;}
 double PublishedBaseWeight(void* block,int species) {
-#if _MESH_DIMENSION_ == 3
-  if(inSweep && localWeights && species>=0 && species<nTotalSpecies){
-    const auto p=weightIndex.find(static_cast<Block*>(block));
-    if(p!=weightIndex.end()) return baseWeights[p->second*nTotalSpecies+species];
-  }
-#endif
-  return 0.;
+  return ParticleWeightTransport::PublishedBase(static_cast<Block*>(block),species);
 }
 void Select(Policy policy) {
   int mode=static_cast<int>(policy),low=mode,high=mode;
@@ -178,17 +157,7 @@ void BeginSweep() {
   Require(!inSweep,"sphere particle boundary: duplicate physical sweep");
   if(!initialized) Initialize();
   Require(meshGeneration==Mesh::mesh->nMeshModificationCounter,"sphere particle boundary: remapping a live admission budget is unsupported");
-  if(localWeights){
-    std::fill(baseWeights.begin(),baseWeights.end(),0.);
-    for(size_t b=0;b<leaves.size();++b) if(leaves[b]->Thread==ThisThread){
-      Require(leaves[b]->block,"sphere particle boundary: missing owner particle block");
-      for(int s=0;s<nTotalSpecies;++s){
-        const double w=leaves[b]->block->GetLocalParticleWeight(s);
-        if(w>0 && std::isfinite(w)) baseWeights[b*nTotalSpecies+s]=w;
-      }
-    }
-    MPI_Allreduce(MPI_IN_PLACE,baseWeights.data(),static_cast<int>(baseWeights.size()),MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  }
+  ParticleWeightTransport::BeginAmbipolar();
   for(size_t i=0;i<owned.size();++i) {
     localBudget[i]=*owned[i];Require(std::isfinite(localBudget[i]),"sphere particle boundary: corrupt stored cell charge");
   }
@@ -283,6 +252,7 @@ void EndSweep() {
     MPI_Win_free(&window);
   }
   for(size_t i=0;i<owned.size();++i) *owned[i]=localBudget[i];
+  ParticleWeightTransport::EndAmbipolar();
   inSweep=false;
 #endif
 }

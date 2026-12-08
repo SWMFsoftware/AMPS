@@ -654,6 +654,126 @@ provides a controlled sensitivity experiment. Particle-correction
 efficacy and bounded application impacts remain **SKIPPED**.
 [Paired taper report](../../../test_output/gc_pic/fo-gauss-refinement.INAVyFlD/README.md) · [Independent flux comparison](../../../test_output/gc_pic/fo-gauss-refinement.INAVyFlD/INDEPENDENT_FLUX.md)
 
+### P4 cluster handoff pinned to 36e9331 · 8 December 2026
+
+The new transfer archive contains the AMPS, SHARE and util sources,
+the frozen SW-1 input, the baseline allocation patch, and instructions
+to install, probe rank affinity, run both timing layouts and return
+complete or partial receipts. Both variants rebuilt locally from the
+packet. The serialized four-rank pair passed the numerical and
+launcher checks for all 32 steps per arm. The largest independent
+solver residual was $9.867\times10^{-13}$ against $10^{-12}$.
+All 14 timing scorer controls passed. The cluster performance decision
+requires the two reserved layouts and their five alternating matched
+pairs per layout.
+[Transfer archive](../../../test_output/gc_pic/fo-p4-cluster-handoff.LA4nl4F3/ecs-p4-cluster-handoff.36e9331.tar.gz) · [Agent instructions](../../../test_output/gc_pic/fo-p4-cluster-handoff.LA4nl4F3/p4-cluster/AGENT_INSTRUCTIONS.md) · [Local smoke score](../../../test_output/gc_pic/fo-p4-cluster-handoff.LA4nl4F3/local-smoke-result.json)
+
+### P4 local ownership change and packing measurements · 8 December 2026
+
+The forced uniform-mesh repartition moved six of eight physical blocks
+and 23,040 of 30,720 markers between four ranks. Each rank rebuilt the
+halo once after the ownership change. Marker state and weight were
+preserved exactly. Cached and per-call builds agreed bit for bit before
+and after redistribution. The largest cross-partition scaled RHS
+difference was $3.19\times10^{-19}$. The 104-collective PMPI comparison
+matched all 24,799,320 inter-rank bytes. The no-move run matched the
+initial source, and the retired halo triggered its generation guard.
+
+Direct allocator instrumentation measured 62 packing allocations per
+rank per steady preparation with fresh buffers and zero with cached
+buffers in both dense and sparse fixtures. The cached dense workspace
+retained 194,304 bytes per rank. The sparse maximum was 518,528 bytes.
+The dense 32-step pair passed independent residual, moment and
+signed-work checks. In that local pair, the time inside packing
+allocator calls was about 0.0024% of the whole step and time inside the
+halo collective, including wait, was about 5.3% for the per-call arm.
+These are local attribution measurements. The pinned handoff still
+replayed its smoke score exactly. The cluster performance result is
+recorded below.
+[Local test report and replay](../../../test_output/gc_pic/fo-p4-local-closeout.BsT8yTHP/README.md) · [Scores](../../../test_output/gc_pic/fo-p4-local-closeout.BsT8yTHP/score.json)
+
+### P4 cluster timing result · 8 December 2026
+
+The returned Voyager report records five complete matched pairs on each
+layout. All ten passed the numerical checks. The target layout, four
+ranks across two nodes, saved 0.225% on average and had a one-sided 95%
+upper bound of 0.533%. The 5% target therefore **FAILS**. The small
+layout, four ranks on one node, saved 0.106% on average and had a
+one-sided 95% lower bound of −0.059%. It **PASSES** the 2%
+non-regression gate. The P4 workspace experiment is complete for this
+fixture. The result supports buffer reuse and establishes the measured
+scope of the performance benefit.
+
+The local handoff archive hash matches the report. Independent scoring
+of the report's rounded pair times reproduces the stated confidence
+bounds. The raw cluster receipts are pending transfer for a full
+independent replay.
+[Cluster report](../../../REPORT.md#timing-steps-932-paired-maximum-rank-whole-step-times)
+
+### Unequal AMR weights, bounded sphere admission and magnetic diffusion · 8 December 2026
+
+The six prescribed AMR crossings at base weights 2 on coarse blocks
+and 8 on fine blocks passed trajectory and ownership checks on one and
+four ranks. They failed represented-charge conservation. The ordinary
+Lapenta migration kept the individual correction factor while the
+destination block changed the base weight. Represented charge changed
+by factors of 4 and 1/4 in opposite directions. A virtual fine-grid
+centre-CIC oracle closed the same one- and two-push trajectories to
+`5.15e-16` with fixed marker charge (two-push maximum `2.58e-16`). Including the measured weight change as
+a destination source closed the one-push balance to `1.78e-15`.
+The twelve archived equal-weight geometry cases still passed the scorer.
+The mixed live Maxwell path remains outside this test.
+[Crossing contract](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/amr/card.md) · [Charge ledger](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/amr/result.json)
+
+The bounded correction-off sphere runs reached `t=16`. Seed 101 had
+no outer-wall loss, net retained charge `−0.103759765625` in normalized
+charge units, and inlet-disc depletion starting in the `[11,12)` bin for
+both species. The independent OFF seeds 203 and 307 set the volume-weighted
+absolute admission bound to `0.0037633234089945178` before the ON run.
+The ON run returned **ERROR** during push 7, after six genuine requests and
+six endpoint line-search refusals. An independent sparse replay of the
+step-7 request reproduced the 1,024-iteration normal-residual failure.
+Its normalized normal residual was `8.59e-7` versus the existing
+`1e-14` tolerance. The offline extended iteration converged in 2,428
+steps and left 0.870% of the active request unsupported. The linked run
+kept the original settings. The 128-event efficacy gate remains **SKIPPED**.
+[OFF metrics](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p3/off-metrics.json) · [Six periodic spectra](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p3/homogeneous.json) · [ON log](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p3/on-101/run.log) · [Tangent replay](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p3/tangent-step7.json)
+
+Both offline midpoint diffusion arms with the saturating sensor
+`8χ/(1+7χ)` **FAILED** the paired front/wave rule. Caps of `a/c=1/8` and
+`1/4` passed zero and one of the three resolvable front points, respectively.
+On the fine grid at the base timestep, the normalized rotation discrepancies
+were `1.44e-3` and `3.52e-2` against the `1e-10` gate. The larger cap also
+failed wave purity in that case. The previous evaluator results replayed
+exactly. [Diffusion screen](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p2/result.json)
+
+An external offline replay reproduced all 42 trial refusals on the six
+completed sphere events. Geometry-safe bounded directions on the saved
+states left 1.135%, 1.963%, 1.521% and 4.266% unsupported on events
+1–4 under the same 5% ceiling. The linear box lower bounds on events
+5–7 were 11.62%, 24.51% and 36.89%. A fresh linked run is required
+to evaluate the trajectory after the first accepted correction. In
+the periodic magnetic model the old-time sensor's one-step relative
+gains were 1.72–2.87 in all four failing wave rows and close to unity
+in the eight passing rows. The revised proposal specifies a bounded
+Gauss direction and an absolute perturbation-growth screen before the
+existing coupled tests. [External review results](../../../test_output/gc_pic/ecs-local-external-review.36e9331-v2/review/checks/ecs_local_checks.out) · [Revised local work packages](../ecsim/FULL_ORBIT_IMPROVEMENT_PROPOSAL.md#appendix-b-local-work-packages-after-the-8-december-ecsim-tests)
+
+The P1-only Voyager packet passed checksum verification, fresh unpack and
+selection of `[32,4,64,48,"taper","moving","laboratory",1]` from the frozen
+plan. The sizing case awaits transfer and execution on Voyager.
+[Agent instructions](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p1/amps-p1-voyager/AGENT_INSTRUCTIONS.md) · [Transfer archive](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p1/amps-p1-voyager.tar.gz)
+
+### Owner-based weight transport, bounded Gauss direction and magnetic sensor tests · 8 December 2026
+
+The opt-in host Lapenta2017 policy preserved represented charge on all six fixed 2:1 straight and gyromotion crossing cases. All 63 final linked cases met their criteria, including seven typed refusal controls. Poisoned nonowner weights, reversed weight contrast and a neutral pair scored by species also passed. A newborn deposited charge 4 at its first owner and again after its next crossing. The 54 sphere regression cases and eight new three-block reflection cases passed. In the latter, a four-rank marker launched on rank 1, struck the sphere on rank 0 and arrived on rank 2, with represented weight 1.21875. All 24 markers reached their expected physical owners after a periodic wrap; on four ranks 16 crossed a rank boundary. The equal-weight controls matched all 30 archived rank output files byte for byte. These prescribed-field tests measure marker conservation and trajectories. A self-consistent adaptive Maxwell calculation and fine-level particle statistics have separate acceptance requirements. [AMR scores](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/amr/final/README.md)
+
+On seven archived sphere states the new constrained Gauss direction and its independent deposit check agreed on one and four ranks. Events 1–4 left 2.082%, 2.862%, 3.010% and 4.483% of the requested density change unsupported at the endpoint. Events 5–7 had linear refusal certificates on the full displacement box. An independent knot-split nonlinear bound also excluded admissible endpoints for these three archived states. This result only applies to the saved trajectories. The original 42 rejected trial lengths reproduced byte for byte. On the fresh seed-101 matched trajectory the linked solver accepted events 1–6 and returned full-cap linear refusals for the other 122 genuine requests. It accepted 6/128 overall and 6/88 in the common pre-depletion interval through $t=11$. The pilot thus falls below the 50% admission gate. Physical efficacy remains **SKIPPED**. Both arms completed 128 Maxwell solves with a peak relative residual of 1.683e-13 against 5e-13 and no wall losses. On the new trajectory independent exact-deposit bounds also excluded events 7 and 8. [Paired metrics](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p3/paired-metrics.json) · [Pilot evidence and provenance](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p3/README.md) [Kernel decisions](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p3/kernel-score.jsonl) · [Independent bounds](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p3/reference.jsonl)
+
+The revised magnetic sensor at $a/c=1/4$ passed the feedback check, all four wave cases and all 32 signed perturbation probes. All three fronts with measurable native ringing still **FAILED** the half-overshoot requirement. Their excesses fell to 56.33%, 52.27% and 79.84% of native. The fourth native front was below the scoring floor. The combined physical gate failed, so the linked candidate test is **SKIPPED** and this experimental sensor has no production selector. Magnetic diffusion defaults off. [Frozen card](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p2/card.md) · [Physical and numerical scores](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p2/final/feedback.json)
+
+All **26/26** existing four-rank field-solver Table targets passed on the final frozen production-source snapshot. The 81 comparison files were empty, including magnetic reconnection (scalar, OpenMP and AVX256), fast waves and all seven constant-field-boundary comparisons. The reference manifests matched before and after the run. [Field-solver results](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/regression/verified-results.tsv) · [Combined numerical report](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/RESULTS.md)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.

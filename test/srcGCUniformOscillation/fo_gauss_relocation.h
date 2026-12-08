@@ -26,7 +26,7 @@ inline int Run(int argc,char** argv) {
   const bool admission=AdmissionFixture(mode),reflection=FullOrbitSphereReflection::Select(mode);
   Check((reflection || admission || boundedSolve || mode=="periodic" || mode=="face" || mode=="sphere") && periodicScreen==(mode=="periodic") &&
         (name=="electron" || name=="ion"),"Gauss relocation: unknown configuration");
-  if(mode=="reflect-weight") FS::SphereParticleBoundary::Select(FS::SphereParticleBoundary::Policy::Ambipolar);
+  if(FullOrbitSphereReflection::VaryingWeights(mode)) FS::SphereParticleBoundary::Select(FS::SphereParticleBoundary::Policy::Ambipolar);
   FullOrbitSparse::Initialize("rest",periodicScreen ? Index{8,8,8}:Index{16,16,16},1.,reflection ? 32. : .25,
     periodicScreen ? Domain::Periodic : (admission || mode=="face" || mode=="face-solve") ? Domain::PinnedFace : Domain::PinnedFaceAndSphere,
     mode=="reflect-kick" ? +[](){b0=0.;electric[1]=25./262144.;SetFields();} :

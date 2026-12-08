@@ -432,6 +432,8 @@ at the end of each time step
 
 // Opt-in full-orbit ECSIM Maxwell current. Mode ON selects the periodic
 // smoothed local comoving-current law documented in ecsim/SETTINGS.md.
+// Owner-published species base weights on fixed-mesh host Lapenta transport.
+#define _PIC_ECSIM_CONSERVATIVE_WEIGHT_TRANSPORT_ _PIC_MODE_OFF_
 #define _PIC_ECSIM_COMOVING_CURRENT_ _PIC_MODE_OFF_
 
 //default field solver uses B at the center

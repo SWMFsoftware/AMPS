@@ -5,6 +5,7 @@
 #include "gauss_admission.h"
 #if _MESH_DIMENSION_ == 3
 #include "gauss_relocation.h"
+#include "gauss_box_direction.h"
 #include "bounded_full_orbit_fields.h"
 #include "insulating_body_charge.h"
 #endif
@@ -219,7 +220,7 @@ void Configure(const Settings& s) {
   const double local[] = {double(s.movableSpecies),s.cadence,s.eta,s.gamma,s.maxCellFraction,
       s.normalTolerance,s.compatibilityTolerance,double(s.maxIterations),s.minDecreaseRatio,
       double(s.maxHalvings),double(s.protectSphere),s.sphereCentre[0],s.sphereCentre[1],s.sphereCentre[2],
-      s.sphereRadius,double(s.calibratedPilot),s.absoluteUnsupported,dtTotal,double(proposeDirection!=nullptr)};
+      s.sphereRadius,double(s.calibratedPilot),s.absoluteUnsupported,dtTotal,double(proposeDirection!=nullptr),double(s.sphereBoxDirection)};
   std::vector<double> root(std::begin(local),std::end(local));
   MPI_Bcast(root.data(),int(root.size()),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   int mismatch=!std::equal(root.begin(),root.end(),std::begin(local));
@@ -280,6 +281,13 @@ void Configure(const Settings& s) {
   Require(Mesh::mesh->InternalBoundaryList.empty() || hasSphere,"Gauss: unhandled internal boundary");
 #endif
   Require(!s.protectSphere || hasSphere,"Gauss: protected sphere missing from physical mover");
+  if(s.sphereBoxDirection){
+    Require(!periodic && hasSphere && s.protectSphere && s.calibratedPilot && s.strata.empty() &&
+            proposeDirection==nullptr,
+            "Gauss: bounded direction requires the protected sphere, calibrated domain and exclusive direction");
+    if(!ThisThread) std::printf("FO_GAUSS_DIRECTION_V1 sphere-box-admm beta_maxdiag=0.001 relaxation=1.6 "
+        "max_iterations=%d interval=8 requested_fraction=0.70 support=retain-sparse work_limit=error\n",s.maxIterations);
+  }
   // Physical loss of a marker at fixed contact removes q*S_i/V from plasma
   // density. At fixed E and old history this alone increases R_gamma by
   // 4*pi*gamma*q*S_i/V. In retained-charge mode the signed deposit on the
@@ -428,8 +436,59 @@ Event CorrectSnapshot() {
         "no-active-request" : "no-request";
     return event;
   }
-  auto sol=PeriodicGauss::Solve(rows,b,MPI_GLOBAL_COMMUNICATOR,cfg.normalTolerance,cfg.compatibilityTolerance,cfg.maxIterations);
-  Require(sol.converged,"Gauss: least-squares solve failed normal residual test");
+  PeriodicGauss::Solution sol;
+  if(cfg.sphereBoxDirection){
+    // The default direction minimizes charge-weighted motion over the
+    // unconstrained tangent fit. This branch fits the actual bounded
+    // request first. It therefore has its own primal/dual certificate.
+    // The independent full residual and charge-deposition tests below
+    // apply to both. No normal-equation certificate is fabricated.
+    std::vector<GaussBox::Bounds> bounds;
+    Vec cap{};
+    for(int d=0;d<3;++d) cap[d]=cfg.maxCellFraction*grid.h[d];
+    std::vector<int> support(grid.size);
+    for(size_t p=0;p<eligible.size();++p){
+      const auto& x=markers[eligible[p]].x;
+      const auto& row=rows[p];
+      for(int j=0;j<8;++j){
+        if(row.gradient[j]==Vec{}) continue;
+        bool counted=false;
+        for(int k=0;k<j;++k) counted|=row.centre[k]==row.centre[j] && row.gradient[k]!=Vec{};
+        if(!counted) ++support[row.centre[j]];
+      }
+      bounds.push_back(GaussBox::SupportBox(x,grid.lo,grid.h,grid.n,cap,scoreRow));
+    }
+    MPI_Allreduce(MPI_IN_PLACE,support.data(),grid.size,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    int sparseRows=0;long double sparseSum=0,sparseNorm2=0;
+    for(int i=0;i<grid.size;++i) if(scoreRow[i] && support[i]<=2){
+      ++sparseRows;sparseSum+=b[i]*grid.volume;sparseNorm2+=b[i]*b[i]*grid.volume;
+    }
+    const auto box=GaussBox::Solve(rows,b,scoreRow,bounds,cap,grid.volume,cfg.absoluteUnsupported,
+                                   event.fullRequestError,cfg.maxIterations,MPI_GLOBAL_COMMUNICATOR);
+    using BS=GaussBox::Status;
+    const char* disposition=box.status==BS::Feasible ? "feasible" : box.status==BS::FullBoxExcluded ?
+        "full-cap-linear-refusal" : box.status==BS::RestrictedBoxExcluded ? "inner-box-linear-refusal" :
+        box.status==BS::Exhausted ? "work-limit" : "invalid";
+    if(!ThisThread) std::printf("FO_GAUSS_BOX step=%llu status=%s rows=%d bandwidth=%d iterations=%d "
+      "checks=%d reductions=%d upper=%.17g full_lower=%.17g inner_lower=%.17g sparse_rows=%d "
+      "sparse_signed=%.17Lg sparse_norm=%.17Lg weighted_shift=%.17g moved=%lld\n",
+      static_cast<unsigned long long>(steps),disposition,box.rows,box.bandwidth,box.iterations,box.evaluations,
+      box.reductions,box.upper*std::sqrt(grid.volume),box.fullLower*std::sqrt(grid.volume),
+      box.restrictedLower*std::sqrt(grid.volume),sparseRows,sparseSum,std::sqrt(sparseNorm2),box.weightedShift,box.moved);
+    Require(box.status!=BS::Invalid && box.status!=BS::Exhausted,
+            "Gauss: uncertified bounded direction or exhausted row-space solve");
+    event.iterations=box.iterations;
+    if(box.status!=BS::Feasible){
+      event.status=disposition;
+      event.unsupported=box.upper/std::sqrt(PeriodicGauss::SquaredNorm(b));
+      return event;
+    }
+    sol.iterations=box.iterations;sol.displacement=box.displacement;
+    sol.linearChange.resize(grid.size);sol.compatible=true;
+  }else{
+    sol=PeriodicGauss::Solve(rows,b,MPI_GLOBAL_COMMUNICATOR,cfg.normalTolerance,cfg.compatibilityTolerance,cfg.maxIterations);
+    Require(sol.converged,"Gauss: least-squares solve failed normal residual test");
+  }
   if(proposeDirection){
     // Admission must see the image of the returned displacement, including
     // its represented-charge sign, computed from the actual production
@@ -440,6 +499,8 @@ Event CorrectSnapshot() {
     MPI_Allreduce(MPI_IN_PLACE,&votes,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
     Require(votes==0 || votes==nTotalThreads,"Gauss: direction ranks disagree on request support");
     if(!votes){event.status="unsupported-direction";return event;}
+  }
+  if(proposeDirection || cfg.sphereBoxDirection){
     Require(sol.displacement.size()==rows.size(),"Gauss: proposed direction size mismatch");
     std::fill(sol.linearChange.begin(),sol.linearChange.end(),0.);
     for(size_t a=0;a<rows.size();++a) for(int d=0;d<3;++d){

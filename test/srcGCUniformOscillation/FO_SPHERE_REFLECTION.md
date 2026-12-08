@@ -95,3 +95,18 @@ marker twice. Use the same geometry, kinematics and residual limits.
 mpiexec -n 4 ./amps --fo-gauss-relocation reflect-weight electron
 mpiexec -n 4 ./amps --fo-gauss-relocation reflect-weight ion
 ```
+
+The `reflect-weight-third` companion adds a tagged ray to the same
+heterogeneous-weight fixture. Run it for electrons and ions on one and
+four ranks. At the sphere's outward normal `(-3/5,0,-4/5)` the launch,
+contact and first reflected endpoint lie in blocks `(2,1,0)`, `(1,1,0)`
+and `(1,2,0)`, respectively (zero-based, four cells per block). The
+incoming displacement over a full step is `(-1,1,3/2)`. The ray strikes
+at three quarters of the step and uses the remaining quarter with the
+reflected displacement `(-43/25,1,27/50)`. The three species base weights
+are pairwise distinct. The callback must see this tag in the prescribed
+contact block. After the normal exchange, exactly one copy of the same
+marker must occur on the final physical owner with individual correction
+`(1+id/256)/W_final`. Choosing the contact block's base changes the
+answer. The test prints the three owners and bases and the final weight
+in `FO_SPHERE_WEIGHT_THIRD`.

@@ -74,3 +74,36 @@ The scalar library and file/API dispatch are active in AMPS for lagged constant,
 | ½ | ½ | 0.00115% | 0.00479% | 0.00585% |
 
 All twelve numerical control groups passed. All four waves passed, three resolvable fronts failed the twofold reduction, and one native front rang below the selection floor. The sensor activated on the constant-magnitude rotating front and gave negative net work at all four settings. Its initial peak activation was 0.371 on the coarse rotational front and 0.370 on the coarse compressive front; the coarse circular wave gave 0.00961. The largest scaled original-equation residual was below 1.0×10⁻¹⁴, the accumulated energy defect below 2.1×10⁻¹⁴, and the rotated-copy discrepancy below 3.5×10⁻¹⁴. Keep this candidate in the reference evaluator. Planetary shocks, body boundaries and AMR remain open application gates. [Trial metrics and decisions](../../../test_output/gc_pic/fo-selective.ZcGJRsNw/selective-final.json)
+
+A stronger activation (8χ/(1+7χ)) with (a/c=1/8) and (1/4) failed
+the same offline gate. For the smaller cap, three resolvable fronts
+retained 57–70% of the native overshoot. For the larger cap only the
+coarse half-step front reached the target, retaining 47%. The fine-grid
+base-step circular wave exceeded the rotation bound at both caps.
+At the larger cap it also put 2.58% of its normalized amplitude outside
+the fundamental, above the 0.4% purity limit. Both candidates remained
+dissipative in the measured energy balance. Neither qualified for a linked
+trial. [Frozen offline card](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p2/card.md) · [Results](../../../test_output/gc_pic/fo-three-local.4amDN8Vl/p2/result.json)
+
+## B-P2 magnetic feedback and transported-front decision · 8 December 2026
+
+The periodic reference now differentiates the full magnetic, electric and cold-species update. Let $x$ hold corner $E$ and centre $B,v_e,v_i$, let $C$ map corner to centre, and let $L$ include the magnetic block $-C\,\mathrm{diag}(K^n)C^\dagger$. On one push $y-x=\Delta t L(K^n)(x+y)/2$. Perturbing the actual state changes the chosen diffusivity as well as the evolved fields. For an old-field selector its tangent satisfies
+
+$$
+(I-\Delta t L/2)\,\delta y
+=(I+\Delta t L/2)\,\delta x+
+ \Delta t\,(\delta L)\,(x+y)/2 .
+$$
+
+The additional magnetic row is $-\Delta t C[(\delta K)\, C^\dagger B_{1/2}]$. Both real components of the complex transverse representation enter $\delta K$. A finite-difference test of this term excites the same near-grid perturbation seen in the old failing circular-wave runs. The eigenvalue calculation uses the discrete *damped* circular carrier and removes its phase advance. Physical amplitude gives the stability criterion. A constant magnetic perturbation has exactly unit gain and appears to grow relative to the damped carrier. Positive dissipation of total energy remains compatible with transfer from the carrier into a side mode. [Jacobian, neutral-mode control and signed probes](../../../test/srcGCUniformOscillation/oracle/fo_magnetic_feedback.py)
+
+The new trial fixed $a/c=1/4$ and the activation before looking at its scores. With $s(t)=u^2(3-2u)$, $u=\mathrm{clip}(t,0,1)$, and $p=1/1024$, it used $f(\chi)=p\,s(\chi/p)+(1-p)s[(\chi-1/64)/(1/8-1/64)]$. The flat part has a positive diffusion coefficient and zero slope for both resolved wave grids. All four wave rows passed the physical and absolute-growth checks. The largest measured absolute spectral radius was $1+6.2\times10^{-15}$ against $1+10^{-7}$. All 32 signed probe checks passed. With a shared varying $K$, a one-corner placement error raised the independent Faraday residual to 0.00186, compared with an original-equation residual below $10^{-14}$ on the correct update. [Frozen test card](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p2/card.md) · [Full results and spectra](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/p2/final/feedback.json)
+
+| Grid and step | Native overshoot | Candidate overshoot | Fraction of native (limit 50%) | Added width in coarse cells (limit 1) |
+|---|---:|---:|---:|---:|
+| Coarse, base | 6.322% | 3.561% | 56.33% | 1.0775 |
+| Coarse, half | 5.314% | 2.778% | 52.27% | 1.0384 |
+| Fine, base | 2.089% | 1.668% | 79.84% | 0.3954 |
+| Fine, half | 0.00115% | 0.1235% | Native below ringing floor | 0.2385 |
+
+The offline candidate **FAILS** the paired decision. Removing the feedback on the two circular carriers improved wave purity and stability, but every resolvably ringing front missed the suppression requirement. At the finest timestep the candidate also introduced visible ringing into the quiet native case. The below-floor suppression comparison keeps its original **SKIPPED** verdict. All twelve equation, work and rotation control groups passed. The linked trial is **SKIPPED** at the offline predecessor. The plateau law is available in the numerical reference. Production magnetic diffusion defaults to off. [Original physical gates and replay commands](../../../test/srcGCUniformOscillation/FO_FRONT_WAVE.md)
