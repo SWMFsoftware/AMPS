@@ -9,8 +9,14 @@
 namespace FullOrbitGaussAmpere {
 using namespace ApplicationScreen;
 namespace Audit=FS::AmpereAudit;
-inline constexpr int side=16, faceSize=side*side;
-inline constexpr int left=8, right=9; // x=4 and 4.5 for the half-unit mesh
+inline int Side() { return cells[0]; }
+inline int FaceSize() { return Side()*Side(); }
+// Freeze the physical control volume [4, 4.5]. At h=1/4 it contains two
+// centre layers. The centre B samples enclosing its faces then span four
+// x slabs, including both immediately exterior neighbours.
+inline int Left() { return static_cast<int>(4./h); }
+inline int Right() { return static_cast<int>(4.5/h); }
+inline int SlabCount() { return Right()-Left()+2; }
 enum Column {
   OldE, StoredThetaE, Unknown, CurlOld, VacuumOld, VacuumIncrement, Explicit,
   MassOld, MassIncrement, Residual, RhsRound, MatrixRound, AbsTermScale,
@@ -26,19 +32,17 @@ inline void Reduce(std::vector<double>& owner) {
 }
 inline int Slot(const Index& x) {
   const int index=CellID(x);
-  const int ix=index%side;
-  return ix==left || ix==right ? (ix-left)*faceSize+index/side : -1;
+  const int ix=index%Side();
+  return ix==Left() || ix==Right() ? int(ix==Right())*FaceSize()+index/Side() : -1;
 }
 inline std::vector<double> MagneticSlabs() {
-  // Each row of the centre-to-corner curl uses the old and new B on
-  // x-adjacent physical centres at indices 7, 8, 9. Save the canonical
-  // fields independently of the centre pointers sampled during RHS
-  // assembly, allowing a separate periodic stencil evaluation offline.
-  std::vector<double> values(3*faceSize*3);
+  // Save canonical B independently of the centre pointers sampled by
+  // RHS assembly for a separate periodic stencil evaluation offline.
+  std::vector<double> values(SlabCount()*FaceSize()*3);
   ForOwnedCells([&](Block* b,int i,int j,int k,const Index& x) {
-    const int slab=x[0]-(left-1);
-    if(slab>=0 && slab<3) {
-      const int index=3*(slab*faceSize+x[1]+side*x[2]);
+    const int slab=x[0]-(Left()-1);
+    if(slab>=0 && slab<SlabCount()) {
+      const int index=3*(slab*FaceSize()+x[1]+Side()*x[2]);
       std::copy_n(Centre(b,i,j,k)+FS::CurrentBOffset/sizeof(double),3,values.data()+index);
     }
   });
@@ -47,8 +51,8 @@ inline std::vector<double> MagneticSlabs() {
 }
 inline void CaptureRows() {
   oldB=MagneticSlabs();
-  frame.assign(2*faceSize*ColumnCount,0.);
-  std::array<int,2*faceSize> seen{};
+  frame.assign(2*FaceSize()*ColumnCount,0.);
+  std::vector<int> seen(2*FaceSize());
   auto* solver=FS::Solver;
   double* solution=solver->SubdomainPartialUnknownsVector;
   const double* rhs=solver->SubdomainPartialRHS;
@@ -157,13 +161,13 @@ inline void Observe(Audit::Stage stage) {
     return;
   }
   Check(!frame.empty(),"Ampere audit: update without solve");
-  std::vector<double> owner(2*faceSize);
+  std::vector<double> owner(2*FaceSize());
   ForOwnedCells([&](Block* b,int i,int j,int k,const Index& x) {
     const int slot=Slot(x);
     if(slot>=0) owner[slot]=Corner(b,i,j,k)[FS::CurrentEOffset/sizeof(double)];
   });
   Reduce(owner);
-  for(int slot=0;slot<2*faceSize;++slot) frame[slot*ColumnCount+NewE]=owner[slot];
+  for(int slot=0;slot<2*FaceSize();++slot) frame[slot*ColumnCount+NewE]=owner[slot];
   const auto newB=MagneticSlabs();
   ++step;
   if(!PIC::ThisThread) {
@@ -175,8 +179,11 @@ inline void Observe(Audit::Stage stage) {
   frame.clear();
 }
 inline void Open(bool recordAllCurrent=false) {
-  Check(PIC::nTotalThreads==4 && cells==Index{side,side,side} && h==.5 && dt==.125,
-      "Ampere audit: requires the four-rank 16^3 physical taper");
+  const int side=Side();
+  const bool meshAndTime=(side==16 && h==.5 && (dt==.125 || (recordAllCurrent && dt==.0625))) ||
+      (side==32 && h==.25 && recordAllCurrent && dt==.125);
+  Check(PIC::nTotalThreads==4 && cells==Index{side,side,side} && meshAndTime,
+      "Ampere audit: requires the four-rank physical taper or its recorded refinement");
   Check(_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_OFF_ && _PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ &&
         _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_ && _PIC_STENCIL_NUMBER_==81 &&
         FS::theta==.5 && FS::corrCoeff==0. && FS::E_conv==1. && FS::B_conv==1. &&
@@ -203,8 +210,8 @@ inline void Close(int expected) {
       currentTrace.close();
       Check(bool(currentTrace),"Ampere audit: cannot close current diagnostic file");
     }
-    std::printf("FO_GAUSS_AMPERE_V1 steps=%llu spacing=%.17g dt=%.17g theta=%.17g left=%d right=%d columns=%d\n",
-      static_cast<unsigned long long>(step),h,FS::dtTotal,FS::theta,left,right,ColumnCount);
+    std::printf("FO_GAUSS_AMPERE_V1 steps=%llu spacing=%.17g dt=%.17g theta=%.17g left=%d right=%d columns=%d slabs=%d\n",
+        static_cast<unsigned long long>(step),h,FS::dtTotal,FS::theta,Left(),Right(),ColumnCount,SlabCount());
   }
   allCurrent=false;
 }

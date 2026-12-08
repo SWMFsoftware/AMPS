@@ -182,6 +182,22 @@ struct DegreeMap {
   std::vector<int> representativeOwner;
 };
 
+double TensorMassEntry(unsigned axes,const Index& i,const Index& j,double scale) {
+  // Exact integrals of products of the nodal quadratic and the
+  // unit-half-interval integral bases on the unit reference leaf.
+  constexpr double q[3][3]={{4./30,2./30,-1./30},{2./30,16./30,2./30},{-1./30,2./30,4./30}};
+  constexpr double w[2][2]={{7./3,-1./3},{-1./3,7./3}};
+  for(int d=0;d<3;++d)
+    scale*=axes&(1u<<d) ? w[i[d]][j[d]] : q[i[d]][j[d]];
+  return scale;
+}
+
+Index LocalBasisIndex(const Leaf& leaf,const Entity& entity) {
+  Index index{};
+  for(int d=0;d<3;++d) index[d]=2*(entity.lower[d]-leaf.lower[d])/leaf.width;
+  return index;
+}
+
 struct Complex {
   std::vector<Leaf> leaves;
   std::array<DegreeMap,4> degrees;
@@ -286,8 +302,6 @@ struct Complex {
     // Only the real owner applies that leaf's P^T M_leaf P contribution.
     // Replicated values are used in this small test; MPI_Allreduce forms
     // the common result without importing ghost cells into the metric.
-    constexpr double q[3][3]={{4./30,2./30,-1./30},{2./30,16./30,2./30},{-1./30,2./30,4./30}};
-    constexpr double w[2][2]={{7./3,-1./3},{-1./3,7./3}};
     Values result(degrees[k].keys.size());
     for(size_t l=0;l<leaves.size();++l) {
       const Leaf& leaf=leaves[l];
@@ -299,20 +313,14 @@ struct Complex {
       std::vector<Index> localIndex;
       for(size_t i=0;i<keys.size();++i) {
         at[i]=RowValue(trace[i],source);
-        Index index{};
-        for(int d=0;d<3;++d) index[d]=2*(keys[i].lower[d]-leaf.lower[d])/leaf.width;
-        localIndex.push_back(index);
+        localIndex.push_back(LocalBasisIndex(leaf,keys[i]));
       }
       for(size_t i=0;i<keys.size();++i) {
         if(dropHangingScatter && !degrees[k].index.count(keys[i])) continue;
         double v=0.;
         const unsigned axes=keys[i].axes;
         for(size_t j=0;j<keys.size();++j) if(keys[j].axes==axes) {
-          double m=scale;
-          for(int d=0;d<3;++d) {
-            const int a=localIndex[i][d],b=localIndex[j][d];
-            m*=axes&(1u<<d) ? w[a][b] : q[a][b];
-          }
+          const double m=TensorMassEntry(axes,localIndex[i],localIndex[j],scale);
           v+=m*at[j];
         }
         for(const auto& [key,p]:trace[i]) result[key]+=p*v;
@@ -451,7 +459,9 @@ std::array<double,2> AffineCrosswalk(const Complex& mesh,const Values& E,const V
   return worst;
 }
 
-void Run(bool refined) {
+#include "linked_cochain_vacuum.h"
+
+void Run(bool refined,bool vacuum=false) {
   auto leaves=GetLeaves();
   Require(CoveredExactly(leaves,refined),"cochain AMR: owner gap, overlap or wrong fixed hierarchy");
   auto duplicate=leaves;
@@ -494,7 +504,7 @@ void Run(bool refined) {
     Require(weightFault>tolerance && transposeFault>tolerance,"cochain AMR: planted interface fault escaped");
   }
 
-  if(PIC::ThisThread!=0) return;
+  if(PIC::ThisThread==0) {
   auto* out=std::fopen("linked-cochain.tsv","wx");
   Require(out!=nullptr,"cochain AMR: cannot open canonical receipt");
   std::fprintf(out,"meta\t%d\t%d\t%zu\t%d\n",PIC::nTotalThreads,int(refined),mesh.leaves.size(),iterations);
@@ -517,5 +527,7 @@ void Run(bool refined) {
   Require(std::fclose(out)==0,"cochain AMR: incomplete canonical receipt");
   std::printf("FO_AMR_LINKED_V1 ranks=%d refined=%d leaves=%zu edge=%zu face=%zu cg=%d magnetic=%.17g electric=%.17g work=%.17g\n",
       PIC::nTotalThreads,int(refined),mesh.leaves.size(),E.size(),B.size(),iterations,magnetic,electric,work);
+  }
+  if(vacuum) AdvanceVacuum(mesh);
 }
 } // namespace LinkedCochainAMR

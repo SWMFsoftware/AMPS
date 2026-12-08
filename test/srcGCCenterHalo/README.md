@@ -353,3 +353,76 @@ reduces them. Each run creates `linked-cochain.tsv` in its own fresh
 working directory. The independent oracle checks the keyed arrays,
 affine curl, divergence, work and planted faults. These modes stop
 before regular ECSIM initialization. [Equations and replay instructions](../srcGCUniformOscillation/FO_AMR_MAXWELL_OPERATORS.md#fixed-interface-cochain-audit-on-the-live-amps-mesh)
+
+### AMPS-linked cochain vacuum advancement
+
+Use the same bounded nonuniform build with `--linked-vacuum-uniform`
+and `--linked-vacuum-amr`. Run one and four ranks in fresh directories
+and require the uniform histories to pass before the mixed pair. These
+modes additionally evolve the candidate edge and face fields in scratch
+storage after checking the live mesh. They write all three time
+histories to `linked-vacuum.f64` alongside the geometry/order manifest
+`linked-cochain.tsv`. The independent scorer checks continuity of the
+sample order, both Maxwell update equations, the two Gauss constraints,
+energy conservation, and timestep convergence on each fixed topology.
+[Equations, commands and results](../srcGCUniformOscillation/FO_AMR_MAXWELL_OPERATORS.md#linked-vacuum-midpoint-advancement)
+
+### Prescribed full-orbit particle crossings
+
+Build `test/gc-center-halo-amr-norm` in a separate build tree. This
+NORM, bounded fixture uses the ordinary `Lapenta2017` particle mover and
+`ExchangeParticleData()` with one global timestep and a species-global
+base weight. The two driver modes compare a flat tree with a fixed 2:1
+tree. The latter has a half-unit cell width in `[0,4)^3` and unit width
+throughout the rest of the `[0,8)^3` domain. The fixture prescribes E and
+B in ordinary field storage and forwards those initial fields through the
+mesh. Fixture IDs use the production particle record and survive ordinary
+MPI transfer. The stored marker list cell, geometric owner, ID, species,
+individual weight and represented charge are checked after each exchange.
+
+The ballistic case has zero fields. It starts paths on either side of
+every orientation of the refinement face, edge and corner and checks
+`X(t) = X(0) + t v(0)`. At four ranks the mixed layout must send a marker
+to a distinct rank in each direction. The magnetic control uses
+`B = (0,0,1/2)`, zero E and solver-unit `q = m = 1`. Its gyrofrequency is
+`Omega = q B_z/m = 1/2`. With complex perpendicular velocity `u = v_x+i v_y`,
+the production midpoint Lorentz rotation followed by the drift gives
+
+    r = exp[-2 i atan(Omega dt/2)]
+    u_n = r^n u_0
+    X_x(n dt) + i X_y(n dt) = X_x(0) + i X_y(0) + dt u_0 sum_{j=1}^n r^j
+    X_z(n dt) = X_z(0) + n dt v_z
+
+The position is stored at integer time and the velocity at the preceding
+half-integer time. For each timestep the fixture launches with the exact
+physical velocity at `-dt/2`. It compares the discrete result with the
+geometric sum and separately compares the final position and time-aligned
+velocity with the continuous uniform-field orbit. Each timestep ends at
+`t=2`. The scorer requires a physical endpoint-error ratio in `[3.5,4.5]`
+when halving dt. The discrete trajectory, momentum and zero-work kinetic
+checks have an absolute tolerance of `1e-12`. Represented charge uses
+exact dyadic weights. The paired flat and mixed results test the same
+physical trajectories and allow the same round-off tolerance.
+
+From the repository root, set `AMPS_EXE` to the absolute path of the fixture
+executable and `out` to a new absolute campaign directory.
+
+    set -e
+    for case in straight gyro-base gyro-half; do
+      for np in 1 4; do
+        for mesh in uniform mixed; do
+          run="$out/$mesh-$np-$case"
+          mkdir -p "$run"
+          (cd "$run" && AMPS_AMR_CROSSING_CASE="$case" OMP_NUM_THREADS=1 \
+            mpiexec -n "$np" "$AMPS_EXE" "--amr-crossing-$mesh" > run.log 2>&1)
+        done
+      done
+    done
+    python3 test/srcGCCenterHalo/check_amr_particle_crossing.py "$out" --output "$out/result.json"
+
+The local campaign passed all 12 linked runs and rejected both a missing
+and a duplicated record immediately after a real MPI crossing. It verifies
+prescribed particle transit and uniform-field rotation on the fixed mesh.
+Adaptive field solve, nonconstant-field work, level-dependent particle
+weights, local time stepping and regridding have separate test contracts.
+[Card and raw evidence](../../test_output/gc_pic/fo-amr-particle-crossing.VqCpUjhU/README.md)

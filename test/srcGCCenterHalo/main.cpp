@@ -307,15 +307,25 @@ void CheckMeshOnly(bool refined) {
 }
 
 #include "linked_cochain_amr.h"
+#include "linked_cochain_particle_work.h"
+#if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+#include "linked_amr_particle_crossing.h"
+#endif
 
 }  // namespace
 
 int main(int argc, char** argv) {
   PIC::InitMPI();
   const std::string_view mode = argc == 2 ? argv[1] : "";
-  const bool cochain = mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
+  const bool vacuum = mode=="--linked-vacuum-amr" || mode=="--linked-vacuum-uniform";
+  const bool particleWork = mode=="--linked-particle-work-amr" || mode=="--linked-particle-work-uniform";
+  const bool cochain = particleWork || vacuum || mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
+  const bool crossing = mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
   if(cochain && (periodic || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
     Fail("cochain AMR: expected bounded non-uniform mesh build");
+  if(particleWork && si) Fail("cochain particle work: expected NORM build");
+  if(crossing && (periodic || si || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
+    Fail("AMR particle crossing: expected bounded NORM non-uniform mesh build");
   const bool meshOnly = mode=="--amr-mesh-only" || mode=="--uniform-mesh-only" || mode=="--amr-mesh-only-flat-control";
   const bool refined = meshOnly && mode!="--uniform-mesh-only";
   if (meshOnly && (periodic || (_AMR_MESH_TYPE_==_AMR_MESH_TYPE__NON_UNIFORM_)!=refined))
@@ -336,14 +346,17 @@ int main(int argc, char** argv) {
                    || (si && (field_fixture || wall_probe || amr_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
                           || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
-  if (argc != 1 && !production && !meshOnly && !cochain && mode!="--workspace")
+  if (argc != 1 && !production && !meshOnly && !cochain && !crossing && mode!="--workspace")
     Fail("unknown centre halo witness mode");
   if (si && production && !physical_smoke) Fail("SI build requires a physically scaled field fixture");
   if (physical_smoke) SetPhysicalNormalization();
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
   PIC::FieldSolver::Electromagnetic::ECSIM::Magnetization::KeepMagnetizationCurrent = production;
+  if (crossing)
+    PIC::ParticleBuffer::RequestDataStorage(LinkedAMRParticleCrossing::marker_id_offset,sizeof(unsigned),alignof(unsigned));
 #else
   if (production) Fail("production witness requires the S2_CENTRE compile-time switch");
+  if (crossing) Fail("AMR particle crossing requires the bounded S2_CENTRE fixture build");
 #endif
   PIC::Init_BeforeParser();
   if (_BLOCK_CELLS_X_ != block_side || _BLOCK_CELLS_Y_ != block_side || _BLOCK_CELLS_Z_ != block_side) {
@@ -355,7 +368,9 @@ int main(int argc, char** argv) {
   PIC::Mesh::mesh->AllowBlockAllocation = false;
   // The cochain modes deliberately stop before initializing ECSIM. Set
   // the refinement selector only for construction of their live mesh.
-  if(cochain) amr_probe=mode=="--linked-cochain-amr";
+  if(cochain) amr_probe=mode=="--linked-cochain-amr" || mode=="--linked-vacuum-amr" ||
+                       mode=="--linked-particle-work-amr";
+  if(crossing) amr_probe=mode=="--amr-crossing-mixed";
   if (periodic) PIC::BC::ExternalBoundary::Periodic::Init(xmin, xmax, Resolution);
   else PIC::Mesh::mesh->init(xmin, xmax, Resolution);
   if (PIC::ThisThread == 0) {
@@ -373,7 +388,8 @@ int main(int argc, char** argv) {
   PIC::Mesh::mesh->InitCellMeasure();
   if (meshOnly || cochain) {
     PIC::DomainBlockDecomposition::UpdateBlockTable();
-    if(cochain) LinkedCochainAMR::Run(amr_probe);
+    if(particleWork) LinkedCochainParticleWork::Run(amr_probe);
+    else if(cochain) LinkedCochainAMR::Run(amr_probe,vacuum);
     else CheckMeshOnly(refined);
     MPI_Finalize();
     return 0;
@@ -386,6 +402,12 @@ int main(int argc, char** argv) {
   if (scratch_offset < 0) Fail("centre halo witness has no associated data scratch storage");
 
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+  if (crossing) {
+    LinkedAMRParticleCrossing::Run(amr_probe);
+    MPI_Finalize();
+    return 0;
+  }
+
   if (production) {
     RunProductionSmoke(mode);
     MPI_Finalize();

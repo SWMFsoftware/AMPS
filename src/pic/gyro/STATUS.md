@@ -482,8 +482,9 @@ $2\times10^{-13}$. The operator detected the planted edge
 weight, transpose scatter and duplicate ownership faults. The
 diagnostic uses its own cochain storage on the linked production
 mesh. The existing nonuniform-resolution guard was exercised on one
-and four ranks. Production adaptive Maxwell, linked wave propagation and
-particle crossings remain **SKIPPED**.
+and four ranks. Later sections record linked vacuum advancement and
+prescribed particle crossings. Production adaptive Maxwell remains
+**SKIPPED**.
 [Linked operator report](../../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/README.md) · [Separate MPI face count](../../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/cross-rank-faces.json) · [Fixture erratum](../../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/ERRATUM.md)
 
 The separate oblique background screen replayed the prior candidate A
@@ -495,6 +496,163 @@ Independent extraction reproduced all 24 B/C ratios exactly. These
 uniform and analytical controls select C for a subsequent mixed-mesh
 reflection test. That reflection result remains **SKIPPED**.
 [Oblique screen and reproduction](../../../test_output/gc_pic/fo-amr-oblique-rescreen.OwFXqne7/README.md)
+
+### Field-only Gauss projection on the periodic taper · 8 December 2026
+
+The two matched four-rank runs completed 128 field solves each with
+particle relocation disabled. The native arm reproduced all archived
+moment records. After each ordinary push and charge deposit, the
+projected arm removed the part of the symmetric half-charge Gauss
+residual in the range of the native electric divergence. The applied
+increment agreed with an independent Fourier reconstruction within
+$2.30\times10^{-16}$ over the run, and the next solve read the
+published electric field exactly on both measured faces.
+
+The final RMS symmetric Gauss residual fell from $2.444\times10^{-3}$
+in the native arm to $4.39\times10^{-16}$ after projection. Even with
+this intervention, the next native field advance regenerated a residual
+before every nontrivial projection. The maximum pre-projection RMS was
+$2.083\times10^{-4}$. The native peak electric-flux difference between
+$x=4$ and $4.5$ was 0.0141358, while the largest post-projection difference
+was $5.74\times10^{-16}$. The projection initially removed
+$2.772\times10^{-6}$ NORM energy. Across all 128 events its net added
+energy was $3.411\times10^{-4}$, and the terminal electron velocity
+variance increased from $1.179\times10^{-6}$ to $4.627\times10^{-6}$.
+The matched runs establish sensitivity to the applied field impulse on
+this cold taper. **Particle-correction efficacy remains SKIPPED.**
+[Linked projection report](../../../test_output/gc_pic/fo-gauss-field-projection.DUvXy90Y/README.md) · [Independent field and energy balance](../../../test_output/gc_pic/fo-gauss-field-projection.DUvXy90Y/independent-projection-flux.json)
+
+### Linked fixed-interface vacuum advancement · 8 December 2026
+
+The compatible edge/face operator advanced a source-free Maxwell
+initial-value problem on the actual uniform and mixed 2:1 AMPS meshes
+on one and four ranks. All 224 implicit-midpoint advances passed the
+equation, energy and divergence checks. The largest differences from
+the independent sparse midpoint histories and between rank layouts were
+$1.58\times10^{-13}$ and $6.88\times10^{-16}$, respectively. The largest
+relative independently computed energy drift was $2.89\times10^{-15}$.
+
+At fixed mixed topology, halving the timestep from $1/32$ to $1/64$
+to $1/128$ reduced the final error against the continuous-in-time
+semidiscrete solution from $1.156\times10^{-3}$ to $2.948\times10^{-4}$
+to $7.406\times10^{-5}$. Independent quadrature of the actual
+linked leaf fields reproduced their total endpoint energy within
+$4.21\times10^{-16}$ relative. On the four-rank mixed mesh the fine
+region lost 0.15166% of the total initial energy at the finest timestep,
+balanced by the gain on coarse leaves. This is a linked evolution of
+the diagnostic cochain state. Production adaptive ECSIM remains
+**SKIPPED**.
+[Linked vacuum report](../../../test_output/gc_pic/fo-amr-linked-vacuum.rKljD2Th/README.md) · [Independent leaf energy](../../../test_output/gc_pic/fo-amr-linked-vacuum.rKljD2Th/independent-leaf-energy.json)
+
+### Candidate C mixed-mesh oblique vacuum scattering · 8 December 2026
+
+The screened oblique packet completed all 12 new mixed-mesh
+trajectories and passed all 11 frozen standalone checks. The maximum
+matched reflected amplitude was 0.180723% of incidence against a 1%
+limit. The maximum support estimate was 0.178899 percentage points
+against 0.2. The grid-pair change dominated that estimate. The longer
+period and shifted far-interface cases use the same physical windows
+and are included in the support score.
+
+At $\Delta t=1/320$ coarse-to-fine physical waveform error fell from
+0.519% to 0.267% for TE and from 0.678% to 0.355% for TM. The fine-grid
+phase errors were at most 0.002791 radians and amplitude deviations
+at most 0.212%. At $1/160$ refinement increased the error for both
+polarizations because of the cancellation between temporal and
+spatial errors. The frozen physical refinement gate uses the smaller
+timestep. Independent scalar Fourier and probe calculations reproduced
+40 scattering and transmission metrics to $4.45\times10^{-16}$.
+The linked diagnostic time advance has its own evidence above.
+Production AMR plasma waves remain **SKIPPED**.
+[Standalone oblique report](../../../test_output/gc_pic/fo-amr-c-scattering.GQi9KEMy/README.md) · [Independent raw-probe calculation](../../../test_output/gc_pic/fo-amr-c-scattering.GQi9KEMy/independent-c-scatter.json)
+
+### Prescribed particle crossings on the fixed 2:1 AMPS mesh · 8 December 2026
+
+The production Lapenta2017 full-orbit push, particle lists and MPI
+exchange passed all 12 cases on uniform and mixed meshes with
+one and four ranks. All 14 force-free paths on the four-rank mixed
+mesh switched rank across the 2:1 interface, covering both
+directions through every face and edge orientation and the corner.
+All four uniform-B paths also changed rank at both timesteps. The
+scorers checked 1,752 marker records including launch,
+with unique ownership, the correct cell list, and exact represented
+weight and charge throughout. Deleting or duplicating a marker record
+was detected.
+
+The force-free trajectories were exact. The largest position and
+velocity differences from the discrete uniform-B orbit were
+$1.78\times10^{-15}$ and $3.33\times10^{-16}$ NORM. When the timestep
+was halved, the endpoint errors against the staggered continuum orbit
+fell by factors 4.02091 in position and 4.05516 in velocity. The
+fixture uses prescribed fields, a common base weight and a common
+global timestep. Self-consistent AMR coupling, level-dependent
+weights, local timesteps and dynamic regridding remain **SKIPPED**.
+[Linked crossing report](../../../test_output/gc_pic/fo-amr-particle-crossing.VqCpUjhU/README.md) · [Independent orbit and ownership check](../../../test_output/gc_pic/fo-amr-particle-crossing.VqCpUjhU/independent-crossings.json)
+
+### Gather, transpose scatter and mass response on the linked AMR mesh · 8 December 2026
+
+All four mesh and rank combinations passed the candidate cochain
+particle-work test. The independent sparse construction reproduced
+the field gathers and the two-sided response
+$M=\sum_p q_p w_p a_p G_p^T\alpha_p G_p$, with
+$a_p=\Delta t q_p/(2m_p)$ and $G_p$ the constrained electric gather.
+The worst normalized reference difference was $5.33\times10^{-15}$,
+including the inverse electric metric, against $2\times10^{-13}$.
+On four ranks, five of the 16 mixed-mesh markers contributed
+to remote masters through hanging entities, with 60 distinct
+marker–master pairs. Particle kinetic work and field work agreed
+within $1.77\times10^{-17}$ NORM and one- versus four-rank results
+within $2.22\times10^{-16}$. All five planted faults were detected
+on the mixed mesh.
+
+The array reductions in the witness establish the algebra and
+ownership accounting. Production sparse scatter communication,
+trajectory continuity at coarse–fine interfaces and a coupled
+AMR plasma advance remain **SKIPPED**.
+[Linked work report](../../../test_output/gc_pic/fo-amr-particle-work.k3hAuN6l/README.md) · [Independent sparse score](../../../test_output/gc_pic/fo-amr-particle-work.k3hAuN6l/score.json)
+
+The two particle modes also passed all 16 cases after both were wired
+into the same private build of GCCenterHalo. Their raw results were
+byte-identical to the separate first runs. The mixed four-rank
+cochain and vacuum branches passed in that build, with a byte-identical
+vacuum field history.
+[Combined fixture replay](../../../test_output/gc_pic/fo-amr-integrated.5rU2O5D1/README.md)
+
+### P3 periodic taper with matched projection cadence · 8 December 2026
+
+All four new linked runs completed through $t=16$ on four ranks and
+passed the projection, Ampère, energy and particle-moment checks. The
+projected arms applied the field impulse every $1/8$ time unit, for
+128 events at both timesteps. The physical comparison uses the same
+faces at $x=4$ and $4.5$, with equal $1/8$-unit windows and the first
+incomplete staggered window omitted. The direct-centre trajectory
+transfer at these faces vanished by species in all six histories
+including the archived base pair. The largest corresponding
+plane-balance error with the AMPS deposited charge was
+$4.85\times10^{-16}$ NORM charge.
+
+| $h$ | $\Delta t$ | Peak native current mismatch rate | Peak native Gauss RMS | Net electric work added by projection | Final projected minus native electron velocity variance |
+|---|---|---|---|---|---|
+| $1/2$ | $1/8$ | $5.49714\times10^{-4}$ | $2.54122\times10^{-3}$ | $3.41143\times10^{-4}$ | $3.4483\times10^{-6}$ |
+| $1/2$ | $1/16$ | $5.49694\times10^{-4}$ | $2.56054\times10^{-3}$ | $3.47124\times10^{-4}$ | $3.4129\times10^{-6}$ |
+| $1/4$ | $1/8$ | $3.56408\times10^{-4}$ | $4.08265\times10^{-3}$ | $5.15484\times10^{-5}$ | $3.1241\times10^{-7}$ |
+
+Halving the timestep left the native current mismatch essentially
+unchanged. Halving the grid spacing reduced its peak rate by 35.2%
+and its peak accumulated signed charge magnitude by 7.8%, while
+increasing the peak native Gauss RMS by 60.7%. The fine-grid
+projected arm reduced the post-event Gauss RMS to
+$1.34\times10^{-14}$ or less. It still had a
+$1.101\times10^{-3}$ peak accumulated current discrepancy, compared
+with $1.004\times10^{-3}$ in the fine native arm.
+
+The fine mesh has eight times the markers at the same markers per
+cell. The comparison therefore includes both discretization and
+sampling changes. The velocity variance includes coherent motion.
+The field impulse added net energy on every tested resolution and
+provides a controlled sensitivity experiment. Particle-correction
+efficacy and bounded application impacts remain **SKIPPED**.
+[Paired taper report](../../../test_output/gc_pic/fo-gauss-refinement.INAVyFlD/README.md) · [Independent flux comparison](../../../test_output/gc_pic/fo-gauss-refinement.INAVyFlD/INDEPENDENT_FLUX.md)
 
 ## Independent verification of the Phase 2 snapshot
 

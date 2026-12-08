@@ -5,15 +5,16 @@
 #include "fo_gauss_box_direction.h"
 #include "fo_gauss_history.h"
 #include "fo_gauss_ampere.h"
+#include "fo_gauss_taper_field.h"
 #include "fo_gauss_taper_paths.h"
 #include <cstdint>
 #include <fstream>
 
 // Development exposure test. A quiet sinusoidal electron velocity perturbation
 // on a neutral periodic pair loading excites a real, finite-k plasma response.
-// No charge, E field, or correction request is overwritten after launch. The
-// normal timestep supplies all 128 requests; the calibration and science
-// budgets required for a planetary wake are independent of this experiment.
+// The normal timestep supplies all 128 requests. Its optional paired
+// field-intervention diagnostic acts only on integer E after each push.
+// Calibration and planetary science budgets are independent of the fixture.
 namespace FullOrbitGaussPilot {
 using namespace ApplicationScreen;
 namespace Correction=FS::GaussCorrection;
@@ -147,7 +148,7 @@ inline void Moments(int cycle,bool saveRequest,std::ofstream& request,double eta
 inline int Run(int argc,char** argv) {
   PIC::InitMPI();
   Check((argc==5 || argc>=7) && periodicScreen,
-        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h|quarter-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right [--audit-linear] [--double-axial-quadrature] [--box-direction] [--source-history]]]");
+        "usage: --fo-gauss-pilot electron|ion on|off phase0|phase1|phase2 [uniform|taper base|half-dt|half-h|half-h-dt|quarter-h [--write-requests [--double-axial-quadrature] | --calibrated B_domain B_left B_left_flank B_gap B_right_flank B_right [--audit-linear] [--double-axial-quadrature] [--box-direction] [--source-history]]]");
   const std::string which=argv[2],mode=argv[3],phase=argv[4];
   Check((which=="electron" || which=="ion") && (mode=="on" || mode=="off") &&
         (phase=="phase0" || phase=="phase1" || phase=="phase2"),"unknown pilot setting");
@@ -155,10 +156,11 @@ inline int Run(int argc,char** argv) {
   const std::string refinement=argc>=7 ? argv[6] : "base";
   Check((density=="uniform" || density=="taper") &&
         (refinement=="base" || refinement=="half-dt" || refinement=="half-h" ||
-         refinement=="quarter-h"),"unknown pilot refinement");
-  const int n=refinement=="quarter-h" ? 32 : refinement=="half-h" ? 16 : 8;
-  const double spacing=8./n, interval=refinement=="half-dt" ? .0625 : .125;
-  const int physicalSteps=refinement=="half-dt" ? 256 : 128;
+         refinement=="half-h-dt" || refinement=="quarter-h"),"unknown pilot refinement");
+  const bool halfTime=refinement=="half-dt" || refinement=="half-h-dt";
+  const int n=refinement=="quarter-h" ? 32 : (refinement=="half-h" || refinement=="half-h-dt") ? 16 : 8;
+  const double spacing=8./n, interval=halfTime ? .0625 : .125;
+  const int physicalSteps=halfTime ? 256 : 128;
   const bool enabled=mode=="on";
   bool saveRequest=false,auditLinear=false,boxDirection=false;
   int quadrature=1;
@@ -208,14 +210,26 @@ inline int Run(int argc,char** argv) {
   const int perBlock=n/2;
   const char* paths=std::getenv("AMPS_GAUSS_TAPER_PATHS");
   const char* diagnose=std::getenv("AMPS_GAUSS_AMPERE_AUDIT");
-  const int options[]{diagnose!=nullptr,paths!=nullptr};
-  int participating[2]{};
-  MPI_Allreduce(options,participating,2,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  const char* field=std::getenv("AMPS_GAUSS_TAPER_FIELD");
+  // Both refinements are opt-in comparisons of the unaltered taper deck.
+  // Keep the existing regional correction audit tied to its original mesh.
+  Check(refinement!="half-h-dt" || field,"pilot: half-h-dt requires the field projection control");
+  const bool auditMesh=n==16 || (field && n==32);
+  namespace TaperField=FullOrbitGaussTaperField;
+  if(field) {
+    const std::string arm=field;
+    Check(paths && (arm=="native" || arm=="projected"),"field projection: select native or projected with taper paths");
+    TaperField::mode=arm=="native" ? TaperField::Mode::Native : TaperField::Mode::Projected;
+  }
+  const int options[]{diagnose!=nullptr,paths!=nullptr,field!=nullptr,
+      TaperField::mode==TaperField::Mode::Projected};
+  int participating[4]{};
+  MPI_Allreduce(options,participating,4,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   for(int count:participating)
     Check(!count || count==PIC::nTotalThreads,"Gauss probe: ranks disagree on diagnostic options");
   if(paths) {
     Check(std::string(paths)=="1" && diagnose && !enabled && saveRequest &&
-        which=="electron" && phase=="phase2" && density=="taper" && n==16 && quadrature==1,
+        which=="electron" && phase=="phase2" && density=="taper" && auditMesh && quadrature==1,
         "taper trajectories: requires frozen OFF arm with Ampere audit");
     FullOrbitGaussTaperPaths::Reserve();
   }
@@ -278,20 +292,24 @@ inline int Run(int argc,char** argv) {
   }
   if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::Open();
   if(diagnose) Check(std::string(diagnose)=="1" && which=="electron" && phase=="phase2" &&
-      density=="taper" && n==16 && quadrature==1 && (enabled ? boxDirection : saveRequest),
+      density=="taper" && auditMesh && quadrature==1 && (enabled ? boxDirection : saveRequest),
       "Ampere audit: select the frozen correction-off or regional taper arm");
   if(diagnose) FullOrbitGaussAmpere::Open(paths!=nullptr);
   if(paths) FullOrbitGaussTaperPaths::Open();
+  TaperField::Open();
   FullOrbitGaussTaperPaths::Capture(0);
+  TaperField::Capture(0);
   Moments(0,saveRequest,request,cfg.eta,cfg.gamma);
   if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(0,cfg);
   for(int t=1;t<=physicalSteps;++t) {
     PIC::TimeStep();
     if(!enabled) FS::ComputeNetCharge(true);
     FullOrbitGaussTaperPaths::Capture(t);
+    TaperField::Capture(t);
     Moments(t,saveRequest,request,cfg.eta,cfg.gamma);
     if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(t,cfg);
   }
+  TaperField::Close();
   if(paths) FullOrbitGaussTaperPaths::Close();
   if(diagnose) FullOrbitGaussAmpere::Close(physicalSteps);
   if(FullOrbitGaussHistory::enabled){

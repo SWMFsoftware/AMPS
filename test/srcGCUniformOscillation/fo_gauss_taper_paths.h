@@ -10,7 +10,7 @@ namespace FullOrbitGaussTaperPaths {
 using namespace ApplicationScreen;
 inline std::ofstream trace;
 inline long idOffset=-1;
-inline constexpr int side=16, markerSlots=2*side*side*side, columns=8;
+inline constexpr int columns=8;
 
 inline void Reserve() {
   PB::RequestDataStorage(idOffset,sizeof(std::uint64_t),alignof(std::uint64_t));
@@ -23,8 +23,10 @@ inline void Tag(long marker,const Index& cell,int sp) {
 }
 
 inline void Open() {
+  const int side=cells[0];
   Check(idOffset>=0 && PIC::nTotalThreads==4 && cells==Index{side,side,side} &&
-      h==.5 && dt==.125 && !PIC::Mover::GetRegisteredInternalSphere(),
+      ((h==.5 && (dt==.125 || dt==.0625)) || (h==.25 && dt==.125)) &&
+      !PIC::Mover::GetRegisteredInternalSphere(),
       "taper trajectories: requires the frozen body-free four-rank fixture");
   PIC::Mover::RequireECSIMFullOrbitMover();
   if(!PIC::ThisThread) {
@@ -35,6 +37,7 @@ inline void Open() {
 
 inline void Capture(std::uint64_t completedPushes) {
   if(idOffset<0) return;
+  const int markerSlots=2*CellCount();
   std::vector<double> markers(columns*markerSlots),charge(CellCount());
   std::vector<int> seen(markerSlots);
   ForOwnedCells([&](Block* b,int i,int j,int k,const Index& c) {
@@ -60,9 +63,11 @@ inline void Capture(std::uint64_t completedPushes) {
     charge[CellID(c)]=h*h*h*Centre(b,i,j,k)[FS::netChargeNewIndex];
   });
   MPI_Allreduce(MPI_IN_PLACE,seen.data(),seen.size(),MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  // The Q1 pilot loads each marker at i+3/4 of its initial x cell.
+  // The same physical one-unit empty gap applies on both mesh levels.
   for(int key=0;key<markerSlots;++key) {
-    const int x=(key/2)%side;
-    Check(seen[key]==int(x!=7 && x!=8),"taper trajectories: marker missing or duplicated after exchange");
+    const double x=((key/2)%cells[0]+.75)*h;
+    Check(seen[key]==int(std::abs(x-4.)>.5),"taper trajectories: marker missing or duplicated after exchange");
   }
   MPI_Reduce(!PIC::ThisThread ? MPI_IN_PLACE : markers.data(),markers.data(),markers.size(),
       MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
@@ -81,7 +86,7 @@ inline void Close() {
     trace.close();
     Check(bool(trace),"taper trajectories: failed to close endpoint output");
     std::printf("FO_GAUSS_TAPER_PATHS_V1 version=1 slots=%d columns=%d cells=%d\n",
-        markerSlots,columns,CellCount());
+        2*CellCount(),columns,CellCount());
   }
 }
 }

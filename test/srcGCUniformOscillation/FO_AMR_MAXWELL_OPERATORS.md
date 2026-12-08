@@ -363,6 +363,28 @@ removes enough coarse-grid cancellation to recover the correct
 physical refinement trend. Linked AMPS AMR qualification remains
 SKIPPED. [Campaign results and reproduction](../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/README.md) · [Independent common-time comparison](../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/COMMON_TIMES.md)
 
+## Screened candidate C oblique scattering
+
+The two finer timesteps were completed for candidate C on the
+standalone planar cochain solver. The frozen geometry uses a
+32-unit period and the first interface at x=14. The six existing
+uniform histories passed the 0.1% background prerequisite and
+were verified against their recorded hashes. The new twelve mixed
+histories include the primary geometry, a longer period, and a
+shift of the far interface at fixed longer period.
+
+All eleven frozen checks passed. The worst mixed return was
+0.180723% of incidence, and the worst support estimate was
+0.178899 percentage points against the 0.2-point ceiling. At
+$\Delta t=1/320$ the physical transmission error decreased from
+0.5190% to 0.2670% for TE and from 0.6780% to 0.3551% for TM on
+halving the mixed mesh spacing. The separate $1/160$ physical
+comparison retains its failed coarse-to-fine trend. The
+time-discrete midpoint diagnostic shows the spatial error falling
+at both timesteps. An independent scorer reproduced 64 quantities
+from the raw fields within $2.67\times10^{-15}$.
+[Card, results, and reproduction](../../test_output/gc_pic/fo-amr-c-scattering.GQi9KEMy/README.md)
+
 ## Fixed-interface cochain audit on the live AMPS mesh
 
 The centre-halo test binary assembles its own cochain degrees after real
@@ -392,5 +414,53 @@ The duplicate leaf, halved hanging constraint and dropped metric
 transpose controls were detected. The original linked GC resolution
 guard refused the native `--amr-probe` on both layouts. These cases
 verify a spatial operator on the actual mesh. Production field
-advancement, fixed-interface waves and particle crossings remain
-SKIPPED. [Replay, guards and test evidence](../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/README.md)
+advancement, fixed-interface waves and particle crossings were outside
+this operator test. [Replay, guards and test evidence](../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/README.md)
+
+## Linked vacuum midpoint advancement
+
+The centre-halo linked driver advances the candidate edge-electric and
+face-magnetic degrees on the same live AMPS meshes used for the spatial
+checks. In normalized units with $c=1$ and zero current, the electric
+and magnetic Gram matrices $M_E,M_B$ and incidence $C$ give
+
+```text
+M_E(E_new - E_old) = dt C^T M_B B_mid
+       B_new - B_old = -dt C E_mid
+```
+
+Each midpoint field is the arithmetic mean of the two endpoint fields.
+Substituting the face equation into the electric equation yields the
+positive Schur matrix $M_E+(dt/2)^2 C^T M_B C$, solved by
+Jacobi-preconditioned conjugate gradients. The same incidence and
+metric form the discrete adjoint work, giving conservation of
+$W=(E^T M_E E+B^T M_B B)/2$ in exact arithmetic. If $G$ is the
+vertex-to-edge gradient and $D$ the face-to-volume divergence, then
+$C G=0$ and $D C=0$. They give conservation of $G^T M_E E$
+and $D B$ during vacuum advancement. The closed variational work
+identity supplies the wall model for this fixture.
+
+The code caches each Gram contribution on its real leaf owner and
+sums the mass actions with MPI. This replicated verification operator
+uses a separate cochain state. The initial field has $E=0$ and $B=C a$ for a smooth
+localized edge potential whose support crosses the x refinement face.
+The uniform and fixed mixed hierarchy each advance to $t=1/4$ at
+$dt=1/32,1/64,1/128$ on one and four ranks. The sparse oracle constructs
+the independent cell geometry, trace transfers and quadrature-checked
+Gram matrices. It checks every archived step against a separate midpoint
+advance and compares final state with high-order adaptive integration
+of the same semidiscrete equations. This isolates time error on each
+fixed mesh.
+
+All 224 steps passed all frozen checks. The maximum independently
+measured relative energy drift was $2.89\times10^{-15}$, and the weak
+electric and magnetic divergence norms reached at most
+$6.74\times10^{-15}$ and $2.29\times10^{-16}$. The largest same-midpoint
+field-history difference was $1.58\times10^{-13}$. The two time halvings
+reduced final error by factors of 3.9868 and 3.9967 in the uniform mesh
+and 3.9214 and 3.9798 in the mixed mesh. These results qualify the
+linked scratch advancement of this vacuum field. Separate linked tests
+verify prescribed particle crossings with common block weights and the
+candidate gather and scatter at fixed marker positions. Production
+adaptive stepping and self-consistent plasma-wave scattering remain
+SKIPPED. [Vacuum test card and reproduction](../../test_output/gc_pic/fo-amr-linked-vacuum.rKljD2Th/README.md) · [Particle crossings](../srcGCCenterHalo/README.md#prescribed-full-orbit-particle-crossings) · [Particle work](../srcGCCenterHalo/PARTICLE_WORK.md)

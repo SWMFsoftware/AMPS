@@ -459,3 +459,58 @@ the range of the periodic electric divergence. The linked trajectory
 used correction off throughout. Regional correction efficacy remains
 SKIPPED at the prior exposure result.
 [Numerical checks, full histories and reproduction](../../test_output/gc_pic/fo-gauss-taper-path.X0gqfyAG/README.md)
+
+### Measure the field-only response on the same taper
+
+Use the frozen correction-off taper with the Ampère and particle-path
+options above. Select `AMPS_GAUSS_TAPER_FIELD=native` or `projected`.
+Each arm starts from the same initial particle states and uses 128 ordinary
+ECSIM solves. The projected arm applies a minimum-energy-norm periodic
+longitudinal field increment after the completed particle push, exchange
+and charge-history advance. The constraint uses
+$\mathrm{div}_h E^n-2\pi(\rho_\mathrm{old}+\rho_\mathrm{new})$, the
+symmetric charge average at the integer field time. The increment is
+published to the owner and replica integer fields, leaving the consumed
+midpoint, both B histories, both charge histories and particle state
+unchanged at that instant. The test separately records the signed change
+of electric energy supplied by the intervention.
+
+The native arm repeated all 129 archived moments exactly. Independent
+Fourier projection verified the applied increment to $2.30\times10^{-16}$.
+The actual solver read the published old electric field on each audited
+face of the unsupported plane. Over the 128-step projected trajectory
+the largest post-intervention symmetric Gauss RMS was
+$4.39\times10^{-16}$. The pre-intervention residual regenerated at each
+step. The signed cumulative work was $+3.41143\times10^{-4}$, and the
+terminal electron and ion velocity variances changed measurably relative
+to the native taper. These are coherent-wave sensitivity observables.
+The particle correction efficacy gate remains SKIPPED.
+[Field-only results and reproduction](../../test_output/gc_pic/fo-gauss-field-projection.DUvXy90Y/README.md)
+
+### Refine the timestep and mesh independently
+
+With the same two observers enabled, use `half-h-dt` for 16³ and
+$\Delta t=1/16$, or `quarter-h` for 32³ and $\Delta t=1/8$. Keep two
+blocks per dimension in the compiled deck, so the latter requires 16
+cells per block along each axis. Run `native` and `projected` at each
+resolution. Both reach $t=16$ with projection scheduled at integer
+multiples of 1/8, after particle exchange and charge-history advance.
+The half-step arm applies the intervention every second push, and the
+launch is an exact no-op. The existing 16³ `half-h` recipe gives the
+comparison at $\Delta t=1/8$.
+
+The observer retains physical Ampère faces $x=4$ and $x=4.5$ at either
+resolution. The fine slab includes two layers of centre charge and four
+adjacent magnetic-centre layers around its faces. Native face transfer
+includes the explicit current, the old-field mass response and the
+return-vector mass response. The independent endpoint reference averages
+the transfers from the two successive pushes that bracket that solve.
+Its first complete common observation window follows the first 1/8.
+
+At fixed spacing the initial loading is bitwise matched to the archive.
+At fixed timestep each resolution samples the continuous taper with one
+Q1 site per cell and one marker per species at each occupied site. This
+changes the population by a factor of eight and retains the equilibrium
+species charge totals. Interpret the grid comparison as a comparison of
+both the field discretization and the loading quadrature.
+[Refinement card, reproduction and results](../../test_output/gc_pic/fo-gauss-refinement.INAVyFlD/README.md)
