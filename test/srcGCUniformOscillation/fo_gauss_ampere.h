@@ -16,8 +16,9 @@ enum Column {
   MassOld, MassIncrement, Residual, RhsRound, MatrixRound, AbsTermScale,
   NewE, ColumnCount
 };
-inline std::ofstream trace;
+inline std::ofstream trace, currentTrace;
 inline std::vector<double> frame, oldB;
+inline bool allCurrent=false;
 inline std::uint64_t step=0;
 
 inline void Reduce(std::vector<double>& owner) {
@@ -58,17 +59,20 @@ inline void CaptureRows() {
   solver->ExchangeIntermediateUnknownsData(solution,neighbours);
   const double beta=4*Pi*FS::dtTotal*FS::theta;
   using Quantity=FS::RhsEntry::Quantity;
+  std::vector<double> current(allCurrent ? 9*CellCount() : 0);
+  std::vector<int> coverage(allCurrent ? 3*CellCount() : 0);
   for(int i=0;i<solver->MatrixRowTableLength;++i) {
     const auto* row=solver->MatrixRowTable[i];
-    if(row->iVar!=0 || !row->CornerNode || !row->node) continue;
-    const int slot=Slot(RowIndex(row));
-    if(slot<0) continue;
-    ++seen[slot];
+    if(!row->CornerNode || !row->node || (!allCurrent && row->iVar!=0)) continue;
+    const Index corner=RowIndex(row);
+    const int slot=row->iVar==0 ? Slot(corner) : -1;
+    if(slot<0 && !allCurrent) continue;
+    if(slot>=0) ++seen[slot];
     std::array<long double,ColumnCount> values{};
     const auto* e=reinterpret_cast<const double*>(row->CornerNode->GetAssociatedDataBufferPointer()+
         PIC::CPLR::DATAFILE::Offset::ElectricField.RelativeOffset);
-    values[OldE]=e[FS::CurrentEOffset/sizeof(double)];
-    values[StoredThetaE]=e[FS::OffsetE_HalfTimeStep/sizeof(double)];
+    values[OldE]=e[FS::CurrentEOffset/sizeof(double)+row->iVar];
+    values[StoredThetaE]=e[FS::OffsetE_HalfTimeStep/sizeof(double)+row->iVar];
     values[Unknown]=solution[i];
     values[Residual]=rhs[i];
     values[AbsTermScale]=std::abs(rhs[i]);
@@ -114,8 +118,18 @@ inline void CaptureRows() {
       values[AbsTermScale]+=(std::abs(vacuum)+std::abs(mass)+std::abs(assembled))*std::abs(x);
     }
     Check(diagonal==1 && !row->support_center_vector.empty(),"Ampere audit: missing physical vacuum row");
-    auto* output=frame.data()+slot*ColumnCount;
-    std::copy(values.begin(),values.end(),output);
+    if(slot>=0) std::copy(values.begin(),values.end(),frame.data()+slot*ColumnCount);
+    if(allCurrent) {
+      const int key=3*CellID(corner)+row->iVar;
+      ++coverage[key];
+      // Three signed pieces of the actual time-centred current, on each
+      // canonical corner. Jhat and M E_old enter the right hand side with
+      // negative beta. The mass coefficient independently acts on the
+      // returned increment xhat=E_theta-E_old with positive beta in A.
+      current[3*key]=-values[Explicit]/beta;
+      current[3*key+1]=-values[MassOld]/beta;
+      current[3*key+2]=values[MassIncrement]/beta;
+    }
   }
   for(int rank=0;rank<PIC::nTotalThreads;++rank) delete[] neighbours[rank];
   amps_free_managed(neighbours);
@@ -123,6 +137,18 @@ inline void CaptureRows() {
   Check(std::all_of(seen.begin(),seen.end(),[](int count){return count==1;}),
       "Ampere audit: missing or duplicate physical row");
   Reduce(frame);
+  if(allCurrent) {
+    MPI_Allreduce(MPI_IN_PLACE,coverage.data(),coverage.size(),MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    Check(std::all_of(coverage.begin(),coverage.end(),[](int count){return count==1;}),
+          "Ampere audit: missing or duplicate physical current row");
+    Reduce(current);
+    if(!PIC::ThisThread) {
+      const std::uint64_t solve=step+1;
+      currentTrace.write(reinterpret_cast<const char*>(&solve),sizeof(solve));
+      currentTrace.write(reinterpret_cast<const char*>(current.data()),current.size()*sizeof(double));
+      Check(bool(currentTrace),"Ampere audit: failed to write current frame");
+    }
+  }
 }
 inline void Observe(Audit::Stage stage) {
   if(stage==Audit::Stage::AfterSolve) {
@@ -148,7 +174,7 @@ inline void Observe(Audit::Stage stage) {
   }
   frame.clear();
 }
-inline void Open() {
+inline void Open(bool recordAllCurrent=false) {
   Check(PIC::nTotalThreads==4 && cells==Index{side,side,side} && h==.5 && dt==.125,
       "Ampere audit: requires the four-rank 16^3 physical taper");
   Check(_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_OFF_ && _PIC_ECSIM_MODE_==_PIC_ECSIM_MODE_NEW_ &&
@@ -156,9 +182,14 @@ inline void Open() {
         FS::theta==.5 && FS::corrCoeff==0. && FS::E_conv==1. && FS::B_conv==1. &&
         !FS::ComovingCurrent::Enabled() && !FS::MagneticDiffusion::Enabled(),
       "Ampere audit: requires native nonrelativistic periodic NORM assembly");
+  allCurrent=recordAllCurrent;
   if(!PIC::ThisThread) {
     trace.open("gauss-ampere.bin",std::ios::out|std::ios::binary|std::ios::trunc);
     Check(bool(trace),"Ampere audit: cannot open diagnostic file");
+    if(allCurrent) {
+      currentTrace.open("taper-current.bin",std::ios::out|std::ios::binary|std::ios::trunc);
+      Check(bool(currentTrace),"Ampere audit: cannot open current diagnostic file");
+    }
   }
   Audit::observe=Observe;
 }
@@ -168,8 +199,13 @@ inline void Close(int expected) {
   if(!PIC::ThisThread) {
     trace.close();
     Check(bool(trace),"Ampere audit: cannot close diagnostic file");
+    if(allCurrent) {
+      currentTrace.close();
+      Check(bool(currentTrace),"Ampere audit: cannot close current diagnostic file");
+    }
     std::printf("FO_GAUSS_AMPERE_V1 steps=%llu spacing=%.17g dt=%.17g theta=%.17g left=%d right=%d columns=%d\n",
       static_cast<unsigned long long>(step),h,FS::dtTotal,FS::theta,left,right,ColumnCount);
   }
+  allCurrent=false;
 }
 }

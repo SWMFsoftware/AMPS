@@ -362,3 +362,35 @@ channels. The concurrent decrease of spatial and temporal errors
 removes enough coarse-grid cancellation to recover the correct
 physical refinement trend. Linked AMPS AMR qualification remains
 SKIPPED. [Campaign results and reproduction](../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/README.md) · [Independent common-time comparison](../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/COMMON_TIMES.md)
+
+## Fixed-interface cochain audit on the live AMPS mesh
+
+The centre-halo test binary assembles its own cochain degrees after real
+AMPS tree allocation. On the bounded [0,8)³ mesh, the uniform control has
+512 width-one leaves. The fixed 2:1 case has 448 width-one and 512
+half-width leaves, refining [0,4)³. Every half-unit coverage tile belongs
+to one physical owner. The four-rank layout has 160 coarse/fine face tiles
+joining different owners out of 192. Each real leaf contributes once to
+the tensor metric before MPI reduction. The geometry and work checks
+use separate edge and face fields throughout.
+
+The affine bridge constructs electric subedge integrals through
+trilinear interpolation of the same field sampled at native corners.
+Opposing face fluxes recover the native four-corner-difference curl,
+in the centre representation, exactly on these affine fields. This
+manufactured bridge leaves general native magnetic initialization and
+evolving storage to a separate verification stage.
+
+All four linked operator cases passed. The three interface
+commutators, curl of gradient and both affine crosswalk errors were
+exactly zero. Maximum magnetic divergence of curl was zero. The
+normalized weak electric divergence was at most $1.22\times10^{-14}$
+and weighted work mismatch was at most $1.19\times10^{-16}$.
+Independent sparse action and metric inversion agreed to
+$5.06\times10^{-14}$ and rank layouts agreed to $4.39\times10^{-16}$.
+The duplicate leaf, halved hanging constraint and dropped metric
+transpose controls were detected. The original linked GC resolution
+guard refused the native `--amr-probe` on both layouts. These cases
+verify a spatial operator on the actual mesh. Production field
+advancement, fixed-interface waves and particle crossings remain
+SKIPPED. [Replay, guards and test evidence](../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/README.md)

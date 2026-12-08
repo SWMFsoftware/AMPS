@@ -439,6 +439,63 @@ oblique grid improvements at $1/320$. The full campaign completed
 AMPS AMR wave and particle crossing remain **SKIPPED**.
 [Run report](../../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/README.md) · [Independent common-time comparisons](../../../test_output/gc_pic/fo-amr-timestep.6mPbxf84/COMMON_TIMES.md)
 
+### Native versus trajectory charge transport on the periodic taper · 7 December 2026
+
+The correction-off full-orbit replay followed all 7,168 particles
+on four ranks through 128 pushes and reproduced the prior physical
+moments exactly. The direct-centre path integral balanced independently
+deposited charge on every cell. The largest one-push and staggered
+two-push residuals were $5.21\times10^{-18}$ and $2.61\times10^{-18}$
+NORM charge. The actual solver current agreed with an independent
+corner-CIC deposit of the mover midpoint on the two faces.
+
+The direct-centre trajectory transfers were zero at both $x=4$
+and $x=4.5$, separately for each species. The native current at
+$x=4.5$ gave up to $6.87143\times10^{-5}$ NORM charge per matched
+step and $1.08897\times10^{-3}$ peak absolute cumulative transfer.
+Integrating the native corner shape along the paths changed the
+right-face transfer from the native midpoint value by at most
+$1.68209\times10^{-9}$ NORM charge. The disparity at this plane comes
+from the difference between the charge and current shapes. Its
+periodic divergence is field-visible, with the exact Fourier-null
+part at roundoff. The replay is a diagnostic on the recorded taper.
+**P3 efficacy remains SKIPPED.**
+[Linked trajectory and solver-current report](../../../test_output/gc_pic/fo-gauss-taper-path.X0gqfyAG/README.md) · [Independent plane integral](../../../test_output/gc_pic/fo-gauss-taper-path.X0gqfyAG/INDEPENDENT_PLANES.md)
+
+### Compatible Maxwell operator on the linked fixed 2:1 AMPS mesh · 7 December 2026
+
+A test-only linked branch assembled the compatible order-two edge and
+face operator over the real 512-cell uniform and 960-cell mixed AMPS
+meshes on one and four ranks. The mixed mesh had 448 coarse cells and
+512 fine cells. Across its three coarse–fine interface planes, 160 of
+192 fine face tiles connected different MPI owners in the four-rank
+layout. The initial hierarchy check rejected the card's refined
+extent. The erratum records the actual $[0,4)^3$ octant and the
+corrected check was used in all four final runs.
+
+The affine native-corner to cochain to cell-centre curl comparison
+closed exactly. The three transfer commutators and both incidence
+compositions were zero. The largest normalized weak electric
+divergence was $1.22\times10^{-14}$, and the largest independent
+operator-action difference was $5.06\times10^{-14}$ against
+$2\times10^{-13}$. The operator detected the planted edge
+weight, transpose scatter and duplicate ownership faults. The
+diagnostic uses its own cochain storage on the linked production
+mesh. The existing nonuniform-resolution guard was exercised on one
+and four ranks. Production adaptive Maxwell, linked wave propagation and
+particle crossings remain **SKIPPED**.
+[Linked operator report](../../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/README.md) · [Separate MPI face count](../../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/cross-rank-faces.json) · [Fixture erratum](../../../test_output/gc_pic/fo-amr-linked.8PTb0FjL/ERRATUM.md)
+
+The separate oblique background screen replayed the prior candidate A
+rejection and evaluated the already declared backups B and C in order.
+B's worst uniform return was 0.105969% of incidence. C passed all 12
+uniform grid, timestep and polarization combinations at $1/160$ and
+$1/320$, with a worst return of 0.0833061% against the 0.1% prerequisite.
+Independent extraction reproduced all 24 B/C ratios exactly. These
+uniform and analytical controls select C for a subsequent mixed-mesh
+reflection test. That reflection result remains **SKIPPED**.
+[Oblique screen and reproduction](../../../test_output/gc_pic/fo-amr-oblique-rescreen.OwFXqne7/README.md)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.

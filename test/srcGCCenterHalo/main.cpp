@@ -14,7 +14,10 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <map>
+#include <set>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 
 namespace {
@@ -303,11 +306,16 @@ void CheckMeshOnly(bool refined) {
   }
 }
 
+#include "linked_cochain_amr.h"
+
 }  // namespace
 
 int main(int argc, char** argv) {
   PIC::InitMPI();
   const std::string_view mode = argc == 2 ? argv[1] : "";
+  const bool cochain = mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
+  if(cochain && (periodic || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
+    Fail("cochain AMR: expected bounded non-uniform mesh build");
   const bool meshOnly = mode=="--amr-mesh-only" || mode=="--uniform-mesh-only" || mode=="--amr-mesh-only-flat-control";
   const bool refined = meshOnly && mode!="--uniform-mesh-only";
   if (meshOnly && (periodic || (_AMR_MESH_TYPE_==_AMR_MESH_TYPE__NON_UNIFORM_)!=refined))
@@ -328,7 +336,8 @@ int main(int argc, char** argv) {
                    || (si && (field_fixture || wall_probe || amr_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
                           || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
-  if (argc != 1 && !production && !meshOnly && mode!="--workspace") Fail("unknown centre halo witness mode");
+  if (argc != 1 && !production && !meshOnly && !cochain && mode!="--workspace")
+    Fail("unknown centre halo witness mode");
   if (si && production && !physical_smoke) Fail("SI build requires a physically scaled field fixture");
   if (physical_smoke) SetPhysicalNormalization();
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
@@ -344,6 +353,9 @@ int main(int argc, char** argv) {
   if (mode == "--field-refresh")
     PIC::IndividualModelSampling::RequestStaticCellCornerData->push_back(AllocateCornerSentinel);
   PIC::Mesh::mesh->AllowBlockAllocation = false;
+  // The cochain modes deliberately stop before initializing ECSIM. Set
+  // the refinement selector only for construction of their live mesh.
+  if(cochain) amr_probe=mode=="--linked-cochain-amr";
   if (periodic) PIC::BC::ExternalBoundary::Periodic::Init(xmin, xmax, Resolution);
   else PIC::Mesh::mesh->init(xmin, xmax, Resolution);
   if (PIC::ThisThread == 0) {
@@ -359,9 +371,10 @@ int main(int argc, char** argv) {
   PIC::Mesh::mesh->AllowBlockAllocation = true;
   PIC::Mesh::mesh->AllocateTreeBlocks();
   PIC::Mesh::mesh->InitCellMeasure();
-  if (meshOnly) {
+  if (meshOnly || cochain) {
     PIC::DomainBlockDecomposition::UpdateBlockTable();
-    CheckMeshOnly(refined);
+    if(cochain) LinkedCochainAMR::Run(amr_probe);
+    else CheckMeshOnly(refined);
     MPI_Finalize();
     return 0;
   }

@@ -340,3 +340,16 @@ refinement levels absent`. The existing `--amr-probe` separately tests a
 solver refusal on this mesh.
 
 The full-orbit current estimator uses the centre halo to transport mass and the three laboratory momentum components. To verify the four-double record, run the signed taper/shear `--advective-only` nightly under the existing PMPI tracer on each of the two builds. Also run `--fo-charge-advection full moving 2 --first-solve` with `AMPS_SCREEN_CURRENT_ESTIMATOR=local-smoothed` in `strict-1r` and `strict-4r` subdirectories under each output. Use the same ranks and one thread per rank. Run `python3 profile/compare_momentum.py BEFORE AFTER` from this directory. The comparison checks the physical owner records byte for byte and every peer's send and receive counts, including both prepares and every unaffected collective. Report interrank bytes per prepare from the four-rank trace. A single-rank run exercises the same layout through self copies.
+
+### AMPS-linked cochain Maxwell spatial audit
+
+In the bounded nonuniform `test/gc-center-halo-amr-norm` build, the
+`--linked-cochain-uniform` and `--linked-cochain-amr` modes allocate
+the real AMPS tree and execute the candidate spatial operator on
+order-two oriented edge and face fields. Run the uniform mode
+first with one and four MPI ranks, then the mixed 2:1 mode. Unique
+physical leaves supply the metric contributions and the communicator
+reduces them. Each run creates `linked-cochain.tsv` in its own fresh
+working directory. The independent oracle checks the keyed arrays,
+affine curl, divergence, work and planted faults. These modes stop
+before regular ECSIM initialization. [Equations and replay instructions](../srcGCUniformOscillation/FO_AMR_MAXWELL_OPERATORS.md#fixed-interface-cochain-audit-on-the-live-amps-mesh)

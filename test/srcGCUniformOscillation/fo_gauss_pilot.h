@@ -5,6 +5,7 @@
 #include "fo_gauss_box_direction.h"
 #include "fo_gauss_history.h"
 #include "fo_gauss_ampere.h"
+#include "fo_gauss_taper_paths.h"
 #include <cstdint>
 #include <fstream>
 
@@ -205,6 +206,19 @@ inline int Run(int argc,char** argv) {
   // and the periodic image topology exactly. The time step is unchanged
   // for spatial refinement, and the displacement cap remains 1/64 cell.
   const int perBlock=n/2;
+  const char* paths=std::getenv("AMPS_GAUSS_TAPER_PATHS");
+  const char* diagnose=std::getenv("AMPS_GAUSS_AMPERE_AUDIT");
+  const int options[]{diagnose!=nullptr,paths!=nullptr};
+  int participating[2]{};
+  MPI_Allreduce(options,participating,2,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  for(int count:participating)
+    Check(!count || count==PIC::nTotalThreads,"Gauss probe: ranks disagree on diagnostic options");
+  if(paths) {
+    Check(std::string(paths)=="1" && diagnose && !enabled && saveRequest &&
+        which=="electron" && phase=="phase2" && density=="taper" && n==16 && quadrature==1,
+        "taper trajectories: requires frozen OFF arm with Ampere audit");
+    FullOrbitGaussTaperPaths::Reserve();
+  }
   Check(!FullOrbitGaussHistory::enabled || (auditLinear && n==16 && quadrature==1 && which=="electron"),
         "pilot history: calibrated 16^3 Q1 electron pilot with linear audit required");
   Check(blockCells==Index{perBlock,perBlock,perBlock},"pilot: compile two physical blocks per dimension");
@@ -238,7 +252,8 @@ inline int Run(int argc,char** argv) {
         Vec v{};
         if(sp==species[0]) v[0]=std::cos(2*pi*(x[0]/8.+phaseShift))/128.;
         double w=(relativeDensity*h*h*h/(16.*quadrature))/b->block->GetLocalParticleWeight(sp);
-        PB::InitiateParticle(position.data(),v.data(),&w,&sp,nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,b);
+        const long marker=PB::InitiateParticle(position.data(),v.data(),&w,&sp,nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,b);
+        FullOrbitGaussTaperPaths::Tag(marker,c,sp);
       }
     }
   });
@@ -262,23 +277,23 @@ inline int Run(int argc,char** argv) {
     Check(bool(request),"pilot: could not open centre density request output");
   }
   if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::Open();
-  const char* diagnose=std::getenv("AMPS_GAUSS_AMPERE_AUDIT");
-  int requested=diagnose!=nullptr, participating=0;
-  if(requested) Check(std::string(diagnose)=="1" && which=="electron" && phase=="phase2" &&
+  if(diagnose) Check(std::string(diagnose)=="1" && which=="electron" && phase=="phase2" &&
       density=="taper" && n==16 && quadrature==1 && (enabled ? boxDirection : saveRequest),
       "Ampere audit: select the frozen correction-off or regional taper arm");
-  MPI_Allreduce(&requested,&participating,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
-  Check(!participating || participating==PIC::nTotalThreads,"Ampere audit: ranks disagree on option");
-  if(requested) FullOrbitGaussAmpere::Open();
+  if(diagnose) FullOrbitGaussAmpere::Open(paths!=nullptr);
+  if(paths) FullOrbitGaussTaperPaths::Open();
+  FullOrbitGaussTaperPaths::Capture(0);
   Moments(0,saveRequest,request,cfg.eta,cfg.gamma);
   if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(0,cfg);
   for(int t=1;t<=physicalSteps;++t) {
     PIC::TimeStep();
     if(!enabled) FS::ComputeNetCharge(true);
+    FullOrbitGaussTaperPaths::Capture(t);
     Moments(t,saveRequest,request,cfg.eta,cfg.gamma);
     if(FullOrbitGaussHistory::enabled) FullOrbitGaussHistory::WritePost(t,cfg);
   }
-  if(requested) FullOrbitGaussAmpere::Close(physicalSteps);
+  if(paths) FullOrbitGaussTaperPaths::Close();
+  if(diagnose) FullOrbitGaussAmpere::Close(physicalSteps);
   if(FullOrbitGaussHistory::enabled){
     FullOrbitGaussHistory::Close();
     if(!PIC::ThisThread) std::printf("FO_GAUSS_SOURCE_HISTORY_V1 pre=%d post=%d mesh=%d witness=%llu electric_component=x\n",

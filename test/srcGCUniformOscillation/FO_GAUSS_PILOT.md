@@ -433,3 +433,29 @@ there vanish throughout, so this electric flux determines the signed
 request that balances the support. Extracting the separate explicit and
 implicit currents distinguishes a real current term in the discretized
 solve from Krylov error and rounding. [Ampère replay and outputs](../../test_output/gc_pic/fo-gauss-ampere.mAkNSSdd/README.md)
+
+### Compare native current with transport along the actual paths
+
+On the same four-rank correction-off taper set `AMPS_GAUSS_TAPER_PATHS=1`
+alongside the Ampère option. The fixture gives its existing markers stable
+launch IDs, saves both species' true position and velocity history, and
+records the original time-centred current on all canonical corners.
+The offline scorer evaluates the integrated direct-centre CIC charge
+transfer on every observed path. It checks one-push continuity against
+an independent endpoint deposit and compares the real Maxwell current
+with the average transport on the two pushes adjoining each solve.
+The first solve has no recorded incoming push, so the two-push
+comparison uses solves 2 through 128.
+
+The independent trajectory integration returned zero charge transfer
+for each species at x=4 and x=4.5. In this realization every path stayed
+outside the direct-centre transport support of both faces. The native
+current at x=4.5 nevertheless transferred up to $6.87143\times10^{-5}$
+Gaussian NORM charge in a solve. Integrating the native corner-CIC
+shape on the same paths changed its face transfer by at most
+$1.68209\times10^{-9}$, isolating the spatial shape discrepancy from
+time sampling. The native continuity defect was almost entirely in
+the range of the periodic electric divergence. The linked trajectory
+used correction off throughout. Regional correction efficacy remains
+SKIPPED at the prior exposure result.
+[Numerical checks, full histories and reproduction](../../test_output/gc_pic/fo-gauss-taper-path.X0gqfyAG/README.md)
