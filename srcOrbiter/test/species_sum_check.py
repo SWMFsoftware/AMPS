@@ -83,16 +83,26 @@ def _evaluate(node):
 def species_masses(path, names):
     """{name: mass [kg]} from the '#component=NAME' blocks of an AMPS species file ('mass=EXPR' lines; '!' starts a
     comment). Python evaluates EXPR left to right with binary64 operations, as the C++ initializer does, so the
-    result is binary64-equal to the executable's mass when EXPR is a plain numeric expression."""
+    result is binary64-equal to the executable's mass when EXPR is a plain numeric expression.
+
+    Names are matched as ampsConfig.pl matches them: it upper-cases the component names, so the executable's symbol
+    of '#component=He' is 'HE' (PIC::MolecularData::ChemTable) and the runtime input names it 'HE'. Either spelling
+    may be asked for; the result is keyed by the names as given. (Until 2026-12-07 the match was case-sensitive,
+    which only the species N2 and O of the nightly test, already upper-case, passed.)"""
+    wanted = {}
+    for n in names:
+        wanted.setdefault(n.upper(), []).append(n)
     masses, current = {}, None
     with open(path) as f:
         for raw in f:
             line = raw.split("!", 1)[0].strip()
             if line.startswith("#component="):
-                current = line.split("=", 1)[1].strip()
-            elif current in names and line.startswith("mass="):
+                current = line.split("=", 1)[1].strip().upper()
+            elif current in wanted and line.startswith("mass="):
                 expression = line.split("=", 1)[1].strip()
-                masses[current] = _evaluate(ast.parse(expression, mode="eval"))
+                value = _evaluate(ast.parse(expression, mode="eval"))
+                for n in wanted[current]:
+                    masses[n] = value
     return masses
 
 

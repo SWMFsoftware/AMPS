@@ -220,10 +220,103 @@ At the user's request the checks of this day that had been run only by hand beca
 
 `Makefile.test` was regenerated from the Table with `table_parser` (as `Config.pl -install` does); its differences from the previous file are the Table edits only.
 
+## GRACE-FO pilot: first AMPS runs on the GRACE-FO mesh (2026-12-07, development)
+
+The pilot of `CAMPAIGN_PLAN.md` section 7, run at the user's request. Design and results: [pilot README](../studies/spacecraft_drag/pilot/README.md). **Development runs: they pass no gate and are not scored against flight data.**
+
+**Setup:**
+- **Build:** [gracefo-pilot.conf](../studies/spacecraft_drag/pilot/gracefo-pilot.conf) is the two-species nightly configuration with the seven NRLMSIS species and the handbook mesh (unscaled, panel ids kept). Executable SHA-256 `37baed19…a07a`.
+- **Conditions:** [pilot_conditions.py](../studies/spacecraft_drag/pilot/pilot_conditions.py) picks two epochs of GRACE-FO C by rules fixed before any AMPS output: the median-ρ₇ epoch of the quiet calibration arc (2024-05-10 05:18:39 UTC) and the ρ₇ maximum of the common interval (2024-05-11 09:14:53 UTC).
+  - Storm-mode NRLMSIS 2.1 densities and temperature.
+  - GNV1B Earth-fixed speed, 7.608 and 7.641 km/s, for a corotating atmosphere.
+  - DRIA with \(\alpha_E\) = 0.85 and a 300 K wall.
+- **Flow direction:** F1 is not done, so each epoch runs with the flow along −X and along +X. The mesh surface is mirror-symmetric in x, so the two are replicates.
+- **Runs:** 8 MPI ranks, seeds 1001–1004, 1575 iterations, with the result taken from the last 800 iterations.
+
+**Check** ([pilot_check.py](../studies/spacecraft_drag/pilot/pilot_check.py), criteria fixed before the production runs finished): **18 PASS, 0 FAIL, 0 SKIPPED.**
+- **P1:** the run and the force record (the nightly checker's S1–S6 seed part).
+- **P2:** AMPS read the same 204 nodes and 404 triangles as the mesh check's independent reader.
+- **P3:** AMPS's projected area is 0.947269 m², +0.110 % above the exact silhouette (0.946226 m²) and inside the derived pixel bound of 0.0092 m².
+- **P4:** steady state, the last two samples within 2.6σ.
+- **P5:** the mirror replicates agree within 1.3σ in every force component.
+
+| Case | \(C_D\) (AMPS) | \(C_D\) (panel sum, same area) | AMPS − panel |
+|---|---|---|---|
+| quiet-front | 3.9071 ± 0.0069 | 3.9282 | −0.54 % (−3.1σ) |
+| quiet-rear | 3.9079 ± 0.0069 | 3.9282 | −0.52 % (−2.9σ) |
+| storm-front | 4.0011 ± 0.0067 | 4.0235 | −0.56 % (−3.3σ) |
+| storm-rear | 4.0135 ± 0.0068 | 4.0235 | −0.25 % (−1.5σ) |
+
+**AMPS is 0.46 ± 0.09 % below the panel sum on the same mesh** (weighted mean, 5.4σ; the four runs agree, χ² = 2.2 for 3 degrees of freedom).
+- **Panel sum:** no shadowing and no multiple reflections, with the checker's per-particle DRIA kernel. It is reported, not a criterion.
+- **Cause not established:** the non-convex shape (V10: the side arrays shield the inner faces and body sides from part of the thermal flux), or an AMPS bias at the 0.5 % level. No flat-faced convex body has been compared with its panel sum at this precision; the sphere tests reach σ ≈ 0.6 %. V2, the slab against the exact panel sum at the same precision, separates the two.
+
+**Cost:** 1,880–1,980 hits per core-second.
+- **Conditions of the measurement:** a shared machine at load 14–21 on 36 cores, `DebuggerMode=on`, and about 70 s per run to build the mesh.
+- **Per table entry:** σ = 0.1 % for one species needs about 1.05–1.12×10⁶ hits, about 0.15–0.16 core-hours.
+- **Whole table:** the plan's 1,100 DRIA entries need about 165–180 core-hours. This assumes single-species runs have the mixture's hit rate, which is not measured.
+
+**Errors on the way, kept:**
+- the first smoke run named the species `He`/`Ar`, while the executable's symbols are `HE`/`AR`;
+- the first check run stopped writing `result.json` on a numpy boolean;
+- the first form of the mirror test compared triangles instead of the surface (reflection flips the side-quad diagonals), and its first geometric form missed the area scale of the 2-D projection on slanted planes. Both were fixed before any production result was read, and two broken meshes now serve as built-in negative controls.
+
+**Checker fix:** `srcOrbiter/test/species_sum_check.py`'s `species_masses()` matched names case-sensitively, so `HE`/`AR` found no mass. It now matches as `ampsConfig.pl` does (upper case) and keys the result by the names asked for. The nightly two-species check still passes on its existing runs, and the negative control (`input/species.input`) still fails S3.
+
+**Figures (2026-12-08):** [plot_pilot.py](../studies/spacecraft_drag/pilot/plot_pilot.py) draws six figures of the checked runs:
+- the projected-area map against the exact silhouette;
+- ρ/ρ∞ around the body (up to 5.7 at the ram cap, below 10⁻² in the wake);
+- the C_D history;
+- AMPS against the panel sum, in total and per species;
+- the drag traction on the unrolled side surface;
+- where the difference lies.
+
+Three checks guard the reading of the AMPS files. All passed:
+- **C1:** the force rebuilt from the surface-data file equals the force record within 6×10⁻⁸;
+- **C2:** the area of the projection map equals the recorded area within 3×10⁻⁶;
+- **C3:** the face-by-face panel sum equals the check's within 2×10⁻¹⁵.
+
+Since C1 is exact, the AMPS − panel difference splits exactly among the nodes. In all four runs about half of it lies on the **nadir plate**, the face in the 56 mm trough between the lower-corner rails: −0.18 to −0.28 % of the drag. The ram cap shows −0.18 to +0.08 %, and every other face is within ±0.05 %. The light species (H, He) show the largest deficit. This fits shielding in the trough, which the panel sum ignores, but does not exclude an AMPS bias on faces parallel to the flow; V2 still separates the two.
+
+Trap found while drawing, kept on record: the mesh surface is mirror-symmetric, but its triangulation is not. AMPS's node values of a run and of its mirror run therefore average different faces, and must not be subtracted node by node. That gives up to 1 % of the drag at the cap rims, which is an artifact. The figures compare each run with the panel sum in its own triangulation. [Figures README](../test_output/srcOrbiter/gracefo-pilot-20261207/figures/README.md)
+
+**Flow figures (2026-12-08):** [plot_flow.py](../studies/spacecraft_drag/pilot/plot_flow.py) draws the volume output of the four runs (`pic.<SPECIES>.s=k.out=5.dat`). It shows:
+- the density and the mass-averaged velocity in the planes Z = 0 and Y = 0;
+- every species along the axis;
+- every species in the plane Y = 0.
+
+Two reading checks passed:
+- **R1, species identity and units:** n_s/n_s,∞ on the upstream edge, beside the body, is 1.12–1.18;
+- **R2, velocity sign:** the velocity there points along the stream.
+
+What the figures show:
+- **Upstream face:** the gas piles up to 5.6–5.75 ρ∞, and the along-flow velocity falls nearly to zero at the face.
+- **Wake:** it refills in the order of the speed ratio. 1.56 m behind the body, H is at 0.68–0.74 n∞ and Ar at 0.004–0.009.
+- **Noise:** from two independent samples, 1.6–2.2 % per node for every species, and 2.7–3.3 % in the wake. Each species has a similar number of model particles.
+
+Limits for later runs:
+- **Re-emitted gas cut off:** the domain ends 1.56 m ahead of the upstream face, and gas re-emitted there still leaves through that boundary. That doesn't affect the drag without collisions; a larger domain would matter if collisions were on.
+- **Trough not resolved:** the 56 mm nadir trough is less than two bricks deep, so the volume output cannot show the shielding suggested by the surface split.
+- **Temperature not drawn:** where the incoming and re-emitted streams cross, the temperature columns give the velocity spread of two beams, not a gas temperature.
+
+[Flow figures README](../test_output/srcOrbiter/gracefo-pilot-20261207/flow-figures/README.md)
+
+**VisIt script (2026-12-08):** [visit_slices.py](../studies/spacecraft_drag/visit/visit_slices.py) draws X/Y/Z cuts of the AMPS volume output in VisIt 3.3.3. The colour is the log number density of one species, or of all species summed with `conn_cmfe`, and the body is drawn in a 3-D view you can rotate. It runs in the GUI, or without a window to write PNG files.
+- **Tested without a window** on the pilot runs. The all-species sum matches numpy to 7 digits.
+- **Not tested:** the GUI steps, because this session has no display.
+- **Reader:** VisIt needs the Tecplot reader named for `.dat` files.
+- **Colour range:** set from n∞ in `force.json`, not from the data, because one cut cell on the port slanted array reads up to 34.5 n∞ with no particles (quiet-front, O).
+
+[Instructions](../studies/spacecraft_drag/visit/README.md) · [Examples](../test_output/srcOrbiter/gracefo-pilot-20261207/visit-examples/README.md)
+
+[Results](../test_output/srcOrbiter/gracefo-pilot-20261207/README.md) · [Check report](../test_output/srcOrbiter/gracefo-pilot-20261207/check/report.txt)
+
+**Build tree:** `./amps` and `build/` are now the pilot build. The nightly tests configure and rebuild themselves.
+
 ## GRACE-FO drag study: inputs prepared for the AMPS runs
 
-The study plan is [CAMPAIGN_PLAN.md](../studies/spacecraft_drag/CAMPAIGN_PLAN.md). No GRACE-FO drag computation has run in AMPS yet. Several things must come first:
-- the GRACE-FO surface mesh, now built (below), with two decisions open and the AMPS read not yet tried;
+The study plan is [CAMPAIGN_PLAN.md](../studies/spacecraft_drag/CAMPAIGN_PLAN.md). The first GRACE-FO drag computations in AMPS are the development runs of the pilot (2026-12-07, next section); nothing has been scored against flight data. Several things had to come first:
+- the GRACE-FO surface mesh, now built (below), with two decisions open; AMPS reads it (pilot, P2);
 - the WP1 interface changes, done and verified (section above);
 - a DRIA implementation, after its definition note (decision D1). The energy convention is decided: the storm study's convention A, \(\tfrac32kT_r=(1-\alpha_E)\tfrac12m|\mathbf v_i|^2+\alpha_E\tfrac32kT_w\) per particle (user, 2026-12-07).
 
@@ -329,7 +422,7 @@ The failures come from the handbook, not the mesh: Table 5 does not close (\(\su
 - **Outer arrays:** Table 5's width is 1.0106 m, but the drawn 50° array is 0.9412 m wide.
 - **Nadir:** Table 5 gives the full footprint. The mesh's projected area along \(z\) matches it within 0.016 %.
 
-No criterion was changed. Two decisions are with the user (`CAMPAIGN_PLAN.md`, D4 update): the step-2 criterion and the boom. AMPS has not read the mesh yet. [Mesh check](../test_output/srcOrbiter/gracefo-mesh-20261207/result.json)
+No criterion was changed. Two decisions are with the user (`CAMPAIGN_PLAN.md`, D4 update): the step-2 criterion and the boom. AMPS reads the mesh as the independent reader does (pilot, below). [Mesh check](../test_output/srcOrbiter/gracefo-mesh-20261207/result.json)
 
 ### Gas-surface interaction sources (D1, D8)
 
