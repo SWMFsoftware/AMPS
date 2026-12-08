@@ -28,6 +28,8 @@
     "swmf_data": "/data/vtenishe/AMPSTEST/SWMF_data",
     "enceladus_shape_manifest": "/home/vtenishe/Mars2/AMPS/srcEnceladus/test/data/shape_manifest.json",
     "enceladus_validation_data": "/data/vtenishe/cassini_validation_data",
+    "fwe26_qualification_store": "/home/vtenishe/Tmp_AMPS_test/qualification-cache/FWE26",
+    "fwe30_qualification_store": "/home/vtenishe/Tmp_AMPS_test/qualification-cache/FWE30",
     "sep_validation_data": "/data/vtenishe/sep_validation_data",
     "sep_python_path": "/data/vtenishe/sep_validation_data/tools/python"
   },

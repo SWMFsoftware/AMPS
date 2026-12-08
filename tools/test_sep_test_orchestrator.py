@@ -134,7 +134,7 @@ class B11CampaignGate(Fixture):
         rows.extend({"check": key, "status": "SKIP", "reason": reason}
                     for key, reason in contract.pending(suite).items())
         extras = ["B11:native-symmetry"] if suite == "smoke" else [
-            "B11:refined-reference", "B11:finite-weight-preflight"]
+            "B11:refined-reference", "B11:finite-weight-preflight", *contract.DEVELOPMENT_CASES]
         rows.extend({"check": key, "status": "PASS"} for key in extras)
         if suite == "smoke":
             rows.extend({"check": key, "status": "PASS", "parent_report_sha256": "12"*32,
@@ -180,6 +180,39 @@ class B11CampaignGate(Fixture):
         self.assertEqual(score(), "PASS")
         first["status"] = "PASS"
         self.assertEqual(score(), "ERROR")
+
+    def test_weekly_development_requires_exact_native_receipts(self):
+        """Removing a child or replacing its report invalidates the aggregate."""
+        contract = orch.b11_contract()
+        payload, _ = self.campaign("controls")
+        keys = {key:"B7N01" for key in contract.cascade_keys()}
+        keys.update({case.key:"B11N01" for case in contract.replay_cases(contract.fixture())})
+        keys.update({case.key:"B11N01" for case in contract.null_cases(contract.fixture())})
+        rows = {}
+        for key,test in keys.items():
+            report = self.out/key/"report/results.json"
+            report.parent.mkdir(parents=True)
+            report.write_text(json.dumps({"test":test}))
+            rows[key] = {"key":key,"native_id":test,"status":"PASS","report_sha256":contract.digest(report)}
+        development = self.out/"development.json"
+
+        def publish():
+            development.write_text(json.dumps({"cases":rows}))
+            for row in payload["results"]:
+                if row["check"] in contract.DEVELOPMENT_CASES:
+                    row["development_sha256"] = contract.digest(development)
+                if row["check"]=="B11:cascade-disposition":
+                    row["decision_sha256"] = contract.digest(contract.CASCADE_DISPOSITION)
+            return contract.campaign_evidence(payload,"controls","1234",self.out/"amps",directory=self.out)[0][1]
+
+        original = publish()
+        removed = next(iter(rows))
+        row = rows.pop(removed)
+        self.assertEqual(publish(),"ERROR")
+        rows[removed] = row
+        (self.out/removed/"report/results.json").write_text("stale")
+        self.assertEqual(publish(),"ERROR")
+        self.assertEqual(original,"PASS")
 
     def test_weekly_deadline_uses_clock_before_build(self):
         """The real dispatcher passes one monotonic origin across both steps."""
@@ -1336,12 +1369,49 @@ class TrackStageCampaigns(Fixture):
         with self.assertRaises(ValueError):
             orch.declared_count(script, "OTHER")
 
+    def test_fwe31_requires_all_chronology_groups_and_keyed_redraw_control(self):
+        step = next(s for s in orch.stage_source_steps(self.out) if s.name == "a5-fwe31-transactions")
+        good = [f"PASS FWE31 {mode} {group}" for mode in ("strict","sanitized")
+                for group in ("replay","transitions","X1","exact-cuts","K9 residual detector")]
+        good.append("PASS FWE31 four chronology tables identical")
+        def scores(lines):
+            return {r.test_id:r.status for r in step.reader(self.ctx(step.name,"\n".join(lines)))}
+        self.assertEqual(list(scores(good).values()).count("PASS"), 11)
+        wrong = good[:]
+        wrong[2] = good[1]
+        self.assertEqual(scores(wrong)["A5:transaction-strict-X1"], "ERROR")
+        self.assertEqual(scores(wrong)["A5:transaction-strict-transitions"], "ERROR")
+        self.assertEqual(scores(good[:9]+good[10:])["A5:transaction-K9-sanitized"], "ERROR")
+
+    def test_fwe29_requires_every_layout_case_and_control_exactly_once(self):
+        step = next(s for s in orch.stage_source_steps(self.out) if s.name == "a5-fwe29-ledgers")
+        required = ([f"FWE29 {mode} {case}" for mode in ("strict", "sanitized")
+                     for case in ("L1-P", "L1-PI", "L1-X", "L1-S", "P1")]
+                    + ["FWE29 eight ledger tables identical"]
+                    + [f"FWE29 {mode} {controls} fault controls" for mode in ("strict", "sanitized")
+                       for controls in ("expansion", "L1-X")])
+        def evaluate(lines):
+            return {r.test_id: r.status for r in step.reader(self.ctx(step.name, "\n".join(lines)))}
+        good = ["PASS "+text for text in required]
+        by_id = evaluate(good)
+        self.assertEqual(len(by_id), 15)
+        self.assertEqual(set(by_id.values()), {"PASS"})
+        # Keep the same number of lines, substituting a duplicate for the
+        # missing strict L1-X row. Row counts alone cannot detect this.
+        altered = list(good)
+        altered[2] = altered[1]
+        failed = evaluate(altered)
+        self.assertEqual(failed["A5:ledger-strict-L1-PI"], "ERROR")
+        self.assertEqual(failed["A5:ledger-strict-L1-X"], "ERROR")
+        self.assertEqual(evaluate(good[:-1])["A5:ledger-L1-X-controls-sanitized"], "ERROR")
+        self.assertIn("ERROR", evaluate(good+["PASS FWE29 undeclared evidence"]).values())
+
     def test_stage_steps_are_registered_in_order(self):
         a5 = next(s for s in orch.stage_source_steps(self.out) if s.name == "a5-reference")
         self.assertNotIn("SRCSEP_A5_PYTHON", a5.env)
         names = [step.name for step in orch.srcsep_steps(self.out, argparse.Namespace())]
         source = ["fwe22-layout-checker", "fwe-a3-mutations", "fwe-a4-mutations", "a5-reference",
-                  "a5-lattice-development", "a5-reviewed-lattice", "a5-g4-chronology", "a5-rebase-development", "a5-material-development", "a5-migration-development", "a5-chronology-development",
+                  "a5-lattice-development", "a5-reviewed-lattice", "a5-g4-denominator", "a5-rebase-development", "a5-material-development", "a5-migration-development", "a5-fwe29-ledgers", "a5-fwe31-transactions", "a5-chronology-development", "a6-stage12-reference",
                   "swcme-material-routine", "swcme-material-sanitized", "swcme-material-mutations",
                   "material-background-sanitized", "b6-legacy-reference", "b7-legacy-transport",
                   "b8-legacy-rates", "b9-legacy-exchange", "solar-orbiter-marked-history",
@@ -1357,6 +1427,16 @@ class TrackStageCampaigns(Fixture):
         self.assertLess(names.index("build"), names.index("b6-native-witness"))
         self.assertLess(names.index("b9-native-exchange"), names.index("run-tests"))
         steps = {step.name: step for step in orch.srcsep_steps(self.out, argparse.Namespace())}
+        # These ensembles require frozen qualification manifests and a long
+        # allocation. The complete nightly still includes every other ID.
+        sweep = steps["run-tests"].commands[0]
+        self.assertEqual([sweep[i+1] for i, flag in enumerate(sweep) if flag == "--exclude"],
+                         ["FWE22", "FWE26", "FWE27", "FWE30"])
+        # The full source and native G4s are long-only. The native reader
+        # follows the standalone replay and requires all its artifacts.
+        self.assertLess(names.index("a5-g4-chronology"), names.index("a5-g4-native-weekly"))
+        for name in ("a5-g4-chronology", "a5-g4-native-weekly"):
+            self.assertTrue(steps[name].extended and steps[name].long)
         weekly = steps["legacy-native-controls"]
         self.assertTrue(weekly.extended and weekly.long)
         self.assertFalse(any(steps[name].extended for name in source + native))
@@ -1366,6 +1446,23 @@ class TrackStageCampaigns(Fixture):
         runner = next(r for r in long["runners"] if r["id"] == "sep-legacy-native-controls")
         self.assertEqual(runner["command"][-4:], ["--only", "build", "--only", "legacy-native-controls"])
         self.assertEqual(runner["results"]["reader"], "sep-orchestrator-json")
+
+    def test_weekly_controls_reject_duplicate_or_missing_b11_fault_cases(self):
+        step = orch.legacy_native_controls_step(self.out)
+        directory = self.out / "legacy-native-controls"
+        directory.mkdir()
+        path = directory / "summary.json"
+        rows = [{"check":f"b11-native-faults/{name}","status":"PASS"}
+                for name in orch.b11_contract().fault_control_keys()]
+        rows.append({"check":"b11-native-faults:report","status":"PASS"})
+
+        def read(records):
+            path.write_text(json.dumps({"results":records}))
+            return {row.test_id:row.status for row in step.reader(self.ctx(step.name,""))}
+
+        self.assertEqual(set(read(rows).values()),{"PASS"})
+        self.assertEqual(read(rows[:1]+rows[:-1])["b11-native-faults:matrix"],"ERROR")
+        self.assertEqual(read(rows[:-1])["b11-native-faults:matrix"],"ERROR")
 
     def test_b12_weekly_reports_prerequisites_without_a_build(self):
         step = orch.b12_readiness_step(self.out, "weekly", "a"*40)

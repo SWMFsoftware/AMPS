@@ -1,0 +1,217 @@
+{
+  "checks": [
+    {
+      "check": "h=1/128 continuum",
+      "coordinate": "plus_T",
+      "difference": 6.578418760461169e-05,
+      "limit": 0.00033000373811401147,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 continuum",
+      "coordinate": "minus_T",
+      "difference": -3.351156560515989e-05,
+      "limit": 0.0003037678655202138,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 continuum",
+      "coordinate": "dvar_T",
+      "difference": 6.446197791348306e-35,
+      "limit": 4.114925834189832e-34,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 continuum",
+      "coordinate": "plus_2T",
+      "difference": 2.23726013108827e-05,
+      "limit": 0.0004791930011856655,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 continuum",
+      "coordinate": "minus_2T",
+      "difference": -6.797014156012526e-05,
+      "limit": 0.0004323729745259919,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 continuum",
+      "coordinate": "dvar_2T",
+      "difference": -2.1203587951987816e-35,
+      "limit": 7.109899014488787e-34,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 held-out N",
+      "coordinate": "plus_T",
+      "difference": -0.00023468807003546033,
+      "limit": 0.0008500970957768397,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 held-out N",
+      "coordinate": "minus_T",
+      "difference": 0.0001882831673598595,
+      "limit": 0.0007901166867025141,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 held-out N",
+      "coordinate": "dvar_T",
+      "difference": -2.819393932145869e-35,
+      "limit": 9.081833352462025e-34,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 held-out N",
+      "coordinate": "plus_2T",
+      "difference": -0.0002495174649761456,
+      "limit": 0.0012164605589921878,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 held-out N",
+      "coordinate": "minus_2T",
+      "difference": 0.00026985209637153673,
+      "limit": 0.0011106383319880078,
+      "passes": true
+    },
+    {
+      "check": "h=1/128 held-out N",
+      "coordinate": "dvar_2T",
+      "difference": 8.085543261447384e-35,
+      "limit": 1.4912523711474712e-33,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 continuum",
+      "coordinate": "plus_T",
+      "difference": -2.878063419653465e-05,
+      "limit": 0.0003238643785427789,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 continuum",
+      "coordinate": "minus_T",
+      "difference": -5.521126579555169e-05,
+      "limit": 0.000300976985712029,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 continuum",
+      "coordinate": "dvar_T",
+      "difference": -6.241332687473086e-35,
+      "limit": 3.603635370537131e-34,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 continuum",
+      "coordinate": "plus_2T",
+      "difference": -3.9268951884663394e-05,
+      "limit": 0.00046742471133161647,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 continuum",
+      "coordinate": "minus_2T",
+      "difference": -0.00010267019308096703,
+      "limit": 0.00042524262432829234,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 continuum",
+      "coordinate": "dvar_2T",
+      "difference": -2.015589616006154e-34,
+      "limit": 6.023825119743905e-34,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 held-out N",
+      "coordinate": "plus_T",
+      "difference": 0.0002578321421751184,
+      "limit": 0.0008506856668474439,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 held-out N",
+      "coordinate": "minus_T",
+      "difference": 0.00011444499494817073,
+      "limit": 0.0007906535593138202,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 held-out N",
+      "coordinate": "dvar_T",
+      "difference": 1.260902240893134e-34,
+      "limit": 9.032993213641e-34,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 held-out N",
+      "coordinate": "plus_2T",
+      "difference": 0.00036008562125733334,
+      "limit": 0.0012186515813727827,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 held-out N",
+      "coordinate": "minus_2T",
+      "difference": 0.0002571220917455541,
+      "limit": 0.0011135667801192935,
+      "passes": true
+    },
+    {
+      "check": "h=1/256 held-out N",
+      "coordinate": "dvar_2T",
+      "difference": 5.0600179930942255e-34,
+      "limit": 1.486522153202749e-33,
+      "passes": true
+    },
+    {
+      "check": "pitch refinement",
+      "coordinate": "plus_T",
+      "difference": 9.456482180114634e-05,
+      "limit": 0.00045726847436963357,
+      "passes": true
+    },
+    {
+      "check": "pitch refinement",
+      "coordinate": "minus_T",
+      "difference": 2.1699700190391802e-05,
+      "limit": 0.0004242282590305052,
+      "passes": true
+    },
+    {
+      "check": "pitch refinement",
+      "coordinate": "dvar_T",
+      "difference": 1.2687530478821393e-34,
+      "limit": 4.856164531938168e-34,
+      "passes": true
+    },
+    {
+      "check": "pitch refinement",
+      "coordinate": "plus_2T",
+      "difference": 6.16415531955461e-05,
+      "limit": 0.0006568661901524067,
+      "passes": true
+    },
+    {
+      "check": "pitch refinement",
+      "coordinate": "minus_2T",
+      "difference": 3.470005152084177e-05,
+      "limit": 0.0005985576254921796,
+      "passes": true
+    },
+    {
+      "check": "pitch refinement",
+      "coordinate": "dvar_2T",
+      "difference": 1.8035537364862759e-34,
+      "limit": 7.99431000141592e-34,
+      "passes": true
+    }
+  ],
+  "depletions": 0,
+  "reference_only": true,
+  "status": "PASS"
+}

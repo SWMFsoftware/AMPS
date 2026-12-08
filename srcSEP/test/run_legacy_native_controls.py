@@ -54,6 +54,7 @@ import sys
 import tempfile
 
 from b9.plant_native_mutant import EDITS as B9_EDITS
+from b11_benchmark_contract import fault_control_keys
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "srcSEP" / "test"
@@ -139,6 +140,19 @@ B10_MUTANTS = {
 }
 B7_OVERWRITE_CASES = 12
 OPENMP_LAYOUT_CASES = 24
+HOST_WEIGHT = "radial[i]/radialTotal*dualWidth*(1+anisotropy*mu)*jacobian/(2*replicasPerNode)"
+B11_MUTANTS = {
+    "double-host-weight": ("util/sep_b9_native_validation.cpp", HOST_WEIGHT,
+                           HOST_WEIGHT.replace("/(2*replicasPerNode)","/replicasPerNode")),
+    "omit-host-jacobian": ("util/sep_b9_native_validation.cpp", HOST_WEIGHT,
+                          HOST_WEIGHT.replace("*jacobian", "")),
+    "stale-live-waves": ("legacy_b9_exchange.cpp", "std::copy_n(branch,count,waves.magneticJ.begin());",
+        "std::copy_n(branch,count,waves.magneticJ.begin());\n"
+        "    if (selected->completed>0)\n"
+        "      for (std::size_t j=0;j<count;++j)\n"
+        "        waves.magneticJ[j]=spectral ? LegacyRates::SupportedSlabBand(j).shapeIntegralPerM/\n"
+        "            LegacyRates::SupportedSlabBand(-1).shapeIntegralPerM : 1.0;"),
+}
 # Not copied into a variant workspace: evidence and generated test output.
 SKIP = {"test_output", ".git"}
 
@@ -239,6 +253,9 @@ def main() -> int:
             elif name in B10_MUTANTS:
                 relative, old, new = B10_MUTANTS[name]
                 edit_both_copies(workspace, relative, old, new)
+            elif name in B11_MUTANTS:
+                relative, old, new = B11_MUTANTS[name]
+                edit_both_copies(workspace, relative, old, new)
             else:
                 relative = None
                 # A clean reconfiguration: the OpenMP compiler flags and the
@@ -300,19 +317,19 @@ def main() -> int:
                           log,cwd=workspace,env=operator_env)
 
     b10_builds=[*B10_MUTANTS,"openmp","schema5-reader","schema5-writer"]
-    names = b10_builds if args.b10_only else [*B7_EDITS, *B9_MUTANTS, *b10_builds]
+    names = b10_builds if args.b10_only else [*B7_EDITS, *B9_MUTANTS, *b10_builds, *B11_MUTANTS]
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         builds = dict(zip(names, pool.map(build, names)))
     rows.extend(builds.values())
 
-    def campaign(name: str, command, expected: int, needs):
+    def campaign(name: str, command, expected: int, needs, *, interpreter=sys.executable):
         report = output / name / "results.json"
         if any(builds[item]["status"] != "PASS" for item in needs):
             rows.append({"check": f"{name}:report", "status": "ERROR",
                          "reason": f"not run: build failed for {needs}"})
             return
         log = output / f"{name}.log"
-        code = run_logged([sys.executable, "-B", *command, "--build-revision", args.build_revision,
+        code = run_logged([interpreter, "-B", *command, "--build-revision", args.build_revision,
                            "--output-dir", output / name], log, env=env)
         try:
             cases = json.loads(report.read_text())["results"]
@@ -351,6 +368,13 @@ def main() -> int:
                   "--modes", "coupled", "frozen", "peer-refusal", "--jobs", str(args.jobs),
                   "--timeout-s", "420"],
                  OPENMP_LAYOUT_CASES, ("openmp",))
+        campaign("b11-native-faults",
+                 [TESTS / "b11_native_fault_controls.py", "--amps", nominal,
+                  "--double-host-weight", output / "amps-double-host-weight",
+                  "--omit-host-jacobian", output / "amps-omit-host-jacobian",
+                  "--stale-live-waves", output / "amps-stale-live-waves"],
+                 len(fault_control_keys()), tuple(B11_MUTANTS),
+                 interpreter=env.get("B11_PYTHON", "/usr/bin/python3"))
     campaign("b10-openmp-layouts",
              [TESTS / "run_b10_legacy_workflow.py", "--amps", output / "amps-openmp",
               "--ranks", "1", "2", "--workers", "1", "2", "--openmp",

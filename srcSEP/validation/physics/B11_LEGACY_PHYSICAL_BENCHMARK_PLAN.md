@@ -25,6 +25,14 @@ The owner accepted these B7/B8 scopes for both representations on 2026-12-04. Ph
 
 **Owner decision, 2026-12-04.** B9 owns the powered matched-mesh comparison and the full-window refusal bound for each storage type. B10 receives a formal disposition after B9. B11 separately compares each qualified implementation with the independently converged kinetic solution. Archive which observations belong to each comparison and reserve fresh scoring keys wherever the B9 results inform B11 design. The scored campaign design still requires measured bias, precision, refusal and weekly-cost evidence and owner review. The one-active-branch B9/B11 deck and the two-populated-branch extension have distinct prerequisites and verdicts.
 
+**Owner decision, 2026-12-07.** The stationary one-active-branch verdict
+requires cascade disabled for integrated and resolved storage. The
+native cascade-on cases remain legacy-operator wiring witnesses against
+the stated recurrence and the zero-transfer ideal-MHD comparator. The
+separate resolved 32-pair development pilot diagnoses the existing bias
+on each anisotropy sign under its three-hour per-sign allocation. The
+scored weekly budget remains two hours. [Cascade disposition](b11_cascade_disposition.json) · [Pilot and precision contract](B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md#23-measure-two-ways-to-reduce-cost)
+
 ## 2. Physical deck and quantities to freeze
 
 Use a straight fixed tube, stationary homogeneous proton plasma, the real FTE-Dmumu host step, a single populated propagation branch and a measured interior volume. Disable wave transport, reflection, cascade, shock, injection, focusing and adiabatic changes. Verify all applied switches, zero external work in the closed arm and the owner of the measured segment. Set and read back the boundary reservoir and the inactive branch. Keep separate experiments for each propagation sign and anisotropy sign. Both signs of growth/damping can then be tested at fixed propagation direction. Reverse the line tangent separately as a coordinate control.
@@ -183,6 +191,38 @@ working model. They do not establish the bias or refusal bounds.
 
 ### 5.2 Cost at the current pilot spreads
 
+**Owner planning decision, 7 December 2026.** Size raw live and frozen
+work agreement with a per-arm margin of one quarter of the independent
+feedback contrast magnitude in joules at each nonzero scored cut. Size
+refusal with a 1% maximum probability per full live window and 99%
+simultaneous confidence across eight preparations. Prioritize a
+mathematical bound and retain the two-hour weekly cap. Record any
+separately approved resolved development allocation before using it.
+Check costs at the observed slot utilization
+and memory footprint. The final scored thresholds and manifest still
+require the §7 freeze. The original independent-sign raw-means design
+exceeds the weekly cap even using the most favorable measured counts
+(185.7 ideal eight-slot hours for one integrated propagation direction).
+On 7 December the owner selected the shared-key design in §5.4 for
+evaluation at the same per-arm margins. Thirty complete four-arm keys
+gave raw SDs of 16.37–17.16 mJ. One integrated direction alone projects
+to 531 ideal eight-slot hours for the final cut at weekly process
+timings. Use the paired differences for diagnosis. The approved raw
+agreement requirement keeps powered integrated feedback `SKIP` under
+the two-hour cap. [Per-key work and sizing receipt](b11_integrated_shared_key_sizing.json)
+The weekly native controls now report the bounded carried-clock work
+replay, fixed-total reseed and single-branch cascade witness. The
+scored feedback suite still requires an admissible design and a
+frozen case manifest. [Development results and diagnostic limits](B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md#6-order-decisions-and-closure)
+For resolved diagnosis, group the four sign/arm histories by key.
+Use the paired live-minus-frozen work innovation, frozen odd response
+and a native detailed-balance check on the frozen even initialization.
+Preserve raw per-arm agreement for the scored verdict. Fresh-clock
+propagation is the conditional law given an arm's weighted counts and
+published waves when its surviving exponential depths are unobserved.
+Depth export adds a finer conditional replay and a pathwise clock check.
+Apply the stopping/refusal rule to both. [Review calculations and planning decisions](B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md)
+
 The 250 m⁻³, 100 s host-step archive has four pairs per case. Individual-run work standard deviations are 0.115–0.151 J. The expected integrated growth work is approximately −0.0534 J. Use the actual paired work spreads and reference work contrasts below. The point estimate uses two-sided `α=0.01`, 90% power, zero allocated bias and no multiplicity correction. The conservative column uses the one-sided 90% upper variance bound for four independent Gaussian pairs, `s_upper²=3s²/χ²_(0.10,3)≈5.134s²`. This small-sample calculation is a sizing scenario. Validate the variance model and its coverage on the new preflight.
 
 | Storage | Expected paired work, growth / damping (J) | Point pairs, growth / damping | Core-hours per case at 19–30 s/process | Upper-variance pairs, growth / damping | Upper-variance core-hours per case |
@@ -206,9 +246,9 @@ An empty 120-minute slot with eight allocated ranks could fit about 960–1515 p
 
 Use **120 minutes of end-to-end wall time on eight allocated MPI slots** as the planning cap for a complete scored invocation. Include build or artifact verification, reference checks, launch and initialization, both representations, their required cases and fault controls, analysis, and report writing. Deduct shared weekly work from the available allocation if B11 runs in the existing 120-minute slot. Keep the bounded nightly steps within §6's separate budget. Evaluate the full case list with measured loaded throughput and a time reserve, and register a deadline so that an overrun is visible as an incomplete campaign. The scientific thresholds in §5.3 control sample size.
 
-The 250 m⁻³ estimates imply **15.6–27.3 hours per integrated case** at ideal eight-slot utilization. As an illustration, if the second propagation direction costs the same and each pair starts two fresh processes, all eight representation/direction/anisotropy cases need about **74–117 ideal wall hours** using the point estimates, or **379–598** with the archived upper variance estimate. The full suite therefore needs about **37–58×** better cost per qualified estimate even in the optimistic calculation. At 20× more markers the pilot timing and `1/N` hypothesis predict only about **6.5×** lower variance times cost. Increasing count and amortizing startup both reduce the relative startup term. Measure the combined improvement directly. The archive bounds quantify the design problem and do not set the final sample size.
+The earlier directional-test estimates at 250 m⁻³ imply **15.6–27.3 hours per integrated case** at ideal eight-slot utilization. As an illustration, if the second propagation direction costs the same and each pair starts two fresh processes, all eight representation/direction/anisotropy cases need about **74–117 ideal wall hours** using the point estimates, or **379–598** with the archived upper variance estimate. Those directional tests alone need about **37–58×** better cost per estimate in that calculation. Section 5.2 and the shared-key pilot separately price the approved raw per-arm agreement requirement. At 20× more markers the pilot timing and `1/N` hypothesis predict only about **6.5×** lower variance times cost. Increasing count and amortizing startup both reduce the relative startup term. Measure the combined improvement directly. The archive bounds quantify the design problem and do not set the final sample size.
 
-**Bounded development experiment.** Use a separate preflight with a 30-minute wall cap on eight slots. Start with integrated growth and damping, the limiting cases. At fixed density, seed energy, mesh, host step and physical duration, compare three representative counts such as 1×, 5× and 20× with fresh paired keys. Measure the variance of the actual J contrast, the arm means and the per-bin refusal rate. Time startup and stepping separately. If a shared frozen process can represent both closures on identical operands and keys, verify its readback against both fresh processes and account for the covariance. Try reusing an initialized MPI process across independent keys only after proving its per-key state, random streams and accepted/refused results match isolated starts. Retain the existing readiness and ownership checks.
+**Bounded development experiment.** The first three-count pilot provides separate growth and damping estimates. For the shared-key follow-up, run integrated growth and damping, live and frozen, on each of 32 fresh joint keys at 60 representatives. Keep density, seed energy, mesh, host step and physical duration fixed. Allow 16 disjoint joint keys at 15 representatives only if the whole second cohort fits the 30-minute cap on eight slots. Report raw-arm and paired variances, sign-odd and sign-even work, their covariance, complete keys and all refusals. Reconstruct each sign's own absolute-work uncertainty and price the complete design against the weekly cap. A narrow odd interval alone cannot establish per-arm agreement. Measure startup and stepping separately before proposing process reuse. Verify per-key state, random streams and accepted/refused outcomes against isolated starts. [Shared-key pilot and decision rule](B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md#23-measure-two-ways-to-reduce-cost)
 
 **Reduce sampled noise before extending the deck.** Test a work control variate based on the independently solved frozen-coefficient transition within each native host interval. For arm `A` and interval `k`, record attempted work `Y_A,k` and predict `M_A,k=E[Y_A,k | state entering the interval]` on the actual pitch mesh in J. Condition on the committed physical state, frozen waves and carried depth. Average over future event draws under the keyed-seed ensemble. If a positive residual is already present, use its deterministic first waiting time and the link probabilities, then propagate the remaining host time with the finite-state generator. For a fresh exponential clock use the generator from the start. The difference `Y_A,k−M_A,k` has zero conditional mean under this process. Test a paired estimator that subtracts a preflight-frozen multiple of the summed innovation difference from `W_coupled−W_frozen`. Apply any approximation error in `M` to the bias allowance. Keep all attempts and count every refusal. A construction that uses attempted work on a stopped path must include the first refused interval in the innovation sum and use a predeclared rule for the incomplete work outcome. A sample restricted to successful pairs would need its own conditional expectation. Verify the zero-mean property and confidence coverage with disjoint seeds, and measure the cost of computing `M`. Keep native trajectory, ledger and spectral checks on the observed outputs. [Frozen rates and carried depth](../../util/sep_b9_legacy_exchange.cpp)
 
@@ -249,8 +289,8 @@ Implement an exact-key reader, following the B10 matrix check. `reader_campaign_
 | Planted defect | Named observation |
 |---|---|
 | Branch reversal and **resolved-only** shifted resonant bin | Field and branch readbacks for reversal. Independently attributed per-bin work for the shifted bin. |
-| Doubled represented weight or missing factor of two | Absolute initial power and independently decoded closed-cell ledger, respectively. |
-| Frozen live coefficient or incorrect clocks | Next-interval hazard/feedback contrast and deterministic coefficient arithmetic, respectively. |
+| Doubled represented weight or missing factor of two | Independent absolute host-time quadrature weights and the independently decoded closed-cell ledger, respectively. |
+| Frozen live coefficient or incorrect clocks | Next-interval hazard from the observed pitch index and newly committed waves. Deterministic coefficient arithmetic for the missing clocks. |
 | Crossed resonance-gap wall or omitted host Jacobian | Connected-side counts and gap occupancy for the wall. For the Jacobian, independently compare every initialized native weight to its `H=F/a` quadrature weight with an arithmetic allowance capable of resolving the order-`1e−6` effect. |
 | Replayed request after restart | B10 owns this fault and its live-state comparison for the stationary restart contract. B11's scored replicas are uninterrupted. If a restarted B11 arm is approved later, reuse the B10 lost-consumed-marker and replay faults on the admitted layout and require restored-cut and continued-trajectory comparisons. |
 

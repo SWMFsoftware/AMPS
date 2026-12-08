@@ -11,7 +11,6 @@ import sys
 HERE=Path(__file__).resolve().parent
 PHYS=HERE.parent/'validation'/'physics'
 sys.path.insert(0,str(PHYS))
-import derive_a5_x1_record
 
 REVIEWED_SHA='d5b461e6e8c4bcd1455e3f459db75183187c3387d99fc120a4d387d807a9c6db'
 DEFAULT=20261129
@@ -109,6 +108,7 @@ def run(probe,seed,deck,reference,output):
 
 
 def main():
+    import derive_a5_x1_record
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('probe',type=Path);ap.add_argument('output',type=Path)
     args=ap.parse_args();args.output.mkdir(parents=True,exist_ok=False)

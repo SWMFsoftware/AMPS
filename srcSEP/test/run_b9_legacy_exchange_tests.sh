@@ -55,6 +55,14 @@ run_mutant closed-open-endpoint 's/nearGap, farGap, band.upperIncluded, true/nea
     'open spectral pitch endpoint'
 run_mutant missing-gap-wall '/proposed\[j+1\].leftPerS = conductance /a\    if (j > 0 \&\& mesh.linkBin[j-1] < 0) proposed[j].leftPerS = proposed[j].rightPerS;' \
     'gap wall has nonzero outward or missing inward rate'
+# Unlike the prescribed-transfer fault above these two mutate the
+# chronological Scatter path that B11 uses during every coupled host step.
+run_mutant shifted-resolved-debit 's/result.magneticChangeJ\[mesh.linkBin\[link\]\]/result.magneticChangeJ[(mesh.linkBin[link]+1)%result.magneticChangeJ.size()]/' \
+    'B9 independent resolved terminal bin work'
+run_mutant missing-scatter-equipartition 's/slope \* (mesh.pitch\[next\]-mesh.pitch\[i\])\/2/slope * (mesh.pitch[next]-mesh.pitch[i])/' \
+    'B9 telescoping energy and bin attribution'
+run_mutant reversed-propagation 's/frame->branch = branch;/frame->branch = -branch;/' \
+    'B9 frame changed prescribed propagation or line orientation'
 # Reversing the boost into the nonfiring orbit changes its local diffusion
 # coefficient; the test decodes that orbit independently through plasma SI.
 run_mutant foreign-frame-sign 's/const long double parallel=-((2\*gamma2/const long double parallel=((2*gamma2/' \

@@ -2442,6 +2442,21 @@ if (DIM != 3) {
 
 namespace Mover{
 namespace FieldLine{
+#if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+namespace {
+bool DiagnosticStaticSegmentSchedule = false;
+}
+
+// A process-exclusive linked diagnostic may require known worker ownership.
+// Assignment changes only dispatch order. Both schedules call the same mover
+// on the same segment lists and use the normal joined publication path.
+bool SetDiagnosticStaticSegmentSchedule(bool enable) {
+  const bool previous = DiagnosticStaticSegmentSchedule;
+  DiagnosticStaticSegmentSchedule = enable;
+  return previous;
+}
+#endif
+
   // A segment-owned particle belongs to the FIELD-LINE decomposition, which
   // need not match the Cartesian AMR block containing its derived position.
   // Its complete physical interval [s] is therefore the configured global
@@ -2541,7 +2556,6 @@ const int _process_by_particles=0;
 const int _process_by_segments=1;
 
 int _process_mode=_process_by_segments;
-
 
   auto CountParticle = [&] (FL::cFieldLineSegment* Segment) {
     long int ptr;
@@ -2686,6 +2700,12 @@ int _process_mode=_process_by_segments;
       switch (_process_mode) {
       case _process_by_segments:
         #if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+        if (DiagnosticStaticSegmentSchedule) {
+          #pragma omp parallel for schedule(static,1)
+          for (int i=0;i<FL::FieldLinesAll[iFieldLine].GetTotalSegmentNumber();++i)
+            ProcessEntireSegment(FL::FieldLinesAll[iFieldLine].SegmentPointerTable[i]);
+          break;
+        }
         #pragma omp parallel for schedule(dynamic) private (Segment) firstprivate(FL::FieldLinesAll,iFieldLine) 
         #endif
         for (int i=0;i<FL::FieldLinesAll[iFieldLine].GetTotalSegmentNumber();i++) {

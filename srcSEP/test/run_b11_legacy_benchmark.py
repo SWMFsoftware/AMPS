@@ -19,12 +19,13 @@ from scipy.stats import chi2, f as f_distribution, t as student_t
 from b11_benchmark_contract import (FIXTURE, STORAGE, campaign_evidence, digest, fixture,
                                     matrix, native_hashes, pending)
 from b11_source_observations import source_observations
+from b11_native_development import run_development
 from run_b6_native_guards import run_case
 
 
 REFERENCE = FIXTURE.with_name("b11_legacy_benchmark_reference.py")
 sys.path.insert(0, str(FIXTURE.parent))
-from b11_legacy_benchmark_reference import expected_speed, grid, initial_power, read_contract, require  # noqa: E402
+from b11_legacy_benchmark_reference import expected_speed, grid, initial_power, read_contract, require, shape  # noqa: E402
 
 
 def records(path):
@@ -211,6 +212,10 @@ def score_artifacts(artifacts, case, metrics, cfg, contract, deck):
     if case.model == "wave-number-resolved":
         _, integral = grid(deck, 128, 32)
         expected = {j: value/integral.sum() for j, value in enumerate(integral) if value > 0}
+        if case.arm == "feedback-growth-reseed":
+            transfer = expected[15]/2
+            expected[15] -= transfer
+            expected[39] += transfer
     else:
         expected = {-1: 1.}
     require(sorted(by_interval) == list(range(1, steps+1)), "missing unique-owner interval")
@@ -268,6 +273,7 @@ def score_artifacts(artifacts, case, metrics, cfg, contract, deck):
     if ordinary:
         require(movers > 0 and rms > 0, "ordinary FTE did not change pitch")
         require(metrics["amplitude_regularizations"] == 0, "nominal Jokipii regularized")
+        require(metrics.get("jokipii_policy_probe") == 1, "native Jokipii policy probes are missing or failed")
         # rho*v_A²=B²/mu0 in the fixture. This supplies mu0 without
         # querying the production coefficient's normalization.
         jokipii(artifacts, case, deck, deck.field**2/(deck.rho*deck.alfven**2), steps, initial)
@@ -552,6 +558,8 @@ def main():
                                         initial_power(deck, contract)))
         details = {}
     else:
+        rows.extend(run_development(output,executable,args,env,invocation_end,contract,deck,
+                                    score_artifacts,grid,shape,native_particles))
         ref_path = output/"refinement.json"
         log = output/"refinement.log"
         reference = [sys.executable, "-B", str(REFERENCE), "refined", "--output", str(ref_path)]
@@ -584,7 +592,7 @@ def main():
               "source_sha256": source_hashes, "fixture_sha256": digest(args.manifest),
               "elapsed_s": time.monotonic()-start, "invocation_elapsed_s": time.monotonic()-invocation_start,
               "preflight_sizing": details, "results": rows}
-    evidence, = campaign_evidence(report, args.suite, args.build_revision, executable, args.manifest)
+    evidence, = campaign_evidence(report,args.suite,args.build_revision,executable,args.manifest,output)
     (output/"results.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
     print(*evidence, flush=True)
     return int(evidence[1] != "PASS" or any(row["status"] in ("FAIL", "ERROR") for row in rows))

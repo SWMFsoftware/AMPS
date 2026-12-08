@@ -70,6 +70,48 @@
       "title": "MakefileTest/Table long tests (Tier=long, Makefile.test.long)",
       "time_limit_min": 1920,
       "note": "the test list is 'make -s test_long_manifest'; add a long test as a MakefileTest/Table block with Tier=long and Ranks=<N> (run through $(TESTMPILAUNCH) $(TEST<name>RANKS)); 1920 min = the routine's time_limit_h of 32 h on passion"
+    },
+    {
+      "id": "sep-fwe27-qualification",
+      "title": "srcSEP FWE27 full chronology qualification and deterministic replay",
+      "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
+                  "--output-dir", "{out}/run", "--only", "build", "--only", "a5-g4-chronology",
+                  "--only", "a5-g4-native-weekly"],
+      "env": {"MAKEFLAGS": "-j{jobs}"},
+      "jobs": 16,
+      "time_limit_min": 120,
+      "note": "Replays strict, sanitizer, and one- and two-rank native layouts with the full FWE27 ensembles and all five fault controls. Nightly runs the bounded A5G4N01 descriptor and denominator control.",
+      "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
+      "families": "sep-long",
+      "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
+    },
+    {
+      "id": "sep-fwe26-qualification",
+      "title": "srcSEP FWE26 finite-population qualification (four frozen builds/layouts)",
+      "workspace": "plain",
+      "command": ["{python}", "-B", "srcSEP/test/run_fwe26_weekly.py",
+                  "--store", "{fwe26_qualification_store}", "--report", "{out}/qualification.json", "--jobs", "{jobs}"],
+      "jobs": 16,
+      "time_limit_min": 1920,
+      "note": "Consumes only the time remaining after the existing long runners. Each weekly attempt retains completed disjoint global-ID shards and exact original executables across windows. A partial campaign reports SKIP and a completed campaign revalidates all four score receipts. FWE26 is excluded from nightly.",
+      "results": {"reader": "sep-orchestrator-json", "file": "{out}/qualification.json"},
+      "families": "sep-long",
+      "requires_vars": ["fwe26_qualification_store"],
+      "logs": ["{out}/fwe26-protocol-tests.log"]
+    },
+    {
+      "id": "sep-fwe30-qualification",
+      "title": "srcSEP FWE30 material chronology qualification",
+      "workspace": "plain",
+      "command": ["{python}", "-B", "srcSEP/test/run_fwe30_weekly.py",
+                  "--store", "{fwe30_qualification_store}", "--report", "{out}/qualification.json", "--jobs", "{jobs}"],
+      "jobs": 16,
+      "time_limit_min": 1920,
+      "note": "Resumes frozen P1 shards within the remaining long window. Requires a prepared build, reference and predecessor receipts.",
+      "results": {"reader": "sep-orchestrator-json", "file": "{out}/qualification.json"},
+      "families": "sep-long",
+      "requires_vars": ["fwe30_qualification_store"],
+      "logs": ["{out}/fwe30-qualification.log"]
     }
   ],
   "disabled": []

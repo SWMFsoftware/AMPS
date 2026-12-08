@@ -86,6 +86,9 @@ struct Input {
   double fluxToleranceJ = 0, supportMargin = 0;
   std::array<Profile,4> profiles = isolatedOperatorProfiles;
   std::vector<FaceProbe> probes;
+  int applicabilityBin = -1;
+  int applicabilitySteps = 0;
+  bool applicabilityCascade = false;
 };
 
 bool ContainsChannel(const Profile& profile, int branch, int bin, int bins) {
@@ -126,6 +129,18 @@ bool ReadInput(const std::string& path, int bins, Input& input) {
       required[probe.branch*bins+probe.bin] = false;
       input.probes.push_back(probe);
     }
+  } else if (mode == "cascade-applicability") {
+    // The B11 witness seeds one magnetic joule on one propagation branch.
+    // All three host resolutions end at 2400 s. Bin 127 tests the sink;
+    // bin 30 separates internal redistribution from the boundary account.
+    int enabled = 0;
+    if (!(stream >> input.applicabilityBin >> input.applicabilitySteps >> enabled) ||
+        (bins==1 ? input.applicabilityBin!=0 :
+                   (input.applicabilityBin!=30 && input.applicabilityBin!=127)) ||
+        (input.applicabilitySteps!=24 && input.applicabilitySteps!=48 && input.applicabilitySteps!=96) ||
+        (enabled!=0 && enabled!=1)) return false;
+    input.mode = mode;
+    input.applicabilityCascade = enabled==1;
   } else {
     if (mode != "pulse" && mode != "boundary" && mode != "reflection" && mode != "cascade")
       return false;
@@ -257,6 +272,8 @@ std::vector<double> Seed(const Input& input, int bins) {
         energy[Index(i,p.branch,j,bins)] += B7::PulseCellJ(
             double(i)/cells,double(i+1)/cells,0,1,true,p.scale,p.center,p.width);
       }
+  } else if (input.mode == "cascade-applicability") {
+    energy[Index(cells/2-1,0,input.applicabilityBin,bins)] = 1;
   } else if (input.mode == "boundary") {
     // Both branches start with a one-hot packet on their outgoing cap.
     // None of the specified incoming flux reaches the opposite boundary.
@@ -603,16 +620,24 @@ Result RunNative() {
 
   auto configuration = Run::Active().get();
   auto& waves = configuration.turbulence;
+  const bool applicability = input.mode=="cascade-applicability";
+  // Freeze the analytic wave owner's mass convention independently of
+  // the particle mass used for B9 exchange. This pins n and rho together.
+  if (applicability && !All(std::abs(PIC::CPLR::SWMF::MeanPlasmaAtomicMass/
+                             1.66053906660e-27-1)<1e-12)) {
+    result.message = "B11 cascade witness requires the analytic 1 amu wave background";
+    return result;
+  }
   waves.coupling = T::CouplingPolicy::Disabled;
   waves.advectionEnabled = input.mode=="pulse" || input.mode=="varying" || input.mode=="boundary";
   waves.reflectionEnabled = input.mode=="reflection";
-  waves.cascadeEnabled = input.mode=="cascade";
+  waves.cascadeEnabled = input.mode=="cascade" || input.applicabilityCascade;
   waves.shockInjectionEnabled = false;
   waves.periodicBoundaries = false;
   waves.cflSafety = 0.8;
   waves.reflectionCoefficient = 1.0;
-  waves.cascadeCoefficient = 20.0;
-  waves.perpendicularCorrelationLengthM = 1e5;
+  waves.cascadeCoefficient = applicability ? 0.8 : 20.0;
+  waves.perpendicularCorrelationLengthM = applicability ? 1e7 : 1e5;
   waves.innerBoundary.policy = input.mode=="boundary" ? T::BoundaryPolicy::SpecifiedIncomingEnergy : T::BoundaryPolicy::TransparentOutflow;
   waves.innerBoundary.value = input.mode=="boundary" ? 3 : 0;
   waves.outerBoundary.policy = input.mode=="boundary" ? T::BoundaryPolicy::SpecifiedIncomingFlux : T::BoundaryPolicy::TransparentOutflow;
@@ -623,8 +648,8 @@ Result RunNative() {
     result.message = installed.ok() ? "B7 configuration rejected by peer" : installed.message;
     return result;
   }
-  const int steps = input.mode=="varying" ? 32 : input.mode=="pulse" ? 2 : 1;
-  const double dtS = input.mode=="varying" ? 10 : input.mode=="pulse" ? 5 :
+  const int steps = applicability ? input.applicabilitySteps : input.mode=="varying" ? 32 : input.mode=="pulse" ? 2 : 1;
+  const double dtS = applicability ? 2400.0/steps : input.mode=="varying" ? 10 : input.mode=="pulse" ? 5 :
       input.mode=="cascade" ? 1 : 40;
   AccountAdiabaticCoolingFlag = false;
   PIC::BC::UserDefinedParticleInjectionFunction = NoInjection;
@@ -645,6 +670,8 @@ Result RunNative() {
   double boundaryJ = 0, dissipationJ = 0, changesWithNoSourceJ = 0, leakageJ = 0;
   std::uint64_t limiterCount = 0, actualSubsteps = 0;
   bool admissible = initial.uniqueOwners && initial.nonnegative && initial.energies==seed;
+  auto cascadePrediction = seed;
+  double seedRemainingJ = 1;
   for (int step = 1; step <= steps; ++step) {
     amps_time_step();
     const auto current = Read(line,bins,true);
@@ -666,7 +693,15 @@ Result RunNative() {
     else if (input.mode=="varying") expected = VariableExpected(input,bins,step*dtS);
     else if (input.mode=="boundary") expected = BoundaryExpected(seed,bins,input.polarity);
     else if (input.mode=="reflection") expected = ReflectionExpected(seed,bins,waves.reflectionCoefficient,dtS);
-    else expected = CascadeExpected(seed,bins,waves.cascadeCoefficient/waves.perpendicularCorrelationLengthM,dtS);
+    else if (applicability) {
+      // Use the independent discrete recurrence before comparing the
+      // refinement sequence with the continuous sink/Poisson solutions.
+      if (input.applicabilityCascade)
+        cascadePrediction = CascadeExpected(cascadePrediction,bins,0.8/1e7,dtS);
+      expected = cascadePrediction;
+      seedRemainingJ = current.energies[Index(cells/2-1,0,input.applicabilityBin,bins)];
+      admissible = admissible && boundaryJ==0;
+    } else expected = CascadeExpected(seed,bins,waves.cascadeCoefficient/waves.perpendicularCorrelationLengthM,dtS);
     if (step==1 || step==steps) Trace(trace,step,line,bins,current,expected);
     for (int b = 0; b < 2; ++b)
       for (int j = 0; j < bins; ++j) {
@@ -674,12 +709,15 @@ Result RunNative() {
         for (int i = 0; i < cells; ++i) {
           const auto k = Index(i,b,j,bins);
           const double diff = current.energies[k]-expected[k];
-          error += diff*diff;
-          norm += expected[k]*expected[k];
+          // A cascade tail can be representable even when its square
+          // underflows. Compute L2 norms without squaring the tail into
+          // a structural zero. Exact zero-branch checks still apply.
+          error = std::hypot(error,diff);
+          norm = std::hypot(norm,expected[k]);
           actualEnergy += current.energies[k];
           maxCellError = std::max(maxCellError,std::abs(diff));
         }
-        if (norm > 0) relativeL2 = std::max(relativeL2,std::sqrt(error/norm));
+        if (norm > 0) relativeL2 = std::max(relativeL2,error/norm);
         else leakageJ = std::max(leakageJ,actualEnergy);
       }
 
@@ -705,7 +743,7 @@ Result RunNative() {
 
     const double ledgerError = std::abs(current.ownedEnergy-initial.ownedEnergy-
                                         (Sum(expected)-Sum(seed)));
-    if (input.mode=="boundary" || input.mode=="cascade")
+    if (input.mode=="boundary" || input.mode=="cascade" || applicability)
       admissible = admissible && ledgerError<=roundoffJ;
   }
 
@@ -734,6 +772,11 @@ Result RunNative() {
     {"substep_count",double(actualSubsteps),double(expectedSubsteps),"=","count"},
     {"limiter_or_rejection_count",double(limiterCount),0,"=","count"}
   };
+  if (applicability) {
+    result.metrics.emplace_back("seed_remaining_j",seedRemainingJ,0,"reported","magnetic J");
+    result.metrics.emplace_back("wave_mass_density_kg_m3",Density(0,false)*
+        PIC::CPLR::SWMF::MeanPlasmaAtomicMass,0,"reported","kg/m^3");
+  }
   for (const auto& probe : input.probes) {
     const std::string tag = "_b"+std::to_string(probe.branch)+"_k"+std::to_string(probe.bin);
     result.metrics.emplace_back("probe_face"+tag,probe.face,0,"reported","index");

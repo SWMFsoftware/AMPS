@@ -83,31 +83,52 @@ class ProtocolTests(unittest.TestCase):
         path.write_text(json.dumps({"results": rows}))
         return 9 if action == "crash" else 1 if action in ("FAIL", "ERROR") else 0
 
-    def run_driver(self, forwarded=(), selected=None):
+    def run_driver(self, forwarded=(), selected=None, bounded=None):
         self.manifest_path = self.root / "fixture-manifest.json"
         self.manifest_path.write_text(json.dumps(self.manifest))
         self.output = self.root / ("run-" + str(len(list(self.root.glob("run-*")))))
         args = argparse.Namespace(amps=self.executable, manifest=self.manifest_path,
                                   output=self.output, timeout=9, native_args=list(forwarded),
                                   requested_ids=selected)
+        if bounded is not None:
+            args.nightly_bounded = bounded
         code = P.run(args, self.framework)
         return code, json.loads((self.output / "srcsep-tests.json").read_text())
 
-    def test_exact_248_membership_and_no_extended_leak(self):
-        self.assertEqual(len(self.rows), 248)
+    def test_exact_250_membership_and_no_extended_leak(self):
+        self.assertEqual(len(self.rows), 250)
         # Shared-cell checks add six Routine IDs. The long weight-convergence
         # ensemble and legacy IV06 diagnostic stay explicitly selectable.
-        routine_wave_ids = {f"FWE{i:02d}" for i in range(1, 22)} | {"FWE23", "FWE24", "FWE25", "FWE27", "FWE28"}
+        routine_wave_ids = {f"FWE{i:02d}" for i in range(1, 22)} | {"FWE23", "FWE24", "FWE25", "A5G4N01", "FWE28", "FWE29", "FWE31"}
         self.assertTrue(({"S13AD01"} | routine_wave_ids).issubset(self.manifest["expected_ids"]))
         self.assertNotIn("FWE22", self.manifest["expected_ids"])
+        self.assertNotIn("FWE27", self.manifest["expected_ids"])
         self.assertNotIn("IV06", self.manifest["expected_ids"])
         extra = dict(self.rows[0], id="EXTENDED999", **{"class": "extended"})
         self.catalog += "\n" + " | ".join(extra[k] for k in ("id", "group", "class", "initialization", "build_modes", "description"))
         code, report = self.run_driver()
         self.assertEqual(code, 0)
-        self.assertEqual(report["totals"]["passed"], 248)
+        self.assertEqual(report["totals"]["passed"], 250)
         self.assertEqual([r["id"] for r in report["results"]], self.manifest["expected_ids"])
         self.assertTrue(all("EXTENDED999" not in c for c in self.calls))
+        self.assertTrue(all("FWE27" not in c for c in self.calls))
+
+    def test_bounded_nightly_predecessor_is_required_without_full_ensemble(self):
+        # A nightly regression can reach the later transaction only after
+        # the same layout rejects both G4 faults. A failed probe must not
+        # fall back to the weekly experiment.
+        for failed in (None, "A5G4N01"):
+            with self.subTest(failed=failed):
+                self.calls.clear()
+                self.behavior = {failed: "FAIL"} if failed else {}
+                code, report = self.run_driver(selected=["FWE29", "FWE31"], bounded=True)
+                ids = [call[call.index("--test")+1] for call in self.calls if "--test" in call]
+                self.assertNotIn("FWE27", ids)
+                self.assertEqual(ids.count("A5G4N01"), 1)
+                self.assertLess(ids.index("FWE24"), ids.index("A5G4N01"))
+                self.assertEqual(code, 2 if failed else 0)
+                self.assertEqual([row["status"] for row in report["results"]],
+                                 ["SKIP" if failed else "PASS"]*2)
 
     def test_split_order_requires_same_layout_predecessors(self):
         self.behavior["WKB07"] = "FAIL"
@@ -128,6 +149,48 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(report["results"][0]["status"], "SKIP")
         self.assertIn("FWE24", report["results"][0]["message"])
         self.assertEqual([c[c.index("--test")+1] for c in self.calls if "--test" in c], ["FWE24"])
+
+    def test_fwe29_orders_transitive_and_shared_predecessors(self):
+        # Failure of the continuum solver blocks chronology and hence
+        # the outer ledger. A geometric error blocks only the ledger.
+        for failed in ("FWE24", "MTG04", "WKB07", None):
+            with self.subTest(failed=failed):
+                self.calls.clear()
+                self.behavior = {} if failed is None else {failed: "FAIL"}
+                code, report = self.run_driver(selected=["FWE29"])
+                ids = [c[c.index("--test")+1] for c in self.calls if "--test" in c]
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertEqual(report["results"][0]["id"], "FWE29")
+                self.assertEqual(report["results"][0]["status"], "SKIP" if failed else "PASS")
+                self.assertEqual(code, 2 if failed else 0)
+                self.assertEqual("FWE29" in ids, failed is None)
+                if failed == "FWE24":
+                    self.assertNotIn("FWE27", ids)
+                    self.assertIn("FWE27", report["results"][0]["message"])
+                else:
+                    self.assertLess(ids.index("FWE24"), ids.index("FWE27"))
+                if failed:
+                    path=self.output/failed/"normalized.json"
+                    self.assertEqual(json.loads(path.read_text())["results"][0]["status"], "FAIL")
+                else:
+                    self.assertEqual(ids, ["FWE24", *P.FWE29_PREDECESSORS, "FWE29"])
+        dependencies=P.execution_with_predecessors(["FWE27", "FWE28", "FWE29"])
+        self.assertEqual(len(dependencies),len(set(dependencies)))
+
+    def test_transaction_predecessor_failures_preserve_each_own_verdict(self):
+        # FWE24 is transitive via FWE27. Failed A4 rollback/clock guards
+        # keep FWE31 out of this campaign even if its own callback could run.
+        for failed in (None, "FWE24", "FWE21", "FWE23", "FWE27"):
+            with self.subTest(failed=failed):
+                self.behavior = {failed: "FAIL"} if failed else {}
+                self.calls.clear()
+                code, report = self.run_driver(selected=["FWE31"])
+                self.assertEqual(report["results"][0]["status"], "SKIP" if failed else "PASS")
+                self.assertEqual(code, 2 if failed else 0)
+                ids = [c[c.index("--test")+1] for c in self.calls if "--test" in c]
+                self.assertEqual("FWE31" in ids, failed is None)
+                if not failed:
+                    self.assertEqual(ids, ["FWE24", "FWE27", "FWE21", "FWE23", "FWE31"])
 
     def test_missing_manifest_id_retains_all_required_errors(self):
         self.manifest["expected_ids"].pop()

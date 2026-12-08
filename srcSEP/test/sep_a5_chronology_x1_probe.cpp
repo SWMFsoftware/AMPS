@@ -14,6 +14,7 @@ namespace E=F::A4;
 namespace W=A::PW;
 namespace {
 void Require(bool ok,const std::string& text) {if(!ok)throw std::runtime_error(text);}
+void Setup(bool ok,const std::string& text) {if(!ok)throw std::invalid_argument(text);}
 void Good(const E::Outcome& x) {Require(x.status.ok(),x.status.message+" at key "+std::to_string(x.particleKey));}
 using Table=std::map<std::string,long double>;
 const E::ParticleState& Find(const A::ChronologyState& s,std::uint64_t key) {
@@ -25,6 +26,20 @@ double Peek(const A::ChronologyState& s,std::uint64_t key) {
   SEP::Transport::KeyedRandomStream rng(s.engines.front().seed,key,E::OperatorId,p.eventIndex);
   auto valid=rng.RestoreState(p.random);Require(valid.ok(),valid.message);
   return rng.UniformOpen01();
+}
+void CheckMigrationState(const E::ParticleState& a,const E::ParticleState& b,
+                        const A::MigrationReceipt& receipt) {
+  // The cut changes the waiting rate and its anchor, but never draws or
+  // resets a stopped orbit. Compare the source image to the recorded
+  // crossing and the first available post-Rebase destination image.
+  Require(receipt.key==a.input.key&&b.input.key==a.input.key&&
+      a.eventIndex==b.eventIndex&&a.streamKey==b.streamKey&&
+      a.random.schema==b.random.schema&&a.random.keyIdentity==b.random.keyIdentity&&
+      a.random.integerState==b.random.integerState&&a.random.hasSpareNormal==b.random.hasSpareNormal&&
+      a.random.spareNormal==b.random.spareNormal,"migration changed event index or consumed a draw");
+  for(unsigned branch=0;branch<2;++branch)
+    Require((a.branches[branch].activity==E::BranchActivity::Stopped)==
+        (b.branches[branch].activity==E::BranchActivity::Stopped),"migration changed an absorbing branch latch");
 }
 void Observe(const A::OuterTransaction& t,const E::Outcome& fired,Table& observed,const Table& pre) {
   const auto& row=t.trace.back();const auto& state=t.candidate;
@@ -113,9 +128,11 @@ void Account(const A::MaterialReceipt& r,int step,Table& audits) {
   audits[prefix+"exterior"]=exterior;
 }
 }
-int RunChronologyX1() {
+int RunChronologyX1(std::istream& inData,std::ostream& out,
+    void (*completeRollback)(const A::ChronologyState&,const A::ChronologyState&),
+    void (*fixedDestination)(const A::ChronologyState&,Table&)) {
   std::uint64_t seed;double center,width;
-  Require(bool(std::cin>>seed>>center>>width),"incomplete X1 grid binding");
+  Setup(bool(inData>>seed>>center>>width),"incomplete X1 grid binding");
   W::Initialization in;in.grid.centersPerM={center};in.grid.logWidth=width;
   in.plus.known=in.minus.known=true;in.plus.leftFraction=in.minus.leftFraction=0;
   in.plus.provenance=in.minus.provenance="X1 protons positive wave-frame pitch; right helicity";
@@ -124,16 +141,16 @@ int RunChronologyX1() {
   for(int i=0;i<2;++i) {
     W::InitialCell c;c.segment=i;c.volumeM3=1e6;c.meanMagneticFieldT=5e-9;
     c.massDensityKgM3=std::pow(c.meanMagneticFieldT/4e5,2)/in.vacuumPermeabilityHPerM;
-    Require(bool(std::cin>>c.ePlusJ>>c.eMinusJ),"missing X1 initial branch energies");
+    Setup(bool(inData>>c.ePlusJ>>c.eMinusJ),"missing X1 initial branch energies");
     c.domain.authority=E::RC::DomainAuthority::ValidationStudy;c.domain.provenance=in.initializerProvenance;
     in.cells.push_back(c);
   }
-  auto origin=W::PrepareInitialization(in);Require(origin.status.ok(),origin.status.message);
+  auto origin=W::PrepareInitialization(in);Setup(origin.status.ok(),origin.status.message);
   std::vector<std::vector<E::ParticleInput>> particles(2);
   for(unsigned key=1;key<=4;++key) {
     E::ParticleInput p;p.key=key;p.weight=1e6;p.maximumPitchStep=1./32;
     p.particle.massKg=1.67262192369e-27;p.particle.chargeC=1.602176634e-19;
-    Require(bool(std::cin>>p.particle.parallelMomentumKgMPerS>>p.particle.perpendicularMomentumKgMPerS),"missing X1 phase");
+    Setup(bool(inData>>p.particle.parallelMomentumKgMPerS>>p.particle.perpendicularMomentumKgMPerS),"missing X1 phase");
     particles[key==3?1:0].push_back(p);
   }
   constexpr double L=4e7;
@@ -146,12 +163,15 @@ int RunChronologyX1() {
     Require(E::SetFixtureClock(&cell,p.input.key,c),"unable to set the explicit X1 unit-depth clocks");
   }
   Table measured,audits;const double initialUniform=Peek(state,1);
+  if(fixedDestination)fixedDestination(state,audits);
   for(unsigned step=0;step<3;++step) {
     const auto saved=state;A::OuterTransaction t;Good(A::StartOuter(state,2,&t));
     if(step==0) {
       Account(t.first,0,audits);Require(t.first.migration.size()==1&&t.first.migration[0].key==4,"first migrant missing");
       const auto& m2=Find(t.candidate,4);
+      CheckMigrationState(Find(state,4),m2,t.first.migration[0]);
       audits["migration/4/destination_rate"]=m2.totalRatePerS;audits["migration/4/deadline"]=m2.clock.deadlineS;
+      for(unsigned j=0;j<4;++j)audits["migration/4/rate/"+std::to_string(j)]=m2.ratesPerS[j];
       audits["migration/4/source_rate"]=Find(state,4).totalRatePerS;
       audits["migration/4/residual"]=t.first.migration[0].residualOpticalDepth;
       audits["migration/1/source_rate"]=Find(t.candidate,1).totalRatePerS;
@@ -171,6 +191,9 @@ int RunChronologyX1() {
           fork.candidate.engines[0].spectrum.magneticEnergyJ==t.candidate.engines[0].spectrum.magneticEnergyJ,
           "forced migrant did not pay only destination bin or preserve keyed next depth");
       audits["migration/1/forced_debit"]=old-changed.magneticJ[1][0];
+      const auto& mapped=Find(fork.candidate,1).particle;
+      audits["migration/1/forced_parallel"]=mapped.parallelMomentumKgMPerS;
+      audits["migration/1/forced_perpendicular"]=mapped.perpendicularMomentumKgMPerS;
     }
     while(t.phase==A::OuterPhase::Collision) {
       const auto pre=BeforeEvent(t.candidate);
@@ -183,7 +206,9 @@ int RunChronologyX1() {
       if(step==0) {
         Require(t.second.migration.size()==1&&t.second.migration[0].key==1,"second migrant missing");
         const auto& m=Find(state,1);
+        CheckMigrationState(Find(saved,1),m,t.second.migration[0]);
         audits["migration/1/destination_rate"]=m.totalRatePerS;audits["migration/1/deadline"]=m.clock.deadlineS;
+        for(unsigned j=0;j<4;++j)audits["migration/1/rate/"+std::to_string(j)]=m.ratesPerS[j];
         audits["migration/1/residual"]=t.second.migration[0].residualOpticalDepth;
       }
       for(std::size_t i=0;i<2;++i) {
@@ -203,10 +228,13 @@ int RunChronologyX1() {
           state.step==saved.step&&state.snapshot==saved.snapshot&&state.positionM==saved.positionM&&
           state.account.lastSnapshotIdentity==saved.account.lastSnapshotIdentity,"expected X1 postcollision rollback failed");
       CheckRollback(state,saved);
+      if(completeRollback)completeRollback(state,saved);
     }
   }
-  std::cout<<std::setprecision(std::numeric_limits<long double>::max_digits10);
-  for(const auto& r:measured)std::cout<<"event_trace "<<r.first<<' '<<r.second<<'\n';
-  for(const auto& r:audits)std::cout<<"audit "<<r.first<<' '<<r.second<<'\n';
+  out<<std::setprecision(std::numeric_limits<long double>::max_digits10);
+  for(const auto& r:measured)out<<"event_trace "<<r.first<<' '<<r.second<<'\n';
+  for(const auto& r:audits)out<<"audit "<<r.first<<' '<<r.second<<'\n';
   return 0;
 }
+
+int RunChronologyX1(){return RunChronologyX1(std::cin,std::cout,nullptr,nullptr);}

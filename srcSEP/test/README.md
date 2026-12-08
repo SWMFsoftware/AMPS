@@ -2243,6 +2243,7 @@ MYDIR=... amps`:
 | B7 cap-overwrite removals (integrated, resolved; recipe in the B7 section) | 12 boundary cases; the mutants must fail the whole-line ledger and cap readback |
 | B9 compiled defects `fixed-host-momentum`, `velocity-only-edge`, `missing-particle-clock` (`b9/plant_native_mutant.py`) | 10 launches that must reach their named assertions |
 | B10 compiled faults | 36 cases check the writer's live per-particle Dmumu stream, restore depth, stale waves, replayed work, lost consumed markers, early publication, rounded edge selection, non-root owner history and doubled wave payment |
+| B11 compiled faults | Eight cases compare nominal initialization and committed-wave hazards with builds that double host weight, omit the host-time Jacobian or use the original spectrum for live rates after the first cut |
 | OpenMP build (`Config.pl -openmp=on`) | 24 B9 layout cases and eight B10 uninterrupted/unsupported-checkpoint cases on one/two ranks and one/two workers |
 | Pinned schema-5 writer and current operator reader | CP05OF01–CP05OF03 on one and two ranks require schema 5, an unchanged cut file and byte-identical continued state |
 
@@ -2590,6 +2591,14 @@ python3 -B srcSEP/test/run_b7_transport_mutations.py --output-dir test_output/sr
 
 ### B9 finite legacy exchange and feedback pilot
 
+The [B9 lighter-weight pilot](b9/B9_WEIGHT_PILOT.md) compares resolved 30 and 60 representatives per node and integrated 60 and 80 on matched full-window keys.
+
+The [full-window resolved feedback diagnostic](b9/B9_RESOLVED_WINDOW.md) uses the committed particle counts and bin energies to reconstruct work over all 24 host intervals for growth and damping.
+
+The [resolved-growth prefix diagnostic](b9/B9_RESOLVED_GROWTH_PREFIX.md) checks every marked jump and separates wave and particle sampling effects during the first feedback update.
+
+The [December refinement audit](b9/B9_REFINEMENT_AUDIT.md) gives the matched host-step reference, per-arm work histories, full-window refusals and reproduction commands.
+
 The standalone target checks the signed B6 one-particle law against a
 55-digit reference. It scores capacity, the kinetic floor, exact
 wave-limited depletion and adjacent binary64 requests, both pitch sides,
@@ -2757,14 +2766,98 @@ against zero. It checks the initial absolute streaming against the
 closed full-shell integral with separate speed and pitch quadrature
 corrections. The nominal Jokipii control also reads the regularization
 counter and records the realized pitch RMS.
+After the trajectory audit, the owning rank probes the real provider
+with equal-total branch splits, over-limit variance under rejection
+and regularization policies, and both finite-band derivative edges.
+The limit must leave the wave owners unchanged and increment the
+regularization counter exactly once. The out-of-band coefficient
+must be zero. These controlled probes restore the wave view and
+configuration before returning.
 
 `b11-weekly-benchmark` runs in the weekly long routine as
 `sep-b11-weekly-benchmark`. It runs independent speed, time, pitch and
 spectral refinements, including split harmonics, and measures integrated
 growth/damping pairs at 3, 15 and 60 representatives per stratum. It
-uses at most eight MPI slots and gives the native sizing run 30 minutes
+uses at most eight MPI slots and gives the registered sizing run 10 minutes
 inside the 120-minute runner limit. A reported finite-weight budget
 refusal contributes to sizing and has no scored paired contrast.
+The same weekly invocation runs the carried-clock replay and
+single-branch cascade witness. A signed native replay request writes
+`b11-clocks-<rank>.csv` at every committed cut with the stable particle
+ID, cell, background generation, represented count, wave-frame
+momentum in kg m/s, pitch index, pitch and dimensionless remaining
+optical depth. After a prescribed residual wait `depth/(q_left+q_right)`
+the independent replay takes the first event with the two rate
+fractions, then propagates the remaining host time with the symmetric
+birth-death eigensystem. A zero depth draws a fresh exponential.
+For each bin, expected work is `Σ w γ_A v_A p′ ΔΨ_j` in J, with
+`Ψ_j` the cumulative pitch length of links in that bin. The independent
+endpoint decode checks each native debit of `−ΔK_j/2`.
+The raw-minus-conditional work is retained by arm. The directional
+control fits its coefficient on keys disjoint from its evaluation keys.
+Each raw arm still enters absolute agreement.
+
+The resolved bias pilot uses a separate compact observer for the 600 m⁻³
+deck, with 240 representatives, 25 s host batches and 96 steps. Its
+build-host binary file begins with `srcsep-b11-clock-window-v1\n`.
+Each committed cut holds three native `uint64` values (cut, generation,
+marker count), then `count` native `uint16` pitch indices and `count`
+binary64 dimensionless optical depths. The initial and final orbit
+readbacks bind the roster and kinetic work. The streaming reader
+rejects missing or extra cuts, invalid depth, and gap crossings. The
+separate reducer evaluates raw and conditional work and their difference
+at 800, 1,600 and 2,400 s. It preserves same-key live/frozen and
+growth/damping pairing and uses both archived matched-mesh solvers.
+This diagnostic has its own approved development allocation.
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/run_b11_resolved_diagnosis.py \
+  --amps ./amps --output-dir test_output/srcSEP/b11-resolved-diagnosis \
+  --archive-replay "$B11_ARCHIVE_REPLAY" --pairs 32 --jobs 8
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/b11_resolved_diagnosis_summary.py \
+  --pilot test_output/srcSEP/b11-resolved-diagnosis --matched-reference "$B11_MATCHED_REFERENCE"
+```
+
+For an approved extension, use a fresh `--output-dir` and pass
+`--continue-from` with the earlier pilot directory. Supply the same
+executable, archive receipt, pair count and slot count. `--wait-seconds`
+allows the new runner to wait for the earlier campaign to finish.
+`--growth-limit-s` and `--damping-limit-s` give the continuation budgets
+in seconds. The continuation verifies the earlier receipts and preserves
+typed wave-budget refusals. It reruns keys interrupted by a deadline
+and runs keys that were never launched. An unrelated native failure
+requires diagnosis before continuation. Reduce the new directory for
+the combined result.
+
+The resolved reseed transfers half of the energy in nonresonant bin 15
+to resonant bin 39 at fixed branch total. The scorer checks the local
+conditional work difference and the realized bin ledger, and requires
+identical integrated histories for the same seed. The all-path reserve
+uses the largest reachable pitch-work primitive over each particle's
+component. An insufficient reserve identifies an inconclusive bound.
+Full-window refusal qualification still requires a bound that clears the
+approved limit.
+
+The cascade witness advances the B7 native wave owner for 2,400 s at
+100, 50 and 25 s per host step. It compares one magnetic joule in the
+integrated branch and resolved bins 30 and 127 with cascade-off
+controls. The retained operator frequency is
+`ν=C_K sqrt(E_B/(ρ_wave V))/λ⊥`, in inverse seconds. The integrated
+continuum sink gives `E_B(t)=E_B(0)/(1+ν₀t/2)²`. The resolved
+bin-30 impulse redistributes along a one-way bin chain. At these
+exposures finite-step work cannot reach the terminal sink. The
+independent incompressible nondispersive single-branch physical
+reference has zero transfer. The owner approved cascade-off for both
+representations in the stationary single-active-branch scope. The
+weekly report binds the signed decision and the native receipts in
+`development.json`. Its frozen-isotropic control compares the realized
+work with an independent endpoint-moment variance and checks native
+node weights for the wave-frame equilibrium. The B10 weekly
+worker diagnostic uses explicit static segment assignment and records
+the stable particle keys dispatched on each worker. Its trajectory,
+event and accounting comparison remains part of the regular long
+workflow.
+
 The numerical comparison uses one pitch mesh for all wave resolutions
 and checks both arm histories and their contrast against the archived
 B9 solution. The near-symmetric shell's harmonic difference is a
@@ -2795,8 +2888,8 @@ with its independently integrated shell power, using B8's certified panel
 errors and the B11 quadrature allowance. Resolved runs check every bin.
 The measurements apply to one active branch prepared in its own wave frame. Powered histories stay `SKIP` until the
 approved bias, refusal probability and power bounds fit the complete
-weekly invocation. Full-matrix qualification and the cascade disposition
-remain separate from these checks.
+weekly invocation. The signed cascade disposition applies to the
+stationary benchmark. Full-matrix qualification is still open.
 [B11 implementation and closure criteria](../validation/physics/B11_LEGACY_PHYSICAL_BENCHMARK_PLAN.md)
 
 ### B12 paired turbulence reference
@@ -3237,7 +3330,7 @@ builds in the same exact-byte comparison. Native agreement is one part of
 the A5 qualification record. The clean FWE01–FWE23 regression and the
 remaining new A5 cases have their own required evidence.
 
-To check the real 248-row linked routine descriptor catalog against the
+To check the real 250-row linked routine descriptor catalog against the
 checked-in manifest without running its callbacks, use
 `SRCSEP_ROUTINE_CATALOG_AMPS="$PWD/amps" python3 -B srcSEP/test/test_routine_fixtures.py`.
 
@@ -3277,13 +3370,25 @@ compares the scientific hashes, seed, verdict and metric values on every
 rank. The comparator reads all 22 scientific files in each layout.
 
 Run `make -C srcSEP test-a5-g4-chronology` for the strict and ASan/UBSan
-standalone builds with exact scientific replay. In the maintained native
-routine, FWE27 first requires a passing same-build, same-layout FWE24.
+standalone builds with exact scientific replay. The weekly runner
+`sep-fwe27-qualification` includes those builds and full native FWE27 on
+one and two ranks. Each rank layout first requires a passing same-build
+FWE24.
 To compare two native layouts and both source layouts, use
 `python3 -B srcSEP/test/compare_fwe24_layouts.py --case FWE27
 --native NP1_RESULTS NP2_RESULTS --source STRICT_DIRECTORY SANITIZED_DIRECTORY
 --output NEW_REPORT.json`. The exact fixture and its source hashes are
 recorded in [the FWE27 limits](../validation/physics/a5_reference/FWE27.limits).
+
+The nightly `A5G4N01` fixture uses keyed replica zero for each of the four
+G4 preparations. It checks the single- and shared-cell rate readbacks and
+magnetic compression against their independent expectations. K15 and the
+doubled-compression control must fail their own check with the other
+check still passing. Each rank reads the frozen inputs and publishes
+its own scientific CSVs. The nightly source denominator check plants
+the retained-count divisor independently. FWE29 and FWE31 require this
+bounded fixture in the nightly sweep. An explicit FWE29 or FWE31
+qualification request still requires full FWE27 on the same build and layout.
 
 ## Paired fresh-process native checkpoint gate
 
@@ -4386,3 +4491,117 @@ difference uses the difference of their weights before squaring. Full-window
 depletions remain in the sample and invalidate the expansion. Infrastructure
 retries reuse the frozen seed and global replica range. A completed result
 is immutable for that attempt.
+
+### FWE29 bounded outer-step ledger cases
+
+Run `make -C srcSEP test-a5-fwe29-ledgers` for the strict and ASan/UBSan
+source checks. Set `SRCSEP_REPORT_DIR` to choose the parent of the new
+campaign directory. The runner first verifies the frozen input tables, then
+executes each preparation through the assembled A5 transaction. Each run
+writes its scientific CSVs under the layout and fixture name. The final
+comparison requires byte-identical strict and sanitized tables.
+
+| Case | Physical comparison |
+|---|---|
+| L1-P | In perpendicular expansion, purely spectral evolution gives magnetic energy `W_after = exp(-H τ) W_before` in each bin over one material half-step of duration `τ`. The full-gyrotropic mover also has the analytic characteristic `p_parallel = constant`, `p_perp ∝ exp(-Ht)`. |
+| L1-PI | In the same expanding tube, Alfvén flux enters and leaves through fixed caps. The donor update precedes compression. The lateral pressure work is `(exp(2Hτ) − 1) ΣW_before`; the external mechanical receipt includes this term, while the particle-plus-wave energy balance counts compression only once. |
+| L1-X | In a volume-preserving extension, the exact momentum map gives `p_parallel ∝ 1/(1+a₀t)` and `p_perp ∝ sqrt(1+a₀t)`. Eight half-steps score lower, upper and side-wall pressure separately, magnetic energy crossing the spectral edge, and every integer word of its magnetic-energy and wave-action accounts. |
+| L1-S | In a static tube with a fixed reservoir, `W_next = (1 − f) W_old + f W_res`, with `f = v_A τ/L`. Starting at the reservoir tests preservation of a nonzero low-order budget limb. An evolved starting image tests full reseeding, restart, and the K12 reservoir-recapture fault. The single tracer has exactly zero collision rate. |
+| P1 | A fixed draw of 64 equal-weight protons takes two outer steps with both wave branches active. Both collision intervals run to completion. Reconstruct the weighted kinetic change, compression, and discarded budget tails and check the signed balance against the §3.6 bound. |
+
+L1-P and L1-PI each use the owner-approved single forced plus-branch,
+increasing-pitch mark at the start of the first collision interval. All
+other marks are suppressed in those two deterministic fixtures. P1 uses the
+frozen S8-seeded initial population and freely evolving keyed collision
+clocks. In the energy identity each magnetic change carries a factor of two
+for the kinetic energy of the Alfvén wave.
+
+The nightly routine runs FWE29 after A5G4N01, MTG01–MTG06 and WKB01–WKB08
+on the same executable and rank layout. Formal FWE29 uses full FWE27
+in place of A5G4N01. Both G4 selections require FWE24. Use
+`python3 -B srcSEP/test/run_tests.py --test FWE29 --amps /path/to/amps`
+to run that dependency chain. The raw linked entry point is
+`amps --test FWE29`. Each rank runs the same five fixtures and compares
+its scientific CSV digest, numeric metrics and verdict with rank zero.
+The nightly source step also compares all eight tables between the strict
+and ASan/UBSan builds.
+
+For qualification, collect the one-rank and two-rank reports and compare
+both source outputs with each native rank. The comparator rehashes the
+actual files in every rank's evidence directory and checks the five
+individual verdicts. Run from the AMPS root with a fresh output path.
+
+```sh
+python3 -B srcSEP/test/compare_fwe24_layouts.py --case FWE29 \
+  --source "$source_campaign/strict" "$source_campaign/sanitized" \
+  --native "$native_campaign/np1/results.json" "$native_campaign/np2/results.json" \
+  --output "$native_campaign/fwe29-cross-layout.json"
+```
+
+The aggregate 15-minute A5 added-nightly-runtime gate is measured on the
+scheduled runner. The qualification replay records scientific equivalence
+across layouts separately from this cost measurement.
+
+| Plan criterion | Executable evidence |
+|---|---|
+| 1, 8 | Per-step outer energy and momentum readbacks. P1 reconstructs weighted particle work from the momenta at the two ends of the step. Material momentum is reported in kg m/s. |
+| 2 | L1-P and L1-X compare the production material map with analytic parallel and perpendicular momenta at four resolutions. The adapter counts coefficient evaluations and RNG draws. |
+| 3, 4 | L1-P/PI verify the discarded two-limb tails on reseed. L1-S starts with a nonzero low word and error bound, checks the no-op path, replays the reservoir from its saved state and exercises deliberate recapture. |
+| 5, 7 | On L1-PI compression and pressure have separate receipts. L1-X resolves the signed face contributions, the stage cap sum and the cumulative spectral escape as exact integer sums. |
+| 6, 9, 13 | Read back the midpoint field, volume, Alfvén speed, epoch and every updated bin. The L1-PI and L1-X references apply donor transport before the spectral update. |
+| 10 | At each WKB call the driver reconstructs magnetic balance from incoming, outgoing, compression and escape terms. Both its residual and the stage residual must lie within the §3.6 operand bound. |
+| 11 | At the collision projection, compare the actual operation's before/after identities and every exterior-account word and binary64 display with its pre-projection image. The second material stage must consume that exact snapshot. |
+| 12 | At the frozen substep speed `u`, recompute `ΔK + 2(ΔW+ + ΔW−)`, `Δp + 2(ΔW+ − ΔW−)/u` and each branch residual `ΔWσ + (ΔK + σuΔp)/4`. Inspect all fields of the new collision ledger for an exact zero baseline. |
+
+### FWE31 chronology, restart and migration
+
+Run `make -C srcSEP test-a5-fwe31-chronology` or
+`sh srcSEP/test/run_fwe31_cases.sh /path/to/output` from the AMPS root.
+The runner creates a fresh directory and builds the same four fixture groups
+with strict compiler warnings and with ASan/UBSan. The linked AMPS descriptor
+is `FWE31`. Each group publishes one scientific CSV. The standalone groups
+accept the same effective unsigned 64-bit seeds as the linked callback.
+
+- **Replay** compares four cuts of G4, four cuts of static F2 with 64 particles,
+  and two expanding P1 cuts with 64 particles. Each interval executes the two
+  material half steps around a full interval of shared-wave collisions. At a
+  cut the remaining dimensionless optical depth is
+  `tau_a - Q_old (t_cut - t_a)`. Only a firing draws a new depth.
+  The test saves and restores the committed and suspended driver state, reverses
+  the input particle order, and forces a rejected second material half step.
+  The CSV records SHA-256 identities of the initial state, event trace and
+  accepted final state. The checks use the complete state and trace before hashing.
+- **Transitions** compares identity material intervals with the A4 engine and
+  exercises a one-ULP mapped momentum, typed rebase refusals and both
+  routes to rearming a paused reader after its wave bin refills. The
+  refused rebase must preserve the private collision cell and the
+  committed outer checkpoint.
+- **X1** checks migration, residual clocks, destination rates, wave payments
+  and rollback against the independent X1 keyed trajectory. The default
+  trajectory also has a frozen high-precision reference.
+- **Exact cuts** constructs deadlines equal to the material cuts. A firing at
+  the right boundary belongs to the next collision interval, including after
+  restart and when several particles become due together.
+
+The source target also plants a clock-redraw fault. For the additional
+fourteen qualification controls (including a partially committed rebase
+and a missing cap flux), use
+`sh srcSEP/test/run_fwe31_cases.sh "$output" --faults`. Each control requires
+its own detecting assertion. Routine native selection through
+`python3 srcSEP/test/run_tests.py --test FWE31 --amps /path/to/amps`
+runs FWE24, FWE27, FWE21 and FWE23 on the selected rank layout first.
+For a qualification report comparing all four CSVs across the source and
+native layouts, use the FWE29 command above with `--case FWE31` and the
+FWE31 output paths. For a seeded replay, `--effective-seed UINT64` selects
+the exact native stream key from each repeated report, and `--source` points
+to the two source directories for that key. Source and native case timings
+exclude predecessors unless explicitly timed together.
+
+### FWE30 material chronology at scale
+
+The scheduled P1 qualification compares two final branch magnetic-energy
+means from the assembled chronology with a disjoint independent ensemble.
+The short partition test uses a separate seed. The scored campaign runs
+in the long tier and checks agreement and achieved power. See
+[FWE30 engine qualification](FWE30_ENGINE.md) for layout commands and the
+resumption procedure.

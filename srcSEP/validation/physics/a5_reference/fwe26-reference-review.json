@@ -1,0 +1,61 @@
+{
+  "independent_chart_budget_fraction": {
+    "dvar": 0.003656912976041702,
+    "minus": 0.00531504421553046,
+    "plus": 0.01203456544275774
+  },
+  "mde_relative": {
+    "dvar": 6.017223863154591e-17,
+    "minus": 8.410985376665864e-17,
+    "plus": 5.649937596135631e-16
+  },
+  "per_size_replicas": {
+    "256": 62848,
+    "64": 224688
+  },
+  "qualification_sha256": "5e78f30dcdb42af83dd92ac7980db74086d55057c1183bc6cccddbe1a00922c2",
+  "reference_sha256": "7abbef9bb65d8a4150c551c31f80ff8fbde026a69110be20c101bbfb3741a513",
+  "relative_difference": {
+    "256.2T.delta_mean_J": 2.2274320154308753e-16,
+    "256.T.delta_mean_J": 8.920850387076309e-17,
+    "256.dvar_2T.mean": 7.005358638600565e-17,
+    "256.dvar_2T.se": 9.301827007678614e-17,
+    "256.dvar_T.mean": 1.1362507253191712e-16,
+    "256.dvar_T.se": 7.64693472012327e-17,
+    "256.minus_2T.mean": 1.6240371840940725e-17,
+    "256.minus_2T.se": 1.2541392824705452e-17,
+    "256.minus_T.mean": 7.341347100524069e-17,
+    "256.minus_T.se": 7.398150380949602e-17,
+    "256.plus_2T.mean": 6.017398291827791e-18,
+    "256.plus_2T.se": 3.5058443514721027e-17,
+    "256.plus_2T.variance": 7.438617530023341e-17,
+    "256.plus_2T.variance_se": 2.868180139192839e-16,
+    "256.plus_T.mean": 2.5315070460730293e-17,
+    "256.plus_T.se": 1.13570802541891e-16,
+    "256.plus_T.variance": 1.2128848067443047e-16,
+    "256.plus_T.variance_se": 8.363127120765823e-17,
+    "64.2T.delta_mean_J": 5.2742360625966886e-17,
+    "64.T.delta_mean_J": 2.3039574331313962e-17,
+    "64.dvar_2T.mean": 1.1751075116407017e-17,
+    "64.dvar_2T.se": 1.9736815139895063e-18,
+    "64.dvar_T.mean": 3.104694214777218e-17,
+    "64.dvar_T.se": 1.1034174870157177e-16,
+    "64.minus_2T.mean": 8.115512461046496e-17,
+    "64.minus_2T.se": 3.436835360156154e-17,
+    "64.minus_T.mean": 4.7791037781549616e-17,
+    "64.minus_T.se": 2.129706054386333e-16,
+    "64.plus_2T.mean": 3.337940074244766e-16,
+    "64.plus_2T.se": 7.23917375496913e-17,
+    "64.plus_2T.variance": 1.4162176354993334e-16,
+    "64.plus_2T.variance_se": 4.669621667186074e-16,
+    "64.plus_T.mean": 4.31492638562382e-17,
+    "64.plus_T.se": 1.8745875046328315e-17,
+    "64.plus_T.variance": 1.0584483308532884e-16,
+    "64.plus_T.variance_se": 9.191654440721782e-17
+  },
+  "reviewer": "independent engine-implementation agent",
+  "scope": "decimal reference-only moment, MDE, SHA and coverage audit; no engine sample",
+  "script_sha256": "6a56eb5a8d774adb95efea52be359c48a6589c32071d6babe16ae85195f2447d",
+  "status": "PASS",
+  "tolerance_relative": "2e-13 arithmetic; separate compiled R check uses propagated FWE24 limits"
+}

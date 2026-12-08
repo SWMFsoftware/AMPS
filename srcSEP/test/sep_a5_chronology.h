@@ -91,7 +91,20 @@ A4::Outcome AdvanceCollision(OuterTransaction* transaction);
 // Diagnostic forced mark at the current collision clock. The shared observer
 // records exactly the same post-event fields as a naturally selected mark.
 A4::Outcome ForceCollision(OuterTransaction* transaction,std::size_t cell,std::uint64_t key,A4::Mark mark);
-A4::Outcome FinishOuter(OuterTransaction* transaction,ChronologyState* state);
+// Optional readback at the C -> M interface. Evidence must sample S_b before
+// the final material stage can add genuine spectral escape to the account.
+struct CollisionProjectionAudit {
+  PW::EvolutionOperationLedger operation;
+  WKB::ExternalSpectralAccount account;
+};
+A4::Outcome FinishOuter(OuterTransaction* transaction,ChronologyState* state,
+    CollisionProjectionAudit* projection=nullptr);
+// Controlled refusal probe for FWE31. It sees only the unpublished final
+// material cut, immediately before A4 validates its mapped momenta and
+// private RC view. The normal driver supplies no modifier.
+using RebaseInputProbe = void (*)(A4::RC::Spectrum&,std::vector<A4::ParticleUpdate>&);
+A4::Outcome FinishOuterWithRebaseProbe(OuterTransaction* transaction,ChronologyState* state,
+    CollisionProjectionAudit* projection,RebaseInputProbe probe);
 // Read-only observer of an assembled half-step. incoming is the actual
 // pre-WKB magnetic content, including all accepted C marks before M_final.
 struct CutObserver {

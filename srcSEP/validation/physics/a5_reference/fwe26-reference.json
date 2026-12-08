@@ -1,0 +1,155 @@
+{
+  "binary_sha256": "30e82f0fd21d81a2ff3b66c9bd1dd5823380b367c6939604ebfe322a00422faa",
+  "data_sha256": "002d18b4fb87c599b8392a2de70db248d767f6cad4eb56b93b1f769adfb7e504",
+  "ensembles": {
+    "256": {
+      "counters": {
+        "depletions": 0,
+        "events": 1624783220,
+        "fallback": 0,
+        "plus_events": 869297804,
+        "redraws": 0
+      },
+      "delta_mean_j": {
+        "2T": -2.7688607341318836e-18,
+        "T": -1.2938630603890867e-18
+      },
+      "replicas": 62848,
+      "stats": {
+        "N_var_plus_2T": {
+          "se": 3.446079242376468e-21,
+          "value": 6.066164588208462e-19
+        },
+        "N_var_plus_T": {
+          "se": 1.6651234051838052e-21,
+          "value": 2.939440330844829e-19
+        },
+        "dvar_2T": {
+          "se": 1.4101005859053959e-34,
+          "value": 2.772724220606547e-31
+        },
+        "dvar_T": {
+          "se": 8.609335248434081e-35,
+          "value": 1.3772725788228724e-31
+        },
+        "minus_2T": {
+          "se": 0.00010597529836474509,
+          "value": 0.9800525224342244
+        },
+        "minus_T": {
+          "se": 7.517412797442557e-05,
+          "value": 0.9901747056281037
+        },
+        "plus_2T": {
+          "se": 0.00011674512590829691,
+          "value": 1.0235985985194855
+        },
+        "plus_T": {
+          "se": 8.126695500723688e-05,
+          "value": 1.0115395561389964
+        }
+      }
+    },
+    "64": {
+      "counters": {
+        "depletions": 0,
+        "events": 1452586712,
+        "fallback": 0,
+        "plus_events": 777390199,
+        "redraws": 0
+      },
+      "delta_mean_j": {
+        "2T": -3.09786646679205e-18,
+        "T": -1.42214414528823e-18
+      },
+      "replicas": 224688,
+      "stats": {
+        "N_var_plus_2T": {
+          "se": 1.814340225056876e-21,
+          "value": 6.026144196520605e-19
+        },
+        "N_var_plus_T": {
+          "se": 8.786529049516474e-22,
+          "value": 2.9335326701063407e-19
+        },
+        "dvar_2T": {
+          "se": 1.5063711925633415e-34,
+          "value": 2.7685119951899016e-31
+        },
+        "dvar_T": {
+          "se": 9.157507183180061e-35,
+          "value": 1.3752877318067375e-31
+        },
+        "minus_2T": {
+          "se": 0.00011230993612389499,
+          "value": 0.9802621400439013
+        },
+        "minus_T": {
+          "se": 7.972189192652328e-05,
+          "value": 0.9900870761389094
+        },
+        "plus_2T": {
+          "se": 0.00012307992138477214,
+          "value": 1.0237812234879136
+        },
+        "plus_T": {
+          "se": 8.587424168842502e-05,
+          "value": 1.0117828537957105
+        }
+      }
+    }
+  },
+  "initial_plus_j": 1.6632312004979785e-09,
+  "mde_means": {
+    "dvar": 5.539653184160909e-32,
+    "minus": 0.003963071131452467,
+    "plus": 0.004719816141846556
+  },
+  "pilot_sha256": {
+    "design.json": "793cb01cbd2c3374d4b2622eedec23519700284cf85bf941da6592983eb8b54d",
+    "pilot-summary.json": "3fd100552ec9cdd432be67738c411ba1cdc25ccc3bb01b3df8bb6ee7894c0c45",
+    "tree-summary.json": "c44298bca8a308c60d42416447ff063f97cd0ccfd2bfd7657b8c1d38f6e2b535"
+  },
+  "qualification_attempt_sha256": "dda7c810c8a899800e441465ba183f792d11d92c3a4edb46de99bdcf485becf3",
+  "qualification_sha256": "5e78f30dcdb42af83dd92ac7980db74086d55057c1183bc6cccddbe1a00922c2",
+  "reference_attempt_sha256": "dc03170edc6fb7b3fb19039c2a2af496274afc562cdb298069d6ac52de19c180",
+  "reference_only": true,
+  "schema": 1,
+  "shards_sha256": {
+    "h256-N256-0.json": "175cc38ab901168d9887d75454375be3ff8b4c16748b8e3ae4d04d4cfc046415",
+    "h256-N256-11784.json": "74cbcab502947a2fb517602cdd7e501c4ca4ac85eecdf28fbbf4a483d8292ca2",
+    "h256-N256-15712.json": "b83ec28597c9194f92699666051da81bb148c635830ee3d237bf796b812de509",
+    "h256-N256-19640.json": "98794dd6300018326681e2a5266c2880cce3c7246f11b1a7d6d63cfa5c93110d",
+    "h256-N256-23568.json": "f35eddda4e23fb1162aca63f1d1aa12334f6ac141ed81e73d51ef69713153db1",
+    "h256-N256-27496.json": "c8478e6d4c80739f9f44ed38aaa3e43e115a5d7ce5b59de8c751451a084ed663",
+    "h256-N256-31424.json": "ffcc0919ea3f90dd157a5126478edc8ea49a0c1ca42724efbd6a1cadd40af29e",
+    "h256-N256-35352.json": "9d6de3923421e57a8ff398235247816ea411e5c090aa7b10811b02c97ee94934",
+    "h256-N256-3928.json": "7671f4f8723036a67de76f93f12ae91884389e9ae57b5b6e58430e4e6145b44c",
+    "h256-N256-39280.json": "c3ad48bf18f3a444940d053f1e686fd11f1e52d9e99551e6d0600544c7a06a27",
+    "h256-N256-43208.json": "2859c6f49f5885d6732de634f562671ed6ec5d6c52179972cf465da90e27f492",
+    "h256-N256-47136.json": "de1a1062b8810a3950ec520bc6b76bb79fdae08a4d12b9bc7e073e09effed146",
+    "h256-N256-51064.json": "10a3664c7c02a85d50ebad7ab41c378a39686967c5d7b479929bf406e2a92d39",
+    "h256-N256-54992.json": "5f8d347c72c94f75e38ebf4bfd1cd42472dcc11f2a1175a6f936f1eed9dcdc93",
+    "h256-N256-58920.json": "75bf4e2328f285248c9e4e6db50cbe6bdd84144b46aa45eda0868d5850c741ec",
+    "h256-N256-7856.json": "ad924ac39d4579c84e48c0b914ab2e5fe57c806b3803e227fbb7939ad993f210",
+    "h256-N64-0.json": "5a6b7b745bc8cec5d830f5ca464447364c2d1b47c5cd9c3d18351c210c540fec",
+    "h256-N64-112344.json": "f37d585d2aec4aa020847118c8d8cb024c69b5ba427167949e9c4c073ef644fe",
+    "h256-N64-126387.json": "30988113fc566c4cc0bbddb856addec91114d92666c7af6688769b755c5dd106",
+    "h256-N64-14043.json": "9d0cea06f2fc16751729e334e31feac8f8d368b81ff9b547f7bbec98cb9a1f9d",
+    "h256-N64-140430.json": "902afd127d71ff0bc0cfe602537bbeb47e27bee98d39373cc4a343c73bf3f640",
+    "h256-N64-154473.json": "95986ecd73b9fd390c3e74c6fcf6a8070b005f3bab6eb34c97f488e470d41553",
+    "h256-N64-168516.json": "928fffad9232a9740567881c513397959543355949059c659b602b27e4aea2f6",
+    "h256-N64-182559.json": "ab46d8e9ec4c73324ba7ae016c3ee542716427e2450dab50d439139027d89255",
+    "h256-N64-196602.json": "18dde9a1763899683bc316a80a79724cb2326ed64fde4c6ce09d95c8ae985b63",
+    "h256-N64-210645.json": "29f1a8114605c30c474c8e913f6ec7c67d2785e1be1e3818c88edc4b9d1cfa23",
+    "h256-N64-28086.json": "a7820fc71d4c53e67d92e80981d94989198e4683921526504beebb8d32286d97",
+    "h256-N64-42129.json": "12eff305414f2b3cf10771a5bb1a886bcb7ea6c830631bdb599fc7685ad01be7",
+    "h256-N64-56172.json": "f4a9100b545831f37829deb3a321c9008930061c5c44811dfa0159dad57eaab4",
+    "h256-N64-70215.json": "c14ec9c9278f4446214495f8ef6f5117d35188cf4a3fd2a6fbeb85c53a593472",
+    "h256-N64-84258.json": "0d6ff35144efd251f8b7164603285121ce1a7ba0a72da246e91fbccac1b9f2c6",
+    "h256-N64-98301.json": "b71fef89a11087223688b5cf1572e763cbeb8a923b273cb41aa76a2806e5322c"
+  },
+  "si_sha256": "1a72392cbc8051063ec1eab5b22055991ba54cf5f027c873f1e604a81cf3ad8d",
+  "status": "PASS",
+  "test": "FWE26"
+}

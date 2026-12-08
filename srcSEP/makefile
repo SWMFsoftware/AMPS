@@ -233,6 +233,9 @@ util/sep_finite_wave_a5_reference_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_S
 MAINLIBOBJ += util/sep_finite_wave_a5_reference.o util/sep_finite_wave_a5_lattice.o \
               util/sep_finite_wave_a5_lattice_case.o util/sep_finite_wave_a5_validation.o
 util/sep_finite_wave_a5_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
+# The Extended F2 descriptor shares the exact source-shard sampler and A4 engine.
+MAINLIBOBJ += util/sep_finite_wave_a5_f2_validation.o test/fwe26_engine.o
+MAINLIBOBJ += util/sep_finite_wave_a5_p1_validation.o test/fwe30_engine.o
 MAINLIBOBJ += test/sep_a5_split_probe.o test/sep_a5_chronology_geometry.o util/sep_finite_wave_a5_split_validation.o
 util/sep_finite_wave_a5_split_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
 MAINLIBOBJ += test/sep_a5_chronology.o test/sep_a5_material_map.o test/sep_a5_g4_ensemble.o \
@@ -240,6 +243,16 @@ MAINLIBOBJ += test/sep_a5_chronology.o test/sep_a5_material_map.o test/sep_a5_g4
               util/sep_finite_wave_a5_simulator.o util/sep_finite_wave_a5_g4_score.o \
               util/sep_finite_wave_a5_g4_validation.o
 util/sep_finite_wave_a5_g4_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
+# FWE29 links the same five ledger preparations as the standalone runner.
+# The descriptor checks the frozen SI reference hashes before scoring a row.
+MAINLIBOBJ += util/sep_finite_wave_a5_ledgers_validation.o test/fwe29_expansion.o test/fwe29_supply.o \
+              test/fwe29_p1.o test/fwe29_l1x.o test/sep_a5_chronology_l1x_probe.o
+util/sep_finite_wave_a5_ledgers_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
+# Reuse the standalone restart, clock and migration experiments in each native rank.
+MAINLIBOBJ += util/sep_finite_wave_a5_transactions_validation.o test/fwe31_replay.o \
+              test/fwe31_transitions.o test/fwe31_x1.o test/fwe31_exact_cuts.o \
+              test/fwe31_image.o test/sep_a5_chronology_x1_probe.o
+util/sep_finite_wave_a5_transactions_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_A5_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP"'
 util/sep_finite_wave_a4_validation.o: FLAGC_EXTRA += -DSRCSEP_FWE_W1_SOURCE_DIR='"$(AMPS_ROOT)/srcSEP/validation/physics"'
 MAINLIBOBJ += physics_checkpoint.o util/sep_checkpoint_native_validation.o
 MAINLIBOBJ += source_capabilities.o util/sep_source_native_validation.o
@@ -751,6 +764,7 @@ test-b6-legacy-reference:
 B11_PYTHON ?= /usr/bin/python3
 test-b11-legacy-benchmark:
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B validation/physics/b11_legacy_benchmark_reference.py verify
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/test_b11_conditional_replay.py
 
 .PHONY: test-solar-orbiter-qualification
 test-solar-orbiter-qualification:
@@ -804,6 +818,8 @@ test-b8-legacy-rates:
 test-b9-legacy-exchange:
 	sh test/run_b9_legacy_exchange_tests.sh
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/b9/audit_feedback_pilots.py --self-test
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/b9/test_resolved_growth_prefix.py
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/b9/test_resolved_window.py
 
 test-b10-legacy-workflow:
 	@set -eu; out=$$(mktemp -d); trap 'rm -rf "$$out"' EXIT; \
@@ -843,6 +859,10 @@ test-a5-g4-chronology:
 	out=$$(mktemp -d "$${TMPDIR:-/tmp}/srcsep-a5-g4.XXXXXX") && \
 	sh test/run_a5_g4_tests.sh "$$out/layouts"
 
+
+.PHONY: test-a5-fwe29-ledgers
+test-a5-fwe29-ledgers:
+	sh test/run_fwe29_cases.sh "$${SRCSEP_REPORT_DIR:-/tmp}"
 
 .PHONY: test-a5-chronology-development
 test-a5-chronology-development:
@@ -1094,3 +1114,7 @@ test-standalone-integration-application:
 test-material-background-unit:
 	python3 -B test/run_material_background_tests.py
 test test-controlled-analytical: test-material-background-unit
+
+.PHONY: test-a5-fwe31-chronology
+test-a5-fwe31-chronology:
+	sh test/run_fwe31_cases.sh "$${SRCSEP_REPORT_DIR:-/tmp}"

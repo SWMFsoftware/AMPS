@@ -29,7 +29,46 @@ CHECKPOINT_IDS = frozenset(("CP05C01", "CP05C02", "CP05C03", "CP05C04", "CP05C05
 # on the very same executable and rank layout (A5 plan, FWE28). A result
 # from an older build cannot satisfy these physics prerequisites.
 FWE28_PREDECESSORS = ("FWE25", *(f"WKB{i:02d}" for i in range(1, 9)))
-FWE_PREDECESSORS = {"FWE27": ("FWE24",), "FWE28": FWE28_PREDECESSORS}
+FWE29_PREDECESSORS = ("FWE27", *(f"WKB{i:02d}" for i in range(1, 9)),
+                     *(f"MTG{i:02d}" for i in range(1, 7)))
+FWE_PREDECESSORS = {"FWE27": ("FWE24",), "A5G4N01": ("FWE24",), "FWE28": FWE28_PREDECESSORS,
+                    "FWE29": FWE29_PREDECESSORS, "FWE31": ("FWE27", "FWE21", "FWE23")}
+
+# The nightly fixture checks rerating and compression pathwise without
+# sampling event-class frequencies. It is a separate prerequisite for
+# nightly regression only. Formal selections still run the full FWE27.
+NIGHTLY_FWE_PREDECESSORS = {
+    **FWE_PREDECESSORS,
+    "FWE29": ("A5G4N01", *FWE29_PREDECESSORS[1:]),
+    "FWE31": ("A5G4N01", "FWE21", "FWE23"),
+}
+
+
+def execution_with_predecessors(requested, predecessors=FWE_PREDECESSORS):
+    """Run each same-build, same-layout prerequisite once, before its dependent.
+
+    For example, a selection of FWE29 needs the FWE24 report before FWE27,
+    as well as the material and wave transport predecessors. Only the user's
+    requested cases appear in the final aggregate; all prerequisite reports
+    and their original statuses remain available in their own directories.
+    """
+    order = []
+    done = set()
+    def schedule(identity):
+        if identity in done:
+            return
+        for prerequisite in predecessors.get(identity, ()):
+            schedule(prerequisite)
+        done.add(identity)
+        order.append(identity)
+    # Preserve the existing routine convention of executing unrelated
+    # fixtures first. Their reports are reused if needed by another case.
+    for identity in requested:
+        if identity not in predecessors:
+            schedule(identity)
+    for identity in requested:
+        schedule(identity)
+    return order
 
 class MissingPredecessor(Exception):
     """The requested calculation lacks a required same-build PASS."""
@@ -250,8 +289,9 @@ def run(args, framework=None):
             # requires the complete catalog. --all reuses every Routine result before adding
             # every Extended descriptor, and single-ID adapters reuse exactly
             # their reviewed startup without fabricating another callback.
-            require(requested and len(set(requested))==len(requested) and set(requested)<=set(expected),
-                    "requested fixture IDs are absent/duplicate/non-Routine")
+            allowed = set(expected) | {"FWE27"}
+            require(requested and len(set(requested))==len(requested) and set(requested)<=allowed,
+                    "requested fixture IDs are absent, duplicated or lack a supported route")
             expected=sorted(requested)
     except (ValueError, OSError, framework.RunnerError) as error:
         preflight = str(error)
@@ -264,15 +304,9 @@ def run(args, framework=None):
     # The published aggregate keeps its exact requested membership/order.
     # A request for FWE28 alone still records all nine predecessor reports.
     # The full routine campaign reuses those reports without duplicate runs.
-    execution_order = list(expected)
-    if not preflight:
-        # Run a prerequisite once, even if the caller selects just its
-        # dependent or selects several cases whose prerequisites overlap.
-        for dependent, prerequisites in FWE_PREDECESSORS.items():
-            if dependent in expected:
-                execution_order.remove(dependent)
-                execution_order.extend(i for i in prerequisites if i not in execution_order)
-                execution_order.append(dependent)
+    bounded = getattr(args, "nightly_bounded", getattr(args, "requested_ids", None) is None)
+    predecessors = NIGHTLY_FWE_PREDECESSORS if bounded else FWE_PREDECESSORS
+    execution_order = list(expected) if preflight else execution_with_predecessors(expected, predecessors)
     outcomes = {}
     for identity in execution_order:
         started = time.monotonic()
@@ -282,9 +316,11 @@ def run(args, framework=None):
         normalized, junit = directory / "normalized.json", directory / "normalized.xml"
         case_log = directory / "case.log"
         case_log.touch()
-        route = manifest.get("fixtures", {}).get(identity, {})
+        # Extended FWE27 needs one isolated callback after the same-build
+        # FWE24. It deliberately has no entry in the exact Routine manifest.
+        route = {"kind": "native"} if identity == "FWE27" else manifest.get("fixtures", {}).get(identity, {})
         command, status, error, inputs = [], None, preflight, {}
-        missing_pass = [i for i in FWE_PREDECESSORS.get(identity, ()) if outcomes.get(i) != "PASS"]
+        missing_pass = [i for i in predecessors.get(identity, ()) if outcomes.get(i) != "PASS"]
         try:
             if error:
                 raise ValueError(error)
@@ -375,7 +411,7 @@ def run(args, framework=None):
     framework._write_json(output / "srcsep-tests.json", aggregate)
     framework._write_junit(output / "srcsep-tests.xml", aggregate)
     framework._write_json(output / "run_manifest.json", {"schema": "srcsep-routine-isolation-v1", "expected_ids": expected,
-        "execution_order": execution_order,
+        "execution_order": execution_order, "nightly_bounded_predecessors": bounded,
         "catalog": rows, "fixture_manifest": str(args.manifest), "fixture_manifest_sha256": manifest_hash, "fixture_manifest_final_sha256": final_manifest_hash,
         "executable": str(executable), "executable_sha256": before, "commands": commands, "actual_exit_code": aggregate["exit_code"],
         "qualification": "required native fixtures and full validation workflows; no missing fixture waiver"})

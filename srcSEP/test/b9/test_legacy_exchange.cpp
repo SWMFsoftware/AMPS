@@ -300,6 +300,28 @@ void TestSampler(const E::Frame& frame,const E::Orbit& orbit) {
   const auto expected=-1e11L*frame.gamma*frame.alfven*orbit.momentum*
       (mesh.pitch[moved.state]-mesh.pitch[start])/2;
   Require(std::abs(work-expected)<1e-18L,"B9 telescoping energy and bin attribution");
+  // Prefix work for a nearest-neighbor path telescopes in each bin.
+  // Independently assign crossed links by the midpoint resonance.
+  // This detects a fixed shift of every debit even though the summed
+  // particle and magnetic work above would still close.
+  std::array<long double,R::SpectralBins> perBin{};
+  const auto edges=R::SpectralEdgesPerM();
+  const long double kappa=frame.gamma*std::abs(frame.plasma.protonChargeC)*
+      frame.plasma.magneticFieldT/orbit.momentum;
+  const auto low=std::min(start,moved.state),high=std::max(start,moved.state);
+  Require(low<high,"B9 bin-payment seed must move its endpoint");
+  for (auto i=low;i<high;++i) {
+    const long double mid=(mesh.pitch[i]+mesh.pitch[i+1])/2;
+    const auto index=std::upper_bound(edges.begin(),edges.end(),kappa/std::abs(mid))-edges.begin()-1;
+    Require(index>=0 && static_cast<std::size_t>(index)<perBin.size(),
+            "B9 independent resonant bin");
+    perBin[static_cast<std::size_t>(index)] -=
+        (moved.state>start ? 1 : -1)*1e11L*frame.gamma*frame.alfven*
+        orbit.momentum*(mesh.pitch[i+1]-mesh.pitch[i])/2;
+  }
+  for (std::size_t j=0;j<perBin.size();++j)
+    Require(std::abs(perBin[j]-moved.magneticChangeJ[j])<1e-18L,
+            "B9 independent resolved terminal bin work");
   SEP::Transport::KeyedRandomStream splitStream(901,44,8,0);
   const auto half=E::Scatter(frame,mesh,table,start,1e11,317,splitStream);
   const auto rest=E::Scatter(frame,mesh,table,half.state,1e11,483,splitStream,
@@ -388,6 +410,8 @@ int main() {
         seed>>wave>>weight),"B9 fixture row");
     E::Frame frame;
     Require(E::PrepareFrame(plasma,branch,orientation,&frame).ok(),"B9 frame");
+    Require(frame.branch==branch && frame.orientation==orientation,
+            "B9 frame changed prescribed propagation or line orientation");
     auto proposed=E::Propose(frame,incoming,weight,bin,seed,request);
     Require(proposed.status.ok() && proposed.outcome==(request==0 ? E::Outcome::Zero : E::Outcome::Applied),
             "B9 signed transfer failed the independent orbit oracle");

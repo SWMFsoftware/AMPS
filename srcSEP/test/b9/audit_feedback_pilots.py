@@ -51,7 +51,7 @@ def require(condition, message):
 
 
 @lru_cache(maxsize=None)
-def reference(density, step, resolved, damping, frozen):
+def reference(density, step, resolved, damping, frozen, work_cuts=()):
     """Solve the independent host-time nodal master equation on the native mesh.
 
     Sixteen native speed midpoints, maximum pitch spacing 0.025 and a 1 J
@@ -67,6 +67,11 @@ def reference(density, step, resolved, damping, frozen):
                          spectral_order=32, host_step=step, duration=WINDOW,
                          density=density, rtol=1e-9, method="BDF")
     require(row["time_s"][-1] == WINDOW, "reference did not reach the full window")
+    if work_cuts:
+        # Use the solver's own sampled times, without interpolating across a
+        # host boundary where the coupled coefficients are refreshed.
+        history = dict(zip(row["time_s"], row["work_j"]))
+        return {cut: history[cut] for cut in work_cuts}
     return {"work_j": row["work_j"][-1], "pitch_nodes": row["pitch_nodes"],
             "minimum_seed_remaining": row["minimum_supported_seed_remaining"],
             "pitch_mesh_sha256": row["pitch_mesh_sha256"]}

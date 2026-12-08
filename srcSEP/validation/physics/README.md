@@ -1,5 +1,24 @@
 # Controlled wave-physics studies
 
+## A6 Stage 12 reference sizing
+
+The independent reference checks the rotating Stage 12 parcel and WKB
+characteristics against direct quadrature at 55 and 75 decimal digits.
+It compares a smooth midpoint material scheme to the unfrozen
+time-dependent focused transport ODE and checks first-order controls
+for start-time and start-position coefficient sampling. The state
+variables are the radial material label, field-aligned pitch cosine and
+the natural log of relativistic momentum divided by `m_p c`. The
+reference covers candidate inputs and leaves linked-native qualification
+to the transaction plan.
+
+```sh
+python3 -B srcSEP/validation/physics/a6_stage12_reference.py --output NEW_RECEIPT.json
+```
+
+[Source](a6_stage12_reference.py) ·
+[A6 closure proposal](A6_IMPLEMENTATION_CLOSURE_PROPOSAL.md)
+
 ## Bastille Day upstream wave amplification
 
 The [15 July 2000 proposal](BASTILLE_20000715_OBSERVATIONAL_VALIDATION_PROPOSAL.md) uses a measured SOHO proton boundary and ACE magnetic spectra at two upstream distances. The [preflight](bastille_20000715_preflight.py) verifies the measurements and sizes the stationary experiment. Observational scoring is pending.

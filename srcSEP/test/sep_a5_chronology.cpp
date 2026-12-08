@@ -125,13 +125,13 @@ A4::Outcome AuditWave(const PW::Snapshot& before,const PW::Snapshot& after,
     // fields. Direct readback also checks the stage's independently rounded residual.
     const long double residual=static_cast<long double>(l.magneticAfterJ)-l.magneticBeforeJ-l.magneticCompressionWorkJ+
        l.lowerSpectralOutgoingMagneticJ+l.upperSpectralOutgoingMagneticJ+l.spatialOutgoingMagneticJ-l.spatialIncomingMagneticJ;
-    if(!std::isfinite(bound)||std::fabs(residual)>bound||std::fabs(l.energyRoundoffResidualJ)>bound)
+    if(!std::isfinite(bound)||!(std::fabs(residual)<=bound && std::fabs(l.energyRoundoffResidualJ)<=bound))
       return Bad("A5 WKB magnetic ledger exceeds independent operand bound",JumpCode::Unresolved);
     receipt.componentBoundsMagneticJ[a]=bound;
   }
   return A4::Outcome();
 }
-A4::Outcome Material(ChronologyState& state,double end,double cut,double through,MaterialReceipt& receipt) {
+A4::Outcome Material(ChronologyState& state,double end,double cut,double through,MaterialReceipt& receipt,RebaseInputProbe probe=nullptr) {
   const auto before=state.snapshot;const double begin=before->epochS,dt=end-begin;
   if(state.account.lastSnapshotIdentity!=before->identity)return Bad("broken A5 material account binding");
   receipt.beforeIdentity=before->identity;
@@ -212,6 +212,24 @@ A4::Outcome Material(ChronologyState& state,double end,double cut,double through
     }
     const bool stale=state.deck.g4Control==G4Control::K8 && !(state.step==0 && first);
     const auto previous=stale?state.engines[i].particles:std::vector<A4::ParticleState>();
+    if(probe) {
+      // The validation-only replacement is a mapped material state, so
+      // its actual work belongs to the same material receipt as the
+      // unperturbed map. Use the stable relativistic energy difference;
+      // the collision ledger must never absorb this external work.
+      const auto original=updates;
+      probe(view.spectrum,updates);
+      for(std::size_t m=0;m<updates.size();++m) {
+        const auto& marker=state.engines[i].particles.at(m);
+        auto previous=marker.particle;
+        previous.parallelMomentumKgMPerS=original.at(m).parallelMomentumKgMPerS;
+        previous.perpendicularMomentumKgMPerS=original.at(m).perpendicularMomentumKgMPerS;
+        auto next=previous;
+        next.parallelMomentumKgMPerS=updates[m].parallelMomentumKgMPerS;
+        next.perpendicularMomentumKgMPerS=updates[m].perpendicularMomentumKgMPerS;
+        receipt.materialReceiptJ[i]-=marker.input.weight*EnergyChange(previous,next);
+      }
+    }
     auto rebased=A4::Rebase(&state.engines[i],view.spectrum,cut,through,updates,cut,&receipt.rebase[i]);
     if(rebased.status.ok() && stale) {
       // Targets and wave payments follow the new orbit, while the clocks
@@ -426,7 +444,11 @@ A4::Outcome ForceCollision(OuterTransaction* tr,std::size_t cell,std::uint64_t k
   if(!event.status.ok())return Reject(*tr,event);
   return Observe(tr,cell,key,event);
 }
-A4::Outcome FinishOuter(OuterTransaction* tr,ChronologyState* state) {
+A4::Outcome FinishOuter(OuterTransaction* tr,ChronologyState* state,CollisionProjectionAudit* projection) {
+  return FinishOuterWithRebaseProbe(tr,state,projection,nullptr);
+}
+A4::Outcome FinishOuterWithRebaseProbe(OuterTransaction* tr,ChronologyState* state,
+    CollisionProjectionAudit* projection,RebaseInputProbe probe) {
   if(!tr||!state||!state->snapshot||tr->phase!=OuterPhase::CollisionComplete||
      state->step!=tr->before.step||state->snapshot!=tr->before.snapshot)return Bad("invalid or stale A5 outer commit");
   auto& s=tr->candidate;const auto mid=s.snapshot;
@@ -439,7 +461,11 @@ A4::Outcome FinishOuter(OuterTransaction* tr,ChronologyState* state) {
   if(!image.status.ok())return Reject(*tr,From(image.status));
   s.snapshot=image.snapshot;tr->collisionSnapshotIdentity=image.snapshot->identity;
   s.account.lastSnapshotIdentity=image.snapshot->identity; // energy/action limbs are unchanged
-  auto done=Material(s,tr->endS,tr->endS,tr->endS,tr->second);
+  if(projection) {
+    projection->operation=image.operation;
+    projection->account=s.account;
+  }
+  auto done=Material(s,tr->endS,tr->endS,tr->endS,tr->second,probe);
   if(!done.status.ok())return Reject(*tr,done);
   done=CloseLedger(*tr);if(!done.status.ok())return Reject(*tr,done);
   ++s.step;*state=s;tr->phase=OuterPhase::Committed;return A4::Outcome();

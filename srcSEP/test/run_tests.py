@@ -670,7 +670,8 @@ def _routine_protocol_module():
     return module
 
 
-def _run_routine_tests(args: argparse.Namespace, output: Path, requested_ids=None):
+def _run_routine_tests(args: argparse.Namespace, output: Path, requested_ids=None, *,
+                       nightly_bounded=False):
     """Execute every actual Routine descriptor through its reviewed fixture.
 
     The native --all-tests CLI retains its existing semantics. This maintained
@@ -685,7 +686,8 @@ def _run_routine_tests(args: argparse.Namespace, output: Path, requested_ids=Non
     invocation=argparse.Namespace(amps=Path(args.amps),
         manifest=ROOT/"test/routine_fixture_manifest.json",output=case_output,
         timeout=args.timeout,native_args=list(args.model_args),
-        mpi_np=args.mpi_np,mpiexec=args.mpiexec,requested_ids=requested_ids)
+        mpi_np=args.mpi_np,mpiexec=args.mpiexec,requested_ids=requested_ids,
+        nightly_bounded=nightly_bounded)
     try:code=dispatcher.run(invocation)
     except (ValueError,OSError) as error:raise RunnerError(str(error)) from error
     report=_load_report(case_output/"srcsep-tests.json")
@@ -1044,9 +1046,14 @@ def _run_all_tests(args: argparse.Namespace, output_dir: Path,
             raise RunnerError("--exclude cannot remove Routine IDs: "+", ".join(refused))
         if routine_ids:
             routine_output=output_dir/"routine-required";routine_output.mkdir(parents=True,exist_ok=True)
-            required_routine_exit,routine_report,routine_commands=_run_routine_tests(args,routine_output,routine_ids)
+            # An excluded FWE27 belongs to weekly qualification. Use the
+            # deterministic prerequisite for this sweep so dependencies
+            # cannot silently bring the full ensemble back into nightly.
+            required = routine_ids + (["FWE27"] if "A5G4N01" in routine_ids and "FWE27" in ids else [])
+            required_routine_exit,routine_report,routine_commands=_run_routine_tests(
+                args,routine_output,required,nightly_bounded="FWE27" in excluded)
             reports.append(routine_report);commands.extend(routine_commands)
-            completed_routine=set(routine_ids)
+            completed_routine=set(required)
 
     for index, test_id in enumerate(ids, start=1):
         if test_id in completed_routine:
@@ -1752,10 +1759,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             command = build_commands + native_commands
             report = _load_report(report_path)
         elif args.routine:
-            exit_code,report_path,command=_run_routine_tests(args,output_dir)
+            exit_code,report_path,command=_run_routine_tests(args,output_dir,nightly_bounded=True)
             report=_load_report(report_path)
         elif (not args.groups and len(args.tests)==1 and args.tests[0].upper() in
-              {"CP05C01","CP05C02","CP05C03","CP05C04","CP05C05","FWE28"}) and not any(
+              {"CP05C01","CP05C02","CP05C03","CP05C04","CP05C05","A5G4N01","FWE27","FWE28","FWE29","FWE31"}) and not any(
                   argument.partition("=")[0]=="--test-input" for argument in args.model_args):
             exit_code,report_path,command=_run_routine_tests(args,output_dir,[args.tests[0].upper()])
             report=_load_report(report_path)

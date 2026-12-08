@@ -3348,58 +3348,63 @@ void DeleteAttachedParticles();
 // src/pic/picParticleBasicOffset.cpp.
 //-------------------------------------------------------------------------
 _TARGET_HOST_ _TARGET_DEVICE_
+// Particle records have a packed stride. Read and write scalar velocities
+// by byte copy even when the address or its offset is unaligned.
 inline double GetVParallel(long int ptr) {
   #if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_ON_
-  double *vpar=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_);
+  auto* vpar = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_;
   #else
-  double *v=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_);
-  double *vpar=&v[0];
+  auto* vpar = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_;
   #endif
+
+  double value;
+  memcpy(&value,vpar,sizeof value);
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   #if _PIC_DEBUGGER_MODE__CHECK_FINITE_NUMBER_ == _PIC_DEBUGGER_MODE_ON_
-  if (isfinite((*vpar))==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
+  if (isfinite(value)==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
   #endif
   #endif
 
-  return *vpar;
+  return value;
 }
 
 _TARGET_HOST_ _TARGET_DEVICE_
 inline double GetVParallel(byte *ParticleDataStart) {
   #if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_ON_
-  double *vpar=(double*)(ParticleDataStart+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_);
+  auto* vpar = ParticleDataStart+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_;
   #else
-  double *v=(double*)(ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_);
-  double *vpar=&v[0];
+  auto* vpar = ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_;
   #endif
+
+  double value;
+  memcpy(&value,vpar,sizeof value);
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   #if _PIC_DEBUGGER_MODE__CHECK_FINITE_NUMBER_ == _PIC_DEBUGGER_MODE_ON_
-  if (isfinite((*vpar))==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
+  if (isfinite(value)==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
   #endif
   #endif
 
-  return *vpar;
+  return value;
 }
 
 
 _TARGET_HOST_ _TARGET_DEVICE_
 inline void SetVParallel(double t,long int ptr) {
   #if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_ON_
-  double *vpar=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_);
+  auto* vpar = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_;
   #else
-  double *v=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_);
-  double *vpar=&v[0];
+  auto* vpar = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_;
   #endif
 
-  *vpar=t;
+  memcpy(vpar,&t,sizeof t);
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   if (fabs(t)>SpeedOfLight) exit(__LINE__,__FILE__,"Error: exceed the limit");
 
   #if _PIC_DEBUGGER_MODE__CHECK_FINITE_NUMBER_ == _PIC_DEBUGGER_MODE_ON_
-  if (isfinite((*vpar))==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
+  if (isfinite(t)==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
   #endif
   #endif
 }
@@ -3409,8 +3414,8 @@ inline void SetVParallel(double t,byte *ParticleDataStart) {
   #if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_OFF_
   exit(__LINE__,__FILE__,"Error: VParallel is not allocated in the particle data layout");
   #else
-  double *vpar=(double*) (ParticleDataStart+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_);
-  *vpar=t;
+  auto* vpar = ParticleDataStart+_PIC_PARTICLE_DATA__V_PARALLEL_OFFSET_;
+  memcpy(vpar,&t,sizeof t);
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   if (fabs(t)>SpeedOfLight) exit(__LINE__,__FILE__,"Error: exceed the limit");
@@ -3425,19 +3430,21 @@ inline void SetVParallel(double t,byte *ParticleDataStart) {
 _TARGET_HOST_ _TARGET_DEVICE_
 inline double GetVNormal(long int ptr) {
   #if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_ON_
-  double *vnorm=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_);
+  auto* vnorm = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_;
   #else
-  double *v=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_);
-  double *vnorm=&v[1];
+  auto* vnorm = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_ + sizeof(double);
   #endif
+
+  double value;
+  memcpy(&value,vnorm,sizeof value);
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   #if _PIC_DEBUGGER_MODE__CHECK_FINITE_NUMBER_ == _PIC_DEBUGGER_MODE_ON_
-  if (isfinite((*vnorm))==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
+  if (isfinite(value)==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
   #endif
   #endif
 
-  return *vnorm;
+  return value;
 }
 
 _TARGET_HOST_ _TARGET_DEVICE_
@@ -3446,33 +3453,35 @@ inline double GetVNormal(byte *ParticleDataStart) {
   exit(__LINE__,__FILE__,"Error: VNormal is not allocated in the particle data layout");
   #endif 
 
-  double *vnorm=(double*) (ParticleDataStart+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_);
+  auto* vnorm = ParticleDataStart+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_;
+
+  double value;
+  memcpy(&value,vnorm,sizeof value);
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   #if _PIC_DEBUGGER_MODE__CHECK_FINITE_NUMBER_ == _PIC_DEBUGGER_MODE_ON_
-  if (isfinite((*vnorm))==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
+  if (isfinite(value)==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
   #endif
   #endif
 
-  return *vnorm;
+  return value;
 }
 
 _TARGET_HOST_ _TARGET_DEVICE_
 inline void SetVNormal(double t,long int ptr) {
   #if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_ON_
-  double *vnorm=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_);
+  auto* vnorm = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_;
   #else
-  double *v=(double*)(ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_);
-  double *vnorm=&v[1];
+  auto* vnorm = ParticleDataBuffer+ptr*ParticleDataLength+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_ + sizeof(double);
   #endif
 
-  *vnorm=t;
+  memcpy(vnorm,&t,sizeof t);
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   if (fabs(t)>SpeedOfLight) exit(__LINE__,__FILE__,"Error: exceed the limit");
 
   #if _PIC_DEBUGGER_MODE__CHECK_FINITE_NUMBER_ == _PIC_DEBUGGER_MODE_ON_
-  if (isfinite((*vnorm))==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
+  if (isfinite(t)==false) exit(__LINE__,__FILE__,"Error: Floating Point Exeption");
   #endif
   #endif
 }
@@ -3482,7 +3491,7 @@ inline void SetVNormal(double t,byte *ParticleDataStart) {
   #if _USE_PARTICLE_V_PARALLEL_NORM_ == _PIC_MODE_OFF_
   exit(__LINE__,__FILE__,"Error: VNormal is not allocated in the particle data layout");
   #else
-  double *vnorm=(double*) (ParticleDataStart+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_);
+  auto* vnorm = ParticleDataStart+_PIC_PARTICLE_DATA__V_NORMAL_OFFSET_;
 
   #if _PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_
   if (fabs(t)>SpeedOfLight) exit(__LINE__,__FILE__,"Error: exceed the limit");
@@ -3492,7 +3501,7 @@ inline void SetVNormal(double t,byte *ParticleDataStart) {
   #endif
   #endif
 
-  *vnorm=t;
+  memcpy(vnorm,&t,sizeof t);
   #endif
 }
     inline double *GetV(long int ptr) {
@@ -3897,50 +3906,44 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
 
     // Operations related to the field line particle sits on                    
     //-------------------------------------------------------------------------
-    inline int GetFieldLineId(long int ptr) {
-      return *(int*)(ParticleDataBuffer + ptr*ParticleDataLength + _PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_);
-    }
-
-    //.........................................................................
+    // Field-line IDs and coordinates are stored in packed PIC records.
+    // Byte copies preserve the storage layout, including checkpoint bytes.
     inline int GetFieldLineId(byte *ParticleDataStart) {
-      return *(int*)(ParticleDataStart + _PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_);
+      int value;
+      memcpy(&value,ParticleDataStart+_PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_,sizeof value);
+      return value;
     }
 
-    //.........................................................................
-    inline void SetFieldLineId(int FieldLineId, long int ptr) {
+    inline int GetFieldLineId(long int ptr) {
+      return GetFieldLineId(ParticleDataBuffer+ptr*ParticleDataLength);
+    }
+
+    inline void SetFieldLineId(int value,byte* ParticleDataStart) {
       if (_PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_<0) exit(__LINE__,__FILE__,"Error: out of range");
-
-      *(int*)(ParticleDataBuffer +ptr*ParticleDataLength + _PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_) = FieldLineId;
+      memcpy(ParticleDataStart+_PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_,&value,sizeof value);
     }
 
-    //.........................................................................
-    inline void SetFieldLineId(int FieldLineId, byte* ParticleDataStart) {
-      if (_PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_<0) exit(__LINE__,__FILE__,"Error: out of range");
-
-      *(int*)(ParticleDataStart + _PIC_PARTICLE_DATA__FIELD_LINE_ID_OFFSET_) = FieldLineId;
-    }
-    //.........................................................................
-    inline double GetFieldLineCoord(long int ptr) {
-      return *(double*)(ParticleDataBuffer + ptr*ParticleDataLength +_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_);
+    inline void SetFieldLineId(int value,long int ptr) {
+      SetFieldLineId(value,ParticleDataBuffer+ptr*ParticleDataLength);
     }
 
-    //.........................................................................
     inline double GetFieldLineCoord(byte *ParticleDataStart) {
-      return *(double*)(ParticleDataStart +_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_);
+      double value;
+      memcpy(&value,ParticleDataStart+_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_,sizeof value);
+      return value;
     }
 
-    //.........................................................................
-    inline void SetFieldLineCoord(double FieldLineCoord, long int ptr) {
-      if (_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_<0) exit(__LINE__,__FILE__,"Error: out of range");
-
-      *(double*)(ParticleDataBuffer +ptr*ParticleDataLength +_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_)= FieldLineCoord;
+    inline double GetFieldLineCoord(long int ptr) {
+      return GetFieldLineCoord(ParticleDataBuffer+ptr*ParticleDataLength);
     }
 
-    //.........................................................................
-    inline void SetFieldLineCoord(double FieldLineCoord,byte* ParticleDataStart){
+    inline void SetFieldLineCoord(double value,byte* ParticleDataStart) {
       if (_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_<0) exit(__LINE__,__FILE__,"Error: out of range");
+      memcpy(ParticleDataStart+_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_,&value,sizeof value);
+    }
 
-      *(double*)(ParticleDataStart +_PIC_PARTICLE_DATA__FIELD_LINE_COORD_OFFSET_)= FieldLineCoord;
+    inline void SetFieldLineCoord(double value,long int ptr) {
+      SetFieldLineCoord(value,ParticleDataBuffer+ptr*ParticleDataLength);
     }
 
     //------------------------------------------------------------------------

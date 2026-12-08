@@ -1938,6 +1938,14 @@ G4 and G4-2 avoid that regime by construction.
 
 ### 5.8 L1: WKB ledger fixtures (FWE29)
 
+**L1-P and L1-PI collision schedule (owner decision, 2026-12-04).**
+For each four-step trajectory force exactly one plus-branch mark with
+increasing wave-frame pitch (`PlusPlus`) at the beginning of the first
+collision substep, after its first material half-step. Suppress all natural
+marks over the trajectory. Score both the material-only update before that
+mark and the second material half-step on the projected post-collision wave
+budget. Record the mark and its count so a missed or duplicate debit fails.
+
 - **L1-P (compression).** Fixture G4's state and background over `K = 4`
   steps. `M` calls `PrepareSpectralWork` alone (2.5), with
   `theta = 2 H Dt/2` per half step, no strain and no `v_A` gradient.
@@ -2396,9 +2404,9 @@ Common semantics, unless a test states otherwise:
 - **SKIP:** never in the routine tier, where a SKIP is an ERROR for the
   reader. An Extended test invoked without its declared frozen reference
   directory reports **ERROR**, as A4's FWE22 does
-  (`sep_finite_wave_a4_validation.cpp`, `W1AssetError`). The nightly never
-  invokes FWE26 or FWE30 (execution contract below), so that ERROR cannot
-  appear there.
+  (`sep_finite_wave_a4_validation.cpp`, `W1AssetError`). The nightly omits
+  the full FWE26, FWE27 and FWE30 qualification cases under the execution
+  contract below.
 - **Inputs:** no external data. All inputs are the declared SI fixture
   constants.
 - **Frame and time:** every test works in the plasma frame of its cell, with
@@ -2416,11 +2424,21 @@ Common semantics, unless a test states otherwise:
   an effect of that size fails the six-SE check with probability `>= 0.99`
   (decision D10).
 
-**Execution contract: nightly gate and qualification jobs (decision D12).**
-None of this changes an acceptance criterion. It fixes where and how each
-test runs.
-- **Nightly gate.** The six Routine tests FWE24, FWE25, FWE27, FWE28,
-  FWE29 and FWE31 run in every layout the srcSEP nightly runs. The bounded
+**Execution contract for the nightly gate and qualification jobs (D12).**
+The owner approved the FWE27 placement amendment on 7 December 2026.
+Full FWE27 took 22.37 minutes for the measured sequential one- and two-rank
+layouts with controls, above A5's 15-minute allowance for all nightly
+additions. Move the full FWE27 acceptance matrix and its full-run controls
+to the weekly long routine. Preserve the FWE27 ID and science criteria.
+This amends the FWE27 placement in the historical D1 and D12 decisions.
+[Measurement](../../STATUS.md#two-track-model-qualification-4-december-2026)
+- **Nightly gate.** Run FWE24, FWE25, FWE28, FWE29 and FWE31 in every
+  srcSEP nightly layout. Freeze and register a bounded deterministic
+  G4/G4-2 check through the normal FWE27 chronology. Keep independent
+  rate and shared-bin re-rate readbacks and named denominator and
+  stale-reader controls. Verify bounded coverage in the required native
+  layouts. Give it a distinct result key and exact expected membership.
+  The full FWE27 ID remains the weekly statistical verdict. The bounded
   F2 and P1 regressions run inside them as deterministic items, with no
   statistical verdict and no new ID:
   - FWE31 replays F2 with 64 particles (items 1–6);
@@ -2437,19 +2455,25 @@ test runs.
   runner `sep`). The A4 follow-up of 2026-11-30 sets the runner's limit to
   210 min. A5's Routine
   additions may add at most 15 min over all the runner's layouts. A5.10
-  measures the aggregate added wall time itself and does not infer it from
-  A4's timing: FWE27 with all its controls in every required layout, and
-  FWE24 on its actual reference meshes and integrator. A larger measured
-  cost returns the tier assignment for review (D1 and D12). No test is
-  shrunk to fit.
-- **Nightly selection.** The nightly never invokes FWE26 or FWE30. Its
+  measures the aggregate added wall time under the amended membership,
+  including the bounded FWE27 evidence, FWE24 on its actual reference
+  meshes, and all required layouts. Retain the source and linked elapsed
+  times and check the complete loaded invocation against the cap. A
+  larger measured cost returns the placement for review. Full
+  qualification keeps the frozen sizes, layouts and criteria.
+- **Nightly selection.** The nightly excludes FWE26, full FWE27 and FWE30
+  after the approved catalog and runner update. Its
   existing membership is otherwise preserved: `run_tests.py --all`
   deliberately runs the other Extended cases too, for example the legacy
   IV06 linked callback (run_tests.py:1021–1023;
   component_tests.cpp:1211–1214). Replacing `--all` by `--routine` would drop that coverage. The A4
   commit `88df521` added `--exclude ID`, which refuses a Routine ID, and the
-  nightly `run-tests` step passes `--exclude FWE22`. A5.10 appends
-  `--exclude FWE26 --exclude FWE30` and adds a membership check:
+  nightly `run-tests` step passes `--exclude FWE22`. A5.10 excludes
+  FWE26, FWE27 and FWE30 and adds a membership check. Change the full
+  FWE27 registry tier to Extended in the same change. Register the
+  bounded G4/G4-2 evidence separately and move any full FWE27 source
+  sweeps and controls out of nightly. Require both sides of the placement
+  to report their declared keys:
   - within the FWE group, the executed IDs are exactly the Routine FWE IDs
     of the catalog;
   - outside it, the executed IDs equal the discovered IDs, as in the
@@ -2493,6 +2517,10 @@ test runs.
   result to become stale.
 
   Re-scoring the same seeds every night adds no statistical evidence.
+- **Full FWE27.** Register the full G4/G4-2 statistical and deterministic
+  control matrix in the weekly long routine. Require all approved source
+  and native layouts, full ensemble sizes, exact case keys and frozen
+  references. Bind every result to the build and source manifest.
 - **Scheduler.** The existing scheduler for such jobs is the weekly long
   routine (`runners.long.json`, `MakefileTest/Table` blocks with
   `Tier=long`). On passion it starts Saturday 10:00 with a 32-h window, one
@@ -2940,6 +2968,15 @@ per-scheme S1 observations, signed errors and the twelve tree orders.
      `3.30e-7` at `K = 4`, `p_par` orders `2.985`, `2.993`, `2.996` over
      `K = 4 ... 32`; the strain sign inverted misses `p_par` by `5.611e-2`
      and the default reduced mode by `2.768e-2` (S9).
+     The linked and standalone scorers retain the reviewed first-half errors
+     and the three reviewed local orders. For the additional per-component
+     comparisons at every resolution, evaluate the same discrete midpoint
+     equations with 60- and 80-decimal-digit arithmetic. At `K = 16` the
+     historical binary64 reference accumulated the small changes into
+     `ln(p) ≈ −45`, rounding the parallel relative error to
+     `3.92287673456e−8`. An independent 90-digit evaluation gives
+     `3.92287751307e−8`. The component comparison retains its original
+     64-unit-roundoff allowance on normalized momentum.
   3. After each cut the check depends on the `Rebase` path, which the
      driver records:
      - **full reseed:** the engine's stored bins equal the WKB stage's

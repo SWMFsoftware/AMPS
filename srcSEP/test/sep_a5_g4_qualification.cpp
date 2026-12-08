@@ -15,6 +15,15 @@ namespace {
 constexpr unsigned Replicas = 65536;
 constexpr double RelativeRateLimit = 128.0 * std::numeric_limits<double>::epsilon();
 
+void CheckPhysicalFixture(const std::string& sourceRoot) {
+  // Both the full ensemble and the bounded detector must use the reviewed
+  // physical inputs. Reading a stale deck must fail before any path runs.
+  std::ifstream deck(sourceRoot + "/validation/physics/a5_g4_fixture.json", std::ios::binary);
+  const std::string bytes((std::istreambuf_iterator<char>(deck)), {});
+  if (!deck.is_open() || deck.bad() || AMPS::InputDigest::Sha256Hex(bytes) != G4Physical::Sha256)
+    throw std::ios_base::failure("missing or stale G4 physical fixture");
+}
+
 // A class count and a summed magnetic moment can stay unchanged when two
 // replica histories are exchanged. Store the physical terminal summary in
 // replica-index order for the per-case SHA. Integer words and IEEE binary64
@@ -43,10 +52,7 @@ G4Qualification RunG4Qualification(const std::string& sourceRoot, const std::str
   // Verify the independent class probabilities and truncated E[Y], E[Y²]
   // before drawing any native event. The deterministic denominator witness
   // exercises exactly the implementation that subsequently scores each arm.
-  std::ifstream deck(sourceRoot + "/validation/physics/a5_g4_fixture.json", std::ios::binary);
-  const std::string bytes((std::istreambuf_iterator<char>(deck)), {});
-  if (!deck.is_open() || deck.bad() || AMPS::InputDigest::Sha256Hex(bytes) != G4Physical::Sha256)
-    throw std::ios_base::failure("missing or stale G4 physical fixture");
+  CheckPhysicalFixture(sourceRoot);
   A5G4::Score score(sourceRoot);
   A5G4::Score::CheckDenominator();
   G4Qualification result;
@@ -113,7 +119,9 @@ bool G4CutProbe(const std::string& sourceRoot, const std::string& directory,
   if (mode != G4Control::K15 && mode != G4Control::DoubleCompression)
     throw std::invalid_argument("the deterministic probe accepts K15 or double-compression");
   // Even this one-replica comparison uses the reviewed fixture and law.
+  CheckPhysicalFixture(sourceRoot);
   A5G4::Score references(sourceRoot);
+  A5G4::Score::CheckDenominator();
   std::ofstream out;
   out.exceptions(std::ios::badbit | std::ios::failbit);
   out.open(directory + "/FWE27-cut-control.csv");

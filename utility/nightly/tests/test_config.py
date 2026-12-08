@@ -236,10 +236,17 @@ class RoutineFile(unittest.TestCase):
                           ("sep-legacy-native-controls", "command", True),
                           ("sep-b11-weekly-benchmark", "command", True),
                           ("sep-b12-weekly-readiness", "command", True),
-                          ("legacy-long", "makefile", True)])
+                          ("legacy-long", "makefile", True),
+                          ("sep-fwe27-qualification", "command", True),
+                          ("sep-fwe26-qualification", "command", True),
+                          ("sep-fwe30-qualification", "command", True)])
         self.assertEqual(long_.source("legacy-long").manifest_target, "test_long_manifest")
         self.assertEqual(long_.checkout.repository, Routine.load().checkout.repository)
         self.assertEqual(long_.source("legacy-long").time_limit_min, 32 * 60)   # passion's time_limit_h
+        # The linked comparison consumes the same weekly invocation's
+        # standalone scientific receipts and one standard native build.
+        self.assertEqual(long_.source("sep-fwe27-qualification").command[-6:],
+                         ["--only", "build", "--only", "a5-g4-chronology", "--only", "a5-g4-native-weekly"])
 
     def test_repository_sep_event_input_check(self):
         """Both routines regenerate the 2013-04-11 SEP event inputs from the raw archives (prepare_event.py check),

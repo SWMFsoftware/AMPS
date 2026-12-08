@@ -352,6 +352,10 @@ class Night:
         values = self.values(ws, out, tmp, source)
         env.update({k: fill(v, values) for k, v in source.env.items()})
         end = min(time.time() + source.time_limit_min * 60, self.deadline)
+        # A resumable long-running science campaign can stop on the actual
+        # routine/runner cutoff and publish its partial coverage before teardown.
+        env["AMPS_NIGHTLY_RUNNER_DEADLINE_UNIX"] = str(end)
+        env["AMPS_NIGHTLY_MAX_RANKS"] = str(self.machine.max_ranks(self.routine_name))
         began = time.time()
         info.update(state="ran", started=utc_text(dt.datetime.now(dt.timezone.utc)), workspace=str(ws),
                     time_limit_min=source.time_limit_min)

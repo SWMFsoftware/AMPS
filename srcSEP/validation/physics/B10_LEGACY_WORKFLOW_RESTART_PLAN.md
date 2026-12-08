@@ -187,6 +187,15 @@ in the independent kinetic and magnetic ledger.
 [Weekly verdicts](../../../test_output/srcSEP/b10-remaining-weekly-orchestrated/run_all_test.json) ·
 [Build and case details](../../../test_output/srcSEP/b10-remaining-weekly-orchestrated/legacy-native-controls/summary.json)
 
+The 7 December worker fixture assigns occupied segments cyclically to
+the actual OpenMP team. The native joined transaction records each stable
+particle key and its worker. The fixture checks assignment against the
+segment schedule and uses the normal owner reduction to verify complete,
+unique coverage and a matching physical history. All eight layouts and
+both cross-layout comparisons passed under ordinary launch settings.
+The production dynamic scheduler remains covered by the separate B9
+OpenMP cases. [Worker-layout report](../../../test_output/srcSEP/track-b-development.7GnZxHBO/b10-openmp/results.json)
+
 Six previous-writer cases restore schema-5 checkpoints from the pinned
 `1b0921d` build on one and two ranks. Each comparison requires an
 unchanged cut hash and byte-identical final state from the current
@@ -194,9 +203,14 @@ operator reader.
 [One rank](../../../test_output/srcSEP/b10-remaining-weekly-orchestrated/legacy-native-controls/b10-schema5-n1/summary.json) ·
 [Two ranks](../../../test_output/srcSEP/b10-remaining-weekly-orchestrated/legacy-native-controls/b10-schema5-n2/summary.json)
 
-The bounded restart result covers the stationary analytic proton deck
-and the original MPI owner map. B9's powered feedback and
-refusal-probability gates remain prerequisites for formal B10 closure.
+**Accepted restart verdict, 7 December 2026.** Both representations
+pass the stationary analytic proton restart test with the original
+MPI owner map, on one and two ranks with one worker. The owner approved
+recording the 126 native checks and 15 physical layout comparisons.
+The OpenMP result verifies uninterrupted trajectories and the typed
+checkpoint refusal. B9's powered feedback and refusal-probability
+gates remain prerequisites for formal B10 closure.
+[Fixed-layout restart report](../../../test_output/srcSEP/track-b-development.7GnZxHBO/b10_legacy_workflow/results.json)
 
 The full prescribed-material compatibility campaign passed 58 process
 checks across Parker, FTE-Dmumu and FTE-MFP, including changed MPI rank

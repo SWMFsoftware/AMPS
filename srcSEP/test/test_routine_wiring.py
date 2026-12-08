@@ -71,6 +71,23 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(self.calls[0].native_args,[])
         self.assertIsNone(self.calls[0].mpi_np);self.assertTrue(xml.is_file())
 
+    def test_ledger_selection_uses_the_predecessor_router(self):
+        out = self.directory / "ledger"
+        with patch.object(self.runner, "_routine_protocol_module", return_value=self.dispatcher()), redirect_stdout(io.StringIO()):
+            code = self.runner.main(["--test", "FWE29", "--amps", "software-only", "--mpi-np", "2",
+                                     "--plot", "none", "--output-dir", str(out)])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls[0].requested_ids, ["FWE29"])
+        self.assertEqual(self.calls[0].mpi_np, 2)
+
+    def test_transaction_selection_uses_the_predecessor_router(self):
+        with patch.object(self.runner, "_routine_protocol_module", return_value=self.dispatcher()), redirect_stdout(io.StringIO()):
+            code = self.runner.main(["--test", "FWE31", "--amps", "software-only", "--mpi-np", "2",
+                                     "--plot", "none", "--output-dir", str(self.directory / "transaction")])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls[0].requested_ids, ["FWE31"])
+        self.assertEqual(self.calls[0].mpi_np, 2)
+
     def test_repeat_seed_mpi_and_failure_status_are_not_changed(self):
         forwarded=['--test-seed=42','--test-repeat','2'];out=self.directory/'out'
         with patch.object(self.runner,'_routine_protocol_module',return_value=self.dispatcher('ERROR')),redirect_stdout(io.StringIO()):
@@ -132,7 +149,8 @@ class WiringTests(unittest.TestCase):
                 'EXT99 | stress | extended | none | software-only | labelled extended fixture\n')
             return ['CP05C01','EXT99']
         routine_state={'status':'PASS','exit':0};extended_status={'value':'FAIL'}
-        def routine(arguments,target,requested):
+        def routine(arguments,target,requested,*,nightly_bounded=False):
+            self.assertFalse(nightly_bounded)
             self.assertEqual(requested,['CP05C01']);report=target/'srcsep-tests.json'
             self.runner._write_json(report,self.report(requested,routine_state['status']))
             return routine_state['exit'],report,[['SOFTWARE-ROUTINE','CP05C01']]
@@ -153,6 +171,45 @@ class WiringTests(unittest.TestCase):
                          [('CP05C01','SKIP'),('EXT99','PASS')])
         results=json.loads(report.read_text())['results']
         self.assertEqual([(r['id'],r['status']) for r in results],[('CP05C01','PASS'),('EXT99','FAIL')])
+
+    def test_all_exclusion_reaches_bounded_chronology_route(self):
+        # Use a labelled registry to verify routing only. The outer
+        # --all sweep must keep the other Extended case in both runs.
+        argv_catalog = ['A5G4N01', 'FWE29', 'FWE27', 'EXT99']
+        exe = self.directory/'software-only'
+        exe.write_text('software-only')
+        exe.chmod(0o755)
+        def discovery(executable, model_args, cwd):
+            header = 'ID | group | class | initialization | build modes | description\n'
+            classes = ('routine', 'routine', 'extended', 'extended')
+            (cwd/'discovery.log').write_text(header + ''.join(
+                f'{case} | FWE | {kind} | none | software-only | labelled fixture\n'
+                for case, kind in zip(argv_catalog, classes)))
+            return list(argv_catalog)
+        def routine(arguments, target, requested, *, nightly_bounded):
+            self.assertEqual(nightly_bounded, bool(arguments.excluded))
+            self.assertEqual(requested, argv_catalog[:2] if nightly_bounded else argv_catalog[:3])
+            report = target/'srcsep-tests.json'
+            self.runner._write_json(report, self.report(requested))
+            return 0, report, []
+        def extended(command, cwd, log, environment, timeout):
+            self.assertEqual(command[command.index('--test')+1], 'EXT99')
+            self.runner._write_json(Path(command[command.index('--test-json')+1]), self.report(['EXT99']))
+            return 0
+        with patch.object(self.runner, '_discover_all_ids', side_effect=discovery), \
+             patch.object(self.runner, '_run_routine_tests', side_effect=routine), \
+             patch.object(self.runner, '_validation_case_ids', return_value=set()), \
+             patch.object(self.runner, '_run_streaming', side_effect=extended), redirect_stdout(io.StringIO()):
+            for excluded in ([], ['FWE27']):
+                with self.subTest(excluded=excluded):
+                    out = self.directory/('bounded' if excluded else 'full')
+                    out.mkdir()
+                    args = SimpleNamespace(amps=str(exe), model_args=[], mpi_np=None,
+                                           mpiexec='mpiexec', timeout=None, excluded=excluded)
+                    code, report, _ = self.runner._run_all_tests(args, out, out/'driver.log')
+                    self.assertEqual(code, 0)
+                    ids = [row['id'] for row in json.loads(report.read_text())['results']]
+                    self.assertEqual(ids, sorted(case for case in argv_catalog if case not in excluded))
 
     def test_generated_layout_copies_required_module_manifest_and_resolves_root(self):
         # Match ampsConfig's unfiltered project-directory copy in an isolated

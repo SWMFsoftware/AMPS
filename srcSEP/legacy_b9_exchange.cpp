@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <iomanip>
+#include <sstream>
 #include <unordered_map>
 #ifdef _OPENMP
 #include <omp.h>
@@ -260,6 +262,7 @@ void CommitB9Checkpoint(B9Diagnostic& prepared) noexcept {
   selected->batchCommitted=true;
   selected->observedEvents.clear();
   selected->observedWorkers.clear();
+  selected->observedWorkerAssignments.clear();
 }
 
 Status SelectB9Diagnostic(B9Diagnostic* fixture) {
@@ -350,6 +353,7 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
   B9Receipt receipt;
   std::vector<B9ObservedEvent> events;
   std::vector<int> workers;
+  std::vector<std::pair<std::uint64_t,int>> workerAssignments;
   for (auto& p:pending) {
     if (!local.ok()) break;
     if (!p.status.ok()) {local=p.status;break;}
@@ -372,6 +376,8 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
     for (int j=0;j<count;++j) changes[p.cell*count+j]+=p.magnetic[j];
     if(selected->restartEnabled && std::find(workers.begin(),workers.end(),p.worker)==workers.end())
       workers.push_back(p.worker);
+    if (selected->observeWorkerAssignments)
+      workerAssignments.emplace_back(p.before.stableParticleId,p.worker);
     if(selected->restartEnabled||selected->observeEvents) {
       for(const auto& link:p.observedEvents)events.push_back({p.before.stableParticleId,link});
     }
@@ -398,7 +404,15 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
         break;
       }
       if (!(proposed>=0 && proposed<=std::numeric_limits<double>::max())) {
-        local=Refuse(StatusCode::UnresolvedCoefficient,"B9 batch exceeds available wave energy");
+        // Preserve the first failing owner bin before rejecting the entire
+        // staged batch. Magnetic energies are in J. For an unfrozen arm
+        // the proposed balance is old + delta, with delta = -sum(w dK)/2.
+        std::ostringstream reason;
+        reason << std::setprecision(std::numeric_limits<long double>::max_digits10)
+               << "B9 batch exceeds available wave energy cell=" << cell << " bin=" << j
+               << " old_J=" << old << " delta_J=" << changes[cell*count+j]
+               << " proposed_J=" << proposed;
+        local=Status::Error(StatusCode::UnresolvedCoefficient,reason.str());
         break;
       }
       next[cell*count+j]=static_cast<double>(proposed);
@@ -466,6 +480,7 @@ Status AdvanceB9(double durationS, double* appliedMagneticJ) {
   selected->last=receipt;
   selected->observedEvents.swap(events);
   selected->observedWorkers.swap(workers);
+  selected->observedWorkerAssignments.swap(workerAssignments);
   ++selected->completed;
   selected->batchCommitted=true;
   if (appliedMagneticJ) *appliedMagneticJ=static_cast<double>(receipt.magneticJ);

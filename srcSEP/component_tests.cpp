@@ -36,6 +36,10 @@
 #include "util/sep_finite_wave_a5_reference_validation.h"
 #include "util/sep_finite_wave_a5_validation.h"
 #include "util/sep_finite_wave_a5_g4_validation.h"
+#include "util/sep_finite_wave_a5_f2_validation.h"
+#include "util/sep_finite_wave_a5_p1_validation.h"
+#include "util/sep_finite_wave_a5_ledgers_validation.h"
+#include "util/sep_finite_wave_a5_transactions_validation.h"
 #include "util/sep_finite_wave_a5_split_validation.h"
 #include "util/sep_checkpoint_native_validation.h"
 #include "util/sep_source_native_validation.h"
@@ -1113,8 +1117,13 @@ const SEP::Testing::Registry& ComponentTestRegistry() {
                        finite_wave_a4_descriptors.end());
     descriptors.push_back(SEP::Testing::FiniteWave24Descriptor());
     descriptors.push_back(SEP::Testing::FiniteWave25Descriptor());
+    descriptors.push_back(SEP::Testing::FiniteWave26Descriptor());
+    descriptors.push_back(SEP::Testing::FiniteWave30Descriptor());
     descriptors.push_back(SEP::Testing::FiniteWave27Descriptor());
+    descriptors.push_back(SEP::Testing::A5G4NightlyDescriptor());
     descriptors.push_back(SEP::Testing::FiniteWave28Descriptor());
+    descriptors.push_back(SEP::Testing::FiniteWave29Descriptor());
+    descriptors.push_back(SEP::Testing::FiniteWave31Descriptor());
     const auto checkpoint_descriptors=SEP::Testing::CheckpointNativeDescriptors();
     descriptors.insert(descriptors.end(),checkpoint_descriptors.begin(),
                        checkpoint_descriptors.end());
@@ -1430,9 +1439,10 @@ int RunSelectedComponentTests(
     }
     result.configuration.push_back("run_purpose=controlled-diagnostic");
     result.configuration.push_back("production_polarized_closure=unqualified");
-    if(descriptor.id=="FWE24" || descriptor.id=="FWE27") {
-      // R1/F2 and the keyed G4 ensembles are replicated experiments. Broadcasting the
-      // small digest compares the full-precision scientific CSVs with
+    if(descriptor.id=="FWE24" || descriptor.id=="FWE27" || descriptor.id=="A5G4N01" ||
+       descriptor.id=="FWE29" || descriptor.id=="FWE31") {
+      // R1/F2, the keyed G4 ensembles, energy ledgers and transactions are
+      // replicated experiments. Broadcasting the digest compares their scientific CSVs with
       // rank zero even when both ranks independently meet every tolerance.
       // All ranks enter this collective, including an errored rank whose
       // source assets were missing or whose CSV writer failed.
@@ -1442,10 +1452,12 @@ int RunSelectedComponentTests(
         if(item.compare(0,key.size(),key)==0) local=item.substr(key.size());
       // FWE27's CSV set includes the ordered (replica,n,n+,W+,W-)
       // terminal hashes for each preparation and fault. Also compare the
-      // status and reported numeric metrics; projected class tables alone
-      // cannot catch an inconsistent metric value on another MPI rank.
+      // status and reported numeric metrics. FWE29's deterministic ledgers
+      // and FWE31 restart/migration records require the same per-rank comparison.
       std::string signature=local;
-      if(descriptor.id=="FWE27") {
+      // The bounded G4 probes have their own catalog ID and physical CSVs,
+      // but must agree across ranks under the same reproducibility rule.
+      if(descriptor.id!="FWE24") {
         std::ostringstream canonical;
         canonical << local << '\n' << static_cast<int>(result.status) << '\n'
                   << std::hexfloat << result.seed << '\n';

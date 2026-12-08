@@ -26,6 +26,12 @@
 
 void amps_time_step();
 
+#if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+namespace PIC::Mover::FieldLine {
+bool SetDiagnosticStaticSegmentSchedule(bool enable);
+}
+#endif
+
 namespace SEP { namespace Testing {
 namespace {
 
@@ -50,7 +56,17 @@ long NoInjection() {return 0;}
 
 struct Scope {
   decltype(PIC::BC::UserDefinedParticleInjectionFunction) injection=PIC::BC::UserDefinedParticleInjectionFunction;
-  ~Scope() {D::SelectB9Diagnostic(nullptr); PIC::BC::UserDefinedParticleInjectionFunction=injection;}
+#if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+  bool previousSchedule = false;
+  bool changedSchedule = false;
+#endif
+  ~Scope() {
+    D::SelectB9Diagnostic(nullptr);
+    PIC::BC::UserDefinedParticleInjectionFunction=injection;
+#if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+    if (changedSchedule) PIC::Mover::FieldLine::SetDiagnosticStaticSegmentSchedule(previousSchedule);
+#endif
+  }
 };
 
 double* Waves(FL::cFieldLineSegment* cell,bool spectral) {
@@ -132,6 +148,8 @@ bool Observe(const std::string& directory,const std::string& name,
     out<<"workers";
     for(int worker:workers)out<<' '<<worker;
     out<<'\n';
+    for (const auto& assignment:diagnostic.observedWorkerAssignments)
+      out<<"worker-particle "<<assignment.first<<' '<<assignment.second<<'\n';
   }
 #if _COMPILATION_MODE_ == _COMPILATION_MODE__MPI_ && _CUDA_MODE_ == _OFF_
   out<<"rng "<<RandomNumberGenerator::rndLastSeed<<' '<<RandomNumberGenerator::gen<<' '
@@ -164,6 +182,87 @@ bool ObserveB11(std::ostream& out,int cut,const D::B9Diagnostic& diagnostic,
   return out.good();
 }
 
+// Read only committed orbit indices.  For a host-batched Markov process the
+// conditional expected work uses the statistical count N_i=sum w_p at each
+// accessible (p',mu_i), together with the beginning-of-batch wave spectrum.
+// Passive gap particles have no link current. Their velocities and weights
+// are still present in the normal initial/final per-particle CSV.
+bool ObserveB9Counts(std::ostream& out,int cut,const D::B9Diagnostic& diagnostic,
+                     const std::vector<long>& particles,double globalWeight) {
+  std::map<std::pair<long double,long double>,long double> counts;
+  for (long particle:particles) {
+    std::uint64_t id=0;
+    if (!A::ReadParticleIdentity(PB::GetParticleDataPointer(particle),&id).ok() ||
+        id<90010 || id-90010>=diagnostic.particles.size()) return false;
+    const auto& orbit=diagnostic.particles[id-90010];
+    const auto i=orbit.pitchState;
+    const auto& mesh=orbit.mesh;
+    if ((i>0 && mesh.linkBin[i-1]>=0) || (i<mesh.linkBin.size() && mesh.linkBin[i]>=0))
+      counts[{mesh.momentum,mesh.pitch[i]}]+=globalWeight*PB::GetIndividualStatWeightCorrection(particle);
+  }
+  for (const auto& entry:counts)
+    out<<cut<<','<<entry.first.first<<','<<entry.first.second<<','<<entry.second<<'\n';
+  return out.good();
+}
+
+// The committed cut is the entry state for the next frozen host batch.
+// Depth is a dimensionless remaining optical depth. Preserve the pitch
+// index and p' without decoding an edge from rounded Cartesian velocities.
+bool ObserveB11Clocks(std::ostream& out,int cut,const D::B9Diagnostic& diagnostic,
+                      const std::vector<long>& particles,double globalWeight) {
+  const auto snapshot=Background::SnapshotStore::Instance().Current();
+  if (!snapshot || diagnostic.completed!=static_cast<std::uint64_t>(cut)) return false;
+  for (long particle:particles) {
+    std::uint64_t id=0;
+    if (!A::ReadParticleIdentity(PB::GetParticleDataPointer(particle),&id).ok() ||
+        id<90010 || id-90010>=diagnostic.particles.size()) return false;
+    const auto& state=diagnostic.particles[id-90010];
+    if (state.pitchState>=state.mesh.pitch.size()) return false;
+    out<<cut<<','<<snapshot->field_line_generation()<<','<<state.segment<<','<<id<<','
+       <<globalWeight*PB::GetIndividualStatWeightCorrection(particle)<<','
+       <<state.mesh.momentum<<','<<state.pitchState<<','<<state.mesh.pitch[state.pitchState]<<','
+       <<state.opticalDepth<<'\n';
+  }
+  // A rejected future host step can take the process through the fatal
+  // runtime path. Flush the last committed readback before that attempt.
+  out.flush();
+  return out.good();
+}
+
+// Full-window diagnostics write dense, process-local cut records. Arrays
+// contain native uint16 pitch indices and binary64 dimensionless depths
+// in stable particle-ID order. The initial particle CSV supplies fixed
+// momentum, weight and the node map. Write typed arrays separately so
+// struct padding cannot enter the artifact. A generation and complete
+// count guard each independently decodable cut, including before refusal.
+bool ObserveB11ClockWindow(std::ostream& out,int cut,const D::B9Diagnostic& diagnostic,
+                          const std::vector<long>& particles) {
+  const auto snapshot=Background::SnapshotStore::Instance().Current();
+  if (!snapshot || diagnostic.completed!=static_cast<std::uint64_t>(cut)) return false;
+  const std::array<std::uint64_t,3> header{static_cast<std::uint64_t>(cut),
+      snapshot->field_line_generation(),particles.size()};
+  std::vector<std::uint16_t> states;
+  std::vector<double> depths;
+  states.reserve(particles.size());
+  depths.reserve(particles.size());
+  for (long particle:particles) {
+    std::uint64_t id=0;
+    if (!A::ReadParticleIdentity(PB::GetParticleDataPointer(particle),&id).ok() ||
+        id!=90010+states.size() || states.size()>=diagnostic.particles.size()) return false;
+    const auto& orbit=diagnostic.particles[states.size()];
+    if (orbit.segment!=10 || orbit.pitchState>std::numeric_limits<std::uint16_t>::max() ||
+        orbit.pitchState>=orbit.mesh.pitch.size() || !std::isfinite(orbit.opticalDepth) ||
+        orbit.opticalDepth<0 || orbit.opticalDepth>std::numeric_limits<double>::max()) return false;
+    states.push_back(static_cast<std::uint16_t>(orbit.pitchState));
+    depths.push_back(static_cast<double>(orbit.opticalDepth));
+  }
+  out.write(reinterpret_cast<const char*>(header.data()),sizeof(header));
+  out.write(reinterpret_cast<const char*>(states.data()),states.size()*sizeof(states.front()));
+  out.write(reinterpret_cast<const char*>(depths.data()),depths.size()*sizeof(depths.front()));
+  out.flush();
+  return out.good();
+}
+
 std::ostream* b11Coefficients=nullptr;
 
 void ObserveB11Jokipii(const A::ParticleContext& particle) {
@@ -185,6 +284,87 @@ void ObserveB11Jokipii(const A::ParticleContext& particle) {
   }
   *b11Coefficients<<particle.stableParticleId<<','<<speed<<','<<mu<<','
                   <<sample.dMuMuPerS<<','<<sample.dDmuMuDmuPerS<<'\n';
+}
+
+std::string CheckB11JokipiiPolicies(long id,double fieldT,double charge,C::Configuration nominal) {
+  // Probe the actual FTE coefficient provider after the scored host steps.
+  // Temporarily vary only its local magnetic-energy-density view (J/m³).
+  // No particle motion or wave publication occurs during these queries.
+  const auto snapshot=Background::SnapshotStore::Instance().Current();
+  auto read=Background::SnapshotStore::Instance().BeginParticleRead(snapshot->epoch_seconds());
+  A::ParticleContext particle;
+  A::LocalBackground background;
+  auto status=A::LoadParticle(id,&particle);
+  // EvaluateLocalBackground uses the same time-plan admission as FTE.
+  // Prepare a nominal interval for the read-only departure evaluations.
+  double duration=0;
+  if (status.ok()) status=A::PrepareParticleStep(&particle,0.5,&duration);
+  if (status.ok()) status=A::EvaluateLocalBackground(particle,&background);
+  if (!status.ok()) return status.message;
+  auto* view=particle.segment->GetDatum_ptr(W::WaveEnergyDensity);
+  struct Restore {
+    C::Configuration config;
+    double* view;
+    double plus,minus;
+    ~Restore() {view[0]=plus;view[1]=minus;C::SetActiveConfiguration(config);}
+  } restore{nominal,view,view[0],view[1]};
+  const double speed=2e6,pitch=0.7;
+  const double beta=speed/SpeedOfLight;
+  const double momentum=particle.state.massKg*speed/std::sqrt(1-beta*beta);
+  const A::PICPitchAngleDiffusionProvider provider(particle,background.identity);
+  const auto baseline=provider.Evaluate(0,momentum,pitch);
+  const double total=view[0]+view[1];
+  view[0]=total*0.25;
+  view[1]=total*0.75;
+  const auto split=provider.Evaluate(0,momentum,pitch);
+  // An unpolarized slab law depends on the sum of both variances.
+  // The signs of the pitch derivatives reverse for opposite pitches.
+  const auto opposite=provider.Evaluate(0,momentum,-pitch);
+  const bool splitPass=baseline.status.ok() && baseline.dMuMuPerS>0 && split.status.ok() && opposite.status.ok() &&
+      std::abs(split.dMuMuPerS-baseline.dMuMuPerS)<=2e-13*baseline.dMuMuPerS &&
+      std::abs(opposite.dDmuMuDmuPerS+split.dDmuMuDmuPerS)<=2e-13*baseline.dMuMuPerS;
+  if (!splitPass) return "Jokipii split or pitch parity: "+baseline.status.message+"; "+split.status.message;
+  const double ceiling=fieldT*fieldT/(2*VacuumPermeability);
+  view[0]=ceiling/2;
+  view[1]=ceiling*1.5;
+  const auto rejected=provider.Evaluate(0,momentum,pitch);
+  if (rejected.status.code!=Transport::StatusCode::InvalidCoefficient ||
+      rejected.status.message.find("deltaB/B exceeds")==std::string::npos)
+    return "Jokipii amplitude refusal: "+rejected.status.message;
+  nominal.amplitudePolicy=C::TurbulenceAmplitudePolicy::LimitToMeanField;
+  status=C::SetActiveConfiguration(nominal);
+  if (!status.ok()) return status.message;
+  const auto before=A::GetCoefficientProviderDiagnostics().amplitudeRegularizations;
+  const auto limited=provider.Evaluate(0,momentum,pitch);
+  const double predicted=baseline.dMuMuPerS*ceiling/total;
+  const bool limitPass=limited.status.ok() && std::abs(limited.dMuMuPerS-predicted)<=2e-13*predicted &&
+      A::GetCoefficientProviderDiagnostics().amplitudeRegularizations==before+1 &&
+      view[0]==ceiling/2 && view[1]==ceiling*1.5;
+  if (!limitPass) return "Jokipii amplitude limit or counter: "+limited.status.message;
+
+  // The finite band must flag a nondifferentiable interior edge and
+  // return zero outside. Allow the p-to-v conversion to differ by a
+  // few ulps by placing the in-band query inside the edge equality envelope.
+  view[0]=restore.plus;
+  view[1]=restore.minus;
+  const double k=std::abs(charge)*fieldT/(momentum*pitch);
+  const double nominalUpper=nominal.spectrum.kMaxAtReferencePerM;
+  nominal.spectrum.kMaxAtReferencePerM=k*(1+1e-10);
+  status=C::SetActiveConfiguration(nominal);
+  if (!status.ok()) return status.message;
+  const auto upper=provider.Evaluate(0,momentum,pitch);
+  const auto outside=provider.Evaluate(0,momentum,pitch*0.99);
+  nominal.spectrum.kMaxAtReferencePerM=nominalUpper;
+  nominal.spectrum.kMinAtReferencePerM=k*(1-1e-10);
+  status=C::SetActiveConfiguration(nominal);
+  if (!status.ok()) return status.message;
+  const auto lower=provider.Evaluate(0,momentum,pitch);
+  if (upper.status.code!=Transport::StatusCode::NondifferentiableCoefficient ||
+      lower.status.code!=Transport::StatusCode::NondifferentiableCoefficient ||
+      !outside.status.ok() || outside.dMuMuPerS!=0)
+    return "Jokipii finite spectral edges: "+upper.status.message+"; "+lower.status.message+
+        "; "+outside.status.message;
+  return {};
 }
 
 Result RunNative(bool checkpoint,bool benchmark=false) {
@@ -247,19 +427,58 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
   // B11 uses a separate request version. Its smoke uses the physical 1/m³
   // shell; the weekly sizing-only deck uses the inherited 250/m³ window.
   // B9's archived layouts, controls and keys keep their original parser.
+  // Refinement requests keep the same stationary shell, normalization and
+  // 2400 s observation window. At fixed density each node representative has
+  // weight proportional to 1/N; at fixed N, dt changes only the duration of
+  // each frozen-wave host batch. Restrict this schema to the declared runs.
+  const bool refinement=benchmark && schema=="srcsep-b9-refinement-v1";
+  const bool reseed=benchmark && schema=="srcsep-b11-reseed-v1" && mode=="feedback-growth";
+  const bool depthReplay=benchmark && (schema=="srcsep-b11-depth-v1" || reseed) &&
+      (mode=="feedback-growth" || mode=="feedback-growth-frozen" ||
+       mode=="feedback-damping" || mode=="feedback-damping-frozen" ||
+       mode=="feedback-null-frozen");
+  // A two-interval prefix of the archived resolved-growth refinement. The
+  // first interval sees identical seed waves in both arms. Only the second
+  // can respond to the live bin update. Request the existing event observer
+  // to decode signed link work without changing any stochastic keys.
+  const bool binPrefix=benchmark && schema=="srcsep-b9-bin-prefix-v1" &&
+      spectral && branch==1 && orientation==1 &&
+      (mode=="feedback-growth" || mode=="feedback-growth-frozen");
+  const bool clockWindow=benchmark && schema=="srcsep-b11-clock-window-v1" &&
+      spectral && PIC::nTotalThreads==1 && branch==1 && orientation==1 && feedback &&
+      (mode=="feedback-growth" || mode=="feedback-growth-frozen" ||
+       mode=="feedback-damping" || mode=="feedback-damping-frozen");
+  const bool binWindow=benchmark && (schema=="srcsep-b9-bin-window-v1" || clockWindow) &&
+      branch==1 && orientation==1 && feedback && !ordinary &&
+      (mode=="feedback-growth" || mode=="feedback-growth-frozen" ||
+       mode=="feedback-damping" || mode=="feedback-damping-frozen");
   const bool feedbackInputs=benchmark ? (bool(in>>hostDt>>hostSteps>>replicasPerNode>>seedId>>sepDensity) &&
-      seedId!=0 && replicasPerNode>0 && replicasPerNode<=60 &&
+      seedId!=0 && ((binPrefix || binWindow) ? (((hostDt==100 && hostSteps==(binPrefix ? 2 : 24)) ||
+        // Refine only the wave publication cadence on the same 2,400 s shell.
+        (binWindow && spectral && replicasPerNode==240 && (hostDt==50 || hostDt==25) && hostSteps*hostDt==2400)) &&
+        ((spectral && sepDensity==600 && (replicasPerNode==12 || replicasPerNode==30 ||
+                                          (binWindow && (replicasPerNode==60 || replicasPerNode==120 || replicasPerNode==240)))) ||
+         (binWindow && !spectral && sepDensity==250 && (replicasPerNode==30 ||
+                           replicasPerNode==60 || replicasPerNode==80)))) : refinement ?
+       (!ordinary && (mode=="feedback-growth" || mode=="feedback-damping" ||
+                      mode=="feedback-growth-frozen" || mode=="feedback-damping-frozen") &&
+        (hostDt==100 || hostDt==50 || hostDt==25) && hostDt*hostSteps==2400 &&
+        (sepDensity==250 || sepDensity==600) &&
+        (replicasPerNode==3 || replicasPerNode==12 || replicasPerNode==30 ||
+         replicasPerNode==60 || replicasPerNode==80)) :
+       (replicasPerNode>0 && replicasPerNode<=60 &&
       ((ordinary && hostDt==0.5 && hostSteps==2 && sepDensity==1 && replicasPerNode==1) ||
        (feedback && hostDt==100 && ((hostSteps==2 && sepDensity==1) ||
-                                    (hostSteps==24 && sepDensity==250))))) :
+                                    (hostSteps==24 && sepDensity==250))))))) :
       !feedback || (bool(in>>hostDt>>replicasPerNode>>seedId) &&
       (schema=="srcsep-b9-native-v1" || bool(in>>sepDensity)) &&
       (hostDt==100 || hostDt==50 || hostDt==25) && replicasPerNode>0 &&
       replicasPerNode<=32 && seedId!=0 && (sepDensity==250 || sepDensity==600));
   if (!All(header && feedbackInputs && !(in>>extra) &&
+      (!clockWindow || (hostDt==25 && hostSteps==96 && replicasPerNode==240 && sepDensity==600)) &&
       (checkpoint ? schema=="srcsep-b10-native-v1" && !feedback &&
           (role=="continuous"||write||resume||refusal||hybrid) :
-          benchmark ? schema=="srcsep-b11-native-v1" :
+          benchmark ? (binPrefix || binWindow || refinement || depthReplay || schema=="srcsep-b11-native-v1") :
           schema=="srcsep-b9-native-v1" || (feedback && schema=="srcsep-b9-native-v2")) &&
       (branch==1 || branch==-1) &&
       (orientation==1 || orientation==-1) &&
@@ -323,10 +542,14 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
   PIC::ParallelFieldLines::StaticDecompositionSegmentNumber(line.GetFirstSegment());
   PIC::ParallelFieldLines::GenerateThreadSegmentTable();
   auto configuration=Run::Active().get();
+  // At R=120 and 240 the shell occupies 141,840 and 283,680 markers in one cell.
+  // Keep population merging inactive as in the lower-weight comparisons:
+  // changing marker identity would invalidate the matched-key experiment.
+  const int diagnosticPopulationLimit=(binWindow && replicasPerNode>=120) ? 200000*(replicasPerNode/120) : 100000;
   configuration.populationControl.minimumParticlesPerCell=0;
-  configuration.populationControl.maximumParticlesPerCell=100000;
+  configuration.populationControl.maximumParticlesPerCell=diagnosticPopulationLimit;
   configuration.mergeMinimum.value=0;
-  configuration.mergeMaximum.value=100000;
+  configuration.mergeMaximum.value=diagnosticPopulationLimit;
   auto& wave=configuration.turbulence;
   wave.advectionEnabled=wave.reflectionEnabled=wave.cascadeEnabled=wave.shockInjectionEnabled=false;
   wave.coupling=Turbulence::CouplingPolicy::Disabled;
@@ -375,6 +598,14 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
         else {
           const auto total=R::SupportedSlabBand(-1).shapeIntegralPerM;
           for (int k=0;k<stride;++k) bins[k]=seed*R::SupportedSlabBand(k).shapeIntegralPerM/total;
+          if (reseed) {
+            // Keep the magnetic total fixed. The slab protons cannot
+            // resonate in donor bin 15. Deposit its half-energy into
+            // resonant bin 39 so only resolved local rates respond.
+            const double transfer=bins[15]/2;
+            bins[15]-=transfer;
+            bins[39]+=transfer;
+          }
         }
       }
     }
@@ -556,6 +787,16 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
     return value;
   };
   Scope scope;
+  diagnostic.observeWorkerAssignments=workerCells && role=="openmp";
+#if _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
+  // The fixture has occupied segments of both parities. Round-robin
+  // ownership gives each of two real workers an input cohort under any
+  // wait policy. Normal native stepping retains dynamic scheduling.
+  if (workerCells) {
+    scope.previousSchedule = PIC::Mover::FieldLine::SetDiagnosticStaticSegmentSchedule(true);
+    scope.changedSchedule = true;
+  }
+#endif
   PIC::BC::UserDefinedParticleInjectionFunction=NoInjection;
   if (!All(D::SelectB9Diagnostic(ordinary?nullptr:&diagnostic).ok())) return result;
   const auto stageLocal=[&](bool firstOnly) {
@@ -793,6 +1034,15 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
       if(role=="openmp") {
 #ifdef _OPENMP
         pass=pass&&static_cast<int>(diagnostic.observedWorkers.size())==omp_get_max_threads();
+        if (workerCells) {
+          // The transaction's owner inventory independently prohibits
+          // duplicate or missing work. Check actual collected assignments
+          // against static segment dispatch within each owning rank.
+          pass=pass && diagnostic.observedWorkerAssignments.size()==localParticles.size();
+          for (const auto& assignment:diagnostic.observedWorkerAssignments)
+            pass=pass && assignment.second==
+                diagnostic.particles.at(assignment.first-90010).segment%omp_get_max_threads();
+        }
 #else
         pass=false;
 #endif
@@ -874,14 +1124,38 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
   if (benchmark) binTrace<<",inactive_j_before,inactive_j_after";
   binTrace<<'\n';
   const auto initialRegularizations=A::GetCoefficientProviderDiagnostics().amplitudeRegularizations;
-  std::ofstream particleTrace, eventTrace, coefficientTrace;
+  std::ofstream countTrace, clockTrace, particleTrace, eventTrace, coefficientTrace;
+  std::string policyFailure;
   // U=0 in the stationary slab implies the zero Cartesian gradient tensor.
   // The ordinary mover queries this existing explicit diagnostic provider.
   std::optional<A::ScopedVelocityGradientFixture> velocityGradient;
   if (ordinary) velocityGradient.emplace(std::array<double,9>{});
   if (benchmark) {
     const auto suffix=std::to_string(PIC::ThisThread)+".csv";
+    if (depthReplay || clockWindow) {
+      Background::PrepareSnapshotForParticleStep();
+      const auto clockPath=context.artifactDirectory+
+          (clockWindow ? "/b11-clock-window-v1.bin" : "/b11-clocks-"+suffix);
+      clockTrace.open(clockPath,std::ios::binary);
+      if (clockWindow) {
+        clockTrace<<"srcsep-b11-clock-window-v1\n";
+        if (!All(ObserveB11ClockWindow(clockTrace,0,diagnostic,localParticles))) return result;
+      } else {
+        clockTrace<<std::setprecision(std::numeric_limits<long double>::max_digits10)
+                  <<"cut,generation,cell,id,weight,primed_momentum,pitch_index,pitch,depth\n";
+        if (!All(ObserveB11Clocks(clockTrace,0,diagnostic,localParticles,globalWeight))) return result;
+      }
+      result.artifacts.push_back(clockPath);
+    }
     const auto path=context.artifactDirectory+"/b11-particles-"+std::to_string(PIC::ThisThread)+".csv";
+    if (binWindow) {
+      const auto countsPath=context.artifactDirectory+"/b9-counts-"+suffix;
+      countTrace.open(countsPath);
+      countTrace<<std::setprecision(std::numeric_limits<long double>::max_digits10)
+                <<"cut,primed_momentum,pitch,physical_count\n";
+      if (!All(ObserveB9Counts(countTrace,0,diagnostic,localParticles,globalWeight))) return result;
+      result.artifacts.push_back(countsPath);
+    }
     particleTrace.open(path);
     particleTrace<<std::setprecision(std::numeric_limits<long double>::max_digits10)
         <<"cut,id,line_coordinate,v_line_m_per_s,v_normal_m_per_s,weight,primed_momentum,pitch,resonant\n";
@@ -942,6 +1216,9 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
         (ordinary ? std::abs(kinetic-initialK)<=arithmetic && magnetic()==initialWave :
          receipt.particles==static_cast<std::uint64_t>(particles) &&
          std::abs(kinetic-initialK+2*(magnetic()-initialWave)-holding)<=budget);
+    if (binWindow && !All(ObserveB9Counts(countTrace,step+1,diagnostic,localParticles,globalWeight))) return result;
+    if (depthReplay && !All(ObserveB11Clocks(clockTrace,step+1,diagnostic,localParticles,globalWeight))) return result;
+    if (clockWindow && !All(ObserveB11ClockWindow(clockTrace,step+1,diagnostic,localParticles))) return result;
     if (benchmark && (hostSteps<=2 || step==steps-1) &&
         !All(ObserveB11(particleTrace,step+1,diagnostic,localParticles,globalWeight))) return result;
     if (diagnostic.observeEvents) {
@@ -1010,6 +1287,14 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
   result.metrics.push_back({"particles",static_cast<double>(particles),0,"reported","count"});
   if (benchmark) {
     const std::chrono::duration<double> hostElapsed=std::chrono::steady_clock::now()-beforeHost;
+    if (binWindow) {
+      countTrace.close();
+      if (!All(countTrace.good())) return result;
+    }
+    if (depthReplay || clockWindow) {
+      clockTrace.close();
+      if (!All(clockTrace.good())) return result;
+    }
     particleTrace.close();
     if (diagnostic.observeEvents) eventTrace.close();
     if (ordinary) {
@@ -1030,12 +1315,21 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
       MPI_Allreduce(MPI_IN_PLACE,&regularizations,1,MPI_UNSIGNED_LONG_LONG,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
       result.metrics.push_back({"amplitude_regularizations",static_cast<double>(regularizations),0,"=","count"});
       pass=pass && regularizations==0;
+      // Prepare the background collectively. Only the physical owner has
+      // the native marker and its authoritative coefficient input.
+      Background::PrepareSnapshotForParticleStep();
+      if (!localParticles.empty()) policyFailure=CheckB11JokipiiPolicies(
+          localParticles.front(),fieldT,background.protonChargeC,coefficient);
+      const bool allPolicies=All(policyFailure.empty());
+      result.metrics.push_back({"jokipii_policy_probe",allPolicies ? 1.0 : 0.0,1,"=","boolean"});
+      pass=pass && allPolicies;
     }
   }
   result.metrics.push_back({"independent_rate_relative_error",static_cast<double>(maxRateRelativeError),
       static_cast<double>(B9Oracle::RateRelativeTolerance),"<=","1"});
   result.configuration={spectral ? "representation=wave-number-resolved" : "representation=integrated",
       "b9_mode="+mode};
+  if (!policyFailure.empty()) result.configuration.push_back("policy_failure="+policyFailure);
   Output::ArtifactMetadata metadata;
   metadata.schemaVersion="srcsep-b9-native-trace-v2";
   metadata.recordCount=steps;

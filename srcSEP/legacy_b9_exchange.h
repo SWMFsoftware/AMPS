@@ -51,9 +51,11 @@ struct B9Diagnostic {
   // B11's short independent bin audit uses the same read-only event
   // receipts without opting in to restart or changing the transaction.
   bool observeEvents = false;
+  bool observeWorkerAssignments = false;
   bool batchCommitted = true;
   std::vector<B9ObservedEvent> observedEvents;
   std::vector<int> observedWorkers;
+  std::vector<std::pair<std::uint64_t,int>> observedWorkerAssignments;
 };
 
 Transport::Status SelectB9Diagnostic(B9Diagnostic*);

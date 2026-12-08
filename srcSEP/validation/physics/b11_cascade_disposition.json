@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "approved_on": "2026-12-07",
+  "approved_by": "project owner",
+  "scope": "stationary, single-active-branch B11 benchmark",
+  "cascade_enabled": false,
+  "representations": ["integrated", "wave-number-resolved"],
+  "diagnostic": "B11:cascade-witness",
+  "decision": "The approved physical benchmark disables the legacy cascade. The measured discrepancy against the ideal one-branch reference remains in the witness."
+}

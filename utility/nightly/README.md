@@ -143,6 +143,14 @@ results in a family of the group `long`. `runners.long.json` includes `sep-event
 prerequisite checks, with a 20-minute limit), and `legacy-long`: the
 built-in Makefile.test runner with `"manifest_target": "test_long_manifest"`.
 
+The last runner, `sep-fwe26-qualification`, uses the remaining long-routine window for
+the two-branch finite-population experiment. It retains disjoint replica shards and the
+original build in the machine's `fwe26_qualification_store`. Each invocation reports
+the time actually available after earlier tests. A partial campaign reports SKIP and
+resumes the same drawn replica IDs when a later window is available. The final
+four-layout comparison includes strict, ASan/UBSan and one- and two-rank MPI results.
+[Qualification inputs and scoring](../../srcSEP/test/FWE26_QUALIFICATION.md)
+
 **Where and when it runs** is the `routines` object of a machine file; a machine without it does not run the
 long routine. On passion:
 
@@ -324,3 +332,9 @@ committed and the nightly checks them out, add `--table /path/to/AMPS/MakefileTe
 ```sh
 cd utility/nightly && /usr/bin/python3 -m unittest discover -s tests -t .
 ```
+
+The long-tier FWE30 P1 campaign resumes from the prepared
+`fwe30_qualification_store`. The scheduled runner reads the frozen builds,
+reference and predecessor receipts from that store and reports SKIP while
+required evidence is unavailable. FWE30 is excluded from the nightly sweep.
+[FWE30 preparation and scoring](../../srcSEP/test/FWE30_ENGINE.md)

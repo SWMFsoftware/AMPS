@@ -17,17 +17,21 @@ void MakeControlDirectory(const std::string& path) {
     throw std::ios_base::failure("cannot create FWE27 control directory: "+path);
 }
 
+const char* G4SourceRoot() {
+#ifdef SRCSEP_FWE_A5_SOURCE_DIR
+  return SRCSEP_FWE_A5_SOURCE_DIR;
+#else
+  return "srcSEP";
+#endif
+}
+
 Result RunExactChronology() {
   namespace A5 = Validation::FiniteWaveEnergy::A5;
   Result r;
   r.id = "FWE27";
   r.hasSeed = true;
   r.seed = TestSeed(20261129, 27);
-#ifdef SRCSEP_FWE_A5_SOURCE_DIR
-  const std::string root = SRCSEP_FWE_A5_SOURCE_DIR;
-#else
-  const std::string root = "srcSEP";
-#endif
+  const std::string root = G4SourceRoot();
   try {
     const auto& directory = GetExecutionContext().artifactDirectory;
     if (directory.empty()) throw std::ios_base::failure("missing rank-local FWE27 artifact directory");
@@ -90,6 +94,46 @@ Result RunExactChronology() {
   }
   return r;
 }
+
+Result RunBoundedChronology() {
+  namespace A5 = Validation::FiniteWaveEnergy::A5;
+  Result result;
+  result.id = "A5G4N01";
+  result.hasSeed = true;
+  result.seed = TestSeed(20261129, 27);
+  try {
+    const auto& directory = GetExecutionContext().artifactDirectory;
+    if (directory.empty()) throw std::ios_base::failure("missing rank-local A5G4N01 artifact directory");
+    // Only replica zero is taken from each reviewed single-/two-particle
+    // preparation at K=2 and K=4. The controls keep the clock keys fixed
+    // while changing either the rerated hazard (1/s) or the magnetic
+    // compression integral (joules). The ensemble is a separate verdict.
+    const std::vector<std::pair<std::string,A5::G4Control>> controls{
+        {"K15", A5::G4Control::K15}, {"double-compression", A5::G4Control::DoubleCompression}};
+    std::set<std::string> expected;
+    int detected = 0;
+    for (const auto& control : controls) {
+      const auto path = directory + "/" + control.first;
+      MakeControlDirectory(path);
+      if (A5::G4CutProbe(G4SourceRoot(), path, control.second, result.seed)) ++detected;
+      const auto table = control.first + "/FWE27-cut-control.csv";
+      result.artifacts.push_back(directory + "/" + table);
+      expected.insert(table);
+    }
+    result.configuration.push_back("scientific_csv_sha256=" +
+        ScientificCsvDigest(result.artifacts, expected, directory));
+    result.metrics = {{"fault_controls_detected", double(detected), 2, "==", "controls"}};
+    result.status = detected == 2 ? Status::Pass : Status::Fail;
+    result.message = "Paired rate and compression controls on four deterministic G4 preparations.";
+  } catch (const std::ios_base::failure& error) {
+    result.status = Status::Error;
+    result.message = error.what();
+  } catch (const std::exception& error) {
+    result.status = Status::Fail;
+    result.message = error.what();
+  }
+  return result;
+}
 }
 
 Descriptor FiniteWave27Descriptor() {
@@ -99,7 +143,7 @@ Descriptor FiniteWave27Descriptor() {
   d.group = "FWE";
   d.description = "Compare shared-wave event classes and truncated magnetic work with independent tree laws and verify re-rating and compression at each cut.";
   d.initialization = InitializationLevel::None;
-  d.runtime = RuntimeClass::Routine;
+  d.runtime = RuntimeClass::Extended;
   d.supportedBuildModes = "standalone C++11 and linked AMPS MPI callbacks";
   d.seedCapability = SeedCapability::Context;
   d.repeatSupported = true;
@@ -107,6 +151,23 @@ Descriptor FiniteWave27Descriptor() {
   d.stateIsolation = "rank-local private G4/G4-2 state and independent probability tables";
   d.tags = {"finite-wave-energy", "controlled-verification", "chronology", "stochastic"};
   d.callback = RunExactChronology;
+  return d;
+}
+
+Descriptor A5G4NightlyDescriptor() {
+  Descriptor d;
+  d.id = "A5G4N01";
+  d.name = "Bounded G4 chronology controls";
+  d.group = "FWE";
+  d.description = "Check rate and compression controls on keyed deterministic G4 paths.";
+  d.initialization = InitializationLevel::None;
+  d.runtime = RuntimeClass::Routine;
+  d.supportedBuildModes = "linked AMPS MPI callbacks";
+  d.seedCapability = SeedCapability::Context;
+  d.seedPolicy = "TestSeed(20261129,27), replica zero in each G4 preparation";
+  d.stateIsolation = "rank-local private G4/G4-2 state and validated reference files";
+  d.tags = {"finite-wave-energy", "controlled-verification", "chronology", "nightly"};
+  d.callback = RunBoundedChronology;
   return d;
 }
 } }

@@ -1548,7 +1548,7 @@ def b11_contract():
 def b11_report(suite: str, directory: Path, revision: str) -> Reader:
     return reader_campaign_json(directory / "results.json", expected=None,
         extra=lambda payload: b11_contract().campaign_evidence(
-            payload, suite, revision, AMPS_ROOT / "amps"))
+            payload, suite, revision, AMPS_ROOT / "amps", directory=directory))
 
 
 def b12_readiness_step(out: Path, suite: str, revision: str) -> Step:
@@ -1659,7 +1659,19 @@ def stage_source_steps(out: Path) -> List[Step]:
                  ("A5:g4-compression", r"FWE27 double-compression compression identity", 2),
                  ("A5:g4-control-replay", r"FWE27 replay of 17 control CSVs on 2 layouts", 1),
                  ("A5:g4-replay", r"FWE27 strict and sanitized scientific replay", 1)), exact=True),
-             runner="srcSEP/test/run_a5_g4_tests.sh"),
+             runner="srcSEP/test/run_a5_g4_tests.sh", long=True, extended=True),
+        Step("a5-g4-denominator", "Verify that the G4 moment denominator uses every keyed path",
+             [["python3", "-B", "srcSEP/test/run_a5_fwe27_denominator_control.py",
+               str(out / "a5-g4-denominator")]],
+             reader=reader_required_verdict_lines((
+                 ("A5:g4-denominator", r"nominal denominator and conditional-mean mutation$", 1),)),
+             runner="srcSEP/test/run_a5_fwe27_denominator_control.py"),
+        Step("a6-stage12-reference", "Independent Stage 12 WKB and material-step reference sizing",
+             [["/usr/bin/python3", "-B", "srcSEP/validation/physics/a6_stage12_reference.py",
+               "--output", str(out / "a6-stage12-reference.json")]],
+             reader=reader_required_verdict_lines((
+                 ("A6:stage12-reference-sizing", r"A6 Stage 12 independent reference sizing$", 1),)),
+             runner="srcSEP/validation/physics/a6_stage12_reference.py"),
         Step("a5-rebase-development", "A5 collision clocks, budget reseeding and atomic rollback",
              [["sh", "srcSEP/test/run_a5_rebase_tests.sh", str(out / "a5-rebase-development")]],
              reader=reader_required_verdict_lines(tuple(
@@ -1676,6 +1688,26 @@ def stage_source_steps(out: Path) -> List[Step]:
                  ("A5:material-" + key, "A5 material " + key, 1)
                  for key in ("static streaming", "expansion and strain", "refusals"))),
              runner="srcSEP/test/run_a5_material_development.sh"),
+        Step("a5-fwe29-ledgers", "Bounded FWE29 outer energy ledgers",
+             [["sh", "srcSEP/test/run_fwe29_cases.sh", str(out / "a5-fwe29-ledgers")]],
+             reader=reader_required_verdict_lines(tuple(
+                 ("A5:ledger-" + mode + "-" + case, "FWE29 " + mode + " " + case + "$", 1)
+                 for mode in ("strict", "sanitized") for case in ("L1-P", "L1-PI", "L1-X", "L1-S", "P1"))
+                 + (("A5:ledger-replay", "FWE29 eight ledger tables identical$", 1),)
+                 + tuple(("A5:ledger-controls-" + mode, "FWE29 " + mode + " expansion fault controls$", 1)
+                         for mode in ("strict", "sanitized"))
+                 + tuple(("A5:ledger-L1-X-controls-" + mode, "FWE29 " + mode + " L1-X fault controls$", 1)
+                         for mode in ("strict", "sanitized")), exact=True),
+             runner="srcSEP/test/run_fwe29_cases.sh"),
+        Step("a5-fwe31-transactions", "FWE31 replay, cut ordering, rollback and migration",
+             [["sh", "srcSEP/test/run_fwe31_cases.sh", str(out / "a5-fwe31-transactions")]],
+             reader=reader_required_verdict_lines(tuple(
+                 ("A5:transaction-" + mode + "-" + case, "FWE31 " + mode + " " + case + "$", 1)
+                 for mode in ("strict", "sanitized") for case in ("replay", "transitions", "X1", "exact-cuts"))
+                 + tuple(("A5:transaction-K9-" + mode, "FWE31 " + mode + " K9 residual detector$", 1)
+                         for mode in ("strict", "sanitized"))
+                 + (("A5:transaction-replay", "FWE31 four chronology tables identical$", 1),), exact=True),
+             runner="srcSEP/test/run_fwe31_cases.sh"),
         Step("a5-chronology-development", "A5 assembled material, WKB, collision and migration transaction",
              [["sh", "srcSEP/test/run_a5_chronology_development.sh", str(out / "a5-chronology-development")]],
              reader=reader_required_verdict_lines((
@@ -1861,13 +1893,23 @@ def stage_native_steps(out: Path) -> List[Step]:
 def legacy_native_controls_step(out: Path) -> Step:
     """Weekly: native controls that need their own AMPS builds (long routine)."""
     report = out / "legacy-native-controls"
+
+    def b11_faults(payload):
+        expected = {f"b11-native-faults/{key}" for key in b11_contract().fault_control_keys()}
+        expected.add("b11-native-faults:report")
+        actual = [row["check"] for row in payload["results"]
+                  if row["check"].startswith("b11-native-faults")]
+        if set(actual)!=expected or len(actual)!=len(expected):
+            return [("b11-native-faults:matrix", "ERROR", "missing, duplicate or unexpected B11 fault control")]
+        return []
+
     return Step("legacy-native-controls",
-                "B7, B9 and B10 compiled defects, B9/B10 OpenMP layouts, "
+                "B7, B9, B10 and B11 compiled defects, B9/B10 OpenMP layouts, "
                 "and B10 restart from a pinned schema-5 writer",
                 [["python3", "-B", "srcSEP/test/run_legacy_native_controls.py",
                   "--amps", "./amps", "--build-revision", source_revision(),
                   "--output-dir", str(report), "--jobs", "4"]],
-                reader=reader_campaign_json(report / "summary.json", expected=None),
+                reader=reader_campaign_json(report / "summary.json", expected=None, extra=b11_faults),
                 runner="srcSEP/test/run_legacy_native_controls.py",
                 long=True, extended=True, env={"OMP_NUM_THREADS": "1"})
 
@@ -2314,17 +2356,18 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
         # Native B6-B9 matrices. Their B<N>N01 descriptors are Extended and
         # need these runners' fixtures: run-tests below reports them as SKIP.
         *stage_native_steps(out),
-        # FWE22 (Phase A4 finite-weight ensemble, over an hour per layout) is
-        # excluded here: the long routine runs it in every A4 layout through
-        # the MakefileTest/Table blocks SEP--A4-FWE22--*. run_tests.py refuses
+        # FWE22, FWE26, FWE27 and FWE30 are scheduled qualification ensembles. Their
+        # same-build predecessors, frozen inputs and full stochastic sample
+        # sizes are supplied by the long-job runners. run_tests.py refuses
         # to exclude a Routine ID, so this cannot drop a nightly gate.
         Step("run-tests",
              "srcSEP/test/run_tests.py --all against the new executable: every "
              "test in the linked registry plus the CV/IV/XM/OV/EV validation "
              "cases, each in an isolated process (does not rebuild AMPS); "
-             "FWE22 runs in the long routine instead",
+             "FWE22, FWE26, FWE27 and FWE30 run as long qualification jobs",
              [["python3", "srcSEP/test/run_tests.py", "--amps", "./amps", "--all",
-               "--exclude", "FWE22", "--output-dir", str(run_tests)]],
+               "--exclude", "FWE22", "--exclude", "FWE26", "--exclude", "FWE27",
+               "--exclude", "FWE30", "--output-dir", str(run_tests)]],
              reader=reader_srcsep_run_tests(run_tests),
              runner="srcSEP/test/run_tests.py", namespace="srcsep-registry"),
         Step("pd-mover",
@@ -2340,6 +2383,13 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
         # Weekly long routine only (runners.long.json, --only): six extra
         # native builds for compiled defects and the OpenMP worker layouts.
         legacy_native_controls_step(out),
+        Step("a5-g4-native-weekly", "FWE27 full ensembles and controls on one and two MPI ranks",
+             [["python3", "-B", "srcSEP/test/run_fwe27_weekly_native.py", "--amps", "./amps",
+               "--build-revision", source_revision(),
+               "--source", str(out / "a5-g4-chronology"), "--output", str(out / "a5-g4-native-weekly")]],
+             reader=reader_required_verdict_lines((
+                 ("A5:g4-native-replay", r"FWE27: 22 scientific CSVs identical across 5 rank/build outputs$", 1),)),
+             runner="srcSEP/test/run_fwe27_weekly_native.py", long=True, extended=True),
         b11_weekly_step(out),
         b12_weekly_reference_step(out),
         b12_readiness_step(out, "weekly", source_revision()),

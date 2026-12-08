@@ -7,6 +7,10 @@ layouts. A6 implements and qualifies one native transaction. The coupled
 WAVE_EVOLUTION step 6, the full CP05 scientific gate and the four-spectrum
 IV06-equivalent are follow-on qualification work under the parent roadmap.
 
+The [implementation and closure proposal](A6_IMPLEMENTATION_CLOSURE_PROPOSAL.md)
+maps the remaining packages to the native code and specifies a candidate
+deck, review decisions, failure cases and qualification evidence.
+
 ## 1. Scope and entry gate
 
 | Item | Governing contract |
@@ -48,7 +52,7 @@ that milestone and the independent fixture freeze.
 | `NativeStateOwner` in [polarized_wave_native_adapter.h](../../polarized_wave_native_adapter.h) and `PrepareEvolutionCandidate` in [sep_polarized_wave_state.h](../../util/sep_polarized_wave_state.h) | Canonical four arrays, validated grid/owner identity, native diagnostic staging and quiescent readiness | Extend the initialization/restore prepare seam for live evolution. Bind the exact target geometry and expected old owner. |
 | `PrepareInterval`, `CaptureInitialReservoir` and `BeginExternalAccount` in [sep_polarized_wkb_transport.h](../../util/sep_polarized_wkb_transport.h) | Existing donor, fixed-band remap, magnetic/action receipts and exact accounts | The current stage rejects rotating B and contracts an integrated gradient with one fixed direction. Curved cap integrals and time-resolved rotations need independent tests before native admission. |
 | `ParticleContext`, `LoadParticle`, `AdvanceAlongFieldLine`, `CommitAndAttach` in [transport_common.h](../../transport_common.h) and [FTE-Dmumu](../../focused_transport_dmumu.cpp) | Stable particle identity, field-line encoding, native mover dispatch and the focused core's frozen-background phase advance and trapezoidal displacement | The wrapper samples the departure position, uses chord focusing and reads live geometry and snapshot limits. The core queries only pitch diffusion at its predicted midpoint and silently folds overshoots from its deterministic pitch predictor and corrector. Add staged midpoint provider/metric queries, staged step limits and a strict deterministic pitch policy. Separate candidate preparation from PIC writes, relinking and deletion. The finite-wave engine owns resonant scattering on this path. |
-| Host [main_lib.cpp](../../main_lib.cpp) and [physics_checkpoint.cpp](../../physics_checkpoint.cpp) | Shared `amps_time_step()` entry point, physical window and checkpoint collective staging | The ordinary host currently runs `PIC::TimeStep()` before geometry and turbulence updates. It may already mutate particles, time and sampling. The current checkpoint rejects live four-spectrum ownership. Both paths need an enclosing transaction. |
+| Standalone driver [main.cpp](../../main.cpp), host [main_lib.cpp](../../main_lib.cpp) and [physics_checkpoint.cpp](../../physics_checkpoint.cpp) | Standalone iteration, shared `amps_time_step()` entry point, physical window and checkpoint collective staging | The standalone SWCME publisher and streaming reset run before the common step. Derived wave datum writes and spectral output follow it. The host updates native caches before `PIC::TimeStep()`. Guard all of these paths at the iteration boundary. Live four-spectrum persistence needs a separately discriminated image and an explicit write-and-continue driver policy. |
 
 ## 3. A6.1 native provider and geometry admission
 
@@ -111,6 +115,12 @@ of each collision substep holds native coordinates. Recheck the claim
 against actual cut positions. If the proposed deck fails this inequality,
 revise its window or initial support before scoring, or review a separate
 absorbing-cap account with a crossing-time, energy and population oracle.
+For the first deck use the universal bound `v_rel,max=c+U₀`.
+This covers all reachable particle speeds regardless of the event count.
+Any tighter certificate needs an independent proof over permitted
+collision histories, for example a verified upper bound on event count
+and energy gain. The initial-speed-only control uses a clearance between
+the initial-speed reach and the universal reach and rejects in preflight.
 The provider's 0.30–1.20 AU coverage is checked independently as the
 caps move. The approximately 1.17 AU length between those equatorial
 radii is an illustration. Even half that length takes only about 106,
@@ -496,13 +506,23 @@ next interval.
 
 ### 5.3 One host transaction
 
-Factor the common host step before the existing mutating `PIC::TimeStep()`
-branch. Stage the departure sampling contribution and any scheduled
-output receipt, source/window checks, counter and cadence changes with
-the candidate. Dispatch only candidate-producing operations on this path.
-Legacy movers, wave writers and population control use their existing path.
-Native integration tests must enter through the real host entry point
-with an explicit admitted configuration.
+Select A6 at standalone iteration entry before the existing SWCME
+pre-publication and streaming reset. The admitted route calls the real
+`amps_time_step()` entry and dispatches the native candidate before any
+host write, including the lazy caches. Stage Stage 12 publication, the
+departure sampling contribution, scheduled output receipts, source/window
+checks and counter/cadence changes with the candidate. Derived wave datums
+join the commit. Standalone output uses the same immutable committed image.
+Use typed collective failures and bypass the legacy provider profiler and
+post-step wave datum writer in the admitted route. Native integration
+tests enter through the full standalone iteration with an admitted
+configuration, including a compiled control that invokes the old
+pre-step publisher and is detected by the guard or entry-to-rejection
+readback. Run that control at `niter=9` in a separate ten-step fixture with
+12 s steps, so the old profile output is due within the certified 120 s
+window. Check the attempted call, committed image and `sw_profile_10.dat`.
+[Standalone driver](../../main.cpp:1335) · [Old output cadence](../../main.cpp:94)
+· [Native entry](../../main_lib.cpp:1316)
 
 | Order | Required action |
 |---|---|
@@ -543,8 +563,12 @@ R_discard    = 2 sum (B_hi + B_lo - ProjectBudget(B)) over reseeded bins
 R_migration  = K_out - K_in per cell for internal migration
 ```
 
-Use paired internal migration receipts with explicit frame bookkeeping.
-For the whole tube, interior receipts cancel in the declared representation.
+Score the displayed balance for the whole material tube. At each physical
+cell, check the kinetic-energy receipts `K_out−K_in` for signed migration,
+including both ranks' sides of any partition face. Pair by stable particle
+ID and cut in the same frame. The matched internal receipts give
+`R_migration=0` in the whole-tube balance. Retain the per-cell/rank evidence
+to detect a missing, duplicated or misrouted receipt.
 Derive `R_particle,material` independently from the declared material
 step and frame convention. Independently decode the native encoded
 transfer to detect an unrepresentable debit or phase change. Propagate
@@ -638,10 +662,13 @@ helicities, clocks or accounts from legacy aggregate arrays.
 Only quiescent committed steps are eligible. Fresh-process resume uses the
 same prepare and collective readiness path as ordinary loading, validates
 actual decoded positions, seed/state, conservation and lineage, and
-publishes once. Compare a fresh uninterrupted run to a separate
-write/resume process pair with identical supported ownership/layout.
-Require identical canonical final state and event trace. Keep any
-supported output continuation and portability rules explicit. If a
+publishes once. Add an explicit write-and-continue policy through the
+standalone driver's checkpoint cut. The existing save-and-stop policy
+remains available to its callers. Compare uninterrupted, write-and-continue
+and resumed processes with identical supported ownership/layout. Verify the
+writer's cut state, continued state and next random draw and require
+identical canonical final state and event trace. Keep any supported output
+continuation and portability rules explicit. If a
 layout change is outside the approved scope, request it in a rejection
 test before native state is touched.
 
@@ -649,11 +676,11 @@ test before native state is touched.
 
 | Task | Implementation and decision gate |
 |---|---|
-| A6.0 Entry and baseline | Close A5, review A6 and freeze the software/fixture scope. Inventory actual native writes and checkpoints through the host call, including sampling, callbacks, legacy diagnostics, clock update, particle deletion and lazy geometry state. Archive source and native predecessor reports. |
+| A6.0 Entry and baseline | Close A5, review A6 and freeze the software/fixture scope. Inventory the complete standalone iteration and relevant startup/resume paths, including provider pre-publication, accumulator reset, host caches, particle changes, post-step derived wave datums, output and the standalone checkpoint cut. Archive source and native predecessor reports. |
 | A6.1 Stage 12 native admission | Bind the exact provider, add checked canonical-radius sampling and trajectory preparation, verify swept coverage and deformation, then pass isolated native admission with actual field-line readback. Keep coupled admission closed. |
 | A6.2 Rotating WKB | Extend prepared geometry/quadrature and WKB adapter, pass independent smooth characteristic, flux/GCL and signed account checks. Include both polarities. Establish the order and error allocation before the coupled fixture runs. |
 | A6.3 Native particle bridge | Factor the actual FTE-Dmumu and PIC staging seams. Bind one candidate view per material half-step. Verify staged limits, strict pitch retry, smooth focusing, midpoint metric, native label encoding, separate temporal and geometry errors, cooling-on and zero diffusion draws. Implement stable private material-cut migration and typed rejection paths. |
-| A6.4 Joined chronology | Reuse the closed A5 engine and order, with candidate-only APIs at every half-step and cut. Verify trace, move/rebase, pause/refill and due transitions on the native image. Require the frozen cap-window certificate for the scored deck. |
+| A6.4 Joined chronology | Reuse the closed A5 engine and order, with candidate-only APIs at every half-step and cut. Verify trace, move/rebase, pause/refill and due transitions on the native image. Require the frozen cap-window certificate for the scored deck. A changed extraction input makes its affected full FWE22/FWE26/FWE30 replays due under the predecessor and D12 rules. |
 | A6.5 Atomic host commit | Join immutable provider, geometry, particle, wave, ledgers, sampling and clock in the real host path. Plant failpoints and run the all-rank rollback and success tests. |
 | A6.6 Signed accounts | Freeze and test operand-derived bounds, phase encoding, discrete/physical separation of work and receipts, and the claimed frame mapping. |
 | A6.7 Live checkpoint | Implement and test exact encoding, native readiness, critical corruption and independent-process continuation for the approved scope. |
@@ -679,11 +706,11 @@ thresholds and a process verdict.
 | Rotating WKB | High-precision radial/azimuthal characteristic reference, exact parcel and cap integrals, physical stationary/ALE controls and spatial/time refinement. Match reservoir conditions. Compare signed face/pressure terms, on-grid energies, exact external totals and the remapped branch pair under polarity reversal. Freeze tolerances from independent refinement and short-step arithmetic checks. | Freeze `b`, use an Eulerian U flux on material faces, switch a branch sign, add inflow to the empty-reservoir fixture, reuse departed energy after its crossing, drop one pressure-work face. |
 | Native FTE-Dmumu material step | Independent smooth integration, exact zero-convection limit and second-order refinement with one and multiple substeps. Require zero deterministic overshoots and folds in the smooth order fixture. In a separate forced-overshoot case require typed rejection, successful replay at smaller `h` and unchanged attempted state, RNG and receipts. Check both pitch endpoints, retry exhaustion and the actual staged provider/metric limits. | Start-time, start-position and endpoint-metric mutants produce first-order error in their corresponding witnesses. A chord-focusing mutant exposes geometry/vertex error. Silent pitch-fold and live-limit mutants fail the named guards. Exercise cooling-off rejection, omitted focusing or strain, double U advection and extra diffusion draws. |
 | Native label encoding | Check actual segment ID, binary64 coordinate, decoded label and endpoint chord position against independently computed values. Include nonuniform labels, an exact internal vertex, values on both sides, the terminal cap and a fraction whose encoded index rounds across a vertex. Refine chord geometry separately against the smooth curve at the same label. | Decode into a wrong segment, construct the Cartesian cache from the unstored fraction, round onto the next segment silently or treat physical length in meters as a segment fraction. |
-| Shared frame and window | Two streaming signs in moving plasma test material evolution and the event hazard against one reviewed frame/time convention. Independently check the cap-window inequality using reachable phases and moving geometry. A deliberately shortened cap margin fails preflight. | Apply the conversion to one operator alone, use the HCI counter delta as an unreviewed plasma interval, or certify a cap window using only the initial speeds. |
+| Shared frame and window | Two signed pitches in the outward Stage 12 field test material increments and elapsed collision deadlines against one reviewed frame/time convention. Freeze numerical bounds below the independently predicted one-operator clock error. Independently check the cap-window inequality using the declared `c+U₀` speed bound and moving geometry. | Apply the conversion to one operator alone, use a host step ordinal increment as physical elapsed seconds, or certify a cap window using only the initial speeds. The initial-speed-only control has a clearance between the initial and universal reaches. |
 | Joined collision and migration | Same named A5 replay cases under native staging plus a two-cell cross-rank material-cut witness. Compare stable marks/indices/reader keys exactly, independent numeric rates/deadlines to frozen bounds, actual energy/debits and destination clock. Exercise due/paused/refill and exact cuts. | Stale destination read, extra RNG draw, stale waiting rate, both cells debit one event, early or repeated cutoff firing. |
 | All-rank atomic rejection | Hash and independently decode the full committed state before and after rank-local candidate failures. Test each state group with a nontrivial preceding staged edit. Compare physical time, decoded particles, attachments, geometry, owner, caches, RNG, wave and account bits. Next valid step from the surviving state matches a clean replay. | Fail a non-root rank after migration or after a staged collision, inject bad allocation/readback before readiness, mutate a buffer token, reject exterior cap or unsupported action request. A typed finite-wave `Unresolved` stops with no new committed generation. |
 | Live persistence | Separate-process write/resume compared to uninterrupted execution, with unequal helicities, nontrivial exact account limbs and an active plus paused/due clock case. Compare native decode and final canonical bytes/trace. Exercise guard on pending state and checkpoint corruption with a valid outer checksum. | Omit budget tail, coalesce L/R bins, rebuild age from host counter, swap phase in stream key, drop reservoir origin or an account limb, load unsupported ownership. |
-| Host and predecessor compatibility | Real `amps_time_step()` path, owner selected once, actual test exit codes and canonical rank digests. Compare existing A1–A5 frozen science metrics and exact artifacts with a clean predecessor. Run related RADIUSN, WKB, MTG, PNW, HOST, CP05C/F, PCLI and Track B regressions supported by the pinned build. | Harness bypasses host entry, legacy writer runs alongside new path, source callback unexpectedly runs, altered configuration silently selects wrong owner, missing required shard or callback passes. |
+| Host and predecessor compatibility | Real standalone iteration and `amps_time_step()` path, owner selected once, actual test exit codes and canonical rank digests. Compare existing A1–A5 frozen science metrics and exact artifacts with a clean predecessor. Run affected qualification replays and the related RADIUSN, WKB, MTG, PNW, HOST, CP05C/F, PCLI and Track B regressions supported by the pinned build. | Harness bypasses the standalone envelope or host entry, old pre-step publisher runs in the admitted mode, a legacy writer or source runs alongside the candidate, or missing required evidence passes. |
 
 Use typed component verdicts. An evaluated assertion outside its reviewed
 allowance is FAIL. Missing hashes, active unsupported profile, unavailable
@@ -705,9 +732,16 @@ canonical physical fields across approved layouts with exact keys/event
 order and exact state wherever guaranteed. Any floating allowance for
 cross-layout values must be derived and frozen before running.
 
-Keep deterministic transaction, corruption and finite-window tests
-bounded for nightly. Put expensive convergence, performance and scientific
-ensembles in scheduled qualification jobs with pinned input manifests.
+On 7 December the owner approved a five-minute incremental wall-time
+allowance for A6 within the existing loaded SEP nightly limit, and weekly
+placement for the full A6 qualification. Use bounded deterministic nightly
+smoke selectable through the CLI or runtime configuration of the standard
+SEP runner's `./amps`. Reuse that build for both MPI layouts. Verify the
+applied A6 mode and executable identity. Measure the increment to the
+shared build and the aggregate startup, I/O and scoring costs. Put any
+A6-specific build-time configuration or separate build in weekly, along
+with full corruption, convergence, performance
+and scientific cases in scheduled qualification jobs with pinned manifests.
 Measure setup, communication, solver, per-rank and total elapsed time with
 the real native entry point. D12's A5 scheduling remains separate.
 A6 proposes no runtime for an unmeasured solver and no reduction of
@@ -734,6 +768,7 @@ require their own tests following A6.
 | Physical validity envelope | Review and freeze the first native fixture's weak-turbulence, dispersion, resonance support and MHD-order limits. Use the existing amplitude and warm-plasma studies as evidence for that review. This is a gate for admitting the chosen deck and for any production claim. |
 | Frame, clock and ledger order | Approve one order for both material and collision operators. The proposed shared Galilean clock requires pre-frozen hazard, streaming and phase error bounds over the admitted domain. A higher-order choice requires the consistent rate, gyrophase, velocity and energy/work mappings in §6.1. Approve the common-frame control volume separately from the local pseudomomentum audit. |
 | First supported layout and restart scope | Proposed fixed-topology standalone one/two MPI ranks with an OpenMP comparison and same-layout fresh-process restart. Decide whether to include changed-layout restart or a coupled SWMF host as part of A6. The SWMF field-line, standard BATSRUS import and provider-radius contracts govern any later such path. |
+| Nightly and weekly placement | **User selected on 2026-12-07.** A6 adds at most five loaded nightly wall minutes across all nightly layouts under the existing SEP limit. Full A6 qualification runs weekly. A5's separate 15-minute gate uses full FWE27 weekly and bounded deterministic FWE27-related coverage nightly. |
 
 The approval record must pin the exact deck/reference revision and the
 suite's accepted tolerances. A gap in physical coverage, unsupported frame
