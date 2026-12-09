@@ -10280,8 +10280,9 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
         void Init(double* xmin,double* xmax,double (*localResuestedResolutionFunction)(double*));
         // Uniform periodic lattice with a power-of-two physical leaf count
         // per axis. The octree includes a half-period of image leaves on
-        // each side. Intended for fixed uniform boxes without AMR, with
-        // dyadic coordinates whose leaf bounds and translations are exact.
+        // each side. Use dyadic coordinates and congruent real/image
+        // leaves. A fixed refinement may split a physical leaf and all
+        // of its images before constructing the periodic pair table.
         void InitUniformBox(double* xmin,double* xmax,int blocksPerAxis);
 
         //processing 'corner' and 'center' node associated data vectors when perform syncronization

@@ -6,6 +6,9 @@
 #include "pic.h"
 #include "global.h"
 #include "PhotolyticReactions.h"
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+#include "ecsim/linked_particle_fields.h"
+#endif
 #if _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _MESH_DIMENSION_ == 3
 #include "ecsim/gauss_correction.h"
 #include "ecsim/insulating_body_charge.h"
@@ -557,6 +560,12 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
   auto FIELD_SOLVER_Task4 = [=] () {
     switch (_PIC_FIELD_SOLVER_MODE_) {
     case _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_:
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+      if (auto advance=FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::step) {
+        advance();
+        break;
+      }
+#endif
       FieldSolver::Electromagnetic::ECSIM::TimeStep();
       break;
     default:
@@ -591,6 +600,10 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
   //#if _CUDA_MODE_ == _OFF_ 
   FIELD_SOLVER_Task5();
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::step)
+    PIC::Mover::LinkedParticleFields::sample=nullptr;
+#endif
   //#else 
   //exit(__LINE__,__FILE__,"Error: not implemented");
   //#endif
@@ -670,6 +683,12 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 #endif
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
     PIC::FieldSolver::Electromagnetic::ECSIM::SurfaceLoss::PrintStepIfRequested();
+#endif
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+    if (FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::step) {
+      if (auto finish=FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::afterExchange) finish();
+      return;
+    }
 #endif
     PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix();
   };

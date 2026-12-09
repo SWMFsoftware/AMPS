@@ -2,6 +2,9 @@
 
 
 #include "pic.h"
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+#include "ecsim/linked_particle_fields.h"
+#endif
 #include "pic_sphere_contact.h"
 #include "ecsim/particle_weight_transport.h"
 #if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
@@ -21,6 +24,10 @@
 #undef _AVX_LAPENTA_MOVER_
 #define _AVX_LAPENTA_MOVER_  _OFF_
 #endif
+#endif
+
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && (_AVX_LAPENTA_MOVER_ != _OFF_ || _CUDA_MODE_ != _OFF_)
+#error The linked cochain particle sampler requires CPU scalar Lapenta2017
 #endif
 
 
@@ -1012,6 +1019,17 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
   int *LocalCellID,Length;
   double *Weight;
 
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && !defined(__CUDA_ARCH__)
+  // The experimental cochain and composite-nodal solvers supply their
+  // own E_mid and old B at xInit. The supplied electric sample uses the
+  // same row as the transpose current scatter. Sampling an observation
+  // field after an extra conversion to native nodes would break that
+  // work pairing. Continue with the ordinary rotation, drift, weight
+  // conversion and particle-list insertion below.
+  if (LinkedParticleFields::sample != nullptr) {
+    LinkedParticleFields::sample(ptr, xInit, E, B);
+  } else
+#endif
   switch (_PIC_FIELD_SOLVER_MODE_) {
   case _PIC_FIELD_SOLVER_MODE__OFF_:
     PIC::CPLR::InitInterpolationStencil(xInit,startNode);

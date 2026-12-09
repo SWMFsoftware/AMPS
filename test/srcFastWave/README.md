@@ -1,5 +1,7 @@
 # Fast-wave native regression and performance
 
+The [analytic cold-plasma fast-wave proposal](ANALYTIC_FAST_WAVE_PROPOSAL.md) specifies a separate three-solver comparison against a perpendicular traveling eigenmode, with independent phase-speed, polarization and damping measurements.
+
 Run from an idle AMPS root:
 
 ```sh
@@ -162,3 +164,117 @@ buffers. A missing write to midpoint Ey or Ez therefore fails before a
 field solve can overwrite it. Use the ordinary Table targets `fast-wave`,
 `fast-wave--legacy-ecsim` and `fast-wave__correction` for the evolved-field
 reference comparisons.
+
+## Optional full-orbit field-method comparison
+
+Configure a private scalar host build with
+`input/test/fast-wave-periodic-methods.input` to enable the
+runtime dispatch. Install using the same SPICE-free compiler and MPI
+configuration as the Table build. The same initialization, 60-step
+particle schedule and sampling are used. Start each method in a fresh
+run directory containing `PT/plots`. The runtime file contains just
+the method block.
+
+```bash
+./Config.pl -application=test/fast-wave-periodic-methods -amps-test=off \
+  -spice-path=nospice -spice-kernels=nospice -link-option=./share/lib/libSHARE.a
+make -j8 amps
+```
+
+```text
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+#end ecsim_method
+```
+
+```bash
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --ecsim-method method.in
+```
+
+Use `edge-face` for the compatible integral solver and `native` for
+the ordinary ECSIM advance. Omitting the method file also uses native.
+The usual Table regression uses its native build deck and stored
+references. Both experimental methods cache the field geometry and
+buffer addresses for a fixed ownership layout. Their application
+dispatch disables dynamic load redistribution, including the sampling
+break, and rejects an unexpected mesh change before using the cache.
+For the two experimental advances a compact receipt reports
+the achieved midpoint residual, Krylov iterations, field energy and
+particle work defects, global marker count and complex Fourier amplitude
+of the seeded (B_y). Compare these with the method-specific verification
+contracts in addition to running the application. The usual sampled
+point values are produced from the selected field state.
+[Algorithms and numerical scope](../../src/pic/ecsim/README.md#native-edgeface-and-composite-nodal-field-advances) ·
+[Periodic comparison and qualification](../../src/pic/ecsim/PERIODIC_EDGE_FACE_AND_COMPOSITE_NODAL_PROPOSAL.md)
+
+On the same binary, `--check-native-nodal-vacuum` checks the vacuum Schur
+coefficients and the magnetic Ampère RHS coefficients at every physical
+row against unit-impulse actions of the nodal method. It checks the
+actual periodic row assembly and terminates before the first step.
+`--check-native-nodal-loaded` adds an initial explicit-current
+comparison and two mass-response probes after giving both solvers the
+same uniform old magnetic field. The normal fast-wave runs retain the
+sinusoidal magnetic launch and measure particle count, field work and
+kinetic work after each exchange.
+
+## Cold analytic perpendicular fast wave
+
+The cold deck is `input/test/fast-wave-analytic.input`. It uses the
+periodic scalar method dispatch with 16 × 4 × 2 cells per block, so the
+physical box has cubic cells at all three grid levels. In a private
+configured tree, select this deck and rebuild the generated sources.
+
+```bash
+./Config.pl -application=test/fast-wave-analytic -amps-test=off \
+  -spice-path=nospice -spice-kernels=nospice -link-option=./share/lib/libSHARE.a
+make -j8 amps
+```
+
+After subsequent source edits, update the mtime of the selected deck in
+the private build root before rebuilding. AMPS keys generated-tree reuse
+on the input file and its mtime. Save a frozen executable for each
+campaign. Keep the method file in each run directory and use the same
+three-line method selection block as for the warm case.
+
+```bash
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" \
+  --analytic-fast-wave method.in 2 128 2 8 2 0 0
+```
+
+The seven arguments after `method.in` select physical blocks per axis
+(2, 4 or 8), steps per continuum period (128, 256 or 512), signed amplitude
+index (−2, −1, 0, 1 or 2, in units of `1.25e-5`), steps to advance, Gauss
+sites per dimension (2 or 4), tighter solve (0 or 1), and the omitted
+longitudinal-electric-field control (0 or 1). The linked scorer checks
+the expected launch, step count, particle count, discrete history,
+work defects and solver residual. It reads the `FW_ANALYTIC_RUN` and
+`FW_ANALYTIC` records from stdout. NumPy and SciPy are required.
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 -B test/srcFastWave/run_analytic_wave.py \
+  --exe "$AMPS_EXE" --output "$CAMPAIGN/smoke" --stage smoke --jobs 1
+OPENBLAS_NUM_THREADS=1 python3 -B test/srcFastWave/run_analytic_wave.py \
+  --exe "$AMPS_EXE" --output "$CAMPAIGN/launch-fault" --stage launch-fault --jobs 1
+```
+
+For a single existing stdout file, run
+`OPENBLAS_NUM_THREADS=1 python3 -B test/srcFastWave/oracle/score_analytic_wave.py run.log`.
+The campaign driver also provides the calibration, refinement and
+sensitivity matrices. Use the optional `--blocks` and `--method` selectors
+for resource sizing pilots. A smoke PASS establishes the short linked
+launch and measurement gates. The finest-point transfer, independent
+accuracy allowances and per-period convergence are required for formal
+wave qualification. See the [analytic case specification](ANALYTIC_FAST_WAVE_PROPOSAL.md).
+
+Use the scorer's `--self-test` to replay the analytic observer and
+transfer-rule faults. Use `--pair positive.log negative.log` to measure
+the largest signed-pair even component. The `--calibrate` mode takes
+four logs in order `full+ full- half+ half-` at the finest calibration
+point. It reports measured nonlinear corrections from the paired
+histories. Formal transfer also requires `--uncertainty budget.json`
+with the independently supported `M`, `u_M`, `u_L`, `u_even_full`
+and `u_even_half` entries. Optional `secondary` entries are keyed by
+the reported metric name and supply that metric's `M`, `u_M`, `u_L`
+and target `floor`. The scorer checks the raw factor-of-two window
+before qualifying any secondary allowance. The score records unresolved
+or missing budgets as SKIPPED.

@@ -1,6 +1,14 @@
 #include "pic.h"
 #include "ecsim/gc_center_halo.h"
 #include "ecsim/particle_weight_transport.h"
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+#include "ecsim/linked_particle_fields.h"
+#include "ecsim/periodic_field_keys.h"
+#include "ecsim/field_method_input.h"
+#include "ecsim/composite_nodal.h"
+#include "ecsim/compatible_field_gather.h"
+#include "ecsim/compatible_field_krylov.h"
+#endif
 #include "ecsim/gc_magnetization.h"
 #include "gyro/gc_implicit_response.h"
 #ifdef AMPS_GC_PERIODIC_MARKER_WITNESS
@@ -16,6 +24,7 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <string>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -33,6 +42,7 @@ constexpr int block_side = 4;
 constexpr double sentinel = -1024.0;
 constexpr bool periodic = _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_;
 double xmin[3]{0.0, 0.0, 0.0}, xmax[3]{side, side, side};
+bool periodicCrossing = false;
 int scratch_offset = -1;
 int corner_sentinel_offset=-1;
 
@@ -42,6 +52,7 @@ int AllocateCornerSentinel(int offset) {
 }
 
 bool amr_probe = false;
+bool uniform_fine = false;
 bool wall_probe = false;
 bool physical_smoke = false;
 
@@ -66,6 +77,7 @@ void SetPhysicalNormalization() {
 
 double Resolution(double* point) {
   if (wall_probe) return 1.05 * std::sqrt(3.0) * (xmax[1]-xmin[1])/side;
+  if (uniform_fine) return 0.525 * std::sqrt(3.0);
   if (amr_probe && std::max({point[0], point[1], point[2]}) < 2.0) return 0.525 * std::sqrt(3.0);
   return 1.05 * std::sqrt(3.0);
 }
@@ -307,13 +319,18 @@ void CheckMeshOnly(bool refined) {
   }
 }
 
+}  // namespace
+
 #include "linked_cochain_amr.h"
 #include "linked_cochain_particle_work.h"
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
 #include "linked_amr_particle_crossing.h"
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+#include "linked_cochain_crossing.h"
+#include "linked_nodal_crossing.h"
+#include "linked_field_method.h"
 #endif
-
-}  // namespace
+#endif
 
 int main(int argc, char** argv) {
   PIC::InitMPI();
@@ -323,6 +340,19 @@ int main(int argc, char** argv) {
   const bool cochain = particleWork || vacuum || mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
   const bool weightPeriodic = mode=="--periodic-weight-crossing";
   const bool crossing = weightPeriodic || mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
+  const bool runtimeMethod = argc==3 && std::string_view(argv[1])=="-i";
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+  const auto configuration = runtimeMethod ? LinkedFieldMethod::Read(argv[2]) : LinkedFieldMethod::Options{};
+  periodicCrossing = runtimeMethod && configuration.periodic;
+  if (periodicCrossing && configuration.method==PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native)
+    Fail("coupled AMR: use the production wave application for periodic native ECSIM");
+#else
+  if(runtimeMethod) Fail("AMR ECSIM runtime methods require the dedicated coupled crossing build");
+#endif
+  const bool coupled = mode=="--linked-coupled-coarse" || mode=="--linked-coupled-mixed" ||
+                       mode=="--linked-coupled-fine" || runtimeMethod;
+  if (coupled && (periodic!=periodicCrossing || si || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
+    Fail("coupled AMR: topology must match the NORM non-uniform mesh build");
   if(cochain && (periodic || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
     Fail("cochain AMR: expected bounded non-uniform mesh build");
   if(particleWork && si) Fail("cochain particle work: expected NORM build");
@@ -348,17 +378,17 @@ int main(int argc, char** argv) {
                    || (si && (field_fixture || wall_probe || amr_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
                           || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
-  if (argc != 1 && !production && !meshOnly && !cochain && !crossing && mode!="--workspace")
+  if (argc != 1 && !production && !meshOnly && !cochain && !crossing && !coupled && mode!="--workspace")
     Fail("unknown centre halo witness mode");
   if (si && production && !physical_smoke) Fail("SI build requires a physically scaled field fixture");
   if (physical_smoke) SetPhysicalNormalization();
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
   PIC::FieldSolver::Electromagnetic::ECSIM::Magnetization::KeepMagnetizationCurrent = production;
-  if (crossing)
+  if (crossing || coupled)
     PIC::ParticleBuffer::RequestDataStorage(LinkedAMRParticleCrossing::marker_id_offset,sizeof(unsigned),alignof(unsigned));
 #else
   if (production) Fail("production witness requires the S2_CENTRE compile-time switch");
-  if (crossing) Fail("AMR particle crossing requires the bounded S2_CENTRE fixture build");
+  if (crossing || coupled) Fail("AMR particle crossing requires the S2_CENTRE fixture build");
 #endif
   PIC::Init_BeforeParser();
   if (_BLOCK_CELLS_X_ != block_side || _BLOCK_CELLS_Y_ != block_side || _BLOCK_CELLS_Z_ != block_side) {
@@ -373,11 +403,44 @@ int main(int argc, char** argv) {
   if(cochain) amr_probe=mode=="--linked-cochain-amr" || mode=="--linked-vacuum-amr" ||
                        mode=="--linked-particle-work-amr";
   if(crossing) amr_probe=mode=="--amr-crossing-mixed";
+  if(coupled) {
+    amr_probe=mode=="--linked-coupled-mixed";
+    uniform_fine=mode=="--linked-coupled-fine";
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+    if (runtimeMethod) {
+      amr_probe=configuration.mesh==LinkedFieldMethod::Mesh::Mixed;
+      uniform_fine=configuration.mesh==LinkedFieldMethod::Mesh::Fine;
+    }
+#endif
+  }
   if(weightPeriodic) PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,2);
+  else if (periodicCrossing) {
+    std::fill_n(xmax,3,16.);
+    PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,uniform_fine ? 8 : 4);
+  }
   else if (periodic) PIC::BC::ExternalBoundary::Periodic::Init(xmin, xmax, Resolution);
   else PIC::Mesh::mesh->init(xmin, xmax, Resolution);
   if (PIC::ThisThread == 0) {
     PIC::Mesh::mesh->buildMesh();
+    if (periodicCrossing && amr_probe) {
+      // Refine one physical block and its seven images before allocating
+      // node buffers. The generic resolution callback samples outside a
+      // block as well and could tag adjacent blocks. Explicit cell-aligned
+      // splits give the same physical patch in each translated octant.
+      const bool dropImage=std::getenv("AMPS_PERIODIC_COARSE_IMAGE")!=nullptr;
+      for (unsigned image=0;image<8;++image) {
+        if (dropImage && image==7) continue;
+        double x[3];
+        for (int d=0;d<3;++d) x[d]=(image&(1u<<d)) ? 22. : 6.;
+        auto* patch=PIC::Mesh::mesh->findTreeNode(x);
+        if (!patch || patch->xmax[0]-patch->xmin[0]!=4. || !PIC::Mesh::mesh->splitTreeNode(patch))
+          Fail("coupled AMR: cannot refine the periodic patch and its images");
+      }
+      // buildMesh populated this list before the explicit splits. Refresh
+      // it on rank zero too. In particular, the initial block-local weight
+      // publication walks this list and must see every fine child.
+      PIC::Mesh::mesh->CreateBottomBranchNodeList(PIC::Mesh::mesh->rootTree);
+    }
     PIC::Mesh::mesh->saveMeshFile("center-halo.msh");
   }
   MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
@@ -405,6 +468,23 @@ int main(int argc, char** argv) {
   if (scratch_offset < 0) Fail("centre halo witness has no associated data scratch storage");
 
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (coupled) {
+    using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+    const auto method=runtimeMethod ? configuration.method : FieldMethod::EdgeFace;
+    if(!PIC::ThisThread) std::printf("FO_AMR_ECSIM_METHOD method=%s mesh=%s\n",
+          FieldMethodName(method),amr_probe ? "mixed" : uniform_fine ? "fine" : "coarse");
+    switch(method) {
+      case FieldMethod::Native: LinkedFieldMethod::RunNative(uniform_fine); break;
+      case FieldMethod::EdgeFace: LinkedCochainCrossing::Run(amr_probe,uniform_fine); break;
+      case FieldMethod::CompositeNodal: LinkedNodalCrossing::Run(amr_probe,uniform_fine); break;
+    }
+    MPI_Finalize();
+    return 0;
+  }
+#else
+  if (coupled) Fail("coupled AMR: requires the dedicated coupled build");
+#endif
   if (crossing) {
     if(weightPeriodic) LinkedAMRParticleCrossing::PeriodicRun();
     else LinkedAMRParticleCrossing::Run(amr_probe);

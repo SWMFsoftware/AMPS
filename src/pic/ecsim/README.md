@@ -20,6 +20,8 @@ The [full-orbit ECSIM improvement proposal](FULL_ORBIT_IMPROVEMENT_PROPOSAL.md)
 gives the candidate algorithms, independent tests and cluster qualification steps for
 sparse moving plasma, magnetic fronts, Gauss correction and halo communication.
 
+The [periodic edge/face and composite-nodal proposal](PERIODIC_EDGE_FACE_AND_COMPOSITE_NODAL_PROPOSAL.md) covers periodic field and particle exchange, bounded regression tests, and the standard fast-wave application.
+
 ## 1. Discrete system (θ-scheme, default θ = ½)
 
 The field equations are solved in Gaussian form. With E on cell corners and B
@@ -1119,3 +1121,195 @@ The full-orbit development driver can record the native current and an independe
 ## Fixed-mesh full-orbit particle transport and bounded sphere pilots
 
 An opt-in Lapenta2017 transport policy preserves the represented particle number across a change in block base weight. The bounded sphere development driver also offers a least-squares charge correction constrained by each movable marker’s displacement and geometry. These options act at different points in the timestep. Transport converts the statistical correction after a physical push. The Gauss pilot proposes a separate displacement after particle exchange and checks its actual induced density change before commit. [Weight-transport settings](SETTINGS.md#conserving-marker-weight-on-a-fixed-refinement-hierarchy) · [Sphere pilot settings](SETTINGS.md#bounded-sphere-correction-direction-in-the-uniform-full-orbit-pilot)
+
+## Native, edge/face and composite-nodal field advances
+
+All three advance the collisionless electromagnetic full-orbit system
+using the semi-implicit velocity response. At the stored particle position
+$X^{n+1/2}$, let $H_p$ be the electric gather and $B_p^n$ the
+old magnetic field read by both the response and the mover. In Gaussian
+NORM units $c=1$. With $s=\Delta t/2$ and $a_p=s q_p/m_p$,
+
+$$
+\begin{aligned}
+A_p &= (I-a_p(\,\cdot\,\times B_p^n))^{-1},\\
+\bar v_p &= A_p(v_p^n+a_p H_p e_m),\\
+j_0 &= \sum_p H_p^T q_p W_p A_p v_p^n,\\
+K &= \sum_p H_p^T q_p W_p a_p A_p H_p .
+\end{aligned}
+$$
+
+Here $W_p$ is represented population, the species or block base
+weight times the individual correction. The marker velocity after the
+push is $2\bar v_p-v_p^n$. The Lapenta2017 mover drifts the particle by
+$\Delta t$ times that new velocity. A magnetic force is perpendicular
+to the midpoint velocity. Its rotation changes $K$ and the trajectory
+while supplying zero kinetic work. The integrated current $j_0+K e_m$
+exchanges work with the field through the same electric basis used in the
+force. It is a midpoint current at the stored half-step position. Exact
+local charge continuity requires a particle path integral paired with the
+chosen charge basis. The moment current above provides the work identity.
+[Lapenta, JCP 334, 349–366](https://doi.org/10.1016/j.jcp.2017.01.002)
+
+For the two experimental schemes, write $M_E$ and $M_B$ for the
+electric and magnetic metrics and $L$ for the discrete Faraday curl.
+Ampère uses the metric transpose $L^T M_B$. Eliminating
+$b_m=b^n-s L e_m$ gives one global linear system, including across a
+fixed refinement interface.
+
+```text
+(M_E + s² Lᵀ M_B L + 4π s K) e_m = M_E e^n + s Lᵀ M_B b^n − 4π s j_0
+E endpoint = 2 e_m − e^n
+B endpoint = b^n − Δt L e_m
+```
+
+The energy in the autonomous field is
+$((e^T M_E e)+(b^T M_B b))/(8\pi)$. In periodic vacuum the exact
+midpoint update preserves this norm. With particles the field energy
+changes by minus the particle work. If $r$ denotes left minus right
+in the midpoint Schur row, the signed defect contributed by the linear
+solve is $e_m^T r/(2\pi)$. Tests of the two original Maxwell updates
+also account for the rounding when their endpoints are stored. Small
+values in the field-energy ledger cannot substitute for checking those
+rows, the interpolation or the particle energy exchange.
+[Midpoint residual and history calculation](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md#vacuum-residual-and-history-criteria)
+
+### Native ECSIM
+
+Native stores pointwise E at corners and, in the default build, B at
+cell centres. The scalar default gathers E with corner CIC and B
+trilinearly from centres. The deposited response connects pairs of
+corners sharing a physical cell. Each pair receives a three-by-three
+rotation block from $K$, divided by the volume used to express the
+row as a current density. The deposit also forms the explicit current.
+The assembled native Maxwell system solves for the electric **increment**
+in solver units. The update recovers the work field and endpoint using the
+configured $\theta$, applies Faraday, and publishes the old and new
+fields through the existing buffer offsets. With midpoint and zero
+grad-div blend on a uniform periodic mesh, the compact vacuum curl-curl
+is the product of the averaged-corner curl and its transpose. The
+matched native/nodal comparison checks both constituent curl actions
+and the particle-loaded rows because equality of the curl-curl alone
+does not verify the magnetic RHS or the force. Native GMRES and its
+restarts are configured as described above. The fast-wave Table deck
+uses 200 iterations, zero extra restarts and a native relative target
+of $10^{-8}$ measured from the initial residual.
+[Native implementation](../pic_field_solver_ecsim.cpp) ·
+[Solver settings](SETTINGS.md)
+
+### Compatible edge/face solver
+
+Electric degrees of freedom are oriented line integrals and magnetic
+degrees of freedom are oriented face fluxes. Each direction of a leaf
+has quadratic interpolation nodes at 0, 1/2 and 1, and two linear
+basis functions with unit integral over their own half interval and
+zero integral over the other interval. Taking the tensor product with
+one such integral factor represents E. Two integral factors represent B.
+The Cartesian gather divides by the corresponding physical length or
+area. The ascending-axis orientation gives the xz faces a negative
+y normal.
+
+The signed incidence matrices implement differences of endpoint values,
+circulations around faces and boundary fluxes of volumes. Thus
+$CG=0$ and $DC=0$ for the vertex gradient $G$, face curl $C$
+and volume divergence $D$. A fine trace is reconstructed from the
+coarse polynomial using point values and **integrals** of the appropriate
+basis. The local restriction commutes with incidence, so these identities
+include hanging degrees. B initialized as the curl of an edge potential
+has discrete divergence zero. A torus also supports constant nonzero
+circulations and fluxes. These can be represented without a periodic
+scalar or vector potential.
+
+The electric and magnetic metrics use the consistent tensor Gram
+matrices, with physical scaling $h$ and $1/h$ respectively for
+a cubic leaf. The constrained global metric is a sum of
+$P_{\ell}^T M_{\ell} P_{\ell}$ over physical leaves. Each leaf is
+assembled on its owner. The verification implementation uses cached
+owner rows and replicated vectors summed across MPI ranks. The electric
+Gram matrix is positive definite and is not diagonally dominant. Its
+diagonal may precondition the linear iteration. A vacuum residual error
+certificate uses the dual Gram norm $\sqrt{r^T M_E^{-1}r}$ or a bound
+derived from a certified positive eigenvalue lower bound. These
+calculations use the actual mesh and retain the signs and physical sizes
+of the cochains.
+[Implementation and geometry](compatible_field.h) ·
+[Gram actions](compatible_field_metric.h) ·
+[Field reconstruction and transpose](compatible_field_gather.h) ·
+[Arnold, Falk and Winther, Acta Numerica 15](https://doi.org/10.1017/S0962492906210018) ·
+[Gerritsma, Edge Functions for Spectral Element Methods](https://doi.org/10.1007/978-3-642-15337-2_17)
+
+### Composite-nodal solver
+
+Three components of E live at each independent corner and three
+components of B at each physical leaf centre. The prolongation $P$
+expresses a hanging corner as coarse trilinear weights. The local curl
+$C$ uses the difference of the two face averages in each direction,
+each face average using four corners. Therefore $L=CP$. Its adjoint
+scatters leaf-centred magnetic operands to corners with the same weights,
+then folds hanging and periodic contributions. The electric metric is
+the diagonal sum of the contributions $V_{\ell}/8$ from every corner,
+weighted by the master trace. The magnetic metric contains one leaf
+volume per component. On a uniform periodic box the magnetic values
+used by the mover are formed by averaging the eight neighbouring
+centres at each corner, followed by CIC at the particle. A uniform
+guide is reproduced by both gathers. A varying B generally differs from
+the native centre-trilinear gather. At the mixed interface the current
+volume-weighted reconstruction reproduces constants. The bounded
+closure has one-sided support at outer walls. The optional affine
+projection corrects the centre weights by solving a three-by-three
+covariance system for each master. Its weights preserve both the
+constant and the first spatial moments in a local unwrapped chart.
+The periodic fixture checks those moments and a sinusoidal interpolation
+bound. A loaded resolved interface wave run must use the qualified
+projection in both the response and the mover.
+
+The transverse average multiplies each discrete derivative by a cosine
+factor for each of its two transverse axes. At Nyquist in two axes
+every component of the curl symbol vanishes. All three electric
+polarizations there are static in vacuum. The assembled uniform nodal
+operator has nullity $N^3+6N-2$ for even cubic periods and $N^3+2$
+for odd cubic periods. The mass term gives the midpoint system a
+positive electric metric even on those modes. The nodal vacuum solve
+uses symmetric volume scaling, equivalent to checking the residual
+$\lVert M_E^{-1/2}r\rVert_2$ on the original integrated equations.
+The independently recomputed residual is important at the small nodes
+of a refined mesh.
+[Nodal operator](composite_nodal.h) ·
+[Fourier and residual tests](PERIODIC_EDGE_FACE_AND_COMPOSITE_NODAL_PROPOSAL.md)
+
+### Boundary topology and selection
+
+The two experimental methods share the host Lapenta2017 mover. Periodic
+field keys reduce the anchor coordinate modulo the physical period and
+keep the unwrapped leaf geometry for local basis operations. The
+periodic images of a refined AMPS block receive the same refinement.
+Before transport or exchange, the pair table checks that translated
+image bounds and physical leaf level agree. Image blocks provide routing
+and halo data. The field rows and metrics integrate each physical leaf
+only once. Ordinary exchange followed by periodic particle exchange
+routes the marker to its real owner. That owner supplies the next
+response. The replicated verification approach limits the practical
+size of these test cases.
+
+The centre-halo verification driver's bounded input defaults to bounded
+topology. Its periodic deck accepts `topology = periodic-xyz` in the
+`amr_crossing: fixture` block alongside the chosen `ecsim_method:
+full_orbit` block. In the separate fast-wave comparison build choose
+the method with `--ecsim-method method.in`. That file contains just the
+method block. The ordinary fast-wave build keeps its native Table entry.
+The comparison build uses a right preconditioner obtained from the
+uniform periodic Maxwell operator. Translation by one physical cell
+diagonalizes its cell-to-cell action in Fourier space. Each wavevector
+still has coupled degrees within a cell. This gives a 3-by-3 nodal
+block or a 24-by-24 edge block. The edge/face preconditioner also
+includes the uniform isotropic particle response estimated from the
+loaded physical population. The exact nonuniform, magnetized response
+is evaluated by the matrix-vector product, and the original Schur
+residual sets the solve verdict.
+[Periodic block inverse](../../../test/srcFastWave/periodic_vacuum_inverse.h)
+
+Experimental fast-wave publishes point samples for legacy diagnostics
+while the force uses its original cochain or nodal state. Scope and
+reproduction commands are in the test guides.
+[AMR crossing guide](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md) ·
+[Fast-wave test guide](../../../test/srcFastWave/README.md)

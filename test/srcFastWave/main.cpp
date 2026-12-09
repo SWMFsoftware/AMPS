@@ -10,6 +10,10 @@
 
 #include "pic.h"
 #include "constants.h"
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+#include "analytic_wave.h"
+#include "periodic_fields.h"
+#endif
 
 #include <cerrno>
 #include <cstdio>
@@ -511,6 +515,26 @@ int main(int argc,char **argv) {
 
 
   PIC::InitMPI();
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  auto fieldMethod=PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native;
+  if (argc>1 && std::strcmp(argv[1],"--ecsim-method")==0) {
+    if (argc!=3) exit(__LINE__,__FILE__,"fast-wave: --ecsim-method requires exactly one input file");
+    fieldMethod=FastWaveFields::Select(argv[2]);
+  } else if (argc>1 && std::strcmp(argv[1],"--analytic-fast-wave")==0) {
+    FastWaveAnalytic::Require(argc==10,
+        "usage: --analytic-fast-wave method.in blocks steps_per_period amplitude_index steps sites_per_axis tight fault_ex");
+    fieldMethod=FastWaveFields::Select(argv[2]);
+    FastWaveAnalytic::Parse(argv);
+    std::fill_n(xmin,3,0.);
+    std::copy(FastWaveAnalytic::periods.begin(),FastWaveAnalytic::periods.end(),xmax);
+  }
+#else
+  if (argc>1 && (std::strcmp(argv[1],"--ecsim-method")==0 ||
+                 std::strcmp(argv[1],"--analytic-fast-wave")==0 ||
+                 std::strcmp(argv[1],"--check-native-nodal-vacuum")==0 ||
+                 std::strcmp(argv[1],"--check-native-nodal-loaded")==0))
+    exit(__LINE__,__FILE__,"fast-wave: use the periodic method comparison build");
+#endif
   PIC::Init_BeforeParser();
 
   
@@ -565,6 +589,11 @@ int main(int argc,char **argv) {
   sprintf(mesh,"amr.sig=%s.mesh.bin","test_mesh");
 
   PIC::Mesh::mesh->AllowBlockAllocation=false;
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (FastWaveAnalytic::active)
+    PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,FastWaveAnalytic::blocks);
+  else
+#endif
   if(_PIC_BC__PERIODIC_MODE_== _PIC_BC__PERIODIC_MODE_ON_){
   PIC::BC::ExternalBoundary::Periodic::Init(xmin,xmax,BulletLocalResolution);
   }else{
@@ -583,7 +612,10 @@ int main(int argc,char **argv) {
 
   FILE *fmesh=NULL;
 
-  fmesh=fopen(fullname.c_str(),"r");
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (!FastWaveAnalytic::active)
+#endif
+    fmesh=fopen(fullname.c_str(),"r");
 
   if (fmesh!=NULL) {
     fclose(fmesh);
@@ -640,6 +672,14 @@ int main(int argc,char **argv) {
 
   //set up the time step
   PIC::ParticleWeightTimeStep::LocalTimeStep=localTimeStep;
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (FastWaveAnalytic::active) {
+    FastWaveAnalytic::ConfigurePhysics();
+    PIC::ParticleWeightTimeStep::LocalTimeStep=[](int,FastWaveAnalytic::Node*) {
+      return FastWaveAnalytic::dt;
+    };
+  }
+#endif
   PIC::ParticleWeightTimeStep::initTimeStep();
 
   if (PIC::ThisThread==0) printf("test1\n");
@@ -657,10 +697,23 @@ int main(int argc,char **argv) {
   // PIC::ParticleWeightTimeStep::initParticleWeight_ConstantWeight(0);
   //PIC::ParticleWeightTimeStep::initParticleWeight_ConstantWeight(1);
   
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (!FastWaveAnalytic::active)
+#endif
+  {
   PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(0,1e-2*0.0795774715459477);
   PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(1,1e-2*0.0795774715459477);
+  }
 
   PIC::DomainBlockDecomposition::UpdateBlockTable();
+
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (FastWaveAnalytic::active) {
+    FastWaveFields::RunAnalytic(fieldMethod);
+    MPI_Finalize();
+    return EXIT_SUCCESS;
+  }
+#endif
 
   //solve the transport equation
   //set the initial conditions for the transport equation
@@ -721,6 +774,17 @@ int main(int argc,char **argv) {
       printf("After cleaning, LocalParticleNumber,GlobalParticleNumber,iThread:%d,%d,%d\n",LocalParticleNumber,GlobalParticleNumber,PIC::ThisThread);
 
       PrepopulateDomain();
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+      if (argc==2 && (std::strcmp(argv[1],"--check-native-nodal-vacuum")==0 ||
+                     std::strcmp(argv[1],"--check-native-nodal-loaded")==0)) {
+        FastWaveFields::Advance reference(
+            PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::CompositeNodal);
+        reference.CompareNativeRows(std::strcmp(argv[1],"--check-native-nodal-loaded")==0);
+        MPI_Finalize();
+        return 0;
+      }
+      FastWaveFields::Install(fieldMethod);
+#endif
 
       LocalParticleNumber=PIC::ParticleBuffer::GetAllPartNum();
       MPI_Allreduce(&LocalParticleNumber,&GlobalParticleNumber,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);

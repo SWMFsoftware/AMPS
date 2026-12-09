@@ -1,0 +1,7 @@
+#begin ecsim_method: full_orbit
+  method = edge-face
+#end ecsim_method
+
+#begin amr_crossing: fixture
+  mesh = coarse
+#end amr_crossing

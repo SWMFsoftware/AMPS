@@ -774,6 +774,67 @@ The revised magnetic sensor at $a/c=1/4$ passed the feedback check, all four wav
 
 All **26/26** existing four-rank field-solver Table targets passed on the final frozen production-source snapshot. The 81 comparison files were empty, including magnetic reconnection (scalar, OpenMP and AVX256), fast waves and all seven constant-field-boundary comparisons. The reference manifests matched before and after the run. [Field-solver results](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/regression/verified-results.tsv) · [Combined numerical report](../../../test_output/gc_pic/fo-local-implementation.O7wwWk3u/RESULTS.md)
 
+### Bounded self-consistent AMR crossing · 8 December 2026
+
+The coupled edge/face fixture uses the live AMPS mesh and invokes the
+scalar Lapenta2017 rotation, drift, weight conversion and exchange.
+On base `40b400e` with the fixture changes, **224/224 linked cases**
+passed across the three meshes, both timesteps and one/four ranks
+(1,344 pushes). All 80 weight-contrast
+comparisons matched bitwise on their own layout. There were
+72 and 72
+remote coarse–fine transfers in the two launch directions. The
+maximum true relative field residual was
+`2.498e-13` against `5e-13` with at most
+42 Arnoldi iterations. The maximum relative
+work error was `7.209e-16`. All 11 planted
+faults were detected. The independently replayed per-species leaf
+transport closed exactly, and all 20 exact same-trajectory cochain
+checks agreed. Five native prescribed-crossing records and two
+final-build nominal coupled records matched their archived data
+byte for byte.
+
+Both complete nightly field-solver families still need their paired
+pre/post regression. The periodic nodal comparison and resolved waves
+remain **SKIPPED**. The external reference build lacks an available
+pinned AMReX installation and executable in the inspected checkout.
+AMPS's linked verification build has no AMReX dependency.
+[Campaign, build, and replay evidence](../../../test_output/gc_pic/fo-amr-coupled.dn5k8hzl/README.md) ·
+[Test documentation](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md)
+
+### Runtime ECSIM method selection and bounded nodal smoke · 8 December 2026
+
+The dedicated bounded full-orbit driver accepts `native`, `edge-face`
+and `composite-nodal` in its own `.in` method block. All 19 positive
+MPI runs and three input refusals passed. The native omission/explicit
+controls and the archived edge/face controls matched byte for byte.
+Both nodal weight contrasts reproduced the equal-base run bitwise.
+Nine nodal histories passed the independent sparse reference with
+maximum field discrepancy 3.330e-14. The four-rank mixed driven arm
+included six remote refinement crossings. The first linked vacuum
+history failed its field comparison. Tightening the bounded prototype's
+internal solve target restored agreement under the original gate.
+AMPS was built without AMReX. Periodic comparison A, native-periodic
+comparison N, resolved waves and application exposure are pending.
+The independent score reproduced byte for byte with single-threaded
+BLAS. Offline full-history sizing on the coarse, mixed and fine bounded
+meshes supports the proposed $10^{-14}$ volume-weighted vacuum
+certificate with a direct reference. The weighted nodal GMRES stop
+at $9\times10^{-15}$ passed 12 linked vacuum runs covering all three
+meshes, both timesteps and one/four ranks. The largest independently
+certified residual was $3.74\times10^{-15}$, rounded upward. The largest
+field discrepancy used less than 1% of its gate. The linked zero-RHS and
+one-iteration controls and the scorer's threshold and corruption controls
+passed. Four edge/face runs and six loaded nodal runs reproduced archived
+receipts byte for byte. The edge/face history budget at its current
+tolerance is open. The linked particle-crossing evidence covers positive
+x at $\Delta t=1/8$. Its other directions, half-step launches and
+particle-coupling fault controls remain open. The nodal missing-transpose
+fault also remains open.
+[Integrated test proposal](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md#composite-nodal-verification-proposal) ·
+[Weighted vacuum campaign](../../../test_output/gc_pic/nodal-vacuum-linked.cZHh1tNJ/README.md) ·
+[Original method selection campaign](../../../test_output/gc_pic/fo-amr-three-methods.xB33LWeT/README.md)
+
 ## Independent verification of the Phase 2 snapshot
 
 The snapshot taken at `2026-12-01T01:07:37Z` on `6f3fb72` recorded **22 PASS and 2 FAIL** for the 24 four-rank nightly Table targets in `pic-field-solver`. The committed base passed 24/24. Re-scoring the retained diffs with the repository's nightly parser reproduced both counts. All 27 `src/pic` core suites were selected and recorded 25 PASS and 2 SKIP for the optional `native-field-line` capability. Fresh linked runs on the candidate passed GCV-24 (8/8 layouts) and GCV-04 NORM with the legacy pair (13 base and 9 sphere gates). The run report, source manifest, raw diffs and per-target scores are under `test_output/gc_pic/phase2-verification.20261201T0107Z/`.
@@ -2477,3 +2538,31 @@ The seed-101 spatial pair at fixed timestep and particle loading gave a signed r
 **7 December 2026, S1 exploratory decision-size screen.** The user chose fresh seeds 2801–2812 to preserve the formal decision cases. All 144 local AMPS runs and 288 numerical checks passed. Independent signed impact sums matched all 36 sphere responses. At the 16³ baseline and half timestep, 12 of 12 responses were positive. On 32³, nine were positive and three negative. The 32³ mean was +7.83 units versus +21.33 on 16³, where each unit is 1/4096 extensive NORM charge. The largest absolute mesh and timestep shifts were 51 and 5 units. The directional screen was inconclusive against the predeclared 11-of-12 rule. The conditional calibration and formal held-out decision remain pending. [Results and provenance](../../../test_output/gc_pic/fo-s1-prescreen.32oEwhUV/results.md)
 
 **7 December 2026, S1 sphere impact attribution.** The offline local analysis verified all 72 saved sphere traces on the 12 exploratory seeds and reproduced all 36 signed charge responses and all 24 paired refinement shifts. Eight geometry and attribution unit tests passed. Fine-grid seed 2803 was already reversed at time 5.5. Earlier non-grazing events with the matched survivor remaining farther than R/64 from the surface contributed −24 of its −25 charge-unit mesh shift. A stricter R/16 cutoff retained a −8-unit subtotal. Seeds 2802 and 2807 had more time-window or clearance dependence. No new AMPS launch was required, and the formal decision remains pending. [Per-seed contact and clearance analysis](../../../test_output/gc_pic/fo-s1-screen-impact.mEq3uKTI/README.md)
+
+### Periodic edge/face and composite-nodal ECSIM · 9 December 2026
+
+The experimental scalar NORM field solvers now share reusable cochain
+and nodal operators across the bounded fixture, periodic crossing driver
+and optional fast-wave build. Periodic assembly uses physical leaf
+owners and the congruent-image mesh check. The ordinary native path is
+the default. The initial refined-periodic transport replay found a stale
+leaf list following the explicit splits. Refreshing that list before
+weight initialization allowed all 96 driven comparison cases to pass.
+
+The bounded regression, all 16 periodic vacuum cases, all six periodic
+fault controls and the unequal-weight patch checks passed. The native
+fast-wave Table target passed its three comparison files and reproduced
+all six sampled files byte for byte. On the fast-wave mesh the linked
+native and composite-nodal vacuum and magnetic Ampère rows agreed
+exactly on one and four ranks. With identical old B, the initial current
+and two particle-response actions agreed within 1.67e-16. The affine
+magnetic variant passed four linked seam and patch cases. Both optional
+fast-wave advances completed 60 steps on four ranks with 783,360 markers
+and passed the residual and work checks. The final runs held their MPI
+ownership fixed through all sampling breaks. The native periodic,
+nonuniform periodic and bounded constant-field Table targets also passed. The final sampled first-mode
+magnetic amplitude differed from native by +12.42% for edge/face and
+−0.11% for composite nodal. The application record and the remaining
+verification scope are in
+[the campaign](../../../test_output/gc_pic/periodic-ecsim.d5Fp9aWu/README.md).
+[Algorithms and numerics](../ecsim/README.md#native-edgeface-and-composite-nodal-field-advances)

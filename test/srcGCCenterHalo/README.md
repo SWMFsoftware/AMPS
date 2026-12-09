@@ -432,3 +432,15 @@ species base weights, real MPI and periodic crossings, controls for newborns
 and a native first-deposit check. The card gives the deck/API selections,
 separate build commands, launcher and acceptance bounds.
 [Owner-published weight transport](HALO_WORKSPACE.md#owner-published-weight-transport-on-the-fixed-amr-hierarchy)
+
+### Self-consistent fixed-interface crossing
+
+The dedicated host full-orbit fixture couples its edge/face field solve
+to the actual AMPS particle lists, weight transport and exchange.
+See the [coupled equations and campaign commands](COUPLED_AMR_CROSSING.md).
+The same fixture supports runtime method selection. The
+[composite nodal test plan](COUPLED_AMR_CROSSING.md#composite-nodal-verification-proposal)
+records the bounded checks and the criteria for the nodal method.
+Build the periodic configuration and follow the
+[triply periodic crossing commands](COUPLED_AMR_CROSSING.md#run-the-triply-periodic-crossing-fixtures)
+for the corresponding vacuum, particle and image-refusal checks.

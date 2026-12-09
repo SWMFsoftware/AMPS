@@ -200,3 +200,76 @@ raw reports in `core-validation/`, `core-validation-retry/` or
 new cases and unchanged nonpasses. `reconcile_validation.py` checks all prior
 identities, all prior PASS states, all new PASS states, the exact existing
 FAIL/ERROR identities and physical source hashes before writing the report.
+
+## Cold analytic fast-wave implementation — 2026-12-09
+
+The dedicated `fast-wave-analytic` deck and application selector load the
+cold perpendicular X mode through native ECSIM, edge/face ECSIM and
+composite nodal. The fixture derives its guide field and statistical
+weight from the actual NORM charge and mass, preserves marker labels across
+MPI exchange, and records the first Fourier harmonics of the field DOFs and
+particle-site velocities. The optional edge/face basis uses physical tick
+lengths for both Gram matrices and gathers. The native row audit reads the
+returned unknown and assembles its residual with extended-precision products
+against the actual rows. The optional methods record a fresh Schur residual.
+
+The final coarse eight-step matrix passes **18/18** on one and four ranks
+using both signs and a zero launch. All three omitted-longitudinal-E controls
+stop at the startup Gauss check. All fifteen offline observer and transfer controls pass.
+The work fault is applied to a copy of each method's actual magnetic DOFs.
+The native and composite-nodal historical warm runs each reproduced all
+six of their archived files byte for byte. See the [campaign evidence](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/)
+and [running instructions](README.md#cold-analytic-perpendicular-fast-wave).
+
+All six four-period, four-rank coarse runs pass the discrete-history and
+energy checks. The full-window electric phase-speed errors at
+(h=1), 128 steps per period, are +0.13050% for native and composite
+nodal and −0.01987% for edge/face. The native and nodal electric carrier
+excursions are about 0.609%, consistent with reversible beating in the
+coarse discrete prediction. The proposal applies the 0.5% continuum
+excursion limit at the finest point. The edge/face excursion is about
+0.000522% on the coarse run.
+
+These development checks use the smoke ceilings. Formal cold-wave
+qualification also needs the fine-grid smoke results, the linked amplitude
+calibration and the independently propagated solver and measurement budgets.
+The primary and sensitivity matrices are defined in the campaign driver.
+See the [handoff](handoff.md) for the execution order.
+
+The four-rank native sizing run at $h=1/4$, $T/512$ passes eight
+steps, with a maximum independently contracted residual of
+$4.14\times10^{-13}$ and a peak wave-energy defect of
+$1.39\times10^{-12}$ of the initial wave field energy. It took 59 s
+including setup under concurrent local load and reported a maximum
+resident size of approximately 3.4 GiB in GNU time. After the first
+solve, the logged steps took roughly 4–5 s each. That timing implies
+about 2.3–2.8 hours per 2,048-step native trajectory at the measured
+load, before the optional-method and 64-site sizing results.
+[Native sizing output](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/finest-sizing/native-r4-b8-p512-a+2-s8-g2-t0-f0/score.json)
+
+All six native fine smoke arms at $T/128$ pass. The independent
+four-rank composite-nodal fine smoke also passes, with a maximum
+complex-history discrepancy of $7.83\times10^{-10}$ of the carrier.
+The rest of the fine layout/sign matrix and the optional-method runs at
+$T/512$ have separate logs.
+[Native fine smoke](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/final-smoke-fine/) · [Nodal fine smoke](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/fine-nodal-priority/score.json)
+
+The three four-rank eight-step sizing runs pass at the exact finest
+calibration point, $h=1/4$ and $T/512$. The edge/face maximum raw
+history discrepancy is $3.10\times10^{-7}$ of its carrier and its
+fresh Schur residual is below $9.90\times10^{-15}$. Under the measured
+local load, later edge/face steps took approximately 20–22 s each, or
+roughly 11–12.5 hours for one 2,048-step trajectory. The twelve finest
+amplitude-calibration trajectories and the independent accuracy budgets
+remain open. The 30 primary trajectories include six of the twelve
+finest calibration trajectories.
+[Finest sizing verdicts](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/finest-sizing/summary.json)
+
+All nine coarse support controls pass. They exercise the half-amplitude
+launch, 64-site quadrature and tenfold tighter solve separately for each
+method. The historical edge/face run completed 60 steps. Four of six
+output files match byte for byte. The final two files differ in 44
+printed rows in total by at most $1.0\times10^{-9}$ in any printed
+entry. The 60-step complex magnetic-mode history differs by at most
+$4.57\times10^{-16}$ in code units.
+[Support controls](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/support-smoke/summary.json) · [Warm edge/face comparison](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/warm-edge-face-differences.json)

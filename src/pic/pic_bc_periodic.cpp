@@ -657,14 +657,24 @@ void PIC::BC::ExternalBoundary::Periodic::InitBlockPairTable(bool RebuildBlockPa
     BlockPairTable[iPair].RealBlock = findCorrespondingRealBlock(BlockPairTable[iPair].GhostBlock);
     if (uniformPeriodicBlocksPerAxis) {
       const auto* ghost=BlockPairTable[iPair].GhostBlock;
-      const auto* real=BlockPairTable[iPair].RealBlock;
-      if (!real || real->IsGhostNodeFlag)
-        exit(__LINE__,__FILE__,"periodic uniform box: image has no physical partner");
+      auto* real=BlockPairTable[iPair].RealBlock;
+      // Fixed doubled-period meshes can include congruently refined
+      // images. Centre lookup alone can map a coarse image to a single
+      // fine leaf, but the subsequent copy is by local cell index.
+      if (!real || real->IsGhostNodeFlag || real->lastBranchFlag()!=_BOTTOM_BRANCH_TREE_)
+        exit(__LINE__,__FILE__,"periodic fixed box: image has no physical leaf partner");
+      bool congruent=ghost->RefinmentLevel==real->RefinmentLevel;
       for (int d=0;d<3;++d) {
         const double shift=ghost->xmin[d]>=xmaxOriginal[d] ? L[d] :
                            ghost->xmax[d]<=xminOriginal[d] ? -L[d] : 0.;
-        if (ghost->xmin[d]-shift!=real->xmin[d] || ghost->xmax[d]-shift!=real->xmax[d])
-          exit(__LINE__,__FILE__,"periodic uniform box: image and partner are not congruent");
+        congruent &= ghost->xmin[d]-shift==real->xmin[d] && ghost->xmax[d]-shift==real->xmax[d];
+      }
+      if (!congruent) {
+        if (PIC::ThisThread==0)
+          std::fprintf(stderr,"periodic fixed box: mismatched image origin=(%.17g,%.17g,%.17g) level=%d and real origin=(%.17g,%.17g,%.17g) level=%d\n",
+              ghost->xmin[0],ghost->xmin[1],ghost->xmin[2],ghost->RefinmentLevel,
+              real->xmin[0],real->xmin[1],real->xmin[2],real->RefinmentLevel);
+        exit(__LINE__,__FILE__,"periodic fixed box: image and partner are not congruent");
       }
     }
   }
