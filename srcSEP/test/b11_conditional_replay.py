@@ -210,7 +210,7 @@ def directional_control(training, evaluation):
     }
 
 
-def audit_clocks(artifacts, rank, deck, grid, shape, integrated, dt, audit):
+def audit_clocks(artifacts, rank, deck, grid, shape, integrated, dt, audit, *, frozen=False):
     """Join the native clock cuts and score pathwise work and bin payments.
 
     Local probability errors are measured separately from deterministic
@@ -225,9 +225,12 @@ def audit_clocks(artifacts, rank, deck, grid, shape, integrated, dt, audit):
     waves_by_cut = defaultdict(dict)
     for row in read(f"b9-native-bins-rank-{rank}.csv"):
         cut, index = int(row["interval"]), int(row["bin"])
-        if index in waves_by_cut[cut]:
-            raise ValueError("duplicate magnetic owner on replay cut")
-        waves_by_cut[cut][index] = (float(row["magnetic_j_before"]),float(row["magnetic_j_after"]))
+        before, after = float(row["magnetic_j_before"]), float(row["magnetic_j_after"])
+        if (index in waves_by_cut[cut] or not all(math.isfinite(w) and w >= 0 for w in (before, after))
+                or float(row.get("inactive_j_before", 0)) != 0
+                or float(row.get("inactive_j_after", 0)) != 0 or (frozen and before != after)):
+            raise ValueError("invalid or duplicate magnetic owner on replay cut")
+        waves_by_cut[cut][index] = before, after
     cuts = defaultdict(dict)
     owners = defaultdict(set)
     for row in read(f"b11-clocks-{rank}.csv"):
@@ -238,11 +241,15 @@ def audit_clocks(artifacts, rank, deck, grid, shape, integrated, dt, audit):
         cuts[cut][identity] = (float(row["primed_momentum"]), int(row["pitch_index"]),
                                float(row["pitch"]), float(row["weight"]), float(row["depth"]))
     expected_cuts = set(range(len(ledgers)+1))
-    if (set(cuts)!=expected_cuts or set(waves_by_cut)!=expected_cuts-{len(ledgers)}
+    if (not ledgers or set(cuts)!=expected_cuts or set(waves_by_cut)!=expected_cuts-{len(ledgers)}
+            or [int(row["interval"]) for row in ledgers] != list(range(len(ledgers)))
             or any(len(value)!=1 or next(iter(value))[1]!=10 for value in owners.values())
             or any(rows.keys()!=cuts[0].keys() for rows in cuts.values())
             or any(row[4]!=0 for row in cuts[0].values())):
         raise ValueError("incomplete clock, owner or initialization coverage")
+    generations = [next(iter(owners[cut]))[0] for cut in sorted(cuts)]
+    if generations[0] <= 0 or generations != sorted(generations):
+        raise ValueError("clock window has stale geometry generation")
 
     edges, integrals = grid(deck,128,32)
     fractions = integrals/integrals.sum()
@@ -253,6 +260,10 @@ def audit_clocks(artifacts, rank, deck, grid, shape, integrated, dt, audit):
     history = []
     for cut, ledger in enumerate(ledgers):
         owners_at_cut = waves_by_cut[cut]
+        expected_bins = {-1} if integrated else set(np.flatnonzero(integrals))
+        if owners_at_cut.keys() != expected_bins or (cut and any(
+                old != waves_by_cut[cut-1][j][1] for j, (old, _) in owners_at_cut.items())):
+            raise ValueError("incomplete or discontinuous active owner image")
         before = np.zeros(128)
         change = np.zeros(128)
         for index,(old,new) in owners_at_cut.items():
@@ -302,11 +313,16 @@ def audit_clocks(artifacts, rank, deck, grid, shape, integrated, dt, audit):
         if abs(raw-measured.sum())>3e-14 or abs(raw-(audit["work_history_j"][cut+1]-
                                               audit["work_history_j"][cut]))>3e-14:
             raise ArithmeticError("clock-state work differs from independent velocity or owner")
-        if np.any(change):
+        # An all-zero live write can be a dropped payment just as easily
+        # as genuine equilibrium. Score it against independent work.
+        if not frozen:
             payment = np.array([change[-1]]) if integrated else change
             bin_work = np.array([measured.sum()]) if integrated else measured
             if np.max(abs(bin_work+2*payment))>3e-14:
                 raise ArithmeticError("wrong committed magnetic owner payment")
+        holding = float(ledger["holding_total_j"])
+        if abs(holding - (float(measured.sum()) if frozen else 0.)) > 3e-14:
+            raise ArithmeticError("wrong holding reservoir payment")
         if cut==0:
             seed = np.array([owners_at_cut[-1][0]]) if integrated else before
             reserve_report = {"upper_withdrawal_j":reserve.tolist(), "seed_j":seed.tolist(),

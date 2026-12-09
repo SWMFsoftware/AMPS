@@ -1,0 +1,48 @@
+{
+  "schema": "srcsep-b9-feedback-development-anchor-v1",
+  "scope": "development, no scored native feedback or refusal verdict",
+  "base_revision": "53dfd46a6e2e80f3482b9993909b8d5cdcd3caf7",
+  "integrated_forward_archive": {
+    "native_sizing_sha256": "245ddd5f7bfad4018f12b66c0950cccbb12ab4bdedbb2796732dc9143372efdc",
+    "shadow_sha256": "085eed4d4533ab03f5558be18d0ae21d198626b1ae108ce29165c862dbcacff7",
+    "reduction_sha256": "a9b52cdf15f77c4f637a3c16ccc4576f9b2a2c38bdcbdbcb22f3a81d3b5b2529",
+    "joint_keys": 30,
+    "represented_markers_per_node": 60,
+    "window_s": 2400,
+    "sign_order": ["growth", "damping"],
+    "raw_live_sd_j": [0.017157760530547274, 0.01667156684075863],
+    "shadow_adjusted_live_sd_j": [0.0010999455633653463, 0.0013598878926082932],
+    "raw_agreement_within_weekly_cap": "infeasible in the observed design"
+  },
+  "native_smoke_and_two_direction_pilot": {
+    "executable_sha256": "0f5edca6f3b896e5964d68b0cda59f4f538a88bf2b6cb3e0ed745627d1e11ccf",
+    "smoke_report_sha256": "66c8f2f763fcad201164f31cf42e235f4dd545f8d5e7f4c8904657d7ffed8125",
+    "nominal_linked_passes": 81,
+    "compact_mesh_readback_sha256": "08d37fd63159c3dae4db790d359f375b37505ae71ef140c53bb60613b9fb527a",
+    "moment_summary_sha256": "b5c064138390d8d96fd1e5b9eebd3b5c3d52e16530f241a274be57af2382f7d8",
+    "maximum_relative_onset_difference": 0.00018647002106145675,
+    "sanitizer_report_sha256": "e9f001f7ef58ae9bf0a56e0d4cccc82164746bcf2acc06be6797122809f65f00",
+    "asan_ubsan_observer_passes": 16,
+    "pilot_native_sha256": "88ac7bab55ff277a7c004277c40619791abad077e3d98abd0a804a26c926e9e7",
+    "pilot_reduction_sha256": "fa1d769c24d11fc63ce03968716b4e69541b5270abae9a5da2a3ea2b17d37e9f",
+    "pilot_completed_arms": 16,
+    "pilot_representatives_per_node": 15,
+    "pilot_joint_keys_per_direction": 2,
+    "pilot_ideal_wave_budget_probability_upper_all_four_preparations": 3.010637930221466e-11
+  },
+  "resolved_forward_reference": {
+    "independent_pairs_per_sign": 16,
+    "represented_markers_per_node": 240,
+    "window_s": 2400,
+    "batch_s": 25,
+    "independent_wave_budget_refusals": 0,
+    "growth_receipt_sha256": "473eff6e965f8516f4763fd6d21423ab121707019de135b1c5f9ead400786ecf",
+    "damping_receipt_sha256": "47ba5eb8a3d17fbcb57e7140b8a8a746dbcdfc1a0e4db40d27c7af5256df6747",
+    "growth_refusal_projection_sha256": "9b33d97ef62137a0faf591ea6347a94c25a602f37eb73977430344bbc63740fb",
+    "damping_refusal_projection_sha256": "f4def973875259b31b7c910911077d0ea8a97c9c0e843c8226e81e43b2358123",
+    "growth_half_weight_sha256": "d3a958d363e5da1c4995dd81d481284486976fbe87957660df3921772e1f3877",
+    "damping_paired_reduction_sha256": "85c350f7220b2e5d816bee1f4c2b88f27580120704147163637796a86e886399",
+    "certified_batches_before_enclosure_fails": 1,
+    "limiting_resolved_bins_in_both_signs": [29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+  }
+}

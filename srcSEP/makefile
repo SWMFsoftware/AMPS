@@ -820,6 +820,7 @@ test-b9-legacy-exchange:
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/b9/audit_feedback_pilots.py --self-test
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/b9/test_resolved_growth_prefix.py
 	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/b9/test_resolved_window.py
+	OPENBLAS_NUM_THREADS=1 $(B11_PYTHON) -B test/test_b9_feedback_qualification.py
 
 test-b10-legacy-workflow:
 	@set -eu; out=$$(mktemp -d); trap 'rm -rf "$$out"' EXIT; \

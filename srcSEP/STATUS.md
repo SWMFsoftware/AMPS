@@ -1,6 +1,6 @@
 # srcSEP development status
 
-Last updated: **2026-12-07**. This file tracks the active implementation of
+Last updated: **2026-12-09**. This file tracks the active implementation of
 both DOCX plans and their corrective proposal. **The full development and
 validation program is not complete.** A passing software or isolated-physics
 test does not qualify an unimplemented production path.
@@ -15,6 +15,72 @@ the original requirements remain in
 [the validation plan](srcSEP_Physics_Validation_Campaign_Implementation_Plan.docx).
 
 ## Two-track model qualification, 4 December 2026
+
+**B9 integrated clock and resolved bias, 9 December.** The integrated
+preflight reproduced the cut-zero particle image within each of the four
+preparations across all 64 archived arms. The minimum fresh wait was
+`2.17e-16 s` against `6.94e-18 s` host-clock spacing. With independent
+finite-lattice random draws, the full-window clock-guard upper bound was
+`3.24e-5`. The ideal wave-budget upper bound was `1.76e-54`. The native
+propagation, rate and clock checks exercise the bound operands and detect
+removal of the carried-wait guard. The shared keyed generator still needs
+an event-specific probability bound or an empirical native refusal study.
+The 64-arm precision reduction also reproduced the published receipt byte
+for byte. [Clock preflight](../test_output/srcSEP/b9-integrated-clock-20261209/preflight-revised.json) ·
+[Precision replay](../test_output/srcSEP/b9-closure-parallel.3w6pZTv6/integrated-precision-replay.json)
+
+The resolved archive reduction reports raw and conditioned work by arm
+and cut, plus the live-minus-frozen contrast, the native innovation and
+the finite-marker difference from the deterministic target. On the
+600 m⁻³, 25 s deck, the forward 240-representative independent contrasts
+were shifted by +3.35 mJ for growth and +3.01 mJ for damping. The
+480-representative independent probes took about 209 s each in parallel.
+Their estimated shifts were +1.51 mJ and +0.16 mJ, with development
+half-widths of 5.93 and 5.73 mJ. The finite-marker estimate moved closer
+to the deterministic target while its uncertainty remained above the
+agreement allowance. The registered B9 source run passed 21/21 checks
+and the orchestrator passed 77 unit tests. Both powered verdicts remain open.
+[Forward growth diagnostic](../test_output/srcSEP/b9-resolved-closure.dRNXjjTF/b1-growth-240.json) ·
+[Forward damping diagnostic](../test_output/srcSEP/b9-resolved-closure.dRNXjjTF/b1-damping-240.json) ·
+[Finer-weight checks and reproduction](../test_output/srcSEP/b9-resolved-closure.dRNXjjTF/README.md) ·
+[Registered source results](../test_output/srcSEP/b9-closure-parallel.3w6pZTv6/registered-source/run_all_test.json)
+
+**B9 execution decision, 8 December.** The owner removed the B9
+qualification wall-clock cap. The scored and sizing drivers run through
+their declared keys by default. The weekly job reads persistent receipts.
+New native runs on the pinned observer build cover 64 integrated arms
+at 60 representatives across both propagation directions and 16
+backward resolved arms at 240 representatives. The independent
+precision and bias reductions follow their respective native runs.
+The scored campaign still requires the final statistical freeze and
+full-window refusal evidence. [Uncapped campaign](../test_output/srcSEP/b9-uncapped.6IYW7D1e) ·
+[B9 contract](validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md#6-tolerances-sizing-and-execution)
+
+**B9 powered-feedback development, 8 December.** The rebuilt MPI
+executable passed 81 observer, conditional-work and layout checks and
+58 existing exchange cases. The same executable passed all 126 B10 restart
+cases and 15 cross-layout comparisons. The instrumented observer passed all 16
+compact ASan/UBSan cases. The eight bounded work-moment comparisons have
+the expected signs and a relative onset difference of 0.0186% between
+the matched native mesh and independent weak-form quadrature. All 16
+arms of the smaller integrated pilot completed. The earlier
+60-representative pilot hit its 120 s process limit. The 30-key archive
+quantifies the sample size needed for raw integrated agreement.
+At 15 representatives the ideal wave-budget bound was at most
+`3.011e-11` for the observed initializations in each of the four
+integrated preparations. The resolved 240-representative tube covers the
+first 25 s batch and loses its nonnegative enclosure in twelve bins
+in the second. The resolved reference completed 16 pairs per sign
+without a wave-budget refusal. The per-arm differences
+remain too uncertain to establish the required equivalence.
+The weekly runner records both scored representations as `SKIP`
+pending a signed design and complete native refusal bounds.
+[Development anchor](validation/physics/b9_feedback_development_anchor.json) ·
+[Native replay](../test_output/srcSEP/b9-remaining-development.7QgOBwDl/smoke-delivery/results.json) ·
+[Restart regression](../test_output/srcSEP/b9-remaining-development.7QgOBwDl/b10-regression/results.json) ·
+[Work-moment diagnostics](../test_output/srcSEP/b9-remaining-development.7QgOBwDl/moment-summary.json) ·
+[Integrated pilot](../test_output/srcSEP/b9-remaining-development.7QgOBwDl/pilot-15-precision-final.json) ·
+[Weekly gate](../test_output/srcSEP/b9-remaining-development.7QgOBwDl/weekly-gate/b9-weekly-feedback/results.json)
 
 **Track B closure development, 7 December.** The final linked build
 passed all 81 B11 smoke checks. Its weekly suite passed 52 checks and
@@ -112,7 +178,7 @@ development allocations. The registered weekly slot remains two hours.
 
 **B11 integrated shared-key sizing, 7 December.** On the 250 m⁻³ deck, 30 of 32 joint keys completed all four growth/damping and live/frozen arms at 60 representatives. All 120 completed arms passed their work audits. The 30-minute budget interrupted eight arms, and the optional 15-representative cohort had no launches. The live-minus-frozen SDs were 2.14 and 1.97 mJ. Individual-arm SDs were 16.37–17.16 mJ, against approved absolute-agreement margins of 0.158 and 0.156 mJ. The final-cut projection alone costs 531 ideal eight-slot hours for one direction at weekly timings. Integrated powered feedback remains `SKIP` under the 120-minute cap. [Per-key work and cost receipt](validation/physics/b11_integrated_shared_key_sizing.json) · [Closure proposal and decision](validation/physics/B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md#23-measure-two-ways-to-reduce-cost)
 
-**FWE30 qualified, 7 December.** The independent simulator completed all 2,087,072 P1 histories. Coverage, hashes and finite readbacks passed verification for all 16 shards. Strict, ASan/UBSan and one- and two-rank MPI passed agreement and achieved power at 130,442 replicas per layout. The four-layout receipt verified the same scientific row digest and scores in every layout. The maximum disagreement was 1.49 combined standard errors. FWE30 runs in the weekly long routine. A5 still requires the whole-night timing check and clean A4 predecessor comparison before A6 native admission. [Four-layout receipt](../test_output/srcSEP/fwe30-engine.l1VH582G/four-layout.json) · [Reference coverage](../test_output/srcSEP/fwe30-reference-attempt1/coverage.json) · [Engine and resumption instructions](test/FWE30_ENGINE.md)
+**FWE30 qualified, 7 December.** The independent simulator completed all 2,087,072 P1 histories. Coverage, hashes and finite readbacks passed verification for all 16 shards. Strict, ASan/UBSan and one- and two-rank MPI passed agreement and achieved power at 130,442 replicas per layout. The four-layout receipt verified the same scientific row digest and scores in every layout. The maximum disagreement was 1.49 combined standard errors. FWE30 runs in the weekly long routine. The A5 closure record and pinned revision are required before A6 native admission. [Four-layout receipt](../test_output/srcSEP/fwe30-engine.l1VH582G/four-layout.json) · [Reference coverage](../test_output/srcSEP/fwe30-reference-attempt1/coverage.json) · [Engine and resumption instructions](test/FWE30_ENGINE.md)
 
 **FWE26 qualified, 6 December.** The isolated snapshot reproduced all 243 sealed file digests and both full native attempt manifests. The original strict, ASan/UBSan, one-rank MPI and two-rank MPI layouts passed all 16 checks. The final comparison verified byte-identical scientific rows across all four layouts. [Four-layout score](../test_output/srcSEP/fwe26-qualification-attempt1/full-all.json) · [Recovery receipt](../test_output/srcSEP/fwe26-native-recovery.mibxpFoA/recovery.json) · [Native launch log](../test_output/srcSEP/fwe26-native-recovery.mibxpFoA/native.log)
 
@@ -144,31 +210,43 @@ The corresponding integrated replay passed all 64 arms in 16.31 min. For the 60-
 
 The strict, ASan/UBSan, native one-rank and native two-rank builds reproduced all ten bounded engine histories byte for byte in each of the one-, two- and eight-shard partitions. Both source builds passed all eleven same-executable FWE24 science tables, and the linked FWE24 predecessor passed at one and two ranks. Each of the four sealed qualification manifests covers all 14,043 and 3,928 engine replicas. The separate timing-only probe measured 2.69 s and 47.64 s per replica, respectively, or about 62.5 CPU-hours for one strict layout. Full statistical qualification requires sixteen powered comparisons and matching complete output across all four layouts in the scheduled Extended campaign. [Source and native partition evidence](../test_output/srcSEP/fwe26-native.cuen2gtr/release/all-layouts.json) · [Source FWE24 predecessors](../test_output/srcSEP/fwe26-d12-partitions.ZSlJoOGc/final/fwe24-predecessors.json) · [Sealed source attempts](../test_output/srcSEP/fwe26-qualification-attempt1/) · [Sealed linked attempts](../test_output/srcSEP/fwe26-native.cuen2gtr/nominal/) · [Engine and scoring instructions](test/FWE26_ENGINE.md)
 
-**FWE31 passed in strict, ASan/UBSan, and linked one- and two-rank runs.** Replay, Rebase transitions, X1 migration and rollback, and exact cuts passed at the canonical seed and both independent replicates of campaign seed 64. For each effective seed, all four scientific CSVs matched byte for byte across both source builds and all three native rank outputs. The canonical linked case took 20.73 s on one rank and 20.46 s on two. Each source build detected all 15 planted faults. At both nondefault seeds the native X1 trajectory matched all 47 coordinates of the independent 256-bit reference, including the event order and re-rated clocks. The final executable reproduced the archived FWE21, FWE23, FWE24, FWE27 and FWE29 science tables. The registry contains all 250 routine descriptors and preserves the prior 249. This qualifies the FWE31 controlled experiment. The A5 Extended tests and the whole-night timing gate are separate. [Qualification and build provenance](../test_output/srcSEP/fwe31-native.oh6l3vjx/qualification.json) · [Canonical layout comparison](../test_output/srcSEP/fwe31-native.oh6l3vjx/all-layouts.json) · [Additional seed comparisons](../test_output/srcSEP/fwe31-native.oh6l3vjx/nondefault-source/).
+**FWE31 passed in strict, ASan/UBSan, and linked one- and two-rank runs.** Replay, Rebase transitions, X1 migration and rollback, and exact cuts passed at the canonical seed and both independent replicates of campaign seed 64. For each effective seed, all four scientific CSVs matched byte for byte across both source builds and all three native rank outputs. The canonical linked case took 20.73 s on one rank and 20.46 s on two. Each source build detected all 15 planted faults. At both nondefault seeds the native X1 trajectory matched all 47 coordinates of the independent 256-bit reference, including the event order and re-rated clocks. The final executable reproduced the archived FWE21, FWE23, FWE24, FWE27 and FWE29 science tables. The registry contains all 250 routine descriptors and preserves the prior 249. This qualifies the FWE31 controlled experiment. A5 Extended tests have their own qualification receipts. [Qualification and build provenance](../test_output/srcSEP/fwe31-native.oh6l3vjx/qualification.json) · [Canonical layout comparison](../test_output/srcSEP/fwe31-native.oh6l3vjx/all-layouts.json) · [Additional seed comparisons](../test_output/srcSEP/fwe31-native.oh6l3vjx/nondefault-source/).
 
 The first static F2 replay setup was refused because its spectral-only adapter requires the perpendicular-expansion geometry. The corrected F2 fixture sets that geometry's expansion rate to zero, giving the identity deformation. The initial campaign checker counted two top-level results for a repeated descriptor. AMPS stores both successful runs under that descriptor's `invocations`. The final qualification independently checked both invocation records, their effective seeds, and each rank's original output files.
 
 **FWE29 passed all 13 acceptance items.** L1-P, L1-PI, L1-S, L1-X and the 64-particle P1 case passed strict, ASan/UBSan and linked one- and two-rank runs. Eight scientific CSVs matched byte for byte across both source builds and all three native rank outputs. Each source build detected 11 expansion, supply and ledger faults plus four L1-X faults. The native FWE29 test took 1.37 s on one rank and 1.43 s on two after its predecessors. All 16 prerequisite tests passed on the same executable in each layout. FWE24’s 11 tables and FWE27’s 22 tables also matched their previous qualified results. The 249-ID Routine catalog includes FWE29 and preserves the prior 248 entries.
 
-The initial fine-step L1-X check exposed rounding in the historical Python accumulation of log momentum. An independent 90-digit calculation confirmed the per-step reference, with the original four-step and temporal-order gates and tolerances preserved. The P1 replay exercised 1,326 and 942 collisions with signed total-energy residuals −5.26×10⁻²² J and +5.20×10⁻²² J. The corresponding allowances were 1.71×10⁻¹⁸ J and 1.04×10⁻¹⁸ J. The 15-minute incremental nightly budget for the entire phase remains an A5.10 gate. [Closure receipt](../test_output/srcSEP/fwe29-native.ioBv5QVv/qualification.json) · [Four-layout comparison](../test_output/srcSEP/fwe29-native.ioBv5QVv/fwe29-verified-layouts.json) · [Acceptance-item mapping](test/README.md#fwe29-bounded-outer-step-ledger-cases) · [Independent strain check](../test_output/srcSEP/fwe29-native.ioBv5QVv/strain-reference-review.json)
+The initial fine-step L1-X check exposed rounding in the historical Python accumulation of log momentum. An independent 90-digit calculation confirmed the per-step reference, with the original four-step and temporal-order gates and tolerances preserved. The P1 replay exercised 1,326 and 942 collisions with signed total-energy residuals −5.26×10⁻²² J and +5.20×10⁻²² J. The corresponding allowances were 1.71×10⁻¹⁸ J and 1.04×10⁻¹⁸ J. [Closure receipt](../test_output/srcSEP/fwe29-native.ioBv5QVv/qualification.json) · [Four-layout comparison](../test_output/srcSEP/fwe29-native.ioBv5QVv/fwe29-verified-layouts.json) · [Acceptance-item mapping](test/README.md#fwe29-bounded-outer-step-ledger-cases) · [Independent strain check](../test_output/srcSEP/fwe29-native.ioBv5QVv/strain-reference-review.json)
 
 **FWE27 passed its statistical and deterministic criteria in all four layouts.** Strict, ASan/UBSan, one-rank MPI and two-rank MPI each exercised 65,536 keyed paths per G4/G4-2 preparation and cut count. All 82 event-class checks and eight truncated magnetic-energy moments passed. Their largest deviations were 2.203 and 0.763 standard errors, respectively, against a limit of six. All 9,437,184 rate checks and 6,291,456 compression checks passed. All five fault controls triggered the intended checks on every layout. The five nominal and 17 control CSVs, including the per-replica digests, matched byte for byte. The denominator mutation was detected independently. [Four-layout evidence](../test_output/srcSEP/a5-fwe27-native-20261205/final/all-layouts.json) · [Control evidence](../test_output/srcSEP/a5-fwe27-native-20261205/final/cross-layout-controls.json) · [Denominator control](../test_output/srcSEP/fwe27-campaign-20261204.IYQkMdiu/denominator/result.json)
 
-**The A5 nightly runtime gate remains open.** FWE27 including controls took 670.76 s on one MPI rank and 671.32 s on two. Executing these sequentially takes 22.37 minutes, already beyond the 15-minute allowance for all A5 nightly additions. This campaign measured individual layouts. A5.10 still requires the aggregate nightly comparison with the approved placement below. [One-rank measurement](../test_output/srcSEP/a5-fwe27-native-20261205/final/np1/results.json) · [Two-rank measurement](../test_output/srcSEP/a5-fwe27-native-20261205/final/np2/results.json)
+**FWE27 timing and placement.** Full FWE27 including controls took 670.76 s on one MPI rank and 671.32 s on two, or 22.37 minutes sequentially. These measurements informed the approved weekly placement. [One-rank measurement](../test_output/srcSEP/a5-fwe27-native-20261205/final/np1/results.json) · [Two-rank measurement](../test_output/srcSEP/a5-fwe27-native-20261205/final/np2/results.json)
 
 **A5/A6 test placement approved, 7 December.** Full FWE27 moves to the
 weekly long routine with bounded deterministic G4/G4-2 evidence nightly.
 A5.10 now has the weekly registration and the distinct nightly
 `A5G4N01` callback. The standard standalone build matches the 250-case
 Routine manifest, and the new callback's scientific CSV digest matches on
-one and two MPI ranks. A5.10 still needs the loaded nightly aggregate
-against the 15-minute allowance. A6 has five incremental minutes within the
+one and two MPI ranks. A6 has five incremental minutes within the
 existing SEP nightly limit and full qualification weekly. The A6 proposal
 now inventories the entire standalone iteration, requires a driver
 write-and-continue policy, and budgets the affected A4/A5 full replays when
 the shared engine inputs change.
 [A5 execution contract](validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md#7-test-specifications)
 · [A6 verification and schedule](validation/physics/A6_IMPLEMENTATION_CLOSURE_PROPOSAL.md#4-verification-and-schedule)
+
+**A5 qualification decision, 8 December.** The owner removed the 15-minute
+incremental execution-time budget and the loaded-night timing comparison
+from A5 qualification. Execution-time measurement and optimization follow
+physics acceptance. The six bounded cases passed on one and two MPI ranks.
+Full FWE27 passed the weekly four-layout replay with 22 byte-identical
+scientific CSVs. The clean A4 and A5 candidate predecessor reports matched
+in all 92 case/layout comparisons. A5 remains open pending reconciliation
+of the complete qualification record, including final-build manifests and
+the named mutation evidence.
+[A5 execution contract](validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md#7-test-specifications) ·
+[Predecessor equality](../test_output/srcSEP/a6-a4-clean.0bjr9gNS/a4-predecessor-comparison.json) ·
+[Weekly FWE27](../test_output/srcSEP/a6-a4-clean.0bjr9gNS/a5-g4-native-weekly/qualification.json)
 
 **A6 source preparation.** The Stage 12 reference passed the 55- and
 75-digit WKB and finite-patch checks. The material midpoint and chord
@@ -184,7 +262,7 @@ closure revision and a reviewed A6 deck.
 [Sizing receipt](../test_output/srcSEP/a6-a4-clean.0bjr9gNS/stage12-geometry-material-receipt.json) ·
 [Provider checks](../test_output/srcSEP/a6-a4-clean.0bjr9gNS/provider-orchestrator/run_all_test.json)
 
-**FWE24 passed the continuum-reference checks in all four layouts.** Strict, ASan/UBSan and one- and two-rank MPI runs produced 11 byte-identical scientific CSVs. Seven planted defects failed their intended checks. WKB01–08, FWE25 and FWE28 also passed on the new native executable in both MPI layouts. This clears the FWE24 numerical predecessor for FWE27. The full A5 nightly timing and predecessor comparison remain separate. [Source evidence](../test_output/srcSEP/a5-fwe24-reference-20261205) · [Native comparisons](../test_output/srcSEP/a5-fwe24-native-20261205/native-layouts.json)
+**FWE24 passed the continuum-reference checks in all four layouts.** Strict, ASan/UBSan and one- and two-rank MPI runs produced 11 byte-identical scientific CSVs. Seven planted defects failed their intended checks. WKB01–08, FWE25 and FWE28 also passed on the new native executable in both MPI layouts. This clears the FWE24 numerical predecessor for FWE27. [Source evidence](../test_output/srcSEP/a5-fwe24-reference-20261205) · [Native comparisons](../test_output/srcSEP/a5-fwe24-native-20261205/native-layouts.json)
 
 **A5 and signed B campaign update, 15:13 CST.** FWE25 and FWE28 passed strict, sanitized and linked one/two-rank tests. The F2 reference passed all 30 checks over 800,000 paths with zero depletions. The separate clean A4 FWE22 predecessor replay passed on one and two ranks. FWE29 L1-X and FWE31 item 7 passed strict and sanitized subcase checks. Full A5 remains open. The owner-requested integrated Track B growth and damping campaigns are running independently of the weekly suite. [A5 native evidence](../test_output/srcSEP/a5-freeze-review/combined-native/source-and-layouts.json) · [F2 reference](../test_output/srcSEP/a5-f2-qualification-attempt1/result.json) · [B growth progress](../test_output/srcSEP/b9-long-paired-20261204/growth/progress.json) · [B damping progress](../test_output/srcSEP/b9-long-paired-20261204/damping/progress.json)
 

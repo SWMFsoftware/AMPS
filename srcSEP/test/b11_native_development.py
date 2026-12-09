@@ -110,7 +110,7 @@ def run_development(output, executable, args, env, deadline, contract, deck,
             else:
                 audit = score_artifacts(artifacts,case,metrics,config,contract,deck)
                 result["data"] = audit_clocks(artifacts,0,deck,grid,shape,model=="integrated",
-                                               config["host_step_s"],audit)
+                                               config["host_step_s"],audit,frozen=case.arm.endswith("-frozen"))
                 if not result["data"]["carried_markers"]:
                     raise ArithmeticError("no carried depths in native replay witness")
                 result["trace_sha256"] = {p.name:digest(p) for p in artifacts.glob("*.csv")}

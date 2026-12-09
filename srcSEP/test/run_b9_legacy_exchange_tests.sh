@@ -69,3 +69,7 @@ run_mutant foreign-frame-sign 's/const long double parallel=-((2\*gamma2/const l
     'two-frame mark rate or resonant bin'
 run_mutant duplicate-magnetic-payment 's/mark.magneticJ=-weight\*frame.gamma/mark.magneticJ=-2*weight*frame.gamma/' \
     'two-frame independent work readback'
+# A positive optical residual can be much smaller than a fresh open
+# uniform permits. Plant a missing guard in the single-branch host clock.
+run_mutant missing-carried-clock-guard 's/if (!(remaining-wait < remaining))/if (wait < 0)/' \
+    'non-advancing carried clock did not refuse before consuming a mark'

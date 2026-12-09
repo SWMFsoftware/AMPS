@@ -196,8 +196,9 @@ class Weekly(unittest.TestCase):
     def test_registration(self):
         weekly_registry=json.loads((weekly.ROOT/"utility/nightly/runners.long.json").read_text())
         daily=json.loads((weekly.ROOT/"utility/nightly/runners.json").read_text())
-        row=weekly_registry["runners"][-1]
-        self.assertEqual(row["id"],"sep-fwe26-qualification")
+        # The other full qualification campaigns may share the long routine.
+        # Check the stable runner identity and reject duplicate registration.
+        row, = [r for r in weekly_registry["runners"] if r["id"]=="sep-fwe26-qualification"]
         self.assertEqual(row["jobs"],16)
         self.assertLessEqual(row["time_limit_min"],32*60)
         self.assertFalse(any(r["id"]==row["id"] for r in daily["runners"]))

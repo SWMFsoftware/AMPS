@@ -248,6 +248,69 @@ void TestMixedFrame(const E::Frame& frame,long double momentum) {
   std::cout<<"PASS SO mixed-frame marks and work"<<std::endl;
 }
 
+void TestIntegratedClockEnvelope(const R::Background& plasma) {
+  // Qualification pilot: a homogeneous proton slab with 16 midpoint
+  // wave-frame speeds, 1e15 m^3, and 100 s host batches. The development
+  // weight and pitch receipts place the exact endpoint magnetic credit
+  // below 6.28 J including the seed. Probe the source rate table through
+  // a wider 7 J envelope and use a ceiling of 0.512 s^-1 in the clock
+  // analysis, per particle over all accessible pitch nodes.
+  constexpr double hostInterval=100;
+  constexpr double upperMagneticJ=7;
+  constexpr long double upperHazard=.512L;
+  for (const int branch:{-1,1}) {
+    E::Frame frame;
+    Require(E::PrepareFrame(plasma,branch,1,&frame).ok(),"B9 clock envelope frame");
+    const long double c=frame.plasma.lightSpeedMPerS;
+    for (int i=0;i<16;++i) {
+      const long double speed=2e6L+2e5L*(-1+2.0L*(i+0.5L)/16);
+      const long double p=plasma.protonMassKg*speed/std::sqrt(1-(speed/c)*(speed/c));
+      E::PitchMesh mesh;
+      Require(E::BuildPitchMesh(frame,p,.025,&mesh).ok(),"B9 clock envelope pitch mesh");
+      E::FrozenWaves wave;
+      wave.volumeM3=1e15;
+      std::vector<E::LinkRates> zero, unit, high;
+      Require(E::RateTable(frame,mesh,wave,&zero).ok(),"B9 clock envelope zero owner");
+      wave.magneticJ[0]=1;
+      Require(E::RateTable(frame,mesh,wave,&unit).ok(),"B9 clock envelope seed owner");
+      wave.magneticJ[0]=upperMagneticJ;
+      Require(E::RateTable(frame,mesh,wave,&high).ok(),"B9 clock envelope upper owner");
+      for (std::size_t j=0;j<mesh.pitch.size();++j) {
+        const long double rate=unit[j].leftPerS+unit[j].rightPerS;
+        const long double hazard=high[j].leftPerS+high[j].rightPerS;
+        Require(zero[j].leftPerS==0 && zero[j].rightPerS==0 && hazard<=upperHazard,
+                "B9 clock envelope owner rate exceeds the bound");
+        Require(std::abs(hazard-upperMagneticJ*rate)<=1e-15L*hazard,
+                "B9 clock envelope loses proportional owner scaling");
+      }
+    }
+    // Even the largest attainable open uniform gives a strictly positive
+    // fresh wait. An arbitrarily small *positive* carried depth has no
+    // corresponding floor. Exercise that refusal directly against Scatter
+    // without changing the native random stream or its arithmetic guard.
+    const long double p=plasma.protonMassKg*2e6L;
+    E::PitchMesh mesh;
+    Require(E::BuildPitchMesh(frame,p,.025,&mesh).ok(),"B9 clock guard pitch mesh");
+    std::vector<E::LinkRates> rates(mesh.pitch.size());
+    rates[0].rightPerS=upperHazard;
+    double greatestUniform=0;
+    Require(SEP::Transport::UniformOpen01FromBits(std::numeric_limits<std::uint64_t>::max(),&greatestUniform),
+            "B9 largest open uniform rejected");
+    const long double fresh=-std::log(static_cast<long double>(greatestUniform));
+    const long double ulp=std::nextafter(static_cast<long double>(hostInterval),
+        std::numeric_limits<long double>::infinity())-hostInterval;
+    // This safety argument is specific to a wider-than-binary64 clock.
+    if (std::numeric_limits<long double>::digits>=64)
+      Require(fresh/upperHazard>ulp,"B9 fresh clock can stall 100 s subtraction");
+    SEP::Transport::KeyedRandomStream rng(7,1,8,0);
+    const auto before=rng.SaveState();
+    const auto carried=E::Scatter(frame,mesh,rates,0,1,hostInterval,rng,upperHazard*ulp/16);
+    Require(carried.status.code==SEP::Transport::StatusCode::StepUnderflow && carried.events==0 &&
+            rng.SaveState().integerState==before.integerState,
+            "B9 non-advancing carried clock did not refuse before consuming a mark");
+  }
+}
+
 void TestSampler(const E::Frame& frame,const E::Orbit& orbit) {
   E::PitchMesh mesh;
   Require(E::BuildPitchMesh(frame,orbit.momentum,0.025,&mesh).ok(),"B9 mesh construction");
@@ -457,5 +520,6 @@ int main() {
       TestMixedFrame(frame,decoded.momentum);
     }
   }
+  TestIntegratedClockEnvelope(plasma);
   std::cout<<"PASS B9 independent signed exchange, capacity, gap and native rate laws\n";
 }

@@ -39,6 +39,17 @@
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
     },
     {
+      "id": "sep-b9-weekly-feedback",
+      "title": "srcSEP B9 powered legacy exchange and refusal evidence",
+      "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
+                  "--output-dir", "{out}/run", "--only", "b9-weekly-feedback"],
+      "time_limit_min": 15,
+      "note": "Reads persistent B9 qualification receipts. The powered campaign runs separately without a wall-clock qualification cap. Incomplete or absent receipts produce representation-level skips.",
+      "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
+      "families": "sep-long",
+      "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
+    },
+    {
       "id": "sep-b11-weekly-benchmark",
       "title": "srcSEP B11 stationary legacy wave benchmark and finite-weight study",
       "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",

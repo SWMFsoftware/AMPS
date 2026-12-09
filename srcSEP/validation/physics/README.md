@@ -180,6 +180,11 @@ The [B9 exchange and feedback plan](B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md)
 uses both results. It specifies the single-recipient energy transaction,
 the scattering and allocation decisions for a finite ensemble, and
 separate integrated and resolved native closure gates.
+The [B9 remaining development proposal](B9_REMAINING_DEVELOPMENT_PROPOSAL.md)
+describes the qualification code for both representations, including
+the precision study, finite-population reference, refusal bounds and
+scored runner. The [B9 development anchor](b9_feedback_development_anchor.json)
+pins the archive inputs and the development reductions.
 The [B10 workflow and restart plan](B10_LEGACY_WORKFLOW_RESTART_PLAN.md)
 traces the stationary geometry owner, pitch state, residual optical depth
 and wave ledgers through a fresh-process restart in each representation.

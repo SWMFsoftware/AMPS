@@ -2599,6 +2599,109 @@ The [resolved-growth prefix diagnostic](b9/B9_RESOLVED_GROWTH_PREFIX.md) checks 
 
 The [December refinement audit](b9/B9_REFINEMENT_AUDIT.md) gives the matched host-step reference, per-arm work histories, full-window refusals and reproduction commands.
 
+The [B9 qualification proposal](../validation/physics/B9_REMAINING_DEVELOPMENT_PROPOSAL.md)
+defines the independent batch reference, precision checks and refusal proofs.
+The new observer uses the same FTE-Dmumu and wave owner as B9N01. For
+each stationary one-active-branch batch, its compact readback records
+represented counts by wave-frame momentum `p′` and pitch `μ`. The
+reference propagates the row probability with `P=exp(hQ)`, where `h` is
+host time in seconds and the reversible nearest-neighbor generator `Q`
+has units s⁻¹. Gaps split the generator into reflecting blocks.
+If `Ψ_j` sums the pitch increments on links assigned to bin `j`, an
+endpoint change gives represented plasma-frame work
+`ΔK_j=w γ_A v_A p′ [Ψ_j(end)−Ψ_j(start)]` in J. The live owner pays
+`ΔE_B,j=−ΔK_j/2`. The frozen arm retains the magnetic seed and pays
+through its independently checked holding account. The compact observer
+flushes only the committed prefix before a future host refusal. The
+typed owner refusal supplies the attempted bin debit. The bounded
+depth observer separately verifies carried optical-depth clocks and
+their exact-cut convention.
+
+```sh
+make -C srcSEP test-b9-legacy-exchange
+python3 -B srcSEP/test/run_b9_feedback_qualification.py --suite smoke \
+  --amps /path/to/amps --build-revision BUILD_COMMIT --jobs 4 \
+  --timeout-s 120 --budget-s 480 --output-dir test_output/srcSEP/b9-feedback-smoke
+python3 -B srcSEP/test/run_b9_feedback_qualification.py --suite pilot \
+  --amps /path/to/amps --build-revision BUILD_COMMIT --jobs 4 --keys 2 \
+  --representatives 15 --output-dir test_output/srcSEP/b9-feedback-pilot
+python3 -B srcSEP/test/b9_feedback_evidence.py \
+  --output test_output/srcSEP/b9-precision.json precision test_output/srcSEP/b9-feedback-pilot
+```
+
+The nightly `b9-feedback-replay` matrix uses the standard native build and
+checks the exact case keys. It compares particle and wave images between
+plain, compact and carried-depth readbacks, with one- and two-rank
+depth replays. The source tests check a tiny analytic generator,
+blocked-wall propagation, first refusal, the effective clock, raw versus
+adjusted agreement, and the signed manifest and trial accounting.
+SciPy and NumPy are required for the independent replay.
+
+For each integrated arm, the shadow clock advances by
+`h W_ref/W_seed` because the fixed spectral shape makes all link rates
+linear in the branch total. The independent shadow is a control for
+direction and a sizing diagnostic. Raw arm work remains the agreement
+coordinate. The resolved reference draws a terminal node per marker per
+batch and updates each bin from telescoped work. Use
+`b9_feedback_evidence.py resolved --help` for independent finite-marker
+histories, bias comparisons, or just the probability enclosure. Its
+`--weight-subdivision` splits each represented count among independent
+markers at the same initial pitch and leaves the physical density fixed.
+The `work_diagnostics` record separates raw native work, independently
+conditioned work, and their difference at every completed cut. It reports
+native-minus-finite and finite-minus-deterministic intervals for each arm
+and the matched-key live-minus-frozen contrast in joules. The 95% Student
+and Welch intervals are simultaneous over the declared development family.
+An excluded zero identifies a diagnostic cut. These intervals alone do not
+establish the frozen per-arm agreement or refusal gate.
+The `moment` command separately compares the matched-mesh onset and
+evolved work with the weak-form kinetic reference and reports sensitivity
+to pitch, speed and the equal-harmonic closure.
+The resolved interval calculation bounds the first exit from a weighted
+pitch-count and wave-energy tube. Both probability methods report
+ideal-clock development scope until a native bridge and other refusal
+terms are certified.
+
+For the 250 m⁻³, 60-marker, 24 × 100 s integrated pilot, audit the
+archived initialization and numerical clock envelope with the command
+below. The preflight checks the cut-zero image for every arm per
+preparation, preserves the source and executable hashes, and records an
+all-pitch confinement bound. The registered C++ exchange test exercises
+zero, seed and 7 J owner states, tests the reachable rate ceiling, and
+probes a non-advancing positive carried depth through `Scatter`.
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/b9_integrated_clock_preflight.py \
+  test_output/srcSEP/b9-uncapped.6IYW7D1e/integrated \
+  --output test_output/srcSEP/b9-integrated-clock-20261209/preflight.json
+```
+
+On the 64-bit significand clock, rounding cannot stall a fresh wait at
+the enclosed rates. Carried depths can approach zero. The receipt
+bounds this clock guard under independent finite-word draws by examining
+each possible host cut on the path with that mark withheld. This
+probability has conditional scope. The actual native draws share a
+deterministic 64-bit campaign key, and its event-specific probability
+bridge and the remaining native refusal terms still require evidence.
+
+The weekly `b9-weekly-feedback` step reads the completed campaign
+from `SRCSEP_B9_CAMPAIGN_DIR` using the pinned executable in
+`SRCSEP_B9_AMPS`. It reports separate `SKIP` rows until
+`validation/physics/b9_scored_feedback_freeze.json` and the completed
+campaign receipts are available. A frozen design
+must bind its build and source hashes, independent cut references,
+approval, case/key matrix, sampling intervals, raw agreement margins
+and full-window refusal certificates. Use `b9_scored_feedback.py
+--preflight` to verify it without launching. The native runner's
+`--suite scored --manifest FILE` mode then records every outcome.
+`b9_scored_feedback.py --results DIR` scores the exact receipt set.
+Powered and sizing runs have no default per-arm or campaign time limit.
+Specify `--timeout-s` and `--budget-s` for bounded smoke testing.
+Each arm writes its receipt and the runner publishes `progress.json`.
+An exact-identity retry reuses completed receipts and preserves any
+interrupted attempt. A physical refusal stays in the result and retains
+its original key.
+
 The standalone target checks the signed B6 one-particle law against a
 55-digit reference. It scores capacity, the kinetic floor, exact
 wave-limited depletion and adjacent binary64 requests, both pitch sides,
@@ -4538,9 +4641,10 @@ python3 -B srcSEP/test/compare_fwe24_layouts.py --case FWE29 \
   --output "$native_campaign/fwe29-cross-layout.json"
 ```
 
-The aggregate 15-minute A5 added-nightly-runtime gate is measured on the
-scheduled runner. The qualification replay records scientific equivalence
-across layouts separately from this cost measurement.
+The qualification replay records scientific equivalence across layouts.
+The 8 December decision defers measuring and optimizing the A5 additions
+to nightly runtime until after physics acceptance.
+[Execution contract](../validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md#7-test-specifications)
 
 | Plan criterion | Executable evidence |
 |---|---|

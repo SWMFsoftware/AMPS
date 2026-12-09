@@ -5,6 +5,12 @@ Draft for independent review, revised 7 December 2026. The
 acceptance contract. This proposal describes how to complete its open
 development and qualification work.
 
+On 8 December 2026 the owner removed the B9 execution-time cap.
+For its matched-mesh and refusal handoff, use the uncapped persistent
+campaign in the [B9 development proposal](B9_REMAINING_DEVELOPMENT_PROPOSAL.md).
+The comparisons to the former cap below document historical B9 sizing.
+The B11 independent kinetic benchmark retains its own weekly allocation.
+
 ## 1. Starting point and scope
 
 The existing stationary, one-active-branch FTE-Dmumu path evolves both

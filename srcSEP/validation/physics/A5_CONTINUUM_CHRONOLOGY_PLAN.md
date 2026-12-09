@@ -2373,7 +2373,7 @@ Start conditions (decision D9):
 | A5.7 | **Independent chronology references** in test sources, linking no engine, kernel, RC, WKB or mover code: the G4, G4-2 and G4-D tree builders with their own Lorentz maps (sections 3.5, 5.6); a closed-form rate evaluator (A2 moment-matched rates, A3 one-sided edge rules), the reference of FWE27 item 3 and FWE31 item 7; and a particle-level reference simulator of the split chronology for F2 and P1. The simulator implements the A3 edge rules, A4's depletion rule (depletion is reachable, 3.3) and the declared step rule of A5.4, and keeps per-particle rates per unit bin energy so that an event costs `O(log N)`, which makes ensembles 16 times the engine's affordable. **Checked fallback:** a cached rate is valid only while its target geometry is fixed, and A4 shortens a draining target to the depletion root when the move would overdraw the bin (5.6, G4-D). Each bin therefore keeps the largest draining-move cost `max abs(a) h` of its readers in a heap (`O(log N)` per update). While the bin's energy is not above that cost with a relative margin of `2^-40`, every reader's rates come from the closed-form evaluator on the actual geometry, the A3 root rule included, and not from the cache. The simulator counts these fallback preparations and records them with every ensemble. It is the scoring reference of FWE26 and FWE30 and the source of their pilots. It is first validated against the exact G4, G4-2 and G4-D laws: 65,536 keyed paths each, six binomial SE per class (5.6). **Material-map modes are explicit:** on the tree fixtures G4, G4-2 and G4-D the simulator uses the closed-form material map, as the trees and FWE27's driver do; on P1 it uses the declared midpoint step rule of A5.4. On G4-D its fallback count must be nonzero, and with the fallback disabled (the cached-rate mutant) it must fail G4-D's class checks (planning `16.2` and `16.5` SE). A deterministic check accompanies it: approaching depletion from positive energy, at a draining distance of `1e-6 h`, the closed-form evaluator and the simulator reproduce the limits `d abs(a) (2/h + beta)` (upward drain) and `d abs(a) (2/h - beta)` (downward drain) within `2e-6` relative on each branch, and at exactly zero bin energy every rate of that branch is exactly `0` (5.6). For F2 it is also qualified against R (section 3.3). **The pilot runs before FWE26 and FWE30 are accepted** (decision D9). | FWE26–FWE28, FWE30; pilot report |
 | A5.8 | Control modes K8–K16 (section 4.6) | FWE27–FWE31 |
 | A5.9 | **Freeze**, with a committed derivation script (`freeze_a5_continuum_chronology.py`), before the first engine run. It fixes every section 5 value from the stored canonical doubles; a manifest of every scored statistic, with the unrounded tree sums `E[Y]` and `E[Y^2]` of FWE27's truncated moments in one stated normalization (J and J^2); FWE26's reference qualification (section 3.3): the simulator ensembles at `N = 16, 64, 256, 1024` and `h = 1/256` and `1/128`, with their agreement with R, the held-out-`N` remainder check (a consistency check, not a bound) and the `h` consistency check, and `A_h` with its stated basis; the simulator's validation on G4, G4-2 and G4-D, with its fallback count and the cached-rate mutant's failure on G4-D. A failed qualification blocks FWE26 and returns the plan for revision; the FWE26 and FWE30 replica counts from the accepted MDEs and the pilot's variances, with disjoint seeds; the FWE29 and FWE31 fixture values, computed independently in Python (5.8, 5.9), including L1-X's eight material half-steps with the prescribed discrete particle update and forced transfer, the spectral shifts, cap sweeps and pressure work per face with the donor density of each array, bin and face (FWE29 item 5), and X1's candidate-step event sequence with the post-event reader observations of 4.4, applying each keyed mark in the engine's order and re-rating the readers after every event, recorded with the campaign seed, the stream positions and the mark intervals, checked against a 256-bit recomputation and against the margins of 5.9; the libm allowance `a_lib` of 3.6, confirmed against a 256-bit evaluation of L1-X's escaped pieces; and the agreement tolerances between R's two implementations, from their own step-halving errors. The frozen tables carry SHA-256s, and the FWE26 and FWE30 runs check them for staleness, as A4.8 does. | Values recorded here and reviewed |
-| A5.10 | Descriptors FWE24–FWE31 (decision D1), runner, `make` targets (routine and Extended), orchestrator steps, manifest (`244 + 6 = 250` routine IDs, with FWE26 and FWE30 Extended), and native callbacks on one and two ranks; replica sharding by global replica ID for the FWE26 and FWE30 qualification layouts, with declared partitions, coverage checks and a fixed-order merge (D12 option (a)); a nightly selection that verifies exact Routine membership within the FWE group and preserves the existing non-FWE membership, a per-rank result digest compared bit for bit, and the measured nightly cost of each step (section 7, D12) | Strict, ASan/UBSan and native PASS |
+| A5.10 | Descriptors FWE24–FWE31 (decision D1), runner, `make` targets (routine and Extended), orchestrator steps, manifest (250 Routine IDs including bounded G4 coverage), and native callbacks on one and two ranks; replica sharding by global replica ID for the FWE26 and FWE30 qualification layouts, with declared partitions, coverage checks and a fixed-order merge (D12 option (a)); a nightly selection that verifies exact Routine membership within the FWE group and preserves the existing non-FWE membership, and a per-rank result digest compared bit for bit (section 7, D12) | Strict, ASan/UBSan and native PASS, with the required catalog and evidence checks |
 | A5.11 | **Predecessor comparator**, an A5 mode of `test/compare_fwe_predecessors.py`. FWE01–FWE23 must be byte-identical to a durable baseline regenerated from the clean A4-closure revision, with frozen baseline and candidate membership tables and the negative self-tests of A4.6 extended to the A4 IDs. | Comparator self-tests pass |
 | A5.12 | **Mutation probe**: K8–K16 as code mutations, plus the reference and driver mutants of section 8. Then documentation: this plan, TURBULENCE_MODEL.md, test/README.md, STATUS.md. | The named assertion of every mutant's declared detector FAILs, with no ERROR (section 8) |
 
@@ -2427,11 +2427,21 @@ Common semantics, unless a test states otherwise:
 **Execution contract for the nightly gate and qualification jobs (D12).**
 The owner approved the FWE27 placement amendment on 7 December 2026.
 Full FWE27 took 22.37 minutes for the measured sequential one- and two-rank
-layouts with controls, above A5's 15-minute allowance for all nightly
-additions. Move the full FWE27 acceptance matrix and its full-run controls
+layouts with controls, above A5's then-current 15-minute allowance for all
+nightly additions. Move the full FWE27 acceptance matrix and its full-run controls
 to the weekly long routine. Preserve the FWE27 ID and science criteria.
 This amends the FWE27 placement in the historical D1 and D12 decisions.
 [Measurement](../../STATUS.md#two-track-model-qualification-4-december-2026)
+
+**8 December 2026 owner decision.** Remove the 15-minute incremental
+wall-clock allowance and the loaded-night timing comparison from A5
+qualification. Defer execution-time measurement and optimization as
+follow-up work after acceptance of the A5 physics. Keep the approved
+nightly and weekly test placement, exact catalog and required layouts,
+full replica counts, frozen criteria and build provenance. The existing
+runner cutoffs still govern scheduled execution. Qualification requires
+completed evidence at the original power.
+
 - **Nightly gate.** Run FWE24, FWE25, FWE28, FWE29 and FWE31 in every
   srcSEP nightly layout. Freeze and register a bounded deterministic
   G4/G4-2 check through the normal FWE27 chronology. Keep independent
@@ -2448,19 +2458,12 @@ This amends the FWE27 placement in the historical D1 and D12 decisions.
 
   A bounded statistical verdict at reduced power would be ERROR under D11,
   so none is added.
-- **Nightly budget.** With A4 (commit `88df521`) the srcSEP nightly runner
-  is expected to take about 149 min, against 115 min on 2026-11-29: its step
-  `finite-wave-energy` grows from 547 s to about 1,626 s, and `run-tests`
-  runs its routine cases again, about 1,380 s (`utility/nightly/runners.json`,
-  runner `sep`). The A4 follow-up of 2026-11-30 sets the runner's limit to
-  210 min. A5's Routine
-  additions may add at most 15 min over all the runner's layouts. A5.10
-  measures the aggregate added wall time under the amended membership,
-  including the bounded FWE27 evidence, FWE24 on its actual reference
-  meshes, and all required layouts. Retain the source and linked elapsed
-  times and check the complete loaded invocation against the cap. A
-  larger measured cost returns the placement for review. Full
-  qualification keeps the frozen sizes, layouts and criteria.
+- **Execution-time follow-up.** After A5 physics acceptance, compare
+  loaded nightly runs with matching configurations and resources. Record
+  aggregate and per-step costs for the scheduled source and linked
+  coverage, including FWE24 on its actual reference meshes and the
+  bounded G4 check. Use the measurements to identify optimization work.
+  Apply the configured `sep` runner cutoff when scheduling tests.
 - **Nightly selection.** The nightly excludes FWE26, full FWE27 and FWE30
   after the approved catalog and runner update. Its
   existing membership is otherwise preserved: `run_tests.py --all`
@@ -2533,9 +2536,8 @@ This amends the FWE27 placement in the historical D1 and D12 decisions.
   user accepted on 2026-11-30 they take about `22`–`33 h`, which can
   exceed one window. The user accepted that a qualification attempt then
   spans two windows under the rules below. The window is shared with
-  the other long tests, so A5.10 records the routine's measured load before
-  assigning these jobs, and a job may span two windows under the rules
-  below.
+  the other long tests. Schedule against the available allocation and
+  resume unfinished shards under the rules below.
 - **Qualification input manifest.** Every qualification job carries a
   versioned manifest with the digests of: the collision engine and kernel;
   the physics it depends on (WKB transport, the focused-transport core,
@@ -3359,15 +3361,16 @@ The plan approval and the 2026-12-04 D3/D12 confirmations are recorded in
 section 9. Complete the A4 gate before engine-dependent A5 work.
 Qualify the independent references and pilots in section 6 and review
 the A5.9 hashes before scoring the corresponding fixtures. Run the
-routine layouts and measure their nightly cost, then run the full-power
-Extended qualification jobs under D12. Close only after reconciling
-all required reports, predecessor comparisons and named mutation
+required layouts and full-power Extended qualification jobs under D12.
+Close only after reconciling all required reports, predecessor comparisons and named mutation
 assertions in the closure record below. A stopped run leaves its row open.
 
 The gate requires:
-- FWE24, FWE25, FWE27, FWE28, FWE29 and FWE31 PASS in strict and ASan/UBSan
+- FWE24, FWE25, FWE28, FWE29 and FWE31 PASS in strict and ASan/UBSan
   builds and as native callbacks on one and two ranks, through the routine
   path;
+- full FWE27 PASS in the same four layouts through its weekly path, with
+  the bounded G4 check passing in the nightly path;
 - FWE26 and FWE30 PASS through their Extended paths (strict and ASan/UBSan
   source builds, native one and two ranks), in scheduled qualification jobs
   (section 7). Under D12 option (a), accepted on 2026-11-30, every layout
@@ -3504,7 +3507,7 @@ input manifest, not the A5.11 comparator. Both are marked in their rows.
 | D9 | Start of work | Strict for every engine-dependent task: those start only after the A4 exit gate closes and this plan is accepted. **FWE26 and FWE30 are accepted only after the A5.7 pilot.** The user may accept the rest of the plan first. That acceptance authorizes A5.1, A5.7 (trees, closed-form rates, simulator) and the pilot as a dated exception while A4 is open; they link no engine code, so engine output cannot bias them. The pilot report gives the finite-`N` variances with shared bins, the simulator's cost per event and the qualification's feasibility (3.3); FWE26's MDE is fixed at 20% (accepted 2026-11-30), so the pilot's variances set its replica counts; FWE30's sizing is accepted with those numbers. A5.9 freezes reference values only after that. | Accepting FWE26 and FWE30 on the linear-limit planning values (5.4, 5.7), which ignore shared-bin correlations; starting engine-dependent tasks before A4 closes |
 | D10 | Two-branch weight criterion | **Accepted 2026-11-30: the 20% MDE first, the rest of D10 the same day.** Score the engine against the independent A5.7 simulator at the **same** `N`, `h`, weights, initial law, edge rules and horizon (`N1 = 64`, `N2 = 256`), in the means of `W+/W+0`, `W-/W-0` and `Delta Var(E)` and in `N Var(W+)`, at `T` and `2T`, within six combined standard errors (16 checks). `Delta<E>` is a diagnostic only. Size the ensembles by a minimum detectable effect: 20% of the `2T` mean-field change for the means and 20% relative for `N Var(W+)`, detected with probability `0.99`, simulator ensembles 16 times the engine's (`8.7 h` in 1 µs units, `37`–`56 h` per strict layout at A4's measured cost, 5.4; re-sized after review 5 over every scored observable and both times). Qualify the simulator, not the engine, against R's continuum: second-order Richardson in `1/N` from `N = 64, 256, 1024`, a held-out-`N` remainder check against the same extrapolant from `N = 16, 64, 256` (a consistency check that bounds no remainder, so agreement is claimed only at the measured resolution), a repeat at `h = 1/128`, and the lattice allowance `A_h` (section 3.3). Depletion is reachable and part of the finite process: the simulator implements it, with a checked fallback from its cached rates to closed-form rates on the actual geometry near depletion, validated on the exact G4-D law (A5.7, 5.6); counts are recorded, and a depletion makes FWE26 ERROR and voids a qualification ensemble, never an automatic FAIL. The engine's own extrapolant is a diagnostic only. No calibrated remainder model and no remainder bound. FWE26 claims finite-process agreement at equal `N` and `h` and consistency with R at the measured resolution, not convergence to the continuum: at fixed `h` the lattice's pitch-discretization error remains (1, 3.3). | An MDE of 10% (`149`–`224 h` per strict layout at the measured cost) or 25% (`24`–`36 h`), not chosen on 2026-11-30; the draft's first/second-order agreement check, which tests `c2`, not the `c3` remainder; a fourth size `N = 8`, which breaks the geometric sequence and brings depletion to `6.2` standard deviations; engine Richardson against R with a `1/(N1 N2)` remainder bound, which cannot be derived; a remainder bound inferred from the held-out check, which a `c4` term can cancel (review 3); an A4-style calibrated remainder model |
 | D11 | Statistical conventions | 65,536 keyed paths and six standard errors for exact-law tests (parent decision 7.2), with the exact binomial tail per class and the family-wise false-FAIL rate stated per test. FWE26 and FWE30 compare an engine ensemble with a simulator ensemble, not with a deterministic value of the same chain. That departs from parent decision 7.2, because no deterministic value exists for the two-branch finite-`N` process or for the many-particle material chronology (3.3, 10.3). Every such comparison declares a minimum detectable effect with detection probability `0.99`, records its achieved standard errors, and reports ERROR when under-powered. Extended ensembles are sized by pilots of the independent reference simulator, never of the engine, and are never enlarged after inspection. From A4: distribution-free bounds wherever coverage is claimed; error spending over repeated attempts; disjoint seeds for every attempt and ensemble; a staleness hash on every frozen reference, checked by every run. A qualification job spread over several nights, or sharded, is one attempt only under the rules of section 7 (D12). | Sizing from engine pilots; a Monte Carlo test against the deterministic value of a surrogate such as the linear limit, which is not the same chain |
-| D12 | Execution contract and cost | **Accepted by the user on 2026-11-30, with option (a).** The nightly gate is the six Routine tests (FWE24, FWE25, FWE27, FWE28, FWE29, FWE31) in every layout the srcSEP nightly runs, with bounded deterministic F2 and P1 regressions inside FWE29 and FWE31, the nightly's existing membership preserved except that FWE26 and FWE30 are excluded next to FWE22 (`run_tests.py --all --exclude ...`), with an exact membership check inside the FWE group (*the user confirmed this scope on 2026-11-30 after review 5*), and at most 15 min added to the `sep` runner's time (about 149 min expected after A4, limit 210 min), measured at A5.10 (section 7). In the nightly, native layouts stay replicated, and A5.10 adds a per-rank result digest compared bit for bit. FWE26 and FWE30 run at their approved power only in scheduled qualification jobs: on a change of the job's qualification input manifest, which also decides whether a stored result is still valid (*corrected after review 7: the draft named the A5.11 comparator, which is not a source list; user confirmed 2026-12-04*), before A5 closes and before a release, with one frozen build per job and the multi-night rules of section 7. They run in the weekly long routine, as A4's FWE22 does; FWE26 needs sharding or several windows, since one strict layout exceeds the 32-h window. After A4 closes, add replica sharding by global replica ID for the qualification layouts: single-process jobs over disjoint replica ranges for the source layouts and the native one-rank layout, and two-rank jobs whose ranks split their range for the native two-rank layout, with coverage checks, a fixed-order merge and bit-for-bit agreement for one, two and eight shards (section 7). Run a cost-only F2 engine probe to set the execution budget. **Sanitizer layout of FWE26 and FWE30: option (a), accepted 2026-11-30.** The ASan/UBSan layout scores the full ensemble at the approved power, split by global replica ID across processes: about `10`–`15 h` per job at 16 processes, against `163`–`245 h` replicated. The section 8 gate is unchanged. | Full scoring every night (6–10 h per layout even sharded on 8 ranks; repeated seeds add no evidence); bounded nightly statistical verdicts at reduced power (ERROR under D11); replacing the one- and two-rank native layouts by an eight-rank one; the replicated four-layout gate as is (`315`–`475 h`, 10.4); option (b), a declared sanitizer replica subset compared bit for bit with the strict layout, not chosen on 2026-11-30 |
+| D12 | Execution contract and cost | **Accepted by the user on 2026-11-30, with option (a).** The nightly gate is the six Routine tests (FWE24, FWE25, FWE27, FWE28, FWE29, FWE31) in every layout the srcSEP nightly runs, with bounded deterministic F2 and P1 regressions inside FWE29 and FWE31, the nightly's existing membership preserved except that FWE26 and FWE30 are excluded next to FWE22 (`run_tests.py --all --exclude ...`), with an exact membership check inside the FWE group (*the user confirmed this scope on 2026-11-30 after review 5*), and originally at most 15 min added to the `sep` runner's time. **Amended by the owner on 2026-12-08:** A5 qualification excludes that incremental time budget and its timing comparison. Execution-time optimization follows A5 physics acceptance (section 7). The 2026-12-07 placement moves full FWE27 to weekly and adds the bounded G4 check to nightly. In the nightly, native layouts stay replicated, and A5.10 adds a per-rank result digest compared bit for bit. FWE26 and FWE30 run at their approved power only in scheduled qualification jobs: on a change of the job's qualification input manifest, which also decides whether a stored result is still valid (*corrected after review 7: the draft named the A5.11 comparator, which is not a source list; user confirmed 2026-12-04*), before A5 closes and before a release, with one frozen build per job and the multi-night rules of section 7. They run in the weekly long routine, as A4's FWE22 does; FWE26 needs sharding or several windows, since one strict layout exceeds the 32-h window. After A4 closes, add replica sharding by global replica ID for the qualification layouts: single-process jobs over disjoint replica ranges for the source layouts and the native one-rank layout, and two-rank jobs whose ranks split their range for the native two-rank layout, with coverage checks, a fixed-order merge and bit-for-bit agreement for one, two and eight shards (section 7). Run a cost-only F2 engine probe to set the execution budget. **Sanitizer layout of FWE26 and FWE30: option (a), accepted 2026-11-30.** The ASan/UBSan layout scores the full ensemble at the approved power, split by global replica ID across processes: about `10`–`15 h` per job at 16 processes, against `163`–`245 h` replicated. Section 8 records the required scientific and reproducibility gates. | Full scoring every night (6–10 h per layout even sharded on 8 ranks; repeated seeds add no evidence); bounded nightly statistical verdicts at reduced power (ERROR under D11); replacing the one- and two-rank native layouts by an eight-rank one; the replicated four-layout gate as is (`315`–`475 h`, 10.4); option (b), a declared sanitizer replica subset compared bit for bit with the strict layout, not chosen on 2026-11-30 |
 
 ## 10. Risks and open items
 
@@ -3952,8 +3955,9 @@ production WKB ledger.
   checks positivity, the event bin and conservation of the remap plus
   escape for each branch on every half step.
 - Section 8 identifies the two fixture reports required at closure. The
-  previously accepted relative comparison tolerance, power criteria,
-  nightly budget and required execution layouts continue to apply.
+  previously accepted relative comparison tolerance, power criteria and
+  required execution layouts continue to apply. The 8 December decision
+  supersedes the nightly budget as an A5 qualification criterion.
 
 ### Independent reference development (2026-11-30)
 

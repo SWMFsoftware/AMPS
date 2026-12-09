@@ -448,12 +448,26 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
       spectral && PIC::nTotalThreads==1 && branch==1 && orientation==1 && feedback &&
       (mode=="feedback-growth" || mode=="feedback-growth-frozen" ||
        mode=="feedback-damping" || mode=="feedback-damping-frozen");
-  const bool binWindow=benchmark && (schema=="srcsep-b9-bin-window-v1" || clockWindow) &&
-      branch==1 && orientation==1 && feedback && !ordinary &&
+  // The scored observer uses compact represented counts per p',mu
+  // node at each committed cut. It selects the same single-branch host
+  // exchange in either propagation sense and never advances its clocks.
+  const bool qualification=benchmark && schema=="srcsep-b9-qualification-v1" &&
+      (PIC::nTotalThreads==1 || PIC::nTotalThreads==2) && feedback && !ordinary &&
       (mode=="feedback-growth" || mode=="feedback-growth-frozen" ||
        mode=="feedback-damping" || mode=="feedback-damping-frozen");
+  const bool binWindow=qualification ||
+      (benchmark && (schema=="srcsep-b9-bin-window-v1" || clockWindow) &&
+       branch==1 && orientation==1 && feedback && !ordinary &&
+       (mode=="feedback-growth" || mode=="feedback-growth-frozen" ||
+        mode=="feedback-damping" || mode=="feedback-damping-frozen"));
   const bool feedbackInputs=benchmark ? (bool(in>>hostDt>>hostSteps>>replicasPerNode>>seedId>>sepDensity) &&
-      seedId!=0 && ((binPrefix || binWindow) ? (((hostDt==100 && hostSteps==(binPrefix ? 2 : 24)) ||
+      seedId!=0 && (qualification ?
+       ((hostDt==100 && hostSteps==2 && sepDensity==1 && replicasPerNode==1) ||
+        ((hostDt==100 || hostDt==50 || hostDt==25) && hostDt*hostSteps==2400 &&
+         (sepDensity==250 || sepDensity==600) &&
+         (replicasPerNode==3 || replicasPerNode==12 || replicasPerNode==15 || replicasPerNode==30 ||
+          replicasPerNode==60 || replicasPerNode==80 || replicasPerNode==120 || replicasPerNode==240))) :
+       (binPrefix || binWindow) ? (((hostDt==100 && hostSteps==(binPrefix ? 2 : 24)) ||
         // Refine only the wave publication cadence on the same 2,400 s shell.
         (binWindow && spectral && replicasPerNode==240 && (hostDt==50 || hostDt==25) && hostSteps*hostDt==2400)) &&
         ((spectral && sepDensity==600 && (replicasPerNode==12 || replicasPerNode==30 ||
@@ -1125,6 +1139,8 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
   binTrace<<'\n';
   const auto initialRegularizations=A::GetCoefficientProviderDiagnostics().amplitudeRegularizations;
   std::ofstream countTrace, clockTrace, particleTrace, eventTrace, coefficientTrace;
+  std::ofstream committedWork, committedWaves;
+  std::streamoff committedWorkEnd=0, committedWavesEnd=0;
   std::string policyFailure;
   // U=0 in the stationary slab implies the zero Cartesian gradient tensor.
   // The ordinary mover queries this existing explicit diagnostic provider.
@@ -1132,6 +1148,14 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
   if (ordinary) velocityGradient.emplace(std::array<double,9>{});
   if (benchmark) {
     const auto suffix=std::to_string(PIC::ThisThread)+".csv";
+    if (qualification) {
+      // The host can abort on a rejected owner debit. Persist only the
+      // committed prefix, while the native owner reports the attempted
+      // bin's old energy and signed debit on its refusal channel.
+      committedWork.open(context.artifactDirectory+"/b9-work-prefix-"+suffix);
+      committedWaves.open(context.artifactDirectory+"/b9-wave-prefix-"+suffix);
+      if (!All(committedWork.good() && committedWaves.good())) return result;
+    }
     if (depthReplay || clockWindow) {
       Background::PrepareSnapshotForParticleStep();
       const auto clockPath=context.artifactDirectory+
@@ -1160,6 +1184,11 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
     particleTrace<<std::setprecision(std::numeric_limits<long double>::max_digits10)
         <<"cut,id,line_coordinate,v_line_m_per_s,v_normal_m_per_s,weight,primed_momentum,pitch,resonant\n";
     if (!All(ObserveB11(particleTrace,0,diagnostic,localParticles,globalWeight))) return result;
+    if (qualification) {
+      particleTrace.flush();
+      countTrace.flush();
+      if (!All(particleTrace.good() && countTrace.good())) return result;
+    }
     result.artifacts.push_back(path);
     if (diagnostic.observeEvents) {
       const auto eventsPath=context.artifactDirectory+"/b11-events-"+suffix;
@@ -1251,6 +1280,19 @@ Result RunNative(bool checkpoint,bool benchmark=false) {
         if (benchmark) binTrace<<','<<inactiveBefore[j]<<','<<inactive[j];
         binTrace<<'\n';
       }
+    }
+    if (qualification) {
+      // Publish this interval only after the transaction returned and
+      // the post-step state was observed. Preserve units and CSV fields
+      // from the ordinary host ledger without recomputing the payment.
+      committedWork<<trace.str().substr(static_cast<std::size_t>(committedWorkEnd));
+      committedWaves<<binTrace.str().substr(static_cast<std::size_t>(committedWavesEnd));
+      committedWorkEnd=trace.tellp();
+      committedWavesEnd=binTrace.tellp();
+      committedWork.flush();
+      committedWaves.flush();
+      countTrace.flush();
+      if (!All(committedWork.good() && committedWaves.good() && countTrace.good())) return result;
     }
   }
   const long double particleChange=particleK()-initialK;

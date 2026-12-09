@@ -5,7 +5,8 @@ qualification receipts. The [A6 native transaction plan](A6_NATIVE_TRANSACTION_P
 supplies the physics and acceptance contract. This proposal identifies the code to change, a
 candidate first deck, the implementation order and the evidence that closes each package.
 Numerical values proposed here require fixture review before scoring. The 7 December review
-records the owner-approved FWE27 placement and A6 nightly allowance.
+records the owner-approved FWE27 placement and A6 nightly allowance. The 8 December owner
+decision defers A5 execution-time optimization until its physics is accepted.
 
 ## 1. Deliverable and entry gate
 
@@ -25,7 +26,7 @@ scope](SELF_EXCITED_TURBULENCE_VALIDATION_PLAN.md#5-later-phases-of-track-a-outl
 | Predecessor or existing component | Evidence and consequence |
 |---|---|
 | A4 shared-cell evolution | Closed. Reuse the signed one-bin exchange, two-branch mark order, exact budget representation and residual optical-depth rules. |
-| A5 chronology | FWE26 is qualified. FWE30 passed at 130,442 replicas per layout with identical scientific digests for strict, ASan/UBSan and one- and two-rank MPI. A5.10 still requires the whole-night timing and exact Routine catalog check. A5.11 still requires FWE01–FWE23 byte comparison against the clean A4 closure revision. Pin the actual A5 closure revision before engine-dependent implementation or linked Stage 12 admission. |
+| A5 chronology | FWE26 and FWE30 have four-layout PASS receipts. The 250-case Routine catalog and both bounded native layouts passed. The clean A4 predecessor replay matched all 92 predecessor case/layout comparisons. Reconcile the complete A5 evidence matrix, final-build provenance and named controls, then pin the A5 closure revision before engine-dependent implementation or linked Stage 12 admission. |
 | Stage 12 material provider | The checked radius/ray sampler and parcel map passed source tests, including endpoints and out-of-domain refusals. The native owner needs a bound immutable event, qualified label/epoch and checked export of deformation and geometry. |
 | Native four-spectrum state and WKB | Existing initialization, candidate WKB, reservoir capture and isolated restore staging are usable. The WKB stage requires fixed field direction. The current owner and checkpoint paths lack an admitted combined live transaction. |
 
@@ -39,12 +40,13 @@ Before A5 closes, independent fixture generation, the Stage 12 oracle, codec des
 inventory of host writes can be reviewed using existing evidence. Treat their runs as
 preparation. Keep implementation that depends on A5's final chronology behind the pinned A5
 gate. Full FWE27 including controls took `670.76 + 671.32 s = 22.37 min` for its sequential one-
-and two-rank runs, exceeding the `15 min` allowance for all A5 nightly additions. On 7 December
-the owner approved moving full FWE27 to the weekly long routine with bounded deterministic
-nightly coverage. Implement the placement and measure the complete A5.10 aggregate with the
-new membership before entering the dependent A6 gate. The separate A6 allowance is five
-incremental minutes within the existing SEP nightly limit. [Measured FWE27 cost](../../STATUS.md:157)
-· [A5 nightly timing rule](A5_CONTINUUM_CHRONOLOGY_PLAN.md#7-test-specifications)
+and two-rank runs. On 7 December the owner approved moving full FWE27 to the weekly long
+routine with bounded deterministic nightly coverage. On 8 December the owner removed the
+A5 timing gate and deferred execution-time optimization until A5 physics acceptance. The
+A6 nightly allowance is five incremental minutes within the existing SEP nightly limit.
+[Measured FWE27 cost](../../STATUS.md:157) ·
+[A5 execution contract](A5_CONTINUUM_CHRONOLOGY_PLAN.md#7-test-specifications) ·
+[Clean A4 predecessor comparison](../../../test_output/srcSEP/a6-a4-clean.0bjr9gNS/a4-predecessor-comparison.json)
 
 ## 2. Freeze the first deck and physical decisions
 
@@ -133,7 +135,7 @@ input](../../util/sep_finite_wave_a4_engine.h:40) · [Resonance support](../../u
 | Caps and source | Use the sealed cap certificate based on `v_rel,max=c+U₀` over the whole time window. Use zero exterior incoming spectral power. Assign empty wave reservoirs for the isolated characteristic controls and declare constant captured density in a separate supply fixture. Pin the earliest time and radius of any permitted shock approach. |
 | Layout and restart | Standalone CPU, one and two MPI ranks with one worker, and one/two OpenMP worker comparisons on the supported hybrid builds. Require same-layout fresh-process restart on the qualified baseline builds. Include changed-layout or other unsupported restarts as typed refusal tests. Freeze the actual scope in review, including whether hybrid checkpoint/resume is part of the first claim. |
 | Error allowances and IDs | Use two independent reference precision levels and independent timestep and line-mesh refinements. Freeze per-observable units, absolute/relative bounds, event/tie semantics, discrepancy controls and accepted orders before native scoring. Use provisional case names below until the registry IDs, expected sets and automation tiers are accepted. |
-| Runner placement, approved 7 December | Full FWE27 moves to weekly with bounded deterministic nightly coverage under A5's 15-minute combined allowance. A6 adds at most five minutes to the complete loaded SEP nightly invocation. Choose the nightly smoke at run time on the standard native build. Put full A6 qualification and separately configured builds in weekly. Measure both increments under the existing runner limit. |
+| Runner placement, approved 7 December | Full FWE27 runs weekly with bounded deterministic nightly coverage. A6 adds at most five minutes to the complete loaded SEP nightly invocation. Choose the nightly smoke at run time on the standard native build. Put full A6 qualification and separately configured builds in weekly. Measure the A6 increment under the existing runner limit. |
 
 For dimensionless and SI-valued observables, keep separate shares for oracle error, time/mesh
 discretization, arithmetic/encoding and retained physical approximation. Allocate the numerical
@@ -502,9 +504,8 @@ increment in the shared build and all launch, runtime, I/O and scoring costs acr
 declared nightly layouts. Include each shared step's cost once. Size the nightly increment
 around one shared linked smoke plus cheap source checks. Move optional
 smoke diagnostics to weekly if measured coverage exceeds the allowance, keeping every
-full qualification configuration, input and criterion at its approved tier. A5.10 separately
-has 15 minutes and needs a fresh measured aggregate after full FWE27 moves to weekly.
-[Nightly runner](../../../utility/nightly/runners.json) · [A5 membership and timing](A5_CONTINUUM_CHRONOLOGY_PLAN.md#7-test-specifications)
+full qualification configuration, input and criterion at its approved tier.
+[Nightly runner](../../../utility/nightly/runners.json)
 
 For the extraction, schedule affected full FWE26 and FWE30 replays in the existing weekly
 qualification jobs. Where the shared engine changes FWE22 inputs, also schedule the full
