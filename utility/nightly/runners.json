@@ -155,12 +155,14 @@
     },
     {
       "id": "sep",
-      "title": "srcSEP: build and all test steps (tools/sep_test_orchestrator.py)",
-      "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep", "--output-dir", "{out}/run"],
+      "title": "srcSEP: build and run the December 7 nightly test selection",
+      "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
+                  "--nightly-selection", "srcSEP/test/nightly_selection_20261207.json",
+                  "--output-dir", "{out}/run"],
       "env": {"MAKEFLAGS": "-j{jobs}"},
       "jobs": 16,
       "time_limit_min": 240,
-      "note": "240 min: about 179 min expected after commit 1b0921d, which added the Track A/B stage steps (fwe-a3/a4 mutations, a5-reference, the A6.1 SWCME material steps, the B6-B9 source suites and mutation runners, and the native B6-B9 matrices). Those 19 steps took 1787 s together in a nightly-configured export on 2026-12-02 (a5-reference 685 s, fwe-a4-mutations 265 s, fwe-a3-mutations 146 s, b8-native-rates 118 s, material-background-sanitized 115 s; test_output/srcSEP/nightly-stage-steps.20261202): 149 + 30 = 179 min. With the loaded-night allowance below (about 17 min) that is about 196 min, so 210 min left too little margin for the B10 steps that will follow. Before those steps: 149 min expected after the A4 commit 88df521. The runner took 115 min on 2026-11-29 at 41abac0 (step finite-wave-energy 547 s; run-tests 400 s, because its stale routine manifest made it refuse all 238 routine cases). With A4, finite-wave-energy (FWE01-FWE23, strict and ASan/UBSan) takes about 1626 s and run-tests, which runs its routine cases again, about 1380 s (measured 2026-11-30 on a loaded host; 982-995 s on 2026-11-23 and 28 without the FWE cases): 6889 - 547 - 400 + 1626 + 1380 s = 149 min. A loaded night added about 17 min before (material-checkpoint-native 3464 s instead of about 2400 s on 2026-11-27), so 180 min left too little margin. FWE22 (over an hour per layout) is excluded from run-tests and runs in the long routine (MakefileTest/Table, SEP--A4-FWE22--*)",
+      "note": "The December 7 selection completed in 192 minutes on passion (80 steps and 286 case IDs in the final sweep). Use those memberships on the current build with the 240-minute runner limit. The selection file records the archive log hashes and source revision.",
       "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
       "families": "app-sep",
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]

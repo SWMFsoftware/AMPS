@@ -24,6 +24,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1243,6 +1244,30 @@ class Summary(Fixture):
 
 
 class TrackStageCampaigns(Fixture):
+    def test_nightly_uses_december_7_step_and_native_selections(self):
+        root = _HERE.parent
+        config = json.loads((root / "utility/nightly/runners.json").read_text())
+        runner = next(entry for entry in config["runners"] if entry["id"] == "sep")
+        command = runner["command"]
+        selection = root / command[command.index("--nightly-selection") + 1]
+        baseline = json.loads(selection.read_text())
+        self.assertEqual(baseline["night"], "2026-12-07")
+        self.assertEqual(len(baseline["steps"]), 80)
+        self.assertEqual(len(set(baseline["native_ids"])), 286)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = orch.main(["--app", "srcsep", "--dry-run",
+                                "--nightly-selection", str(selection),
+                                "--output-dir", str(self.out)])
+        self.assertEqual(status, 0)
+        prefix = "==> ["
+        steps = dict(line[len(prefix):].split("] ", 1) for line in output.getvalue().splitlines()
+                     if line.startswith(prefix))
+        self.assertEqual(list(steps), baseline["steps"])
+        self.assertIn(shlex.join(["--nightly-selection", str(selection)]), steps["run-tests"])
+        self.assertNotIn("b9-feedback-replay", steps)
+        self.assertIn("orchestrator-selftest", steps)
+
     """Track A/B stage steps: verdict-line catalogs and campaign reports."""
 
     REQUIRED = (("S:receipt", r"S receipt", 1), ("S:callbacks", r"S callbacks", 2),

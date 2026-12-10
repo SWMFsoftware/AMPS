@@ -1021,6 +1021,22 @@ def _run_all_tests(args: argparse.Namespace, output_dir: Path,
     if excluded&set(ids):
         print("Excluded from --all (run by a scheduled job instead): "+", ".join(sorted(excluded&set(ids))))
     ids=[test_id for test_id in ids if test_id not in excluded]
+    selection_path = getattr(args, "nightly_selection", None)
+    if selection_path:
+        try:
+            baseline = json.loads(selection_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise RunnerError(f"cannot read nightly selection {selection_path}: {error}") from error
+        selection = baseline.get("native_ids") if isinstance(baseline, dict) else None
+        if (not isinstance(selection, list) or not selection
+                or not all(isinstance(test_id, str) for test_id in selection)
+                or len(set(selection)) != len(selection)):
+            raise RunnerError(f"{selection_path}: expected a nonempty list of unique native IDs")
+        missing = set(selection) - set(ids)
+        if missing:
+            raise RunnerError(f"{selection_path}: selected native IDs unavailable: {', '.join(sorted(missing))}")
+        print(f"Nightly selection {selection_path.name}: {len(selection)} of {len(ids)} linked cases.")
+        ids = [test_id for test_id in ids if test_id in selection]
     individual = output_dir / "individual"
     individual.mkdir(parents=True, exist_ok=True)
     reports: List[Path] = []
@@ -1044,12 +1060,22 @@ def _run_all_tests(args: argparse.Namespace, output_dir: Path,
         refused=sorted(excluded&set(routine_ids))
         if refused:
             raise RunnerError("--exclude cannot remove Routine IDs: "+", ".join(refused))
+        if selection_path:
+            # Narrow the requested execution only. The fixture dispatcher
+            # still audits the current executable against the full manifest.
+            routine_ids = [test_id for test_id in routine_ids if test_id in ids]
         if routine_ids:
             routine_output=output_dir/"routine-required";routine_output.mkdir(parents=True,exist_ok=True)
             # An excluded FWE27 belongs to weekly qualification. Use the
             # deterministic prerequisite for this sweep so dependencies
             # cannot silently bring the full ensemble back into nightly.
             required = routine_ids + (["FWE27"] if "A5G4N01" in routine_ids and "FWE27" in ids else [])
+            if selection_path:
+                predecessors = (dispatcher.NIGHTLY_FWE_PREDECESSORS if "FWE27" in excluded
+                                else dispatcher.FWE_PREDECESSORS)
+                outside = set(dispatcher.execution_with_predecessors(required, predecessors)) - set(ids)
+                if outside:
+                    raise RunnerError(f"{selection_path}: missing required predecessors: {', '.join(sorted(outside))}")
             required_routine_exit,routine_report,routine_commands=_run_routine_tests(
                 args,routine_output,required,nightly_bounded="FWE27" in excluded)
             reports.append(routine_report);commands.extend(routine_commands)
@@ -1607,6 +1633,8 @@ def _parser() -> argparse.ArgumentParser:
                         help=("with --all: do not run this Extended ID, because a scheduled job runs "
                               "it elsewhere (e.g. FWE22 in the long routine); Routine IDs cannot be "
                               "excluded; repeatable"))
+    parser.add_argument("--nightly-selection", type=Path, metavar="FILE",
+                        help="with --all: execute only the linked case IDs recorded in FILE")
     parser.add_argument("--suite", dest="suites", action="append", default=[],
                         choices=sorted(SOURCE_SUITES),
                         help="run a dependency-light Make suite; repeatable")
@@ -1685,6 +1713,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         raise RunnerError("--all cannot be combined with other native selectors")
     if args.excluded and not args.all:
         raise RunnerError("--exclude is valid only with --all")
+    if args.nightly_selection and not args.all:
+        raise RunnerError("--nightly-selection is valid only with --all")
     if args.routine and (args.tests or args.groups):
         raise RunnerError("--routine cannot be combined with --test or --group")
     if args.validation_all and args.validation_cases:

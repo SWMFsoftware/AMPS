@@ -211,6 +211,51 @@ class WiringTests(unittest.TestCase):
                     ids = [row['id'] for row in json.loads(report.read_text())['results']]
                     self.assertEqual(ids, sorted(case for case in argv_catalog if case not in excluded))
 
+    def test_nightly_selection_keeps_prior_routine_and_extended_cases(self):
+        # Exercise both dispatch paths using a labelled software-only catalog.
+        # The current native catalog still includes newer Routine fixtures.
+        out = self.directory / "nightly"
+        executable = self.directory / "software-only"
+        executable.touch()
+        executable.chmod(0o755)
+        selection = self.directory / "selection.json"
+        selection.write_text(json.dumps({"native_ids": ["CP05C01", "EXT99"]}))
+        args = SimpleNamespace(amps=str(executable), model_args=[], mpi_np=None, mpiexec="mpiexec",
+                               timeout=None, excluded=["FWE27"], nightly_selection=selection)
+
+        def discovery(executable, model_args, cwd):
+            rows = {"CP05C01": "routine", "EXT99": "extended", "A5G4N01": "routine",
+                    "FWE27": "extended", "FWE31": "routine", "EXT98": "extended"}
+            header = "ID | group | class | initialization | build modes | description\n"
+            (cwd / "discovery.log").write_text(header + "".join(
+                f"{case} | test | {kind} | none | software-only | labelled fixture\n"
+                for case, kind in rows.items()))
+            return sorted(rows)
+
+        def routine(arguments, target, requested, *, nightly_bounded=False):
+            self.assertEqual(requested, ["CP05C01"])
+            report = target / "srcsep-tests.json"
+            self.runner._write_json(report, self.report(requested))
+            return 0, report, []
+
+        def extended(command, cwd, log, environment, timeout):
+            self.assertEqual(command[command.index("--test") + 1], "EXT99")
+            path = Path(command[command.index("--test-json") + 1])
+            self.runner._write_json(path, self.report(["EXT99"]))
+            return 0
+
+        with patch.object(self.runner, "_discover_all_ids", side_effect=discovery), \
+             patch.object(self.runner, "_run_routine_tests", side_effect=routine), \
+             patch.object(self.runner, "_validation_case_ids", return_value=set()), \
+             patch.object(self.runner, "_run_streaming", side_effect=extended), redirect_stdout(io.StringIO()):
+            code, report, _ = self.runner._run_all_tests(args, out, out / "driver.log")
+            self.assertEqual(code, 0)
+            self.assertEqual([row["id"] for row in json.loads(report.read_text())["results"]],
+                             ["CP05C01", "EXT99"])
+            selection.write_text(json.dumps({"native_ids": ["CP05C01", "MISSING01"]}))
+            with self.assertRaisesRegex(self.runner.RunnerError, "MISSING01"):
+                self.runner._run_all_tests(args, out / "missing", out / "driver.log")
+
     def test_generated_layout_copies_required_module_manifest_and_resolves_root(self):
         # Match ampsConfig's unfiltered project-directory copy in an isolated
         # tree. This checks Python/JSON payloads, not merely C++ source files.

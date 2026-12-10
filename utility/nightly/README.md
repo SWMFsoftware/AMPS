@@ -58,6 +58,18 @@ The same family includes `gc-ecsim-bounded-body`. It builds a separate
 non-periodic executable and checks the matched field solve and absorption
 of GC electrons and full-orbit ions on one and four ranks.
 
+The `sep` nightly runner uses the [December 7 selection](../../srcSEP/test/nightly_selection_20261207.json)
+of 80 steps and 286 linked case IDs. It rebuilds the current source and
+runs the current implementations of the selected suites. Steps and linked
+cases added after the baseline remain available through the regular
+orchestrator and direct test commands. The weekly jobs use their own
+selections. Run this command from the AMPS root to preview the nightly SEP commands.
+
+```sh
+python3 tools/sep_test_orchestrator.py --app srcsep \
+  --nightly-selection srcSEP/test/nightly_selection_20261207.json --dry-run
+```
+
 ## Adding and removing machines
 
 **Add a machine** (no other file needs to change):

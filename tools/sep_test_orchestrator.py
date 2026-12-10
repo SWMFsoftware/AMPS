@@ -2127,6 +2127,10 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
     """srcSEP: steps from the srcSEP section of srcSEP3D/LOG.md.  New srcSEP
     test procedures must be added here (with a reader) when developed."""
     run_tests = out / "run-tests"
+    # The registry sweep discovers cases from today's executable, so the
+    # outer step list alone cannot reproduce the nightly's earlier coverage.
+    selection = getattr(args, "nightly_selection", None)
+    registry_selection = ["--nightly-selection", str(selection)] if selection else []
     pd_json = out / "pd-mover.json"
     finite_wave_layout = read_json(
         AMPS_ROOT / "srcSEP/test/finite_wave_a4_report_layouts.json")["source"]
@@ -2490,7 +2494,7 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
              "FWE22, FWE26, FWE27 and FWE30 run as long qualification jobs",
              [["python3", "srcSEP/test/run_tests.py", "--amps", "./amps", "--all",
                "--exclude", "FWE22", "--exclude", "FWE26", "--exclude", "FWE27",
-               "--exclude", "FWE30", "--output-dir", str(run_tests)]],
+               "--exclude", "FWE30", *registry_selection, "--output-dir", str(run_tests)]],
              reader=reader_srcsep_run_tests(run_tests),
              runner="srcSEP/test/run_tests.py", namespace="srcsep-registry"),
         Step("pd-mover",
@@ -2914,6 +2918,8 @@ def make_parser(app: Optional[str]) -> argparse.ArgumentParser:
     parser.add_argument("--quick", action="store_true", help="skip [long] steps")
     parser.add_argument("--only", action="append", default=[], metavar="STEP",
                         help="run only this step (repeatable; see --list)")
+    parser.add_argument("--nightly-selection", type=Path, metavar="FILE",
+                        help="limit srcSEP to the recorded steps and linked case IDs in FILE")
     parser.add_argument("--list", action="store_true",
                         help="list the steps and their commands, then exit")
     parser.add_argument("--dry-run", action="store_true",
@@ -2947,12 +2953,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             app = item.split("=", 1)[1]
         elif item == "--app" and index + 1 < len(argv):
             app = argv[index + 1]
-    args = make_parser(app if app in APPS else None).parse_args(argv)
+    parser = make_parser(app if app in APPS else None)
+    args = parser.parse_args(argv)
+    if args.nightly_selection:
+        if args.app != "srcsep":
+            parser.error("--nightly-selection requires --app srcsep")
+        args.nightly_selection = args.nightly_selection.expanduser().resolve()
     label, factory = APPS[args.app]
     started_utc = utc_stamp()
     out = (args.output_dir or AMPS_ROOT / "test_output" / "run_all_test"
            / f"{args.app}-{started_utc}").expanduser().resolve()
     steps = factory(out, args)
+    if args.nightly_selection:
+        # Check membership against the current step table so a renamed or
+        # removed baseline step cannot silently reduce the nightly coverage.
+        try:
+            selection = read_json(args.nightly_selection)
+        except ResultsUnavailable as error:
+            parser.error(str(error))
+        names = selection.get("steps") if isinstance(selection, dict) else None
+        if (not isinstance(names, list) or not names
+                or not all(isinstance(name, str) for name in names)
+                or len(set(names)) != len(names)):
+            parser.error(f"{args.nightly_selection}: expected a nonempty list of unique step names")
+        missing = set(names) - {step.name for step in steps if not step.extended}
+        if missing:
+            parser.error(f"{args.nightly_selection}: unavailable nightly steps: {', '.join(sorted(missing))}")
+        steps = [step for step in steps if step.name in names]
     known = {step.name for step in steps}
     unknown = [name for name in args.only if name not in known]
     if unknown:
