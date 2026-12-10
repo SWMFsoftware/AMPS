@@ -38,6 +38,11 @@ What runs where is decided by these files:
 | `MakefileTest/Table` | the Makefile.test tests, which machines run them (`@@(...)`), their family (`Family=`), their tier (`Tier=long`, `Ranks=`) |
 | `families.json` | the rows of the report |
 
+The analytic fast wave contributes one Table test to each of **PIC field solver
+(ECSIM)**, **PIC field solver (Edge/face)** and **PIC field solver (Composite
+nodal)**. Each verdict requires the linked run to report the method named by
+that test. [Case settings, commands and scoring](../../src/pic/ecsim/README.md#analytic-fast-wave-in-the-nightly-report)
+
 The **PIC Field Solver (GC + ECSIM)** family uses the `gc-ecsim-stage0`
 command runner. Its results cover the periodic SW-1 reference/scorer
 checks, four-rank startup and midpoint solve checks, and signed-wave

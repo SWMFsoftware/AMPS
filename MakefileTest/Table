@@ -3910,6 +3910,90 @@ Check=
 
 -------------------------------------------------------------------------------
 #>
+Name=test/analytic_fast_wave_native
+Family=pic-field-solver
+Time=3
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_analytic_fast_wave_native_compile..." > test_analytic_fast_wave_native$(TESTanalytic_fast_wave_native-REF).diff
+>>>python3 src/test/native/prepare_legacy_native.py
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>./Config.pl -application=test/fast-wave-analytic -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_nativeKEYS)
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
+>>>@echo "test_analytic_fast_wave_native_compile... done" >> test_analytic_fast_wave_native$(TESTanalytic_fast_wave_native-REF).diff
+
+Run=
+>>>@echo "test_analytic_fast_wave_native_run..." >> test_analytic_fast_wave_native$(TESTanalytic_fast_wave_native-REF).diff
+>>>mkdir -p $(TESTanalytic_fast_wave_nativeDIR)/PT/plots
+>>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = native' '#end ecsim_method' > $(TESTanalytic_fast_wave_nativeDIR)/method.in
+>>>cd $(TESTanalytic_fast_wave_nativeDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave method.in 2 128 2 512 2 0 0 > run.log
+>>>@echo "test_analytic_fast_wave_native_run... done" >> test_analytic_fast_wave_native$(TESTanalytic_fast_wave_native-REF).diff
+
+Check=
+>>>@echo "test_analytic_fast_wave_native_check..." >> test_analytic_fast_wave_native$(TESTanalytic_fast_wave_native-REF).diff
+>>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_analytic_wave.py --nightly-method native $(TESTanalytic_fast_wave_nativeDIR)/run.log > $(TESTanalytic_fast_wave_nativeDIR)/score.json || { echo "analytic wave native check failed; see $(TESTanalytic_fast_wave_nativeDIR)/score.json and check log" > test_analytic_fast_wave_native$(TESTanalytic_fast_wave_native-REF).diff; cat $(TESTanalytic_fast_wave_nativeDIR)/score.json; exit 1; }
+>>>@: > test_analytic_fast_wave_native$(TESTanalytic_fast_wave_native-REF).diff
+<#
+
+#>
+Name=test/analytic_fast_wave_edge_face
+Family=pic-field-solver-edge-face
+Time=5
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_analytic_fast_wave_edge_face_compile..." > test_analytic_fast_wave_edge_face$(TESTanalytic_fast_wave_edge_face-REF).diff
+>>>python3 src/test/native/prepare_legacy_native.py
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>./Config.pl -application=test/fast-wave-analytic -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_edge_faceKEYS)
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
+>>>@echo "test_analytic_fast_wave_edge_face_compile... done" >> test_analytic_fast_wave_edge_face$(TESTanalytic_fast_wave_edge_face-REF).diff
+
+Run=
+>>>@echo "test_analytic_fast_wave_edge_face_run..." >> test_analytic_fast_wave_edge_face$(TESTanalytic_fast_wave_edge_face-REF).diff
+>>>mkdir -p $(TESTanalytic_fast_wave_edge_faceDIR)/PT/plots
+>>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = edge-face' '#end ecsim_method' > $(TESTanalytic_fast_wave_edge_faceDIR)/method.in
+>>>cd $(TESTanalytic_fast_wave_edge_faceDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave method.in 2 128 2 512 2 0 0 > run.log
+>>>@echo "test_analytic_fast_wave_edge_face_run... done" >> test_analytic_fast_wave_edge_face$(TESTanalytic_fast_wave_edge_face-REF).diff
+
+Check=
+>>>@echo "test_analytic_fast_wave_edge_face_check..." >> test_analytic_fast_wave_edge_face$(TESTanalytic_fast_wave_edge_face-REF).diff
+>>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_analytic_wave.py --nightly-method edge-face $(TESTanalytic_fast_wave_edge_faceDIR)/run.log > $(TESTanalytic_fast_wave_edge_faceDIR)/score.json || { echo "analytic wave edge-face check failed; see $(TESTanalytic_fast_wave_edge_faceDIR)/score.json and check log" > test_analytic_fast_wave_edge_face$(TESTanalytic_fast_wave_edge_face-REF).diff; cat $(TESTanalytic_fast_wave_edge_faceDIR)/score.json; exit 1; }
+>>>@: > test_analytic_fast_wave_edge_face$(TESTanalytic_fast_wave_edge_face-REF).diff
+<#
+
+#>
+Name=test/analytic_fast_wave_composite_nodal
+Family=pic-field-solver-composite-nodal
+Time=3
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_analytic_fast_wave_composite_nodal_compile..." > test_analytic_fast_wave_composite_nodal$(TESTanalytic_fast_wave_composite_nodal-REF).diff
+>>>python3 src/test/native/prepare_legacy_native.py
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>./Config.pl -application=test/fast-wave-analytic -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_composite_nodalKEYS)
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
+>>>@echo "test_analytic_fast_wave_composite_nodal_compile... done" >> test_analytic_fast_wave_composite_nodal$(TESTanalytic_fast_wave_composite_nodal-REF).diff
+
+Run=
+>>>@echo "test_analytic_fast_wave_composite_nodal_run..." >> test_analytic_fast_wave_composite_nodal$(TESTanalytic_fast_wave_composite_nodal-REF).diff
+>>>mkdir -p $(TESTanalytic_fast_wave_composite_nodalDIR)/PT/plots
+>>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = composite-nodal' '#end ecsim_method' > $(TESTanalytic_fast_wave_composite_nodalDIR)/method.in
+>>>cd $(TESTanalytic_fast_wave_composite_nodalDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave method.in 2 128 2 512 2 0 0 > run.log
+>>>@echo "test_analytic_fast_wave_composite_nodal_run... done" >> test_analytic_fast_wave_composite_nodal$(TESTanalytic_fast_wave_composite_nodal-REF).diff
+
+Check=
+>>>@echo "test_analytic_fast_wave_composite_nodal_check..." >> test_analytic_fast_wave_composite_nodal$(TESTanalytic_fast_wave_composite_nodal-REF).diff
+>>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_analytic_wave.py --nightly-method composite-nodal $(TESTanalytic_fast_wave_composite_nodalDIR)/run.log > $(TESTanalytic_fast_wave_composite_nodalDIR)/score.json || { echo "analytic wave composite-nodal check failed; see $(TESTanalytic_fast_wave_composite_nodalDIR)/score.json and check log" > test_analytic_fast_wave_composite_nodal$(TESTanalytic_fast_wave_composite_nodal-REF).diff; cat $(TESTanalytic_fast_wave_composite_nodalDIR)/score.json; exit 1; }
+>>>@: > test_analytic_fast_wave_composite_nodal$(TESTanalytic_fast_wave_composite_nodal-REF).diff
+<#
+
+#>
 Name=test/fast-wave
 Family=pic-field-solver
 Time=3

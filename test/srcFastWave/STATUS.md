@@ -273,3 +273,25 @@ printed rows in total by at most $1.0\times10^{-9}$ in any printed
 entry. The 60-step complex magnetic-mode history differs by at most
 $4.57\times10^{-16}$ in code units.
 [Support controls](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/support-smoke/summary.json) · [Warm edge/face comparison](../../test_output/gc_pic/analytic-fast-wave.tvIRzRNe/warm-edge-face-differences.json)
+
+## Solver-specific analytic Table runs, 2026-12-09
+
+A clean build of the analytic application from solver revision `6f1d311`
+was used for all three four-rank Table run/check pairs. Each backend received
+its own method file. The executable SHA-256 was
+`7bdb38deb95a941b1211d4f7833a8c0f22e97036219a844f32f66035ce9c0f8d`.
+Each positive-amplitude trajectory covered four periods at unit cell width
+and 128 steps per period.
+
+| Method | Table result | Maximum normalized complex-history error | Maximum relative solve residual |
+|---|---|---:|---:|
+| Native | PASS | 1.0692e-7 | 4.4996e-13 |
+| Edge/face | PASS | 2.2283e-7 | 2.2399e-13 |
+| Composite nodal | PASS | 1.0612e-7 | 2.2473e-13 |
+
+All three primary result files were empty after successful scoring. The local
+nightly importer and page generator placed each verdict in its own solver
+family. Feeding a native log to the composite-nodal check produced a method
+receipt error. Ten planted period-fit errors were detected in their respective
+channels. The nightly configuration check and 118 reporting tests passed.
+[Local summary](../../test_output/gc_pic/analytic-nightly.MdD8uDAY/summary/index.html)

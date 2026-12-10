@@ -1,5 +1,30 @@
 # Fast-wave native regression and performance
 
+## Run the nightly analytic wave
+
+From a configured AMPS checkout, run the following targets successively.
+Each builds the analytic application, launches four MPI ranks, and scores
+the positive, four-period coarse case against its method's independent
+discrete wave history. The build stage shares the checkout configuration.
+
+```sh
+make test_analytic_fast_wave_native
+make test_analytic_fast_wave_edge_face
+make test_analytic_fast_wave_composite_nodal
+```
+
+Each `run_test_analytic_fast_wave_*/` contains the effective `method.in`,
+the linked history in `run.log`, and the numerical results in `score.json`.
+The nightly summary shows a separate family for each solver. The scorer
+checks the requested method and run parameters against the executable's
+receipt. It uses NumPy and SciPy with `/usr/bin/python3`; set
+`FAST_WAVE_PYTHON=/path/to/python` on the make command line for another
+installation. The four-rank launcher can be set with `TESTMPIRUN4`.
+The mesh, equations, reference values and limits are in the
+[ECSIM field-method guide](../../src/pic/ecsim/README.md#analytic-fast-wave-in-the-nightly-report).
+
+## Warm native regression
+
 The [analytic cold-plasma fast-wave proposal](ANALYTIC_FAST_WAVE_PROPOSAL.md) specifies a separate three-solver comparison against a perpendicular traveling eigenmode, with independent phase-speed, polarization and damping measurements.
 
 Run from an idle AMPS root:

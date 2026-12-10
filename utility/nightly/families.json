@@ -9,6 +9,8 @@
   ],
   "families": [
     {"id": "pic-field-solver", "group": "legacy", "title": "PIC field solver (ECSIM)"},
+    {"id": "pic-field-solver-edge-face", "group": "legacy", "title": "PIC field solver (Edge/face)"},
+    {"id": "pic-field-solver-composite-nodal", "group": "legacy", "title": "PIC field solver (Composite nodal)"},
     {"id": "pic-field-solver-gc-ecsim", "group": "legacy", "title": "PIC Field Solver (GC + ECSIM)",
      "runner": "MakefileTest/Table and SW-1 application runners"},
     {"id": "sep", "group": "legacy", "title": "SEP field-line & focused transport"},

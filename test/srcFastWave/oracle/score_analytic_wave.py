@@ -284,6 +284,32 @@ def score(path, launch_only=False):
     return result
 
 
+def nightly_checks(result, method):
+    """Score the positive, coarse four-period Table case in solver coordinates.
+
+    The complex Bloch trajectory includes grid dispersion and the reversible
+    beating from projecting a continuum eigenvector onto this mesh. Compare
+    the two carrier fits with that trajectory in each period as well as over
+    the full record. A damping fit by itself could hide a wrong endpoint or a
+    periodic excursion. The stored AMPS receipt binds the score to its family.
+    """
+    expected = dict(method=method, ranks=4, h=1., per=128, steps=512, sites=8,
+                    amplitude=2.5e-5, target=4.5e-13, fault_ex=0)
+    for key, value in expected.items():
+        if result["run"][key] != value:
+            raise ValueError(f"nightly receipt {key}: expected {value}, got {result['run'][key]}")
+    windows = result["period_metrics"]
+    if len(windows) != 5:
+        raise ValueError("expected a full-history fit and four single-period fits")
+    bounds = {"ex_ey_discrete": 1e-5, "bz_ey_discrete": 1e-5}
+    for carrier in (0, 1):  # E_y and B_z
+        bounds[f"frequency_discrete_{carrier}"] = 1e-6
+        for quantity in ("damping", "endpoint", "excursion"):
+            bounds[f"{quantity}_discrete_{carrier}"] = 1e-5
+    return {key: all(abs(window[key]) <= limit for window in windows)
+            for key, limit in bounds.items()}
+
+
 def signed_pair(positive_path, negative_path):
     positive, p = read(positive_path)
     negative, n = read(negative_path)
@@ -464,7 +490,12 @@ def main():
     parser.add_argument("--uncertainty", type=Path)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--launch-only", action="store_true")
+    parser.add_argument("--nightly-method", choices=("native", "edge-face", "composite-nodal"),
+                        help="enforce the Table case receipt and four-period discrete wave bounds")
     args = parser.parse_args()
+    if args.nightly_method and (not args.log or args.launch_only or args.self_test
+                               or args.pair or args.calibrate):
+        parser.error("--nightly-method requires one full run log")
     if args.self_test:
         result = observer_controls()
         print(json.dumps(result, indent=2, default=lambda number: number.item()))
@@ -479,6 +510,9 @@ def main():
             result = calibrate(args.calibrate,args.uncertainty)
         else:
             result = score(args.log, args.launch_only)
+            if args.nightly_method:
+                result["nightly_checks"] = nightly_checks(result, args.nightly_method)
+                result["nightly_pass"] = result["smoke_pass"] and all(result["nightly_checks"].values())
     except (ValueError, KeyError, IndexError, OSError) as err:
         print(json.dumps({"status": "ERROR", "detail": str(err)}))
         return 2
@@ -487,6 +521,8 @@ def main():
         return 0
     if args.calibrate:
         return {"PASS":0,"FAIL":1,"SKIPPED":3}[result["status"]]
+    if args.nightly_method:
+        return 0 if result["nightly_pass"] else 1
     return 0 if result["fault_rejected" if args.launch_only else "smoke_pass"] else 1
 
 

@@ -1124,6 +1124,16 @@ An opt-in Lapenta2017 transport policy preserves the represented particle number
 
 ## Native, edge/face and composite-nodal field advances
 
+AMPS has three field representations in the periodic full-orbit
+fast-wave driver. Their runtime method names are `native`, `edge-face`
+and `composite-nodal`. Native ECSIM is the production default. The other
+two run in the comparison driver on the AMPS grid. Their verification
+implementation replicates field vectors across MPI ranks, which matters
+for memory and scaling. The analytic nightly cases use a uniform periodic
+box. Bounded or refined meshes require their own verification.
+[Fast-wave driver](../../../test/srcFastWave/main.cpp) ·
+[Analytic fast wave in the nightly report](#analytic-fast-wave-in-the-nightly-report)
+
 All three advance the collisionless electromagnetic full-orbit system
 using the semi-implicit velocity response. At the stored particle position
 $X^{n+1/2}$, let $H_p$ be the electric gather and $B_p^n$ the
@@ -1187,11 +1197,12 @@ in solver units. The update recovers the work field and endpoint using the
 configured $\theta$, applies Faraday, and publishes the old and new
 fields through the existing buffer offsets. With midpoint and zero
 grad-div blend on a uniform periodic mesh, the compact vacuum curl-curl
-is the product of the averaged-corner curl and its transpose. The
-matched native/nodal comparison checks both constituent curl actions
+is the product of the averaged-corner curl and its transpose. Other
+native settings, including time centering and divergence correction,
+have distinct update rules. The matched native/nodal comparison checks both constituent curl actions
 and the particle-loaded rows because equality of the curl-curl alone
 does not verify the magnetic RHS or the force. Native GMRES and its
-restarts are configured as described above. The fast-wave Table deck
+restarts are configured as described above. The warm fast-wave Table deck
 uses 200 iterations, zero extra restarts and a native relative target
 of $10^{-8}$ measured from the initial residual.
 [Native implementation](../pic_field_solver_ecsim.cpp) ·
@@ -1231,7 +1242,9 @@ diagonal may precondition the linear iteration. A vacuum residual error
 certificate uses the dual Gram norm $\sqrt{r^T M_E^{-1}r}$ or a bound
 derived from a certified positive eigenvalue lower bound. These
 calculations use the actual mesh and retain the signs and physical sizes
-of the cochains.
+of the cochains. GMRES applies the full system matrix-free, using the
+sparse incidence and metric actions and a particle gather, rotation and
+scatter for the response.
 [Implementation and geometry](compatible_field.h) ·
 [Gram actions](compatible_field_metric.h) ·
 [Field reconstruction and transpose](compatible_field_gather.h) ·
@@ -1253,7 +1266,9 @@ volume per component. On a uniform periodic box the magnetic values
 used by the mover are formed by averaging the eight neighbouring
 centres at each corner, followed by CIC at the particle. A uniform
 guide is reproduced by both gathers. A varying B generally differs from
-the native centre-trilinear gather. At the mixed interface the current
+the native centre-trilinear gather. On the uniform periodic resting
+equilibrium the native and composite-nodal methods nevertheless have the
+same **linearized** cold-wave prediction. At the mixed interface the current
 volume-weighted reconstruction reproduces constants. The bounded
 closure has one-sided support at outer walls. The optional affine
 projection corrects the centre weights by solving a three-by-three
@@ -1266,10 +1281,12 @@ projection in both the response and the mover.
 The transverse average multiplies each discrete derivative by a cosine
 factor for each of its two transverse axes. At Nyquist in two axes
 every component of the curl symbol vanishes. All three electric
-polarizations there are static in vacuum. The assembled uniform nodal
+polarizations there are static in vacuum. The analytic nightly carrier
+lies along one axis and exercises a propagating mode. The assembled uniform nodal
 operator has nullity $N^3+6N-2$ for even cubic periods and $N^3+2$
 for odd cubic periods. The mass term gives the midpoint system a
-positive electric metric even on those modes. The nodal vacuum solve
+positive electric metric even on those modes. GMRES applies the full
+nodal system matrix-free. The nodal vacuum solve
 uses symmetric volume scaling, equivalent to checking the residual
 $\lVert M_E^{-1/2}r\rVert_2$ on the original integrated equations.
 The independently recomputed residual is important at the small nodes
@@ -1313,3 +1330,52 @@ while the force uses its original cochain or nodal state. Scope and
 reproduction commands are in the test guides.
 [AMR crossing guide](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md) ·
 [Fast-wave test guide](../../../test/srcFastWave/README.md)
+
+### Analytic fast wave in the nightly report
+
+| Summary family | Make target | Runtime method |
+|---|---|---|
+| PIC field solver (ECSIM) | `make test_analytic_fast_wave_native` | `native` |
+| PIC field solver (Edge/face) | `make test_analytic_fast_wave_edge_face` | `edge-face` |
+| PIC field solver (Composite nodal) | `make test_analytic_fast_wave_composite_nodal` | `composite-nodal` |
+
+All three build `test/fast-wave-analytic`. Each Table entry writes its
+method to `method.in` and launches the executable with the configured
+MPI launcher. The coarse test follows a positive-amplitude wave for four
+periods on a $32\times8\times4$ mesh of unit cells with eight Gauss
+sites per species per cell, $|\delta B_z|/B_0=2.5\times10^{-5}$ and
+$\Delta t=T/128$. The analytic driver replaces the deck's solve
+controls. Every method targets a relative residual of
+$4.5\times10^{-13}$, native allows three restarts, and an unconverged
+native solve stops the run. The existing warm `test_fast-wave` uses its
+own deck and stored regression results.
+
+The analytic solution is a cold, perpendicular extraordinary wave, with
+$k=2\pi/32$ along $x$ and the guide field along $z$. For signed
+cyclotron frequencies $\Omega_s$ and plasma frequencies $\omega_{ps}$,
+set $R=1-\sum_s\omega_{ps}^2/[\omega(\omega+\Omega_s)]$,
+$L_d=1-\sum_s\omega_{ps}^2/[\omega(\omega-\Omega_s)]$, and
+$S=(R+L_d)/2$. The low root of $\omega^2 R L_d-k^2 S=0$ is
+$0.0303008429935908$. The continuum phase speed is
+$0.154320926153005$, $E_x/E_y=-0.358116306869i$,
+$B_z/E_y=6.48000258247$, and the damping rate is zero for the
+$\exp(i kx-i\omega t)$ convention.
+
+At finite grid spacing the loaded continuum mode can beat and disperse.
+The scorer also predicts the complex history using the independently
+constructed discrete linear generator $G$ and the update
+$(I-sG)^{-1}(I+sG)$. It checks the backend receipt, startup fields and
+charge, raw field and velocity histories, forbidden components,
+independently measured solver residual, and field/particle work relative
+to the wave energy. For the full window and each period it compares both
+carrier frequencies to the discrete reference within $10^{-6}$ of the
+continuum frequency. The limits for complex polarization ratios, fitted
+amplitude loss, endpoint loss and maximum excursion are $10^{-5}$ in the
+scorer's relative units. Continuum fit results are recorded alongside
+these comparisons. A passing nightly row covers this one mesh, timestep
+and amplitude. The refinement and amplitude-calibration series are
+separate tests.
+[Table](../../../MakefileTest/Table) ·
+[Discrete wave model](../../../test/srcFastWave/oracle/fw_bloch.py) ·
+[Independent scorer](../../../test/srcFastWave/oracle/score_analytic_wave.py) ·
+[Periodic application and preconditioner](../../../test/srcFastWave/periodic_fields.h)
