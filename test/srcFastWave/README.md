@@ -23,6 +23,86 @@ installation. The four-rank launcher can be set with `TESTMPIRUN4`.
 The mesh, equations, reference values and limits are in the
 [ECSIM field-method guide](../../src/pic/ecsim/README.md#analytic-fast-wave-in-the-nightly-report).
 
+## Fixed periodic refinement wave
+
+The central-box and quarter-period slab are opt-in development fixtures.
+The box uses the existing `test/fast-wave-analytic` deck. The slab uses
+`test/fast-wave-analytic-slab`, whose wider blocks keep the 2:1 patch
+aligned while giving cubic cells. Build each in an isolated configured
+checkout with the same compiler and MPI settings as the uniform case.
+The runtime argument format is
+
+```text
+amps --analytic-fast-wave-amr method.in box|box-reverse|slab|vacuum coarse|mixed|fine|mixed-fine|bad-image steps_per_period amplitude_index steps [solve_budget]
+```
+
+For the central-box launch, set `method = composite-nodal` in the
+`ecsim_method: full_orbit` block of `method.in`. From a fresh run directory
+containing this file, run the box executable and point the scorer at the log.
+
+```sh
+mkdir -p PT/plots
+OMP_NUM_THREADS=1 mpiexec -n 4 /path/to/box/amps --analytic-fast-wave-amr method.in box mixed 128 2 8 > linked.log 2>&1
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B /path/to/AMPS/test/srcFastWave/oracle/score_amr_wave.py linked.log --reference
+```
+
+`mixed` refines the declared patch by 2:1. `fine` halves the spacing
+uniformly. `mixed-fine` halves both widths on the same physical patch.
+`bad-image` leaves a single periodic image coarse and must terminate with
+the incongruent-image error before field exchange. Native accepts the
+uniform companion meshes. The edge/face and composite-nodal variants
+also accept the fixed mixed mesh. The optional budget controls how many
+GMRES applications the alternative backend can use for one solve.
+The relative target is $4.5\times10^{-13}$ for this development fixture.
+
+The positive-amplitude example emits a linked trajectory and a score.
+At the nominal amplitude, the quadratic contribution exceeds the
+uniform reference's development ceiling at individual probes. A
+`--reference` raw history comparison reports that breach. The
+linked solve and work diagnostics have their own checks.
+
+The amplitude index is multiplied by $1.25\times10^{-5} B_0$. Run
+`0` to check quiet equilibrium and the per-species density and
+constant-E response, and `-2` and `1` for the signed and half-amplitude
+companions to `+2`. `--signed positive.log negative.log half.log --reference`
+reports the even part and compares the odd part with the linearized
+composite-nodal reference. `--reference --finite-amplitude` also advances
+the independent moving-particle reference on the full nodal box. It
+provides the nonlinear contribution used in the history uncertainty
+budget. It measures finite-amplitude terms that
+survive at a spatial probe. The uniform Bloch check uses
+`--reference-control` and the co-arrival observer control uses
+`--observer-controls`. `--packet-control` runs the sampled nodal observer
+on a planted packet with simultaneous forward and backward arrivals.
+Use the same launcher to archive a run, linked binary and oracle hashes,
+resources and scores. Set the timeout from the measured layout cost.
+
+```sh
+/usr/bin/python3 -B test/srcFastWave/run_analytic_wave.py \
+  --exe /path/to/box/amps --output /new/run/directory \
+  --method composite-nodal --ranks 4 --amr-geometry box --amr-mesh mixed \
+  --per 128 --steps 8 --reference --timeout 1800
+```
+
+Rank zero writes tagged JSON records to `fw-amr.jsonl` in the run
+directory. The scorer locates it beside the MPI log. This keeps output
+from other ranks out of the probe histories. `FW_AMR_RUN` receipts
+identify the mesh, method, launch and sampling points. `FW_AMR` rows record all three Cartesian electric components
+and the three magnetic perturbations, physical marker counts and
+weights, the wave-scale field and particle work, and solver diagnostics.
+The plasma and vacuum slab trajectories use their own periods and time
+labels. Start with slabs of two steps to size allocation and solve cost.
+Directional packet qualification requires a complete trace spanning the
+arrival windows and calibrated numerical impedance for each probe.
+The current scorer reports development results and leaves formal
+qualification SKIPPED pending the method-specific history and reflection
+budgets. A supplied `--budget` must include the scorer's `run` receipt,
+ordered `probes`, and a `windows` mapping from window names to inclusive
+first and last sample indices. The `complex_probe_limits` arrays follow
+the same probe order and the recorded six field channels. Freeze these
+values with the reference before qualification.
+[AMR test design](ANALYTIC_FAST_WAVE_AMR_PROPOSAL.md)
+
 ## Warm native regression
 
 The [analytic cold-plasma fast-wave proposal](ANALYTIC_FAST_WAVE_PROPOSAL.md) specifies a separate three-solver comparison against a perpendicular traveling eigenmode, with independent phase-speed, polarization and damping measurements.

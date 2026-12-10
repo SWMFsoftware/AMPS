@@ -1,0 +1,7 @@
+! Quarter-period slab used by the analytic AMR fast-wave fixture.
+! Four blocks per axis give a 1024 x 16 x 8 physical box with cubic cells.
+#include input/test/fast-wave-analytic.input
+#General
+  BlockCells=256,4,2
+  RequestedParticleBufferLength=8000000
+#endGeneral

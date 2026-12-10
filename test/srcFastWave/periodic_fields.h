@@ -60,6 +60,7 @@ struct LocalCell {
   // particle in the cell. Marker arrays retain only the local weights.
   std::array<std::array<int,18>,3> indices{};
   std::size_t first=0,end=0;
+  std::array<std::vector<C::SparseRow>,3> trace;
 };
 
 struct Marker {
@@ -67,6 +68,7 @@ struct Marker {
   std::array<std::array<double,18>,3> shape{};
   Vector x, v, oldB;
   double q, m, weight;
+  int species;
 };
 
 class Advance {
@@ -74,6 +76,10 @@ class Advance {
   E::PeriodicFieldKeys keys;
   Index count;
   std::vector<N::Leaf> cells;
+  std::map<Index,int> mixedCellIds;
+  std::vector<N::Row> affineB;
+  std::vector<std::pair<int,Vector>> probes;
+  Values mixedDiagonal;
   std::vector<LocalCell> owned;
   std::unique_ptr<N::Operator> nodal;
   std::unique_ptr<C::Complex> cochain;
@@ -149,8 +155,121 @@ class Advance {
 
   int ShapeSize() const {return cochain ? 18 : 8;}
 
+  Values MagneticNodes(const Values& center) const {
+    if (affineB.empty()) return nodal->MagneticNodes(center);
+    Values out(nodal->volume.size());
+    for (std::size_t i=0;i<affineB.size();++i)
+      for (const auto& [l,w]:affineB[i])
+        for (int d=0;d<3;++d) out[3*i+d]+=w*center[3*l+d];
+    return out;
+  }
+
+  int Locate(const Vector& x) const {
+    Index lower{};
+    for (int width:{2,4}) {
+      for (int d=0;d<3;++d) lower[d]=width*int(std::floor(x[d]/(tick*width)));
+      const auto i=mixedCellIds.find(lower);
+      if (i!=mixedCellIds.end() && cells[i->second].width==width) return i->second;
+    }
+    Require(false,"AMR wave: observation point has no leaf");
+    return -1;
+  }
+
+  void EnumerateAMR(std::vector<C::Leaf>& leaves) {
+    namespace A=FastWaveAnalytic;
+    // Declare the physical tiling independently of the rank allocation.
+    // Match it below against the owner cells read from the actual AMPS
+    // tree, after the mesh cache was reloaded on every rank.
+    const auto add=[&](Index lower,int width) {
+      mixedCellIds.emplace(lower,cells.size());
+      leaves.push_back({lower,width,-1,{}});
+      cells.push_back({lower,width});
+    };
+    for (int i=0;i<count[0];++i) for (int j=0;j<count[1];++j) for (int k=0;k<count[2];++k) {
+      if (A::InPatch({h*(i+.5),h*(j+.5),h*(k+.5)})) {
+        for (int a=0;a<2;++a) for (int b=0;b<2;++b) for (int c=0;c<2;++c)
+          add({4*i+2*a,4*j+2*b,4*k+2*c},2);
+      } else add({4*i,4*j,4*k},4);
+    }
+  }
+
+  double CochainDivergence(const Values& b) const {
+    double worst=0.;
+    const auto integrated=cochain->Apply(2,b);
+    for (std::size_t i=0;i<integrated.size();++i) {
+      const double width=tick*cochain->degrees[3].keys[i].step;
+      worst=std::max(worst,std::abs(integrated[i])/(width*width*width));
+    }
+    return worst;
+  }
+
+  void PrepareAMR() {
+    namespace A=FastWaveAnalytic;
+    if (nodal) {
+      affineB=nodal->AffineMagneticProjection(cells,keys);
+      constexpr double eps=128*std::numeric_limits<double>::epsilon();
+      for (std::size_t i=0;i<affineB.size();++i) {
+        double sum=0.,norm=0.;
+        Vector moment{};
+        for (const auto& [l,w]:affineB[i]) {
+          sum+=w;
+          norm+=std::abs(w);
+          for (int d=0;d<3;++d) {
+            double dx=cells[l].lower[d]+.5*cells[l].width-nodal->nodes[i][d];
+            dx-=keys.period[d]*std::floor(dx/keys.period[d]+.5);
+            moment[d]+=w*dx;
+          }
+        }
+        Require(std::abs(sum-1.)<=eps*norm,"AMR wave: magnetic gather loses constants");
+        for (double m:moment)
+          Require(std::abs(m)<=4*eps*norm,"AMR wave: magnetic gather loses affine fields");
+      }
+    }
+    mixedDiagonal=metric ? metric->electric.diagonal : nodal->volume;
+    // P is the local constraint from master DOFs to leaf DOFs. Reuse
+    // fixed-width leaf basis arrays even at a hanging trace. Gather
+    // through P and scatter through P^T, preserving the work identity.
+    for (auto& cell:owned) {
+      if (nodal) {
+        for (unsigned c=0;c<8;++c) {
+          const auto point=N::Corner(cells[cell.id],c);
+          const Vector x{tick*point[0],tick*point[1],tick*point[2]};
+          const auto rows=ElectricShape(cell.id,x);
+          for (int d=0;d<3;++d) {
+            C::SparseRow row;
+            for (const auto& entry:rows[d]) if (entry.second!=0.) row.push_back(entry);
+            cell.trace[d].push_back(std::move(row));
+          }
+        }
+      } else {
+        const auto& leaf=cochain->leaves[cell.id];
+        for (std::size_t i=0;i<leaf.keys[1].size();++i) {
+          const unsigned a=leaf.keys[1][i].axes;
+          cell.trace[a==1 ? 0 : a==2 ? 1 : 2].push_back(cochain->local[1][cell.id][i]);
+        }
+      }
+      for (const auto& rows:cell.trace)
+        Require(rows.size()==std::size_t(ShapeSize()),"AMR wave: invalid local electric trace");
+    }
+    if (A::packet) {
+      for (double x:{128.,384.,768.}) {
+        const Vector p{x,.375*A::periods[1],.375*A::periods[2]};
+        probes.emplace_back(Locate(p),p);
+      }
+    } else {
+      // Preserve plane maps. Two points selected by the scorer form
+      // the interior and exterior corridors. Offset sample points from
+      // interpolation knots at both resolutions.
+      for (double x:{15.375,31.375,48.375})
+        for (int y=0;y<16;++y) for (int z=0;z<8;++z) {
+          const Vector p{x,y+.375,z+.375};
+          probes.emplace_back(Locate(p),p);
+        }
+    }
+  }
+
   void CollectSamples() {
-    const auto magneticNodes=nodal ? nodal->MagneticNodes(magnetic) : Values{};
+    const auto magneticNodes=nodal ? MagneticNodes(magnetic) : Values{};
     samples.clear();
     byParticle.clear();
     samples.reserve(Particle::GetAllPartNum());
@@ -163,7 +282,13 @@ class Advance {
         marker.cell=&cell;
         Particle::GetX(marker.x.data(),p);
         Particle::GetV(marker.v.data(),p);
-        if (nodal) {
+        if (nodal && FastWaveAnalytic::amr) {
+          const auto& leaf=cells[cell.id];
+          Vector relative{};
+          for (int d=0;d<3;++d) relative[d]=(marker.x[d]/tick-leaf.lower[d])/leaf.width;
+          for (unsigned i=0;i<8;++i)
+            for (int d=0;d<3;++d) marker.shape[d][i]=N::CIC(relative,i);
+        } else if (nodal) {
           // Derive the CIC sample from the same operator used during
           // setup. Uniform interior particle coordinates keep all eight
           // corner keys, including those whose weight is exactly zero.
@@ -207,6 +332,7 @@ class Advance {
         } else marker.oldB=MagneticGather(cell.id,marker.x,magneticNodes);
         const int species=Particle::GetI(p);
         const auto units=E::Units::ParticleChargeMass(species);
+        marker.species=species;
         marker.q=units.qCode;
         marker.m=units.mCode;
         marker.weight=PIC::ParticleWeightTimeStep::GlobalParticleWeight[species]*
@@ -218,7 +344,7 @@ class Advance {
     }
   }
 
-  Values Current(const Values* trial) const {
+  Values Current(const Values* trial,int species=-1) const {
     // H maps electric degrees to a marker's Cartesian E. The cell
     // caches the map's common indices for all its markers. Read the
     // trial once per cell and accumulate its dual current locally
@@ -231,9 +357,12 @@ class Advance {
       std::array<std::array<double,18>,3> local{},field{};
       if (trial)
         for (int d=0;d<3;++d)
-          for (int i=0;i<size;++i) field[d][i]=(*trial)[cell.indices[d][i]];
+          for (int i=0;i<size;++i)
+            field[d][i]=FastWaveAnalytic::amr ? C::Complex::RowValue(cell.trace[d][i],*trial)
+                                             : (*trial)[cell.indices[d][i]];
       for (std::size_t n=cell.first;n<cell.end;++n) {
         const auto& p=samples[n];
+        if (species>=0 && p.species!=species) continue;
         const double a=.5*dt*p.q/p.m;
         Vector b=p.oldB, source=p.v;
         if (trial) {
@@ -251,7 +380,11 @@ class Advance {
         }
       }
       for (int d=0;d<3;++d)
-        for (int i=0;i<size;++i) current[cell.indices[d][i]]+=local[d][i];
+        for (int i=0;i<size;++i) {
+          if (FastWaveAnalytic::amr)
+            for (const auto& [key,weight]:cell.trace[d][i]) current[key]+=weight*local[d][i];
+          else current[cell.indices[d][i]]+=local[d][i];
+        }
     }
     V::OwnerMass::Sum(current);
     return current;
@@ -284,7 +417,8 @@ public:
       count[d]=keys.period[d]/4;
     }
     std::vector<C::Leaf> leaves;
-    for (int i=0;i<count[0];++i) for (int j=0;j<count[1];++j) for (int k=0;k<count[2];++k) {
+    if (FastWaveAnalytic::amr) EnumerateAMR(leaves);
+    else for (int i=0;i<count[0];++i) for (int j=0;j<count[1];++j) for (int k=0;k<count[2];++k) {
       Index lower{keys.origin[0]+4*i,keys.origin[1]+4*j,keys.origin[2]+4*k};
       leaves.push_back({lower,4,-1,{}});
       cells.push_back({lower,4});
@@ -302,11 +436,18 @@ public:
         origin[d]=std::lround(leaf->xmin[d]/tick);
       }
       if (!physical) continue;
+      const int w=std::lround(FastWaveAnalytic::CellWidth(leaf)/tick);
       for (int d=0;d<3;++d)
-        Require(leaf->xmin[d]/tick==origin[d] && leaf->xmax[d]-leaf->xmin[d]==h*widths[d],
+        Require(leaf->xmin[d]/tick==origin[d] &&
+            (w==4 || (FastWaveAnalytic::refined && w==2)),
                 "fast-wave: candidate expects a uniform physical mesh and declared width");
       for (int k=0;k<widths[2];++k) for (int j=0;j<widths[1];++j) for (int i=0;i<widths[0];++i) {
-        const int id=CellId({origin[0]+4*i,origin[1]+4*j,origin[2]+4*k});
+        const Index lower{origin[0]+w*i,origin[1]+w*j,origin[2]+w*k};
+        const auto expected=mixedCellIds.find(lower);
+        Require(!FastWaveAnalytic::amr || expected!=mixedCellIds.end(),
+                "AMR wave: unexpected physical leaf after mesh reload");
+        const int id=FastWaveAnalytic::amr ? expected->second : CellId(lower);
+        Require(cells[id].width==w,"AMR wave: periodic physical leaf width mismatch");
         owner[id]=PIC::ThisThread;
         ++copies[id];
         const int bin=_getCenterNodeLocalNumber(i,j,k);
@@ -349,13 +490,34 @@ public:
           const double length=edge.step*tick, x=edge.lower[0]*tick;
           const int d=edge.axes==1 ? 0 : edge.axes==2 ? 1 : 2;
           const double halfX=d==0 ? length/2 : 0.;
-          electric[j]=length*A::Electric(x+halfX,A::Sinc(A::k*halfX))[d];
+          electric[j]=length*(A::amr ? A::ElectricAMR(x+halfX,halfX)
+                                     : A::Electric(x+halfX,A::Sinc(A::k*halfX)))[d];
         }
         for (const auto& face:cochain->degrees[2].keys) {
           const double length=face.step*tick;
           magnetic.push_back(face.axes==3 ?
-              length*length*A::Magnetic(face.lower[0]*tick+length/2,0.,A::Sinc(A::k*length/2))[2] : 0.);
+              length*length*(A::amr ? A::MagneticAMR(face.lower[0]*tick+length/2,0.,length/2)
+              : A::Magnetic(face.lower[0]*tick+length/2,0.,A::Sinc(A::k*length/2)))[2] : 0.);
           guide.push_back(face.axes==3 ? length*length*A::guide : 0.);
+        }
+        if (A::amr) {
+          // At a hanging face the fine flux is a restriction of the
+          // coarse polynomial, whereas its opposite, interior face
+          // would be sampled directly. Those fluxes need not give
+          // div B = 0 even for the analytic solenoidal wave. Integrate
+          // A on the independent y-edges and take the discrete curl.
+          // The constrained trace commutes with curl, so D C A = 0.
+          const double direct=CochainDivergence(C::Diff(magnetic,guide));
+          Values potential(electric.size());
+          for (std::size_t j=0;j<edges.size();++j) {
+            const auto& edge=edges[j];
+            if (edge.axes==2)
+              potential[j]=edge.step*tick*A::VectorPotentialAMR(edge.lower[0]*tick);
+          }
+          magnetic=V::Axpy(guide,1.,Curl(potential));
+          if (!PIC::ThisThread)
+            std::printf("FW_AMR_COCHAIN_START direct_div_b=%.17g potential_div_b=%.17g\n",
+                        direct,CochainDivergence(C::Diff(magnetic,guide)));
         }
       } else {
       // Use the source launch law integrated over each oriented face.
@@ -371,9 +533,22 @@ public:
       }
     }
     if (FastWaveAnalytic::active && nodal) {
-      ReadCartesian(electric,magnetic,false);
+      if (FastWaveAnalytic::amr && method!=E::FieldMethod::Native) {
+        for (std::size_t j=0;j<nodal->nodes.size();++j) {
+          const auto e=FastWaveAnalytic::ElectricAMR(tick*nodal->nodes[j][0]);
+          std::copy(e.begin(),e.end(),electric.begin()+3*j);
+        }
+      } else ReadCartesian(electric,magnetic,false);
       guide.assign(magnetic.size(),0.);
       for (std::size_t i=2;i<guide.size();i+=3) guide[i]=FastWaveAnalytic::guide;
+    }
+    if (FastWaveAnalytic::amr) {
+      PrepareAMR();
+      expectedGuideResidual=LinkedCochainCrossing::Norm(Ampere(guide));
+      Require(expectedGuideResidual<=128*std::numeric_limits<double>::epsilon()*
+          LinkedCochainCrossing::Norm(guide)*std::max(h,1/h),
+          "AMR wave: discrete adjoint curl does not annihilate the guide");
+      return;
     }
     for (auto& cell:owned) {
       const auto lower=cells[cell.id].lower;
@@ -521,6 +696,182 @@ public:
     restarts=E::LinearSolverReport.nRestarts;
     ReadCartesian(electric,magnetic,false);
     ++step;
+  }
+
+  void CheckAMREquilibrium() {
+    namespace A=FastWaveAnalytic;
+    // In the zero-seed state different species cancel in the net charge
+    // and give zero j0 even if the gather/deposit is wired incorrectly.
+    // Audit each species separately. For constant E, each local basis
+    // contributes its exact integral; all weights still fold through P^T.
+    Require(!A::vacuum && A::amplitude==0.,"AMR wave: equilibrium control needs a loaded quiet start");
+    CollectSamples();
+    const std::size_t chargeSize=nodal ? nodal->nodes.size() : cochain->degrees[0].keys.size();
+    Values densityExpected(chargeSize), integral(electric.size());
+    std::array<Values,2> density{Values(chargeSize),Values(chargeSize)};
+    for (const auto& cell:owned) {
+      const auto& leaf=cells[cell.id];
+      const double size=tick*leaf.width, volume=size*size*size;
+      if (nodal) {
+        for (unsigned c=0;c<8;++c)
+          for (const auto& [row,factor]:cell.trace[0][c]) {
+            densityExpected[row/3]+=factor*volume/8;
+            for (std::size_t n=cell.first;n<cell.end;++n) {
+              const auto& p=samples[n];
+              density[p.species][row/3]+=factor*p.shape[0][c]*p.weight;
+            }
+          }
+      } else {
+        const auto& l=cochain->leaves[cell.id];
+        for (std::size_t j=0;j<l.keys[0].size();++j) {
+          // Q2 scalar shape moments on the interval are (1,4,1)/6.
+          const auto index=C::LocalBasisIndex(l,l.keys[0][j]);
+          double moment=volume;
+          for (int d=0;d<3;++d) moment*=index[d]==1 ? 2./3 : 1./6;
+          for (const auto& [row,factor]:cochain->local[0][cell.id][j])
+            densityExpected[row]+=factor*moment;
+          for (std::size_t n=cell.first;n<cell.end;++n) {
+            const auto& p=samples[n];
+            double w=p.weight;
+            for (int d=0;d<3;++d)
+              w*=C::Nodal((p.x[d]/tick-leaf.lower[d])/leaf.width)[index[d]];
+            for (const auto& [row,factor]:cochain->local[0][cell.id][j])
+              density[p.species][row]+=factor*w;
+          }
+        }
+        for (std::size_t j=0;j<l.keys[1].size();++j) {
+          // Along the edge, both 3-4t and 4t-1 integrate to 1.
+          // h^3 volume times h^-1 from the shape gives h^2 scaling.
+          const auto& edge=l.keys[1][j];
+          const auto index=C::LocalBasisIndex(l,edge);
+          double moment=size*size;
+          for (int d=0;d<3;++d) if (!(edge.axes&(1u<<d)))
+            moment*=index[d]==1 ? 2./3 : 1./6;
+          for (const auto& [row,factor]:cochain->local[1][cell.id][j]) integral[row]+=factor*moment;
+        }
+      }
+    }
+    V::OwnerMass::Sum(densityExpected);
+    for (auto& values:density) V::OwnerMass::Sum(values);
+    if (nodal) integral=nodal->volume;
+    else V::OwnerMass::Sum(integral);
+    double worstDensity=0.,worstResponse=0.;
+    for (int s=0;s<2;++s) {
+      for (std::size_t row=0;row<chargeSize;++row)
+        worstDensity=std::max(worstDensity,std::abs(density[s][row]-A::density*densityExpected[row]));
+      const auto u=E::Units::ParticleChargeMass(s);
+      // At uniform B0, solve the x-y two-by-two guide rotation
+      // analytically for the reference, independently of P::Rotate.
+      const double a=.5*dt*u.qCode/u.mCode,t=a*A::guide,f=1/(1+t*t);
+      const double rotation[3][3]={{f,-t*f,0},{t*f,f,0},{0,0,1}};
+      for (int j=0;j<3;++j) {
+        Values constant(electric.size());
+        const auto component=[&](std::size_t i) {
+          if (nodal) return int(i%3);
+          const auto axes=cochain->degrees[1].keys[i].axes;
+          return axes==1 ? 0 : axes==2 ? 1 : 2;
+        };
+        for (std::size_t i=0;i<constant.size();++i) if (component(i)==j)
+          constant[i]=nodal ? 1. : tick*cochain->degrees[1].keys[i].step;
+        const auto response=Current(&constant,s);
+        for (std::size_t i=0;i<response.size();++i) {
+          const double expected=A::density*u.qCode*a*rotation[j][component(i)]*integral[i];
+          worstResponse=std::max(worstResponse,std::abs(response[i]-expected)/(A::density*std::abs(u.qCode*a)));
+        }
+      }
+    }
+    worstDensity/=A::density;
+    if (!PIC::ThisThread)
+      std::printf("FW_AMR_EQUILIBRIUM density_rows=%zu response_rows=%zu max_density_integral_error=%.17g max_response_integral_error=%.17g\n",
+          chargeSize,electric.size(),worstDensity,worstResponse);
+    // All terms use dyadic volumes in this card. Absolute floors are in
+    // units of the coarse volume and unit-length edge shape integral.
+    constexpr double roundoff=512*std::numeric_limits<double>::epsilon();
+    Require(worstDensity<=roundoff*h*h*h && worstResponse<=roundoff*h*h*(nodal ? h : 1.),
+            "AMR wave: species density or response failed its equilibrium row check");
+  }
+
+  void ObserveAMR() {
+    namespace A=FastWaveAnalytic;
+    // Report wave energy with B0 removed before contraction. The
+    // linear solve residual does signed work 2 E_mid^T r/(4 pi).
+    // All marker moments come from physical post-exchange lists.
+    Values ledger(5);
+    for (const auto& cell:owned)
+      for (long p=cell.leaf->block->FirstCellParticleTable[cell.bin];p!=-1;p=Particle::GetNext(p)) {
+        const int species=Particle::GetI(p);
+        const auto units=E::Units::ParticleChargeMass(species);
+        const auto weight=PIC::ParticleWeightTimeStep::GlobalParticleWeight[species]*
+            Particle::GetIndividualStatWeightCorrection(Particle::GetParticleDataPointer(p));
+        Vector v{},x{};
+        Particle::GetV(v.data(),p);
+        Particle::GetX(x.data(),p);
+        for (int d=0;d<3;++d) {
+          const auto& leaf=cells[cell.id];
+          Require(x[d]>=tick*leaf.lower[d] && x[d]<tick*(leaf.lower[d]+leaf.width),
+                  "AMR wave: particle in wrong physical leaf after exchange");
+        }
+        ledger[0]+=.5*units.mCode*weight*P::Inner(v,v);
+        ++ledger[1+species];
+        ledger[3+species]+=weight;
+      }
+    V::OwnerMass::Sum(ledger);
+    const double expected=A::vacuum ? 0. : double(A::SiteCount())*cells.size();
+    const double population=A::vacuum ? 0. : A::density*A::periods[0]*A::periods[1]*A::periods[2];
+    for (int s=0;s<2;++s) {
+      Require(ledger[1+s]==expected,"AMR wave: wrong post-exchange particle population");
+      Require(std::abs(ledger[3+s]-population)<=1e-9*population,
+              "AMR wave: represented particle volume changed");
+    }
+    fieldEndpoint=WaveEnergy(electric,magnetic);
+    if (!step) waveEnergy=fieldEndpoint;
+    const double fieldDefect=step ? fieldEndpoint-oldFieldEnergy+electricWork-residualWork : 0.;
+    const double particleDefect=step ? ledger[0]-particleEndpoint-electricWork : 0.;
+    particleEndpoint=ledger[0];
+    if (PIC::ThisThread) return;
+    if (!step) {
+      const auto fine=std::count_if(cells.begin(),cells.end(),[](const auto& cell){return cell.width==2;});
+      std::fprintf(A::diagnostics,"FW_AMR_RUN {\"method\":\"%s\",\"ranks\":%d,\"cells\":%zu,\"fine_cells\":%zu,"
+          "\"images\":%d,\"h\":%.17g,\"steps\":%d,\"per\":%d,\"dt\":%.17g,\"amplitude\":%.17g,"
+          "\"guide\":%.17g,\"density\":%.17g,\"packet\":%d,\"vacuum\":%d,\"reverse\":%d,"
+          "\"solve_budget\":%d,\"target\":%.17g,"
+          "\"periods\":[%.17g,%.17g,%.17g],\"probes\":[",
+          E::FieldMethodName(method),PIC::nTotalThreads,cells.size(),std::size_t(fine),
+          Periodic::BlockPairTableLength,h,A::steps,A::perPeriod,dt,A::amplitude,A::guide,A::density,
+          int(A::packet),int(A::vacuum),int(A::reverse),A::solveBudget,A::solveTolerance,A::periods[0],A::periods[1],A::periods[2]);
+      for (std::size_t i=0;i<probes.size();++i) {
+        const auto& x=probes[i].second;
+        std::fprintf(A::diagnostics,"%s[%.17g,%.17g,%.17g]",i ? "," : "",x[0],x[1],x[2]);
+      }
+      std::fputs("]}\n",A::diagnostics);
+    }
+    if (cochain) {
+      const double div=CochainDivergence(C::Diff(magnetic,guide));
+      // The update stores total B. Subtracting the guide leaves error
+      // from storing the face flux at guide scale, then dividing by the
+      // smallest volume. Budget that storage per step.
+      const double floor=128*std::numeric_limits<double>::epsilon()*std::abs(A::guide)*
+                         (step+1)/h;
+      std::fprintf(A::diagnostics,"FW_AMR_DIV_B %d %.17g %.17g\n",step,div,floor);
+      Require(div<=floor,"AMR wave: nonzero cochain magnetic divergence");
+    }
+    const auto bNodes=nodal ? MagneticNodes(magnetic) : Values{};
+    std::fprintf(A::diagnostics,"FW_AMR {\"step\":%d,\"probes\":[",step);
+    for (std::size_t i=0;i<probes.size();++i) {
+      const auto& [l,x]=probes[i];
+      const auto e=Gather(ElectricShape(l,x),electric);
+      const auto b=MagneticGather(l,x,bNodes);
+      std::fprintf(A::diagnostics,"%s[%.17g,%.17g,%.17g,%.17g,%.17g,%.17g]",i ? "," : "",
+          e[0],e[1],e[2],b[0],b[1],b[2]-A::guide);
+    }
+    std::fprintf(A::diagnostics,"],\"counts\":[%.0f,%.0f],\"population\":[%.17g,%.17g],\"field\":%.17g,"
+        "\"kinetic\":%.17g,\"W0\":%.17g,\"work\":%.17g,\"residual_work\":%.17g,"
+        "\"field_defect\":%.17g,\"particle_defect\":%.17g,\"guide_adjoint\":%.17g,"
+        "\"residual\":%.17g,\"absolute_residual\":%.17g,\"iterations\":%d,\"restarts\":%d}\n",
+        ledger[1],ledger[2],ledger[3],ledger[4],fieldEndpoint,ledger[0],waveEnergy,electricWork,
+        residualWork,fieldDefect,particleDefect,expectedGuideResidual,relativeResidual,
+        absoluteResidual,iterations,restarts);
+    std::fflush(A::diagnostics);
   }
 
   void Observe() {
@@ -787,7 +1138,12 @@ public:
     Require(std::equal(x,x+3,marker.x.begin()),"fast-wave: particle moved before the push");
     for (int d=0;d<3;++d) {
       e[d]=0.;
-      for (int i=0;i<ShapeSize();++i) e[d]+=marker.shape[d][i]*midpoint[marker.cell->indices[d][i]];
+      for (int i=0;i<ShapeSize();++i) {
+        const auto& cell=*marker.cell;
+        const double value=FastWaveAnalytic::amr ? C::Complex::RowValue(cell.trace[d][i],midpoint)
+                                               : midpoint[cell.indices[d][i]];
+        e[d]+=marker.shape[d][i]*value;
+      }
       b[d]=marker.oldB[d];
     }
   }
@@ -817,10 +1173,14 @@ public:
     // The inhomogeneous and nonsymmetric K stays in the complete
     // operator and the physical residual decides
     // convergence after the transform, including any Fourier roundoff.
-    auto solved=LinkedCochainCrossing::Solve(apply,rhs,electric,60,FastWaveAnalytic::active ? 240 : 120,
+    auto solved=LinkedCochainCrossing::Solve(apply,rhs,electric,60,FastWaveAnalytic::amr ? FastWaveAnalytic::solveBudget : FastWaveAnalytic::active ? 240 : 120,
         FastWaveAnalytic::active ? FastWaveAnalytic::solveTolerance : 5e-13,
         [&](const Values& x){return C::Diff(rhs,apply(x));},
-        [&](const Values& r){return vacuumInverse->Apply(r);});
+        [&](Values r){
+          if (vacuumInverse) return vacuumInverse->Apply(r);
+          for (std::size_t i=0;i<r.size();++i) r[i]/=mixedDiagonal[i];
+          return r;
+        });
     midpoint=std::move(solved.midpoint);
     const auto updatedB=V::Axpy(magnetic,-dt,Curl(midpoint));
     const auto updatedE=V::Axpy(C::Diff(midpoint,electric),1.,midpoint);
@@ -846,12 +1206,12 @@ public:
     // Publish Cartesian observation values to the legacy sampler. The
     // force callback reads the original nodal or cochain state instead.
     magnetic=updatedB;
-    const auto projected=nodal ? nodal->MagneticNodes(magnetic) : Values{};
+    const auto projected=nodal ? MagneticNodes(magnetic) : Values{};
     Vector mode{};
     for (const auto& cell:owned) {
       const auto& lower=cells[cell.id].lower;
       Vector corner{}, center{};
-      for (int d=0;d<3;++d) {corner[d]=lower[d]*tick; center[d]=corner[d]+.5*h;}
+      for (int d=0;d<3;++d) {corner[d]=lower[d]*tick; center[d]=corner[d]+.5*tick*cells[cell.id].width;}
       const auto shape=ElectricShape(cell.id,corner);
       const auto endpoint=Gather(shape,updatedE), mid=Gather(shape,midpoint);
       const auto b=MagneticGather(cell.id,center,projected);
@@ -926,10 +1286,19 @@ inline void Install(E::FieldMethod method) {
 }
 inline void RunAnalytic(E::FieldMethod method) {
   namespace A=FastWaveAnalytic;
+  // MPI can splice another rank's diagnostics into a long stdout
+  // record. Only rank zero opens and writes the scientific history.
+  // Flush each endpoint so a failed run retains all complete records.
+  std::unique_ptr<std::FILE,decltype(&std::fclose)> output(nullptr,std::fclose);
+  if (A::amr && !PIC::ThisThread) {
+    output.reset(std::fopen("fw-amr.jsonl","w"));
+    Require(bool(output),"AMR wave: cannot open fw-amr.jsonl");
+    A::diagnostics=output.get();
+  }
   PIC::Parallel::DynamicLoadRebalancingEnabled=false;
   // The application records the fields after every step. Suppress the
   // legacy warm sampler and its output schedule for this distinct case.
-  PIC::RequiredSampleLength=4*A::perPeriod+1;
+  PIC::RequiredSampleLength=std::max(A::steps,4*A::perPeriod)+1;
   for (int s=0;s<2;++s)
     PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,A::density*A::h*A::h*A::h/A::SiteCount());
   E::LinearSolverSettings.Tol=A::solveTolerance;
@@ -944,7 +1313,7 @@ inline void RunAnalytic(E::FieldMethod method) {
   if (native) E::AmpereAudit::observe=[](E::AmpereAudit::Stage stage) {
     if (stage==E::AmpereAudit::Stage::AfterSolve) backend->AuditNativeRows();
   };
-  else {
+  if (!native) {
     E::LinkedAdvance::step=Step;
     E::LinkedAdvance::afterExchange=AfterExchange;
   }
@@ -954,13 +1323,17 @@ inline void RunAnalytic(E::FieldMethod method) {
         "\"density\":%.17g,\"target\":%.17g,\"fault_ex\":%d}\n",
         E::FieldMethodName(method),PIC::nTotalThreads,A::h,A::perPeriod,A::steps,
         A::SiteCount(),A::amplitude,A::omega,A::dt,A::guide,A::density,A::solveTolerance,int(A::suppressLongitudinal));
-  backend->Observe();
+  if (A::amr) {
+    if (!native && !A::vacuum && A::amplitude==0.) backend->CheckAMREquilibrium();
+    backend->ObserveAMR();
+  } else backend->Observe();
   for (int n=0;n<A::steps;++n) {
     if (native) backend->BeforeNative();
     PIC::TimeStep();
     PIC::BC::ExternalBoundary::UpdateData();
     if (native) backend->AfterNative();
-    backend->Observe();
+    if (A::amr) backend->ObserveAMR();
+    else backend->Observe();
   }
 }
 } // namespace FastWaveFields

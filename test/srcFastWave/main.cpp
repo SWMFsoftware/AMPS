@@ -525,12 +525,22 @@ int main(int argc,char **argv) {
         "usage: --analytic-fast-wave method.in blocks steps_per_period amplitude_index steps sites_per_axis tight fault_ex");
     fieldMethod=FastWaveFields::Select(argv[2]);
     FastWaveAnalytic::Parse(argv);
+  } else if (argc>1 && std::strcmp(argv[1],"--analytic-fast-wave-amr")==0) {
+    FastWaveAnalytic::Require(argc==8 || argc==9,
+        "usage: --analytic-fast-wave-amr method.in box|box-reverse|slab|vacuum coarse|mixed|fine|mixed-fine|bad-image steps_per_period amplitude_index steps [solve_budget]");
+    fieldMethod=FastWaveFields::Select(argv[2]);
+    FastWaveAnalytic::ParseAMR(argc,argv);
+    FastWaveAnalytic::Require(!(FastWaveAnalytic::refined && fieldMethod==FastWaveFields::E::FieldMethod::Native),
+        "AMR wave: native mixed mesh is not qualified");
+  }
+  if (FastWaveAnalytic::active) {
     std::fill_n(xmin,3,0.);
     std::copy(FastWaveAnalytic::periods.begin(),FastWaveAnalytic::periods.end(),xmax);
   }
 #else
   if (argc>1 && (std::strcmp(argv[1],"--ecsim-method")==0 ||
                  std::strcmp(argv[1],"--analytic-fast-wave")==0 ||
+                 std::strcmp(argv[1],"--analytic-fast-wave-amr")==0 ||
                  std::strcmp(argv[1],"--check-native-nodal-vacuum")==0 ||
                  std::strcmp(argv[1],"--check-native-nodal-loaded")==0))
     exit(__LINE__,__FILE__,"fast-wave: use the periodic method comparison build");
@@ -626,7 +636,13 @@ int main(int argc,char **argv) {
 
     if (PIC::Mesh::mesh->ThisThread==0) {
        PIC::Mesh::mesh->buildMesh();
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+       if (FastWaveAnalytic::amr) FastWaveAnalytic::RefinePatch();
+#endif
        PIC::Mesh::mesh->saveMeshFile("mesh.msh");
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+       if (FastWaveAnalytic::amr) PIC::Mesh::mesh->readMeshFile("mesh.msh");
+#endif
        MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
     }
     else {

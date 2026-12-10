@@ -295,3 +295,93 @@ family. Feeding a native log to the composite-nodal check produced a method
 receipt error. Ten planted period-fit errors were detected in their respective
 channels. The nightly configuration check and 118 reporting tests passed.
 [Local summary](../../test_output/gc_pic/analytic-nightly.MdD8uDAY/summary/index.html)
+
+## Fixed periodic AMR fast-wave development
+
+The analytic application now runs the central-box plane wave and the
+plasma and vacuum quarter-period slab fixtures. The alternatives use
+their existing constrained field operators, one global midpoint
+timestep, and the production Lapenta2017 push and MPI exchange. Native
+ECSIM is available for the uniform companions. [Run instructions](README.md#fixed-periodic-refinement-wave)
+
+Four-rank central-box construction produced 15,360 physical cells,
+8,192 of them refined, and 840 image blocks. The incongruent-image
+control stopped with the expected error. The equilibrium current
+and density checks covered the independent rows for each species.
+Nodal density and response integral errors were at most
+`5.93e-15` and `8.27e-16`. Edge/face errors were
+`1.84e-15` and `2.70e-15`. The normalized complex nodal reference
+agreed with the independent uniform Bloch calculation to `1.77e-15`.
+
+The eight-step signed nodal control measured a quadratic contribution
+of `4.33e-5` of the incident carrier in the raw probe histories. The
+half-amplitude comparison explained that contribution within
+`1.33e-9` of the carrier. The odd part agreed with the linearized mixed
+prediction to `1.74e-9`. The raw positive path exceeded the uniform
+`1e-5` development ceiling. Keep that result distinct from the signed
+test and freeze an AMR finite-amplitude budget before using the raw
+history for qualification.
+
+Mixed edge/face exceeded the 240-application sizing cap on the first
+solve at `4.92e-12`. With a 480-application sizing budget and the same
+`4.5e-13` target, two steps completed, using at most 300 applications.
+The history comparison and the mixed-vacuum certificate remain open.
+
+The 360,448-cell slab completed two steps in both plasma and vacuum.
+The plasma ran at `dt=0.8100003228` and the vacuum at `dt=0.125`.
+These steps exercised startup and the solve and did not reach the
+scored arrivals. The reduced transverse nodal reference agreed with
+its larger transverse control to `8.61e-17` in plasma and
+`5.30e-16` in vacuum, relative to the incident magnetic amplitude.
+The reference and the linked pilots show a basis for sizing the long
+run. Full reflection and transmission histories require a calibrated
+numerical-impedance observer and the preregistered error budgets.
+[Campaign artifacts](../../test_output/gc_pic/amr-analytic.RQHtuMUc/)
+
+The edge/face startup check exposed a discrete divergence of
+`9.60e-9` in the directly sampled field. Initializing the wave flux as
+the curl of the analytic vector potential reduced it to `4.09e-17`.
+After two linked updates it remained below `1.37e-16` in code units.
+The separate guide stays harmonic. The 122,880-cell nodal refinement
+pilot completed both steps, with a maximum of 86 GMRES applications
+per solve. All three four-period uniform analytic regressions passed.
+
+The independent result on the full node-based plasma packet predicted
+`0.06429%` reflected amplitude at each interface and a continuum
+transmission phase error of `-0.12585 rad`. The vacuum reference
+predicted `0.18256%` reflection and `+0.14803 rad`. A reduced
+one-coarse-cell transverse tile and a two-cell tile agreed on the
+plasma probe histories to `2.30e-14` of the incident magnetic
+perturbation after duplicate hanging-trace weights were summed before
+folding. These reference results support the observer design. The
+complete linked packet is still open. A four-rank elapsed time of
+about 45 seconds for a plasma step indicates roughly 116 hours for
+9,297 steps at that measured rate. The solve cost during reflection
+is still unmeasured.
+
+The 512-step mixed central-box nodal run completed. Its maximum relative
+solve residual was `2.25e-13` and its maximum work defect was
+`4.25e-13` of the initial wave field energy per step. The full-record
+corridor fits give maximum phase-speed error `0.0934%`,
+electric polarization error `0.5521%` and magnetic polarization error
+`0.9778%`. The raw complex history differs from the linear prediction
+by `4.91e-4` of the carrier at the worst probe and time. The
+one-period signed control measured a quadratic part of `1.32e-4`
+and the odd history matched the linear reference to `3.66e-8`.
+An independent moving-particle reference matches the first eight
+steps of the raw history to `2.78e-11` and the complete 512-step
+history to `3.71e-10` of the carrier. Its largest independently
+recomputed solve residual was `4.97e-16`. This quantifies the
+finite-amplitude contribution to the raw history. Formal AMR
+qualification still needs the preregistered uncertainty budget and
+convergence series.
+
+One long stdout record was split by another MPI rank's memory report.
+The raw log is preserved. The archived scoring copy rejoins the two
+numeric fragments at step 155 without changing any values. Rank zero
+now writes the probe history to its own file. The rebuilt four-rank
+launcher produced and scored all nine endpoint records in its
+eight-step replay.
+[Full box comparison](../../test_output/gc_pic/amr-analytic.RQHtuMUc/nodal-full/full-comparison.json) ·
+[Packet preflight](../../test_output/gc_pic/amr-analytic.RQHtuMUc/slab-plasma/reference-packet-fixed.json) ·
+[Rank-zero stream replay](../../test_output/gc_pic/amr-analytic.RQHtuMUc/runner-stream/summary.json)

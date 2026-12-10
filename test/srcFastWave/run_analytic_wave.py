@@ -111,11 +111,93 @@ def run_case(args, case):
     return note
 
 
+
+def run_amr(args, parser):
+    """Archive one AMR case with the existing runner's timeout semantics."""
+    geometry, mesh = args.amr_geometry,args.amr_mesh
+    if not all((mesh,args.method,args.steps,args.per)):
+        parser.error("AMR requires --amr-mesh, --method, --steps and --per")
+    if args.reference and (args.method!="composite-nodal" or not args.amplitude):
+        parser.error("the AMR reference needs a nonzero composite-nodal launch")
+    if args.ranks<1 or args.steps<1 or args.solve_budget<1 or args.timeout<1:
+        parser.error("ranks, steps, solve budget and timeout must be positive")
+    args.output.mkdir(parents=True)
+    (args.output/"PT"/"plots").mkdir(parents=True)
+    (args.output/"method.in").write_text(
+        f"#begin ecsim_method: full_orbit\n  method = {args.method}\n#end ecsim_method\n")
+    oracle = args.output/"oracle"
+    oracle.mkdir()
+    hashes = {}
+    for name in ("score_amr_wave.py","amr_nodal.py","amr_packet.py","score_analytic_wave.py","fw_bloch.py"):
+        source = SCORER.with_name(name)
+        hashes[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+        if name in ORACLE_HASHES and hashes[name]!=ORACLE_HASHES[name]:
+            parser.error("reviewed oracle hash changed for "+name)
+        shutil.copy2(source,oracle/name)
+    launch = ["/usr/bin/time","-v","-o","resource.log","mpiexec","-n",str(args.ranks),str(args.exe),
+              "--analytic-fast-wave-amr","method.in",geometry,mesh,
+              *map(str,(args.per,args.amplitude,args.steps,args.solve_budget))]
+    manifest = dict(command=launch,binary_sha256=hashlib.sha256(args.exe.read_bytes()).hexdigest(),
+                    oracle_sha256=hashes,threads=1)
+    (args.output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+    env = dict(os.environ,OMP_NUM_THREADS="1",OPENBLAS_NUM_THREADS="1")
+    stdout, stderr = args.output/"run.log", args.output/"run.stderr"
+    status = dict(status="ERROR",formal_status="SKIPPED")
+    try:
+        with stdout.open("w") as out, stderr.open("w") as err:
+            code = subprocess.run(launch,cwd=args.output,env=env,
+                                  stdout=out,stderr=err,timeout=args.timeout).returncode
+        status["exit"] = code
+        if mesh=="bad-image":
+            bad_image = "image and partner are not congruent"
+            rejected = code>0 and any(bad_image in path.read_text() for path in (stdout,stderr))
+            status["status"] = "PASS" if rejected else "FAIL"
+        elif code==0:
+            command = [sys.executable,"-B",str(oracle/"score_amr_wave.py"),str(stdout)]
+            if args.reference:
+                command.append("--reference")
+            checked = subprocess.run(command,env=env,capture_output=True,text=True,check=False)
+            (args.output/"score.json").write_text(checked.stdout)
+            (args.output/"score.stderr").write_text(checked.stderr)
+            result = json.loads(checked.stdout)
+            receipt = result.get("run",{})
+            expected = dict(method=args.method,ranks=args.ranks,per=args.per,
+                            steps=args.steps,amplitude=args.amplitude*1.25e-5,
+                            vacuum=int(geometry=="vacuum"),packet=int(geometry in ("slab","vacuum")),
+                            reverse=int(geometry=="box-reverse"),solve_budget=args.solve_budget)
+            if all(receipt.get(key)==value for key,value in expected.items()):
+                periods = receipt["periods"]
+                h = .5 if mesh in ("fine","mixed-fine") else 1.
+                volume = periods[0]*periods[1]*periods[2]
+                patch = (256*periods[1]*periods[2] if receipt["packet"] else 32*8*4)
+                patch = patch if mesh in ("mixed","mixed-fine") else 0
+                if (receipt["h"]==h and receipt["fine_cells"]==8*patch/h**3
+                    and receipt["cells"]==(volume+7*patch)/h**3):
+                    status["status"] = result["status"]
+                else:
+                    status["detail"] = "physical leaf count differs from requested mesh"
+            else:
+                status["detail"] = "run receipt differs from requested case"
+    except (ValueError,OSError,subprocess.TimeoutExpired) as error:
+        status["detail"] = str(error)
+    (args.output/"summary.json").write_text(json.dumps(status,indent=2)+"\n")
+    print(json.dumps(status))
+    return {"PASS":0,"FAIL":1,"ERROR":2}[status["status"]]
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--stage", choices=("smoke","launch-fault","support-smoke","coarse-history","sizing","calibration","refinement","sensitivity"), required=True)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--stage", choices=("smoke","launch-fault","support-smoke","coarse-history","sizing","calibration","refinement","sensitivity"))
+    selection.add_argument("--amr-geometry",choices=("box","box-reverse","slab","vacuum"))
+    parser.add_argument("--amr-mesh",choices=("coarse","mixed","fine","mixed-fine","bad-image"))
+    parser.add_argument("--steps",type=int)
+    parser.add_argument("--per",type=int,choices=(128,256,512))
+    parser.add_argument("--amplitude",type=int,choices=(-2,-1,0,1,2),default=2)
+    parser.add_argument("--ranks",type=int,default=4)
+    parser.add_argument("--solve-budget",type=int,default=240)
+    parser.add_argument("--reference",action="store_true")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=7200)
     parser.add_argument("--method", choices=METHODS)
@@ -123,6 +205,8 @@ def main():
     args = parser.parse_args()
     args.exe = args.exe.resolve(strict=True)
     args.output = args.output.resolve()
+    if args.amr_geometry:
+        return run_amr(args,parser)
     args.output.mkdir(parents=True)
     args.sha256 = hashlib.sha256(args.exe.read_bytes()).hexdigest()
     snapshot = args.output / "oracle"

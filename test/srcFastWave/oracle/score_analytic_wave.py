@@ -19,10 +19,9 @@ from scipy.optimize import brentq
 import fw_bloch as fb
 
 
-def continuum():
+def continuum(k=2*np.pi/32):
     gyro = np.array([.08, -2.])
     wp2 = np.array([.25, 6.25])
-    k = 2 * np.pi / 32
 
     def dielectric(w):
         return (1 - sum(wp2 / (w * (w + gyro))),
