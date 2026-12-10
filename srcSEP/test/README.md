@@ -12,6 +12,27 @@ and fifteen 20-minute outputs, with a frozen five-hour numerical reference.
 See the [case guide](cme_shock_evolution/README.md) and
 [observation package](cme_shock_evolution/observed_2020_11_29/README.md).
 
+## Turbulence-model comparison regression
+
+Legacy case `SEP--turbulence-model-comparison` runs the B12 stationary-slab
+comparison every night. The Track A four-spectrum model and Track B's
+resolved and integrated legacy stores evolve the same proton shell, with
+live and frozen waves, at three numerical levels. The run takes 1-2 minutes
+in one process and needs no AMPS build.
+
+`turbulence_model_comparison/regression.py` scores the run:
+
+- reference-independent checks of the energy ledger, growth and damping,
+  the sign and size of the A−B contrasts, and the conservative spectral
+  mapping and power density;
+- every printed value against the frozen
+  [reference](turbulence_model_comparison/reference.json), within 10⁻¹⁰
+  relative;
+- a self-test that plants ten faults and requires each to be caught by its
+  own check.
+
+See the [case guide](turbulence_model_comparison/README.md).
+
 ## 2013-04-11 real-event tests
 
 Legacy cases `SEP--event-2013-04-11--Parker`, `--FTE-Dmumu` and `--FTE-MFP`
@@ -3167,6 +3188,12 @@ Both steps run in the weekly B12 slot. The smoke compares strict and
 ASan/UBSan outputs for the same 10 s exercise. Leak checks are disabled in
 the sanitizer invocation because they need process tracing unavailable in
 the sandbox. The full run refines pitch, speed and time on the 2,400 s case.
+The nightly Table case `SEP--turbulence-model-comparison` runs the same full
+case and compares it with a frozen reference
+([case guide](turbulence_model_comparison/README.md)). The demonstrator
+reads only the B11 benchmark fixture and the two B6 fixtures. It does not
+validate B12's native-comparison deck, so changes to that deck cannot fail
+either run.
 [Physics, numerical method and comparison](../validation/physics/B12_STATIONARY_SLAB_DEMONSTRATOR.md)
 
 ### Phase A5 independent reference

@@ -1,0 +1,1090 @@
+{
+ "schema": 1,
+ "test": "SEP--turbulence-model-comparison",
+ "description": "Frozen regression reference of the stationary-slab Track A four-spectrum versus Track B resolved and integrated turbulence comparison (run_b12_slab_demo.py). A reviewed baseline of the production kernels, not an independent physical solution.",
+ "units": {
+  "energy": "J",
+  "work": "J",
+  "streaming": "m^-2 s^-1",
+  "time": "s (plasma frame)",
+  "wavenumber": "rad/m"
+ },
+ "generated_utc": "2026-12-10T21:56:24Z",
+ "generator": "srcSEP/test/turbulence_model_comparison/regression.py generate",
+ "source_revision": "621801a77f11a40e4cc0f95164d94eca54f27b2e+modified",
+ "toolchain": {
+  "cxx": "c++",
+  "cxx_version": "c++ (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0",
+  "python": "3.8.10",
+  "python_executable": "/usr/bin/python3",
+  "packages": {
+   "numpy": "1.24.4",
+   "scipy": "1.10.1",
+   "matplotlib": "3.1.2"
+  },
+  "libc": "glibc 2.31",
+  "machine": "x86_64"
+ },
+ "tolerance": {
+  "relative": 1e-10,
+  "absolute": {
+   "work_j": 1e-15,
+   "magnetic_change_j": 1e-15,
+   "holding_j": 1e-15,
+   "streaming_per_m2_s": 0.0,
+   "represented_count": 0.0,
+   "spectrum_j": 1e-16
+  }
+ },
+ "case": {
+  "field_T": 5e-09,
+  "mass_density_kg_per_m3": 8.015651432540742e-21,
+  "cell_volume_m3": 1000000000000000.0,
+  "background_T_K": [120000, 120000],
+  "initial_magnetic_J": 1,
+  "k_band_rad_per_m": [2e-08, 8e-07],
+  "pitch_dipole": 0.2,
+  "pitch_quadrupole": 0.2,
+  "energetic_proton_density_per_m3": 250
+ },
+ "structure": {
+  "levels": [
+   [120, 12, 20],
+   [240, 24, 10],
+   [480, 32, 5]
+  ],
+  "cuts_s": [0, 100, 400, 1200, 2400],
+  "models": [
+   "A four-spectrum",
+   "B resolved",
+   "B integrated"
+  ],
+  "native_widths": [256, 128, 1],
+  "occupied_common_bins": 35
+ },
+ "summary_2400_s_j": {
+  "A four-spectrum": {
+   "magnetic_gain": 0.02995198713677574,
+   "live_minus_frozen_work": -0.0071307843465210335,
+   "last_level_shift_gain": 2.4531002616609565e-05,
+   "last_level_shift_work": -2.4867251845459883e-05
+  },
+  "B resolved": {
+   "magnetic_gain": 0.0277179541718512,
+   "live_minus_frozen_work": -0.0026524955411830553,
+   "last_level_shift_gain": 1.1290720571942997e-05,
+   "last_level_shift_work": -7.690054368447111e-06
+  },
+  "B integrated": {
+   "magnetic_gain": 0.02670629725074235,
+   "live_minus_frozen_work": -0.0006291816989667361,
+   "last_level_shift_gain": 8.331551497743617e-06,
+   "last_level_shift_work": -1.7717162216255395e-06
+  }
+ },
+ "contrasts_2400_s_j": {
+  "A minus B resolved": {
+   "work": -0.004478288805337978,
+   "last_level_shift": -1.7177197477013205e-05
+  },
+  "A minus B integrated": {
+   "work": -0.006501602647554297,
+   "last_level_shift": -2.3095535623834235e-05
+  }
+ },
+ "rate_sign_bins": [
+  {
+   "channel": "A left",
+   "edges_rad_per_m": [2.760227522090273e-07, 3.077435620898063e-07],
+   "sign": -1,
+   "archived_rate_per_s": -2.595210276069156e-05
+  },
+  {
+   "channel": "A right",
+   "edges_rad_per_m": [3.4310975906798803e-07, 3.825402746632876e-07],
+   "sign": 1,
+   "archived_rate_per_s": 0.0001350834956681139
+  }
+ ],
+ "inputs_sha256": {
+  "srcSEP/validation/physics/b11_legacy_benchmark_fixture.json": "6b2069b2d7954fd531dfc5b6735515fc2d35cd71478a79a8d8827ec9c4167bf3",
+  "srcSEP/validation/physics/b6_legacy_fixture.json": "67d3886cd739e85535628110ac17aad4e2c8478daac8428e9f6d417fdcf06443",
+  "srcSEP/validation/physics/b6_legacy_slab_fixture.json": "d0b39d35e85a0a72b514f588feb371370849822fde69f2b150c06b10f97f2f0f"
+ },
+ "sources_sha256": {
+  "srcSEP/test/b9/b12_slab_demo.cpp": "0a99b3e1c4040da2ebefbd73f15fe350af94cd65ed9b4db2af748407acdf44ac",
+  "srcSEP/util/sep_resonant_collision.cpp": "2ea02c6eb14aede6d7c7817b4dee4a3ba685c27aea7f9b0d76ad911d2686d586",
+  "srcSEP/util/sep_resonant_collision.h": "8e5dd72cad217c65688d794bf2781be8584774e736248a9a741af5c5b61267de",
+  "srcSEP/util/sep_b9_legacy_exchange.cpp": "cee0b41813878778948b0c253c0c0a6c0798a8b227a089f9d2e1d46de67ceb16",
+  "srcSEP/util/sep_b9_legacy_exchange.h": "60c02c03f7cee707d4132ec0fe9a81ca41385da18b6d013254313af715c9949d",
+  "srcSEP/util/sep_b8_legacy_rates.cpp": "5d1fb7aef9495268afe1bcb4e90472e310329961723b371380ddd50e616b7e2d",
+  "srcSEP/util/sep_b8_legacy_rates.h": "cf690b65bc6d25728c8efd7e3b1b5ad060c33e069521d6b3965981c904950e18",
+  "srcSEP/util/sep_common_header_path.h": "2a95cf44c708ab9929f9e5f40f8faf190a8afa11ec340b472c96eba8747c6bdd",
+  "src/models/sep_common/sep_transport_common.cpp": "ce601d1d9112f402dc82a4e230dded36ad9219578380e2921a9a0afe59270e0a",
+  "src/models/sep_common/sep_transport_common.h": "56188a4638e55d2c34cd828c1bc1f7b4d113c83e2e8a506540f6e0c4b2b5b105",
+  "srcSEP/test/run_b12_slab_demo.py": "c52d3f700e16792e7057d1bd15a7e36b2b90c1e0d0173255dd2aba68c273fa79",
+  "srcSEP/test/b12_paired_comparison.py": "11433a192a1d7c6a62fe99eaf81143756236737c371fa53846e0fc7ba7d2ba53",
+  "srcSEP/test/b12_paired_contract.py": "3c69683d505f4c7d6b6707a03453451e50fdaed7851ab3ed8f0c98f26e118d6f",
+  "srcSEP/test/run_b12_paired_models.py": "c59f25c4f96f17a2bfcde28198ed0a931e99429438bb006047ed83907cb635a2",
+  "srcSEP/validation/physics/b11_legacy_benchmark_reference.py": "bea9f2a20274b46cdf973b4c951561baf148a63ec2479c2b194f873fd355cdf1",
+  "srcSEP/validation/physics/b12_paired_reference.py": "62418c1b5066216509e91f522607e5da3c3ccd9ed46d09aacd3d0b7b52e336ed"
+ },
+ "products_sha256": {
+  "slab-120-12-20-2400.txt": "1cae59497fcbc0dbc1bb04d8b04af9d69a1cdeb27ea39658d67937ef185c65b5",
+  "slab-240-24-10-2400.txt": "abb653cdc4af9b035eea1f156bf1192a596cc90d7499932c43780f4fcde2edad",
+  "slab-480-32-5-2400.txt": "1feec1edf18aab0a48ac3060e4f5aa7805272525a1fd5f3e47fe56a6d2809ca7",
+  "slab-120-12-20-2400.dat": "9d120145a6bdb73aea60fff755e0dd0f401050bd4708968c27657e65f2069c3f",
+  "slab-240-24-10-2400.dat": "c54704a82cfabb541a9574f956a04d2645c56117d1e6a08a32bfab9553546865",
+  "slab-480-32-5-2400.dat": "7669297950dbeeeed1a72a640c7da90c611992c42c970591e908a955bc18b717",
+  "history.csv": "83cd93788d574c1f069f3263862c5e7824abd04ea61410e72e5341e6e3b839c1",
+  "spectrum.csv": "802a104126c1bddb07621b65596165a0c5f06208c833b519fdcbfb589c162018",
+  "spectral_rates.csv": "d2e50f5833ff57864fe03d9d3960558be8321811e43be3835012d6e1d9224880",
+  "wave_power_density.csv": "05deca4d71399febc52dbfdbe41c458ed1d76d6f9c9072341bc1437f3a197046"
+ },
+ "levels": [
+  {
+   "pitch_cells": 120,
+   "speed_nodes": 12,
+   "host_step_s": 20,
+   "records": [
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45891806.48767893,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.0026643223734784745,
+     "magnetic_change_j": 0.0013321611867392333,
+     "streaming_per_m2_s": 45859833.532455534,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.010443649294268168,
+     "magnetic_change_j": 0.005221824647134081,
+     "streaming_per_m2_s": 45766478.439593226,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.030588643722064764,
+     "magnetic_change_j": 0.015294321861032396,
+     "streaming_per_m2_s": 45524730.30578309,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.05975679097623786,
+     "magnetic_change_j": 0.029878395488118943,
+     "streaming_per_m2_s": 45174700.670411944,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45891806.48767893,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.0026512243642914353,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45859990.71397222,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.002651224364291423
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.01020534889504228,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45769338.14269619,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.01020534889504223
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028571930306736323,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45548931.698162764,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.028571930306736174
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.05270124780824684,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45259370.09535786,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.05270124780824651
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893944.424792714,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.0026592576896966166,
+     "magnetic_change_j": 0.0013296288448483137,
+     "streaming_per_m2_s": 45862032.24788678,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.01030890049015563,
+     "magnetic_change_j": 0.005154450245077826,
+     "streaming_per_m2_s": 45770233.418352515,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.029370743740814453,
+     "magnetic_change_j": 0.014685371870407216,
+     "streaming_per_m2_s": 45541483.548234604,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.05536498614176421,
+     "magnetic_change_j": 0.02768249307088208,
+     "streaming_per_m2_s": 45229542.08784978,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893944.424792714,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.0026538691160686413,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45862096.912976585,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.0026538691160686466
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.010213091526843146,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45771383.165086,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.010213091526843162
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028591026000933502,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45550840.47926367,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.028591026000933554
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.052735631736184556,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45261095.411538824,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.05273563173618466
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893944.424792714,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.002655260667045327,
+     "magnetic_change_j": 0.0013276303335226607,
+     "streaming_per_m2_s": 45862080.21379764,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.010237208030114742,
+     "magnetic_change_j": 0.005118604015057361,
+     "streaming_per_m2_s": 45771093.757230885,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.028780750552011566,
+     "magnetic_change_j": 0.01439037527600576,
+     "streaming_per_m2_s": 45548563.707585335,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.053359437327104284,
+     "magnetic_change_j": 0.026679718663552104,
+     "streaming_per_m2_s": 45253609.49148827,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893944.424792714,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.002653869116068644,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45862096.912976585,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.0026538691160686474
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.01021309152684313,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45771383.165086,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.010213091526843165
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028591026000933467,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45550840.47926367,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.028591026000933564
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.05273563173618448,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45261095.411538824,
+     "represented_count": 2.4999999999999997e+17,
+     "holding_j": -0.05273563173618468
+    }
+   ]
+  },
+  {
+   "pitch_cells": 240,
+   "speed_nodes": 24,
+   "host_step_s": 10,
+   "records": [
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45892863.970645376,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.0026709286632086355,
+     "magnetic_change_j": 0.0013354643316043178,
+     "streaming_per_m2_s": 45860811.737212576,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.01046375703227388,
+     "magnetic_change_j": 0.005231878516136944,
+     "streaming_per_m2_s": 45767294.62145963,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.030640948415923592,
+     "magnetic_change_j": 0.015320474207961801,
+     "streaming_per_m2_s": 45525160.11109905,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.05985491226831829,
+     "magnetic_change_j": 0.02992745613415913,
+     "streaming_per_m2_s": 45174580.65795191,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45892863.970645376,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.002656142338246106,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45860989.17921554,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.002656142338246106
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.01021843137773934,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45770238.630524985,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.010218431377739336
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028601110996481775,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45549639.00105896,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.028601110996481792
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.05274899517364271,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45259854.59075716,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.05274899517364274
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893520.27664227,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.0026638511201415483,
+     "magnetic_change_j": 0.001331925560070774,
+     "streaming_per_m2_s": 45861552.976670116,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.010321683759020624,
+     "magnetic_change_j": 0.0051608418795103216,
+     "streaming_per_m2_s": 45769655.86573904,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.029400292015050726,
+     "magnetic_change_j": 0.014700146007525372,
+     "streaming_per_m2_s": 45540704.80879161,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.055413326902558485,
+     "magnetic_change_j": 0.027706663451279256,
+     "streaming_per_m2_s": 45228537.831048116,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893520.27664227,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.002657769643531809,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45861625.95687954,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.0026577696435318185
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.010223114355755427,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45770838.73888168,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.010223114355755469
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028612443675077318,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45550159.31034184,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.02861244367507745
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.052768521415743876,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45260276.57400234,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.052768521415744146
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893520.27664227,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.00265934079662366,
+     "magnetic_change_j": 0.001329670398311829,
+     "streaming_per_m2_s": 45861607.102401964,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.010247926330072677,
+     "magnetic_change_j": 0.005123963165036336,
+     "streaming_per_m2_s": 45770540.9850908,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.028804134394678303,
+     "magnetic_change_j": 0.01440206719733916,
+     "streaming_per_m2_s": 45547858.94384265,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.05339593139848923,
+     "magnetic_change_j": 0.026697965699244607,
+     "streaming_per_m2_s": 45252747.39978971,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893520.27664227,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.00265776964353182,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45861625.95687954,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.0026577696435318198
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.010223114355755465,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45770838.73888168,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.010223114355755472
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028612443675077436,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45550159.31034184,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.02861244367507746
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.05276852141574412,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45260276.57400234,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.05276852141574417
+    }
+   ]
+  },
+  {
+   "pitch_cells": 480,
+   "speed_nodes": 32,
+   "host_step_s": 5,
+   "records": [
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893208.75757393,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.0026746170190188492,
+     "magnetic_change_j": 0.0013373085095094229,
+     "streaming_per_m2_s": 45861112.26234011,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.010474407548687552,
+     "magnetic_change_j": 0.005237203774343767,
+     "streaming_per_m2_s": 45767511.597807914,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.030667669400857255,
+     "magnetic_change_j": 0.015333834700428624,
+     "streaming_per_m2_s": 45525184.23527822,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.05990397427355151,
+     "magnetic_change_j": 0.02995198713677574,
+     "streaming_per_m2_s": 45174336.68080103,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893208.75757393,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.002658981291291682,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45861299.897526935,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.002658981291291697
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.010225556162803072,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45770497.917104475,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.010225556162803124
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028616308640674454,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45549801.410077944,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.0286163086406746
+    },
+    {
+     "model": "A four-spectrum",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.05277318992703048,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45259909.03086963,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.05277318992703075
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893389.00449618,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.0026662210422370024,
+     "magnetic_change_j": 0.001333110521118502,
+     "streaming_per_m2_s": 45861393.26447191,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.010327962473747763,
+     "magnetic_change_j": 0.005163981236873901,
+     "streaming_per_m2_s": 45769449.24642646,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.02941421585418357,
+     "magnetic_change_j": 0.014707107927091801,
+     "streaming_per_m2_s": 45540406.44488179,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.05543590834370238,
+     "magnetic_change_j": 0.0277179541718512,
+     "streaming_per_m2_s": 45228135.57242278,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893389.00449618,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.0026597911813491548,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45861470.4254354,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.0026597911813491136
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.010228012046955733,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45770648.69241674,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.010228012046955571
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.02862230938961145,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45549909.64558536,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.028622309389610977
+    },
+    {
+     "model": "B resolved",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.052783412802519324,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45259966.59916382,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.05278341280251837
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893389.00449618,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 100,
+     "work_j": -0.0026614526728371063,
+     "magnetic_change_j": 0.0013307263364185562,
+     "streaming_per_m2_s": 45861450.48686023,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 400,
+     "work_j": -0.010253171978760306,
+     "magnetic_change_j": 0.005126585989380155,
+     "streaming_per_m2_s": 45770346.76299429,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 1200,
+     "work_j": -0.028814974838380525,
+     "magnetic_change_j": 0.01440748741919028,
+     "streaming_per_m2_s": 45547597.58194001,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "live",
+     "time_s": 2400,
+     "work_j": -0.053412594501484674,
+     "magnetic_change_j": 0.02670629725074235,
+     "streaming_per_m2_s": 45252416.163638115,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 0,
+     "work_j": 0.0,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45893389.00449618,
+     "represented_count": 2.5e+17,
+     "holding_j": 0.0
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 100,
+     "work_j": -0.0026597911813490897,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45861470.4254354,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.0026597911813491144
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 400,
+     "work_j": -0.010228012046955495,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45770648.69241674,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.010228012046955575
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 1200,
+     "work_j": -0.028622309389610755,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45549909.64558536,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.028622309389610988
+    },
+    {
+     "model": "B integrated",
+     "arm": "frozen",
+     "time_s": 2400,
+     "work_j": -0.05278341280251794,
+     "magnetic_change_j": 0.0,
+     "streaming_per_m2_s": 45259966.59916382,
+     "represented_count": 2.5e+17,
+     "holding_j": -0.052783412802518394
+    }
+   ]
+  }
+ ],
+ "finest_live_spectra_j": {
+  "A four-spectrum": {
+   "0": [0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.004792375831878055, 0.004740394010017158, 0.004687154621703055, 0.0046327811074642535, 0.004577393327132876, 0.0045211072563536, 0.004464034736188207, 0.004406283272893607, 0.004347955884649905, 0.004289150991794688, 0.004229962346988764, 0.004170479001683729, 0.004110785305271898, 0.004050960933356937, 0.003991080941689315, 0.003931215842454046, 0.0038714316997719047, 0.0038117902414627155, 0.0037523489843221854, 0.0036931613703782115, 0.003634276911812164, 0.0035757413424409674, 0.003517596773867556, 0.0034598818546108445, 0.003402631930725295, 0.0033458792066010934, 0.0032896529048076694, 0.0032339794240052663, 0.003178882494099786, 0.003124383327948468, 0.003070500769045599, 0.0030172514347300045, 0.002964649854556431, 0.0029127086035597234, 0.0028614384302156955, 0.0028108483789735864, 0.002760945907295223, 0.002711736997184313, 0.0026632262612329466, 0.0026154170432494605, 0.002568311513563963, 0.0025219107591327463, 0.0024762148685799675, 0.0024312230123336807, 0.0023869335180275388, 0.0023433439413455305, 0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.004792375831878055, 0.004740394010017158, 0.004687154621703055, 0.0046327811074642535, 0.004577393327132876, 0.0045211072563536, 0.004464034736188207, 0.004406283272893607, 0.004347955884649905, 0.004289150991794688, 0.004229962346988764, 0.004170479001683729, 0.004110785305271898, 0.004050960933356937, 0.003991080941689315, 0.003931215842454046, 0.0038714316997719047, 0.0038117902414627155, 0.0037523489843221854, 0.0036931613703782115, 0.003634276911812164, 0.0035757413424409674, 0.003517596773867556, 0.0034598818546108445, 0.003402631930725295, 0.0033458792066010934, 0.0032896529048076694, 0.0032339794240052663, 0.003178882494099786, 0.003124383327948468, 0.003070500769045599, 0.0030172514347300045, 0.002964649854556431, 0.0029127086035597234, 0.0028614384302156955, 0.0028108483789735864, 0.002760945907295223, 0.002711736997184313, 0.0026632262612329466, 0.0026154170432494605, 0.002568311513563963, 0.0025219107591327463, 0.0024762148685799675, 0.0024312230123336807, 0.0023869335180275388, 0.0023433439413455305],
+   "100": [0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.0047923758318778355, 0.004740379095296864, 0.004686844289522695, 0.004631509478009863, 0.0045745123568577, 0.004516229864798457, 0.0044571067287241225, 0.004397611157725024, 0.004338060307359502, 0.00427850830848092, 0.00421896077112451, 0.004159431269606869, 0.004099939977988207, 0.004040512140091139, 0.003981176985184866, 0.003921966481815054, 0.0038629145291222415, 0.003804056227422957, 0.003745427080766454, 0.0036870626687015872, 0.003628998015811568, 0.003571267321209046, 0.003513903672448217, 0.003456938788677317, 0.0034004028340142156, 0.003344324494587954, 0.003288730455336398, 0.003233645775255354, 0.0031790935264673524, 0.0031250952218379053, 0.0030716702124719193, 0.0030188362037872453, 0.002966608966393813, 0.0029150026214044434, 0.0028640294395997977, 0.002813699457620035, 0.002764019915754425, 0.002714994243838693, 0.002666620386939212, 0.0026188885061382604, 0.002571778369400854, 0.0025252572676350096, 0.0024792794844405767, 0.002433788401679511, 0.0023887215762615956, 0.002344018022694688, 0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.0047923758318787184, 0.004740439533807049, 0.004688117484249765, 0.004636810977040715, 0.004586751550234925, 0.004537398552521659, 0.00448791720747073, 0.004437294275920469, 0.004384878268251845, 0.0043307773910315935, 0.004275247915243965, 0.0042185237698431745, 0.0041608175826648225, 0.00410232172657884, 0.004043210254985489, 0.003983640589726682, 0.003923754827197334, 0.0038636809574092664, 0.0038035343446559725, 0.00374341847262978, 0.0036834262772998147, 0.0036236409776351313, 0.0035641369101226793, 0.003504980376113437, 0.0034462304498891084, 0.003387939036115222, 0.0033301526727425265, 0.003272911777900405, 0.0032162523544770503, 0.003160204911433583, 0.003104796796259713, 0.0030500509958219773, 0.002995987421341776, 0.00294262207186922, 0.0028899669831956645, 0.0028380295020859103, 0.0027868099531255714, 0.0027362972087395443, 0.0026864617678792513, 0.0026372462606906568, 0.0025885550643745844, 0.0025402456863852564, 0.002492126195561598, 0.0024439631690321584, 0.002395501407318148, 0.002346492379375632],
+   "400": [0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.0047923758318772144, 0.004740335127573065, 0.004685938911496115, 0.004627805299478475, 0.00456612925107736, 0.004502048050441499, 0.004436978731569973, 0.004372433506004208, 0.004309346474997874, 0.004247640137711289, 0.004187061460916072, 0.004127404195561426, 0.004068502541163596, 0.004010224694396305, 0.00395246767696094, 0.0038951526142905657, 0.0038382209145829877, 0.003781630942885899, 0.003725354999348117, 0.0036693770036701867, 0.003613690213511102, 0.003558295447857259, 0.003503199533035307, 0.0034484139090098925, 0.003393953408844015, 0.0033398354005406555, 0.0032860783822627085, 0.003232701452483482, 0.003179723100199311, 0.0031271607029836413, 0.0030750290822217884, 0.0030233401745515813, 0.0029721020800129185, 0.002921318854746602, 0.002870990140627684, 0.002821111149104901, 0.002771673187270446, 0.002722664552640356, 0.0026740716570998954, 0.002625880309135598, 0.0025780770918160845, 0.002530650725075704, 0.0024835932659152816, 0.002436901082340089, 0.0023905755093301213, 0.002344623017004165, 0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.004792375831880616, 0.004740575587425209, 0.004690968627354098, 0.004648752057422784, 0.004614542288587303, 0.004585932416555252, 0.00455930034039702, 0.0045302770877356045, 0.004495896892197106, 0.0044562391721539385, 0.004412014543321768, 0.004363870449361313, 0.004312391191023873, 0.0042581014457155585, 0.004201470962594774, 0.004142919124201465, 0.004082819185639116, 0.0040215023025731425, 0.003959261660862552, 0.003896355878499065, 0.003833012584015377, 0.003769431543426762, 0.003705787375032082, 0.0036422320783476175, 0.0035788972940509864, 0.00351589525790396, 0.0034533213292576898, 0.0033912532549188914, 0.0033297527770877193, 0.003268863418527443, 0.003208611886712776, 0.0031490057083410844, 0.003090033584961071, 0.0030316643014951356, 0.0029738472147498554, 0.002916514206856152, 0.002859582655370762, 0.002802959316769478, 0.0027465451153327186, 0.0026902403028822787, 0.002633950291849697, 0.0025775910508668907, 0.002521093757698404, 0.002464408560640202, 0.002407507128486765, 0.002350383280437916],
+   "1200": [0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.004792375831875688, 0.004740225835657153, 0.004683705238297479, 0.004618696961074589, 0.004545570859835081, 0.004467335375739427, 0.00438779483560578, 0.004310996023449417, 0.004239358193661457, 0.0041724641167152935, 0.004109422372311321, 0.004049487420852587, 0.003992040749570634, 0.003936570479771094, 0.0038826547312143245, 0.0038299474468242735, 0.003778166566919806, 0.003727083909416723, 0.00367651639653819, 0.003626318652405951, 0.0035763765255735058, 0.0035266015663093487, 0.003476926423162755, 0.0034273008947565547, 0.003377688649385079, 0.0033280647402715354, 0.0032784132245691757, 0.003228725705533911, 0.0031790001173475925, 0.0031292397988163996, 0.003079452497181056, 0.003029650347001237, 0.0029798493219902007, 0.0029300692262940607, 0.002880333061943131, 0.0028306667300397313, 0.002781098974039191, 0.0027316611854170643, 0.0026823870463146414, 0.0026333120990836437, 0.0025844733039716615, 0.002535908635378839, 0.002487656677812689, 0.002439756200539819, 0.0023922457656196864, 0.002345163199268599, 0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.004792375831885468, 0.00474092796150899, 0.004698332532188235, 0.00467970890553876, 0.004687027216588827, 0.004713466918998686, 0.004748273468838013, 0.004778133058777694, 0.004793645884355989, 0.004794519151406743, 0.004782457603434623, 0.00475907730651436, 0.004725873552089045, 0.004684214308753066, 0.004635339970688658, 0.004580366052318372, 0.0045202879910906865, 0.00445598711512454, 0.004388237604575298, 0.004317713819872304, 0.004244997594465569, 0.004170586210537383, 0.00409489969034036, 0.004018288402451155, 0.003941041015874259, 0.003863390502222652, 0.003785523526121315, 0.0037075850952617917, 0.0036296884824264975, 0.0035519175013556353, 0.003474335662369139, 0.003396990222781683, 0.0033199180467405635, 0.0032431492323217763, 0.0031667089597771448, 0.003090621133275387, 0.003014911455058831, 0.002939608996967018, 0.002864746983379851, 0.0027903628858423615, 0.0027164986560872773, 0.0026432006071365516, 0.0025705190808131334, 0.0024985078238398306, 0.0024272233771617615, 0.002356723728715226],
+   "2400": [0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.004792375831873712, 0.004740084117398203, 0.004680818556605815, 0.004606955300458755, 0.0045191315459835665, 0.004422774104408283, 0.0043247487490625765, 0.004232336130590228, 0.0041498385959923565, 0.004076381730126003, 0.004010244676796479, 0.003949983685677579, 0.0038943941645031652, 0.0038424710032552104, 0.0037933763909140145, 0.0037464132450306885, 0.0037010033838520886, 0.0036566693985575468, 0.003613019560083053, 0.0035697351527196686, 0.0035265599023504316, 0.0034832909161548664, 0.003439771176177677, 0.0033958830123396967, 0.0033515424911480848, 0.0033066946200976787, 0.0032613090448375018, 0.003215376256533349, 0.003168904722367055, 0.003121917552986328, 0.003074449788470632, 0.003026546638237191, 0.0029782612156645993, 0.002929653028407579, 0.002880785765418327, 0.0028317258842413136, 0.002782541662052485, 0.0027333022074198846, 0.0026840764628795915, 0.0026349323195089497, 0.002585935874461338, 0.0025371508907287427, 0.002488638377335485, 0.0024404562229071035, 0.002392658950648301, 0.0023452973886847524, 0.0018458251854371458, 0.0018960874668395929, 0.0019475023976367066, 0.0020000776760778103, 0.002053819252628389, 0.002108731152551486, 0.002164815288646427, 0.002222071264231673, 0.002280496166570107, 0.002340084351066342, 0.002400827216714397, 0.002462712973441207, 0.002525726402175917, 0.0025898486086843473, 0.002655056772437532, 0.002721323892029502, 0.0027886185289258464, 0.0028569045516115004, 0.0029261408825072602, 0.0029962812503380363, 0.003067273950953715, 0.003139061619930964, 0.003211581020606075, 0.0032847628514985957, 0.0033585315773747436, 0.0034328052884619177, 0.003507495592549418, 0.0035825075448777683, 0.003657739620817813, 0.0037330837363693564, 0.0038084253214406933, 0.003883643450695201, 0.003958611036456818, 0.004033195087745212, 0.004107257038956286, 0.0041806531509964795, 0.004253234986827848, 0.004324849962389524, 0.004395341972732056, 0.004464552091943662, 0.004532319344082569, 0.004598481540888794, 0.004662876180556472, 0.004725341400333987, 0.004785716974233186, 0.0048438453457142145, 0.004899572683916717, 0.00495274995086813, 0.005003233966170151, 0.005050888454989359, 0.005095585064791214, 0.0051372043361803815, 0.005175636613470127, 0.0052107828812108905, 0.005242555513860882, 0.005270878927048355, 0.005295690120444317, 0.005316939104092973, 0.005334589202088881, 0.0053486172296724555, 0.0053590135420904525, 0.005365781955867439, 0.005368939545392451, 0.005368516319865374, 0.005364554787626242, 0.005357109416651402, 0.005346246001507604, 0.0053320409482609165, 0.005314580489737196, 0.005293959844115284, 0.005270282330105982, 0.005243658451933166, 0.005214204967017654, 0.005182043948704384, 0.005147301855599661, 0.00511010861812849, 0.005070596751828892, 0.005028900505719726, 0.004985155052839316, 0.00493949572878916, 0.004892057322866181, 0.0048429734251629105, 0.004792375831892305, 0.004741428910665805, 0.004708872087471285, 0.004724443046043942, 0.004792860195331121, 0.004901590757910874, 0.0050296320427671865, 0.005150159557406876, 0.00524364578768987, 0.005308761033347935, 0.0053483377738894975, 0.005365182656990929, 0.005361969562656061, 0.005341196211955124, 0.005305161726103516, 0.005255957667005156, 0.005195468903925229, 0.005125380589334116, 0.005047189406655362, 0.004962217928432641, 0.004871628717418157, 0.0047764409180827685, 0.004677544722721043, 0.0045757158780828444, 0.004471630269469762, 0.0043658737824129965, 0.004258956890695369, 0.004151321131558946, 0.004043353429027095, 0.003935387099134156, 0.0038277129190688935, 0.003720584630467876, 0.0036142244369067574, 0.003508827667165905, 0.0034045630903391383, 0.0033015774699136006, 0.0031999997208817152, 0.0030999431193849563, 0.0030015067920540323, 0.0029047767657886807, 0.0028098273023099566, 0.002716722131344911, 0.002625515593187373, 0.0025362534206799523, 0.002448973621135838, 0.0023637065869215094]
+  },
+  "B resolved": {
+   "0": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0017740056618947243, 0.014656711912194823, 0.016196867084012988, 0.017862678680035108, 0.019651615443984968, 0.02155607727573843, 0.023561975942888426, 0.025647311645771928, 0.02778095856058084, 0.029921963561314477, 0.03201973010334252, 0.034015459568219865, 0.03584510617383513, 0.037443839756469345, 0.03875162767519684, 0.03971914256685099, 0.0403129348204077, 0.04051882588549139, 0.040342829242593914, 0.03980948813919728, 0.03895811921910128, 0.037837853821677064, 0.036502465233166456, 0.035005792588053815, 0.033398246206356806, 0.03172454385074683, 0.030022575518444863, 0.028323156694553424, 0.026650391446950625, 0.025022392581429246, 0.023452161894797603, 0.021948494784627695, 0.020516826651477898, 0.019159978704505143, 0.01408785110408957, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "100": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0017740056618947243, 0.014656711912194823, 0.016196867084012988, 0.017862678680035108, 0.019651615443984968, 0.02155607727573843, 0.023561975942888426, 0.025647311645771928, 0.02778095856058084, 0.029921963561314477, 0.03201973010334252, 0.034015459568219865, 0.03584510617383513, 0.037443839756469345, 0.03875162767519684, 0.03971914256685099, 0.0403129348204077, 0.04051882588549139, 0.040342829242593914, 0.03980948813919728, 0.03895811921910128, 0.037837853821677064, 0.036502466471338625, 0.035018588347987836, 0.033475061083946316, 0.03185712781834763, 0.030181373013560636, 0.028489026667585765, 0.026811758346263277, 0.02517276498305647, 0.023588354287937284, 0.022069397259568805, 0.020622052954694752, 0.019243392684601145, 0.014116623861429933, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "400": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0017740056618947243, 0.014656711912194823, 0.016196867084012988, 0.017862678680035108, 0.019651615443984968, 0.02155607727573843, 0.023561975942888426, 0.025647311645771928, 0.02778095856058084, 0.029921963561314477, 0.03201973010334252, 0.034015459568219865, 0.03584510617383513, 0.037443839756469345, 0.03875162767519684, 0.03971914256685099, 0.0403129348204077, 0.04051882588549139, 0.040342829242593914, 0.03980948813919728, 0.03895811921910128, 0.037837853821677064, 0.0365024701642969, 0.035056691337811995, 0.033704550736267457, 0.03225444110908751, 0.03065817315522799, 0.028987589309647063, 0.02729700141212406, 0.025624813057481776, 0.023996278523641616, 0.022423338514982988, 0.020901987139470904, 0.01941447489533559, 0.01415704914069803, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "1200": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0017740056618947243, 0.014656711912194823, 0.016196867084012988, 0.017862678680035108, 0.019651615443984968, 0.02155607727573843, 0.023561975942888426, 0.025647311645771928, 0.02778095856058084, 0.029921963561314477, 0.03201973010334252, 0.034015459568219865, 0.03584510617383513, 0.037443839756469345, 0.03875162767519684, 0.03971914256685099, 0.0403129348204077, 0.04051882588549139, 0.040342829242593914, 0.03980948813919728, 0.03895811921910128, 0.037837853821677064, 0.036502479933306305, 0.03515648622395307, 0.03431013526621308, 0.03331021948157242, 0.03193086956676035, 0.03032039555227416, 0.028588874707094772, 0.0268062839474141, 0.025010738210249232, 0.023220386128758347, 0.021446051751243547, 0.019700134679255063, 0.014218929738197323, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+   "2400": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0017740056618947243, 0.014656711912194823, 0.016196867084012988, 0.017862678680035108, 0.019651615443984968, 0.02155607727573843, 0.023561975942888426, 0.025647311645771928, 0.02778095856058084, 0.029921963561314477, 0.03201973010334252, 0.034015459568219865, 0.03584510617383513, 0.037443839756469345, 0.03875162767519684, 0.03971914256685099, 0.0403129348204077, 0.04051882588549139, 0.040342829242593914, 0.03980948813919728, 0.03895811921910128, 0.037837853821677064, 0.03650249407989214, 0.035302048119252485, 0.03520301355312831, 0.03487909412255126, 0.03382302861871557, 0.032277732234760555, 0.030426992696546185, 0.028397739507921946, 0.02627958144519123, 0.024139396347555953, 0.022029552523035657, 0.019991509978670878, 0.014280648203828999, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  },
+  "B integrated": {
+   "0": [1.0],
+   "100": [1.0013307263364186],
+   "400": [1.00512658598938],
+   "1200": [1.0144074874191902],
+   "2400": [1.0267062972507424]
+  }
+ }
+}

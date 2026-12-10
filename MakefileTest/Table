@@ -601,6 +601,50 @@ Check=
 >>>@echo Test SEP--CME-shock-evolution has finished: `date`
 <#
 
+srcSEP turbulence-model comparison (srcSEP/test/turbulence_model_comparison/README.md): the compiled Track A
+four-spectrum model and Track B's legacy resolved and integrated stores evolve the same stationary proton slab with
+live and frozen waves at three numerical levels. The check scores the energy ledger, growth, damping, model contrasts
+and spectral mapping, then compares every printed value with the frozen reference. About 1-2 min, one process.
+
+#>
+Name=SEP--turbulence-model-comparison
+Family=sep
+Time=3
+
+Compile=
+>>>@echo "test_SEP--turbulence-model-comparison_compile..." > test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+>>>@# No AMPS build: srcSEP/test/run_b12_slab_demo.py compiles its standalone slab driver (C++11, -O2, strict warnings,
+>>>@# compiler $$CXX or c++) from this checkout during the run stage.
+>>>@echo "test_SEP--turbulence-model-comparison_compile... done" >> test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+
+Rundir=
+>>>@echo "test_SEP--turbulence-model-comparison_rundir..." >> test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+>>>rm -rf $(TESTSEP--turbulence-model-comparisonDIR)
+>>>mkdir -p $(TESTSEP--turbulence-model-comparisonDIR)
+>>>@echo "test_SEP--turbulence-model-comparison_rundir... done" >> test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+
+Run=
+>>>@echo "test_SEP--turbulence-model-comparison_run..." >> test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+>>>@echo Test test_SEP--turbulence-model-comparison has started: `date`
+>>>@# The three numerical levels (120/12/20 s, 240/24/10 s, 480/32/5 s) of the 2,400 s slab, with plots and CSVs. The
+>>>@# exit status is kept so that the check stage reports why a failed run failed (physics assertion or error).
+>>>-cd $(TESTSEP--turbulence-model-comparisonDIR) && OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$${SRCSEP_PYTHON:-/usr/bin/python3}" -B $(PTDIR)/srcSEP/test/run_b12_slab_demo.py --output-dir $$PWD/slab > run.log 2>&1; echo $$? > run.exit
+>>>-@cat $(TESTSEP--turbulence-model-comparisonDIR)/run.log
+>>>@echo "test_SEP--turbulence-model-comparison_run... done" >> test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+
+Check=
+>>>@echo "test_SEP--turbulence-model-comparison_check..." >> test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+>>>@# PASS: the run's ledger, growth/damping, contrast and mapping invariants hold, every value equals the frozen
+>>>@# reference srcSEP/test/turbulence_model_comparison/reference.json within 1e-10 relative, and the checker rejects
+>>>@# its planted faults (selftest). Otherwise the .diff holds the one-line reason; details are in this test's log.
+>>>-@(D=$(TESTSEP--turbulence-model-comparisonDIR); P="$${SRCSEP_PYTHON:-/usr/bin/python3}"; C=srcSEP/test/turbulence_model_comparison/regression.py; \
+>>>if "$$P" -B $$C check $$D/slab --run-log $$D/run.log --run-exit $$D/run.exit --report $$D/check.json 2> $$D/check.err \
+>>>&& "$$P" -B $$C selftest $$D/slab 2>> $$D/check.err; then : > test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff; \
+>>>else { [ -s $$D/check.err ] && cat $$D/check.err || echo "regression.py failed without a reason, see $$D/run.log"; } > test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff; fi)
+>>>@ls -l test_SEP--turbulence-model-comparison$(TESTSEP--turbulence-model-comparison-REF).diff
+>>>@echo Test SEP--turbulence-model-comparison has finished: `date`
+<#
+
 #>
 Name=SEP--event-2013-04-11--Parker
 Family=sep

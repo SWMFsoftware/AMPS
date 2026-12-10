@@ -14,7 +14,7 @@ import time
 import numpy as np
 
 from b12_paired_comparison import remap
-from b12_paired_contract import PHYSICS, ROOT, digest, fixture
+from b12_paired_contract import PHYSICS, ROOT, digest
 from run_b12_paired_models import write_report
 
 sys.path.insert(0, str(PHYSICS))
@@ -355,8 +355,13 @@ def main():
     args = parser.parse_args()
     out = args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=False)
+    # The slab reads only the B11 benchmark fixture and the two B6 fixtures
+    # (read_contract). It does not validate B12's native-comparison deck:
+    # that deck evolves with the linked comparison and none of its values
+    # enter this case. The nightly regression SEP--turbulence-model-comparison
+    # pins the digests of the three consumed inputs
+    # (srcSEP/test/turbulence_model_comparison/reference.json).
     shell, deck = read_contract()
-    fixture()
     a_edges, norm = projected_bands(deck, 128, True)
     b_edges, weights = grid(deck, 128, 32)
     seed_j = shell["initial_magnetic_j"]
