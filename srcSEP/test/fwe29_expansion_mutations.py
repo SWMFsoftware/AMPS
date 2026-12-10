@@ -70,6 +70,20 @@ MUTANTS = {
         ("(state.deck.g4Control==G4Control::DoubleCompression?4:2)*state.deck.tube.ratePerS*dt",
          "4*state.deck.tube.ratePerS*dt"),)),
     "spectral-before-transport": (WKB, "PI", "missed wave_after_J", REVERSE),
+    # Apply the full material interval to the spectral-only P fixture
+    # before its usual spectral call. At the first cut the cap donors are
+    # equal, so the extra interval isolates double compression. Item 9
+    # must detect the changed bin even when an individual WKB call balances.
+    "both-WKB-entry-points-P": (CHRON, "P", "missed wave_after_J", (
+        ("    const auto stage=WKB::PrepareSpectralWork(before->grid,c.magneticEnergyJ,c.alfvenSpeedMPerS,va,",
+         """    WKB::Interval duplicate;
+    duplicate.durationS=dt;duplicate.tubes={geom.tube};duplicate.target=target;
+    duplicate.externalBefore=state.account;duplicate.geometryMode=WKB::GeometryMode::MaterialTube;
+    duplicate.zeroExteriorSpectralIncoming=true;
+    const auto first=WKB::PrepareInterval(*before,duplicate);
+    if(!first.status.ok())return From(first.status);
+    c.magneticEnergyJ=first.candidate.snapshot->cells[0].magneticEnergyJ;
+    const auto stage=WKB::PrepareSpectralWork(before->grid,c.magneticEnergyJ,c.alfvenSpeedMPerS,va,"""),)),
     # Actually invoke both public preparation entry points. The duplicate
     # spectral half-step is published privately as an intermediate input to
     # the full interval, with its account legitimately rebound. This keeps

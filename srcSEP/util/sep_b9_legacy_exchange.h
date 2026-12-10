@@ -194,6 +194,9 @@ struct ScatterEvent {
   long double elapsedS; // elapsed host time since the start of this interval
   std::size_t from,to;   // exact wave-frame pitch nodes
   int bin;
+  // Inputs and signed magnetic work of the accepted mark. Recorded only
+  // by the optional observer, before reduction or publication to the owner.
+  long double leftPerS,rightPerS,magneticJ;
 };
 // A piecewise constant-velocity trajectory under a frozen wave snapshot.
 // The random stream is caller-owned scratch until the native batch commits.

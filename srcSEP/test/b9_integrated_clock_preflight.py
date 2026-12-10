@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from b11_benchmark_contract import digest
+from b11_conditional_replay import maximum_withdrawal_j
 from b9_feedback_evidence import init_panels, read_campaign
 from b9_refusal_bounds import independent_clock_guard, integrated_bound
 from run_b11_legacy_benchmark import native_particles, read_contract
@@ -33,16 +34,17 @@ def initial_image(path):
     return dict(sha256=image.hexdigest(), particles=rows)
 
 
-def preflight(directory):
+def preflight(directory, native_source=None):
     # Bind initialization to a reviewed source path and a hashed archive.
     # The 16 midpoint speeds, full-shell quadrature, weights and positions
     # are populated before evolution. Only the random clock depends on a
     # campaign key. A different executable/configuration needs a new check.
     manifest, rows = read_campaign(directory)
     source = Path(__file__).resolve().parents[1]
+    native_source = source if native_source is None else native_source
     checked = ("util/sep_b9_native_validation.cpp", "util/sep_b9_legacy_exchange.cpp",
                "legacy_b9_exchange.cpp")
-    if any(manifest["sources"].get(name) != digest(source/name) for name in checked):
+    if any(manifest["sources"].get(name) != digest(native_source/name) for name in checked):
         raise ValueError("integrated initialization or native owner source differs from the pilot")
     if (manifest["suite"] != "pilot" or manifest["config"] !=
             {"density_per_m3": 250, "host_step_s": 100, "host_steps": 24} or
@@ -70,6 +72,17 @@ def preflight(directory):
             panels, seed = init_panels(initial, deck, False)
             chains = [(panel, *panel.generator(seed)) for panel in panels]
             wave = integrated_bound(chains, 2400, seed[0])
+            # With fixed p′ and closed pitch intervals the signed work
+            # telescopes. The orbital endpoints bound work on every
+            # reachable path under the declared no-motion-after-refusal
+            # continuation, before a separate encoding/rounding bound.
+            withdrawal = []
+            credit = []
+            for panel, chain, work in chains:
+                links = chain.right[:-1] > 0
+                withdrawal.append(2*maximum_withdrawal_j(panel.state, panel.weight, work, links)[0])
+                credit.append(2*maximum_withdrawal_j(panel.state, panel.weight, -work, links)[0])
+            raw_range = [-float(np.sum(credit)), float(np.sum(withdrawal))]
             # The source probe checks rate scaling from 0 to 7 J and a
             # 0.512 s^-1 ceiling for the same 16 momenta and both field-branch
             # senses. The pilot endpoint envelope is padded in integrated_bound.
@@ -91,6 +104,9 @@ def preflight(directory):
             result[f"{branch}:{sign}"] = dict(initial=images[0], panels=len(chains),
                                               keys=sorted(live), wave_budget=wave,
                                               magnetic_ceiling_j=wave_ceiling_j, clock=clock,
+                                              raw_reachable_work_range_j=raw_range,
+                                              held_at_last_commit_work_range_j=[
+                                                  raw_range[0], min(raw_range[1], 2*seed[0])],
                                               confinement_clearance_m=clearance_m)
 
     # A tape of two IID open words has (2^53-1)^2 possible tuples. The image
@@ -99,7 +115,7 @@ def preflight(directory):
     # tapes cannot work. This size argument says nothing about the native
     # probability of this particular refusal event.
     iid_support_mass_upper = 2**64/(2**53-1)**2
-    rng_source = source.parent/"src/models/sep_common/sep_transport_common.cpp"
+    rng_source = native_source.parent/"src/models/sep_common/sep_transport_common.cpp"
     return dict(status="UNRESOLVED_NATIVE_BRIDGE", native_refusal_probability_upper=None,
                 scope="pinned integrated pilot; conditional finite-word clock audit",
                 manifest_sha256=digest(directory/"manifest.json"),
@@ -115,6 +131,7 @@ def preflight(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("campaign", type=Path)
+    parser.add_argument("--native-source", type=Path, help="srcSEP in the archived build source tree")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    publish(args.output, preflight(args.campaign))
+    publish(args.output, preflight(args.campaign, args.native_source))

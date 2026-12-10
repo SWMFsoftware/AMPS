@@ -7,12 +7,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 
 
 def run_case(results, output, env, name, command, score, timeout=120):
     log = output / (name + ".log")
     status = "ERROR"
     code = None
+    # Elapsed seconds include MPI startup, waiting, log I/O and the case
+    # scorer. Keep failures in the same accounting as successful launches.
+    started = time.monotonic()
     try:
         with log.open("x", encoding="utf-8") as stream:
             child = subprocess.run(command, cwd=output, env=env, stdout=stream,
@@ -32,6 +36,7 @@ def run_case(results, output, env, name, command, score, timeout=120):
     results.append({
         "check": name, "status": status, "exit_code": code,
         "reason": reason, "command": command, "log": log.name,
+        "process_wall_s": time.monotonic() - started,
     })
     print(f"{status} {name} {reason}")
 

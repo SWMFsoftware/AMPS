@@ -1,0 +1,23 @@
+{
+  "schema": "srcsep-b9-four-marker-v1",
+  "physical_constants_fixture": "b6_legacy_fixture.json",
+  "proton_and_slab_fixture": "b6_legacy_slab_fixture.json",
+  "cell": 10,
+  "length_m": 20000000000,
+  "field_orientation": 1,
+  "seed_magnetic_j": 1,
+  "resonance_scale_per_m": 6.2e-7,
+  "maximum_pitch_spacing": 1,
+  "particle_ids": [90010, 90011, 90012, 90013],
+  "positive_link_bins": [40, 39, 38],
+  "weight_by_storage": {"integrated": 17261285193975226, "resolved": 767363832196370.1},
+  "host_step_s": 100,
+  "intervals": 24,
+  "cuts_s": [1200, 2400],
+  "census_first_key_by_direction": {"1": 771100001, "-1": 771200001},
+  "keys_per_direction": 64,
+  "pilot_first_key_by_direction": {"1": 780100001, "-1": 780200001},
+  "wall_probe_first_key": 781100001,
+  "retired_reduced_development_ranges": [[770100001, 770100064], [770200001, 770200064], [779500001, 779503000]],
+  "wall_probe_initial_depth_lower_upper": [0.04561571611403955, 0.011693331656929661]
+}

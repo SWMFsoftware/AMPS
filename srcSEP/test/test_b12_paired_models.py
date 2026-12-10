@@ -8,9 +8,11 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from b12_paired_comparison import (check_resonance, compare_wave_owners, remap, transfer_balance)
-from b12_paired_contract import (PHYSICS, SOURCE_CASES, check_native_report, conditions,
-                                 digest, fixture, load, validate_readback_pair)
+from b12_paired_comparison import (check_committed_exchange, check_resonance,
+                                   compare_wave_owners, remap, transfer_balance)
+from b12_paired_contract import (PHYSICS, SOURCE_CASES, case_matrix, check_native_report, conditions,
+                                 digest, equivalence_interval, fixture, load, validate_coverage,
+                                 validate_native_experiment, validate_readback_pair)
 
 
 def require(test, reason):
@@ -283,10 +285,98 @@ def evidence_reader(contract, manifest):
     return {"smoke_keys": len(nominal["results"]), "launches": nominal["launched"]}
 
 
+def native_deck(contract):
+    """Reject admission drift and verify the bias and equivalence boundaries."""
+    wrong = deepcopy(contract)
+    for step, count in ((5, 480), (25, 4)):
+        wrong["native_experiment"]["shell"].update(host_step_s=step, host_steps=count)
+        reject(lambda: validate_native_experiment(wrong), ValueError, "25 s by 96")
+    cases = case_matrix(contract, "smoke", [1, 2])
+    key = "B12:resolved:live:b1:o1:a0.2:mpi1"
+    scope = cases[key]["schedule"]
+    require(key not in validate_coverage(contract, "reserve-b-resolved", {key: scope}),
+            "matching coverage did not resolve its gate")
+    reject(lambda: validate_coverage(contract, "reserve-b-integrated", {key: scope}), ValueError, "coverage")
+    reject(lambda: validate_coverage(contract, "b11-resolved", {key: {**scope, "host_step_s": 5}}),
+           ValueError, "schedule")
+    reject(lambda: validate_coverage(contract, "reserve-b-resolved", {key: {**scope, "host_steps": 4}}),
+           ValueError, "schedule")
+    expected = {(0, .9): ("PASS", "equivalent"), (.9, 1): ("FAIL", "inconclusive"),
+                (-2, 2): ("FAIL", "inconclusive"), (1.01, 2): ("FAIL", "material-difference")}
+    require(all(equivalence_interval(*limits, 1) == verdict for limits, verdict in expected.items()),
+            "incorrect status at an equivalence boundary")
+    reject(lambda: equivalence_interval(math.nan, 1, 1), ValueError, "invalid")
+    from b12_b_null import check_events, check_marker
+    # The readback controls keep the path's sign, endpoints and absolute
+    # event count while changing a debit. The depth mutation leaves the
+    # endpoint intact. Neither fault needs to change the whole-cell ledger.
+    check_events([(.3, .4, 28)], [(.3, .4, 28)])
+    reject(lambda: check_events([(.3, .4, 28)], [(.3, .4, 29)]), ArithmeticError, "event path")
+    reject(lambda: check_events([(.3, .4, 28)], [(.4, .3, 28)]), ArithmeticError, "event path")
+    check_marker(.4, .75, {"pitch": .4, "depth": .75}, 1e-12)
+    reject(lambda: check_marker(.4, .75, {"pitch": .4, "depth": 0.}, 1e-12),
+           ArithmeticError, "carried depth")
+    # Exact test-particle relation in independent Lorentz coordinates.
+    # Keep p' fixed while changing pitch. Both the wrong sign and a
+    # missing magnetic factor of two must fail, even on a one-marker cut.
+    v_a = .01
+    gamma_a = 1/math.sqrt(1-v_a*v_a)
+    speed_p = .1
+    samples = [gamma_a*(speed_p*mu+v_a*math.hypot(1., speed_p)) for mu in (.3, .4)]
+    p_perp = [speed_p*math.sqrt(1-mu*mu) for mu in (.3, .4)]
+    states = [(1., samples[0], p_perp[0], samples[1], p_perp[1])]
+    work = v_a*(samples[1]-samples[0])
+    check_committed_exchange(states, [1.], [1.-work/2], 0., 1., 1., v_a, 1, False)
+    check_committed_exchange(states, [1.], [1.], work, 1., 1., v_a, 1, True)
+    reject(lambda: check_committed_exchange(states, [1.], [1.-work], 0., 1., 1., v_a, 1, False),
+           ArithmeticError, "do not close")
+    reject(lambda: check_committed_exchange(states, [1.], [1.-work/2], 0., 1., 1., v_a, -1, False),
+           ArithmeticError, "per-particle")
+    sizing = load(PHYSICS / "b12_early_mesh_sizing.json")
+    require(all(digest(PHYSICS/name) == sha for name, sha in sizing["sha256"].items()),
+            "B12 early-work and onset sizing inputs changed")
+    a_bias = .0022902
+    b_bias = max(abs(row["relative_bias_percent"])*.01 for row in sizing["onset"]
+                 if row["speed_midpoints"] == 16 and row["maximum_pitch_width"] == .025)
+    margin = contract["physical_margins"]["onset_relative_bias"]
+    require(a_bias+b_bias < margin, "B12 planning meshes use the full onset bias allocation")
+    import numpy as np
+    from b11_legacy_benchmark_reference import read_contract
+    from b12_paired_reference import build
+    legacy, plasma = read_contract()
+    null = {}
+    cfg = dict(contract["reference"], density_per_m3=1)
+    for storage in ("polarized", "resolved", "integrated"):
+        seed, initial, _, owners, _, gradient, magnetic = build(
+            plasma, legacy, cfg, 0., cfg["pitch_subdivisions"][-1], storage, contract["candidate_bins"])
+        # For a wave-frame isotropic population aH is constant at
+        # fixed p′. Require every pitch current to vanish independently
+        # before summing powers that might cancel across hemispheres.
+        terms = abs(gradient) @ initial
+        current = gradient @ initial
+        require(np.all(abs(current) <= 64*np.finfo(float).eps*terms),
+                f"{storage} wave-frame isotropic population drives a pitch current")
+        null[storage] = float(np.sum(magnetic @ (current*seed[owners])))
+    return {"planning_remaining_onset_bias": margin-a_bias-b_bias, "proposed_schedule": scope,
+            "fixed_null_key": contract["native_experiment"]["controls"]["key"], "null_power_j_s": null}
+
+
+def native_domain(contract):
+    from b12_native_domain import screen
+    result = screen(contract["thermal_state"], contract["wave_domain_limits"])
+    require(not result["outside_seed_limits"], "stationary B12 seed exceeds the proposed nondispersive screen")
+    coarse, fine = result["one_gyroperiod_edge_orbit"]
+    require(math.isclose(coarse["nonlinear_mean_square_pitch_change"],
+                         fine["nonlinear_mean_square_pitch_change"], rel_tol=1e-6),
+            "B12 seed-amplitude orbit probe did not converge under step refinement")
+    return result
+
+
 def source_report(manifest, selected):
     contract = fixture(manifest)
     tests = dict(zip(SOURCE_CASES, (lambda: identity(contract), projection, resolved_readback, helicity,
-                  ledger, onset, lambda: kinetics(contract), lambda: evidence_reader(contract, manifest))))
+                  ledger, onset, lambda: kinetics(contract), lambda: evidence_reader(contract, manifest),
+                  lambda: native_deck(contract), lambda: native_domain(contract))))
     if selected == "full-window-reference":
         tests = {selected: lambda: full_window(contract)}
     if selected is not None and selected not in tests:

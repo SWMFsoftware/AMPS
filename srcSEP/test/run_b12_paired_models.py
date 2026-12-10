@@ -40,7 +40,7 @@ def native_readiness(args, started):
     payload = report_identity(contract, args.manifest, args.suite, args.build_revision)
     rows = []
     for key, case in case_matrix(contract, args.suite, args.ranks).items():
-        blocked = blockers(case, pending)
+        blocked = blockers(case, pending, key)
         if not blocked:
             raise ValueError(f"{key}: prerequisite records admitted the case but native dispatch is unavailable")
         rows.append(blocked_row(key, case, blocked))

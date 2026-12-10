@@ -1,7 +1,7 @@
 """B9 matched-host qualification evidence, with bounded native and pilot modes."""
 
 import argparse
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import asdict
 import fcntl
 import json
@@ -53,7 +53,8 @@ def smoke_keys():
 def source_identity():
     root = Path(__file__).resolve().parents[1]
     sources = ("test/run_b9_feedback_qualification.py", "test/b11_conditional_replay.py",
-               "test/b9_count_replay.py", "test/b9_scored_feedback.py", "test/b9_feedback_evidence.py",
+               "test/b9_count_replay.py", "test/b9_keyed_replay.py", "test/b11_frozen_shadow.py",
+               "test/b9_scored_feedback.py", "test/b9_feedback_evidence.py",
                "validation/physics/b9_batch_reference.py", "validation/physics/b9_refusal_bounds.py",
                "validation/physics/b11_legacy_benchmark_fixture.json")
     return {**native_hashes(), **{name: digest(root / name) for name in sources}}
@@ -217,7 +218,7 @@ def native_campaign(args):
                  for prep in cfg["preparations"].values()
                  for key in prep["keys"] for suffix in ("", "-frozen")]
     else:
-        cfg = dict(host_step_s=args.host_step_s, host_steps=2400//args.host_step_s,
+        cfg = dict(host_step_s=args.host_step_s, host_steps=args.host_steps or 2400//args.host_step_s,
                    density_per_m3=args.density)
         tasks = [(Case(args.model, f"feedback-{sign}{'-frozen' if frozen else ''}",
                        branch, 1, 1, args.representatives, key), "compact", cfg)
@@ -276,7 +277,9 @@ def run_campaign(args, executable, output, contract, deck, deadline, spec, tasks
                                              completed_arms=len(rows), statuses=counts))
 
     progress()
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+    # Each worker also decodes and verifies large per-marker CSVs in Python.
+    # Separate processes keep those CPU-bound audits on the allocated slots.
+    with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         def submit(task):
             return pool.submit(audit_launch, args, executable, output, contract, deck, deadline, *task)
 
@@ -318,7 +321,8 @@ def main():
     parser.add_argument("--branches", type=int, choices=BRANCHES, nargs="+", default=list(BRANCHES))
     parser.add_argument("--density", type=int, choices=(250, 600), default=250)
     parser.add_argument("--host-step-s", type=int, choices=(25, 50, 100), default=100)
-    parser.add_argument("--representatives", type=int, choices=(3, 12, 15, 30, 60, 80, 120, 240),
+    parser.add_argument("--host-steps", type=int, choices=(2,), help="short 480-marker admission pilot")
+    parser.add_argument("--representatives", type=int, choices=(3, 12, 15, 30, 60, 80, 120, 240, 480),
                         default=60)
     parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
@@ -328,6 +332,11 @@ def main():
         parser.error("campaign bounds and starting key must be positive")
     if args.suite == "scored" and args.manifest is None:
         parser.error("scored work requires an owner-frozen manifest")
+    if args.representatives == 480 and (args.suite, args.model, args.density, args.host_step_s) != (
+            "pilot", "wave-number-resolved", 600, 25):
+        parser.error("480 representatives require the resolved 600 m^-3, 25 s development pilot")
+    if args.host_steps is not None and args.representatives != 480:
+        parser.error("--host-steps is scoped to the 480-marker admission pilot")
     return native_campaign(args)
 
 

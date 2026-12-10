@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "native_experiment": {
+    "shell": {
+      "density_per_m3": 250,
+      "host_step_s": 25,
+      "host_steps": 96,
+      "representatives_per_b_node": 60,
+      "audit_cuts_s": [
+        50,
+        100
+      ]
+    },
+    "controls": {
+      "density_per_m3": 1,
+      "host_step_s": 100,
+      "host_steps": 2,
+      "representatives_per_b_node": 1,
+      "audit_cuts_s": [
+        100,
+        200
+      ],
+      "key": 1111101
+    },
+    "onset": {
+      "density_per_m3": 1,
+      "audit_cuts_s": [
+        0
+      ],
+      "relative_margin": 0.01
+    },
+    "powered": {
+      "audit_cuts_s": [
+        2400
+      ],
+      "family_alpha": 0.05,
+      "coordinates": 8
+    }
+  },
+  "thermal_state": {
+    "distribution": "isotropic-nonrelativistic-Maxwellian",
+    "proton_temperature_k": 120000,
+    "electron_temperature_k": 120000,
+    "alpha_to_proton_density": 0
+  },
+  "wave_domain_limits": {
+    "k_di": 0.1,
+    "k_rho_i": 0.1,
+    "omega_over_gyro": 0.1,
+    "rms_delta_b_over_b": 0.02,
+    "alfven_over_c": 0.001
+  },
+  "physical_margins": {
+    "onset_relative": 0.01,
+    "onset_relative_bias": 0.0033333333333333335
+  },
+  "refusal_prerequisites": {
+    "reserve-a": {
+      "status": "open",
+      "reason": "Track A full-window native wave reserve pending"
+    },
+    "reserve-b-resolved": {
+      "status": "open",
+      "reason": "B resolved 25 s shell full-window wave reserve pending"
+    },
+    "reserve-b-integrated": {
+      "status": "open",
+      "reason": "B integrated 25 s shell full-window wave reserve pending"
+    }
+  }
+}

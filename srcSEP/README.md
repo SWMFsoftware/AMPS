@@ -23,6 +23,15 @@ representations. The B8 diagnostic measures particle-driven wave rates with
 the particle-energy payment disabled. The B9 exchange gate covers payment
 and coupled feedback.
 
+B12 compares Track A against each Track B storage representation on the
+same stationary proton shell. The routine checks include independent
+onset and work histories and the native, fixed-key Track B frozen-wave
+null. See the [B12 test guide](test/README.md#b12-paired-turbulence-reference)
+for the run commands and requirements for a paired native verdict.
+The [stationary slab demonstrator](validation/physics/B12_STATIONARY_SLAB_DEMONSTRATOR.md)
+executes both compiled kernels and compares their evolving spectra,
+particle streaming, and live-minus-frozen energy transfer.
+
 The [controlled two-branch slab](test/README.md#solar-orbiter-qualification)
 compares individual particle histories, signed wave-bin payments and
 finite-time frozen-wave predictions. The normal event configuration still

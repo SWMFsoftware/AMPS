@@ -232,6 +232,23 @@ pitch equation on a common mesh with both native wave grids represented.
 The [B12 fixture](b12_paired_model_fixture.json) pins source inputs and
 records the unresolved native prerequisites. Reproduce the source
 checks with `make -C srcSEP test-b12-paired-models`.
+The [B12 native comparison proposal](B12_NATIVE_COMPARISON_PROPOSAL.md)
+identifies the accepted B9 scope, recommends the thermal state and first
+scored observables, and specifies the remaining linked work for each pairing.
+The [native deck](b12_native_deck.json) binds the proposed schedules,
+proton/electron temperatures, onset margin and refusal gates. The warm
+Maxwellian and finite-amplitude Lorentz checks in
+[`b12_native_domain.py`](b12_native_domain.py) measure the departure from
+parallel nondispersive, small-amplitude assumptions at the seed. The
+[matched early-mesh receipt](b12_early_mesh_sizing.json) pins the 25 s
+legacy reference and the common continuous mesh histories.
+The fixed-key B controls exercise the actual stationary host operator
+with the waves held fixed. They separately check exchange kinematics
+and the reservoir that holds the wave energies constant.
+The [stationary slab demonstrator](B12_STATIONARY_SLAB_DEMONSTRATOR.md)
+compares both compiled kernels over 2,400 s in a controlled one-branch
+plasma. Its governing forward equation, common input and numerical
+sensitivity are recorded with the spectral and streaming comparisons.
 The [B6 spectrum proposal](B6_LEGACY_SPECTRUM_PROPOSAL.md) specifies a
 published spatial slab shape and proposed finite support for the controlled
 deck, with separate nondispersive source tests per branch, grid-invariance

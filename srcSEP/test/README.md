@@ -2591,6 +2591,47 @@ python3 -B srcSEP/test/run_b7_transport_mutations.py --output-dir test_output/sr
 
 ### B9 finite legacy exchange and feedback pilot
 
+The [12-hour reduced-deck proposal](../validation/physics/B9_TWELVE_HOUR_CAMPAIGN_PROPOSAL.md)
+defines a 35-occupancy test. The registered B9 source target checks the
+keyed event loop from each of its four starting pitch nodes against
+single-batch matrix-exponential probabilities and the ordered product for
+two batches with changed rates. A separate exact-cut test checks the
+carried depth and direction on either side of the draw threshold. New
+B9N01 and feedback qualification result rows record elapsed wall seconds
+in `process_wall_s`, including launcher and inline scoring costs. For a
+standalone reproduction of the labelled 256-configuration planning check, run
+`OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/validation/physics/b9_reduced_campaign_sizing.py`
+from the repository root.
+
+**Four-marker native campaign.** The reduced B11N01 input selects one active wave branch in a stationary, homogeneous proton slab. Four stable particle IDs occupy four connected pitch nodes in the same wave frame. During a host batch of length `h = 100 s`, a marker at node `i` spends optical depth `(q_left + q_right) dt`. At a mark it selects the right link with probability `q_right / (q_left + q_right)`. A forbidden wall has zero outward rate. Each jump at fixed wave-frame momentum changes the represented particle energy by `w γ_A v_A p′ Δμ` in the plasma frame. The live magnetic owner pays half the opposite work to the assigned bin or branch total. The code carries unspent depth and publishes the new wave energies after the deterministic batch reduction. The next batch uses the published rates.
+
+The independent ideal calculation propagates all 35 occupancy probabilities. The native census uses 64 fixed keys per propagation direction and includes every marker, interval and realized mark. It compares velocities, node IDs, keyed random words, carried depths, link rates, payments, wave snapshots and the first shared live/frozen interval. The owner-refusal fraction is defined on those fixed keys. The work receipt reports the ideal and finite-key contrasts separately in joules. Eight unscored, one-interval native probes exercise both walls even if a scored key never reaches the opposite wall.
+
+The nightly `b9-reduced-walls` step uses the standard built executable.
+The weekly `b9-reduced-receipts` step verifies the archived file hashes
+and both representation verdicts. It uses a host-local pointer at
+`test_output/srcSEP/b9-reduced-score-index.json` or the file specified by
+`SRCSEP_B9_REDUCED_INDEX`. On the host with the original retained archive,
+set `SRCSEP_B9_REDUCED_INDEX` to the repository
+`srcSEP/validation/physics/b9_reduced_score_index.json` to verify the
+accepted archive. An unconfigured reader reports SKIP. A configured
+pointer with missing or invalid archive files reports ERROR. The
+full-shell powered campaign has separate verdict IDs. [Frozen physical fixture](../validation/physics/b9_reduced_fixture.json) · [Campaign contract and decision](../validation/physics/B9_TWELVE_HOUR_CAMPAIGN_PROPOSAL.md)
+
+For an owner-triggered reproduction, use a fresh campaign directory containing a private configured `build-tree/amps`, its build log, `base-revision` written at the start of the build, and the historical B9/B11 request path list. The entry step checks for key reuse, records generated build inputs, measures pilot throughput, freezes the margins and predicts each marked trajectory. The census and subsequent regressions share eight rank slots. The regression runner uses the archived schema-5 writer for the B10 compatibility check.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+/usr/bin/python3 -B srcSEP/test/run_b9_reduced.py --suite wall --jobs 8 --amps "$D/build-tree/amps" --build-revision "$REV" --output-dir "$D/walls-mpi"
+/usr/bin/python3 -B srcSEP/test/run_b9_reduced.py --suite pilot --jobs 8 --amps "$D/build-tree/amps" --build-revision "$REV" --output-dir "$D/pilot"
+/usr/bin/python3 -B srcSEP/test/b9_reduced_entry.py --campaign "$D" --walls "$D/walls-mpi" --pilot "$D/pilot" --amps "$D/build-tree/amps" --historical-requests "$REQUESTS"
+/usr/bin/python3 -B srcSEP/test/b9_reduced_score.py --campaign "$D" --amps "$D/build-tree/amps" --suite census
+/usr/bin/python3 -B srcSEP/test/b9_reduced_regressions.py --campaign "$D" --schema5-writer "$SCHEMA5_WRITER"
+/usr/bin/python3 -B srcSEP/test/b9_reduced_receipt.py --campaign "$D"
+```
+
+The [10 December qualification record](../validation/physics/B9_FOUR_MARKER_QUALIFICATION.md) gives the measured bounds, finite-key contrasts, fault results and owner review status.
+
 The [B9 lighter-weight pilot](b9/B9_WEIGHT_PILOT.md) compares resolved 30 and 60 representatives per node and integrated 60 and 80 on matched full-window keys.
 
 The [full-window resolved feedback diagnostic](b9/B9_RESOLVED_WINDOW.md) uses the committed particle counts and bin energies to reconstruct work over all 24 host intervals for growth and damping.
@@ -2673,6 +2714,7 @@ probes a non-advancing positive carried depth through `Scatter`.
 ```sh
 OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/b9_integrated_clock_preflight.py \
   test_output/srcSEP/b9-uncapped.6IYW7D1e/integrated \
+  --native-source test_output/srcSEP/b9-remaining-development.7QgOBwDl/native-build/srcSEP \
   --output test_output/srcSEP/b9-integrated-clock-20261209/preflight.json
 ```
 
@@ -2684,19 +2726,52 @@ probability has conditional scope. The actual native draws share a
 deterministic 64-bit campaign key, and its event-specific probability
 bridge and the remaining native refusal terms still require evidence.
 
-The weekly `b9-weekly-feedback` step reads the completed campaign
-from `SRCSEP_B9_CAMPAIGN_DIR` using the pinned executable in
-`SRCSEP_B9_AMPS`. It reports separate `SKIP` rows until
-`validation/physics/b9_scored_feedback_freeze.json` and the completed
-campaign receipts are available. A frozen design
+Replay an existing compact pilot with independently constructed rates,
+the original marker IDs and the keyed random stream.
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/b9_keyed_replay.py \
+  test_output/srcSEP/b9-uncapped.6IYW7D1e/integrated \
+  --output /tmp/b9-integrated-keyed-replay.json --jobs 8
+```
+
+The integrated replay uses \(Q_n=(E_{B,n}/E_{B,0})Q_0\) in each host batch.
+The resolved replay rebuilds link rates from the actual spectrum at each
+batch start. The replay carries unused optical depth, compares exact
+event counts and occupancies, and checks final marker identity and signed
+work and wave payments. Compact archives expose only initial/final
+individual states. Passing this replay gives development pathwise
+evidence. The native-key mean and full-window refusal certificates are
+separate conditions. The reduced occupancy oracle covers exponential
+clocks and finite wave capacity on source-sized decks.
+
+The 480-marker native admission pilot uses
+`--suite pilot --model wave-number-resolved --density 600 --host-step-s 25
+--host-steps 2 --representatives 480`, alongside the standard executable,
+revision and output flags. Omitting `--host-steps` uses the whole 2,400 s
+window. Both use the same physical density and shell shape as the 240-marker
+deck and halve each marker's weight. A prefix times admission and early
+exchange. Its exposure is 50 s. The weekly `legacy-native-controls`
+runner uses the nominal build for the forward growth/damping and
+live/frozen prefix matrix with key 882500.
+
+The weekly `b9-weekly-feedback` step reads an archived score index from
+`SRCSEP_B9_SCORE_INDEX` (default `validation/physics/b9_score_index.json`).
+An index with schema `srcsep-b9-score-index-v1` lists `receipts`. Each
+entry pins the `freeze`, `native_manifest`, and `score` as file/SHA-256
+pairs. The reader verifies their historical build identities, approval,
+reference and refusal hashes, and exact preparation coverage. An absent
+representation yields `SKIP`. Native scoring still runs on its pinned
+checkout before archiving. A frozen design
 must bind its build and source hashes, independent cut references,
 approval, case/key matrix, sampling intervals, raw agreement margins
 and full-window refusal certificates. Use `b9_scored_feedback.py
 --preflight` to verify it without launching. The native runner's
 `--suite scored --manifest FILE` mode then records every outcome.
 `b9_scored_feedback.py --results DIR` scores the exact receipt set.
-Powered and sizing runs have no default per-arm or campaign time limit.
-Specify `--timeout-s` and `--budget-s` for bounded smoke testing.
+The runner applies explicit `--timeout-s` and `--budget-s` when supplied.
+The multiweek B9 design was withdrawn. Price the complete replacement
+before freezing it.
 Each arm writes its receipt and the runner publishes `progress.json`.
 An exact-identity retry reuses completed receipts and preserves any
 interrupted attempt. A physical refusal stays in the result and retains
@@ -3031,12 +3106,68 @@ python3 -B tools/sep_test_orchestrator.py --app srcsep \
 
 The readiness reports enumerate 104 bounded cases and 16 powered cases.
 They check every key, units, frame, evidence scope and declared reason.
-Both matrices remain SKIP while the stationary Track A transaction,
-thermal domain, paired deck and signed B11 records are pending. The long
+The [candidate native deck](../validation/physics/b12_native_deck.json)
+uses 25 s × 96 steps at 250 m⁻³, with early audits at steps 2 and 4.
+The native reader binds the deck digest and checks the schedule of each
+covered case. Refusal receipts cover the entire live window for both
+models. The warm-plasma and Lorentz-orbit screens characterize the
+candidate seed. They supply no bound on the maximum reachable wave power.
+Both paired matrices remain SKIP while the stationary Track A transaction,
+native domain, paired deck and B11 shell records are pending. The long
 routine runs the independent 2400 s history and the weekly prerequisite
 check without a build. The 120-minute limit applies to the future
 qualified native campaign.
+
+The registered `b12-b-keyed-null` step reuses the native SEP build.
+It launches `B11N01` for integrated and wave-number-resolved storage on
+one and two MPI ranks. The case starts in the wave-frame isotropic
+population, at 1 m⁻³, and advances two 100 s batches with the declared
+smoke key. The independent keyed birth–death replay compares each
+event direction, bin, endpoint and carried optical depth at both
+cuts. It compares the holding reservoir against the replayed work
+and separately checks `ΔK = σ v_A Δp_B` from decoded native momenta.
+Each path can have finite work while the onset current vanishes.
+The result file records per-process wall time, the executable, raw
+artifact hashes, and the exact four-case set.
+
+To run just the linked control with an existing configured SEP build:
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcSEP/test/b12_b_null.py \
+  --amps ./amps --build-revision "$(git rev-parse HEAD)" \
+  --output-dir test_output/srcSEP/b12-b-null
+```
+
 [B12 plan](../validation/physics/B12_PAIRED_MODEL_COMPARISON_PLAN.md)
+
+### B12 same-condition compiled slab demonstrator
+
+The demonstrator runs A's compiled resonant collision generator and B's
+compiled legacy rate table on the same streaming proton shell. For each
+representation, the live arm updates magnetic energy from the particle
+pitch flux and the frozen arm holds the spectrum fixed. The driver solves
+the deterministic forward equation, with any accepted pitch flux paying
+the opposite particle work to the wave reservoir. It writes the histories,
+spectra, energy residual, and a four-panel comparison.
+It also writes `spectrum_and_rates.pdf` and `spectral_rates.csv`, with
+signed log magnetic-energy change per host second on common bins. The
+plot compares the first and last intervals. The CSV retains all four.
+The captioned `wave_power_density.pdf` shows the absolute magnetic
+variance spectrum in nT² per rad/m, with a companion
+`wave_power_density.csv` at all saved cuts. The slab driver exercises
+local exchange independently of the Parker-spiral AMPS host step.
+
+```sh
+python3 -B tools/sep_test_orchestrator.py --app srcsep \
+  --only b12-compiled-slab-smoke --only b12-compiled-slab-demo \
+  --output-dir test_output/srcSEP/b12-slab-demo
+```
+
+Both steps run in the weekly B12 slot. The smoke compares strict and
+ASan/UBSan outputs for the same 10 s exercise. Leak checks are disabled in
+the sanitizer invocation because they need process tracing unavailable in
+the sandbox. The full run refines pitch, speed and time on the 2,400 s case.
+[Physics, numerical method and comparison](../validation/physics/B12_STATIONARY_SLAB_DEMONSTRATOR.md)
 
 ### Phase A5 independent reference
 
@@ -4628,6 +4759,12 @@ to run that dependency chain. The raw linked entry point is
 its scientific CSV digest, numeric metrics and verdict with rank zero.
 The nightly source step also compares all eight tables between the strict
 and ASan/UBSan builds.
+
+In both source builds, the double-WKB controls add a full material interval
+before the spectral-only call on L1-P and add spectral work before the full
+interval on L1-PI. In each fixture, the independently frozen `wave_after_J`
+assertion must detect the extra compression. The L1-PI order control also
+checks the case that applies spectral work before spatial donor transport.
 
 For qualification, collect the one-rank and two-rank reports and compare
 both source outputs with each native rank. The comparator rehashes the

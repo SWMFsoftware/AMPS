@@ -53,6 +53,7 @@ Requires Python 3.8 or newer and only the standard library.
 from __future__ import annotations
 
 import argparse
+import itertools
 import ast
 import datetime as _datetime
 import hashlib
@@ -1500,9 +1501,13 @@ B9_SOURCE: Sequence[Requirement] = (
                    "missing-wave-clock", "closed-open-endpoint", "missing-gap-wall",
                    "foreign-frame-sign", "duplicate-magnetic-payment", "missing-carried-clock-guard")),
     *((f"B9:qualification-{name}", rf"B9 qualification test_{name}$", 1)
-      for name in ("effective_clock", "integrated_native_clock_preflight", "precision_and_exact_matrix", "probability_bounds",
+      for name in ("effective_clock", "freeze_key_and_selection_controls", "integrated_native_clock_preflight",
+                   "keyed_replay_exact_cut", "keyed_replay_changed_rate_cut", "keyed_replay_transition_rows",
+                   "reduced_occupancy_enclosure", "reduced_key_and_wall_domains", "reduced_receipt_controls",
+                   "native_case_timing", "precision_and_exact_matrix", "probability_bounds",
                    "resolved_bias_separates_common_native_fault", "resolved_compact_archive_uses_signed_interval_innovation",
-                   "resolved_payments_and_refusal", "terminal_and_clock", "signed_gate")),
+                   "resolved_payments_and_refusal", "small_deck_occupancy_and_refusal",
+                   "terminal_and_clock", "signed_gate")),
 )
 # run_a5_reference_tests.sh (A5.1 continuum R and A5.7 simulator checks).
 A5_SOURCE: Sequence[Requirement] = (
@@ -1578,6 +1583,33 @@ def b12_weekly_reference_step(out: Path) -> Step:
                 reader=reader_required_verdict_lines(
                     (("B12:full-window-reference", "B12 full-window-reference$", 1),), exact=True),
                 runner=runner, long=True, extended=True, env={"OPENBLAS_NUM_THREADS": "1"})
+
+
+def b12_slab_demo_step(out: Path, smoke: bool) -> Step:
+    name = "b12-compiled-slab-smoke" if smoke else "b12-compiled-slab-demo"
+    runner = "srcSEP/test/run_b12_slab_demo.py"
+    command = ["/usr/bin/python3", "-B", runner, "--output-dir", str(out / name)]
+    if smoke:
+        command.append("--smoke")
+    return Step(name, "B12 same-condition compiled Track A and B stationary slab",
+                [command], reader=reader_required_verdict_lines(
+                    ((f"B12:{name[4:]}", "B12 compiled-slab-demo$", 1),), exact=True),
+                runner=runner, long=True, extended=True, env={"OPENBLAS_NUM_THREADS": "1"})
+
+
+def b12_b_null_step(out: Path, revision: str) -> Step:
+    directory = out / "b12-b-keyed-null"
+    executable = AMPS_ROOT / "amps"
+    runner = "srcSEP/test/b12_b_null.py"
+    contract = stage_contract("b12_paired_contract")
+    return Step("b12-b-keyed-null", "B12 legacy frozen-wave null keyed paths on one and two MPI ranks",
+                [[os.environ.get("B11_PYTHON", "/usr/bin/python3"), "-B", runner,
+                  "--amps", str(executable), "--build-revision", revision,
+                  "--jobs", "4", "--timeout-s", "180", "--output-dir", str(directory)]],
+                reader=reader_campaign_json(directory / "results.json", expected=4,
+                    extra=lambda payload: contract.check_b_null_report(
+                        payload, directory, revision, executable)),
+                runner=runner, env={"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"})
 
 
 def stage_source_steps(out: Path) -> List[Step]:
@@ -1858,6 +1890,14 @@ def stage_native_steps(out: Path) -> List[Step]:
         for observer in (("plain", "depth", "compact") if ranks == 1 else ("plain", "depth"))
     } | {"B9:observer-layout-identity"}
 
+    def wall_evidence(payload):
+        names = [r["check"] for r in payload["results"]]
+        expected = {f"wall-{model}-b{branch}-growth-{arm}-k{781100001+i}-n1"
+                    for i,(model,branch,arm) in enumerate(itertools.product(
+                        ("integrated","resolved"),(1,-1),("live","frozen")))}
+        return [] if len(names)==8 and set(names)==expected else [
+            ("B9:wall-matrix","ERROR","wrong reduced native wall case set")]
+
     def b9_feedback_evidence(payload):
         rows = payload.get("results", ())
         names = [row.get("check") for row in rows]
@@ -1893,6 +1933,10 @@ def stage_native_steps(out: Path) -> List[Step]:
                reader_campaign_json(out / "b9-native-exchange" / "results.json",
                                     expected=B9_NATIVE_CASES, extra=b9_layouts),
                "--ranks", "1", "2", "--jobs", "4", "--timeout-s", "420"),
+        native("b9-reduced-walls", "run_b9_reduced.py",
+               "B9 both resonance-wall departures in eight native control arms",
+               reader_campaign_json(out / "b9-reduced-walls" / "results.json", expected=8, extra=wall_evidence),
+               "--suite", "wall", "--jobs", "4", "--timeout-s", "120"),
         native("b9-feedback-replay", "run_b9_feedback_qualification.py",
                "B9 conditional work, observer and MPI identity at matched cuts",
                reader_campaign_json(out / "b9-feedback-replay" / "results.json",
@@ -1911,6 +1955,7 @@ def stage_native_steps(out: Path) -> List[Step]:
              reader=b11_report("smoke", b11_dir, revision),
              runner="srcSEP/test/run_b11_legacy_benchmark.py", env=env),
         b12_readiness_step(out, "smoke", revision),
+        b12_b_null_step(out, revision),
     ]
 
 
@@ -1918,14 +1963,21 @@ def legacy_native_controls_step(out: Path) -> Step:
     """Weekly: native controls that need their own AMPS builds (long routine)."""
     report = out / "legacy-native-controls"
 
-    def b11_faults(payload):
+    def native_control_matrix(payload):
+        errors = []
         expected = {f"b11-native-faults/{key}" for key in b11_contract().fault_control_keys()}
         expected.add("b11-native-faults:report")
         actual = [row["check"] for row in payload["results"]
                   if row["check"].startswith("b11-native-faults")]
         if set(actual)!=expected or len(actual)!=len(expected):
-            return [("b11-native-faults:matrix", "ERROR", "missing, duplicate or unexpected B11 fault control")]
-        return []
+            errors.append(("b11-native-faults:matrix", "ERROR", "missing, duplicate or unexpected B11 fault control"))
+        expected = {f"b9-480-prefix/wave-number-resolved:feedback-{sign}{suffix}:b1:o1:mpi1:rep480:seed882500:compact"
+                    for sign in ("growth", "damping") for suffix in ("", "-frozen")}
+        expected.add("b9-480-prefix:report")
+        actual = [row["check"] for row in payload["results"] if row["check"].startswith("b9-480-prefix")]
+        if set(actual) != expected or len(actual) != len(expected):
+            errors.append(("b9-480-prefix:matrix", "ERROR", "wrong or incomplete 480-marker prefix matrix"))
+        return errors
 
     return Step("legacy-native-controls",
                 "B7, B9, B10 and B11 compiled defects, B9/B10 OpenMP layouts, "
@@ -1933,9 +1985,9 @@ def legacy_native_controls_step(out: Path) -> Step:
                 [["python3", "-B", "srcSEP/test/run_legacy_native_controls.py",
                   "--amps", "./amps", "--build-revision", source_revision(),
                   "--output-dir", str(report), "--jobs", "4"]],
-                reader=reader_campaign_json(report / "summary.json", expected=None, extra=b11_faults),
+                reader=reader_campaign_json(report / "summary.json", expected=None, extra=native_control_matrix),
                 runner="srcSEP/test/run_legacy_native_controls.py",
-                long=True, extended=True, env={"OMP_NUM_THREADS": "1"})
+                long=True, extended=True, env={"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"})
 
 
 def b11_weekly_step(out: Path) -> Step:
@@ -1952,11 +2004,37 @@ def b11_weekly_step(out: Path) -> Step:
                 long=True, extended=True, env={"OMP_NUM_THREADS": "1"})
 
 
+def b9_reduced_weekly_step(out: Path) -> Step:
+    """Recheck the two finite-deck receipts against their immutable native archive."""
+    directory = out / "b9-reduced-receipts"
+    # The repository pointer records the accepted archive hash. The
+    # campaign itself lives outside Git, so use a host-local pointer or an
+    # explicit override. A configured pointer with missing evidence still
+    # fails the archive reader's integrity checks.
+    pointer = os.environ.get("SRCSEP_B9_REDUCED_INDEX", str(
+        AMPS_ROOT / "test_output/srcSEP/b9-reduced-score-index.json"))
+    expected = {"B9:reduced-integrated", "B9:reduced-resolved"}
+
+    def evidence(payload):
+        names = [r["check"] for r in payload["results"]]
+        return [] if len(names)==2 and set(names)==expected else [
+            ("B9:reduced-matrix", "ERROR", "missing, duplicated or unexpected reduced storage receipt")]
+
+    script = "srcSEP/test/b9_reduced_receipt.py"
+    report = directory / "results.json"
+    return Step("b9-reduced-receipts", "B9 four-marker finite-key and ideal-law evidence",
+                [[os.environ.get("B11_PYTHON","/usr/bin/python3"), "-B", script,
+                  "--archive-pointer", pointer, "--output", str(report)]],
+                reader=reader_campaign_json(report, expected=2, extra=evidence), runner=script,
+                long=True, extended=True, env={"OPENBLAS_NUM_THREADS":"1","OMP_NUM_THREADS":"1"})
+
+
 def b9_weekly_feedback_step(out: Path) -> Step:
     """Read persistent B9 receipts without placing its run under the weekly deadline."""
     name = "b9-weekly-feedback"
     report = out / name / "results.json"
-    manifest = AMPS_ROOT / "srcSEP/validation/physics/b9_scored_feedback_freeze.json"
+    index = os.environ.get("SRCSEP_B9_SCORE_INDEX", str(
+        AMPS_ROOT / "srcSEP/validation/physics/b9_score_index.json"))
     expected = {"B9:powered-integrated", "B9:powered-wave-number-resolved"}
 
     def evidence(payload):
@@ -1964,13 +2042,9 @@ def b9_weekly_feedback_step(out: Path) -> Step:
         return [] if len(names) == len(expected) and set(names) == expected else [
             ("B9:powered-matrix", "ERROR", "wrong B9 powered verdict keys")]
 
-    persistent = os.environ.get("SRCSEP_B9_CAMPAIGN_DIR")
-    executable = os.environ.get("SRCSEP_B9_AMPS", "./amps")
-    options = ["--results", persistent] if persistent else ["--preflight"]
     commands = [[os.environ.get("B11_PYTHON", "/usr/bin/python3"), "-B",
-                 "srcSEP/test/b9_scored_feedback.py", "--weekly", "--manifest", str(manifest),
-                 "--amps", executable, "--build-revision", source_revision(),
-                 "--output", str(report), *options]]
+                 "srcSEP/test/b9_scored_feedback.py", "--archive-index", index,
+                 "--output", str(report)]]
     return Step(name, "B9 powered matched-batch feedback and refusal qualification",
                 commands, reader=reader_campaign_json(report, expected=len(expected), extra=evidence),
                 runner="srcSEP/test/b9_scored_feedback.py",
@@ -2440,9 +2514,12 @@ def srcsep_steps(out: Path, args: argparse.Namespace) -> List[Step]:
                  ("A5:g4-native-replay", r"FWE27: 22 scientific CSVs identical across 5 rank/build outputs$", 1),)),
              runner="srcSEP/test/run_fwe27_weekly_native.py", long=True, extended=True),
         b9_weekly_feedback_step(out),
+        b9_reduced_weekly_step(out),
         b11_weekly_step(out),
         b12_weekly_reference_step(out),
         b12_readiness_step(out, "weekly", source_revision()),
+        b12_slab_demo_step(out, smoke=True),
+        b12_slab_demo_step(out, smoke=False),
         Step("orchestrator-selftest",
              "self-test of this orchestrator's result readers and log extraction",
              [["python3", SELFTEST]], reader=read_unittest, runner=SELFTEST),

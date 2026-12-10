@@ -42,9 +42,9 @@
       "id": "sep-b9-weekly-feedback",
       "title": "srcSEP B9 powered legacy exchange and refusal evidence",
       "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
-                  "--output-dir", "{out}/run", "--only", "b9-weekly-feedback"],
+                  "--output-dir", "{out}/run", "--only", "b9-weekly-feedback", "--only", "b9-reduced-receipts"],
       "time_limit_min": 15,
-      "note": "Reads persistent B9 qualification receipts. The powered campaign runs separately without a wall-clock qualification cap. Incomplete or absent receipts produce representation-level skips.",
+      "note": "Reads the separate full-shell and four-marker B9 archives. The owner-triggered four-marker census has a 12-hour budget on eight slots. An unconfigured archive pointer yields a scope-specific skip. A broken hash or a missing file referenced by a pinned pointer yields an error.",
       "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
       "families": "sep-long",
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
@@ -64,12 +64,13 @@
     },
     {
       "id": "sep-b12-weekly-readiness",
-      "title": "srcSEP B12 independent full-window reference and paired feedback prerequisite check",
+      "title": "srcSEP B12 independent reference, compiled slab comparison and paired feedback prerequisites",
       "workspace": "plain",
       "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
-                  "--output-dir", "{out}/run", "--only", "b12-weekly-reference", "--only", "b12-weekly-readiness"],
+                  "--output-dir", "{out}/run", "--only", "b12-compiled-slab-smoke", "--only", "b12-compiled-slab-demo",
+                  "--only", "b12-weekly-reference", "--only", "b12-weekly-readiness"],
       "time_limit_min": 20,
-      "note": "Runs the two-sign 2400 s independent reference and checks the complete powered case list. Reports named native SKIPs while prerequisites are open. The planned 120-minute linked campaign requires a measured and approved design.",
+      "note": "Runs the independent reference, standalone compiled A/B slab live and frozen comparisons, and the complete powered case inventory. Reports named linked AMPS SKIPs while prerequisites are open.",
       "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
       "families": "sep-long",
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]

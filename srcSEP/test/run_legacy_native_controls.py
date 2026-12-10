@@ -27,6 +27,8 @@ configured workspace (``make PTDIR=... MYDIR=... amps``), never in place:
   exactly between one and two OpenMP workers and one and two MPI ranks
   (24 cases), which exercises the per-thread proposal queues. B10 adds
   eight uninterrupted and checkpoint-refusal cases on those layouts.
+* ``b9-480-prefix``: four resolved 480-marker initialization and
+  two-batch work checks on the existing MPI-only executable.
 * ``B10_MUTANTS``: 36 cases compare live save state, restored particle and
   wave state, known rate and energy observables, and the late-veto boundary.
 * ``schema5-writer`` / ``schema5-reader``: linked operator drivers from the
@@ -368,6 +370,13 @@ def main() -> int:
                   "--modes", "coupled", "frozen", "peer-refusal", "--jobs", str(args.jobs),
                   "--timeout-s", "420"],
                  OPENMP_LAYOUT_CASES, ("openmp",))
+        campaign("b9-480-prefix",
+                 [TESTS / "run_b9_feedback_qualification.py", "--amps", nominal, "--suite", "pilot",
+                  "--model", "wave-number-resolved", "--density", "600", "--host-step-s", "25",
+                  "--host-steps", "2", "--representatives", "480", "--branches", "1",
+                  "--first-key", "882500", "--keys", "1", "--jobs", str(min(4, args.jobs)),
+                  "--timeout-s", "360"],
+                 4, (), interpreter=env.get("B11_PYTHON", "/usr/bin/python3"))
         campaign("b11-native-faults",
                  [TESTS / "b11_native_fault_controls.py", "--amps", nominal,
                   "--double-host-weight", output / "amps-double-host-weight",

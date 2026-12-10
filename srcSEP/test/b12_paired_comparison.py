@@ -131,3 +131,55 @@ def transfer_balance(particles, wave_before, wave_after, external_j, mass_kg, c)
                      for weight, before, after in particles)
     magnetic = math.fsum(a-b for a, b in zip(wave_after, wave_before))
     return work, magnetic, math.fsum((work, 2*magnetic, -external_j))
+
+
+def check_committed_exchange(particles, wave_before, wave_after, external_j,
+                             mass_kg, c, alfven_m_s, branch, frozen):
+    """Check the zero-transport slab ledger from field-aligned momenta.
+
+    A particle row gives the represented count and raw parallel/perpendicular
+    momentum at two cuts in kg m/s. Fixed wave-frame energy means
+    ΔK = σ v_A Δp_B. Apply that relation per particle before summing.
+    External J contains holding work in a frozen arm. In the live arm the
+    slab has no external energy. All numbers are in the plasma rest frame.
+    """
+    if branch not in (-1, 1) or not 0 < alfven_m_s < c or not mass_kg > 0:
+        raise ValueError("invalid B12 field branch or scattering speed")
+    kinetic_rest = mass_kg*c*c
+
+    def kinetic(p):
+        pc = p*c
+        return pc*pc/(math.hypot(kinetic_rest, pc)+kinetic_rest)
+
+    momenta, operands = [], []
+    maximum_fraction = 0.
+    for weight, before_parallel, before_perp, after_parallel, after_perp in particles:
+        if (not all(map(math.isfinite, (weight, before_parallel, before_perp, after_parallel, after_perp))) or
+                weight <= 0 or min(before_perp, after_perp) < 0):
+            raise ValueError("invalid B12 particle work operands")
+        p0, p1 = math.hypot(before_parallel, before_perp), math.hypot(after_parallel, after_perp)
+        k0, k1 = kinetic(p0), kinetic(p1)
+        expected = branch*alfven_m_s*(after_parallel-before_parallel)
+        # Roundoff propagates through the boost operands, not just ΔK.
+        scale = k0+k1+alfven_m_s*(abs(before_parallel)+abs(after_parallel))
+        allowance = 64*sys.float_info.epsilon*scale
+        residual = abs(k1-k0-expected)
+        if residual > allowance:
+            raise ArithmeticError("B12 per-particle wave-frame energy differs")
+        maximum_fraction = max(maximum_fraction, residual/allowance if allowance else 0.)
+        momenta.append((weight, p0, p1))
+        operands.append(weight*scale)
+    if not momenta:
+        raise ValueError("B12 particle work requires a complete cohort")
+    if frozen and wave_before != wave_after:
+        raise ArithmeticError("B12 frozen-wave spectrum changed")
+    if not frozen and external_j != 0:
+        raise ArithmeticError("B12 exchange-only slab has external work")
+    work, magnetic, residual = transfer_balance(momenta, wave_before, wave_after, external_j, mass_kg, c)
+    bound = 64*sys.float_info.epsilon*math.fsum(
+        (math.fsum(operands), 2*math.fsum(wave_before), 2*math.fsum(wave_after), abs(external_j)))
+    if abs(residual) > bound:
+        raise ArithmeticError("B12 represented work and magnetic transfer do not close")
+    return {"particle_work_j": work, "magnetic_change_j": magnetic,
+            "closed_residual_j": residual, "ledger_allowance_j": bound,
+            "max_particle_residual_fraction": maximum_fraction}

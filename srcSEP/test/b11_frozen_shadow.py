@@ -31,6 +31,18 @@ def key_state(campaign, ids):
     return key
 
 
+def draw_open(keys, markers):
+    """Consume a native open-uniform mark for each selected particle."""
+    mantissa = np.zeros(len(markers), dtype=np.uint64)
+    unset = np.arange(len(markers))
+    while len(unset):
+        ids = markers[unset]
+        keys[ids] += GAMMA
+        mantissa[unset] = mix(keys[ids]) >> 11
+        unset = unset[mantissa[unset] == 0]
+    return mantissa.astype(float) * 2**-53
+
+
 def simulate_frozen(chain, initial, keys, seconds):
     """Sample a constant host-time generator until the fixed physical cut.
 
@@ -43,24 +55,14 @@ def simulate_frozen(chain, initial, keys, seconds):
     lead = np.flatnonzero(chain.rate[state]>0)
     elapsed = np.zeros(len(state))
 
-    def draw(markers):
-        result = np.zeros(len(markers),dtype=np.uint64)
-        unset = np.arange(len(markers))
-        while len(unset):
-            ids = markers[unset]
-            key[ids] += GAMMA
-            result[unset] = mix(key[ids])>>11
-            unset = unset[result[unset]==0]
-        return result.astype(float)*2**-53
-
     for _ in range(200000):
         if not len(lead):
             return state
-        elapsed[lead] += -np.log(draw(lead))/chain.rate[state[lead]]
+        elapsed[lead] += -np.log(draw_open(key, lead))/chain.rate[state[lead]]
         lead = lead[elapsed[lead]<=seconds]
         if not len(lead):
             return state
-        direction = np.where(draw(lead)*chain.rate[state[lead]] >= chain.left[state[lead]],1,-1)
+        direction = np.where(draw_open(key, lead)*chain.rate[state[lead]] >= chain.left[state[lead]],1,-1)
         state[lead] += direction
         lead = lead[chain.rate[state[lead]]>0]
     raise ArithmeticError("cannot finish independent frozen sample")

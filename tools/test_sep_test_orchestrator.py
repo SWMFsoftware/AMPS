@@ -1420,7 +1420,8 @@ class TrackStageCampaigns(Fixture):
                   "b12-paired-models", "b7-core-mutations",
                   "b7-transport-mutations"]
         native = ["b6-native-witness", "b6-native-guards", "b7-native-transport",
-                  "b8-native-rates", "b9-native-exchange", "b12-smoke-readiness"]
+                  "b8-native-rates", "b9-native-exchange", "b9-reduced-walls", "b12-smoke-readiness",
+                  "b12-b-keyed-null"]
         for name in source + native + ["legacy-native-controls"]:
             self.assertIn(name, names)
         # Native matrices need the build and run before the registry sweep.
@@ -1441,13 +1442,27 @@ class TrackStageCampaigns(Fixture):
         self.assertTrue(weekly.extended and weekly.long)
         self.assertFalse(any(steps[name].extended for name in source + native))
 
+    def test_reduced_archive_reader_checks_both_storage_ids(self):
+        step = orch.b9_reduced_weekly_step(self.out)
+        self.assertTrue(step.extended and step.long)
+        checks = [{"check":"B9:reduced-integrated","status":"SKIP"},
+                  {"check":"B9:reduced-resolved","status":"PASS"}]
+        path = self.write_json("b9-reduced-receipts/results.json",{"results":checks})
+        ctx = self.ctx("b9-reduced-receipts")
+        self.assertEqual([r.status for r in step.reader(ctx)],["SKIP","PASS"])
+        path.write_text(json.dumps({"results":[checks[0],checks[0]]}))
+        self.assertIn("ERROR",[r.status for r in step.reader(ctx)])
+        catalog = json.loads((_HERE.parent/"utility/nightly/runners.long.json").read_text())
+        weekly = next(r for r in catalog["runners"] if r["id"]=="sep-b9-weekly-feedback")
+        self.assertIn("b9-reduced-receipts",weekly["command"])
+
     def test_weekly_controls_are_a_long_routine_runner(self):
         long = json.loads((_HERE.parent / "utility/nightly/runners.long.json").read_text())
         runner = next(r for r in long["runners"] if r["id"] == "sep-legacy-native-controls")
         self.assertEqual(runner["command"][-4:], ["--only", "build", "--only", "legacy-native-controls"])
         self.assertEqual(runner["results"]["reader"], "sep-orchestrator-json")
 
-    def test_weekly_controls_reject_duplicate_or_missing_b11_fault_cases(self):
+    def test_weekly_controls_reject_duplicate_or_missing_b9_and_b11_cases(self):
         step = orch.legacy_native_controls_step(self.out)
         directory = self.out / "legacy-native-controls"
         directory.mkdir()
@@ -1455,14 +1470,19 @@ class TrackStageCampaigns(Fixture):
         rows = [{"check":f"b11-native-faults/{name}","status":"PASS"}
                 for name in orch.b11_contract().fault_control_keys()]
         rows.append({"check":"b11-native-faults:report","status":"PASS"})
+        prefix = [{"check":f"b9-480-prefix/wave-number-resolved:feedback-{sign}{suffix}:b1:o1:mpi1:rep480:seed882500:compact",
+                   "status":"PASS"} for sign in ("growth", "damping") for suffix in ("", "-frozen")]
+        prefix.append({"check":"b9-480-prefix:report","status":"PASS"})
 
         def read(records):
             path.write_text(json.dumps({"results":records}))
             return {row.test_id:row.status for row in step.reader(self.ctx(step.name,""))}
 
-        self.assertEqual(set(read(rows).values()),{"PASS"})
-        self.assertEqual(read(rows[:1]+rows[:-1])["b11-native-faults:matrix"],"ERROR")
-        self.assertEqual(read(rows[:-1])["b11-native-faults:matrix"],"ERROR")
+        self.assertEqual(set(read(rows + prefix).values()),{"PASS"})
+        self.assertEqual(read(rows[:1] + rows[:-1] + prefix)["b11-native-faults:matrix"],"ERROR")
+        self.assertEqual(read(rows[:-1] + prefix)["b11-native-faults:matrix"],"ERROR")
+        self.assertEqual(read(rows + prefix[:-1])["b9-480-prefix:matrix"],"ERROR")
+        self.assertEqual(read(rows + prefix[:-1] + prefix[:1])["b9-480-prefix:matrix"],"ERROR")
 
     def test_b12_weekly_reports_prerequisites_without_a_build(self):
         step = orch.b12_readiness_step(self.out, "weekly", "a"*40)
@@ -1471,6 +1491,11 @@ class TrackStageCampaigns(Fixture):
         long = json.loads((_HERE.parent / "utility/nightly/runners.long.json").read_text())
         runner = next(r for r in long["runners"] if r["id"] == "sep-b12-weekly-readiness")
         self.assertEqual(runner["command"][-4:], ["--only", "b12-weekly-reference", "--only", step.name])
+        for smoke in (True, False):
+            demo = orch.b12_slab_demo_step(self.out, smoke)
+            self.assertIn(demo.name, runner["command"])
+            self.assertTrue(demo.long and demo.extended)
+            self.assertEqual("--smoke" in demo.commands[0], smoke)
         self.assertTrue(orch.b12_weekly_reference_step(self.out).extended)
         self.assertEqual(runner["results"]["reader"], "sep-orchestrator-json")
 

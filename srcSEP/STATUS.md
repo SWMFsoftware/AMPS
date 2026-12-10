@@ -1,6 +1,6 @@
 # srcSEP development status
 
-Last updated: **2026-12-09**. This file tracks the active implementation of
+Last updated: **2026-12-10**. This file tracks the active implementation of
 both DOCX plans and their corrective proposal. **The full development and
 validation program is not complete.** A passing software or isolated-physics
 test does not qualify an unimplemented production path.
@@ -15,6 +15,56 @@ the original requirements remain in
 [the validation plan](srcSEP_Physics_Validation_Campaign_Implementation_Plan.docx).
 
 ## Two-track model qualification, 4 December 2026
+
+**B9 closed for the four-marker stationary scope, 10 December 2026.** The owner accepted the integrated and resolved PASS receipts. All 1,024 scored native arms completed with zero refusals. All 16 two-rank repetitions matched their one-rank histories. The largest certified finite-key mean error was at most 4.53×10⁻¹² J integrated and 2.56×10⁻¹³ J resolved. The full campaign took 2 h 37 min on eight slots. The directional ensemble result comes from the independent and production-rate master equations. The original shells and unrestricted seeds have separate open qualification rows. [Qualification and owner acceptance](validation/physics/B9_FOUR_MARKER_QUALIFICATION.md) · [Archive pointer](validation/physics/b9_reduced_score_index.json)
+
+**B9 wall witness review, 10 December.** Development-key resampling estimates a 14.4% chance of seeing the required far-wall departures across all eight preparations. The owner approved eight dedicated native probes covering both wall departures before inspection of the scoring keys. The eight probes and all 32 timing arms subsequently passed on the pinned MPI executable. The 1,024-arm census ran from 00:41 to 01:59 CST on 10 December. [Native census progress](../test_output/srcSEP/b9-reduced-20261210.EGi2WPq6/census/results.json) · [Coverage calculation and approved probes](validation/physics/B9_TWELVE_HOUR_CAMPAIGN_PROPOSAL.md#approved-wall-coverage-amendment-10-december-2026)
+
+**B9 reduced closure scope accepted, 9 December.** The owner accepted the four-marker stationary campaign for integrated and resolved storage. The two results were open at acceptance. The campaign admitted the fixture and exported the production link rates and payments for all 35 occupancies. The scored run requires the verified mean-error and refusal bounds, per-key witnesses and a passing timing preflight within 12 wall-hours on eight slots. The original shell and unrestricted-key claims remain open. [Accepted campaign](validation/physics/B9_TWELVE_HOUR_CAMPAIGN_PROPOSAL.md) · [Owner decision](validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md#6-tolerances-sizing-and-execution)
+
+**B9 runtime and innovation decisions, 9 December.** The owner approved
+12 total wall-hours on eight slots and approved replacing sampled
+innovation after independent verification of the keyed replay and
+native-key mean-error bound within the work allowance. The replay
+checks have passed on the development archives. The mean-error and
+full-window refusal bounds and scored work agreement remain open.
+[Signed decision record](validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md#6-tolerances-sizing-and-execution)
+
+**B9 keyed replay and scorer implementation, 9 December.** Independent
+host-batch replay matched all 64 integrated and 16 resolved compact
+archive arms. It reproduced each committed occupancy and event count
+and the final marker states. Largest work differences were
+`1.01e-15 J` integrated and `4.81e-15 J` resolved. The source target
+passed 30 reported checks and the orchestrator passed 77 tests. The
+scorer now checks preparation key overlap, confidence allocation,
+campaign refusal risk and refusal-selection bias. The weekly reader
+loads hashed archived scores by representation. The keyed replay
+provides pathwise evidence on archived histories. The mean-law proof,
+full native refusal certificates and powered work agreement are open.
+[Integrated replay](../test_output/srcSEP/b9-closure-implementation/integrated-replay.json) ·
+[Resolved replay](../test_output/srcSEP/b9-closure-implementation/resolved-replay.json) ·
+[Source checks](../test_output/srcSEP/b9-closure-implementation/source.log)
+
+**B9 resolved 480-marker prefix, 9 December.** Four forward live/frozen
+growth and damping cases passed on one MPI rank in 149 s wall time on
+four slots, including the work audits. The successful runner repeated
+the earlier per-case state and ledger hashes. Its aggregate was created
+with the finalized source digests. An independent replay verified all 567,360 marker identities per
+arm, both 25 s cuts, and signed bin payments. The largest work difference
+was `4.38e-15 J`. The weekly native controls register the four-case
+matrix. This development evidence covers a 50 s prefix.
+[Final native results](../test_output/srcSEP/b9-closure-implementation/native-480-final/results.json) ·
+[Keyed audit and executable identity](../test_output/srcSEP/b9-closure-implementation/native-480-keyed-audit.json)
+
+**B9 campaign cost, 9 December.** The owner withdrew the multiweek design.
+At the integrated endpoint the mandatory sampled innovation alone projects to
+about **537 days**, using the eight-key point variances and the earlier
+sizing allocation. The 2.3-day estimate covers only shadow-adjusted work.
+Resolved innovations are also noisier than raw work in all four forward
+arms. Both powered rows remain open. The decision record tracks the
+replacement runtime ceiling and the proposed pathwise alternative.
+[Signed decision record](validation/physics/B9_LEGACY_EXCHANGE_FEEDBACK_PLAN.md#6-tolerances-sizing-and-execution) ·
+[Execution proposal](validation/physics/B9_CLOSURE_EXECUTION_PROPOSAL.md)
 
 **B9 integrated clock and resolved bias, 9 December.** The integrated
 preflight reproduced the cut-zero particle image within each of the four
@@ -247,6 +297,18 @@ the named mutation evidence.
 [A5 execution contract](validation/physics/A5_CONTINUUM_CHRONOLOGY_PLAN.md#7-test-specifications) ·
 [Predecessor equality](../test_output/srcSEP/a6-a4-clean.0bjr9gNS/a4-predecessor-comparison.json) ·
 [Weekly FWE27](../test_output/srcSEP/a6-a4-clean.0bjr9gNS/a5-g4-native-weekly/qualification.json)
+
+**A5 evidence reconciliation, 9 December.** The strict and ASan/UBSan
+FWE26/FWE30 replays reproduce the prior four-layout scientific digests.
+The current two MPI layouts for each test use newly bound native builds
+and run in one persistent 16-process queue. The evidence index rechecked
+all 92 predecessor comparisons, both bounded nightly rank layouts and the
+weekly full FWE27 receipt. It records the FWE29 forced ledger, FWE31
+rollback and clocks, and all 36 named fault rows. The added L1-P control
+calls both WKB entry points and hits the compression assertion in strict
+and ASan/UBSan builds. A5 closed on the frozen `53dfd46a6e2e` snapshot. Both full-power MPI replays passed for each test. [A5 closure](validation/physics/A5_CLOSURE.md)
+[Reconciliation](validation/physics/A5_QUALIFICATION_RECONCILIATION.md) ·
+[MPI replay log](../test_output/srcSEP/a5-b9-closure.JXdsWt0u/a5-mpi-resume.log)
 
 **A6 source preparation.** The Stage 12 reference passed the 55- and
 75-digit WKB and finite-patch checks. The material midpoint and chord
@@ -1050,6 +1112,44 @@ passed 70/70 on the development tree based on `c18cb63`.
 [Weekly reference and prerequisite evidence](../test_output/srcSEP/b12-development/weekly-final/run_all_test.json) ·
 [Predecessor source regression](../test_output/srcSEP/b12-development/predecessor-source/run_all_test.json) ·
 [Test commands](test/README.md#b12-paired-turbulence-reference)
+
+**B12 stationary slab demonstrator, 2026-12-10.** A and both B
+representations ran on the same dilute, streaming 21 keV proton shell
+in a 5 nT stationary plasma with injection off. Over 2,400 s A gained 29.952 mJ
+magnetic, resolved B gained 27.718 mJ and integrated B gained 26.706 mJ.
+Live-minus-frozen particle work was −7.131, −2.652 and −0.629 mJ.
+The last joint refinement shifted the A−B feedback differences by
+0.017 and 0.023 mJ. The standalone driver exercised the compiled collision
+physics with a deterministic forward equation.
+[Demonstrator and reproduction](validation/physics/B12_STATIONARY_SLAB_DEMONSTRATOR.md)
+
+**B12 bounded implementation, 2026-12-10.** The candidate deck specifies
+the 25 s × 96 shell schedule and separate two-step keyed null. Readiness
+enforces exact receipt coverage and checks refusal evidence for live cases
+in both representations. The independent warm-model phase speeds at the
+upper occupied edge are 1.05695 and 0.94032 times the nondispersive Alfvén
+speed. The seed passes the proposed dimensionless screen. Native
+reachable-amplitude and stationary Track A admission remain open.
+
+The keyed Track B frozen-null control passed all four storage/layout
+cases on the archived B9 executable (SHA-256
+`480b268baac888b1a657bc6956eacc826ad3040b116bd739bd84b32616f10d03`).
+The fixed waves, carried depths and 5,248 events reproduced across rank
+layouts and the held-wave reservoir balanced the independent particle work
+of `+4.7393341e-5 J`. The conservative withdrawal sizing gives 5.02–5.27 J
+against 1 J integrated and a worst resolved ratio of 19.8–22.6. A tighter
+time-dependent or fixed-key calculation is needed for the live B shell.
+Both one-rank frozen-growth timing pilots completed the admitted
+25 s × 96 steps in about 265 s apiece and passed the independent cut
+ledger. The B6–B11 source regression passed 71/71. The B12 source,
+compiled strict/sanitized probes, weekly reference and readiness checks
+passed 20/20. The 104 bounded and 16 powered paired records remain SKIP.
+[B12 proposal and implementation record](validation/physics/B12_NATIVE_COMPARISON_PROPOSAL.md) ·
+[Linked B controls](../test_output/srcSEP/b12-execution-20261210/linked-b-null/results.json) ·
+[Reserve sizing](../test_output/srcSEP/b12-execution-20261210/frozen-shell-sizing/reserve-sizing-replay.json) ·
+[Frozen timing pilots](../test_output/srcSEP/b12-execution-20261210/frozen-shell-sizing/sizing.json) ·
+[B12 registered results](../test_output/srcSEP/b12-execution-20261210/registered-final/run_all_test.json) ·
+[B6–B11 source results](../test_output/srcSEP/b12-execution-20261210/predecessor-source/run_all_test.json)
 
 **B12 code review follow-up, 2026-12-03.** The compiled RC and B9
 coefficient probes agree with the independent host-time formula within

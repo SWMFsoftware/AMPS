@@ -701,8 +701,12 @@ ScatterStep Scatter(const Frame& frame, const PitchMesh& mesh, const std::vector
       result.status = Invalid("B9 event attempted to cross a pitch wall");
       return result;
     }
-    result.magneticChangeJ[mesh.linkBin[link]] -= slope * (mesh.pitch[next]-mesh.pitch[i])/2;
-    if(events)events->push_back({durationS-remaining,i,next,mesh.linkBin[link]});
+    // Keep the exact operand paid to the bin alongside the two input rates.
+    // A sequence of opposite marks can otherwise hide a wrong first payment.
+    const long double paymentJ=-slope * (mesh.pitch[next]-mesh.pitch[i])/2;
+    result.magneticChangeJ[mesh.linkBin[link]] += paymentJ;
+    if(events)events->push_back({durationS-remaining,i,next,mesh.linkBin[link],
+                                 rate.leftPerS,rate.rightPerS,paymentJ});
     result.state = next;
     ++result.events;
   }
