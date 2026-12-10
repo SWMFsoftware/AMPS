@@ -4038,31 +4038,31 @@ Check=
 <#
 
 #>
-Name=test/analytic_fast_wave_reconstructed_whole_edge
+Name=test/analytic_fast_wave_whole_edge_reconstructed
 Family=pic-field-solver-whole-edge-reconstructed
 Time=3
 Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
 
 Compile=
->>>@echo "test_analytic_fast_wave_reconstructed_whole_edge_compile..." > test_analytic_fast_wave_reconstructed_whole_edge$(TESTanalytic_fast_wave_reconstructed_whole_edge-REF).diff
+>>>@echo "test_analytic_fast_wave_whole_edge_reconstructed_compile..." > test_analytic_fast_wave_whole_edge_reconstructed$(TESTanalytic_fast_wave_whole_edge_reconstructed-REF).diff
 >>>python3 src/test/native/prepare_legacy_native.py
 >>>mkdir -p share/lib
 >>>$(MAKE) -C share/Library/src LIB
->>>./Config.pl -application=test/fast-wave-analytic -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_reconstructed_whole_edgeKEYS)
+>>>./Config.pl -application=test/fast-wave-analytic -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_whole_edge_reconstructedKEYS)
 >>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
->>>@echo "test_analytic_fast_wave_reconstructed_whole_edge_compile... done" >> test_analytic_fast_wave_reconstructed_whole_edge$(TESTanalytic_fast_wave_reconstructed_whole_edge-REF).diff
+>>>@echo "test_analytic_fast_wave_whole_edge_reconstructed_compile... done" >> test_analytic_fast_wave_whole_edge_reconstructed$(TESTanalytic_fast_wave_whole_edge_reconstructed-REF).diff
 
 Run=
->>>@echo "test_analytic_fast_wave_reconstructed_whole_edge_run..." >> test_analytic_fast_wave_reconstructed_whole_edge$(TESTanalytic_fast_wave_reconstructed_whole_edge-REF).diff
->>>mkdir -p $(TESTanalytic_fast_wave_reconstructed_whole_edgeDIR)/PT/plots
->>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = whole-edge-reconstructed' '#end ecsim_method' > $(TESTanalytic_fast_wave_reconstructed_whole_edgeDIR)/method.in
->>>cd $(TESTanalytic_fast_wave_reconstructed_whole_edgeDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave method.in 2 128 2 512 2 0 0 > run.log
->>>@echo "test_analytic_fast_wave_reconstructed_whole_edge_run... done" >> test_analytic_fast_wave_reconstructed_whole_edge$(TESTanalytic_fast_wave_reconstructed_whole_edge-REF).diff
+>>>@echo "test_analytic_fast_wave_whole_edge_reconstructed_run..." >> test_analytic_fast_wave_whole_edge_reconstructed$(TESTanalytic_fast_wave_whole_edge_reconstructed-REF).diff
+>>>mkdir -p $(TESTanalytic_fast_wave_whole_edge_reconstructedDIR)/PT/plots
+>>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = whole-edge-reconstructed' '#end ecsim_method' > $(TESTanalytic_fast_wave_whole_edge_reconstructedDIR)/method.in
+>>>cd $(TESTanalytic_fast_wave_whole_edge_reconstructedDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave method.in 2 128 2 512 2 0 0 > run.log
+>>>@echo "test_analytic_fast_wave_whole_edge_reconstructed_run... done" >> test_analytic_fast_wave_whole_edge_reconstructed$(TESTanalytic_fast_wave_whole_edge_reconstructed-REF).diff
 
 Check=
->>>@echo "test_analytic_fast_wave_reconstructed_whole_edge_check..." >> test_analytic_fast_wave_reconstructed_whole_edge$(TESTanalytic_fast_wave_reconstructed_whole_edge-REF).diff
->>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_analytic_wave.py --nightly-method whole-edge-reconstructed $(TESTanalytic_fast_wave_reconstructed_whole_edgeDIR)/run.log > $(TESTanalytic_fast_wave_reconstructed_whole_edgeDIR)/score.json || { echo "analytic wave whole-edge-reconstructed check failed; see $(TESTanalytic_fast_wave_reconstructed_whole_edgeDIR)/score.json and check log" > test_analytic_fast_wave_reconstructed_whole_edge$(TESTanalytic_fast_wave_reconstructed_whole_edge-REF).diff; cat $(TESTanalytic_fast_wave_reconstructed_whole_edgeDIR)/score.json; exit 1; }
->>>@: > test_analytic_fast_wave_reconstructed_whole_edge$(TESTanalytic_fast_wave_reconstructed_whole_edge-REF).diff
+>>>@echo "test_analytic_fast_wave_whole_edge_reconstructed_check..." >> test_analytic_fast_wave_whole_edge_reconstructed$(TESTanalytic_fast_wave_whole_edge_reconstructed-REF).diff
+>>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_analytic_wave.py --nightly-method whole-edge-reconstructed $(TESTanalytic_fast_wave_whole_edge_reconstructedDIR)/run.log > $(TESTanalytic_fast_wave_whole_edge_reconstructedDIR)/score.json || { echo "analytic wave whole-edge-reconstructed check failed; see $(TESTanalytic_fast_wave_whole_edge_reconstructedDIR)/score.json and check log" > test_analytic_fast_wave_whole_edge_reconstructed$(TESTanalytic_fast_wave_whole_edge_reconstructed-REF).diff; cat $(TESTanalytic_fast_wave_whole_edge_reconstructedDIR)/score.json; exit 1; }
+>>>@: > test_analytic_fast_wave_whole_edge_reconstructed$(TESTanalytic_fast_wave_whole_edge_reconstructed-REF).diff
 <#
 
 #>

@@ -1531,7 +1531,7 @@ reproduction commands are in the test guides.
 | PIC field solver (ECSIM) | `make test_analytic_fast_wave_native` | `native` |
 | PIC field solver (Edge/face) | `make test_analytic_fast_wave_edge_face` | `edge-face` |
 | PIC field solver (Composite nodal) | `make test_analytic_fast_wave_composite_nodal` | `composite-nodal` |
-| PIC field solver (Reconstructed whole edge) | `make test_analytic_fast_wave_reconstructed_whole_edge` | `whole-edge-reconstructed` |
+| PIC field solver (Reconstructed whole edge) | `make test_analytic_fast_wave_whole_edge_reconstructed` | `whole-edge-reconstructed` |
 
 All four build `test/fast-wave-analytic`. Each Table entry writes its
 method to `method.in` and launches the executable with the configured
@@ -1561,7 +1561,12 @@ constructed discrete linear generator $G$ and the update
 $(I-sG)^{-1}(I+sG)$. It checks the backend receipt, startup fields and
 charge, raw field and velocity histories, forbidden components,
 true linear residual, and field/particle work relative
-to the wave energy. For the full window and each period it compares both
+to the wave energy. For `whole-edge-reconstructed`, the reference uses the
+Bloch mass, curl, gather and cell-mean symbols of the tensor whole-edge
+reconstruction. This method also has an extra residual check: the logged
+full, unpreconditioned Schur-row residual divided by its right-hand-side
+norm must stay below the same $5\times10^{-13}$ limit at every step.
+For the full window and each period the scorer compares both
 carrier frequencies to the discrete reference within $10^{-6}$ of the
 continuum frequency. The limits for complex polarization ratios, fitted
 amplitude loss, endpoint loss and maximum excursion are $10^{-5}$ in the
@@ -1571,5 +1576,7 @@ and amplitude. The refinement and amplitude-calibration series are
 separate tests.
 [Table](../../../MakefileTest/Table) ·
 [Discrete wave model](../../../test/srcFastWave/oracle/fw_bloch.py) ·
+[Whole-edge Bloch symbols](../../../test/srcFastWave/oracle/whole_edge_modes.py) ·
+[Whole-edge 1-D basis](../../../test/srcFastWave/oracle/whole_edge_reconstruction.py) ·
 [Independent scorer](../../../test/srcFastWave/oracle/score_analytic_wave.py) ·
 [Periodic application and preconditioner](../../../test/srcFastWave/periodic_fields.h)

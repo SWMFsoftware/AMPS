@@ -11,7 +11,7 @@ discrete wave history. The build stage shares the checkout configuration.
 make test_analytic_fast_wave_native
 make test_analytic_fast_wave_edge_face
 make test_analytic_fast_wave_composite_nodal
-make test_analytic_fast_wave_reconstructed_whole_edge
+make test_analytic_fast_wave_whole_edge_reconstructed
 ```
 
 For the reconstructed solver the runtime block is
