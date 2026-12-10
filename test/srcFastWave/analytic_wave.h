@@ -71,6 +71,9 @@ inline void Parse(char** argv) {
 // physical rectangle stays fixed when the number of base blocks doubles.
 inline bool amr=false, refined=false, packet=false, vacuum=false, coarseImage=false, reverse=false;
 inline int solveBudget=240;
+inline bool compactPacket=false;
+inline double packetCentre=-128.;
+inline int packetCentreMode=32,packetEnvelopePower=20;
 inline std::FILE* diagnostics=nullptr;
 inline Shape patchLo{},patchHi{};
 struct Mode {
@@ -82,26 +85,41 @@ inline std::vector<Mode> modes;
 
 inline void ParseAMR(int argc,char** argv) {
   const std::string_view geometry=argv[3], mesh=argv[4];
-  Require(geometry=="box" || geometry=="box-reverse" || geometry=="slab" || geometry=="vacuum",
+  Require(geometry=="box" || geometry=="box-reverse" || geometry=="slab" || geometry=="vacuum" ||
+          geometry=="compact-slab" || geometry=="compact-vacuum",
           "AMR wave: expected box, box-reverse, slab or vacuum");
   Require(mesh=="mixed" || mesh=="coarse" || mesh=="fine" || mesh=="bad-image" || mesh=="mixed-fine",
           "AMR wave: invalid mesh choice");
   reverse=geometry=="box-reverse";
-  packet=geometry=="slab" || geometry=="vacuum";
-  vacuum=geometry=="vacuum";
+  compactPacket=geometry=="compact-slab" || geometry=="compact-vacuum";
+  packet=geometry=="slab" || geometry=="vacuum" || compactPacket;
+  vacuum=geometry=="vacuum" || geometry=="compact-vacuum";
   coarseImage=mesh=="bad-image";
   refined=mesh=="mixed" || coarseImage || mesh=="mixed-fine";
   blocks=(mesh=="fine" || mesh=="mixed-fine") ? 8 : 4;
   h=4./blocks;
-  Require(blockCells[0]==(packet ? 256 : 16) &&
-      ((blockCells[1]==4 && blockCells[2]==2) ||
-       (packet && blockCells[1]==2 && blockCells[2]==1)),
+  Require((compactPacket && blockCells==std::array<int,3>{64,2,2}) ||
+      (!compactPacket && blockCells[0]==(packet ? 256 : 16) &&
+       ((blockCells[1]==4 && blockCells[2]==2) ||
+        (packet && blockCells[1]==2 && blockCells[2]==1))),
       "AMR wave: wrong compile-time block dimensions");
   for (int d=0;d<3;++d) periods[d]=4.*blockCells[d];
   patchLo=packet ? Shape{256.,0.,0.} : Shape{16.,4.,2.};
   patchHi=packet ? Shape{512.,periods[1],periods[2]} : Shape{48.,12.,6.};
-  perPeriod=Integer(argv[5],128,512);
-  Require(perPeriod==128 || perPeriod==256 || perPeriod==512,"AMR wave: invalid timestep divisor");
+  if (compactPacket) {
+    // Quarter-period slab. A launch at -L/8 keeps the wrapped entrance
+    // return apart from the exit return. Retain the original 32-unit
+    // carrier and cold plasma, with a wider fractional bandwidth.
+    patchLo={64.,0.,0.};
+    patchHi={128.,periods[1],periods[2]};
+    packetCentre=-32.;
+    packetCentreMode=8;
+    packetEnvelopePower=8;
+  }
+  perPeriod=Integer(argv[5],32,512);
+  Require(perPeriod==128 || perPeriod==256 || perPeriod==512 ||
+          (compactPacket && (perPeriod==32 || perPeriod==64)),
+          "AMR wave: invalid timestep divisor");
   amplitude=Integer(argv[6],-2,2)*1.25e-5;
   steps=Integer(argv[7],1,200000);
   if (argc==9) solveBudget=Integer(argv[8],1,2000);
@@ -175,17 +193,18 @@ inline void ConfigurePhysics() {
   else {
     // Binomial envelope on the periodic line. Solve the cold branch at
     // each wavenumber before computing its polarisation and displacement.
-    double weight=std::ldexp(1.,-20);
-    for (int j=0;j<=20;++j) {
-      modes.push_back(makeMode(2*pi*(22+j)/periods[0],amplitude*weight));
-      weight*=double(20-j)/(j+1);
+    double weight=std::ldexp(1.,-packetEnvelopePower);
+    for (int j=0;j<=packetEnvelopePower;++j) {
+      const int mode=packetCentreMode-packetEnvelopePower/2+j;
+      modes.push_back(makeMode(2*pi*mode/periods[0],amplitude*weight));
+      weight*=double(packetEnvelopePower-j)/(j+1);
     }
   }
 }
 inline double Sinc(double x) {return x==0. ? 1. : std::sin(x)/x;}
 inline Phasor Phase(double x,double time=0.) {return std::polar(1.,k*x-omega*time);}
 inline Phasor Phase(const Mode& m,double x,double time=0.) {
-  return std::polar(1.,m.k*(x+(packet ? 128. : 0.))-m.omega*time);
+  return std::polar(1.,m.k*(x-(packet ? packetCentre : 0.))-m.omega*time);
 }
 inline Shape Electric(double x,double average=1.) {
   return {suppressLongitudinal ? 0. : average*std::real(ex*Phase(x)),

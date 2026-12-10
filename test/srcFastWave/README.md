@@ -11,7 +11,21 @@ discrete wave history. The build stage shares the checkout configuration.
 make test_analytic_fast_wave_native
 make test_analytic_fast_wave_edge_face
 make test_analytic_fast_wave_composite_nodal
+make test_analytic_fast_wave_reconstructed_whole_edge
 ```
+
+For the reconstructed solver the runtime block is
+
+```text
+#begin ecsim_method: full_orbit
+  method = whole-edge-reconstructed
+#end ecsim_method
+```
+
+The four-rank case advances a full 3-D circulation vector for 512 steps.
+Its scorer independently integrates the cubic nodal and quadratic integral
+basis at the Gauss sites, constructs the linearized wave propagator, and
+compares every stored carrier coefficient, including the marker velocities.
 
 Each `run_test_analytic_fast_wave_*/` contains the effective `method.in`,
 the linked history in `run.log`, and the numerical results in `score.json`.
@@ -309,7 +323,7 @@ particle work defects, global marker count and complex Fourier amplitude
 of the seeded (B_y). Compare these with the method-specific verification
 contracts in addition to running the application. The usual sampled
 point values are produced from the selected field state.
-[Algorithms and numerical scope](../../src/pic/ecsim/README.md#native-edgeface-and-composite-nodal-field-advances) ·
+[Algorithms and numerical scope](../../src/pic/ecsim/README.md#full-orbit-electromagnetic-field-solvers) ·
 [Periodic comparison and qualification](../../src/pic/ecsim/PERIODIC_EDGE_FACE_AND_COMPOSITE_NODAL_PROPOSAL.md)
 
 On the same binary, `--check-native-nodal-vacuum` checks the vacuum Schur
@@ -383,3 +397,91 @@ the reported metric name and supply that metric's `M`, `u_M`, `u_L`
 and target `floor`. The scorer checks the raw factor-of-two window
 before qualifying any secondary allowance. The score records unresolved
 or missing budgets as SKIPPED.
+
+### Compact periodic AMR packet comparison
+
+The `fast-wave-analytic-compact` deck gives a three-dimensional periodic
+`256 × 8 × 8` box with four coarse blocks per axis. The slab occupies
+`64 ≤ x < 128` and spans the transverse section. The mode keeps wavelength
+32, the original cold plasma and two Gauss sites per axis per species.
+The narrower box uses **two** cells per block in each transverse direction
+to meet the mesh's one-ghost-cell constraint. The experiment uses the same
+mover, physical ownership, midpoint field update and particle exchange as
+the registered analytic wave. Native ECSIM runs on the uniform companions.
+Composite nodal and both edge/face spaces can be exercised on the mixed
+mesh. The whole-edge and condensed experiments use the isolated variants
+from the [edge/face study](EDGE_FACE_REDUCTION_STUDY.md).
+
+In a private configured AMPS tree, build the compact input with
+`./Config.pl -application=test/fast-wave-analytic-compact -amps-test=off`
+using the normal workstation or cluster flags. Then run a short connected
+case with the comparison launcher and score it independently. Paths in
+this example are relative to the AMPS source tree.
+
+```sh
+python3 test/srcFastWave/run_amr_decision.py /path/to/amps \
+  test_output/gc_pic/compact-nodal-short composite-nodal plasma mixed 128 4
+OPENBLAS_NUM_THREADS=1 python3 -B test/srcFastWave/oracle/score_amr_decision.py \
+  test_output/gc_pic/compact-nodal-short
+```
+
+Omitting the final step count advances the packet to a continuum group
+travel distance of at least 288. The output directory must be fresh.
+A four-rank comparison records setup and shutdown in total wall time
+and reports the mean interval between solve endpoints separately.
+The compact reference rebuilds the cold linear response from the nodal
+or integral basis on each leaf and factors the one-dimensional midpoint
+system. It observes the actual pointwise field reconstruction. For the
+slab, the right and left travelling templates use the local complex
+magnetic-to-electric impedance at each probe. For example, the
+whole-edge magnetic basis is constant within each cell along x, so its
+point probe can carry a phase relative to the electric node even on a
+uniform mesh. Using the continuum real impedance there can misclassify
+some of the incident signal as reflection.
+[Comparison launcher](run_amr_decision.py) ·
+[Reference and observer](oracle/compact_packet.py) ·
+[Scorer](oracle/score_amr_decision.py)
+
+### Whole-edge accuracy at fixed system size
+
+The [whole-edge accuracy investigation](WHOLE_EDGE_ACCURACY.md) compares point
+recovery, a change to the electric mass matrix, and a field reconstruction used
+consistently in Maxwell's equations and the particle coupling. It includes a
+four-rank AMPS observer test, continuum plasma and vacuum packets, oblique wave
+frequencies, and a 2:1 interface flux check. Reproduce the independent calculations
+from the root using an unused output filename.
+
+```sh
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B test/srcFastWave/oracle/check_whole_edge_accuracy.py /tmp/whole-edge-accuracy.json
+```
+
+### Reconstructed whole edges on the compact periodic slab
+
+Select `whole-edge-reconstructed` in the uniform or compact fast-wave application's runtime method file to advance the three-dimensional electric circulations and magnetic fluxes. The supplied method file selects a previous-field start. [Example input](../../input/test/ecsim-method/whole-edge-reconstructed.in). The three components can vary independently in all three directions. The AMPS particle buffer, eight Gauss sites per species per physical leaf, per-marker weights, Lapenta2017 full-orbit mover and MPI particle exchange are the same as in the other compact plasma runs. The field geometry supports uniform periodic cells and planar 2:1 refinement normal to x. The compact AMR fixture requires a nonzero launch. The uniform analytic command also accepts the quiet equilibrium control. Intersecting refinement planes, bounded bodies, dynamic regridding and application restart have no qualification with this prototype.
+
+```text
+#begin ecsim_method: full_orbit
+method = whole-edge-reconstructed
+initial_guess = previous
+#end ecsim_method
+```
+
+`previous` is the default initial guess for this method. The full-dimensional GMRES starts at the previous electric state, uses the exact diagonal of the reconstructed electric mass matrix for right preconditioning, and tests the true residual after each cycle. The optional `axial-predictor` first solves the transverse-invariant packet equations with the actual particles. It lifts their midpoint field to the full mesh, evaluates the complete three-dimensional residual and performs full-dimensional corrections until it meets the same tolerance. `RECONSTRUCTED_3D` logs the step, the axial iterations, the additional full-space iterations and the full initial and final relative residuals, in that order. The separately selectable `whole-edge-reconstructed-slab` solves the reduced equations only and serves as an independent wiring comparison. Its smaller dimension and runtime need to be indicated whenever reporting it.
+
+One field unknown represents the circulation along each independent electric edge. One magnetic coefficient represents each independent oriented face flux. The interval interpolant fits three consecutive integrals in physical coordinates. Its compatible nodal partner is the cubic interpolant of the primitive, so differentiating a nodal field gives the integral interpolant of its differences. Tensor products give the pointwise vector fields, including the particle force. Four Gauss sites per coordinate integrate products of cubics for the metric. These are integration sites for Maxwell's equations, separate from the particle sites.
+
+At a coarse–fine plane, coarse cubic traces and fine-grid cubic interpolants reconstructed independently from child moments can disagree between nodes. Here the coarse-to-fine map $P$ samples midpoints or integrates half-intervals according to the form degree. Its left inverse $S$ selects original nodes or adds child integrals. The fine reconstruction is $R_f=R_f^0+(R_c-R_f^0P)S$. It reproduces the shared coarse polynomial whenever the input is a prolonged coarse field. It preserves each independent fine degree of freedom because the correction has zero fine nodal values or zero fine interval integrals, respectively. The upper and lower x faces of a leaf therefore see common tangential E and normal B. Temporary fine transverse arrays implement the tensor products. The Krylov solve acts on independent physical edges.
+
+With $a=\Delta t/2$, the field system is $(M_E+a^2 C^T M_B C+4\pi a K)E^{n+1/2}=M_E E^n+a C^T M_B(B^n-B_0)-4\pi a J_0$ in Gaussian solver units with $c=1$. The particle response uses the reconstructed total old magnetic field, the charge-to-mass ratio of the species and the actual represented weight. If $H_p$ evaluates E at the particle, then $J_0$ and $K$ use $H_p^T$ to scatter its rotated velocity and electric response. The mover uses the same $H_p E^{n+1/2}$ and old B. Applying the signed edge-to-face incidence in $B^{n+1}=B^n-\Delta t\, C E^{n+1/2}$ preserves the flux-divergence identity. The scorer records periodic cut fluxes, true residuals and the separate field and particle work defects. The compact run's PASS applies to the evaluated numerical checks. Reflection and transmission require a complete flight.
+
+Build with the compact deck described above. Reproduce the local plasma comparison from the repository root with a new output path for each run.
+
+```sh
+/usr/bin/python3 -B test/srcFastWave/run_amr_decision.py ./amps /tmp/fw-new-mixed whole-edge-reconstructed plasma mixed 128 4
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B test/srcFastWave/oracle/score_amr_decision.py /tmp/fw-new-mixed
+/usr/bin/python3 -B test/srcFastWave/run_amr_decision.py ./amps /tmp/fw-new-coarse whole-edge-reconstructed plasma coarse 128 8
+g++ -std=c++17 -O2 test/srcFastWave/whole_edge_slab_test.cpp -o /tmp/test-whole-edge-slab
+/tmp/test-whole-edge-slab
+```
+
+For the vacuum flight use `whole-edge-reconstructed vacuum mixed 64 576 --initial-guess axial-predictor`. The measured field history is compared with the independent discrete reference using the reconstructed probe impedance for both wave directions. The standalone spatial test also exercises fields varying transversely, including an incompatible-trace control, cell/cut fluxes, the pointwise curl, the electric mass diagonal, and gather/scatter adjointness.

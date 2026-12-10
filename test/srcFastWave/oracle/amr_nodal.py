@@ -29,8 +29,9 @@ def assembly(meta):
     tick = meta["h"] / 2
     period = np.rint(np.array(meta["periods"]) / tick).astype(int)
     lows, widths = [], []
-    patch_min = (256, 0, 0) if meta["packet"] else (16, 4, 2)
-    patch_max = (512, *meta["periods"][1:]) if meta["packet"] else (48, 12, 6)
+    lo,hi=meta.get("packet_patch",(256,512))
+    patch_min = (lo, 0, 0) if meta["packet"] else (16, 4, 2)
+    patch_max = (hi, *meta["periods"][1:]) if meta["packet"] else (48, 12, 6)
     coarse = set()
     for x in product(*(range(0, p, 2) for p in period)):
         inside = all(lo <= (d+1)*tick < hi for lo, d, hi in zip(patch_min, x, patch_max))
@@ -142,7 +143,9 @@ def tiled_probes(meta, geometry, larger):
 
 def launch_modes(meta):
     """Reference-unit magnetic, electric and velocity phasors."""
-    numbers = range(22,43) if meta["packet"] else (int(meta["periods"][0]/32),)
+    centre,power=meta.get("packet_spectrum",(32,20))
+    first=centre-power//2
+    numbers = range(first,first+power+1) if meta["packet"] else (int(meta["periods"][0]/32),)
     wave_modes = []
     for m in numbers:
         k = 2*np.pi*m/meta["periods"][0]
@@ -157,7 +160,7 @@ def launch_modes(meta):
             ep, vp = ep/bp[2], np.asarray(vp)/bp[2]
         b = 2*meta["amplitude"]
         if meta["packet"]:
-            b *= (comb(20,m-22)/2**20)*np.exp(-1j*k*meta.get("packet_centre",-128.))
+            b *= (comb(power,m-first)/2**power)*np.exp(-1j*k*meta.get("packet_centre",-128.))
         wave_modes.append((k,w,b,b*ep,b*vp))
     return wave_modes
 
@@ -167,7 +170,7 @@ def startup_moments(meta):
     h = meta["h"]
     _, ly, lz = meta["periods"]
     area = ly*lz
-    patch_start, patch_end, patch_area = (256,512,area) if meta["packet"] else (16,48,32)
+    patch_start, patch_end, patch_area = (*meta.get("packet_patch",(256,512)),area) if meta["packet"] else (16,48,32)
     sites, weights = [], []
     gauss = .5+np.array([-1,1])*np.sqrt(3)/6
     for left in np.arange(0,meta["periods"][0],h):
@@ -386,7 +389,8 @@ def slab_tile(meta, transverse=(2.,2.)):
     size = np.array([meta["periods"][0],*transverse])
     step = meta["h"]
     coarse_x = int(size[0]/step)
-    patch_x = int(256/step) if meta["fine_cells"] else 0
+    lo,hi=meta.get("packet_patch",(256,512))
+    patch_x = int((hi-lo)/step) if meta["fine_cells"] else 0
     section = int(np.prod(size[1:])/step**2)
     return dict(meta,periods=size.tolist(),cells=(coarse_x+7*patch_x)*section,
                 fine_cells=8*patch_x*section,

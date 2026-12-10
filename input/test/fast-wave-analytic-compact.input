@@ -1,0 +1,7 @@
+! Thin but three-dimensional compact periodic slab. The block shape
+! makes the physical domain 256 x 8 x 8 at both coarse-grid resolutions.
+#include input/test/fast-wave-analytic.input
+#General
+  BlockCells=64,2,2
+  RequestedParticleBufferLength=3000000
+#endGeneral

@@ -385,3 +385,163 @@ eight-step replay.
 [Full box comparison](../../test_output/gc_pic/amr-analytic.RQHtuMUc/nodal-full/full-comparison.json) ·
 [Packet preflight](../../test_output/gc_pic/amr-analytic.RQHtuMUc/slab-plasma/reference-packet-fixed.json) ·
 [Rank-zero stream replay](../../test_output/gc_pic/amr-analytic.RQHtuMUc/runner-stream/summary.json)
+
+### First-step GMRES investigation on the mixed box
+
+The two methods use the same GMRES(60) routine and the same RHS-relative
+residual target of `4.5e-13`. On this mesh the fast-wave driver uses the
+electric-mass diagonal as its right preconditioner. For composite nodal that
+diagonal is the whole electric mass matrix. For edge/face it omits both
+the off-diagonal electric basis overlaps and the curl-curl coupling.
+The mixed mesh has 358,744 independent electric edge integrals and 42,468
+nodal electric components.
+
+| First-step operator on 15,360 cells | Edge/face iterations | Composite-nodal iterations |
+|---|---:|---:|
+| Electric mass | 28 | 1 |
+| Electric mass and implicit particle response | 102 | 36 |
+| Electric mass and Maxwell curl-curl term | 263 | 36 |
+| Full coupled solve | 300 | 47 |
+
+Each isolated solve uses its method's original first-step residual and
+absolute stopping threshold. Its result is discarded before the usual
+particle push. A second control using the same driver on uniform coarse
+cells took 32 and 7 iterations. Halving the timestep on the mixed mesh
+gave 131 and 21. The largest iteration cost in the edge/face case is
+already present in the vacuum Maxwell operator. The particle response adds
+further work. Both methods take fewer iterations in the uniform nightly
+driver, which constructs a periodic block Fourier inverse.
+
+On the full mixed edge/face matrix, substituting the exact vacuum Maxwell
+diagonal took 353 iterations. Adding a correction in the discrete-gradient
+space reduced this to 238. These measurements cover one right-hand side.
+Doubling the GMRES restart length from 60 to 120 with the original
+preconditioner reduced 300 iterations to 288. The six one-step linked
+controls passed the existing development scorer. The two instrumented
+baseline runs reproduced every archived initial and first-step field and
+particle diagnostic exactly. The alternative preconditioners were
+applied only in the diagnostic. Full AMR wave qualification remains open.
+[Reproduction and results](../../test_output/gc_pic/amr-gmres.oWPbMMaR/README.md)
+
+### Fewer electric unknowns in the edge/face solve
+
+Two isolated linked builds exercised the same 15,360-cell periodic AMR box.
+Static condensation removed six interior electric unknowns per leaf from
+GMRES, reducing its dimension from 358,744 to 266,584. After recovering the
+interior field, the six measured components at all 384 probes agreed with
+the original two-step history to within `6.94e-12` of their carriers.
+The condensed system took 350 and 349 iterations with the restricted
+electric-mass diagonal. The original took 300 on both steps.
+
+Using one integral per physical edge instead gives 43,628 electric
+unknowns. All discrete curl/divergence and coarse–fine commutation checks
+held exactly. The eight-step run took 92–96 iterations and its largest
+net periodic-cut flux change was `5.93e-18` of guide field times cut
+area. The twice-finer mixed mesh also passed the two-step flux and work
+checks. The independent uniform calculation gives second-order spatial
+frequency convergence for the whole-edge representation and approximately
+fourth order for the existing representation on this wave. Three linked
+uniform amplitude/sign controls covered one period each.
+
+Four-rank, two-step elapsed times including setup were 132.58 s for the
+original, 201.15 s for condensation and 10.15 s for whole edges. The three
+timing repeats reproduced their primary runs' recorded endpoint fields
+and diagnostics identically. Eight development controls passed. Both prototypes are confined to the
+investigation. Long AMR transmission/reflection and application accuracy
+at matched cost remain open.
+[Investigation, costs and physical trade-offs](EDGE_FACE_REDUCTION_STUDY.md) ·
+[Archived runs and reproduction](../../test_output/gc_pic/edge-space.PgtaydQr/README.md)
+
+### Compact AMR wave-packet decision campaign
+
+The new compact deck and launcher compare all three selectable field
+methods and the whole-edge prototype at equal physical loading,
+timestep and coordinates. The independent model also covers the
+higher-order static-condensation result through its unchanged numerical
+space. Native mixed admission is explicitly refused by the driver.
+Static condensation remains an isolated experimental build.
+
+The first eight linked uniform steps took 1.23 s per step for native
+ECSIM, 1.11 s for composite nodal, 11.48 s for higher-order edge/face and
+0.97 s for whole-edge. The median GMRES counts were 14, 11, 50 and 11.
+The compact comparison uses the same fixed-mesh AMR solver path on
+uniform and mixed meshes. The optional methods do not use the uniform
+nightly fixture's Fourier inverse in this campaign.
+
+In the independent full **plasma** calculation, the maximum pointwise
+history error relative to the analytic continuum on the base mixed mesh
+was 4.92% for composite nodal, 1.07% for higher-order edge/face and 8.15%
+for whole-edge. It includes the method's actual point reconstruction.
+The whole-edge model remains above the higher-order base error at every
+finer spacing evaluated, down to 1/16. Refining composite nodal once
+reduces its predicted error to 0.53%. These are model comparisons at a
+fixed timestep.
+
+The [campaign archive](../../test_output/gc_pic/amr-decision.e3chKxBh/README.md)
+records linked timing and accuracy, the full reference predictions,
+observer checks, and the extent of the long packet runs.
+
+The whole-edge vacuum flight completed all 576 steps. It took 9–16
+GMRES iterations per step and 1,193.46 s including setup. The entrance
+and exit echo amplitudes were 0.09028% and 0.05785%. The complex echo
+coefficients matched the independent discrete values to `2.18e-12`
+and `1.83e-12` of the incident amplitude. The largest periodic cut-flux
+change was `3.14e-17` of guide flux. The full **plasma** reflection and
+equal-accuracy timing still require a cluster-size run.
+
+The matching composite-nodal vacuum run completed in 1,550.78 s with
+8–9 iterations per solve. Its two echoes were 0.18931% and 0.18940%.
+Both vacuum methods matched their own discrete point histories within
+`1.38e-10` of incident amplitude. The ordering by continuum pointwise
+error differs between vacuum and plasma.
+
+The higher-order mixed-plasma sizing run completed all four steps in
+1,703.90 s including setup, using 114–126 GMRES iterations. The
+same-core short runs of composite nodal and whole-edge took 37.78 s and
+37.54 s. The one-step condensed repeat used 266 iterations, recovered
+the original field to within `1.32e-12` of incident amplitude and took
+437.82 s including setup.
+
+### Whole-edge reconstruction accuracy
+
+A four-rank mixed AMPS plasma run repeated four steps with 134,784 electric
+unknowns and an additional read-only probe. The original science records
+matched the archived run byte for byte. The early maximum magnetic probe
+error fell from 1.704% to 0.0184% of incident amplitude. Over an entire
+linearized plasma packet, point recovery alone reduced the worst field
+error from 8.153% to 4.092% on the base mesh at T/128. Using the recovered
+fields consistently in the Maxwell matrices and the particle coupling
+reduced it to 1.051%, compared with 1.068% for higher-order edge/face.
+
+Forty independent wave cases, nine spatial frequency pairs and a planar
+2:1 coarse–fine trace control completed. The new trace preserved each child's
+Stokes relation to 4.45e-16. A deliberately mismatched trace produced a
+0.2823 defect. The base reduced plasma matrix has the same 640 electric
+unknowns and three times as many stored entries. The linked 3-D time advance
+with the reconstructed operators, octant edge/corner constraints, and
+cost at matched accuracy remain open. [Results and source](WHOLE_EDGE_ACCURACY.md)
+
+## 10 December 2026 — reconstructed whole-edge linked comparison
+
+The compact packet now supports a full 3-D reconstructed whole-edge advance on the actual periodic AMPS mesh and particle lists. The mixed mesh has 134,784 independent electric circulations and 134,976 magnetic fluxes. The four-step mixed plasma run and eight-step uniform run passed the compact loading, residual and work checks. The mixed run started each solve at the previous electric state, took 44–50 GMRES iterations, and reached a maximum true relative residual of 2.13e-13. Its largest six-component probe error against the continuum was 0.02593% of the incident carrier and its largest periodic cut-flux drift was 6.61e-18 in guide-flux units. The implementation is experimental. The current geometry is a planar refinement slab; general octant intersections have no implementation in this backend.
+
+The full mixed solve detected a first-step relative residual of 1.21e-6 when offered an axial-predictor starting field. This is direct evidence that a plane-only calculation misses part of the discrete 3-D particle response. An independent arbitrary-field test on a mixed slab also checked the shared trace, curl, transpose and flux identities. The bounded and native ECSIM paths retain their existing selectors. [Reproduction instructions](README.md#reconstructed-whole-edges-on-the-compact-periodic-slab) · [Mixed plasma score](../../test_output/gc_pic/whole-edge-linked.pxtmSyUi/mixed-full-previous/score.json) · [Operator controls](../../test_output/gc_pic/whole-edge-linked.pxtmSyUi/operators.log)
+
+The reconstructed 3-D vacuum flight completed all 576 steps. Its maximum history discrepancy from the discrete reference was 1.28e-10 of the incident carrier, and the peak error from the continuum was 3.9422%. Every lifted vacuum guess met the full residual check (11–16 axial GMRES iterations, zero additional full-space iterations). Starting eight vacuum steps at the previous full field instead required 12–13 full-space iterations and gave a maximum probe difference of 5.64e-14 of the carrier. The transmitted phase differed from the continuum by +0.02591 rad. The exit echo, 7.14e-8 of the forward amplitude, was smaller than the 5.33e-7 worst amplitude discrepancy in the planted-reflection control. [Vacuum score](../../test_output/gc_pic/whole-edge-linked.pxtmSyUi/flight-vacuum-whole-edge-reconstructed/score.json) · [Initial-guess comparison](../../test_output/gc_pic/whole-edge-linked.pxtmSyUi/vacuum-initial-guess.json)
+
+The two baseline vacuum repeats also completed 576 steps and passed. Every numerical endpoint record matched the corresponding prior flight exactly. Peak vacuum probe error against the continuum was 10.0024% for composite nodal, 8.5256% for original whole edges and 3.9422% for reconstructed whole edges. The reconstructed method's absolute transmission phase error was 0.02591 rad, versus 0.01134 rad for original whole edges. On the four-step mixed plasma timing case the new method took 80.78 s/step, original whole edges 13.75, composite nodal 12.27 and higher-order edge/face 130.02. The short plasma case measures loading and early evolution. Reflection with mobile plasma over a full flight remains unqualified. [Complete comparison, controls and build provenance](../../test_output/gc_pic/whole-edge-linked.pxtmSyUi/REPORT.md)
+
+## 10 December 2026 — four-solver uniform analytic nightly
+
+All four generated Table run and check targets passed on four MPI ranks for 512 steps (four periods). Each case used the same linked executable, the same cold launch and the same acceptance limits. The separate summary family for the new target is **PIC field solver (Reconstructed whole edge)**. The driver selected the full three-dimensional solve with the previous full electric field as its starting iterate.
+
+| Method | Maximum raw complex-history error in carrier units | GMRES iterations per step, median / maximum | Signed electric-carrier frequency error versus continuum |
+|---|---:|---:|---:|
+| Native ECSIM | 1.07e-7 | 17 / 17 | +0.1305% |
+| Edge/face | 2.23e-7 | 14 / 15 | −0.0199% |
+| Composite nodal | 1.06e-7 | 12 / 12 | +0.1305% |
+| Reconstructed whole edge | 1.06e-7 | 13 / 14 | −0.0201% |
+
+The first column compares raw fields and marker velocities against each method's discrete wave history, with a 1e-5 ceiling. The last column compares the measured frequency with the continuum cold-plasma root. The reconstructed method and higher-order edge/face give nearly the same phase speed on this mesh using 3 and 24 independent electric unknowns per physical cell, respectively. This measurement covers one wavelength, loading and timestep. The runs overlapped in wall time, so they do not establish a speed ranking.
+
+The reconstructed quiet case, opposite-sign 64-site launch and missing-longitudinal-field fault control passed. A mismatched method receipt was rejected. A separate warm-selector smoke advanced 783,360 particles for one step with a kinetic-work defect of 4.90e-15 in solver energy units. The application and updated numerical headers were rebuilt and linked against the configured Table libraries. [Run report, scores, build and source hashes](../../test_output/gc_pic/four-solvers.m0R0d4O5/REPORT.md) · [Algorithms and implementation](../../src/pic/ecsim/README.md#full-orbit-electromagnetic-field-solvers)

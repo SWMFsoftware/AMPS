@@ -519,17 +519,25 @@ int main(int argc,char **argv) {
   auto fieldMethod=PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native;
   if (argc>1 && std::strcmp(argv[1],"--ecsim-method")==0) {
     if (argc!=3) exit(__LINE__,__FILE__,"fast-wave: --ecsim-method requires exactly one input file");
-    fieldMethod=FastWaveFields::Select(argv[2]);
+    fieldMethod=FastWaveFields::Select(argv[2],true);
+    FastWaveAnalytic::Require(fieldMethod!=FastWaveFields::E::FieldMethod::ReconstructedSlab &&
+        !FastWaveFields::axialInitialGuess,"warm fast wave requires a full solver with previous-field start");
   } else if (argc>1 && std::strcmp(argv[1],"--analytic-fast-wave")==0) {
     FastWaveAnalytic::Require(argc==10,
         "usage: --analytic-fast-wave method.in blocks steps_per_period amplitude_index steps sites_per_axis tight fault_ex");
-    fieldMethod=FastWaveFields::Select(argv[2]);
+    fieldMethod=FastWaveFields::Select(argv[2],true);
+    FastWaveAnalytic::Require(fieldMethod!=FastWaveFields::E::FieldMethod::ReconstructedSlab &&
+        !FastWaveFields::axialInitialGuess,"uniform analytic wave requires a full solver with previous-field start");
     FastWaveAnalytic::Parse(argv);
   } else if (argc>1 && std::strcmp(argv[1],"--analytic-fast-wave-amr")==0) {
     FastWaveAnalytic::Require(argc==8 || argc==9,
-        "usage: --analytic-fast-wave-amr method.in box|box-reverse|slab|vacuum coarse|mixed|fine|mixed-fine|bad-image steps_per_period amplitude_index steps [solve_budget]");
-    fieldMethod=FastWaveFields::Select(argv[2]);
+        "usage: --analytic-fast-wave-amr method.in box|box-reverse|slab|vacuum|compact-slab|compact-vacuum coarse|mixed|fine|mixed-fine|bad-image steps_per_period amplitude_index steps [solve_budget]");
+    fieldMethod=FastWaveFields::Select(argv[2],true);
     FastWaveAnalytic::ParseAMR(argc,argv);
+    FastWaveAnalytic::Require((fieldMethod!=FastWaveFields::E::FieldMethod::ReconstructedSlab &&
+        fieldMethod!=FastWaveFields::E::FieldMethod::Reconstructed3D) ||
+        (FastWaveAnalytic::compactPacket && FastWaveAnalytic::amplitude!=0.),
+        "reconstructed packet requires a nonzero compact periodic slab launch");
     FastWaveAnalytic::Require(!(FastWaveAnalytic::refined && fieldMethod==FastWaveFields::E::FieldMethod::Native),
         "AMR wave: native mixed mesh is not qualified");
   }

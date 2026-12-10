@@ -12,6 +12,8 @@ deposits the particle current and the implicit mass matrix. The main source
 is `src/pic/pic_field_solver_ecsim.cpp`; the stencil and RHS operators live in
 this directory.
 
+The [four full-orbit field methods](#full-orbit-electromagnetic-field-solvers) section gives their discrete variables, operators, particle coupling, solver algorithms and wave verification.
+
 The design review of the guiding-centre (GC) coupling is in
 `src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md`. That document defines
 the finding labels F1–F14 used below.
@@ -31,7 +33,7 @@ at cell centres (the default `_PIC_FIELD_SOLVER_B_MODE_`):
 E^{n+θ} − E^n = θΔt [ c ∇_h×B^{n+θ} − 4π J̄ ],     B^{n+θ} = B^n − θΔt c ∇_h×E^{n+θ}
 J̄_i = Ĵ_i + Σ_j M_ij E_j^{n+θ}
 Ĵ_i  = (1/V) Σ_p q_p α_p v_p^n W_i(x_p)
-M_ij = (1/V) Σ_p (q_p² Δt / (2 m_p)) α_p W_i(x_p) W_j(x_p)        (3×3 block, 27 neighbours)
+M_ij = (1/V) Σ_p w_p (q_p² Δt / (2 m_p)) α_p W_i(x_p) W_j(x_p)        (3×3 block, 27 neighbours)
 α_p  = (I − β_p [b̂]× + β_p² b̂ b̂ᵀ) / (1 + β_p²) = (I + β_p [b̂]×)^{-1},   β_p = q_p Δt |B_p| / (2 m_p c)
 ```
 
@@ -39,6 +41,7 @@ Here `[b̂]× v = b̂ × v` and β carries the sign of q. α is the exact invers
 of the implicit Lorentz rotation in `v̄ = v' + β v̄ × b̂`, where
 `v' = v^n + (qΔt/2m) E`.
 
+- `w_p` is the population represented by the marker (base particle weight times its correction).
 - `W_i` is the CIC (trilinear) weight of corner `i`.
 - `B_p` is the cell-centred B interpolated to the particle.
 - In code, α is assembled component-wise from `P = −(qΔt/2m) B/c` and
@@ -56,8 +59,7 @@ x_p^{n+3/2} = x_p^{n+1/2} + Δt v_p^{n+1}.
 ```
 
 The current that the field solve assumes, `J̄ = Ĵ + M E^{n+θ}`, is therefore
-exactly `(1/V) Σ q v̄ W`, the current the mover produces. **This identity is
-what makes ECSIM energy conserving.** It holds only if `ProcessCell` and the
+exactly `(1/V) Σ w_p q v̄ W`, the midpoint velocity current produced by the mover. For $\theta=1/2$, periodic boundaries and a converged solve, this work pairing conserves the sum of field and particle energy up to rounding. It holds only if `ProcessCell` and the
 mover use the same `q, m, Δt, B` in consistent units.
 
 Per cycle (`pic_time_step.cpp`):
@@ -1122,19 +1124,32 @@ The full-orbit development driver can record the native current and an independe
 
 An opt-in Lapenta2017 transport policy preserves the represented particle number across a change in block base weight. The bounded sphere development driver also offers a least-squares charge correction constrained by each movable marker’s displacement and geometry. These options act at different points in the timestep. Transport converts the statistical correction after a physical push. The Gauss pilot proposes a separate displacement after particle exchange and checks its actual induced density change before commit. [Weight-transport settings](SETTINGS.md#conserving-marker-weight-on-a-fixed-refinement-hierarchy) · [Sphere pilot settings](SETTINGS.md#bounded-sphere-correction-direction-in-the-uniform-full-orbit-pilot)
 
-## Native, edge/face and composite-nodal field advances
+<a id="native-edgeface-and-composite-nodal-field-advances"></a>
 
-AMPS has three field representations in the periodic full-orbit
-fast-wave driver. Their runtime method names are `native`, `edge-face`
-and `composite-nodal`. Native ECSIM is the production default. The other
-two run in the comparison driver on the AMPS grid. Their verification
-implementation replicates field vectors across MPI ranks, which matters
-for memory and scaling. The analytic nightly cases use a uniform periodic
-box. Bounded or refined meshes require their own verification.
-[Fast-wave driver](../../../test/srcFastWave/main.cpp) ·
-[Analytic fast wave in the nightly report](#analytic-fast-wave-in-the-nightly-report)
+## Full-orbit electromagnetic field solvers
 
-All three advance the collisionless electromagnetic full-orbit system
+The AMPS periodic fast-wave application exposes four spatial discretizations.
+Each advances one coupled Maxwell–particle system on the physical mesh.
+The production default is native ECSIM. The three alternative methods are
+CPU verification backends with replicated field vectors and owner-local
+particles. Their tested domains and degrees of freedom are:
+
+| Runtime method | Electric unknown | Magnetic state | Uniform periodic electric unknowns per physical cell |
+|---|---|---|---:|
+| `native` | Cartesian vector at a corner | Cartesian vector at the centre in the default build | 3 |
+| `edge-face` | Circulations on oriented half edges | Fluxes on oriented quarter faces | 24 |
+| `composite-nodal` | Cartesian vector at a master corner | Cartesian vector at each leaf centre | 3 |
+| `whole-edge-reconstructed` | Circulations on complete edges | Fluxes on complete faces | 3 |
+
+The counts include periodic identification of shared degrees. On a refined
+mesh count independent traces after hanging-node or hanging-edge constraints.
+The reconstructed method supports periodic uniform grids and fixed planar
+2:1 slabs. Bounded and periodic fixtures for edge/face and composite nodal
+use their own geometry and closure. [Fast-wave driver](../../../test/srcFastWave/main.cpp)
+
+### Common physics, staggering and discrete work
+
+All four advance the collisionless electromagnetic full-orbit system
 using the semi-implicit velocity response. At the stored particle position
 $X^{n+1/2}$, let $H_p$ be the electric gather and $B_p^n$ the
 old magnetic field read by both the response and the mover. In Gaussian
@@ -1161,7 +1176,7 @@ local charge continuity requires a particle path integral paired with the
 chosen charge basis. The moment current above provides the work identity.
 [Lapenta, JCP 334, 349–366](https://doi.org/10.1016/j.jcp.2017.01.002)
 
-For the two experimental schemes, write $M_E$ and $M_B$ for the
+For the three experimental schemes, write $M_E$ and $M_B$ for the
 electric and magnetic metrics and $L$ for the discrete Faraday curl.
 Ampère uses the metric transpose $L^T M_B$. Eliminating
 $b_m=b^n-s L e_m$ gives one global linear system, including across a
@@ -1183,6 +1198,36 @@ also account for the rounding when their endpoints are stored. Small
 values in the field-energy ledger cannot substitute for checking those
 rows, the interpolation or the particle energy exchange.
 [Midpoint residual and history calculation](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md#vacuum-residual-and-history-criteria)
+
+For clarity, the physical field equations before setting $c=1$ are
+$\partial_t B=-c\nabla\times E$ and
+$\partial_t E=c\nabla\times B-4\pi J$. The particle force is
+$m\dot v=q(E+v\times B/c)$. The rotation used in the deposit and in the
+push can be evaluated without a matrix inverse. For $t_p=s q_p B_p^n/(m_pc)$,
+
+$$
+A_p u=\frac{u+u\times t_p+t_p(u\cdot t_p)}{1+t_p\cdot t_p}.
+$$
+
+The Schur system above uses $c=1$. Restoring physical units multiplies
+the single curl by $c$ and the double curl by $c^2$. The system is linear
+within a step because the stored half-step positions, weights and old B
+are fixed. The per-particle rotation has an antisymmetric part, so the
+loaded matrix can be nonsymmetric even when the vacuum metrics are
+symmetric positive definite. After the solve the new velocities advance
+the positions, particles cross cells or ranks, and the next deposit
+evaluates new shapes. Thus the sequence of linear solves evolves the
+nonlinear PIC system.
+
+Multiplying the midpoint Ampère row by $e_m$, the Faraday row by $b_m$,
+and adding cancels the two curl terms on a periodic mesh. The remaining
+particle term is $-\Delta t\, e_m^T(j_0+Ke_m)$. It cancels the kinetic
+energy change because $\Delta(m_pW_p|v_p|^2/2)=q_pW_p\Delta t\,
+\bar v_p\cdot H_p e_m$. This proof requires the same time levels,
+interpolation and transpose scatter in the two updates. It checks work
+exchange. Phase propagation, magnetic divergence and local charge
+transport each require a separate measurement. A bounded domain also
+requires the physical boundary work in its energy balance.
 
 ### Native ECSIM
 
@@ -1207,6 +1252,30 @@ uses 200 iterations, zero extra restarts and a native relative target
 of $10^{-8}$ measured from the initial residual.
 [Native implementation](../pic_field_solver_ecsim.cpp) ·
 [Solver settings](SETTINGS.md)
+
+For the laboratory-frame full-orbit deposit, with corner hats $w_{pi}$,
+the volume-integrated response block is
+$K_{ij}=\sum_p W_p q_p^2\Delta t\,w_{pi}w_{pj}A_p/(2m_p)$.
+Integrating each row only over particles touching both corners creates
+the 27-neighbour pattern. The explicit current of a single particle is
+$W_p q_p w_{pi}A_p v_p^n$. To see the difference between the unknown
+in the code and a solve for the total field, write
+$A=I+(c\theta\Delta t)^2 C^*C+4\pi\theta\Delta t\,M$,
+with $M$ the current-density response. Then the increment satisfies
+
+$$
+A\,\delta e=e^n+\theta\Delta t(cC^*b^n-4\pi\hat j)-A e^n,
+\qquad e^{n+1}=e^n+\delta e/\theta .
+$$
+
+Here $C^*$ is the volume-weighted reverse curl and the formula describes
+the zero grad-div blend. AMPS assembles the sparse rows and solves in
+its configured internal units. The particle deposition and interblock
+publication precede use of those rows. Keeping the previous magnetic
+level available through the push is essential even after the endpoint
+field has been published. The native routine also supports options beyond
+this comparison, including other stencil orders, unit conversions and
+boundary rows. [Native stencil assembly](get_stencil.cpp) · [Unit conversions](particle_units.h)
 
 ### Compatible edge/face solver
 
@@ -1251,6 +1320,101 @@ scatter for the response.
 [Arnold, Falk and Winther, Acta Numerica 15](https://doi.org/10.1017/S0962492906210018) ·
 [Gerritsma, Edge Functions for Spectral Element Methods](https://doi.org/10.1007/978-3-642-15337-2_17)
 
+On a reference line let $l_a$ be the Lagrange polynomials at
+$0,1/2,1$. For half interval $j$ define $u_j=-\sum_{a\le j}l'_a$,
+where the prime is the physical derivative. Integrating $u_j$ on either
+half interval gives the corresponding Kronecker delta. In a Cartesian
+leaf the $x$ component of the electric basis is $u_j(x)l_b(y)l_c(z)$,
+while a positive $x$-normal flux uses $l_a(x)u_j(y)u_k(z)$. Each leaf
+therefore has 18 local electric and 12 local magnetic coefficients per
+orientation. Neighbouring cells share traces. For example, advancing
+one positively oriented face $f$ reads
+
+$$
+b_f^{n+1}=b_f^n-c\Delta t\sum_{a\in\partial f}\sigma_{fa}e_{m,a}.
+$$
+
+The incidence sign $\sigma_{fa}$ relates stored edge orientation to traversal
+around the face. Summing this equation on a closed cell cancels every
+edge twice with opposite signs, independent of timestep and linear-solver
+accuracy. The polynomial metric determines dispersion and how a particle
+samples those same integral coefficients. It enters Ampère through
+$C^TM_B$, never as an extra division by face area in Faraday. The cost
+is both additional independent field variables and a larger gather
+during each particle-loaded Krylov action.
+
+### Reconstructed whole-edge solver
+
+This representation uses the same oriented circulation and flux laws with
+one unknown per **whole** edge or face. It recovers a higher-order pointwise
+field from neighbouring integrals. On the interval $[x_i,x_{i+1}]$,
+form four cubic nodal polynomials $L_a(x)$ at the unwrapped physical
+knots $x_{i-1},x_i,x_{i+1},x_{i+2}$. Number these knots $a=0,1,2,3$.
+Given the three consecutive interval integrals $e_0,e_1,e_2$, choose
+a primitive with samples $(0,e_0,e_0+e_1,e_0+e_1+e_2)$. Differentiating
+its cubic interpolant gives the physical reconstruction
+
+$$
+I_j(x)=\sum_{a=j+1}^{3}L'_a(x),\qquad
+E(x)=\sum_{j=0}^2 I_j(x)e_j .
+$$
+
+The primitive's additive constant cancels. Integrating the reconstructed
+field over the central interval returns its stored circulation exactly
+in polynomial arithmetic. Differentiating a reconstructed nodal scalar
+is equivalent to first differencing its endpoint coefficients and then
+reconstructing the integrals. Physical knot spacing appears in $L'_a$,
+including on both sides of a width change. At a periodic seam the indices
+wrap while the local interpolation coordinates remain unwrapped.
+
+In three dimensions $E_x$ uses $I_x L_y L_z$ and $B_x$ uses
+$L_x I_y I_z$, with cyclic permutations for the other components. E
+coefficients have units of field times length, B coefficients of field
+times area. The method uses positive Cartesian face normals for all three
+components. The metric entries integrate products of physical basis
+functions. Four-point Gauss quadrature in each coordinate integrates
+the products of the cubic factors exactly on each piece. Separate
+one-dimensional Gram actions apply their tensor product. The marker gather
+evaluates at the actual displaced position and the current scatters
+through the transpose of those same factors.
+
+At a planar refinement transition, $P_k$ prolongs independent physical
+$k$-form degrees to a virtual tensor grid. It evaluates coarse polynomials
+at child nodes and integrates them over child intervals. $S_k$ selects
+coincident nodes and sums child integrals, so $S_kP_k=I$. On the fine
+transverse line the corrected point evaluation is
+$R_f=R_f^0+(R_c-R_f^0P)S$. This gives $R_f P=R_c$ between interpolation
+nodes as well as at them. The physical metric applies
+$P_k^T M_{k,v}P_k$. Faraday uses $C=S_2 C_v P_1$, where $C_v$ takes
+oriented differences on the virtual mesh. Ampère uses the dual action
+with the same transfer and metric. Commutation of subdivision with
+incidence preserves magnetic flux across the periodic cuts and the net
+outward flux of each cell. Transpose scatter also preserves work across
+the interface. These properties alone impose no bound on reflected waves.
+
+At each step the owner caches the actual particle position stencil,
+charge, velocity and rotation from the old magnetic field. A Krylov
+application evaluates the exact electric Gram term, adjoint curl of
+curl, and the gather–rotation–scatter response over those cached markers.
+The default initial iterate is the previous full electric field. Right
+preconditioning divides by the diagonal of the constrained electric
+Gram matrix, including off-diagonal contributions inside $P^TMP$.
+Restarted GMRES recomputes the original Schur residual before acceptance.
+The optional compact-packet planar predictor supplies an initial iterate
+only. The solver retains all transverse field and particle modes in its
+accepted update. For the cold analytic uniform test even the first
+iterate is the previous full field. The endpoint circulation and flux
+remain authoritative. The code publishes reconstructed point samples to
+the legacy AMPS buffers for diagnostics and sends the midpoint E and
+cached old B to the ordinary full-orbit mover.
+
+The implementation assumes a fixed Cartesian torus, cubic base cells,
+one global timestep, normalized Gaussian units and at least four
+periodic intervals along every axis of its reconstruction. General
+octree patch intersections, bounded walls, embedded bodies and
+distributed ownership of the field vectors require additional work.
+[Line reconstruction](whole_edge_line.h) · [3-D metrics, transfer and incidence](whole_edge_slab_space.h) · [Full field and particle advance](reconstructed_step.h) · [Independent Fourier construction](../../../test/srcFastWave/oracle/whole_edge_modes.py)
+
 ### Composite-nodal solver
 
 Three components of E live at each independent corner and three
@@ -1294,9 +1458,38 @@ of a refined mesh.
 [Nodal operator](composite_nodal.h) ·
 [Fourier and residual tests](PERIODIC_EDGE_FACE_AND_COMPOSITE_NODAL_PROPOSAL.md)
 
+For a leaf of widths $h_x,h_y,h_z$, with $\langle\cdot\rangle_{x+}$
+the mean of its four positive-$x$ face corners, one Faraday component is
+
+$$
+(L e)_z=
+\frac{\langle Pe_y\rangle_{x+}-\langle Pe_y\rangle_{x-}}{h_x}
+-\frac{\langle Pe_x\rangle_{y+}-\langle Pe_x\rangle_{y-}}{h_y}.
+$$
+
+The other components follow by cyclic permutation. Writing $V_\ell$ for
+leaf volume and $P_{ai}$ for the weight of master $i$ at local corner $a$,
+the electric weight is $m_i=\sum_{\ell,a}(V_\ell/8)P_{ai}$ per component.
+It is a lumped nodal volume. The current dual is computed by applying
+the trilinear gather to $Pe$, then assembling the reverse local weighting
+and $P^T$ at the masters. The reverse curl likewise multiplies the input
+by $V_\ell$ before scattering. Omitting either the volume or the trace
+transpose alters the field work at a coarse–fine interface.
+
+On a uniform periodic mesh, after removal of the corner-to-centre phase,
+the $x$ derivative in this curl has symbol
+$i(2/h_x)\sin(k_xh_x/2)\cos(k_yh_y/2)\cos(k_zh_z/2)$.
+This specifies both its low-wavenumber limit and its static grid-scale
+modes. A magnetic component stored at a cell centre is a Cartesian
+field value. The edge methods instead store oriented surface integrals.
+Consequently raw B arrays across representations have different units
+and sample locations. For wave comparisons, first reconstruct a common
+Cartesian observable or compare each raw history to its own discrete
+prediction.
+
 ### Boundary topology and selection
 
-The two experimental methods share the host Lapenta2017 mover. Periodic
+The three experimental methods share the host Lapenta2017 mover. Periodic
 field keys reduce the anchor coordinate modulo the physical period and
 keep the unwrapped leaf geometry for local basis operations. The
 periodic images of a refined AMPS block receive the same refinement.
@@ -1314,7 +1507,7 @@ topology. Its periodic deck accepts `topology = periodic-xyz` in the
 full_orbit` block. In the separate fast-wave comparison build choose
 the method with `--ecsim-method method.in`. That file contains just the
 method block. The ordinary fast-wave build keeps its native Table entry.
-The comparison build uses a right preconditioner obtained from the
+The uniform nodal and half-edge comparison builds use a right preconditioner obtained from the
 uniform periodic Maxwell operator. Translation by one physical cell
 diagonalizes its cell-to-cell action in Fourier space. Each wavevector
 still has coupled degrees within a cell. This gives a 3-by-3 nodal
@@ -1338,8 +1531,9 @@ reproduction commands are in the test guides.
 | PIC field solver (ECSIM) | `make test_analytic_fast_wave_native` | `native` |
 | PIC field solver (Edge/face) | `make test_analytic_fast_wave_edge_face` | `edge-face` |
 | PIC field solver (Composite nodal) | `make test_analytic_fast_wave_composite_nodal` | `composite-nodal` |
+| PIC field solver (Reconstructed whole edge) | `make test_analytic_fast_wave_reconstructed_whole_edge` | `whole-edge-reconstructed` |
 
-All three build `test/fast-wave-analytic`. Each Table entry writes its
+All four build `test/fast-wave-analytic`. Each Table entry writes its
 method to `method.in` and launches the executable with the configured
 MPI launcher. The coarse test follows a positive-amplitude wave for four
 periods on a $32\times8\times4$ mesh of unit cells with eight Gauss
@@ -1366,7 +1560,7 @@ The scorer also predicts the complex history using the independently
 constructed discrete linear generator $G$ and the update
 $(I-sG)^{-1}(I+sG)$. It checks the backend receipt, startup fields and
 charge, raw field and velocity histories, forbidden components,
-independently measured solver residual, and field/particle work relative
+true linear residual, and field/particle work relative
 to the wave energy. For the full window and each period it compares both
 carrier frequencies to the discrete reference within $10^{-6}$ of the
 continuum frequency. The limits for complex polarization ratios, fitted

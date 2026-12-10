@@ -139,6 +139,17 @@ def metrics(history, reference, dt, w, period):
     return values
 
 
+def field_model(method, h, k, sites):
+    if method == "whole-edge-reconstructed":
+        from whole_edge_modes import discrete_model
+        model = discrete_model(np.array([k, 0., 0.]), h, True, sites)
+        model.k = k  # Scalar axial phase used by the velocity and cell observers.
+        return model
+    if method in ("edge-face", "native", "composite-nodal"):
+        return fb.EdgeFace(h, k, sites)
+    raise ValueError("unsupported uniform wave method: " + method)
+
+
 def score(path, launch_only=False):
     meta, records = read(path, launch_only)
     k, w, eh, bh, uh = continuum()
@@ -147,12 +158,22 @@ def score(path, launch_only=False):
     if abs(meta["omega"]-w) > 1e-13 or abs(dt * meta["per"] - period) > 1e-11:
         raise ValueError("run used a different wave frequency or step")
     sites = lattice(meta["sites"])
-    native = meta["method"] != "edge-face"
-    model = fb.EdgeFace(h, k, sites)
-    actual = samples(model, native, records, meta["guide"])
+    whole = meta["method"] == "whole-edge-reconstructed"
+    native = meta["method"] in ("native", "composite-nodal")
+    model = field_model(meta["method"], h, k, sites)
+    actual = samples(model, native or whole, records, meta["guide"])
     G, (_, _, _, _, ne, nf, _) = fb.generator(model, native)
     amplitude = 2 * a * w / k
-    inp = fb.native_init(model, eh * amplitude, bh * amplitude) if native else model.init_fields(eh*amplitude, bh*amplitude)
+    if whole:
+        # Integrate exp(ikx) along every x-directed whole edge and over
+        # every face spanning x. A sampled point would omit the sinc.
+        mean = np.exp(1j*k*h/2)*np.sinc(k*h/(2*np.pi))
+        inp = (h*amplitude*eh*np.array([mean,1,1]),
+               h*h*amplitude*bh*np.array([1,mean,mean]))
+    elif native:
+        inp = fb.native_init(model, eh*amplitude, bh*amplitude)
+    else:
+        inp = model.init_fields(eh*amplitude, bh*amplitude)
     state = np.concatenate((*inp, fb.velocities(model, [s*amplitude for s in uh])))
     reference = []
     identity = np.eye(len(state))
@@ -176,7 +197,8 @@ def score(path, launch_only=False):
     # curl, curl-curl and row accumulation in the named periodic fixture.
     u = np.finfo(float).eps/2
     count = int(32/h)*int(8/h)*int(4/h)
-    dofs = (3 if native else 24)*count
+    size = h if whole else (1 if native else h/2)
+    dofs = ne*count
     absolute_gate = 128*u*meta["guide"]*np.sqrt(dofs)*h**3*(1+dt/h)**2
     result["max_residual"] = max(row["residual"] for row in records[1:])
     result["max_solver_residual"] = max(row["solver_residual"] for row in records[1:])
@@ -185,6 +207,16 @@ def score(path, launch_only=False):
     result["max_absolute_residual"] = max(row["absolute_residual"] for row in records[1:])
     result["residual_pass"] = (result["max_residual"] <= residual_gate if a else
                                result["max_absolute_residual"] <= absolute_gate)
+    if whole and a:
+        # The solver exposes both norms from its full, unpreconditioned
+        # Schur row. At nonzero amplitude a zero RHS cannot normalize a
+        # relative certificate. Check the logged norm ratio as well as the
+        # stopping receipt; the independent Bloch history checks the fields.
+        if any(row["rhs_norm"] <= 0 for row in records[1:]):
+            raise ValueError("nonpositive reconstructed wave RHS norm")
+        result["max_row_residual_ratio"] = max(
+            row["absolute_residual"]/row["rhs_norm"] for row in records[1:])
+        result["residual_pass"] &= result["max_row_residual_ratio"] <= residual_gate
     result["max_iterations"] = max(row["iterations"] for row in records[1:])
     result["max_restarts"] = max(row["restarts"] for row in records[1:])
     expected_charge = initial_charge(meta, sites, w, uh)
@@ -192,7 +224,7 @@ def score(path, launch_only=False):
     result["charge_mode_error"] = abs(measured_charge-expected_charge)/(abs(expected_charge) if a else 1.)
     if a == 0.:
         emax = 128*u*(1+dt/h)**2*meta["steps"]
-        bounds = np.r_[np.full(ne, 2*emax*(1 if native else h/2)),
+        bounds = np.r_[np.full(ne, 2*emax*size),
                        np.full(nf, 2*emax*(1 if native else (h/2)**2)),
                        np.full(6*meta["sites"], emax)]
         result["absolute_zero_rhs_bound"] = float(absolute_gate)
@@ -203,7 +235,6 @@ def score(path, launch_only=False):
 
     # Convert integrals back to their Cartesian units before scaling to a
     # fixed family carrier. Velocity uses a separate carrier per species.
-    size = 1 if native else h/2
     velocity_scale = np.repeat([np.max(abs(s * amplitude)) for s in uh], 3*meta["sites"])
     scale = np.r_[np.full(ne, abs(amplitude)*size), np.full(nf, abs(amplitude*bh[2])*size**2), velocity_scale]
     error = abs(actual-reference)/scale
@@ -214,7 +245,7 @@ def score(path, launch_only=False):
     # Remove the expected shape and time-stagger offset using the same
     # analytic projection as the independent raw history evaluator.
     # Compare Gauss after applying the known projected Ex scale.
-    eids = [0] if native else [i for i, key in enumerate(model.ekeys) if key[0]==0]
+    eids = [0] if native or whole else [i for i, key in enumerate(model.ekeys) if key[0]==0]
     projected = reference[0, eids]
     fitted_ex = np.vdot(projected, actual[0,eids])/np.vdot(projected, projected)
     charge_scale = meta["density"] / fb.N0
@@ -241,7 +272,7 @@ def score(path, launch_only=False):
               for history in (actual, reference)]
     result["forbidden_mode"] = float(max(np.max(abs(common[0][:, 2]))/abs(amplitude),
         np.max(abs(common[0][:, 3:5]))/abs(amplitude*bh[2])))
-    if not native:
+    if not native and not whole:
         _, forbidden = zip(*(model.forbidden_profile(y[:ne],y[ne:ne+nf]) for y in actual))
         result["forbidden_subcell_transverse_mean"] = float(max(forbidden))
         result["transverse_spread"] = float(max(model.transverse_spread(y[:ne]) for y in actual))
@@ -319,13 +350,13 @@ def signed_pair(positive_path, negative_path):
         raise ValueError("expected positive and negative launches of equal magnitude")
     h = positive["h"]
     k, w, eh, bh, velocities = continuum()
-    model = fb.EdgeFace(h, k, lattice(positive["sites"]))
+    model = field_model(positive["method"], h, k, lattice(positive["sites"]))
     native = positive["method"] != "edge-face"
     a = samples(model, native, p, positive["guide"])
     b = samples(model, native, n, negative["guide"])
     ey = positive["amplitude"] * 2*w/k
     ne, nf = (3,3) if native else (model.ne,model.nf)
-    edge = 1. if native else h/2
+    edge = h if positive["method"] == "whole-edge-reconstructed" else (1. if native else h/2)
     scale = np.r_[np.full(ne, edge), np.full(nf, edge**2*abs(bh[2])),
                   np.repeat([np.linalg.norm(v) for v in velocities], 3*positive["sites"])]
     return positive, (a-b)/(2*ey), float(np.max(abs((a+b)/2)/(scale*ey))), scale
@@ -358,8 +389,8 @@ def secondary_transfer(linked, model, u_linked, u_model, target_floor, ceiling, 
 
 def measure_corrections(meta, full, half):
     k, w, eh, bh, _ = continuum()
-    model = fb.EdgeFace(meta["h"],k,lattice(meta["sites"]))
-    native = meta["method"] != "edge-face"
+    model = field_model(meta["method"],meta["h"],k,lattice(meta["sites"]))
+    native = meta["method"] in ("native", "composite-nodal")
     ne, nf = (3,3) if native else (model.ne,model.nf)
     period = 2*np.pi/w
     dt, per = meta["dt"], meta["per"]
@@ -397,6 +428,9 @@ def calibrate(paths, uncertainty):
     measured = float(np.max(abs(4*(a-b)/3)/scale))
     result = {"L": measured, "even_full": even_full, "even_half": even_half, "status": "SKIPPED",
               "secondary_estimates": measure_corrections(full,a,b)}
+    if full["method"] == "whole-edge-reconstructed":
+        result["detail"] = "linked amplitude differences only; nonlinear transfer model is unqualified for whole edges"
+        return result
     if uncertainty is None:
         result["detail"] = "independent linked and model uncertainty bounds are required"
         return result
@@ -489,7 +523,7 @@ def main():
     parser.add_argument("--uncertainty", type=Path)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--launch-only", action="store_true")
-    parser.add_argument("--nightly-method", choices=("native", "edge-face", "composite-nodal"),
+    parser.add_argument("--nightly-method", choices=("native", "edge-face", "composite-nodal", "whole-edge-reconstructed"),
                         help="enforce the Table case receipt and four-period discrete wave bounds")
     args = parser.parse_args()
     if args.nightly_method and (not args.log or args.launch_only or args.self_test

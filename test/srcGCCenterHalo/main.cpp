@@ -478,6 +478,8 @@ int main(int argc, char** argv) {
       case FieldMethod::Native: LinkedFieldMethod::RunNative(uniform_fine); break;
       case FieldMethod::EdgeFace: LinkedCochainCrossing::Run(amr_probe,uniform_fine); break;
       case FieldMethod::CompositeNodal: LinkedNodalCrossing::Run(amr_probe,uniform_fine); break;
+      case FieldMethod::ReconstructedSlab:
+      case FieldMethod::Reconstructed3D: Fail("whole-edge reconstruction requires the periodic fast-wave packet fixture"); break;
     }
     MPI_Finalize();
     return 0;

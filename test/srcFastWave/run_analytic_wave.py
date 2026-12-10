@@ -20,32 +20,32 @@ ORACLE_HASHES = {
 }
 
 
-def case_grid(stage):
+def case_grid(stage, methods=METHODS):
     if stage == "smoke":
-        for method, ranks, blocks, sign in itertools.product(METHODS, (1, 4), (2, 8), (0, 2, -2)):
+        for method, ranks, blocks, sign in itertools.product(methods, (1, 4), (2, 8), (0, 2, -2)):
             yield method, ranks, blocks, 128, sign, 8, 2, 0, 0
     elif stage == "support-smoke":
-        for method, (sign,sites,tight) in itertools.product(METHODS, ((1,2,0),(2,4,0),(2,2,1))):
+        for method, (sign,sites,tight) in itertools.product(methods, ((1,2,0),(2,4,0),(2,2,1))):
             yield method, 4, 2, 512, sign, 8, sites, tight, 0
     elif stage == "coarse-history":
-        for method, sign in itertools.product(METHODS, (2,-2)):
+        for method, sign in itertools.product(methods, (2,-2)):
             yield method, 4, 2, 128, sign, 512, 2, 0, 0
     elif stage == "launch-fault":
-        for method in METHODS:
+        for method in methods:
             yield method, 1, 2, 128, 2, 1, 2, 0, 1
     elif stage == "sizing":
-        for method in METHODS:
+        for method in methods:
             yield method, 4, 8, 512, 2, 8, 2, 0, 0
     elif stage == "calibration":
-        for method, sign in itertools.product(METHODS, (2, -2, 1, -1)):
+        for method, sign in itertools.product(methods, (2, -2, 1, -1)):
             yield method, 4, 8, 512, sign, 2048, 2, 0, 0
     elif stage == "refinement":
         for method, (blocks, per), sign in itertools.product(
-                METHODS, ((2,512),(4,512),(8,256),(8,128)), (2,-2)):
+                methods, ((2,512),(4,512),(8,256),(8,128)), (2,-2)):
             yield method, 4, blocks, per, sign, 4*per, 2, 0, 0
     elif stage == "sensitivity":
         for method, (ranks, blocks, sites, tight), sign in itertools.product(
-                METHODS, ((4,8,4,0), (4,8,2,1), (1,4,2,0)), (2,-2)):
+                methods, ((4,8,4,0), (4,8,2,1), (1,4,2,0)), (2,-2)):
             yield method, ranks, blocks, 512, sign, 2048, sites, tight, 0
 
 
@@ -200,12 +200,14 @@ def main():
     parser.add_argument("--reference",action="store_true")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=7200)
-    parser.add_argument("--method", choices=METHODS)
+    parser.add_argument("--method", choices=(*METHODS, "whole-edge-reconstructed"))
     parser.add_argument("--blocks", type=int, choices=(2,4,8))
     args = parser.parse_args()
     args.exe = args.exe.resolve(strict=True)
     args.output = args.output.resolve()
     if args.amr_geometry:
+        if args.method == "whole-edge-reconstructed":
+            parser.error("use run_amr_decision.py for the reconstructed compact-slab geometry")
         return run_amr(args,parser)
     args.output.mkdir(parents=True)
     args.sha256 = hashlib.sha256(args.exe.read_bytes()).hexdigest()
@@ -216,10 +218,13 @@ def main():
         if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             parser.error("reviewed oracle hash changed for "+name)
         shutil.copy2(source, snapshot / name)
+    if args.method == "whole-edge-reconstructed":
+        for name in ("whole_edge_modes.py", "whole_edge_reconstruction.py"):
+            shutil.copy2(SCORER.with_name(name), snapshot / name)
     shutil.copy2(SCORER, snapshot / SCORER.name)
     args.scorer = snapshot / SCORER.name
     args.scorer_sha256 = hashlib.sha256(args.scorer.read_bytes()).hexdigest()
-    cases = [c for c in case_grid(args.stage)
+    cases = [c for c in case_grid(args.stage, (args.method,) if args.method else METHODS)
              if (args.method is None or c[0]==args.method)
              and (args.blocks is None or c[2]==args.blocks)]
     if not cases:

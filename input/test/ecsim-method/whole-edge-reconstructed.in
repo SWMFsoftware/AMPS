@@ -1,0 +1,4 @@
+#begin ecsim_method: full_orbit
+method = whole-edge-reconstructed
+initial_guess = previous
+#end ecsim_method
