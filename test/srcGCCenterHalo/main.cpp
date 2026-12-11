@@ -6,6 +6,7 @@
 #include "ecsim/periodic_field_keys.h"
 #include "ecsim/field_method_input.h"
 #include "ecsim/composite_nodal.h"
+#include "ecsim/sphere_particle_boundary.h"
 #include "ecsim/compatible_field_gather.h"
 #include "ecsim/compatible_field_krylov.h"
 #endif
@@ -328,6 +329,8 @@ void CheckMeshOnly(bool refined) {
 #ifdef AMPS_LINKED_COCHAIN_PUSH
 #include "linked_cochain_crossing.h"
 #include "linked_nodal_crossing.h"
+#include "nodal_cavity_cycle.h"
+#include "nodal_pc_cavity.h"
 #include "linked_field_method.h"
 #endif
 #endif
@@ -340,6 +343,7 @@ int main(int argc, char** argv) {
   const bool cochain = particleWork || vacuum || mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
   const bool weightPeriodic = mode=="--periodic-weight-crossing";
   const bool crossing = weightPeriodic || mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
+  const bool cavity=mode=="--nodal-cavity-uniform" || mode=="--nodal-cavity-central" || mode=="--nodal-cavity-wall";
   const bool runtimeMethod = argc==3 && std::string_view(argv[1])=="-i";
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
   const auto configuration = runtimeMethod ? LinkedFieldMethod::Read(argv[2]) : LinkedFieldMethod::Options{};
@@ -347,10 +351,10 @@ int main(int argc, char** argv) {
   if (periodicCrossing && configuration.method==PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native)
     Fail("coupled AMR: use the production wave application for periodic native ECSIM");
 #else
-  if(runtimeMethod) Fail("AMR ECSIM runtime methods require the dedicated coupled crossing build");
+  if(runtimeMethod || cavity) Fail("AMR ECSIM runtime methods require the dedicated coupled crossing build");
 #endif
   const bool coupled = mode=="--linked-coupled-coarse" || mode=="--linked-coupled-mixed" ||
-                       mode=="--linked-coupled-fine" || runtimeMethod;
+                       mode=="--linked-coupled-fine" || runtimeMethod || cavity;
   if (coupled && (periodic!=periodicCrossing || si || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
     Fail("coupled AMR: topology must match the NORM non-uniform mesh build");
   if(cochain && (periodic || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
@@ -413,6 +417,12 @@ int main(int argc, char** argv) {
     }
 #endif
   }
+  if(cavity) {
+    std::fill_n(xmax,3,16.);
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+    NodalCavity::ConfigureBody();
+#endif
+  }
   if(weightPeriodic) PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,2);
   else if (periodicCrossing) {
     std::fill_n(xmax,3,16.);
@@ -422,6 +432,18 @@ int main(int argc, char** argv) {
   else PIC::Mesh::mesh->init(xmin, xmax, Resolution);
   if (PIC::ThisThread == 0) {
     PIC::Mesh::mesh->buildMesh();
+    if(cavity && mode!="--nodal-cavity-uniform") {
+      // Split exactly the eight 4-cell blocks in the declared patch. A
+      // point callback sampling neighbours may select an adjacent block.
+      const double left=mode=="--nodal-cavity-wall" ? 0. : 4.;
+      for(int i=0;i<2;++i) for(int j=0;j<2;++j) for(int k=0;k<2;++k) {
+        double x[3]={left+2+4*i,double(6+4*j),double(6+4*k)};
+        auto* node=PIC::Mesh::mesh->findTreeNode(x);
+        if(!node || node->xmax[0]-node->xmin[0]!=4. || !PIC::Mesh::mesh->splitTreeNode(node))
+          Fail("bounded nodal cavity: cannot refine requested block");
+      }
+      PIC::Mesh::mesh->CreateBottomBranchNodeList(PIC::Mesh::mesh->rootTree);
+    }
     if (periodicCrossing && amr_probe) {
       // Refine one physical block and its seven images before allocating
       // node buffers. The generic resolution callback samples outside a
@@ -469,6 +491,11 @@ int main(int argc, char** argv) {
 
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
 #ifdef AMPS_LINKED_COCHAIN_PUSH
+  if(cavity) {
+    NodalCavity::Run(mode.substr(std::string_view("--nodal-cavity-").size()));
+    MPI_Finalize();
+    return 0;
+  }
   if (coupled) {
     using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
     const auto method=runtimeMethod ? configuration.method : FieldMethod::EdgeFace;

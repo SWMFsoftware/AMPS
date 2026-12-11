@@ -531,7 +531,7 @@ int main(int argc,char **argv) {
     FastWaveAnalytic::Parse(argv);
   } else if (argc>1 && std::strcmp(argv[1],"--analytic-fast-wave-amr")==0) {
     FastWaveAnalytic::Require(argc==8 || argc==9,
-        "usage: --analytic-fast-wave-amr method.in box|box-reverse|slab|vacuum|compact-slab|compact-vacuum coarse|mixed|fine|mixed-fine|bad-image steps_per_period amplitude_index steps [solve_budget]");
+        "usage: --analytic-fast-wave-amr method.in box|box-reverse|slab|vacuum|compact-slab|compact-vacuum|compact-interface coarse|mixed|fine|mixed-fine|bad-image steps_per_period amplitude_index steps [solve_budget]");
     fieldMethod=FastWaveFields::Select(argv[2],true);
     FastWaveAnalytic::ParseAMR(argc,argv);
     FastWaveAnalytic::Require((fieldMethod!=FastWaveFields::E::FieldMethod::ReconstructedSlab &&

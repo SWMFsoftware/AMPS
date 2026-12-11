@@ -135,11 +135,11 @@ void Run(bool mixed,bool fine) {
   const N::Operator op(cells,C::tick,4,Fixture::FieldKeys());
   CheckGeometry(op,cells);
   const auto bGather=Fixture::Option("AMPS_NODAL_B_GATHER","volume");
-  Require(bGather=="volume" || (periodicCrossing && bGather=="affine"),
-          "nodal: affine magnetic gather requires the periodic fixture");
+  Require(bGather=="volume" || bGather=="affine",
+          "nodal: unknown magnetic gather");
   const auto affine=bGather=="affine" ? op.AffineMagneticProjection(cells,Fixture::FieldKeys())
                                       : std::vector<N::Row>{};
-  if (periodicCrossing && !PIC::ThisThread)
+  if ((periodicCrossing || !affine.empty()) && !PIC::ThisThread)
     std::printf("FO_AMR_NODAL_B_GATHER method=%.*s\n",int(bGather.size()),bGather.data());
   Fixture::InitializeParticles(settings);
   const auto initial=Fixture::Option("AMPS_NODAL_VACUUM_INITIAL","pulse");

@@ -1,5 +1,14 @@
 # GCV-02 centre halo witness
 
+The bounded full-orbit build also provides the composite-nodal loaded-cavity
+and absorbing-sphere entries. Use `--nodal-cavity-uniform`,
+`--nodal-cavity-central`, or `--nodal-cavity-wall` on one or four ranks.
+The last fixture puts a refinement face on the outer conducting wall. The
+scorer checks the surviving wall-normal field, signed wave energy and
+particle work. Sphere controls use the production particle contact and
+exchange paths and book charge separately for each species.
+[Configuration, hypotheses and exact commands](../srcFastWave/NODAL_PRECONDITIONERS.md#bounded-cavity-and-absorbing-sphere)
+
 The full-orbit solver also uses this ownership map to sum deposited moments
 and publish smoothed currents. For its packing-storage control, build
 `test/gc-center-halo-periodic` and run the following on each layout in a

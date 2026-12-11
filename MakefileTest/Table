@@ -4066,6 +4066,116 @@ Check=
 <#
 
 #>
+Name=test/analytic_fast_wave_amr_edge_face
+Family=pic-field-solver-edge-face
+Time=15
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_analytic_fast_wave_amr_edge_face_compile..." > test_analytic_fast_wave_amr_edge_face$(TESTanalytic_fast_wave_amr_edge_face-REF).diff
+>>>python3 src/test/native/prepare_legacy_native.py
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>./Config.pl -application=test/fast-wave-analytic-compact -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_amr_edge_faceKEYS)
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
+>>>@echo "test_analytic_fast_wave_amr_edge_face_compile... done" >> test_analytic_fast_wave_amr_edge_face$(TESTanalytic_fast_wave_amr_edge_face-REF).diff
+
+Run=
+>>>@echo "test_analytic_fast_wave_amr_edge_face_run..." >> test_analytic_fast_wave_amr_edge_face$(TESTanalytic_fast_wave_amr_edge_face-REF).diff
+>>>mkdir -p $(TESTanalytic_fast_wave_amr_edge_faceDIR)/PT/plots
+>>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = edge-face' '#end ecsim_method' > $(TESTanalytic_fast_wave_amr_edge_faceDIR)/method.in
+>>>cd $(TESTanalytic_fast_wave_amr_edge_faceDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave-amr method.in compact-slab mixed 128 2 4 1200 > run.log 2>&1
+>>>@echo "test_analytic_fast_wave_amr_edge_face_run... done" >> test_analytic_fast_wave_amr_edge_face$(TESTanalytic_fast_wave_amr_edge_face-REF).diff
+
+Check=
+>>>@echo "test_analytic_fast_wave_amr_edge_face_check..." >> test_analytic_fast_wave_amr_edge_face$(TESTanalytic_fast_wave_amr_edge_face-REF).diff
+>>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_amr_decision.py --nightly-method edge-face $(TESTanalytic_fast_wave_amr_edge_faceDIR) > $(TESTanalytic_fast_wave_amr_edge_faceDIR)/score.json || { echo "AMR analytic wave edge-face check failed; see $(TESTanalytic_fast_wave_amr_edge_faceDIR)/score.json and check log" > test_analytic_fast_wave_amr_edge_face$(TESTanalytic_fast_wave_amr_edge_face-REF).diff; cat $(TESTanalytic_fast_wave_amr_edge_faceDIR)/score.json; exit 1; }
+>>>@: > test_analytic_fast_wave_amr_edge_face$(TESTanalytic_fast_wave_amr_edge_face-REF).diff
+<#
+
+#>
+Name=test/analytic_fast_wave_amr_composite_nodal
+Family=pic-field-solver-composite-nodal
+Time=5
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_compile..." > test_analytic_fast_wave_amr_composite_nodal$(TESTanalytic_fast_wave_amr_composite_nodal-REF).diff
+>>>python3 src/test/native/prepare_legacy_native.py
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>./Config.pl -application=test/fast-wave-analytic-compact -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_amr_composite_nodalKEYS)
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_compile... done" >> test_analytic_fast_wave_amr_composite_nodal$(TESTanalytic_fast_wave_amr_composite_nodal-REF).diff
+
+Run=
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_run..." >> test_analytic_fast_wave_amr_composite_nodal$(TESTanalytic_fast_wave_amr_composite_nodal-REF).diff
+>>>mkdir -p $(TESTanalytic_fast_wave_amr_composite_nodalDIR)/PT/plots
+>>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = composite-nodal' '#end ecsim_method' > $(TESTanalytic_fast_wave_amr_composite_nodalDIR)/method.in
+>>>cd $(TESTanalytic_fast_wave_amr_composite_nodalDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave-amr method.in compact-slab mixed 128 2 4 1200 > run.log 2>&1
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_run... done" >> test_analytic_fast_wave_amr_composite_nodal$(TESTanalytic_fast_wave_amr_composite_nodal-REF).diff
+
+Check=
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_check..." >> test_analytic_fast_wave_amr_composite_nodal$(TESTanalytic_fast_wave_amr_composite_nodal-REF).diff
+>>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_amr_decision.py --nightly-method composite-nodal $(TESTanalytic_fast_wave_amr_composite_nodalDIR) > $(TESTanalytic_fast_wave_amr_composite_nodalDIR)/score.json || { echo "AMR analytic wave composite-nodal check failed; see $(TESTanalytic_fast_wave_amr_composite_nodalDIR)/score.json and check log" > test_analytic_fast_wave_amr_composite_nodal$(TESTanalytic_fast_wave_amr_composite_nodal-REF).diff; cat $(TESTanalytic_fast_wave_amr_composite_nodalDIR)/score.json; exit 1; }
+>>>@: > test_analytic_fast_wave_amr_composite_nodal$(TESTanalytic_fast_wave_amr_composite_nodal-REF).diff
+<#
+
+#>
+Name=test/analytic_fast_wave_amr_composite_nodal_preconditioners
+Family=pic-field-solver-composite-nodal
+Time=10
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_preconditioners_compile..." > test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff
+>>>python3 src/test/native/prepare_legacy_native.py
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>./Config.pl -application=test/fast-wave-analytic-compact -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_amr_composite_nodal_preconditionersKEYS)
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_preconditioners_compile... done" >> test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff
+
+Run=
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_preconditioners_run..." >> test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff
+>>>@"$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/run_nodal_preconditioners.py $(TESTanalytic_fast_wave_amr_composite_nodal_preconditionersDIR)/amps $(TESTanalytic_fast_wave_amr_composite_nodal_preconditionersDIR)/cases --compact-stage run --launcher "$(or $(TESTMPIRUN4),mpiexec -n 4)" $(if $(strip $(NODAL_PC_ARMS)),--arms $(NODAL_PC_ARMS)) || { echo "Composite-nodal preconditioner launch failed. See $(TESTanalytic_fast_wave_amr_composite_nodal_preconditionersDIR)/cases and run logs." >> test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff; exit 1; }
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_preconditioners_run... done" >> test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff
+
+Check=
+>>>@echo "test_analytic_fast_wave_amr_composite_nodal_preconditioners_check..." >> test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff
+>>>@"$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/run_nodal_preconditioners.py $(TESTanalytic_fast_wave_amr_composite_nodal_preconditionersDIR)/amps $(TESTanalytic_fast_wave_amr_composite_nodal_preconditionersDIR)/cases --compact-stage check $(if $(strip $(NODAL_PC_ARMS)),--arms $(NODAL_PC_ARMS)) || { echo "Composite-nodal preconditioner check failed. See $(TESTanalytic_fast_wave_amr_composite_nodal_preconditionersDIR)/cases for per-arm scores." >> test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff; exit 1; }
+>>>@: > test_analytic_fast_wave_amr_composite_nodal_preconditioners$(TESTanalytic_fast_wave_amr_composite_nodal_preconditioners-REF).diff
+<#
+
+#>
+Name=test/analytic_fast_wave_amr_whole_edge_reconstructed
+Family=pic-field-solver-whole-edge-reconstructed
+Time=10
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_analytic_fast_wave_amr_whole_edge_reconstructed_compile..." > test_analytic_fast_wave_amr_whole_edge_reconstructed$(TESTanalytic_fast_wave_amr_whole_edge_reconstructed-REF).diff
+>>>python3 src/test/native/prepare_legacy_native.py
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>./Config.pl -application=test/fast-wave-analytic-compact -amps-test=off -spice-path=nospice -spice-kernels=nospice $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedKEYS)
+>>>$(MAKE) -j$(TESTCOMPILEJOBS) amps FLAGC_EXTRA="$(strip $(FLAGC_EXTRA) $(FAST_WAVE_CXXFLAGS))"
+>>>@echo "test_analytic_fast_wave_amr_whole_edge_reconstructed_compile... done" >> test_analytic_fast_wave_amr_whole_edge_reconstructed$(TESTanalytic_fast_wave_amr_whole_edge_reconstructed-REF).diff
+
+Run=
+>>>@echo "test_analytic_fast_wave_amr_whole_edge_reconstructed_run..." >> test_analytic_fast_wave_amr_whole_edge_reconstructed$(TESTanalytic_fast_wave_amr_whole_edge_reconstructed-REF).diff
+>>>mkdir -p $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedDIR)/PT/plots
+>>>printf '%s\n' '#begin ecsim_method: full_orbit' '  method = whole-edge-reconstructed' '#end ecsim_method' > $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedDIR)/method.in
+>>>cd $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedDIR) && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(or $(TESTMPIRUN4),mpiexec -n 4) ./amps --analytic-fast-wave-amr method.in compact-slab mixed 128 2 4 1200 > run.log 2>&1
+>>>@echo "test_analytic_fast_wave_amr_whole_edge_reconstructed_run... done" >> test_analytic_fast_wave_amr_whole_edge_reconstructed$(TESTanalytic_fast_wave_amr_whole_edge_reconstructed-REF).diff
+
+Check=
+>>>@echo "test_analytic_fast_wave_amr_whole_edge_reconstructed_check..." >> test_analytic_fast_wave_amr_whole_edge_reconstructed$(TESTanalytic_fast_wave_amr_whole_edge_reconstructed-REF).diff
+>>>@OPENBLAS_NUM_THREADS=1 "$(or $(FAST_WAVE_PYTHON),/usr/bin/python3)" -B test/srcFastWave/oracle/score_amr_decision.py --nightly-method whole-edge-reconstructed $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedDIR) > $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedDIR)/score.json || { echo "AMR analytic wave whole-edge-reconstructed check failed; see $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedDIR)/score.json and check log" > test_analytic_fast_wave_amr_whole_edge_reconstructed$(TESTanalytic_fast_wave_amr_whole_edge_reconstructed-REF).diff; cat $(TESTanalytic_fast_wave_amr_whole_edge_reconstructedDIR)/score.json; exit 1; }
+>>>@: > test_analytic_fast_wave_amr_whole_edge_reconstructed$(TESTanalytic_fast_wave_amr_whole_edge_reconstructed-REF).diff
+<#
+
+#>
 Name=test/fast-wave
 Family=pic-field-solver
 Time=3

@@ -1,0 +1,5 @@
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+  preconditioner = archived
+  dump_pre_solve = on
+#end ecsim_method

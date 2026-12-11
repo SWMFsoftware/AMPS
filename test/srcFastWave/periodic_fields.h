@@ -8,6 +8,9 @@
 #include "ecsim/linked_particle_fields.h"
 
 #include "periodic_vacuum_inverse.h"
+#include "nodal_point_preconditioner.h"
+#include <fstream>
+#include <iomanip>
 
 #include <memory>
 #include <unordered_map>
@@ -30,6 +33,8 @@ inline constexpr double fourPi=12.56637061435917295385;
 // Rank zero broadcasts the resolved method, including input errors, before
 // any rank can initialize fields or enter a different collective.
 inline bool axialInitialGuess=false;
+inline int nodalArm=int(NodalStudy::Arm::Archived);
+inline bool dumpNodalState=false;
 inline E::FieldMethod Select(const char* path,bool allowSlabPrototype=false) {
   E::FieldMethod method=E::FieldMethod::Native;
   int selection=-1;
@@ -44,6 +49,20 @@ inline E::FieldMethod Select(const char* path,bool allowSlabPrototype=false) {
       // Only this full 3-D verification fixture accepts a plane-packet
       // warm start. The default is the old 3-D field, as in the baseline.
       auto block=input.root.blocks.front();
+      for (const auto key:{"preconditioner","dump_pre_solve"}) {
+        const auto* value=block.Find(key);
+        if (!value) continue;
+        const auto* name=block.Find("method");
+        if (!name || name->value!="composite-nodal")
+          status=In::ErrorAt(value->where,"nodal study requires method = composite-nodal");
+        else if (std::string_view(key)=="preconditioner") {
+          try { nodalArm=int(NodalStudy::Parse(value->value)); }
+          catch (const std::invalid_argument& ex) { status=In::ErrorAt(value->where,ex.what()); }
+        } else if(value->value=="on" || value->value=="off") dumpNodalState=value->value=="on";
+        else status=In::ErrorAt(value->where,"dump_pre_solve expects on or off");
+        block.assignments.erase(std::remove_if(block.assignments.begin(),block.assignments.end(),
+            [&](const auto& entry){return entry.key==key;}),block.assignments.end());
+      }
       const auto* setting=block.Find("initial_guess");
       if (setting) {
         const auto* name=block.Find("method");
@@ -61,6 +80,8 @@ inline E::FieldMethod Select(const char* path,bool allowSlabPrototype=false) {
     if (status.ok()) selection=int(method);
     else std::fprintf(stderr,"%s\n",status.message.c_str());
   }
+  MPI_Bcast(&nodalArm,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(&dumpNodalState,1,MPI_C_BOOL,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Bcast(&axialInitialGuess,1,MPI_C_BOOL,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Bcast(&selection,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   Require(selection>=0,"fast-wave: invalid field-method input");
@@ -117,6 +138,9 @@ class Advance {
   int guessIterations=0;
   Values electric, magnetic, midpoint;
   std::unique_ptr<PeriodicVacuumInverse> vacuumInverse;
+  std::unique_ptr<NodalStudy::PointInverse> pointInverse;
+  bool timeCurrentReduction=false;
+  mutable double currentReductionSeconds=0.;
   std::vector<Marker> samples;
   std::unordered_map<long,std::size_t> byParticle;
   int step=0;
@@ -302,8 +326,10 @@ class Advance {
         Require(rows.size()==std::size_t(ShapeSize()),"AMR wave: invalid local electric trace");
     }
     if (A::packet) {
-      for (double fraction:{.125,.375,.75}) {
-        const Vector p{fraction*A::periods[0],.375*A::periods[1],.375*A::periods[2]};
+      // Planes from FastWaveAnalytic::ParseAMR (default 1/8, 3/8, 3/4 of
+      // the axial period; compact-interface uses x=63, 65, 68).
+      for (double x:A::probePlanes) {
+        const Vector p{x,.375*A::periods[1],.375*A::periods[2]};
         probes.emplace_back(Locate(p),p);
       }
     } else {
@@ -397,6 +423,68 @@ class Advance {
     }
   }
 
+  void PreparePointInverse() {
+    // The stationary reference uses the tensor for the initial guide and
+    // leaf populations on the first step. Every rank owns a disjoint set
+    // of physical markers. Sum these moments once, ignoring image blocks.
+    const auto arm=static_cast<NodalStudy::Arm>(nodalArm);
+    std::vector<NodalStudy::Block> plasma;
+    if (arm==NodalStudy::Arm::Scalar || arm==NodalStudy::Arm::Point) {
+      const int species=PIC::nTotalSpecies;
+      Values population(species*cells.size());
+      for(const auto& p:samples) population[species*p.cell->id+p.species]+=p.weight;
+      V::OwnerMass::Sum(population);
+      plasma.resize(cells.size());
+      for(int k=0;k<species;++k) {
+        const auto u=E::Units::ParticleChargeMass(k);
+        const double half=.5*dt, t=half*u.qCode*FastWaveAnalytic::guide/u.mCode;
+        for(std::size_t l=0;l<cells.size();++l) {
+          const double strength=fourPi*half*half*population[species*l+k]*u.qCode*u.qCode/u.mCode;
+          for(int d=0;d<3;++d) plasma[l][d][d]+=strength*(d==2 ? 1. : 1./(1.+t*t));
+        }
+      }
+    }
+    pointInverse=std::make_unique<NodalStudy::PointInverse>(arm,*nodal,cells.size(),.5*dt,plasma);
+  }
+
+  void DumpPreSolve(const Values& rhs) const {
+    // Captured before GMRES or the particle push. Each rank writes only
+    // owned markers; rank zero writes the ordered master/leaf geometry
+    // and replicated state. No collective or state mutation enters the
+    // physical action. Files are native binary64, versioned, with counts.
+    const int ordinal=step+1;
+    if (!dumpNodalState || (ordinal!=1 && ordinal!=4)) return;
+    const std::string stem="nodal-pc-step"+std::to_string(ordinal);
+    const auto write=[](std::ofstream& f,const double* p,std::size_t n) {
+      f.write(reinterpret_cast<const char*>(p),sizeof(double)*n);
+    };
+    std::ofstream markers(stem+"-rank"+std::to_string(PIC::ThisThread)+".f64",std::ios::binary);
+    const double header[]={1.,double(ordinal),double(PIC::ThisThread),double(PIC::nTotalThreads),
+                           FastWaveAnalytic::amplitude,dt,double(samples.size())};
+    write(markers,header,7);
+    for(const auto& p:samples) {
+      const double row[]={double(p.cell->id),double(p.species),p.q,p.m,p.weight,
+                          p.x[0],p.x[1],p.x[2],p.v[0],p.v[1],p.v[2],p.oldB[0],p.oldB[1],p.oldB[2]};
+      write(markers,row,14);
+    }
+    markers.close(); Require(bool(markers),"nodal study: marker dump write failed");
+    if(PIC::ThisThread) return;
+    std::ofstream state(stem+"-fields.f64",std::ios::binary);
+    const double meta[]={1.,double(ordinal),FastWaveAnalytic::amplitude,dt,tick,double(cells.size()),
+                         double(nodal->nodes.size()),double(keys.period[0]),double(keys.period[1]),double(keys.period[2]),
+                         double(keys.origin[0]),double(keys.origin[1]),double(keys.origin[2]),double(PIC::nTotalThreads)};
+    write(state,meta,14);
+    for(const auto& l:cells) {
+      const double row[]={double(l.lower[0]),double(l.lower[1]),double(l.lower[2]),double(l.width)};
+      write(state,row,4);
+    }
+    for(const auto& n:nodal->nodes) {
+      const double row[]={double(n[0]),double(n[1]),double(n[2])}; write(state,row,3);
+    }
+    for(const Values* v:std::array<const Values*,4>{&nodal->volume,&electric,&magnetic,&rhs}) write(state,v->data(),v->size());
+    state.close(); Require(bool(state),"nodal study: field dump write failed");
+  }
+
   Values Current(const Values* trial,int species=-1) const {
     // H maps electric degrees to a marker's Cartesian E. The cell
     // caches the map's common indices for all its markers. Read the
@@ -439,7 +527,9 @@ class Advance {
           else current[cell.indices[d][i]]+=local[d][i];
         }
     }
+    const double start=timeCurrentReduction ? MPI_Wtime() : 0.;
     V::OwnerMass::Sum(current);
+    if(timeCurrentReduction) currentReductionSeconds+=MPI_Wtime()-start;
     return current;
   }
 
@@ -916,11 +1006,11 @@ public:
       std::fprintf(A::diagnostics,"FW_AMR_RUN {\"method\":\"%s\",\"ranks\":%d,\"cells\":%zu,\"fine_cells\":%zu,"
           "\"images\":%d,\"h\":%.17g,\"steps\":%d,\"per\":%d,\"dt\":%.17g,\"amplitude\":%.17g,"
           "\"guide\":%.17g,\"density\":%.17g,\"packet\":%d,\"vacuum\":%d,\"reverse\":%d,"
-          "\"solve_budget\":%d,\"target\":%.17g,"
+          "\"interface\":%d,\"solve_budget\":%d,\"target\":%.17g,"
           "\"periods\":[%.17g,%.17g,%.17g],\"probes\":[",
           E::FieldMethodName(method),PIC::nTotalThreads,cells.size(),std::size_t(fine),
           Periodic::BlockPairTableLength,h,A::steps,A::perPeriod,dt,A::amplitude,A::guide,A::density,
-          int(A::packet),int(A::vacuum),int(A::reverse),A::solveBudget,A::solveTolerance,A::periods[0],A::periods[1],A::periods[2]);
+          int(A::packet),int(A::vacuum),int(A::reverse),int(A::interfaceLaunch),A::solveBudget,A::solveTolerance,A::periods[0],A::periods[1],A::periods[2]);
       for (std::size_t i=0;i<probes.size();++i) {
         const auto& x=probes[i].second;
         std::fprintf(A::diagnostics,"%s[%.17g,%.17g,%.17g]",i ? "," : "",x[0],x[1],x[2]);
@@ -1315,31 +1405,62 @@ public:
     }
     const double half=.5*dt;
     CollectSamples();
+    const bool studying=nodalArm!=int(NodalStudy::Arm::Archived) || dumpNodalState;
+    Require(!studying || (nodal && FastWaveAnalytic::active),"nodal study requires the analytic nodal fixture");
+    const double setupStart=studying ? MPI_Wtime() : 0.;
+    if(nodalArm!=int(NodalStudy::Arm::Archived) && !pointInverse) PreparePointInverse();
+    const double setupSeconds=studying ? MPI_Wtime()-setupStart : 0.;
+    double pcSeconds=0.,physicalSeconds=0.;
+    int pcCalls=0,physicalCalls=0;
     const auto j0=Current(nullptr);
     // The uniform guide has zero discrete adjoint curl. Remove it
     // before Ampere so a quiet cold launch does not feed cancellation
     // of guide-scale face fluxes into its tiny perturbation RHS.
     const auto oldPerturbation=FastWaveAnalytic::active ? C::Diff(magnetic,guide) : magnetic;
     const auto rhs=V::Axpy(V::Axpy(ElectricMetric(electric),half,Ampere(oldPerturbation)),-fourPi*half,j0);
+    if(studying) DumpPreSolve(rhs);
     const auto apply=[&](const Values& trial) {
+      const double start=studying ? MPI_Wtime() : 0.;
       // Schur elimination of B_mid applies the same discrete curl in
       // both equations. K acts at fixed marker positions and old B.
       auto value=VacuumAction(trial);
-      return V::Axpy(std::move(value),fourPi*half,Current(&trial));
+      value=V::Axpy(std::move(value),fourPi*half,Current(&trial));
+      if(studying){physicalSeconds+=MPI_Wtime()-start; ++physicalCalls;}
+      return value;
     };
     // Right-precondition by the Fourier inverse of the uniform Maxwell
     // operator, with the mean isotropic edge/face particle response.
     // The inhomogeneous and nonsymmetric K stays in the complete
     // operator and the physical residual decides
     // convergence after the transform, including any Fourier roundoff.
+    currentReductionSeconds=0.;
+    timeCurrentReduction=studying;
+    const double solveStart=studying ? MPI_Wtime() : 0.;
     auto solved=LinkedCochainCrossing::Solve(apply,rhs,electric,60,FastWaveAnalytic::amr ? FastWaveAnalytic::solveBudget : FastWaveAnalytic::active ? 240 : 120,
         FastWaveAnalytic::active ? FastWaveAnalytic::solveTolerance : 5e-13,
         [&](const Values& x){return C::Diff(rhs,apply(x));},
         [&](Values r){
+          if(pointInverse) {
+            const double start=MPI_Wtime();
+            auto z=pointInverse->Apply(std::move(r));
+            pcSeconds+=MPI_Wtime()-start; ++pcCalls;
+            return z;
+          }
           if (vacuumInverse) return vacuumInverse->Apply(r);
           for (std::size_t i=0;i<r.size();++i) r[i]/=mixedDiagonal[i];
           return r;
         });
+    timeCurrentReduction=false;
+    if(studying) {
+      // Each physical action includes one reduction of a complete current
+      // vector on this backend. Local action excludes that collective.
+      // Maxima of distinct regions can belong to different MPI ranks.
+      double timing[]={setupSeconds,MPI_Wtime()-solveStart,physicalSeconds,pcSeconds,
+                       currentReductionSeconds,physicalSeconds-currentReductionSeconds};
+      MPI_Allreduce(MPI_IN_PLACE,timing,6,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+      if(!PIC::ThisThread) std::printf("FW_NODAL_PC step=%d arm=%s columns=%d true_calls=%d candidate_calls=%d setup_s=%.9g solve_s=%.9g action_s=%.9g pc_s=%.9g residual=%.17g current_allreduce_s=%.9g local_action_s=%.9g collective_payload_bytes_per_rank=%zu\n",
+          step+1,NodalStudy::names[nodalArm].data(),solved.iterations,physicalCalls,pcCalls,timing[0],timing[1],timing[2],timing[3],solved.residual,timing[4],timing[5],physicalCalls*rhs.size()*sizeof(double));
+    }
     midpoint=std::move(solved.midpoint);
     const auto updatedB=V::Axpy(magnetic,-dt,Curl(midpoint));
     const auto updatedE=V::Axpy(C::Diff(midpoint,electric),1.,midpoint);

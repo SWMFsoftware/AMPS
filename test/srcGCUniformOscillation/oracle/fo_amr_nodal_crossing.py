@@ -192,10 +192,28 @@ class Reference:
         brokencenter = sparse.kron(sparse.eye(len(self.V)),np.ones((8,1)),format="csr")
         volume = self.P.T @ sparse.diags(np.repeat(self.V/8,8)) @ brokencenter
         volume = volume.tocsr()
+        if not self.periodic:
+            # The closed-box extrapolant augments only wall masters. A
+            # positive centre-volume prior on the adjacent one-ring support
+            # precedes the four independent affine constraints below.
+            incidence=volume.copy()
+            incidence.data[:]=1
+            wide=(incidence @ incidence.T @ incidence).tocsr()
+            nodes=np.asarray(self.nodes)
+            wall=np.any((nodes==nodes.min(axis=0))|(nodes==nodes.max(axis=0)),axis=1)
+            rows=[]
+            for i,on_wall in enumerate(wall):
+                row=(wide if on_wall else volume).getrow(i)
+                if on_wall:
+                    row.data=self.V[row.indices].copy()
+                rows.append(row)
+            volume=sparse.vstack(rows,format="csr")
         center = self.lower+self.width[:,None]/2
         for i,point in enumerate(self.nodes):
             lo,hi=volume.indptr[i:i+2]
-            dx=(center[volume.indices[lo:hi]]-point+8)%16-8
+            dx=center[volume.indices[lo:hi]]-point
+            if self.periodic:
+                dx=(dx+8)%16-8
             constraints=np.vstack((np.ones(hi-lo),dx.T))
             w=volume.data[lo:hi]/self.vol[i]
             inverse=np.linalg.solve((constraints*w)@constraints.T,np.array([1.,0.,0.,0.]))

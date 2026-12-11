@@ -1,5 +1,29 @@
 # Fast-wave optimization implementation and evidence
 
+## Composite-nodal preconditioners, 2026-12-10
+
+The 512-step periodic Fourier control and 18 four-rank compact launches
+passed their existing scientific scorers. The dump-enabled mixed-mesh
+baseline reproduced the archived step records byte for byte on all three
+launches. On six frozen states, both Galerkin cycles reduced GMRES columns.
+On the interface the volume inverse used 40, point multigrid 32 and patch
+multigrid 29–30. The patch replay still cost more per solve.
+
+On reduced bounded meshes, 1,058 of 1,080 manufactured solves passed.
+All 22 misses were identity runs that reached the 1,200-column cap.
+The loaded cavity and small absorbing-sphere comparisons passed, including
+four-rank charge and kinetic-energy accounting. PC-3 target-size wake
+qualification and PC-4 distributed timing remain **SKIPPED**. The current
+evidence supports retaining the volume inverse for mixed meshes.
+[Run guide](NODAL_PRECONDITIONERS.md) · [Results and failures](../../test_output/gc_pic/nodal-preconditioners.6gVkkIhd/REPORT.md)
+
+The Composite nodal Table family also includes a compact-slab target
+that checks the physics and the applied inverse for all five explicit
+preconditioner settings. It builds the executable once and retains
+separate receipts and scores for each setting. [Table command](README.md#run-the-table-preconditioner-comparison)
+
+## Native fast-wave optimization, 2026-11-10
+
 Updated 2026-11-10 on passion. P0–P4 production changes are implemented and
 the final native fast-wave regression passes. Complete core revalidation and
 documented owner retries are finished; all previous passing identities remain
@@ -545,3 +569,24 @@ All four generated Table run and check targets passed on four MPI ranks for 512 
 The first column compares raw fields and marker velocities against each method's discrete wave history, with a 1e-5 ceiling. The last column compares the measured frequency with the continuum cold-plasma root. The reconstructed method and higher-order edge/face give nearly the same phase speed on this mesh using 3 and 24 independent electric unknowns per physical cell, respectively. This measurement covers one wavelength, loading and timestep. The runs overlapped in wall time, so they do not establish a speed ranking.
 
 The reconstructed quiet case, opposite-sign 64-site launch and missing-longitudinal-field fault control passed. A mismatched method receipt was rejected. A separate warm-selector smoke advanced 783,360 particles for one step with a kinetic-work defect of 4.90e-15 in solver energy units. The application and updated numerical headers were rebuilt and linked against the configured Table libraries. [Run report, scores, build and source hashes](../../test_output/gc_pic/four-solvers.m0R0d4O5/REPORT.md) · [Algorithms and implementation](../../src/pic/ecsim/README.md#full-orbit-electromagnetic-field-solvers)
+
+## 10 December 2026 — analytic AMR nightly registration
+
+The three AMR-capable verification methods now have individual Table
+entries. They use the same four-step cold-plasma launch on the compact
+2:1 slab, with 45,056 physical leaf cells and four MPI ranks.
+All three generated run and check targets passed with the same freshly
+built executable.
+
+| Method | Maximum discrete probe error in carrier units | Maximum true relative residual |
+|---|---:|---:|
+| Edge/face | 4.2372e-5 | 3.532e-13 |
+| Composite nodal | 1.0551e-5 | 2.161e-13 |
+| Reconstructed whole edge | 1.0578e-5 | 2.127e-13 |
+
+The short-window history gate is 1e-4 in carrier units. The checker
+also verifies the actual solver and mesh, loading, work and residuals,
+with magnetic divergence and cut-flux checks for the applicable
+methods. The complete plasma flight remains a separate verification
+case. [Commands and gates](README.md#run-the-nightly-amr-wave) ·
+[Clean-build runs and scores](../../test_output/gc_pic/analytic-amr-table.8a1cf9mc/REPORT.md)

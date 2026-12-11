@@ -43,6 +43,15 @@ The analytic fast wave contributes one Table test to each of **PIC field solver
 nodal)** and **PIC field solver (Reconstructed whole edge)**. Each verdict
 requires the linked run to report the method named by that test. [Case settings, commands and scoring](../../src/pic/ecsim/README.md#analytic-fast-wave-in-the-nightly-report)
 
+The Edge/face, Composite nodal and Reconstructed whole edge families
+also have a separate analytic fast-wave AMR row. Each runs the same
+four-step, particle-loaded 2:1 slab fixture. [AMR targets and scoring](../../test/srcFastWave/README.md#run-the-nightly-amr-wave)
+
+The Composite nodal family also runs that slab with five explicit
+preconditioner settings in a single build. Its checker binds each field
+history to the named input and verifies the inverse used at each solve.
+[Preconditioner target and per-arm results](../../test/srcFastWave/README.md#run-the-table-preconditioner-comparison)
+
 The **PIC Field Solver (GC + ECSIM)** family uses the `gc-ecsim-stage0`
 command runner. Its results cover the periodic SW-1 reference/scorer
 checks, four-rank startup and midpoint solve checks, and signed-wave

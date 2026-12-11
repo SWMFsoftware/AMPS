@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <map>
 #include <stdexcept>
@@ -123,6 +125,13 @@ public:
     }
   }
 
+  // Read-only leaf rows for preconditioner assembly. These rows have already
+  // folded hanging corners and identified periodic copies. Products such as
+  // (C^T V C)_ii must use the combined master coefficient before squaring.
+  const auto& CornerTrace(std::size_t l) const { return trace.at(l); }
+  const auto& CurlRows(std::size_t l) const { return curl.at(l); }
+  double CellVolume(std::size_t l) const { return leafVolume.at(l); }
+
   Row Shape(std::size_t l, const Leaf& cell, const Vector& position) const {
     Vector x{};
     for(int d=0;d<3;++d) x[d]=(position[d]/tick-cell.lower[d])/cell.width;
@@ -191,6 +200,32 @@ public:
     for (std::size_t l=0;l<leaves.size();++l)
       for (const auto& local:trace[l])
         for (const auto& [i,p]:local) rows[i][l]+=p*leafVolume[l]/(8*volume[3*i]);
+    // At a closed box face the incident centres can all lie on one plane.
+    // No weights on that plane can reproduce an affine normal gradient at
+    // the wall. Extend the physical support inward by one vertex ring,
+    // keeping a volume-weighted prior for the constrained moment fit below.
+    // This extrapolates B to the wall for the force/response gather. It is
+    // independent of the PEC tangential constraint on the electric solve.
+    if(keys.period==Point{} && !nodes.empty()) {
+      Point lo=nodes.front(),hi=lo;
+      for(const auto& p:nodes) for(int d=0;d<3;++d) {
+        lo[d]=std::min(lo[d],p[d]); hi[d]=std::max(hi[d],p[d]);
+      }
+      const auto incident=rows;
+      for(std::size_t i=0;i<nodes.size();++i) {
+        bool wall=false;
+        for(int d=0;d<3;++d) wall|=nodes[i][d]==lo[d] || nodes[i][d]==hi[d];
+        if(!wall) continue;
+        Row support;
+        for(const auto& entry:incident[i]) for(const auto& vertex:trace[entry.first])
+          for(const auto& master:vertex) for(const auto& neighbor:incident[master.first])
+            support.emplace(neighbor.first,leafVolume[neighbor.first]);
+        double total=0.;
+        for(const auto& entry:support) total+=entry.second;
+        for(auto& entry:support) entry.second/=total;
+        rows[i]=std::move(support);
+      }
+    }
     for (std::size_t i=0;i<nodes.size();++i) {
       const auto offset=[&](std::size_t l) {
         Vector displacement{};

@@ -3,7 +3,7 @@
 // corners and B at centres, with its existing adaptive-mesh guard.
 namespace LinkedCochainAMR {
 constexpr double tolerance=2e-13;
-std::vector<Leaf> GetLeaves() {
+std::vector<Leaf> GetLeaves(bool fieldThroughBody=false) {
   // Exchange only the small geometry catalogue. The fixture exercises the
   // real AMPS partition. The replicated degree table lets the checks compare
   // physical keys across process counts without a production halo contract.
@@ -22,7 +22,11 @@ std::vector<Leaf> GetLeaves() {
               "cochain AMR: inconsistent block bounds");
     }
     for(int i=0;i<block_side;++i) for(int j=0;j<block_side;++j) for(int k=0;k<block_side;++k) {
-      Require(Cell(block,i,j,k)->Measure==h*h*h,"cochain AMR: inconsistent owned volume");
+      // For a field-through-body Maxwell solve the field volume is the
+      // entire Cartesian cell. The particle-accessible Measure may be cut
+      // by the sphere. Never overwrite it with the Maxwell volume.
+      if(!fieldThroughBody)
+        Require(Cell(block,i,j,k)->Measure==h*h*h,"cochain AMR: inconsistent owned volume");
       local.insert(local.end(),{origin[0]+i*width,origin[1]+j*width,origin[2]+k*width,width,PIC::ThisThread});
     }
   }

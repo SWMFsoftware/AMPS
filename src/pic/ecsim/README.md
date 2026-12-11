@@ -1487,6 +1487,168 @@ and sample locations. For wave comparisons, first reconstruct a common
 Cartesian observable or compare each raw history to its own discrete
 prediction.
 
+#### Composite-nodal preconditioning
+
+In the verification drivers, let $s=\Delta t/2$ in Gaussian NORM units with
+$c=1$. The midpoint unknown $e_m$ contains the free electric components at
+the master nodes. The integrated field system is
+
+$$
+A e_m=f,\qquad
+A=K_{\rm vac}+4\pi s^2\sum_p \frac{W_p q_p^2}{m_p}H_p^T R_p H_p,\qquad
+K_{\rm vac}=M_E+s^2 L^T M_B L .
+$$
+
+Here $H_p$ gathers the constrained trilinear field at the actual marker
+position, $W_p$ is its represented population, and $R_p$ is the
+full-orbit rotation at the marker's old gathered B. GMRES uses a right
+preconditioner $B^{-1}$. An Arnoldi column applies $A B^{-1}$ to its basis
+vector, and the solution update uses the preconditioned vectors to recover
+the physical $e_m$. The solver recomputes $f-Ae_m$ with the full
+particle-loaded operator for acceptance. Faraday and the mover then use
+the accepted midpoint field. [GMRES implementation](compatible_field_krylov.h) · [Fast-wave matrix-free solve](../../../test/srcFastWave/periodic_fields.h)
+
+**Periodic `.in` selection.** In the analytic fast-wave verification build,
+pass a separate runtime file such as `method.in`. The repository
+provides a `composite-nodal-<arm>.in` for each choice below. Copy the
+chosen file into the run directory as `method.in`, or pass its path
+directly in place of `method.in`. Rank zero reads it and broadcasts the
+selected option to all ranks. [Tracked method inputs](../../../input/test/ecsim-method)
+
+```text
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+  preconditioner = volume
+#end ecsim_method
+```
+
+| Value of `preconditioner` | Applied right inverse |
+| --- | --- |
+| `archived` or omitted | The uniform `--analytic-fast-wave` entry uses the Fourier inverse of $K_{\rm vac}$. Translation invariance reduces the inverse to one $3\times3$ Cartesian block per spatial wavevector. The `--analytic-fast-wave-amr` entry uses the electric-volume inverse, including on its uniform control meshes. |
+| `identity` | Returns the input vector unchanged. This is the unpreconditioned control. |
+| `volume` | Divides each component by its positive lumped master-node volume, $z_i=r_i/(M_E)_{ii}$. The volume includes constrained contributions from neighbouring fine leaves. This uses field geometry and is defined in vacuum. |
+| `vacuum-diagonal` | Inverts the diagonal of $K_{\rm vac}$. It adds the diagonal contribution of the volume-weighted curl product to the electric volume. |
+| `scalar-jacobi` | Inverts the diagonal of the loaded symmetric reference operator $A_{\rm ref}$ described below. |
+| `point-jacobi` | Inverts the principal $3\times3$ block of $A_{\rm ref}$ at each periodic master. It retains electric-component coupling at the same master and applies the stored Cholesky factors by triangular substitution. |
+
+For the two loaded choices, the driver sums the represented population
+of each species over owned physical markers in each leaf. It freezes
+those populations at the first solve and uses the initial axial guide
+$B_0\hat z$. With $t_j=s q_j B_0\hat z/m_j$ for species $j$, the
+reference uses the symmetric rotation $(I+t_jt_j^T)/(1+t_j\cdot t_j)$.
+Each pair of local corner basis functions has a mean product given by
+the product of three one-dimensional factors. Each factor is $1/3$ for
+equal endpoints and $1/6$ for opposite endpoints. Applying the hanging
+trace on both indices gives $\overline{\phi_i\phi_k}_\ell$, the mean
+product of the two master basis functions in leaf $\ell$. Its reference
+plasma contribution to the Cartesian block for masters $i,k$ is
+
+$$
+4\pi s^2\sum_j
+W_{\ell j}\frac{q_j^2}{m_j}\,
+\overline{\phi_i\phi_k}_\ell\,
+\frac{I+t_jt_j^T}{1+t_j\cdot t_j}.
+$$
+
+$W_{\ell j}$ is the integrated leaf population. The basis product
+includes cross terms from different fine corners constrained to the same
+master. The curl contribution likewise uses the combined master
+coefficient in each leaf row before taking products. The sum on top of
+$K_{\rm vac}$ defines $A_{\rm ref}$. The C++ Jacobi setup assembles only
+the diagonal or the same-master blocks it will invert. Every physical
+application of $A$ uses the moving marker positions and the full
+magnetized rotation.
+[Reference assembly and local inverses](../../../test/srcFastWave/nodal_point_preconditioner.h)
+
+With the `test/fast-wave-analytic-compact` executable and the example
+`method.in` above in a fresh run directory, the four-step interface
+test runs as follows.
+
+```sh
+mkdir -p PT/plots
+OMP_NUM_THREADS=1 mpiexec -n 4 ./amps --analytic-fast-wave-amr \
+  method.in compact-interface mixed 128 2 4 1200 > run.log 2>&1
+```
+
+The numeric arguments are steps per wave period, signed amplitude
+index, number of steps, and total GMRES column budget per solve. The
+separate uniform analytic build uses `--analytic-fast-wave`. When
+replay data are needed, add `dump_pre_solve = on` in the same block to
+capture the pre-solve fields, RHS and owner-local markers at steps 1
+and 4. It defaults to `off`. Enabling dumps or selecting a value other
+than `archived` produces one `FW_NODAL_PC` record per step with the
+applied arm, Arnoldi columns, actual operator and candidate calls,
+true residual and timings.
+These two keys belong to the analytic fast-wave driver. The shared
+`ecsim_method` parser accepts only `method`, and general application
+input support for preconditioner selection is pending.
+[Build and scorer commands](../../../test/srcFastWave/README.md) · [Shared method parser](field_method_input.h)
+
+The Table target `test_analytic_fast_wave_amr_composite_nodal_preconditioners`
+builds the compact verification executable once and checks the five
+explicit inputs on the four-step slab. It verifies the applied
+preconditioner at every solve, then runs the standard compact wave scorer.
+Set `NODAL_PC_ARMS` on the make command line to run a subset. [Table commands and output](../../../test/srcFastWave/README.md#run-the-table-preconditioner-comparison)
+
+**Bounded cavity and absorbing sphere.** The bounded verification
+executable built with `gc-coupled-amr-norm.input` uses the volume
+inverse by default. Select `volume`, `C-point`, or `C-patch` with
+`AMPS_CAVITY_PC`. The cycles also require
+`AMPS_CAVITY_CYCLE_FILE` to name the matching prebuilt hierarchy.
+For example, run the small central-patch sphere fixture from a fresh
+directory with the bounded executable at `./amps`.
+
+```sh
+mkdir -p PT/plots
+OMP_NUM_THREADS=1 AMPS_CAVITY_BODY=absorb AMPS_NODAL_B_GATHER=affine \
+  AMPS_CAVITY_PC=volume mpiexec -n 4 ./amps --nodal-cavity-central
+```
+
+For either cycle, choose its name in `AMPS_CAVITY_PC` and give the
+corresponding sphere-specific `C-point.bin` or `C-patch.bin` as
+`AMPS_CAVITY_CYCLE_FILE`. The cavity oracle generates these files with
+`--cycles` and `--sphere-cycles`. It also generates separate body-free
+hierarchies. The driver checks the file's mesh ordering, free rows,
+timestep, loading parameters and a deterministic reference action before
+using it. The applied choice is reported in `PC_CAVITY_ARM`. The sphere
+removes particles at contact while the Maxwell field mesh covers the
+whole box. Its electric volume therefore uses physical leaf volumes even
+in the interior. At the conducting outer walls the solver eliminates
+prescribed tangential E, retaining normal E at a wall-face interior.
+[Bounded driver](../../../test/srcGCCenterHalo/nodal_pc_cavity.h) · [Hierarchy generation and run commands](../../../test/srcFastWave/NODAL_PRECONDITIONERS.md#bounded-cavity-and-absorbing-sphere)
+
+Both V-cycles apply one damped sweep, a Galerkin coarse correction and
+one damped post-sweep. With trilinear prolongation $Q$ and smoother $S$,
+the sequence on a residual $r$ is
+
+$$
+\begin{aligned}
+z_0 &= \omega S r,\\
+z_1 &= z_0 + Q(Q^T A_{\rm ref}Q)^{-1}Q^T(r-A_{\rm ref}z_0),\\
+z_2 &= z_1 + \omega S(r-A_{\rm ref}z_1).
+\end{aligned}
+$$
+
+The point cycle solves one principal block per node. The patch cycle
+solves overlapping principal blocks on incident-leaf vertex stars and
+weights restriction and prolongation by the inverse square root of
+the overlap multiplicity. The Python hierarchy builder sets $\omega$
+from a guarded upper bound on the spectral radius of $S A_{\rm ref}$.
+The C++ driver reads sparse reference and smoother rows, prolongation
+and the factored coarse solve. The bounded acceptance checks both the
+ordinary and inverse-volume-weighted residual on the physical system.
+[C++ cycle application](../../../test/srcGCCenterHalo/nodal_cavity_cycle.h)
+
+**Offline comparison arms.** The Python studies apply two damped
+point-block sweeps with a reference residual update between them.
+The separate Schwarz fallback uses overlapping factored subdomains
+and an additive global coarse correction. Run the manufactured study
+with `--fallback` to select the latter. These two arms use the
+offline test harness and have no `.in` keywords. The linked periodic
+and small bounded sphere measurements favoured the electric-volume
+inverse on elapsed time. Target-size bounded and distributed timing
+qualification are pending. [Offline implementation](../../../test/srcFastWave/oracle/nodal_preconditioners.py) · [Verified results and scope](../../../test/srcFastWave/NODAL_PRECONDITIONERS.md#evidence-and-decisions)
+
 ### Boundary topology and selection
 
 The three experimental methods share the host Lapenta2017 mover. Periodic
@@ -1580,3 +1742,26 @@ separate tests.
 [Whole-edge 1-D basis](../../../test/srcFastWave/oracle/whole_edge_reconstruction.py) ·
 [Independent scorer](../../../test/srcFastWave/oracle/score_analytic_wave.py) ·
 [Periodic application and preconditioner](../../../test/srcFastWave/periodic_fields.h)
+
+### Analytic fast wave on the nightly mixed mesh
+
+| Summary family | Make target |
+|---|---|
+| PIC field solver (Edge/face) | `make test_analytic_fast_wave_amr_edge_face` |
+| PIC field solver (Composite nodal) | `make test_analytic_fast_wave_amr_composite_nodal` |
+| PIC field solver (Reconstructed whole edge) | `make test_analytic_fast_wave_amr_whole_edge_reconstructed` |
+
+These entries advance the cold perpendicular fast-wave packet on the
+same fixed periodic 2:1 slab. Each uses four ranks, 45,056 physical
+leaves, eight Gauss sites per species per leaf, and four steps of
+$T/128$. The relative solve target remains $4.5\times10^{-13}$.
+At each probe the independent linear model uses the method's metric,
+particle response, coarse–fine trace and physical field readout.
+The short-window limit is $10^{-4}$ of the incident carrier for each
+physical field component. The archived four-step discrepancies were at
+most $4.24\times10^{-5}$, which includes the difference between a
+linear axial reference and a finite-amplitude 3-D PIC trajectory.
+The linked tests also retain the wave work, particle loading,
+magnetic divergence and periodic cut-flux checks appropriate to
+each discretization. Reflection and transmission are measured on
+full packet flights. [AMR run commands and evidence](../../../test/srcFastWave/README.md#run-the-nightly-amr-wave)

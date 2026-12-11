@@ -1,0 +1,4 @@
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+  preconditioner = volume
+#end ecsim_method

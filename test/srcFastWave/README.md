@@ -1,5 +1,11 @@
 # Fast-wave native regression and performance
 
+The composite-nodal preconditioner study replays the weak and signed interface
+launches on identical particle states. It also runs a loaded PEC cavity and
+an absorbing sphere on one and four ranks. The run guide includes the method
+file, Galerkin hierarchy setup, independent residual tests and the measured
+iteration and elapsed-time results. [Run the preconditioner experiments](NODAL_PRECONDITIONERS.md)
+
 ## Run the nightly analytic wave
 
 From a configured AMPS checkout, run the following targets successively.
@@ -37,9 +43,69 @@ installation. The four-rank launcher can be set with `TESTMPIRUN4`.
 The mesh, equations, reference values and limits are in the
 [ECSIM field-method guide](../../src/pic/ecsim/README.md#analytic-fast-wave-in-the-nightly-report).
 
+## Run the nightly AMR wave
+
+Run the three Table targets successively in a configured checkout with
+an up-to-date generated `Makefile.test`. They share the build tree.
+
+```sh
+make test_analytic_fast_wave_amr_edge_face
+make test_analytic_fast_wave_amr_composite_nodal
+make test_analytic_fast_wave_amr_whole_edge_reconstructed
+```
+
+All three use the `test/fast-wave-analytic-compact` deck and four MPI
+ranks. They start a cold plasma packet in the periodic $256\times8\times8$
+box with the 2:1 slab at $64\le x<128$, then advance four steps of
+`T/128`. The Table checker binds the backend, physical leaf counts,
+electric and magnetic dimensions, and timestep to the run. It checks
+the startup particle moments, particle population, true solver residual
+and wave work. It checks magnetic divergence for the two edge methods
+and periodic cut fluxes for the reconstructed method. The maximum
+six-component probe discrepancy from the method's independent discrete
+prediction must be at most `1e-4` in incident carrier units. The closest
+probe inside the slab is at `x=96`. A full-flight reflection or
+transmission measurement requires the longer development runs below.
+
+Each run directory contains `method.in`, `run.log`, `fw-amr.jsonl` and
+`score.json`. Use the same `FAST_WAVE_PYTHON` and `TESTMPIRUN4` overrides
+as for the uniform tests. [Compact AMR packet comparison](#compact-periodic-amr-packet-comparison)
+
+### Run the Table preconditioner comparison
+
+After regenerating `Makefile.test` from `MakefileTest/Table`, run the
+composite-nodal preconditioner target from the AMPS root.
+
+```sh
+make test_analytic_fast_wave_amr_composite_nodal_preconditioners FAST_WAVE_CXXFLAGS=-std=c++17
+```
+
+The target builds the compact executable once and runs the four-step slab
+separately with the staged `volume`, `vacuum-diagonal`, `scalar-jacobi`,
+`point-jacobi` and `identity` inputs on four ranks. The shared compact
+scorer checks the same physics gates as the default AMR test. The
+preconditioner check also requires an applied-arm record and a positive
+application count equal to the Arnoldi column count on every step.
+
+For a local run of just one or more named choices, pass `NODAL_PC_ARMS`.
+
+```sh
+make test_analytic_fast_wave_amr_composite_nodal_preconditioners \
+  FAST_WAVE_CXXFLAGS=-std=c++17 NODAL_PC_ARMS='volume point-jacobi'
+```
+
+Per-arm receipts and scores are under
+`run_test_analytic_fast_wave_amr_composite_nodal_preconditioners/cases/<arm>/`.
+The receipt records the executable and method-file hashes, the actual
+loaded arm, and the applications at each solve. Use the full target to
+recreate its run directories between invocations. The existing uniform
+and mixed-AMR baseline targets continue to cover their default Fourier
+and volume inverses. [Method inputs and algorithms](../../src/pic/ecsim/README.md#composite-nodal-preconditioning)
+
 ## Fixed periodic refinement wave
 
-The central-box and quarter-period slab are opt-in development fixtures.
+The central-box, original quarter-period slab and full compact packet
+flights are opt-in development fixtures.
 The box uses the existing `test/fast-wave-analytic` deck. The slab uses
 `test/fast-wave-analytic-slab`, whose wider blocks keep the 2:1 patch
 aligned while giving cubic cells. Build each in an isolated configured

@@ -19,10 +19,19 @@ from fw_bloch import EdgeFace, generator, lattice, physical_mode, edge_value, fa
 from score_analytic_wave import continuum
 
 
-def modes(vacuum, amplitude):
+# Default compact-slab launch centre and probe planes (solver length units).
+# compact-interface moves the centre onto the coarse-to-fine face x=64 and
+# reads x=63, 65 and 68 (see FastWaveAnalytic::ParseAMR).
+DEFAULT_CENTRE = -32.
+DEFAULT_PROBES = (32., 96., 192.)
+INTERFACE_CENTRE = 64.
+INTERFACE_PROBES = (63., 65., 68.)
+
+
+def modes(vacuum, amplitude, centre=DEFAULT_CENTRE):
     for m in range(4, 13):
         k = 2*np.pi*m/256
-        b = 2*amplitude*comb(8,m-4)/256*np.exp(1j*k*32)
+        b = 2*amplitude*comb(8,m-4)/256*np.exp(1j*k*(-centre))
         if vacuum:
             yield k, k, b, b*np.array([0, 1, 0]), np.zeros((2,3))
         else:
@@ -38,8 +47,13 @@ def bases(order, points):
 
 
 def history(method, mesh, vacuum, dt, steps, amplitude, fine_response_scale=1., coarse_spacing=None,
-            *, whole_edge_trial=None, audit=None):
-    """Assemble in physical coordinates and solve the linear midpoint step directly."""
+            *, whole_edge_trial=None, audit=None, centre=DEFAULT_CENTRE, probe_planes=DEFAULT_PROBES):
+    """Assemble in physical coordinates and solve the linear midpoint step directly.
+
+    centre and probe_planes select the launch and readout positions. The
+    defaults are the compact-slab values; compact-interface passes
+    INTERFACE_CENTRE and INTERFACE_PROBES.
+    """
     if whole_edge_trial is not None and (method != 'whole-edge' or
             whole_edge_trial not in ('probe', 'metric', 'lift')):
         raise ValueError('unknown whole-edge reconstruction trial')
@@ -126,7 +140,7 @@ def history(method, mesh, vacuum, dt, steps, amplitude, fine_response_scale=1., 
     e=np.zeros(2*size)
     b=np.zeros(size)
     v=np.zeros((2,4*n))
-    launched=list(modes(vacuum,amplitude))
+    launched=list(modes(vacuum,amplitude,centre))
     for k,w,bk,ek,vk in launched:
         def wave(x, phasor):
             return np.real(np.exp(1j*k*x)*phasor)
@@ -159,12 +173,15 @@ def history(method, mesh, vacuum, dt, steps, amplitude, fine_response_scale=1., 
             operator+=4*np.pi*N0*half**2*q*q/m*(H.T@W2@rot@H)
     lu=splu(operator.tocsc())
 
-    probes=np.array([32.,96.,192.])
+    probes=np.array(probe_planes,dtype=float)
     leaf=np.searchsorted(x,probes,side='right')-1
     N,I=bases(degree,(probes-x[leaf])/h[leaf])
     if nodal:
-        # The three planes are well inside uniform corridors. Their
+        # Every probe plane has equal-size cells on both sides (the
+        # default planes and x=63, 65, 68 of compact-interface). Their
         # nodal reconstruction averages the centres either side.
+        if np.any(probes != x[leaf]) or np.any(h[leaf] != h[(leaf-1)%n]):
+            raise ValueError('nodal probe requires a node between equal cells')
         Bobs=lambda y: (y[(leaf-1)%n]+y[leaf])/2
         Ex=lambda y: np.sum(N*y[node[leaf]],axis=1)
     else:
@@ -178,7 +195,7 @@ def history(method, mesh, vacuum, dt, steps, amplitude, fine_response_scale=1., 
         _, sample_integral = reconstruction.maps([0.])
         probe_rows = sample_integral[leaf]
         Bobs = Ex = lambda y: probe_rows @ y
-    result=np.zeros((steps+1,3,6))
+    result=np.zeros((steps+1,len(probes),6))
     residual=0.
     for j in range(steps+1):
         result[j,:,0]=Ex(e[:size])
@@ -276,11 +293,11 @@ def calibration(method, h, vacuum, dt):
     return np.array(frequency),k,np.array(impedance)
 
 
-def continuum_history(vacuum, dt, steps, amplitude):
+def continuum_history(vacuum, dt, steps, amplitude, centre=DEFAULT_CENTRE, probe_planes=DEFAULT_PROBES):
     t=dt*np.arange(steps+1)
-    result=np.zeros((len(t),3,6))
-    for k,w,b,e,_ in modes(vacuum,amplitude):
-        ph=np.exp(1j*(k*np.array([32.,96.,192.])[None,:]-w*t[:,None]))
+    result=np.zeros((len(t),len(probe_planes),6))
+    for k,w,b,e,_ in modes(vacuum,amplitude,centre):
+        ph=np.exp(1j*(k*np.array(probe_planes,dtype=float)[None,:]-w*t[:,None]))
         result[:,:,:3]+=(ph[:,:,None]*e).real
         result[:,:,5]+=(ph*b).real
     return result

@@ -72,8 +72,15 @@ inline void Parse(char** argv) {
 inline bool amr=false, refined=false, packet=false, vacuum=false, coarseImage=false, reverse=false;
 inline int solveBudget=240;
 inline bool compactPacket=false;
+// compact-interface: the compact slab fixture with the packet centred on
+// the coarse-to-fine face x=64, for a short (nightly) window that already
+// carries the full wave across the 2:1 interface.
+inline bool interfaceLaunch=false;
 inline double packetCentre=-128.;
 inline int packetCentreMode=32,packetEnvelopePower=20;
+// x positions (solver length units) of the three packet probes; y and z
+// stay at 3/8 of the transverse periods. Used only for packet geometries.
+inline Shape probePlanes{};
 inline std::FILE* diagnostics=nullptr;
 inline Shape patchLo{},patchHi{};
 struct Mode {
@@ -86,12 +93,13 @@ inline std::vector<Mode> modes;
 inline void ParseAMR(int argc,char** argv) {
   const std::string_view geometry=argv[3], mesh=argv[4];
   Require(geometry=="box" || geometry=="box-reverse" || geometry=="slab" || geometry=="vacuum" ||
-          geometry=="compact-slab" || geometry=="compact-vacuum",
-          "AMR wave: expected box, box-reverse, slab or vacuum");
+          geometry=="compact-slab" || geometry=="compact-vacuum" || geometry=="compact-interface",
+          "AMR wave: expected box, box-reverse, slab, vacuum, compact-slab, compact-vacuum or compact-interface");
   Require(mesh=="mixed" || mesh=="coarse" || mesh=="fine" || mesh=="bad-image" || mesh=="mixed-fine",
           "AMR wave: invalid mesh choice");
   reverse=geometry=="box-reverse";
-  compactPacket=geometry=="compact-slab" || geometry=="compact-vacuum";
+  interfaceLaunch=geometry=="compact-interface";
+  compactPacket=geometry=="compact-slab" || geometry=="compact-vacuum" || interfaceLaunch;
   packet=geometry=="slab" || geometry=="vacuum" || compactPacket;
   vacuum=geometry=="vacuum" || geometry=="compact-vacuum";
   coarseImage=mesh=="bad-image";
@@ -115,6 +123,18 @@ inline void ParseAMR(int argc,char** argv) {
     packetCentre=-32.;
     packetCentreMode=8;
     packetEnvelopePower=8;
+  }
+  // Default probes at 1/8, 3/8 and 3/4 of the axial period (32, 96, 192
+  // in the compact box). The interface launch moves the cos^8 envelope
+  // peak onto x=64, so its field there is 1 instead of 4.6e-4 of the
+  // peak, and reads the coarse node x=63 and the fine nodes x=65 and 68.
+  // Each probe has equal-size cells on both sides, so every method's
+  // point readout is unambiguous; all three are whole-edge left faces.
+  probePlanes={.125*periods[0],.375*periods[0],.75*periods[0]};
+  if (interfaceLaunch) {
+    Require(blockCells==std::array<int,3>{64,2,2},"AMR wave: compact-interface needs the compact deck");
+    packetCentre=64.;
+    probePlanes={63.,65.,68.};
   }
   perPeriod=Integer(argv[5],32,512);
   Require(perPeriod==128 || perPeriod==256 || perPeriod==512 ||

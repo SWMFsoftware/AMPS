@@ -1,0 +1,4 @@
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+  preconditioner = scalar-jacobi
+#end ecsim_method
