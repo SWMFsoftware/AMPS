@@ -2,6 +2,57 @@
 
 Last updated 2026-12-11 (America/Chicago)
 
+## Faster source initialization: A1–A4 implemented (2026-12-11)
+
+Plan: `doc/initialization-acceleration-plan.md`. Report and all runs:
+`test_output/srcMars/init-acceleration-20261211/REPORT.md`. Uncommitted, on
+top of 919e846.
+
+* **Changed.**
+  * A1: new `AtmospherePoint.h`. Rates in `C/Carbon.cpp`,
+    `C/Recombination.cpp`, `O/Oxygen.cpp` and `BackgroundAtmosphere.cpp`
+    take a point.
+  * A2: `MTGCM.h` (`Locate`, `Interpolate(Location)`, exact lower-node fast
+    path).
+  * A3: new `SourceBalance.cpp`, plus `Mars.cpp` (`IntegrateCellSource`),
+    `SourceCache.cpp`, `main.cpp`, `makefile`, `Mars.h`.
+  * A4: `startup_maps = first-layer` in `Runtime.cpp` and `C/Carbon.cpp`,
+    used by `MakefileTest/Table` and `test/run_merged_regression.py`.
+  * New key `source_balance = cyclic | off` (optional).
+  * READMEs updated.
+* **New tests.**
+  * `test/check_interpolation_equivalence.cpp`: V1, against the verbatim
+    919e846 `Interpolate`.
+  * `test/compare_source_payloads.py`: V2/V5, per-cell rows from two
+    source caches.
+* **Builds.** New C `059d879e…`, new O `ca6ca775…`; old (919e846) C
+  `d85edf3c…`, O `9cc1ef56…`.
+* **Verification, all PASS.**
+  * **V1:** 6 Hot C atmospheres + PERMAX2 × 2 radii, 8.5·10⁹ comparisons,
+    0 differences.
+  * **V2:** every cell bitwise equal to the old build: the six C/O cases at
+    np4, COpDR at np8.
+  * **V3:** frozen-reference replays: the six cases at np4; EID1561 and
+    Hot O at np8.
+  * **V5:** `source_balance = off`; np1, np2 and np8 against old np4.
+  * **V6:** the first-layer map is byte-equal to the old map's first 90,002
+    lines.
+* **Speed, paired old/new runs on disjoint cores, whole run.**
+  * COpDR np8: −34 % (2244 s → 1481 s).
+  * PDCO₂: −33 %.
+  * EID1561 / EID1657: −21 % / −22 %.
+  * Hot O: −17 %.
+  * PDCO: −3 %; PICO: −4 %.
+  * One repetition each, under other load.
+* **Limitation.** The photon cases are limited by the above-grid `exp`
+  extrapolation in the bounds scan, which A2 cannot shortcut exactly.
+  Further gains need Track B (B1/B2), which changes results and needs
+  approval. B3 (interpolation weights) remains a science decision.
+* **Nightly Mars entries:** all Hot O and Hot C entries pass with the new
+  build (COpDR: input check). Mars-ions was not run; it builds
+  `srcMars-ions`, which uses none of the changed files.
+* **Commands:** see REPORT.md.
+
 ## Hot C model library; staging removed (2026-12-11)
 
 The Hot C build no longer needs `stage_handoff.py`. All five reactions are

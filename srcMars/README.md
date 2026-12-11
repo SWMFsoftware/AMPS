@@ -85,7 +85,9 @@ No other preparation is needed: there is no staging step before the build.
 | `Runtime.h`, `Runtime.cpp` | Runtime input: command line, `.in` parsing and checking, case resolution, dataset and table resolution with SHA-256 checks, resolved-input digest. Fills `ReplaySettings` (`newMars::Settings()`). |
 | `Mars.h`, `Mars.cpp` | Application glue: background atmosphere fields (`O`, `CO2`, `CO`, `N2`, `O2p`, `E`, `Te`, `Ti`, `Tn`, winds, `COp`), `ReadMTGCM()`, `Init_AfterParser()`, cell source integration `SpeciesProductionRateCaluclation()`, local time step, gravity, the injection wrapper `HotAtomProduction_wrapper()`, sampling and output. |
 | `BackgroundAtmosphere.cpp` | AMPS background-atmosphere callbacks: neutral densities by background index, collision cross sections and majorants, scattering angles, thermalization. Dispatches to `Carbon::` for a C projectile. |
-| `SourceCache.cpp` | Optional cache of the initialized cell source rates and bounds (`--source-cache`). |
+| `SourceCache.cpp` | Optional cache of the initialized cell source rates and bounds (`--source-cache`); also the restore path for rows computed by `SourceBalance.cpp`. |
+| `SourceBalance.cpp` | Cost-balanced cell source integration over all ranks (`source_balance`, §3 step 5). |
+| `AtmospherePoint.h` | `cAtmospherePoint`: one sample position whose coordinates, grid cell and field values are computed once and shared by every lookup there; bitwise equal to separate `Interpolate` calls. |
 | `RateCoefficient.h/.cpp` | Library of recombination rate coefficients α(Tₑ) (Mehr, Hodges, Peverall for O₂⁺; Rosen, Cloutier, Mitchell for CO⁺) and user-defined laws; see [doc/recombination-rate-coefficients.md](doc/recombination-rate-coefficients.md). |
 | `O/Oxygen.cpp` | Hot O source: O₂⁺ + e → O + O. Rate, paired-particle injection `HotOProduction()`, recoil energies. |
 | `C/Carbon.h/.cpp` | Hot C model library: reaction registry, `Prepare()`/`Initialize()`, source rate `Rate()`, product velocity `Velocity()`, collision dispatch, injection `HotCProduction()`. |
@@ -96,7 +98,7 @@ No other preparation is needed: there is no staging step before the build.
 | `C/CollisionCO.h` | C–O elastic scattering (Bop & Gacesa), from the handoff. |
 | `C/CollisionCCO2.h` | C–CO₂ elastic scattering, from the handoff. |
 | `C/tools/import_hotc_handoff.py` | One-time converter of the handoff headers into runtime tables (§7). |
-| `MTGCM.h`, `m-gitm.h` | Readers and interpolators for the MTGCM/M-GITM atmosphere files (`cDataSetMTGCM`, `cDataSetMGITM`). |
+| `MTGCM.h`, `m-gitm.h` | Readers and interpolators for the MTGCM/M-GITM atmosphere files (`cDataSetMTGCM`, `cDataSetMGITM`). Inside the grid the lookup returns the sample of the grid node below the point: its interpolation weights are zero, as in the historical AMPS code (also in `srcVenus`, `srcExo`). |
 | `MarsBackgroundAtmosphereFox.*`, `EnergyGridFox.h` | Fox analytic atmosphere (alternative to M-GITM; not used by the tests). |
 | `DifferentialCrossSection*.h`, `ForwardScatteringCrossSection.h`, `Kharchenko-2000-fig-3.h`, `NewOCO2-2.5eV-v03.h`, `O/collisions/` | O–O and O–CO₂ cross sections used by hot O. |
 | `Mars.dfn` | Application macros (`_MARS_BACKGROUND_ATMOSPHERE_MODEL_`, escape counting, …). |
@@ -129,13 +131,20 @@ previous ones prepared.
    `ReadMTGCM()` loads the atmosphere fields the run needs. The O–O and
    O–CO₂ cross sections are prepared, and `Carbon::Initialize()` loads the
    C–O and C–CO₂ tables and builds the samplers.
-5. **Cell source integration** (`SpeciesProductionRateCaluclation`,
-   `Mars.cpp`). For every cell the source rate (`Carbon::Rate` or
+5. **Cell source integration** (`IntegrateCellSource`, `Mars.cpp`). For
+   every cell the source rate (`Carbon::Rate` or
    `ProductionRateCaluclation_HotO`) is integrated with Gauss–Legendre
    quadrature of increasing order until two orders agree to 1 %. Then a
    (n+1)³ point scan records the rate maximum, used to accept or reject birth
    positions, and the background-density extrema. This is the most expensive
-   startup phase. `--source-cache` stores its result.
+   startup phase. With `source_balance = cyclic` (the default)
+   `SourceBalance::Run()` integrates the cells of all ranks cooperatively in
+   chunks of 32 dealt out in turn, then returns each rank its rows; the core
+   restores them through the source-cache path. The rows are bitwise the
+   same as with `off`, where each rank integrates its own cells; ranks with
+   different numerics (mixed nodes) fall back to `off`. The log reports
+   `Mars source initialization: MIN to MAX s per rank`. `--source-cache`
+   stores the result.
 6. **Time steps and weights.** The local time step uses the species' maximum
    product speed (`Carbon::MaximumSpeed()`, or the O recoil speed), and the
    particle weight uses `maxReferenceInjectedParticleNumber`.
@@ -192,7 +201,8 @@ ignored.
 #begin application: mars
   active_species = C            O or C (one per run)
   data_root = model-data-path   relative file names resolve against -model-data-path
-  startup_maps = off            optional diagnostic maps
+  startup_maps = off            off, on, or first-layer (PDCO2 map: 135 km layer only)
+  source_balance = cyclic       optional: cyclic (default) or off (§3 step 5)
   #begin species: C
     loss_model = off
     collision_o = C-O-BopGacesa       ! species-level keys are inherited by
@@ -234,7 +244,16 @@ block or override `collision_o`.
 | `rate_model` | recombination only | Rate-coefficient law, from the library or a `rate_coefficient` block. |
 | `collision_o`, `collision_co2` | yes | Names of the C–O and C–CO₂ cross-section tables. |
 | `loss_model` | yes | `off` for C. |
-| `diagnostic_atmosphere` | PDCO₂ with `startup_maps = on` | Dataset for the historical map. |
+| `diagnostic_atmosphere` | PDCO₂ with `startup_maps = on` or `first-layer` | Dataset for the historical map. |
+
+**The PDCO₂ startup map.** With `startup_maps = on`, PDCO₂ writes
+`interpolation.dat` on rank 0 before the mesh is built: 500 layers of
+300 × 300 points from 135 km to 1382.5 km (2.5 GB, about 90 s). The value is
+the CO₂ density of `diagnostic_atmosphere` times a fixed 7.71·10⁻⁷ s⁻¹ from
+the handoff, without shadow or altitude cutoff, so it is not the model
+source. Its header declares one 300 × 300 zone. `first-layer` writes only
+that first layer (90,002 lines), which holds the three points the nightly
+check reads.
 
 **What is recorded.** `mars.resolved.in` and the configuration SHA-256 in
 the log contain the environment and the resolved case, including only the
@@ -714,6 +733,8 @@ tracked species is selected with compile-time indices (`_O_SPEC_`,
 | Input check | `mpirun -np 1 ./amps -i DECK -case NAME --check-input` | Keys, tables, hashes and references resolve. |
 | Rate coefficients | `python3 -B srcMars/test/rate_coefficients/check_rate_coefficients.py` | Library and user laws against independent values. |
 | Regression replay | `python3 -B srcMars/test/run_merged_regression.py CASE ./amps OUTDIR --ranks 4` | 100-step replay compared with the frozen reference by `DiffNum.pl`. An empty diff is PASS. |
+| Interpolation equivalence | `mpicxx -O3 -std=c++17 -IsrcMars -Isrc/general srcMars/test/check_interpolation_equivalence.cpp src/general/specfunc.cpp -o check_interp`, then `./check_interp RESULT.json hotc:FILE permax2:FILE` | The atmosphere lookups (`Interpolate`, `cAtmospherePoint`) are bitwise equal to the pre-2026-12-11 `Interpolate`, kept verbatim in the test, on every node, cell centre and one-ulp neighbour of the grid and 10⁷ random points. |
+| Cell source payload | Run both builds with `--source-cache DIR`, then `python3 -B srcMars/test/compare_source_payloads.py OLD_DIR NEW_DIR RESULT.json` | Every cell's integrated rate and bounds are bitwise equal (`--any-rank-count` for runs at different rank counts). |
 | Nightly | `MakefileTest/Table`, entries `test/Mars-HotC-*` and `test/Mars-Hot-Oxygen` | The same comparisons in the nightly system. |
 
 Rules:
@@ -737,6 +758,7 @@ Rules:
 * Only the six frozen combinations have references; every other library
   element is available without a reference.
 * The C–CO₂ cross sections have no stated unit in the handoff (§6.3).
-* Source initialization dominates the runtime of the C cases: about 2 min
-  for PDCO and about 70 min for COpDR on 4 ranks. The profiling report is in
-  `test_output/srcMars/hot-oc-runtime-profile-20261211/`.
+* Source initialization dominates the runtime of the C cases. The profile
+  is in `test_output/srcMars/hot-oc-runtime-profile-20261211/`, the
+  acceleration plan in `doc/initialization-acceleration-plan.md`, and its
+  measured effect in `test_output/srcMars/init-acceleration-20261211/`.

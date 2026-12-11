@@ -40,9 +40,10 @@ def inputs(case, directory):
     # Anchor the staged deck to the verified checkout so it can also run
     # from an evidence directory outside the source tree.
     root = (TEST_INPUT / f"{template}.in").read_text().replace("data_root = checkout", f"data_root = {ROOT}")
-    # The existing PDCO2 comparison includes three probes from this historical map.
+    # The existing PDCO2 comparison includes three probes from the first
+    # layer of this historical map; first-layer writes only that layer.
     if case == "pdco2":
-        root = root.replace("startup_maps = off", "startup_maps = on")
+        root = root.replace("startup_maps = off", "startup_maps = first-layer")
     deck = config / "mars.in"
     deck.write_text(root)
     return deck, radius, {str(path): digest for path, digest in forcing.items()}

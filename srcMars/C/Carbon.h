@@ -7,6 +7,8 @@
 // srcMars/README.md. Nothing about the choice is fixed at build time.
 #include <string>
 
+class cAtmospherePoint; // AtmospherePoint.h
+
 namespace newMars::Carbon {
 // Source reactions. The string names are the values of `reaction` in the
 // runtime input; Reactions() lists them with the data each one requires.
@@ -38,11 +40,15 @@ void Prepare();     // Load the selected source tables; before callbacks are reg
 void Initialize();  // Load collision tables and build samplers; after the atmosphere.
 void StartupMap();  // Optional historical PDCO2 diagnostic map (startup_maps = on).
 double Rate(double* x); // C atoms m^-3 s^-1 at body-centred x in m.
+// The same rate, sharing the position's coordinates and field values with
+// other lookups at that point (bitwise equal to Rate(point.x)).
+double Rate(cAtmospherePoint& point);
 // The background registry index, or -1 when the source uses another model.
 int PhotonParentSpecies();
 // Evaluate a photon source at x using a parent density already in m^-3.
 double PhotonRateFromParentDensity(const double* x,double density);
 double RecombinationRate(double* x);
+double RecombinationRate(cAtmospherePoint& point);
 void Velocity(double* x, double* velocity);
 double MaximumSpeed(); // Legacy source limit for local time steps, in m/s.
 int ReferenceInjectionParticleNumber(); // Normalization used in the frozen handoff runs.

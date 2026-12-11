@@ -281,7 +281,7 @@ bool LoadSettings(int argc, char** argv) {
     Is(shell, "target_cell_size_m", "200000");
     Is(shell, "background_cell_size_body_radii", "10");
     const auto& app = Child(doc.root, "application", "mars");
-    RequireKeys(app, {"active_species", "data_root", "startup_maps"}, {"species", "environment"});
+    RequireKeys(app, {"active_species", "data_root", "startup_maps", "source_balance"}, {"species", "environment"});
     const auto active = Value(app, "active_species");
     if (active != "O" && active != "C")
         throw std::runtime_error("Physical joint Mars runs require a qualified environment and transport gates");
@@ -308,9 +308,20 @@ bool LoadSettings(int argc, char** argv) {
     settings.latitude = Number(environment, "subsolar_latitude_deg");
     settings.longitude = Number(environment, "subsolar_longitude_deg");
     if (settings.partnerTemperature != 179.0) throw std::runtime_error("Replay requires the 179 K collision bath");
+    // startup_maps: off; on (full historical maps); first-layer (the same
+    // maps, with the PDCO2 map limited to its first altitude layer, 135 km).
     const auto diagnostics = Value(app, "startup_maps");
-    if (diagnostics != "on" && diagnostics != "off") throw std::runtime_error("startup_maps must be on or off");
-    settings.startupMaps = diagnostics == "on";
+    if (diagnostics != "on" && diagnostics != "off" && diagnostics != "first-layer")
+        throw std::runtime_error("startup_maps must be on, off or first-layer");
+    settings.startupMaps = diagnostics != "off";
+    settings.startupMapLayers = diagnostics == "first-layer" ? 1 : 500;
+    // source_balance (optional, default cyclic): distribute the initial cell
+    // source integration over all ranks (SourceBalance.cpp); off keeps the
+    // owner-computes path. Both give bitwise-equal cell sources.
+    const auto* balance = app.Find("source_balance");
+    if (balance && balance->value != "cyclic" && balance->value != "off")
+        throw std::runtime_error(balance->where.Prefix() + "source_balance must be cyclic or off");
+    settings.sourceBalance = !balance || balance->value == "cyclic";
     settings.diagnostics = _PIC_NIGHTLY_TEST_MODE_ == _PIC_MODE_ON_;
 
     std::string dataset;

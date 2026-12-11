@@ -15,12 +15,20 @@ float newMars::HotOxygen::KineticEnergy=0.0f;
 // is the legacy expression and order of operations. A NaN electron
 // temperature keeps the legacy zero rate.
 double newMars::ProductionRateCaluclation_HotO(double *x) {
+    cAtmospherePoint point(x);
+    return ProductionRateCaluclation_HotO(point);
+}
+
+// point.Value(field) is bitwise equal to field.Interpolate(x); the position
+// is converted once for the three fields instead of once per field.
+double newMars::ProductionRateCaluclation_HotO(cAtmospherePoint& point) {
+    double* x=point.x;
     double production_rate=0.0;
     if (x[0]*x[0]+x[1]*x[1]+x[2]*x[2]<pow(O.PlanetRadius+O.minAltitude,2)) return 0.0;
 
-    const double electronTemperature=Te.Interpolate(x);
+    const double electronTemperature=point.Value(Te);
     if (std::isnan(electronTemperature)) return 0.0;
-    production_rate=Settings().recombination.Evaluate(electronTemperature)*(O2p.Interpolate(x)/1.0e6)*(E.Interpolate(x)/1.0e6);
+    production_rate=Settings().recombination.Evaluate(electronTemperature)*(point.Value(O2p)/1.0e6)*(point.Value(E)/1.0e6);
 
     return production_rate*1.0e6;
 

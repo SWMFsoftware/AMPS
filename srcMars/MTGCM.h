@@ -13,6 +13,7 @@
 #include <cstring>
 #include <list>
 #include <math.h>
+#include <cmath>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -52,6 +53,62 @@ class cDataSetMTGCM {
   std::vector<VerticalScale> upperScaleHeights;
   int cachedInterpolationMode = _MTGCM_INTERPOLATION_MODE_UNDEFINED_;
 
+  // Direct view of the samples, set by PrepareFastLookup() only when every
+  // DataBuffer[iAlt][iLat] row starts at base+(iAlt*nLat+iLat)*nLon, i.e. the
+  // pointer tables describe one contiguous [alt][lat][lon] block. Fixtures that
+  // assign DataBuffer by hand keep flatData==nullptr and the legacy lookups.
+  const double* flatData = nullptr;
+  // True when every sample is finite and none is -0.0. Inside the grid the
+  // legacy formula then returns the lower-node sample bit for bit (see
+  // InGridValue), so that sample can be returned directly.
+  bool lowerNodeExact = false;
+
+  // The verbatim pre-2026-12-11 Interpolate() used as the equivalence oracle
+  // by srcMars/test/check_interpolation_equivalence.cpp. Not used in runs.
+  friend class cMTGCMInterpolationOracle;
+
+  void PrepareFastLookup() {
+    flatData=nullptr;
+    lowerNodeExact=false;
+    if (DataBuffer==NULL || nAltitudePoints<=0 || nLatitudePoints<=0 || nLongitudePoints<=0) return;
+    const double* base=DataBuffer[0][0];
+    for (long int a=0;a<nAltitudePoints;++a) for (long int b=0;b<nLatitudePoints;++b)
+      if (DataBuffer[a][b]!=base+(a*nLatitudePoints+b)*nLongitudePoints) return;
+    flatData=base;
+    lowerNodeExact=true;
+    const long int count=nAltitudePoints*nLatitudePoints*nLongitudePoints;
+    for (long int i=0;i<count;++i)
+      if (!std::isfinite(base[i]) || (base[i]==0.0 && std::signbit(base[i]))) {
+        lowerNodeExact=false;
+        break;
+      }
+  }
+
+  // Sample at an in-grid node with the legacy arithmetic. Interpolate()
+  // zeroes all three weights inside the grid (historical AMPS behaviour,
+  // shared with srcVenus and srcExo), so this is 1*D000 plus seven 0*D
+  // products. For finite samples and D000 != -0.0 that sum is D000 exactly.
+  double InGridValue(int iAlt,int iLat,int iLon) const {
+    if (flatData && lowerNodeExact)
+      return flatData[(iAlt*nLatitudePoints+iLat)*nLongitudePoints+iLon];
+    const double cAlt=0.0,cLon=0.0,cLat=0.0;
+    return (1.0-cAlt)*((1.0-cLon)*(1.0-cLat)*DataBuffer[iAlt][iLat][iLon]+cLon*(1.0-cLat)*DataBuffer[iAlt][iLat][iLon+1]+(1.0-cLon)*cLat*DataBuffer[iAlt][iLat+1][iLon]+cLon*cLat*DataBuffer[iAlt][iLat+1][iLon+1]) +
+           cAlt*((1.0-cLon)*(1.0-cLat)*DataBuffer[iAlt+1][iLat][iLon]+cLon*(1.0-cLat)*DataBuffer[iAlt+1][iLat][iLon+1]+(1.0-cLon)*cLat*DataBuffer[iAlt+1][iLat+1][iLon]+cLon*cLat*DataBuffer[iAlt+1][iLat+1][iLon+1]);
+  }
+
+  // True when a corner of the upper layer holds a fill value (legacy test).
+  bool UpperCornerUndefined(int iAlt,int iLat,int iLon) const {
+    if (flatData) {
+      const double* corner=flatData+((iAlt+1)*nLatitudePoints+iLat)*nLongitudePoints+iLon;
+      for (int i=0;i<2;i++) for (int j=0;j<2;j++)
+        if (corner[i*nLongitudePoints+j]>_TGCM_VALID_VALUE_LIMIT_) return true;
+      return false;
+    }
+    bool undefined=false;
+    for (int i=0;i<2;i++) for (int j=0;j<2;j++) if (DataBuffer[iAlt+1][iLat+i][iLon+j]>_TGCM_VALID_VALUE_LIMIT_) undefined=true;
+    return undefined;
+  }
+
   VerticalScale FindVerticalScale(int iAlt, int iLat, int iLon) const {
     double slope;
     bool rejectedNegativeSlope = false;
@@ -76,6 +133,9 @@ class cDataSetMTGCM {
 
 protected:
   void PrepareUpperScaleHeights() {
+    // Both readers call this once the samples are loaded. Bind the direct
+    // lookup first: it applies to every interpolation mode.
+    PrepareFastLookup();
     upperScaleHeights.clear();
     cachedInterpolationMode=OutsideDomainInterpolationMode;
     if (nAltitudePoints<=0 ||
@@ -347,26 +407,53 @@ public:
   // Retain the Cartesian entry point for callers interpolating one field.
   double Interpolate(double* x) { return Interpolate(CoordinatesAt(x,RadiusAt(x))); }
 
-  double Interpolate(const SphericalPoint& point) {
+  double Interpolate(const SphericalPoint& point) { return Interpolate(Locate(point)); }
+
+  // Grid cell of a point. The indices and the horizontal fractions use the
+  // legacy arithmetic of Interpolate(), so one Location serves every field
+  // whose axes are equal (SameAxes): fields read from one file share it.
+  // radius in m; iAlt is not yet limited to the top layer; iLat and iLon are
+  // clamped to the grid as before. The vertical fraction is not kept: the
+  // in-grid lookup zeroes it and the above-grid branch does not use it.
+  struct Location {
+    double radius;
+    int iAlt,iLat,iLon;
+    double cLon,cLat;
+  };
+
+  Location Locate(const SphericalPoint& point) const {
     const double r=point.radius,Lon=point.longitude,Lat=point.latitude;
+    Location l;
+    l.radius=r;
+    l.iAlt=(int)((r-PlanetRadius-minAltitude)/dAltitude);
+    l.iLon=(int)((Lon-lonMin)/dLon);
+    l.iLat=(int)((Lat-latMin)/dLat);
+
+    l.cLon=(Lon-lonMin)/dLon-l.iLon;
+    l.cLat=(Lat-latMin)/dLat-l.iLat;
+
+    if (l.iLat<0) l.iLat=0,l.cLat=0.0;
+    if (l.iLat>=nLatitudePoints-1) l.iLat=nLatitudePoints-2,l.cLat=1.0;
+
+    if (l.iLon<0) l.iLon=0,l.cLon=0.0;
+    if (l.iLon>=nLongitudePoints-1) l.iLon=nLongitudePoints-2,l.cLon=1.0;
+    return l;
+  }
+
+  // Bitwise-equal axes, so that Locate() gives the same result for both.
+  bool SameAxes(const cDataSetMTGCM& other) const {
+    return PlanetRadius==other.PlanetRadius && minAltitude==other.minAltitude &&
+           dAltitude==other.dAltitude && lonMin==other.lonMin && dLon==other.dLon &&
+           latMin==other.latMin && dLat==other.dLat && nAltitudePoints==other.nAltitudePoints &&
+           nLatitudePoints==other.nLatitudePoints && nLongitudePoints==other.nLongitudePoints;
+  }
+
+  double Interpolate(const Location& location) {
+    const double r=location.radius,cLon=location.cLon,cLat=location.cLat;
+    const int iLat=location.iLat,iLon=location.iLon;
+    int iAlt=location.iAlt;
     double res;
-    int iAlt,iLon,iLat;
     bool AboveDomainLimit=false;
-    double cAlt,cLon,cLat;
-
-    iAlt=(int)((r-PlanetRadius-minAltitude)/dAltitude);
-    iLon=(int)((Lon-lonMin)/dLon);
-    iLat=(int)((Lat-latMin)/dLat);
-
-    cAlt=(r-PlanetRadius-minAltitude)/dAltitude-iAlt;
-    cLon=(Lon-lonMin)/dLon-iLon;
-    cLat=(Lat-latMin)/dLat-iLat;
-
-    if (iLat<0) iLat=0,cLat=0.0;
-    if (iLat>=nLatitudePoints-1) iLat=nLatitudePoints-2,cLat=1.0;
-
-    if (iLon<0) iLon=0,cLon=0.0;
-    if (iLon>=nLongitudePoints-1) iLon=nLongitudePoints-2,cLon=1.0;
 
     if (iAlt<0) {
       if (ExeptionHandlerMode==_MTGCM_INTERPOLATION_EXEPTION_HANDLING_MODE__RETURN_ZERO_) return 0.0;
@@ -374,21 +461,11 @@ public:
     }
 
     if (iAlt>=nAltitudePoints-1) AboveDomainLimit=true,iAlt=nAltitudePoints-1;
-    else {
-      for (int i=0;i<2;i++) for (int j=0;j<2;j++) if (DataBuffer[iAlt+1][iLat+i][iLon+j]>_TGCM_VALID_VALUE_LIMIT_) AboveDomainLimit=true;
-    }
-
+    else AboveDomainLimit=UpperCornerUndefined(iAlt,iLat,iLon);
 
     if (AboveDomainLimit==false) {
-      //!!!!! Linear interpolation with the altitude, Latitude and Longitude
-
-
-cAlt=0.0,cLon=0.0,cLat=0.0;
-
-
-      res=(1.0-cAlt)*((1.0-cLon)*(1.0-cLat)*DataBuffer[iAlt][iLat][iLon]+cLon*(1.0-cLat)*DataBuffer[iAlt][iLat][iLon+1]+(1.0-cLon)*cLat*DataBuffer[iAlt][iLat+1][iLon]+cLon*cLat*DataBuffer[iAlt][iLat+1][iLon+1]) +
-          cAlt*((1.0-cLon)*(1.0-cLat)*DataBuffer[iAlt+1][iLat][iLon]+cLon*(1.0-cLat)*DataBuffer[iAlt+1][iLat][iLon+1]+(1.0-cLon)*cLat*DataBuffer[iAlt+1][iLat+1][iLon]+cLon*cLat*DataBuffer[iAlt+1][iLat+1][iLon+1]);
-
+      // Historical lookup: all three weights are zero inside the grid.
+      res=InGridValue(iAlt,iLat,iLon);
     }
     else { //the point is above the domain - use case dependent vertical interpolation
       int i,j,iAltInit=iAlt;
@@ -436,9 +513,6 @@ cAlt=0.0,cLon=0.0,cLat=0.0;
       }
 
     }
-//	double testrand=rnd();
-//	printf("%i",testrand);
-  //        exit(__LINE__,__FILE__,"test");
     return res;
   }
 

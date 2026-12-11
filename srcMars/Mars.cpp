@@ -309,12 +309,7 @@ void newMars::ProductionRateCaluclation(bool *InjectionFlag,double *Rate, int iC
 
 
 void newMars::SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,double &Rate, int iCellIndex,int jCellIndex,int kCellIndex,PIC::Mesh::cDataCenterNode *cell, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node) {
-  double xCenter[3]={0.0,0.0,0.0},dx[3]={0.0,0.0,0.0},xmin[3],xmax[3];
-  int iLevel,i,LastLevel=0;
-  double LastResult=0.0,res;
-
-  const int iLevelMax=spec==_C_SPEC_ ? 100 : 10;
-
+  double xCenter[3]={0.0,0.0,0.0},dx[3]={0.0,0.0,0.0};
 
   if (node==NULL || !Active(spec)) {
     InjectionFlag=false;
@@ -322,25 +317,61 @@ void newMars::SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,doub
     return;
   }
 
-
   cell->GetX(xCenter);
 
   dx[0]=(node->xmax[0]-node->xmin[0])/_BLOCK_CELLS_X_;
   dx[1]=(node->xmax[1]-node->xmin[1])/_BLOCK_CELLS_Y_;
   dx[2]=(node->xmax[2]-node->xmin[2])/_BLOCK_CELLS_Z_;
 
+  const int bspecMax=PIC::MolecularCollisions::BackgroundAtmosphere::GetTotalNumberBackgroundSpecies();
+  std::vector<double> row(CellSourceRowSize());
+  IntegrateCellSource(spec,xCenter,dx,row.data());
+
+  // Store the bounds where the birth and collision samplers read them.
+  auto* data=cell->GetAssociatedDataBufferPointer();
+  ((double*)(maxLocalCellOxigenProductionRateOffset+data))[spec]=row[1];
+  ((double*)(minLocalCellOxigenProductionRateOffset+data))[spec]=row[2];
+  for (int bspec=0;bspec<bspecMax;bspec++) {
+    ((double*)(maxLocalBackdroundDensityOffset+data))[bspec]=row[3+bspec];
+    ((double*)(minLocalBackdroundDensityOffset+data))[bspec]=row[3+bspecMax+bspec];
+  }
+
+  InjectionFlag=true;
+  Rate=row[0];
+}
+
+int newMars::CellSourceRowSize() {
+  return 3+2*PIC::MolecularCollisions::BackgroundAtmosphere::GetTotalNumberBackgroundSpecies();
+}
+
+// The source of one cell, as a pure function of the species, the cell centre
+// and the cell size (m) and of the loaded atmosphere and tables. Any rank can
+// therefore integrate any cell (SourceBalance.cpp). The row layout is the one
+// of the source cache: [0] integrated rate in s^-1, [1] and [2] the largest
+// and smallest local rate on the scan grid in m^-3 s^-1, then the largest and
+// the smallest density of every background species in m^-3.
+// The arithmetic and its order are those of the former cell routine.
+void newMars::IntegrateCellSource(int spec,const double* xCenter,const double* dx,double* row) {
+  double xmin[3],xmax[3];
+  int iLevel,i,LastLevel=0;
+  double LastResult=0.0,res;
+
+  const int iLevelMax=spec==_C_SPEC_ ? 100 : 10;
+
   for (i=0;i<DIM;i++) xmin[i]=xCenter[i]-0.5*dx[i],xmax[i]=xCenter[i]+0.5*dx[i];
 
   // Resolve the species once. Quadrature and the extrema scan use exactly
   // the same local rate, with the original order and accumulation rules.
-  double (*source)(double*)=ProductionRateCaluclation_HotO;
+  double (*source)(cAtmospherePoint&)=ProductionRateCaluclation_HotO;
 #if _C_SPEC_ >= 0
   if (spec==_C_SPEC_) source=Carbon::Rate;
 #endif
 #if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ != _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
   exit(__LINE__,__FILE__,"Mars volume injection requires the configured MTGCM atmosphere");
 #endif
-  const auto evaluate=[source](double* x) { return source(x); };
+  // Each quadrature node is a new position: convert it once for all the
+  // fields the rate reads there.
+  const auto evaluate=[source](double* x) { cAtmospherePoint point(x); return source(point); };
   for (iLevel=1;iLevel<iLevelMax;iLevel*=2) {
     res=Quadrature::Gauss::Cube::GaussLegendre(DIM,iLevel,evaluate,xmin,xmax);
 
@@ -364,18 +395,17 @@ void newMars::SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,doub
 
   //evaluate the maximum and minimum value of the oxigen production rate and lacal background density in a cell
   int j,k,bspec,bspecMax;
-  double x[3],c,*maxRate=NULL,*minRate=NULL,*maxBdens=NULL,*minBdens=NULL;
+  double x[3],c;
 
   bspecMax=PIC::MolecularCollisions::BackgroundAtmosphere::GetTotalNumberBackgroundSpecies();
 #if _C_SPEC_ >= 0
   const int parentSpecies=spec==_C_SPEC_ ? Carbon::PhotonParentSpecies() : -1;
 #endif
 
-  maxRate=(double*)(maxLocalCellOxigenProductionRateOffset+cell->GetAssociatedDataBufferPointer())+spec;
-  minRate=(double*)(minLocalCellOxigenProductionRateOffset+cell->GetAssociatedDataBufferPointer())+spec;
-
-  maxBdens=(double*)(maxLocalBackdroundDensityOffset+cell->GetAssociatedDataBufferPointer());
-  minBdens=(double*)(minLocalBackdroundDensityOffset+cell->GetAssociatedDataBufferPointer());
+  double* maxRate=row+1;
+  double* minRate=row+2;
+  double* maxBdens=row+3;
+  double* minBdens=row+3+bspecMax;
 
   *maxRate=0.0;
   *minRate=-1.0;
@@ -392,24 +422,28 @@ void newMars::SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,doub
 
       for (k=0;k<iLevel;k++) {
         x[2]=xCenter[2]+(double(k)/double(iLevel-1)-0.5)*dx[2];
+        // The rate and the neutral bounds share one conversion of x and
+        // the field values they both read (bitwise equal to separate
+        // Interpolate calls, so the visiting order does not matter).
+        cAtmospherePoint point(x);
 
 #if _C_SPEC_ >= 0
         if (parentSpecies>=0) {
           double parentDensity;
-          const bool hasParent=UpdateBackgroundDensityExtrema(x,bspecMax,maxBdens,minBdens,
+          const bool hasParent=UpdateBackgroundDensityExtrema(point,bspecMax,maxBdens,minBdens,
                                                                parentSpecies,&parentDensity);
           // An exact lower-bound point can be allowed for the source while
           // the neutral cutoff rejects it. Keep the original source lookup
           // in that case rather than substituting a background zero.
-          c=hasParent ? Carbon::PhotonRateFromParentDensity(x,parentDensity) : evaluate(x);
+          c=hasParent ? Carbon::PhotonRateFromParentDensity(x,parentDensity) : source(point);
         }
         else
 #endif
         {
           // The other reactions use their existing rate callbacks and the
           // original order of source and neutral samples.
-          c=evaluate(x);
-          UpdateBackgroundDensityExtrema(x,bspecMax,maxBdens,minBdens);
+          c=source(point);
+          UpdateBackgroundDensityExtrema(point,bspecMax,maxBdens,minBdens);
         }
 
         if (*maxRate<c) *maxRate=c;
@@ -418,10 +452,7 @@ void newMars::SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,doub
     }
   }
 
-//    LastResult/=dx[0]*dx[1]*dx[2];
-
-  InjectionFlag=true;
-  Rate=LastResult;
+  row[0]=LastResult;
 }
 
 //BOUNDARY CONDITIONS

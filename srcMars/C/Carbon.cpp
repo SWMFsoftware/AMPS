@@ -199,22 +199,29 @@ void Initialize() {
 }
 
 double Rate(double* x) {
+    cAtmospherePoint point(x);
+    return Rate(point);
+}
+
+double Rate(cAtmospherePoint& point) {
     // The legacy cutoff and all table lookups use the same body-centred
     // position. A photon rate is the parent density times frequency.
+    // point.Value(field) is bitwise equal to field.Interpolate(x).
+    double* x = point.x;
     if (photon) {
         const double frequency = PhotonFrequency(x);
         // In shadow the photon source is zero for any parent density.
         // Skip the density interpolation on the quadrature and birth paths.
         if (frequency==0.0) return 0.0;
-        return (photon->reaction == Reaction::PhotodissociationCO2 ? CO2 : CO).Interpolate(x)*frequency;
+        return point.Value(photon->reaction == Reaction::PhotodissociationCO2 ? CO2 : CO)*frequency;
     }
     if (BelowSourceAltitude(x)) return 0.0;
     if (eid) {
         const double radius = Radius(x);
         double frequency = eid->total_frequency((radius-_RADIUS_(_TARGET_))/1000.0, SolarZenith(x, radius));
-        return CO2.Interpolate(x)*frequency;
+        return point.Value(CO2)*frequency;
     }
-    return RecombinationRate(x);
+    return RecombinationRate(point);
 }
 
 int PhotonParentSpecies() {
@@ -334,7 +341,9 @@ void StartupMap() {
     const double dLon = 2.0*Pi/(n-1), dLat = Pi/(n-1);
     fprintf(out,"VARIABLES = \"Longitude\",\"Latitude\",\"Alt\", \"prodrate\"\nZONE I=%i, J=%i, DATAPACKING=POINT\n", n, n);
     double radius = 135.0e3 + 3388.25e3;
-    for (int k=0; k<500; ++k, radius+=2.5e3) {
+    // startup_maps = first-layer writes only k = 0 (135 km): the layer the
+    // PDCO2 check reads, and the only one the ZONE header above describes.
+    for (int k=0; k<Settings().startupMapLayers; ++k, radius+=2.5e3) {
         for (int i=0; i<n; ++i) {
             const double lat = -Pi/2.0+i*dLat;
             for (int j=0; j<n; ++j) {

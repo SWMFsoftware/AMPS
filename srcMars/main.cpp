@@ -662,9 +662,14 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
 //init the PIC solver
   // The mesh, cell storage and injection callback are ready at this point.
   // Keep the optional cache active only while AMPS initializes cell rates.
+  // SourceBalance integrates the cells over all ranks and hands each owner
+  // its rows through the cache restore path (source_balance = cyclic).
+  const double sourceStart=MPI_Wtime();
   newMars::SourceCache::Prepare();
+  newMars::SourceBalance::Run();
   PIC::Init_AfterParser();
   newMars::SourceCache::Finish();
+  newMars::SourceBalance::ReportTime(MPI_Wtime()-sourceStart);
   PIC::Mover::Init();
 //  PIC::Mover::TotalParticleAcceleration=TotalParticleAcceleration;
 

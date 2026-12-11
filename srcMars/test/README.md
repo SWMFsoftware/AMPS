@@ -83,14 +83,33 @@ resolved input, loaded fields, native host format and rank-local mesh order.
 Each rank reports a hit or miss. A missing or damaged entry is recomputed
 and then replaced atomically. The cache stores initialization data only.
 
+The cell sources are integrated cooperatively by all ranks by default
+(`source_balance = cyclic`, srcMars/README.md §3). Two checks show that the
+initialization speed-ups of 2026-12-11 left every cell's source bitwise
+unchanged:
+
+```sh
+# Atmosphere lookups against the verbatim pre-change Interpolate().
+mpicxx -O3 -std=c++17 -IsrcMars -Isrc/general srcMars/test/check_interpolation_equivalence.cpp \
+    src/general/specfunc.cpp -o check_interpolation_equivalence
+./check_interpolation_equivalence result.json hotc:data/input/Mars/MGITM_HotC/MGITM_160704_034036_AEQMAX.dat \
+    permax2:data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat
+# Per-cell rows of two runs (old and new build) written with --source-cache.
+python3 -B srcMars/test/compare_source_payloads.py OLD_CACHE NEW_CACHE result.json
+python3 -B srcMars/test/compare_source_payloads.py OLD_CACHE NEW_CACHE result.json --any-rank-count
+```
+
+The PDCO₂ target writes only the first layer of the historical map
+(`startup_maps = first-layer`), which holds the three points it checks.
+
 The first command compares the 100-step model against the existing Hot C
 reference. The second resolves the COpDR case and verifies its native input
 without starting volume quadrature. COpDR has no frozen reference. To
 compare the new O runtime path against the Hot O reference, use the O-only
 executable and the case argument `oxygen`. The Table C targets build
 `test/mars-hot-carbon` and pass the target's case name to the single Carbon
-deck through the CLI. The PDCO₂ target enables its historical diagnostic
-map in a run-local copy of that deck. The COpDR target checks input
+deck through the CLI. The PDCO₂ target enables the first layer of its
+historical diagnostic map in a run-local copy of that deck. The COpDR target checks input
 selection before quadrature because its 100-step reference is unavailable.
 Their check stages call `DiffNum.pl` directly on the statistics, the
 injection rate and the source profile; the

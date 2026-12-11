@@ -6475,8 +6475,8 @@ Compile=
 Run=
 >>>@echo "test_Mars-HotC-pdco2_run..." >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
 >>>@echo Test test_Mars-HotC-pdco2 has started: `date`
->>>@# Enable the historical PERMAX2 startup map only for this comparison.
->>>sed -e 's/^  startup_maps = off$$/  startup_maps = on/' "$(PTDIR)/input/test/mars-hot-carbon.in" > "$(TESTMars-HotC-pdco2DIR)/mars-hot-carbon.in"
+>>>@# Enable the first layer of the historical PERMAX2 startup map only for this comparison.
+>>>sed -e 's/^  startup_maps = off$$/  startup_maps = first-layer/' "$(PTDIR)/input/test/mars-hot-carbon.in" > "$(TESTMars-HotC-pdco2DIR)/mars-hot-carbon.in"
 >>>cd "$(TESTMars-HotC-pdco2DIR)" && $(or ${TESTMPIRUN4},mpirun -np 4) ./amps -i mars-hot-carbon.in -case pdco2 > run.log 2>&1
 >>>@echo "test_Mars-HotC-pdco2_run... done" >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
 

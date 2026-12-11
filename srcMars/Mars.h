@@ -27,6 +27,7 @@
 #include "ifileopr.h"
 #include "MTGCM.h"
 #include "m-gitm.h"
+#include "AtmospherePoint.h"
 #include "Mars.dfn"
 
 #include "quadrature.h"
@@ -136,6 +137,8 @@ int RequestStaticCellData(int);
 // cutoff. The caller retains its own source validity condition at the edge.
 bool UpdateBackgroundDensityExtrema(double* x,int speciesCount,double* maximum,double* minimum,
                                     int parentSpecies=-1,double* parentDensity=nullptr);
+bool UpdateBackgroundDensityExtrema(cAtmospherePoint& point,int speciesCount,double* maximum,double* minimum,
+                                    int parentSpecies=-1,double* parentDensity=nullptr);
 
 namespace SourceCache {
 // The cache is open only across the core's initial volume-source pass.
@@ -143,6 +146,21 @@ void Prepare();
 void Finish();
 bool RestoreCell(PIC::Mesh::cDataCenterNode* cell,bool* injectionFlag,double* rate);
 void RecordCell(PIC::Mesh::cDataCenterNode* cell,const double* rate);
+// For SourceBalance: the active species, the number of local cells in the
+// core's traversal order, whether this rank restores from its cache, and
+// the hand-over of rows computed for this rank (traversal order).
+int ActiveSpecies();
+size_t LocalCellCount();
+bool Restoring();
+void Provide(std::vector<double>&& rows);
+}
+
+namespace SourceBalance {
+// Integrate the initial cell sources of all ranks cooperatively, before
+// PIC::Init_AfterParser, and hand each rank its own rows (source_balance).
+void Run();
+// Print the minimum and maximum per-rank source initialization time (s).
+void ReportTime(double seconds);
 }
 
 inline void ReadMTGCM() {
@@ -278,6 +296,7 @@ inline void ReadMTGCM() {
   }
 	
 double ProductionRateCaluclation_HotO(double* x);
+double ProductionRateCaluclation_HotO(cAtmospherePoint& point);
 
 //Below is OLD hot C function which can be deleted//
 //Newer version for hot C model is available//
@@ -472,6 +491,10 @@ double ProductionRateCaluclation_HotO(double* x);
 
 	void ProductionRateCaluclation(bool *InjectionFlag,double *Rate, int iCellIndex,int jCellIndex,int kCellIndex,PIC::Mesh::cDataCenterNode *cell, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node);
 	void SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,double &Rate, int iCellIndex,int jCellIndex,int kCellIndex,PIC::Mesh::cDataCenterNode *cell, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node);
+	// The source row of one cell (layout in Mars.cpp), independent of the
+	// rank and of the cell's storage: centre and size in m.
+	int CellSourceRowSize();
+	void IntegrateCellSource(int spec,const double* xCenter,const double* dx,double* row);
 
   //print the model parameters
   void PrintVariableList(FILE* fout,int DataSetNumber);

@@ -7,6 +7,16 @@ namespace newMars::Carbon {
 // are m^-3 and are converted to cm^-3 for the Rosen coefficient. The final
 // event rate is in m^-3 s^-1 and each tracked event produces one C atom.
 double RecombinationRate(double* x) {
+    cAtmospherePoint point(x);
+    return RecombinationRate(point);
+}
+
+// Lookups at x itself go through point.Value(field), which is bitwise equal
+// to field.Interpolate(x) but converts x once and reuses repeated lookups
+// (Te, ne and O2+ are each read up to twice). The radially shifted points
+// keep their own Interpolate calls.
+double RecombinationRate(cAtmospherePoint& point) {
+    double* x = point.x;
     double production_rate = 0.0;
     double t = 0.0;
 
@@ -32,14 +42,14 @@ double RecombinationRate(double* x) {
             - 3750.0 * exp((180.0 - Altitude/1000.0)/89.6);
     }
     else {
-        tTe = Te.Interpolate(x);
+        tTe = point.Value(Te);
     }
     // Electron density modification
 
     if (Altitude < cutoffAlt) {
 
         // Below cutoff: use original M-GITM electron density
-        tE = E.Interpolate(x);
+        tE = point.Value(E);
     }
 
     else if (Altitude < MGITMtopAlt) {
@@ -86,7 +96,7 @@ double RecombinationRate(double* x) {
         // Check whether M-GITM electron density increases upward
         // --------------------------------------------------------
 
-        double neHere  = E.Interpolate(x);
+        double neHere  = point.Value(E);
         double neAbove = E.Interpolate(vecAbove);
 
         if (neAbove <= neHere) {
@@ -102,7 +112,7 @@ double RecombinationRate(double* x) {
             // between lowerAlt and the current altitude.
 
             double nO2pBelow = O2p.Interpolate(vecBelow);
-            double nO2pHere  = O2p.Interpolate(x);
+            double nO2pHere  = point.Value(O2p);
 
             double localHO2p = -1.0;
 
@@ -174,7 +184,7 @@ double RecombinationRate(double* x) {
 
             // Normal M-GITM electron profile near top.
             // Keep ordinary AMPS extrapolation.
-            tE = E.Interpolate(x);
+            tE = point.Value(E);
         }
 
         else {
@@ -218,13 +228,13 @@ double RecombinationRate(double* x) {
 
                 // Invalid O2+ scale height:
                 // retain ordinary AMPS extrapolation
-                tE = E.Interpolate(x);
+                tE = point.Value(E);
             }
         }
     }
     // Safeguards relative to O2+
 
-    tO2p = O2p.Interpolate(x);
+    tO2p = point.Value(O2p);
 
     // ne must at least be >= O2+
     if (tE < tO2p) {
@@ -243,7 +253,7 @@ double RecombinationRate(double* x) {
 
     // alpha(Te) in cm^3/s from rate_model (RateCoefficient.h); Rosen gives
     // the legacy 2.75E-7*pow(300/Te,0.55) bit for bit.
-         production_rate=Settings().recombination.Evaluate(Te.Interpolate(x))*(COp.Interpolate(x)/1.0E6)*(tE/1.0E6);//E.Interpolate(x);
+         production_rate=Settings().recombination.Evaluate(point.Value(Te))*(point.Value(COp)/1.0E6)*(tE/1.0E6);//point.Value(E);
 
      return production_rate*1.0e6;
 }

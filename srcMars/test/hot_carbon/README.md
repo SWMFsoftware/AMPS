@@ -123,7 +123,9 @@ entries, and appends three comparisons to `test_Mars-HotC-<case>.diff`:
 `N` is the number of `PT/thread*` rank logs. For PDCO₂ the check first
 writes `source-profile.dat`: its photon profile followed by lines 1, 3,
 45153 and 90002 of `interpolation.dat`. Those are the map header and the
-first-layer grid points (0,0), (150,150) and (299,299). Each
+first-layer grid points (0,0), (150,150) and (299,299). The run uses
+`startup_maps = first-layer`, which writes only that layer (90,002 lines
+instead of 45 million). Each
 `production.ref_np<N>` holds the `theoretical_injection_s_1` value recorded
 for that rank count in the case's `reference.json`. They were written on
 2026-12-11 and match the `run.log` text of every passing merged replay.

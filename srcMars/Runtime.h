@@ -12,6 +12,8 @@ struct ReplaySettings {
     bool oxygen = false;
     Carbon::Reaction carbon = Carbon::Reaction::Off; // Selected Hot C reaction model.
     bool startupMaps = false;
+    int startupMapLayers = 500;       // Altitude layers of the PDCO2 startup map (startup_maps).
+    bool sourceBalance = true;        // source_balance: cyclic (true) or off.
     bool diagnostics = false;
     int steps = 0;                    // PIC iterations. Zero uses the compiled deck.
     int seed = -1;                    // Legacy rnd_seed() sentinel, or an explicit rank seed.

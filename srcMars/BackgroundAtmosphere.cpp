@@ -157,13 +157,17 @@ cDataSetMGITM& NeutralDensityField(int species) {
 
 bool newMars::UpdateBackgroundDensityExtrema(double* x,int speciesCount,double* maximum,double* minimum,
                                              int parentSpecies,double* parentDensity) {
+    cAtmospherePoint point(x);
+    return UpdateBackgroundDensityExtrema(point,speciesCount,maximum,minimum,parentSpecies,parentDensity);
+}
+
+bool newMars::UpdateBackgroundDensityExtrema(cAtmospherePoint& point,int speciesCount,double* maximum,double* minimum,
+                                             int parentSpecies,double* parentDensity) {
     // Only a defined parent sample may be reused. Density initialization
     // still visits every neutral collisional partner, including in shadow.
     bool hasParent=false;
 #if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
-    const auto radius=cDataSetMGITM::RadiusAt(x);
-    cDataSetMGITM::SphericalPoint point{};
-    bool coordinatesValid=false;
+    const auto radius=point.Radius();
 #endif
     for (int species=0;species<speciesCount;++species) {
 #if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
@@ -171,13 +175,11 @@ bool newMars::UpdateBackgroundDensityExtrema(double* x,int speciesCount,double* 
         double density=0.0;
         if (field.DataValueDefined(radius)) {
             // ReadMTGCM loads every neutral column from the same native
-            // atmosphere file. All four share its longitude convention.
-            // Defer the angular conversion for points below the data grid.
-            if (!coordinatesValid) {
-                point=field.CoordinatesAt(x,radius);
-                coordinatesValid=true;
-            }
-            density=field.Interpolate(point);
+            // atmosphere file, so the point converts x once and locates its
+            // grid cell once for all four. Points below the data grid skip
+            // the conversion. The value equals field.Interpolate(x) and is
+            // shared with the source rate at the same point.
+            density=point.Value(field);
             if (species==parentSpecies && parentDensity) {
                 // Pass back the raw interpolated density in m^-3. The
                 // caller applies the photon frequency and source geometry.
@@ -186,7 +188,7 @@ bool newMars::UpdateBackgroundDensityExtrema(double* x,int speciesCount,double* 
             }
         }
 #else
-        const double density=PIC::MolecularCollisions::BackgroundAtmosphere::GetBackgroundLocalNumberDensity(species,x);
+        const double density=PIC::MolecularCollisions::BackgroundAtmosphere::GetBackgroundLocalNumberDensity(species,point.x);
 #endif
         if (maximum[species]<density) maximum[species]=density;
         if (minimum[species]<0.0 || minimum[species]>density) minimum[species]=density;

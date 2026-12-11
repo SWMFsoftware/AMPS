@@ -24,7 +24,10 @@ std::string key;
 std::vector<double> cellData;
 size_t cursor=0;
 int species=-1, backgroundCount=0;
-size_t rowSize=0;
+size_t rowSize=0, cellCount=0;
+// Set when SourceBalance supplied the rows of a rank that missed the cache.
+// Finish then publishes them, as RecordCell would have done.
+bool publish=false;
 
 template<class T> void Append(std::string& identity,const T& value) {
     // Hash the exact native representation. Host and executable identity
@@ -158,13 +161,25 @@ double* NextRow() {
 
 void Prepare() {
     const auto& settings=Settings();
-    if (settings.sourceCacheDirectory.empty()) return;
+    // The row layout and the local cell count are needed by SourceBalance
+    // as well, with or without a cache directory.
     cursor=0;
+    publish=false;
     species=settings.oxygen ? _O_SPEC_ : _C_SPEC_;
     backgroundCount=PIC::MolecularCollisions::BackgroundAtmosphere::GetTotalNumberBackgroundSpecies();
     rowSize=3+2*backgroundCount;
-    size_t cellCount=0;
-    key=CacheKey(cellCount);
+    if (rowSize!=static_cast<size_t>(CellSourceRowSize()))
+        exit(__LINE__,__FILE__,"Mars source cache row disagrees with the cell source row");
+    size_t blockCount=0;
+    for (auto* node=PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::ThisThread];
+         node; node=node->nextNodeThisThread) ++blockCount;
+    cellCount=blockCount*_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;
+    if (settings.sourceCacheDirectory.empty()) return;
+    size_t keyedCellCount=0;
+    key=CacheKey(keyedCellCount);
+    // An empty key (no executable or mesh digest) leaves the count unset.
+    if (!key.empty() && keyedCellCount!=cellCount)
+        exit(__LINE__,__FILE__,"Mars source cache key covers a different cell count");
     std::error_code error;
     fs::create_directories(settings.sourceCacheDirectory,error);
     if (key.empty() || error) {
@@ -179,6 +194,22 @@ void Prepare() {
     mode=ReadCache() ? Mode::Read : Mode::Write;
     std::cout << "Mars source cache " << (mode==Mode::Read ? "hit" : "miss")
               << " on rank " << PIC::ThisThread << " (" << cellCount << " cells)" << std::endl;
+}
+
+int ActiveSpecies() { return species; }
+size_t LocalCellCount() { return cellCount; }
+bool Restoring() { return mode==Mode::Read; }
+
+void Provide(std::vector<double>&& rows) {
+    // Rows computed elsewhere for this rank's cells, in traversal order.
+    // A rank that missed its cache entry publishes them at Finish; a rank
+    // without a cache directory only restores them.
+    if (rows.size()!=cellCount*rowSize)
+        exit(__LINE__,__FILE__,"Mars balanced source rows disagree with the local cell count");
+    publish=mode==Mode::Write;
+    cellData=std::move(rows);
+    cursor=0;
+    mode=Mode::Read;
 }
 
 bool RestoreCell(PIC::Mesh::cDataCenterNode* cell,bool* injectionFlag,double* rate) {
@@ -214,8 +245,9 @@ void Finish() {
     if (mode==Mode::Off) return;
     if (cursor!=cellData.size())
         exit(__LINE__,__FILE__,"Mars source cache did not visit every initialized cell");
-    if (mode==Mode::Write && !WriteCache())
+    if ((mode==Mode::Write || publish) && !WriteCache())
         std::cerr << "Could not write Mars source cache for rank " << PIC::ThisThread << std::endl;
+    publish=false;
     // A cache is useful only during this initialization pass. Release its
     // payload so production stepping keeps the normal per-cell buffers.
     mode=Mode::Off;
