@@ -9,42 +9,91 @@
 #include "m-gitm.h"
 
 
-//collison cross section of the model particles with the background atmosphere
-double PIC::MolecularCollisions::BackgroundAtmosphere::GetCollisionCrossSectionBackgoundAtmosphereParticle(int spec,int BackgroundSpecieNumber,PIC::ParticleBuffer::byte *modelParticleData,PIC::ParticleBuffer::byte *BackgroundAtmosphereParticleData,double TranslationalEnergy,double cr2) {
-#if _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION_ == _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION__HARD_SPHERE_
-  return 3.0E-19;
-#elif _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION_ == _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION__FORWARD_SCATTERING_
+#include <atomic>
 
-  //return ForwardCollisionCrossSection.GetTotalCrossSection(TranslationalEnergy);
-    
-    if (BackgroundSpecieNumber==0) {return ForwardCollisionCrossSection.GetTotalCrossSection(TranslationalEnergy);}
-    else if (BackgroundSpecieNumber==1) {return ForwardCollisionCrossSection_OCO2.GetTotalCrossSection(TranslationalEnergy);}
-    else {return 1.8E-18;}
-    
+namespace {
+// The core samples collision candidates at n * majorant. Record any trial
+// above that bound while preserving the historical replay acceptance rule.
+// Rows use the ordered projectile identities O and C. Columns use the
+// background atmosphere's fixed neutral species order.
+struct CollisionBoundDiagnostic {
+    std::atomic<unsigned long long> count{0};
+    std::atomic<double> maximumRatio{0};
+};
+CollisionBoundDiagnostic collisionBounds[2][4];
+
+double CrossSection(int species, int partner, double energy) {
+#if _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION_ == _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION__HARD_SPHERE_
+    return 3.0e-19;
+#elif _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION_ == _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION__FORWARD_SCATTERING_
+#if _C_SPEC_ >= 0
+    if (species==_C_SPEC_) return newMars::Carbon::CrossSection(partner,energy);
+#endif
+    if (partner==_O_BACKGROUND_SPEC_) return ForwardCollisionCrossSection.GetTotalCrossSection(energy);
+    if (partner==_CO2_BACKGROUND_SPEC_) return ForwardCollisionCrossSection_OCO2.GetTotalCrossSection(energy);
+    return 1.8e-18;
+#else
+    exit(__LINE__,__FILE__,"Unsupported Mars cross section");
 #endif
 }
 
-
-double PIC::MolecularCollisions::BackgroundAtmosphere::GetSigmaCrMax(int spec,int BackgroundSpecieNumber,PIC::ParticleBuffer::byte *modelParticleData) {
+double Majorant(int species, int partner) {
 #if _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION_ == _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION__HARD_SPHERE_
-  return 10000.0*3.0E-19;
-
+    return 10000.0*3.0e-19;
 #elif _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION_ == _BACKGROUND_ATMOSPHERE_COLLISION_CROSS_SECTION__FORWARD_SCATTERING_
-    
-    if (BackgroundSpecieNumber==0) {return 10000.0*ForwardCollisionCrossSection.GetMaxTotalCrossSection();}
-    else if (BackgroundSpecieNumber==1) {return 10000.0*ForwardCollisionCrossSection_OCO2.GetMaxTotalCrossSection();}
-    else {return 10000.0*1.8E-18;}
-
-#else
-  exit(__LINE__,__FILE__,"Error: option is not found");
+#if _C_SPEC_ >= 0
+    if (species==_C_SPEC_) return newMars::Carbon::Majorant(partner);
 #endif
+    if (partner==_O_BACKGROUND_SPEC_) return 10000.0*ForwardCollisionCrossSection.GetMaxTotalCrossSection();
+    if (partner==_CO2_BACKGROUND_SPEC_) return 10000.0*ForwardCollisionCrossSection_OCO2.GetMaxTotalCrossSection();
+    return 10000.0*1.8e-18;
+#else
+    exit(__LINE__,__FILE__,"Unsupported Mars collision majorant");
+#endif
+}
+}
 
+double PIC::MolecularCollisions::BackgroundAtmosphere::GetCollisionCrossSectionBackgoundAtmosphereParticle(
+    int spec,int partner,PIC::ParticleBuffer::byte*,PIC::ParticleBuffer::byte*,double energy,double cr2) {
+    const double crossSection=CrossSection(spec,partner,energy);
+    const double sigmaSpeed=crossSection*sqrt(cr2);
+    const double bound=Majorant(spec,partner);
+    if (sigmaSpeed>bound) {
+        auto& diagnostic=collisionBounds[spec==_O_SPEC_ ? 0 : 1][partner];
+        ++diagnostic.count;
+        const double ratio=sigmaSpeed/bound;
+        double previous=diagnostic.maximumRatio.load();
+        while (ratio>previous && !diagnostic.maximumRatio.compare_exchange_weak(previous,ratio)) {}
+    }
+    return crossSection;
+}
+
+double PIC::MolecularCollisions::BackgroundAtmosphere::GetSigmaCrMax(
+    int spec,int partner,PIC::ParticleBuffer::byte*) {
+    return Majorant(spec,partner);
+}
+
+void newMars::ReportCollisionBounds() {
+    for (int species=0; species<2; ++species) for (int partner=0; partner<4; ++partner) {
+        const auto& diagnostic=collisionBounds[species][partner];
+        unsigned long long localCount=diagnostic.count.load(), total=0;
+        double localRatio=diagnostic.maximumRatio.load(), maximum=0;
+        MPI_Reduce(&localCount,&total,1,MPI_UNSIGNED_LONG_LONG,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
+        MPI_Reduce(&localRatio,&maximum,1,MPI_DOUBLE,MPI_MAX,0,MPI_GLOBAL_COMMUNICATOR);
+        if (PIC::ThisThread==0 && total)
+            std::cout<<"Mars collision majorant violations: "<<(species==0 ? "O" : "C")
+                     <<" partner index "<<partner<<", count "<<total<<", maximum ratio "<<maximum<<std::endl;
+    }
 }
 
 //distribute the direction of the relative velocity of particles after collision
 double PIC::MolecularCollisions::BackgroundAtmosphere::GetCollisionScatteringAngle(double* Vrel,double TranslationalEnergy,int spec,int BackgroundSpecieNumber) {
+#if _C_SPEC_ >= 0
+  if (spec==_C_SPEC_) return newMars::Carbon::ScatteringAngle(BackgroundSpecieNumber, TranslationalEnergy);
+#endif
+
   //return ForwardCollisionCrossSection.GetRandomScatteringAngle(TranslationalEnergy);
-  if (BackgroundSpecieNumber==1) {return ForwardCollisionCrossSection_OCO2.GetRandomScatteringAngle(TranslationalEnergy);}
+  if (BackgroundSpecieNumber==_CO2_BACKGROUND_SPEC_) {return ForwardCollisionCrossSection_OCO2.GetRandomScatteringAngle(TranslationalEnergy);}
     else {
         return ForwardCollisionCrossSection.GetRandomScatteringAngle(TranslationalEnergy);
     }
@@ -60,7 +109,7 @@ void PIC::MolecularCollisions::BackgroundAtmosphere::GenerateBackgoundAtmosphere
   int idim;
   double *xmin,*xmax,*xMiddle,x[3],v[3],beta;
 
-  static const double GlobalNeutalTemeprature=179.0;
+  const double GlobalNeutalTemeprature=newMars::Settings().partnerTemperature;
 
   //generate positions of the background particle in the cell
   xmin=node->xmin;
@@ -92,34 +141,8 @@ double PIC::MolecularCollisions::BackgroundAtmosphere::GetBackgroundLocalNumberD
   double res=0.0;
 
     
-    //static MTGSM file readers
-    //static cDataSetMTGCM O,CO2,CO,N2;
-    static cDataSetMGITM O,CO2,CO,N2;
-    static bool InitFlag=false;
-    
-    //init the readers
-    if (InitFlag==false) {
-        InitFlag=true;
-        const std::string fname=newMars::GetMGITMInputFilePath();
-        
-        O.PlanetRadius=_RADIUS_(_TARGET_);
-        O.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-	O.ReadDataFile(_nO_MGITM_,fname.c_str());
-        
-        CO2.PlanetRadius=_RADIUS_(_TARGET_);
-        CO2.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-	CO2.ReadDataFile(_nCO2_MGITM_,fname.c_str());
-        
-        CO.PlanetRadius=_RADIUS_(_TARGET_);
-        CO.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-	CO.ReadDataFile(_nCO_MGITM_,fname.c_str());
-        
-        N2.PlanetRadius=_RADIUS_(_TARGET_);
-        N2.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-	N2.ReadDataFile(_nN2_MGITM_,fname.c_str());
-    
-	}
-    
+    using newMars::O; using newMars::CO2; using newMars::CO; using newMars::N2;
+
 #if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
     switch (BackgroundSpecieNumber) {
         case _O_BACKGROUND_SPEC_ :
@@ -250,24 +273,11 @@ bool PIC::MolecularCollisions::BackgroundAtmosphere::KeepConditionModelParticle(
 #elif _THERMALIZED_PARTICLE_REMOVE_CRITERION_ == _THERMALIZED_PARTICLE_REMOVE_CRITERION__LOCAL_BACKGROUND_THERMAL_SPEED_
 bool  PIC::MolecularCollisions::BackgroundAtmosphere::KeepConditionModelParticle(PIC::ParticleBuffer::byte *BackgroundAtmosphereParticleData) {
 
-    //static MTGCM/MGITM file readers
-    static cDataSetMGITM Tn;
-    static bool InitFlag=false;
-    
-    //init the readers
-    if (InitFlag==false) {
-        InitFlag=true;
-        const std::string fname=newMars::GetMGITMInputFilePath();
-        
-        Tn.PlanetRadius=_RADIUS_(_TARGET_);
-        Tn.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-	Tn.ReadDataFile(_Tn_MGITM_,fname.c_str());
-    }
+    const int species=PIC::ParticleBuffer::GetI(BackgroundAtmosphereParticleData);
+    if (!newMars::Active(species)) return false;
+    const double mass=species==_O_SPEC_ ? massO : massC;
+    using newMars::Tn;
 
-  //only oxigen atoms can be keeped in the system
-  if (PIC::ParticleBuffer::GetI(BackgroundAtmosphereParticleData)!=_O_SPEC_) return false;
-
-  static const double massOxigen=26.56E-27;
   double x[3]={0.0,0.0,0.0},v[3]={0.0,0.0,0.0},vThermal2;
 
   PIC::ParticleBuffer::GetV(v,BackgroundAtmosphereParticleData);
@@ -288,7 +298,7 @@ bool  PIC::MolecularCollisions::BackgroundAtmosphere::KeepConditionModelParticle
 #endif
 
 
-  vThermal2=3.0*Kbol*temp/massOxigen;
+  vThermal2=3.0*Kbol*temp/mass;
 
   return (v[0]*v[0]+v[1]*v[1]+v[2]*v[2]>4*vThermal2) ? true : false;
 }

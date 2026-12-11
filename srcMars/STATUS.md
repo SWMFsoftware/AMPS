@@ -1,6 +1,39 @@
-# Mars Hot-Oxygen Corona Development Status
+# Mars Corona Development Status
 
-Last updated: 2026-11-22 (America/Chicago)
+Last updated 2026-12-10 (America/Chicago)
+
+## Shared Mars replay implementation (2026-12-10)
+
+The shared `srcMars` entry point resolves O and C case catalogs and a named
+environment. The O-only compatibility build replays PERMAX2 at 3,396 km.
+One C-only executable at 3,388.25 km accepts all six Carbon cases. Its
+restricted tables come from the hash-checked handoff provisioning step.
+The driver records source-envelope violations during the legacy sampling
+procedure. Physical O+C qualification still needs the approved common
+environment, conservative source envelopes and a valid collision majorant.
+
+The GNU 9.4.0 / Open MPI campaign passed all eight frozen 100-step
+comparisons with empty DiffNum output. Hot O and EIDCO₂ 1561 Å passed
+on four and eight ranks. PDCO, PDCO₂, PICO and EIDCO₂ 1657 Å passed on
+four ranks. COpDR passed runtime input selection and has no frozen
+100-step reference. Builds and replays shared an eight-physical-core
+affinity limit. The O+C executable compiled and resolved a C-only PDCO
+input at 3,388.25 km. The [campaign report](../test_output/srcMars/merged-corona/REPORT.md)
+contains comparison receipts, build identity, and remaining joint-run
+qualification gates. The [test README](test/README.md) gives the commands.
+
+## Hot C integration baseline (2026-12-10)
+
+The pre-merge regression suite covers PDCO, PDCO₂, PICO, COpDR and separate
+PERMAX EIDCO₂ 1561 and 1657 Å cases. The Hot C decks use the selected Mars
+radius of 3,388.25 km. PDCO₂ reads AEQMAX for production and collisions and
+PERMAX2 for its startup diagnostic. Each case has a Table entry in the
+`planets` family. The case inputs, checks and commands are in
+[the Hot C regression README](test/hot_carbon/README.md).
+
+Reference calculations on passion are limited to 50% of the machine across
+all concurrent work. This host has 18 physical cores. The campaign uses eight
+physical cores for builds and runs, with one reference simulation at a time.
 
 ## Objective
 

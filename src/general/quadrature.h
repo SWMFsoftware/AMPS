@@ -24,6 +24,7 @@
 
 
 #include <math.h>
+#include <type_traits>
 #include <stdio.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -324,11 +325,14 @@ namespace Quadrature {
         return;
       }
 
-      //Calculate the integral
-      inline double GaussLegendre(int VectorDimention,int AccuracyOrder, double (*Integrant)(double *), double* minIntegrationLimit, double* maxIntegrationLimit) {
+      // One traversal for the legacy function-pointer API and callables with
+      // a captured context. Preserve the order of points and summation.
+      template<typename Integrand>
+      inline double EvaluateGaussLegendre(int VectorDimention,int AccuracyOrder, Integrand& Integrant,
+                                          double* minIntegrationLimit,double* maxIntegrationLimit) {
         int idim;
 
-        if (VectorDimention<=0 || AccuracyOrder<=0 || Integrant==NULL ||
+        if (VectorDimention<=0 || AccuracyOrder<=0 ||
             minIntegrationLimit==NULL || maxIntegrationLimit==NULL)
           throw std::invalid_argument(
               "GaussLegendre requires positive dimension/order and non-null inputs");
@@ -448,10 +452,10 @@ namespace Quadrature {
 
             for (int ii=0;ii<IntegrationTableLength;ii++) {
               x[idim]=B[idim]+A[idim]*xGauss[ii];
-              s[idim]+=wGauss[ii]*(*Integrant)(x.data());
+              s[idim]+=wGauss[ii]*Integrant(x.data());
 
               x[idim]=B[idim]-A[idim]*xGauss[ii];
-              s[idim]+=wGauss[ii]*(*Integrant)(x.data());
+              s[idim]+=wGauss[ii]*Integrant(x.data());
             }
           }
           else {
@@ -491,6 +495,20 @@ namespace Quadrature {
         }
 
         return s[0];
+      }
+
+      inline double GaussLegendre(int dimension,int order,double (*integrand)(double*),
+                                  double* lower,double* upper) {
+        if (integrand==nullptr) throw std::invalid_argument("GaussLegendre requires a non-null integrand");
+        return EvaluateGaussLegendre(dimension,order,integrand,lower,upper);
+      }
+
+      // A caller may capture the source selection or other immutable
+      // parameters without assigning a shared current-integrand pointer.
+      template<typename Integrand, typename=std::enable_if_t<std::is_invocable_r_v<double,Integrand,double*>>>
+      inline double GaussLegendre(int dimension,int order,Integrand&& integrand,
+                                  double* lower,double* upper) {
+        return EvaluateGaussLegendre(dimension,order,integrand,lower,upper);
       }
 
 

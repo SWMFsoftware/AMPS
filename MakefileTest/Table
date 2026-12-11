@@ -6416,42 +6416,110 @@ Check=
 
 /------------------------------------------------------------------------------
 #>
-Name=test/Mars-Hot-Carbon@@(0+) 
+Name=test/Mars-HotC-pdco@@(0+passion)
 Family=planets
-Time=1
+Time=50
+ExeptionCode=SKIP{icc}
+ExeptionCode=SKIP{pgcc}
 
 Compile=
->>>@echo "test_Mars-Hot-Carbon_compile..." > test_Mars-Hot-Carbon.diff
->>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on -model-data-path=/Users/vtenishe/AMPS_DATA_TEST/MARS 
-
->>>@mkdir -p ../TempSourceDir
->>>@cd ../TempSourceDir;git clone git@github.com:SWMFsoftware/AMPS
->>>@cd ../TempSourceDir/AMPS;git checkout HotC_DRofCOp_EL 
-
->>>@mv srcMars srcMars--original
->>>@mv ../TempSourceDir/AMPS/srcMars .
->>>@rm -rf ../TempSourceDir
-
->>>-@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
->>>@rm -rf srcMars
->>>@mv srcMars--original srcMars
-
->>>@echo "test_Mars-Hot-Carbon_compile... done" >> test_Mars-Hot-Carbon.diff
+>>>$(call hotc_table_compile,pdco)
 
 Run=
->>>@echo "test_Mars-Hot-Carbon_run..." >> test_Mars-Hot-Carbon.diff
->>>@echo Test test_Mars-Hot-Carbon has started: `date`
->>>mkdir ${TESTMars-Hot-CarbonDIR}/PT
->>>mkdir ${TESTMars-Hot-CarbonDIR}/PT/plots
->>>touch ${TESTMars-Hot-CarbonDIR}/PT/plots/test_Mars.dat 
->>>@echo "test_Mars-Hot-Carbon_run... done" >> test_Mars-Hot-Carbon.diff
+>>>$(call hotc_table_run,pdco)
 
 Check=
->>>@echo "test_Mars-Hot-Carbon_check..." >> test_Mars-Hot-Carbon.diff
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-Hot-CarbonDIR}/PT/plots/test_Mars.dat output/test_Mars-HotC-PDCO/test_Mars-HotC-PDCO.ref_np`ls $(TESTMars-Hot-CarbonDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-Hot-Carbon.diff
+>>>$(call hotc_table_check,pdco)
+<#
 
->>>@ls -l test_Mars-Hot-Carbon.diff
->>>@echo Test test_Mars-Hot-Carbon has finished: `date`
+/------------------------------------------------------------------------------
+#>
+Name=test/Mars-HotC-pdco2@@(0+passion)
+Family=planets
+Time=50
+ExeptionCode=SKIP{icc}
+ExeptionCode=SKIP{pgcc}
+
+Compile=
+>>>$(call hotc_table_compile,pdco2)
+
+Run=
+>>>$(call hotc_table_run,pdco2)
+
+Check=
+>>>$(call hotc_table_check,pdco2)
+<#
+
+/------------------------------------------------------------------------------
+#>
+Name=test/Mars-HotC-pico@@(0+passion)
+Family=planets
+Time=50
+ExeptionCode=SKIP{icc}
+ExeptionCode=SKIP{pgcc}
+
+Compile=
+>>>$(call hotc_table_compile,pico)
+
+Run=
+>>>$(call hotc_table_run,pico)
+
+Check=
+>>>$(call hotc_table_check,pico)
+<#
+
+/------------------------------------------------------------------------------
+#>
+Name=test/Mars-HotC-copdr@@(0+passion)
+Family=planets
+Time=50
+ExeptionCode=SKIP{icc}
+ExeptionCode=SKIP{pgcc}
+
+Compile=
+>>>$(call hotc_table_compile,copdr)
+
+Run=
+>>>$(call hotc_table_run,copdr)
+
+Check=
+>>>$(call hotc_table_check,copdr)
+<#
+
+/------------------------------------------------------------------------------
+#>
+Name=test/Mars-HotC-eidco2-permax-1561a@@(0+passion)
+Family=planets
+Time=50
+ExeptionCode=SKIP{icc}
+ExeptionCode=SKIP{pgcc}
+
+Compile=
+>>>$(call hotc_table_compile,eidco2-permax-1561a)
+
+Run=
+>>>$(call hotc_table_run,eidco2-permax-1561a)
+
+Check=
+>>>$(call hotc_table_check,eidco2-permax-1561a)
+<#
+
+/------------------------------------------------------------------------------
+#>
+Name=test/Mars-HotC-eidco2-permax-1657a@@(0+passion)
+Family=planets
+Time=50
+ExeptionCode=SKIP{icc}
+ExeptionCode=SKIP{pgcc}
+
+Compile=
+>>>$(call hotc_table_compile,eidco2-permax-1657a)
+
+Run=
+>>>$(call hotc_table_run,eidco2-permax-1657a)
+
+Check=
+>>>$(call hotc_table_check,eidco2-permax-1657a)
 <#
 
 -------------------------------------------------------------------------------

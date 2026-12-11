@@ -15,6 +15,7 @@
 #include <iostream>
 #include <iostream>
 #include <fstream>
+#include <limits>
 #include <time.h>
 
 #include <sys/time.h>
@@ -128,7 +129,7 @@ double localResolution(double *x) {
 void GetTimeStepLimits(double &minTimeStep,double &maxTimeStep,int spec,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *startNode) {
   double dt;
 
-  const double CharacteristicSpeed_NA=6.0E3;
+  const double CharacteristicSpeed_NA=spec==_C_SPEC_ ? 12.0E3 : 6.0E3;
 
   if (startNode->lastBranchFlag()==_BOTTOM_BRANCH_TREE_) {
     dt=0.3*startNode->GetCharacteristicCellSize()/CharacteristicSpeed_NA;
@@ -144,7 +145,7 @@ void GetTimeStepLimits(double &minTimeStep,double &maxTimeStep,int spec,cTreeNod
 double localTimeStep(int spec,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *startNode) {
   double CellSize,dt;
 
-  const double CharacteristicSpeed_NA=6.0E3;
+  const double CharacteristicSpeed_NA=spec==_C_SPEC_ ? 12.0E3 : 6.0E3;
   const double minParticleMovingInterval=0.1E3;
 
   const double TimeStepMinValue=minParticleMovingInterval/CharacteristicSpeed_NA;
@@ -190,6 +191,28 @@ bool BoundingBoxParticleInjectionIndicator(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR
 
 
   return false;
+}
+
+// Report the effective per-block step after AMPS takes the injection limit.
+// The geometric callback's pre-limit range alone does not describe replay.
+void ReportEffectiveSteps() {
+  for (int spec=0; spec<PIC::nTotalSpecies; ++spec) {
+    if (!newMars::Active(spec)) continue;
+    double localMinimum=std::numeric_limits<double>::infinity(), localMaximum=0;
+    for (auto* node=PIC::Mesh::mesh->ParallelNodesDistributionList[PIC::ThisThread];
+         node; node=node->nextNodeThisThread) {
+      if (!node->block) continue;
+      const double dt=node->block->GetLocalTimeStep(spec);
+      localMinimum=std::min(localMinimum,dt);
+      localMaximum=std::max(localMaximum,dt);
+    }
+    double minimum=0, maximum=0;
+    MPI_Reduce(&localMinimum,&minimum,1,MPI_DOUBLE,MPI_MIN,0,MPI_GLOBAL_COMMUNICATOR);
+    MPI_Reduce(&localMaximum,&maximum,1,MPI_DOUBLE,MPI_MAX,0,MPI_GLOBAL_COMMUNICATOR);
+    if (PIC::ThisThread==0)
+      printf("Mars effective step for %s: minimum %.16e s, maximum %.16e s\n",
+             PIC::MolecularData::GetChemSymbol(spec),minimum,maximum);
+  }
 }
 
 
@@ -426,7 +449,21 @@ int main(int argc,char **argv) {
 //  MPI_Init(&argc,&argv);
 PIC::InitMPI();
 
-  rnd_seed();
+  try {
+    newMars::LoadSettings(argc,argv);
+  } catch (const std::exception& error) {
+    std::cerr << "Mars input: " << error.what() << std::endl;
+    MPI_Abort(MPI_GLOBAL_COMMUNICATOR,1);
+    return 1;
+  }
+  if (argc==4 && std::string(argv[3])=="--check-input") {
+    MPI_Finalize();
+    return 0;
+  }
+  rnd_seed(newMars::Settings().seed);
+#if _C_SPEC_ >= 0
+  if (newMars::CarbonActive()) newMars::Carbon::Prepare();
+#endif
 
 
  newMars::HotOxygen::init();
@@ -455,7 +492,12 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
 
 
   //================== print TGCM solution
-   OxigenTGCM();
+   if (newMars::Settings().startupMaps) {
+     if (newMars::Active(_O_SPEC_)) OxigenTGCM();
+#if _C_SPEC_ >= 0
+     if (newMars::Settings().carbon==newMars::Carbon::Case::PDCO2) newMars::Carbon::StartupMap();
+#endif
+   }
     
     
     
@@ -634,17 +676,21 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
   //set up the time step
   PIC::ParticleWeightTimeStep::LocalTimeStep=localTimeStep;
   PIC::ParticleWeightTimeStep::initTimeStep();
+  ReportEffectiveSteps();
 
   //set up the particle weight
   PIC::ParticleWeightTimeStep::maxReferenceInjectedParticleNumber=3000;//*PIC::nTotalThreads;
-//  if (PIC::ParticleWeightTimeStep::maxReferenceInjectedParticleNumber>5000) PIC::ParticleWeightTimeStep::maxReferenceInjectedParticleNumber=500; //50000;
+#if _C_SPEC_ >= 0
+  if (newMars::CarbonActive())
+    PIC::ParticleWeightTimeStep::maxReferenceInjectedParticleNumber=newMars::Carbon::ReferenceInjectionParticleNumber();
+#endif
 
   PIC::ParticleWeightTimeStep::LocalBlockInjectionRate=NULL;
-    if (_C_SPEC_>=0) {
+    if (newMars::Active(_C_SPEC_)) {
         PIC::ParticleWeightTimeStep::initParticleWeight_ConstantWeight(_C_SPEC_);
     }
    
-    if (_O_SPEC_>=0) {
+    if (newMars::Active(_O_SPEC_)) {
         PIC::ParticleWeightTimeStep::initParticleWeight_ConstantWeight(_O_SPEC_);
     }
 
@@ -674,14 +720,14 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
 
 
   //the total theoretical injection rate of hot oxigen
-    if (_C_SPEC_>=0) {
+    if (newMars::Active(_C_SPEC_)) {
         double rate=PIC::VolumeParticleInjection::GetTotalInjectionRate(_C_SPEC_);
         if (PIC::ThisThread==0) {
             printf("Total theoretical injection rate of hot %s: %e (%s@%i)\n",PIC::MolecularData::GetChemSymbol(_C_SPEC_),rate,__FILE__,__LINE__);
             printf("Integrated DR rate from Fox modes: %e\n",MARS_BACKGROUND_ATMOSPHERE_J_FOX_::GetTotalO2PlusDissociativeRecombinationRate());
         }
     }
-    if (_O_SPEC_>=0) {
+    if (newMars::Active(_O_SPEC_)) {
         double rate=PIC::VolumeParticleInjection::GetTotalInjectionRate(_O_SPEC_);
         if (PIC::ThisThread==0) {
             printf("Total theoretical injection rate of hot %s: %e (%s@%i)\n",PIC::MolecularData::GetChemSymbol(_O_SPEC_),rate,__FILE__,__LINE__);
@@ -715,6 +761,9 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
 
   if (_PIC_NIGHTLY_TEST_MODE_ == _PIC_MODE_ON_) {
     nTotalIterations=PIC::ModelTestRun::nTotalIteraction;
+  }
+  if (newMars::Settings().steps>0) nTotalIterations=newMars::Settings().steps;
+  if (_PIC_NIGHTLY_TEST_MODE_ == _PIC_MODE_ON_) {
     if (nTotalIterations<=0) {
       exit(__LINE__,__FILE__,"Mars nightly test requires positive TestRunTotalIteration");
     }
@@ -754,6 +803,8 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
   }
 
 
+  newMars::ReportEnvelopeViolations();
+  newMars::ReportCollisionBounds();
   MPI_Finalize();
   cout << "End of the run:" << PIC::nTotalSpecies << endl;
 

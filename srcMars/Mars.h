@@ -37,8 +37,8 @@
 
 //the forward scattering cross section
 #include "Kharchenko-2000-fig-3.h"
-#include "NewOCO2-allE-total-smoothed.h"
-#include "NewOCO2-table_E.h"
+#include "O/collisions/NewOCO2-allE-total-smoothed.h"
+#include "O/collisions/NewOCO2-table_E.h"
 
 //List of types of O2+ DR coefficients
 #define Hodges 0
@@ -68,7 +68,7 @@ extern int maxLocalBackdroundDensityOffset;
 
 //BEGIN: the global parameters of the forward scattering cross section
 #include "DifferentialCrossSection.h"
-#include "DifferentialCrossSection_O-CO2-Edependent.h"
+#include "O/collisions/DifferentialCrossSection_O-CO2-Edependent.h"
 extern cDiffCrossSection ForwardCollisionCrossSection;
 extern cDiffCrossSection_OCO2 ForwardCollisionCrossSection_OCO2;
 // extern cDiffCrossSection_CCO2 ForwardCollisionCrossSection_CCO2;
@@ -90,13 +90,16 @@ struct cForwardScatteringCrossSection {
 extern cForwardScatteringCrossSection *ForwardScatteringCrossSectionData;
 //END: the global parameters of the forward scattering cross section
  
+#include "Runtime.h"
+
 namespace newMars {
 inline std::string GetMGITMInputFilePath() {
+    if (!Settings().atmosphere.empty()) return Settings().atmosphere;
     // -model-data-path names the case directory itself, as in MakefileTest/Table.
     return std::string(PIC::UserModelInputDataPath)+"/MGITM_PERMAX2.dat";
 }
 
-    extern cDataSetMGITM Te,Ti,Tn,CO2,O,N2,CO,O2p,E,Un,Vn,Wn;
+    extern cDataSetMGITM Te,Ti,Tn,CO2,O,N2,CO,O2p,E,Un,Vn,Wn,COp;
 
 //offsets of the model sampled data
 extern int maxLocalCellOxigenProductionRateOffset,minLocalCellOxigenProductionRateOffset,minLocalBackdroundDensityOffset;
@@ -110,7 +113,7 @@ extern double *IonizationRate;
 //extern cDiffCrossSection ForwardCollisionCrossSection;
  
   //spherical mesh for sampling macroscopic parameters
-    const int nSampledFieldVariablesSphericalVolumeMesh=2;
+    const int nSampledFieldVariablesSphericalVolumeMesh=2*PIC::nTotalSpecies;
     const int LocalDensityOffsetSamplingSphericalVolumeMesh=0;
     const int LocalSourceRateOffsetSamplingSphericalVolumeMesh=1;
     extern cSphericalVolumeMesh SphericalSamplingMesh;
@@ -132,7 +135,7 @@ extern double *IonizationRate;
         
         PIC::ParticleBuffer::GetX(x,(PIC::ParticleBuffer::byte*)ParticleData);
         el=SphericalSamplingMesh.GetSamplingElementNumber(x);
-        if (el!=-1) SphericalSamplingMesh.SamplingBuffer[LocalDensityOffsetSamplingSphericalVolumeMesh][el]+=LocalParticleWeight;
+        if (el!=-1) SphericalSamplingMesh.SamplingBuffer[2*spec+LocalDensityOffsetSamplingSphericalVolumeMesh][el]+=LocalParticleWeight;
     }
     
     
@@ -142,54 +145,60 @@ int RequestStaticCellData(int);
 
 inline void ReadMTGCM() {
     const std::string fname=GetMGITMInputFilePath();
+    const bool carbon = CarbonActive();
     
 		Te.PlanetRadius=_RADIUS_(_TARGET_);
 		Te.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-		Te.ReadDataFile(_Te_MGITM_,fname.c_str());
+		Te.ReadDataFile(_Te_MGITM_,fname.c_str(),carbon);
 		
 		Tn.PlanetRadius=_RADIUS_(_TARGET_);
 		Tn.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-		Tn.ReadDataFile(_Tn_MGITM_,fname.c_str());
+		Tn.ReadDataFile(_Tn_MGITM_,fname.c_str(),carbon);
 				
 		Ti.PlanetRadius=_RADIUS_(_TARGET_);
 		Ti.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-		Ti.ReadDataFile(_Ti_MGITM_,fname.c_str());
+		Ti.ReadDataFile(_Ti_MGITM_,fname.c_str(),carbon);
 		
 		O2p.PlanetRadius=_RADIUS_(_TARGET_);
 		O2p.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		O2p.ReadDataFile(_nO2P_MGITM_,fname.c_str());
+		O2p.ReadDataFile(_nO2P_MGITM_,fname.c_str(),carbon);
 				
 		E.PlanetRadius=_RADIUS_(_TARGET_);
 		E.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		E.ReadDataFile(_Ne_MGITM_,fname.c_str());
+		E.ReadDataFile(_Ne_MGITM_,fname.c_str(),carbon);
 		
 		O.PlanetRadius=_RADIUS_(_TARGET_);
 		O.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		O.ReadDataFile(_nO_MGITM_,fname.c_str());
+		O.ReadDataFile(_nO_MGITM_,fname.c_str(),carbon);
 			
 		CO2.PlanetRadius=_RADIUS_(_TARGET_);
 		CO2.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		CO2.ReadDataFile(_nCO2_MGITM_,fname.c_str());
+		CO2.ReadDataFile(_nCO2_MGITM_,fname.c_str(),carbon);
 
                 CO.PlanetRadius=_RADIUS_(_TARGET_);
                 CO.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-                CO.ReadDataFile(_nCO_MGITM_,fname.c_str());
+                CO.ReadDataFile(_nCO_MGITM_,fname.c_str(),carbon);
 
                 N2.PlanetRadius=_RADIUS_(_TARGET_);
                 N2.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-                N2.ReadDataFile(_nN2_MGITM_,fname.c_str());
+                N2.ReadDataFile(_nN2_MGITM_,fname.c_str(),carbon);
 
                 Un.PlanetRadius=_RADIUS_(_TARGET_);
                 Un.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-                Un.ReadDataFile(_UN_MGITM_,fname.c_str());
+                Un.ReadDataFile(_UN_MGITM_,fname.c_str(),carbon);
 
                 Vn.PlanetRadius=_RADIUS_(_TARGET_);
                 Vn.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-                Vn.ReadDataFile(_VN_MGITM_,fname.c_str());
+                Vn.ReadDataFile(_VN_MGITM_,fname.c_str(),carbon);
 
                 Wn.PlanetRadius=_RADIUS_(_TARGET_);
                 Wn.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-                Wn.ReadDataFile(_WN_MGITM_,fname.c_str());	
+                Wn.ReadDataFile(_WN_MGITM_,fname.c_str(),carbon);
+    if (Settings().carbon == Carbon::Case::COpDR) {
+        COp.PlanetRadius = _RADIUS_(_TARGET_);
+        COp.OutsideDomainInterpolationMode = _MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
+        COp.ReadDataFile(_nCOP_MGITM_, fname.c_str(), true);
+    }
 }
 	
   //the total acceleration of the particles in the exosphere
@@ -222,9 +231,14 @@ inline void ReadMTGCM() {
     ForwardCollisionCrossSection.PrintCrossSectionPlot();
 
 //New O-CO2 cross section for all collision energy
+    if (Active(_O_SPEC_)) {
     ForwardCollisionCrossSection_OCO2.AddProfile(_NEWOCO2_TABLE_E_LENGTH_,_NEWOCO2_TABLE_E_DATA_,_NEWOCO2_allE_LENGTH_,_NEWOCO2_allE_DATA_);
     ForwardCollisionCrossSection_OCO2.InitInternalTable();
     ForwardCollisionCrossSection_OCO2.PrintCrossSectionPlot();
+    }
+#if _C_SPEC_ >= 0
+    if (CarbonActive()) Carbon::Initialize();
+#endif
 
 //New C-CO2 cross section
     // ForwardCollisionCrossSection_CCO2.AddProfile(2.0*eV2J,_NEWCCO2_2EV_LENGTH_,_NEWCCO2_2EV_DATA_);
@@ -296,25 +310,7 @@ inline void ReadMTGCM() {
 */
   }
 	
-inline double ProductionRateCaluclation_HotO(double *x) {
-    double production_rate=0.0;
-    if (x[0]*x[0]+x[1]*x[1]+x[2]*x[2]<pow(O.PlanetRadius+O.minAltitude,2)) return 0.0;
-	
-    #if DRO2p == Hodges //Hodges [2000]
-            production_rate=1.6E-7*pow(300/Te.Interpolate(x),0.55)*O2p.Interpolate(x)*E.Interpolate(x);
-    #endif
-    #if DRO2p == Mehr //Mehr and Biondi [1969]
-            if (Te.Interpolate(x)<=1200.0) {production_rate=1.95E-7*pow(300/Te.Interpolate(x),0.7)*(O2p.Interpolate(x)/1.0e6)*(E.Interpolate(x)/1.0e6);}
-            else if (Te.Interpolate(x)>1200.0) {production_rate=7.39E-8*pow(1200/Te.Interpolate(x),0.56)*(O2p.Interpolate(x)/1.0e6)*(E.Interpolate(x)/1.0e6);}
-    #endif
-    #if DRO2p == Peverall //Peverall [2001]
-            production_rate=2.4E-7*pow(300/Te.Interpolate(x),0.7)*O2p.Interpolate(x)*E.Interpolate(x);
-    #endif
-        
-    
-    return production_rate*1.0e6;
-
-}
+double ProductionRateCaluclation_HotO(double* x);
 
 //Below is OLD hot C function which can be deleted//
 //Newer version for hot C model is available//
@@ -661,28 +657,11 @@ namespace HotOxygen {
 
 }
 namespace HotCarbon {
-    
-#if _HotCarbon_Source_Reaction_==_HotCarbon_Source_Reaction__Dissociative_Recombination_COp_
-
-    //Hot Carbon DR
-    
-    const float KineticEnergy1=2.90*1.60217653E-19;
-    const float KineticEnergy2=1.64*1.60217653E-19;
-    const float KineticEnergy3=0.94*1.60217653E-19;
-#elif _HotCarbon_Source_Reaction_==_HotCarbon_Source_Reaction__Photodissociation_CO_
-
-    //Hot Carbon Photodissociation
-    //        const float KineticEnergy=2.56*1.60217652E-19; //solar low
-    		const float KineticEnergy=2.58*1.60217652E-19; //solar high
-    
-#else
-    exit(__LINE__,__FILE__,"Error: HotC source is not defined");
-#endif
-    
-    long int HotCProduction(int iCellIndex,int jCellIndex,int kCellIndex,PIC::Mesh::cDataCenterNode *cell, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node);
-
+long int HotCProduction(int, int, int, PIC::Mesh::cDataCenterNode*, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>*);
 }
-    
+double CheckSourceEnvelope(int species, double rate, double maximum);
+void ReportEnvelopeViolations();
+void ReportCollisionBounds();
     double LocalTimeStep(int spec,bool& TimeStepLimitationImposed, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node);
     //wrapper function
     long int HotAtomProduction_wrapper(int iCellIndex,int jCellIndex,int kCellIndex,PIC::Mesh::cDataCenterNode *cell, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node);

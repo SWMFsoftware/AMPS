@@ -284,16 +284,18 @@ public:
 //   Lon=165.0*Pi/180;
 
     if (x[0]*x[0]+x[1]*x[1]<1.0E-20*x[2]*x[2]) Lon=0.0;
+    else if (std::abs(lonMin)<1.0E-20) {
+      // A grid with a 0-degree origin still covers both hemispheres. acos
+      // alone folds negative y onto positive longitude. Keep input angles
+      // within the native [0,2*pi) convention.
+      Lon=atan2(x[1],x[0]);
+      if (Lon<0.0) Lon+=2.0*Pi;
+    }
     else {
       Lon=acos(x[0]/sqrt(x[0]*x[0]+x[1]*x[1]));
-      if (x[1]<1.0E-20) {
-         if (lonMin<1.0E-20) {
-           Lon*=1.0;
-         }
-         else {
-           Lon=2.0*Pi-Lon;
-         }
-      }     
+      // Preserve the native 2.5-degree-centred replay arithmetic, including
+      // its historical tie convention at the seam.
+      if (x[1]<1.0E-20 && lonMin>=1.0E-20) Lon=2.0*Pi-Lon;
     }
 
     iAlt=(int)((r-PlanetRadius-minAltitude)/dAltitude);

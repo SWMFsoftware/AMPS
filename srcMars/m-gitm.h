@@ -25,6 +25,7 @@
 #define _UN_MGITM_    13
 #define _VN_MGITM_    14
 #define _WN_MGITM_    15
+#define _nCOP_MGITM_  16 // logical CO+ field, Hot C native column 13
 
 class cDataSetMGITM : public cDataSetMTGCM {
 public:
@@ -34,7 +35,7 @@ public:
 		VariableID=-1;
 	}
 
-	void ReadDataFile(int nvar,const char* fname) {
+	void ReadDataFile(int nvar,const char* fname,bool hotCarbon=false) {
 	  CiFileOperations ifile;
 	  char *endptr,str[_MTGCM_READER_STRING_LENGTH_],str1[_MTGCM_READER_STRING_LENGTH_];
 
@@ -46,7 +47,15 @@ public:
 		  }
 
 		  std::memcpy(DataFileName,fname,DataFileNameLength+1);
-	  VariableID=nvar;
+	  // Callers use logical PERMAX2 column IDs. The Hot C layout has
+      // no SZA and carries Te/Ti in reverse order, C and CO+.
+      static constexpr int hotCarbonColumns[] = {
+          0, 1, -1, 2, 3, 5, 4, 6, 7, 8, 9, 11, 13, 14, 15, 16, 12
+      };
+      if (nvar < 0 || nvar > _nCOP_MGITM_ || (!hotCarbon && nvar == _nCOP_MGITM_))
+          exit(__LINE__,__FILE__,"M-GITM field is unavailable");
+      VariableID=hotCarbon ? hotCarbonColumns[nvar] : nvar;
+      if (VariableID < 0) exit(__LINE__,__FILE__,"M-GITM field is unavailable");
 
 	  //check initialization of the basic parameters:
 	  if (PlanetRadius<0.0) exit(__LINE__,__FILE__,"Error: the planet radiaus is not initialized");
@@ -58,13 +67,14 @@ public:
 	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
 	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
 
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
+	  if (!hotCarbon) ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
 	  ifile.CutInputStr(str1,str);
 	  ifile.CutInputStr(str1,str);
 	  ifile.CutInputStr(str1,str);
 	  ifile.CutInputStr(str1,str);
 	  ifile.CutInputStr(str1,str);
 	  nLongitudePoints=strtol(str1,&endptr,10);
+      if (hotCarbon) ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
 
 	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
 	  ifile.CutInputStr(str1,str);
@@ -102,7 +112,7 @@ public:
 		  if (t>latMax) latMax=t;
 		  if ((latMin<-10.0)||(latMin>t)) latMin=t;
 
-		  ifile.CutInputStr(str1,str);
+		  if (!hotCarbon) ifile.CutInputStr(str1,str);
 		  ifile.CutInputStr(str1,str);
 		  t=strtod(str1,&endptr)*1.0E3;
 		  if (t>maxAltitude) maxAltitude=t;

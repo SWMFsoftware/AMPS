@@ -1,0 +1,53 @@
+{
+  "planet_radius_m": 3388250,
+  "atmospheres": {
+    "AEQMIN": ["MGITM_160704_034036_AEQMIN.dat", "fcf123fed7ebe0413f6a67e4b356d1c48e972fbf2d4560fbc6dbcb090da8fcad"],
+    "AEQMAX": ["MGITM_160704_034036_AEQMAX.dat", "33f4f3b8ef2593e25de6fadee5b2cc550e8455eaf7e2b5ca8cc243a14f76dcb5"],
+    "PERMIN": ["MGITM_161029_072633_PERMIN.dat", "f0a7347fa6e405b125533548a900ff1422a48792c18cb0ff9a416e92b85de15a"],
+    "PERMAX": ["MGITM_161029_072633_PERMAX.dat", "cba1d3817ad0ed10f30d04f414359ad97ab537acbd73069c2c8d477f7cb34f84"]
+  },
+  "cases": {
+    "pdco": {
+      "application": "srcMars_PDCO",
+      "atmosphere": "AEQMIN",
+      "spectrum_bins": 12,
+      "tables": {"PDCO_freq.h": "58e0205e2c79264180f94f4d626a795cda9f594701483d07be9d88dd22e0bc7c"}
+    },
+    "pdco2": {
+      "application": "srcMars_PDCO2",
+      "atmosphere": "AEQMAX",
+      "spectrum_bins": 32,
+      "diagnostic_atmosphere_sha256": "74d6157e8a1a849e0ab515971347080209826f228a914b321b9cf8c4635250ee",
+      "tables": {"PDCO2_freq.h": "7010c46f4273fe1e7a98101f7674e371834f689d8c63ddb383b4aff764f507bd"}
+    },
+    "pico": {
+      "application": "srcMars_PICO",
+      "atmosphere": "AEQMIN",
+      "spectrum_bins": 50,
+      "tables": {"CO_PI_freq.h": "7b5f18257060cf69cf5f972550c9f68f285d203a025dd9cedb8f873dcba4bb44"}
+    },
+    "copdr": {
+      "application": "srcMars_COpDR",
+      "atmosphere": "PERMIN",
+      "reaction": "Dissociative_Recombination_COp"
+    },
+    "eidco2-permax-1561a": {
+      "application": "srcMars_EIDCO2",
+      "atmosphere": "PERMAX",
+      "frequency_pair": "freq_data_PERMAX_1561A",
+      "tables": {
+        "freq_data_PERMAX_1561A.h": "6adf3b1afc7a6ededd9b6d59fd4367b020b7a5e45700bba5eedd06191a5e55ca",
+        "freq_data_PERMAX_1561A.cpp": "58baf60609b9e2acb059cc4a9ffaacafc5981bbb1d1496ed917d3b5eae0470ae"
+      }
+    },
+    "eidco2-permax-1657a": {
+      "application": "srcMars_EIDCO2",
+      "atmosphere": "PERMAX",
+      "frequency_pair": "freq_data_PERMAX_1657A",
+      "tables": {
+        "freq_data_PERMAX_1657A.h": "417614bcd31e85dac7855c0e75a2e4a8f139cc014cfb163a63736bda301cdc0c",
+        "freq_data_PERMAX_1657A.cpp": "d5de095b2504665cc9a262eb56bb13ce8ca9eb5e025cdaf715eca1a75a713d1e"
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+#pragma once
+#include <string>
+#include "C/Carbon.h"
+
+namespace newMars {
+// One resolved input per executable invocation. Legacy single-species replay
+// uses native atmosphere coordinates and the compiled surface radius. The
+// settings are written before seeding, then read by the AMPS callbacks.
+struct ReplaySettings {
+    bool oxygen = false;
+    Carbon::Case carbon = Carbon::Case::Off;
+    bool startupMaps = false;
+    bool diagnostics = false;
+    int steps = 0;                    // PIC iterations. Zero uses the compiled deck.
+    int seed = -1;                    // Legacy rnd_seed() sentinel, or an explicit rank seed.
+    double latitude = -24.0;          // Planetocentric subsolar latitude, degrees.
+    double longitude = 0.0;          // Native east longitude, degrees.
+    double partnerTemperature = 179.0; // Neutral collision bath temperature in K.
+    double ionopause = 350000.0;      // Legacy O loss cutoff and shadow padding, in m.
+    double distance = 1.381497;       // Heliocentric distance in AU.
+    double photoMin = 3.7e6;          // Solar-minimum photoionization lifetime at 1 AU, in s.
+    double photoMax = 1.7e6;          // Solar-maximum photoionization lifetime at 1 AU, in s.
+    std::string atmosphere;           // Production and collision forcing.
+    std::string diagnostic;           // Optional, separate PDCO2 startup-map forcing.
+};
+
+const ReplaySettings& Settings();
+void LoadSettings(int argc, char** argv);
+bool Active(int species);
+inline bool CarbonActive() { return Settings().carbon != Carbon::Case::Off; }
+}
