@@ -1,5 +1,32 @@
 # Fast-wave optimization implementation and evidence
 
+## Full fast-wave Table rerun, 2026-12-11
+
+On the updated three-level AMR working tree, all **19 fast-wave Table
+targets passed** on four MPI ranks. The 11 legacy variants, four uniform
+analytic solvers, three compact AMR solvers and the composite-nodal
+preconditioner target produced 41 empty comparison files. All five
+preconditioner settings passed their individual checks. The run used
+the existing Table gates and pinned reference data, which matched the
+pre-run hashes. [Verified results](../../test_output/gc_pic/fast-wave-updated.VtTWIoin/campaign/verified-results.tsv) · [Build and verification report](../../test_output/gc_pic/fast-wave-updated.VtTWIoin/campaign/REPORT.md)
+
+## Three-level composite-nodal AMR, 2026-12-11
+
+The nodal operator now resolves hanging corners recursively and refuses
+invalid leaf hierarchies before assembly. The three-level periodic and
+bounded AMPS geometry runs each report 11,264 physical leaves on one and
+four ranks. The same-width and two-level operator exports match the
+reviewed baseline byte for byte. All five compact preconditioner arms,
+the signed interface pair, the mixed cavity, and both absorbing-sphere
+regressions passed. The eight-step loaded quarter-slab and uniform-fine
+reference screens passed with peak probe-history errors of
+`1.867e-6` and `1.825e-6` of incident amplitude. Elapsed times were
+196.53 s and 561.74 s on four ranks. The full particle-loaded reflection
+gate remains open. A geometric cell divergence is available for
+diagnostics. The static Gauss compatibility test shows that the current
+mixed-mesh charge representation needs further work for an insulating surface.
+[AMR development results](../../test_output/gc_pic/amr-closure.hxqz0RbB/REPORT.md)
+
 ## Composite-nodal preconditioners, 2026-12-10
 
 The 512-step periodic Fourier control and 18 four-rank compact launches

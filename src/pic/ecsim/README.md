@@ -1419,7 +1419,15 @@ distributed ownership of the field vectors require additional work.
 
 Three components of E live at each independent corner and three
 components of B at each physical leaf centre. The prolongation $P$
-expresses a hanging corner as coarse trilinear weights. The local curl
+evaluates the adjacent coarse leaf's trilinear field at each hanging
+corner. If a source corner itself has a constraint, the constructor
+substitutes its trace until the weights refer only to independent
+masters. This construction uses the actual dyadic leaf widths and
+rejects a jump greater than 2:1 even across a periodic seam. The
+three-level linked geometry fixtures exercise this construction on
+bounded and periodic AMPS trees. [Hierarchy tests](../../../test/srcGCCenterHalo/README.md#composite-nodal-hierarchy-checks)
+
+The local curl
 $C$ uses the difference of the two face averages in each direction,
 each face average using four corners. Therefore $L=CP$. Its adjoint
 scatters leaf-centred magnetic operands to corners with the same weights,

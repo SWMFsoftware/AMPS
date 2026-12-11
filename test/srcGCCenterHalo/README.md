@@ -1,5 +1,29 @@
 # GCV-02 centre halo witness
 
+## Composite-nodal hierarchy checks
+
+Configure and build the scalar full-orbit coupled crossing driver with the
+deck for the selected topology. [Bounded deck](../../input/test/gc-coupled-amr-norm.input) · [Periodic deck](../../input/test/gc-coupled-amr-periodic-norm.input)
+
+In a fresh run directory, use `mpiexec -n 4 /path/to/amps --nodal-hierarchy`. The fixture
+uses a 16-unit cube with nested refined cubes [4,12)³ and [6,10)³. The rank-zero
+receipt reports physical leaves and electric masters after the AMPS mesh
+reload and ownership setup. Repeat on one rank. Use a periodic coupled build
+to check refined periodic images and a bounded build to check affine
+interpolation. The `--nodal-hierarchy-invalid` control must stop
+with `composite nodal: inconsistent leaf width`.
+In the periodic build, setting `AMPS_PERIODIC_COARSE_IMAGE`
+deliberately omits one of the finest splits on an image. The block-pair
+check must reject the mismatch before an image field can be exchanged.
+
+The standalone check also exercises every face trace, including a mixed
+periodic seam, and compares the volume-weighted curl and its transpose.
+
+~~~sh
+c++ -std=c++17 -O2 -Isrc test/srcGCCenterHalo/nodal_hierarchy_check.cpp -o /tmp/nodal-hierarchy-check
+/tmp/nodal-hierarchy-check
+~~~
+
 The bounded full-orbit build also provides the composite-nodal loaded-cavity
 and absorbing-sphere entries. Use `--nodal-cavity-uniform`,
 `--nodal-cavity-central`, or `--nodal-cavity-wall` on one or four ranks.

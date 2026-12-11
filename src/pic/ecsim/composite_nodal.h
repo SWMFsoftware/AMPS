@@ -4,7 +4,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <functional>
+#include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -35,8 +38,209 @@ inline double CIC(const Vector& relative, unsigned corner) {
   return result;
 }
 
+// The driver can catch this type before starting a field solve or particle
+// push. An inconsistent trace would let a particle sample two different
+// electric fields at the same interface point, depending on its owner.
+class UnsupportedNodalHierarchy : public std::invalid_argument {
+public:
+  using std::invalid_argument::invalid_argument;
+};
+
+namespace Detail {
+
+// A trace maps one geometric corner to scalar weights on other corners.
+// During construction the keys may include hanging corners. The final
+// rows use only independent masters. The same weights apply to E_x, E_y
+// and E_z, so a single scalar trace suffices.
+using Trace = std::map<Point,double>;
+
+// Compute origin + h floor((x - origin)/h) in integer ticks. Correct
+// the signed C++ remainder so a point below the origin selects the cell
+// to its left. Use wide arithmetic for candidates across the periodic
+// seam or just outside the representable bounded coordinates.
+inline long long LatticeFloor(long long x, int origin, int h) {
+  const long long remainder=(x-origin)%h;
+  return x-(remainder<0 ? remainder+h : remainder);
+}
+
+// A periodic axis identifies x with x + m period. Use the half-open
+// interval [origin, origin + period) so opposite faces share a single
+// master key. On a bounded axis the original coordinate is the key.
+inline int WrapTick(long long x, int period, int origin) {
+  if (period) return static_cast<int>(origin+(x-LatticeFloor(x,origin,period)));
+  if (x<std::numeric_limits<int>::min() || x>std::numeric_limits<int>::max())
+    throw UnsupportedNodalHierarchy("composite nodal: coordinate outside the tick range");
+  return static_cast<int>(x);
+}
+
+// Canonicalize a corner key without changing leaf widths, volumes or the
+// unwrapped coordinates used to evaluate the shape functions.
+inline Point PhysicalPoint(Point x, const PeriodicFieldKeys& keys) {
+  for (int d=0;d<3;++d) x[d]=WrapTick(x[d],keys.period[d],keys.origin[d]);
+  return x;
+}
+
+// Construct the prolongation P from independent electric masters e to
+// electric values P e at physical leaf corners. At a 2:1 join the fine
+// face trace must be the restriction of the coarse trilinear field. For
+// a hanging point p in a coarse cell with lower corner a and width h,
+// evaluate the eight CIC weights at xi = (p - a)/h. The resulting row
+// interpolates the coarse corner values at p. Any constrained source
+// corners are expanded recursively onto masters. Comparing the expanded
+// rows ensures that every incident leaf gives the same trace. The curl,
+// particle gather and transpose scatter all use this same P.
+inline std::map<Point,Trace> BuildTraces(const std::vector<Leaf>& leaves,
+                                        double tick, int coarseWidth,
+                                        const PeriodicFieldKeys& keys) {
+  if (leaves.empty() || !(tick>0.) || !std::isfinite(tick) || coarseWidth<=0)
+    throw UnsupportedNodalHierarchy("composite nodal: invalid hierarchy scale");
+
+  // Index only widths actually present. Each width must divide the
+  // declared base width by a power of two, as it does on the AMPS octree.
+  // A uniform comparison can consist entirely of a finer level.
+  std::map<int,std::set<Point>> origins;
+  int largest=0;
+  for (const auto& leaf:leaves) {
+    if (leaf.width<=0 || coarseWidth%leaf.width)
+      throw UnsupportedNodalHierarchy("composite nodal: inconsistent leaf width");
+    const int ratio=coarseWidth/leaf.width;
+    if (ratio&(ratio-1))
+      throw UnsupportedNodalHierarchy("composite nodal: leaf widths must be dyadic");
+    largest=std::max(largest,leaf.width);
+  }
+  // A bounded mesh may be translated in tick coordinates. Fix its
+  // lattice phase with a coarsest leaf. In periodic directions the box
+  // origin fixes that phase, and the period must contain an integer
+  // number of coarsest cells so that translations preserve the lattice.
+  const auto& anchor=*std::find_if(leaves.begin(),leaves.end(),
+      [largest](const Leaf& leaf) { return leaf.width==largest; });
+  Point origin=anchor.lower;
+  for (int d=0;d<3;++d) {
+    const int period=keys.period[d];
+    if (period<0 || (period && (period%largest ||
+        static_cast<long long>(keys.origin[d])+period>std::numeric_limits<int>::max())))
+      throw UnsupportedNodalHierarchy("composite nodal: invalid periodic lattice");
+    if (period) origin[d]=keys.origin[d];
+  }
+
+  // Use actual physical leaves. Including a periodic image would count
+  // its volume and field response a second time. At each canonical corner
+  // keep the finest incident corner width so a later coarser neighbour
+  // can constrain the trace and be checked for 2:1 balance.
+  std::map<Point,int> finestAtCorner;
+  for (const auto& leaf:leaves) {
+    for (int d=0;d<3;++d) {
+      const long long lo=leaf.lower[d], hi=lo+leaf.width;
+      if (hi>std::numeric_limits<int>::max() ||
+          LatticeFloor(lo,origin[d],leaf.width)!=lo ||
+          (keys.period[d] && (lo<origin[d] || hi>static_cast<long long>(origin[d])+keys.period[d])))
+        throw UnsupportedNodalHierarchy("composite nodal: misaligned or nonphysical leaf");
+    }
+    if (!origins[leaf.width].insert(leaf.lower).second)
+      throw UnsupportedNodalHierarchy("composite nodal: duplicate physical leaf");
+    for (unsigned c=0;c<8;++c) {
+      const Point point=PhysicalPoint(Corner(leaf,c),keys);
+      auto [entry,inserted]=finestAtCorner.try_emplace(point,leaf.width);
+      if (!inserted) entry->second=std::min(entry->second,leaf.width);
+    }
+  }
+  if (origins.size()>1 && largest!=coarseWidth)
+    throw UnsupportedNodalHierarchy("composite nodal: coarsest width must match the mixed mesh");
+  // On a common aligned dyadic lattice an overlap is either a duplicate
+  // leaf at the same width or an active coarser leaf covering this leaf.
+  // Find the latter by looking up the unique ancestor at each coarser
+  // width. Covered coarse cells must never contribute to the composite
+  // volume or curl.
+  for (const auto& leaf:leaves) {
+    for (auto level=origins.upper_bound(leaf.width);level!=origins.end();++level) {
+      Point parent{};
+      for (int d=0;d<3;++d)
+        parent[d]=WrapTick(LatticeFloor(leaf.lower[d],origin[d],level->first),0,0);
+      if (level->second.count(parent))
+        throw UnsupportedNodalHierarchy("composite nodal: overlapping physical leaves");
+    }
+  }
+
+  // A point inside a lattice interval has one candidate lower coordinate.
+  // On a grid plane it has two, one on each side. The Cartesian product
+  // therefore covers every incident coarse cell, including edge and
+  // corner contacts, without traversing the entire mesh.
+  std::map<Point,std::vector<Trace>> constraints;
+  for (const auto& [point,finest]:finestAtCorner) {
+    for (auto level=origins.upper_bound(finest);level!=origins.end();++level) {
+      const int h=level->first;
+      std::array<std::array<long long,2>,3> starts{};
+      std::array<int,3> count{};
+      for (int d=0;d<3;++d) {
+        const auto lower=LatticeFloor(point[d],origin[d],h);
+        starts[d]={lower,lower-h};
+        count[d]=lower==point[d] ? 2 : 1;
+      }
+      // Use the wrapped coordinate only for the cell lookup. The
+      // interpolation coordinate (point - lower)/h belongs to the
+      // local unwrapped cell chart and remains in [0,1] at the seam.
+      for (int i=0;i<count[0];++i) for (int j=0;j<count[1];++j) for (int k=0;k<count[2];++k) {
+        const std::array<long long,3> lower{starts[0][i],starts[1][j],starts[2][k]};
+        bool outside=false;
+        for (int d=0;d<3;++d)
+          outside|=!keys.period[d] && lower[d]<std::numeric_limits<int>::min();
+        if (outside) continue;
+        Point key{};
+        Vector relative{};
+        for (int d=0;d<3;++d) {
+          key[d]=WrapTick(lower[d],keys.period[d],keys.origin[d]);
+          relative[d]=double(point[d]-lower[d])/h;
+        }
+        if (!level->second.count(key)) continue;
+        if (h/finest>2)
+          throw UnsupportedNodalHierarchy("composite nodal: neighbour width jump exceeds 2:1");
+        // A shared coarse vertex yields the identity row. Keep only
+        // nontrivial constraints, including all candidates where several
+        // coarse cells meet the point. Coalesce periodic copies of a
+        // source corner before comparing candidates.
+        Trace row;
+        for (unsigned c=0;c<8;++c)
+          if (const double weight=CIC(relative,c);weight!=0.)
+            row[PhysicalPoint(Corner({key,h},c),keys)]+=weight;
+        if (row!=Trace{{point,1.}}) constraints[point].push_back(std::move(row));
+      }
+    }
+  }
+
+  // Memoize completed rows so an intermediate corner is resolved once.
+  // The active set detects a revisit while that corner is still being
+  // expanded. In a valid hierarchy those dependencies terminate at
+  // unconstrained vertices. If a row has coefficients w_q and corner q
+  // has the resolved row P_q, the resolved row here is sum_q w_q P_q.
+  std::map<Point,Trace> rules;
+  std::set<Point> active;
+  std::function<const Trace&(const Point&)> resolve = [&](const Point& point) -> const Trace& {
+    if (const auto done=rules.find(point);done!=rules.end()) return done->second;
+    const auto candidates=constraints.find(point);
+    if (candidates==constraints.end()) return rules.emplace(point,Trace{{point,1.}}).first->second;
+    if (!active.insert(point).second)
+      throw UnsupportedNodalHierarchy("composite nodal: cyclic hanging-node constraint");
+    Trace result;
+    for (const auto& row:candidates->second) {
+      Trace folded;
+      for (const auto& [child,weight]:row)
+        for (const auto& [master,share]:resolve(child)) folded[master]+=weight*share;
+      // Ratios and weights here are dyadic. With 2:1 balance these short
+      // rows compare exactly, independent of which incident leaf owns them.
+      if (!result.empty() && folded!=result)
+        throw UnsupportedNodalHierarchy("composite nodal: incompatible coarse traces");
+      result=std::move(folded);
+    }
+    active.erase(point);
+    return rules.emplace(point,std::move(result)).first->second;
+  };
+  for (const auto& [point,finest]:finestAtCorner) resolve(point);
+  return rules;
+}
+
+} // namespace Detail
+
 class Operator {
-  using Trace = std::map<Point,double>;
   std::vector<std::array<Row,8>> trace;
   std::vector<std::array<Row,3>> curl;
   std::vector<double> leafVolume;
@@ -48,54 +252,16 @@ public:
 
   Operator(const std::vector<Leaf>& leaves, double tickSize, int coarseWidth,
            const PeriodicFieldKeys& keys={}) : tick(tickSize) {
-    // A fine corner on a coarse leaf is constrained by that leaf's
-    // multilinear trace. At a shared coarse edge or face all candidate
-    // traces must give the same coefficients on physical master nodes.
-    std::map<Point,Trace> rules;
-    std::map<Point,const Leaf*> coarseLeaves;
-    for(const Leaf& leaf:leaves) for(unsigned c=0;c<8;++c)
-      rules.try_emplace(Corner(leaf,c));
-    for(const auto& leaf:leaves)
-      if (leaf.width==coarseWidth) coarseLeaves.emplace(leaf.lower,&leaf);
-    for(auto& [point,rule]:rules) {
-      // Only the eight coarse origin keys below or above a local corner
-      // can contain it. Query these keys rather than scanning the tree.
-      std::array<std::array<int,2>,3> starts{};
-      for(int d=0;d<3;++d) {
-        int offset=point[d]%coarseWidth;
-        if (offset<0) offset+=coarseWidth;
-        const int floor=point[d]-offset;
-        starts[d]={floor,offset==0 ? floor-coarseWidth : floor};
-      }
-      for(int i:starts[0]) for(int j:starts[1]) for(int k:starts[2]) {
-        const auto neighbor=coarseLeaves.find({i,j,k});
-        if(neighbor==coarseLeaves.end()) continue;
-        const auto& coarse=*neighbor->second;
-        Vector x{};
-        bool contains=true;
-        for(int d=0;d<3;++d) {
-          x[d]=double(point[d]-coarse.lower[d])/coarse.width;
-          contains &= x[d]>=0. && x[d]<=1.;
-        }
-        if(!contains) continue;
-        Trace found;
-        for(unsigned c=0;c<8;++c)
-          if(const double s=CIC(x,c); s!=0.) found.emplace(Corner(coarse,c),s);
-        if(!rule.empty() && found!=rule)
-          throw std::logic_error("composite nodal: incompatible coarse traces");
-        rule=std::move(found);
-      }
-      if(rule.empty()) rule.emplace(point,1.);
-    }
-    // Find hanging traces with unwrapped coordinates first. The fixed 2:1
-    // patch is interior, so both traces at each outer seam have the same
-    // resolution. Identify independent masters on opposite faces, edges
-    // and corners only after computing the local CIC restrictions.
+    const auto rules=Detail::BuildTraces(leaves,tick,coarseWidth,keys);
+    // Number independent masters in physical-key order. Hanging corners
+    // contribute weights to these rows and have no separate electric
+    // unknown. Keep leaves in caller order for cell-centred B and particle
+    // location, with three Cartesian components per master or leaf.
     std::map<Point,std::size_t> masters;
     for(const auto& [point,row]:rules)
-      if(row==Trace{{point,1.}}) {
-        const auto canonical=keys.Canonical(point);
-        if(masters.emplace(canonical,nodes.size()).second) nodes.push_back(canonical);
+      if(row==Detail::Trace{{point,1.}}) {
+        masters.emplace(point,nodes.size());
+        nodes.push_back(point);
       }
     volume.resize(3*nodes.size());
     trace.resize(leaves.size());
@@ -106,17 +272,23 @@ public:
       const double w=h*h*h;
       leafVolume.push_back(w);
       for(unsigned c=0;c<8;++c) {
-        // D = diag(P^T V_corner 1). This row-sum lumping is paired with
-        // the leaf volumes in the transpose curl and the field energy.
-        for(const auto& [point,s]:rules.at(Corner(cell,c))) {
-          const auto i=masters.at(keys.Canonical(point));
+        // D = diag(P^T V_corner 1), where each leaf contributes h^3/8
+        // per corner and component. Since each trace sums to one, master
+        // volumes sum to the physical volume in each component. These
+        // weights define the electric part of the discrete field energy.
+        for(const auto& [point,s]:rules.at(Detail::PhysicalPoint(Corner(cell,c),keys))) {
+          const auto i=masters.at(point);
           trace[l][c][i]+=s;
           for(int d=0;d<3;++d) volume[3*i+d]+=w*s/8.;
           for(int d=0;d<3;++d) {
             const int a=(d+1)%3,b=(d+2)%3;
             const auto sign=[c](int axis) { return (c&(1u<<axis)) ? 1. : -1.; };
-            // Cell-centred curl of P E: take the difference of the four
-            // point averages on opposite faces divided by h.
+            // L = C P takes the average curl of the trilinear electric
+            // field in the Cartesian leaf. For cyclic axes (d,a,b),
+            // (L e)_d = delta_a E_b - delta_b E_a, with each delta the
+            // upper-minus-lower face average divided by h. A trilinear
+            // face integral uses the mean of its four corners, so the
+            // signed coefficient of a corner is 1/(4 h) times its trace.
             curl[l][d][3*i+b]+=sign(a)*s/(4*h);
             curl[l][d][3*i+a]-=sign(b)*s/(4*h);
           }
@@ -133,6 +305,11 @@ public:
   double CellVolume(std::size_t l) const { return leafVolume.at(l); }
 
   Row Shape(std::size_t l, const Leaf& cell, const Vector& position) const {
+    // Compose the leaf-local CIC row S_p with P, using the particle
+    // position in the same unwrapped chart as the leaf. Gather applies
+    // G_p = S_p P, while Scatter applies G_p^T with the caller's particle
+    // charge and weight. The transpose pairing makes the grid power
+    // e^T G_p^T (q w v) equal to the particle power (q w v)^T G_p e.
     Vector x{};
     for(int d=0;d<3;++d) x[d]=(position[d]/tick-cell.lower[d])/cell.width;
     Row weights;
@@ -162,12 +339,41 @@ public:
   }
 
   Values CurlTranspose(const Values& magnetic) const {
+    // Return L^T V_B b, where V_B contains the full leaf volume for
+    // each magnetic component. Then b^T V_B L e = e^T L^T V_B b.
+    // This is the integrated Ampère curl. Applying D^-1 converts it
+    // to the magnetic contribution per master electric volume. In
+    // midpoint Gaussian units this pairing balances the curl work of
+    // Faraday's -c L e with that of Ampère's +c D^-1 L^T V_B b.
     Values out(volume.size());
     for(std::size_t l=0;l<curl.size();++l)
       for(int d=0;d<3;++d)
         for(const auto& [i,coefficient]:curl[l][d])
           out[i]+=coefficient*leafVolume[l]*magnetic[3*l+d];
     return out;
+  }
+
+  // The cell-centre Gauss diagnostic uses net electric flux divided by the
+  // full Cartesian leaf volume. The integral of a trilinear field normal to
+  // a face is its four-corner mean times h^2, so div E = sum_c,d
+  // sign(c,d) (P E)_{c,d}/(4 h). Volumetric charge on the same leaves
+  // enters the Gauss residual as div E - 4*pi*rho in Gaussian units. Here
+  // h = cbrt(leafVolume) and the volume is the whole Maxwell cell. This
+  // function returns the electric flux density contribution only. Using
+  // it in an exact Gauss constraint would also require the actual
+  // coarse-fine Ampère curl to satisfy D_c D^-1 L^T V_B = 0 and the
+  // particle and boundary current to close the same charge balance.
+  Values ElectricDivergence(const Values& electric) const {
+    Values result(trace.size());
+    for (std::size_t l=0;l<trace.size();++l) {
+      for (unsigned c=0;c<8;++c) {
+        const auto value=Gather(trace[l][c],electric);
+        for (int d=0;d<3;++d)
+          result[l]+=(c&(1u<<d) ? 1. : -1.)*value[d];
+      }
+      result[l]/=4.*std::cbrt(leafVolume[l]);
+    }
+    return result;
   }
 
   Values MagneticNodes(const Values& centered) const {

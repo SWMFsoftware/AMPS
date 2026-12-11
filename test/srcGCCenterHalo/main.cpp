@@ -344,17 +344,24 @@ int main(int argc, char** argv) {
   const bool weightPeriodic = mode=="--periodic-weight-crossing";
   const bool crossing = weightPeriodic || mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
   const bool cavity=mode=="--nodal-cavity-uniform" || mode=="--nodal-cavity-central" || mode=="--nodal-cavity-wall";
+  // Both hierarchy modes build the same valid AMPS octree. The invalid
+  // mode changes the declared width passed to the nodal constructor.
+  // The compile-time boundary setting determines the fixture topology.
+  const bool hierarchy=mode=="--nodal-hierarchy" || mode=="--nodal-hierarchy-invalid";
   const bool runtimeMethod = argc==3 && std::string_view(argv[1])=="-i";
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
   const auto configuration = runtimeMethod ? LinkedFieldMethod::Read(argv[2]) : LinkedFieldMethod::Options{};
-  periodicCrossing = runtimeMethod && configuration.periodic;
-  if (periodicCrossing && configuration.method==PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native)
+  periodicCrossing = (runtimeMethod && configuration.periodic) || (hierarchy && periodic);
+  // A hierarchy check calls the nodal geometry routine directly. The
+  // native-method prohibition applies to explicit runtime solver inputs.
+  if (runtimeMethod && periodicCrossing &&
+      configuration.method==PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native)
     Fail("coupled AMR: use the production wave application for periodic native ECSIM");
 #else
-  if(runtimeMethod || cavity) Fail("AMR ECSIM runtime methods require the dedicated coupled crossing build");
+  if(runtimeMethod || cavity || hierarchy) Fail("AMR ECSIM runtime methods require the dedicated coupled crossing build");
 #endif
   const bool coupled = mode=="--linked-coupled-coarse" || mode=="--linked-coupled-mixed" ||
-                       mode=="--linked-coupled-fine" || runtimeMethod || cavity;
+                       mode=="--linked-coupled-fine" || runtimeMethod || cavity || hierarchy;
   if (coupled && (periodic!=periodicCrossing || si || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
     Fail("coupled AMR: topology must match the NORM non-uniform mesh build");
   if(cochain && (periodic || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
@@ -417,10 +424,13 @@ int main(int argc, char** argv) {
     }
 #endif
   }
-  if(cavity) {
+  if(cavity || hierarchy) {
+    // Four base cells per side of each block give four base blocks
+    // per axis in the 16-unit hierarchy cube when the initial h is 1.
+    // Body registration belongs to the loaded-cavity fixture.
     std::fill_n(xmax,3,16.);
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
-    NodalCavity::ConfigureBody();
+    if (cavity) NodalCavity::ConfigureBody();
 #endif
   }
   if(weightPeriodic) PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,2);
@@ -432,6 +442,38 @@ int main(int argc, char** argv) {
   else PIC::Mesh::mesh->init(xmin, xmax, Resolution);
   if (PIC::ThisThread == 0) {
     PIC::Mesh::mesh->buildMesh();
+    if (hierarchy) {
+      // Two nested block-aligned cubes [4,12)^3 and [6,10)^3. With a
+      // block length of 4 and then 2, the selected block centres are
+      // 8 + (i - 1/2) width for i = 0,1 along each axis. Each split
+      // halves the cell width and creates eight children. The nested
+      // cubes leave a half-resolution buffer around the finest region.
+      //
+      // The periodic tree extends half a box past both physical faces.
+      // A block below the midpoint has its image at x + 16 and a block
+      // above has its image at x - 16. Combining the translated axes
+      // gives seven images. Finish one whole refinement level, including
+      // its images, before splitting the next. The fault leaves one
+      // image coarser so the block-pair check rejects its indexing before
+      // any field exchange.
+      const bool dropImage=std::getenv("AMPS_PERIODIC_COARSE_IMAGE")!=nullptr;
+      for (int width:{4,2}) {
+        const int images=periodicCrossing ? 8 : 1;
+        for (int a=0;a<2;++a) for (int b=0;b<2;++b) for (int c=0;c<2;++c)
+          for (int image=0;image<images;++image) {
+            if (width==2 && dropImage && image==7 && a==0 && b==0 && c==0) continue;
+            double x[3]={8.+(a-.5)*width,8.+(b-.5)*width,8.+(c-.5)*width};
+            for (int d=0;d<3;++d) if (image&(1u<<d)) x[d]+=x[d]<8. ? 16. : -16.;
+            auto* node=PIC::Mesh::mesh->findTreeNode(x);
+            if (!node || node->xmax[0]-node->xmin[0]!=width || !PIC::Mesh::mesh->splitTreeNode(node))
+              Fail("nodal hierarchy: cannot refine the selected block or its image");
+          }
+      }
+      // The root rank changed the tree after buildMesh made its leaf
+      // list. Refresh the list before saving the mesh and distributing
+      // its blocks so every rank enumerates the same hierarchy.
+      PIC::Mesh::mesh->CreateBottomBranchNodeList(PIC::Mesh::mesh->rootTree);
+    }
     if(cavity && mode!="--nodal-cavity-uniform") {
       // Split exactly the eight 4-cell blocks in the declared patch. A
       // point callback sampling neighbours may select an adjacent block.
@@ -474,8 +516,19 @@ int main(int argc, char** argv) {
   PIC::Mesh::mesh->AllowBlockAllocation = true;
   PIC::Mesh::mesh->AllocateTreeBlocks();
   PIC::Mesh::mesh->InitCellMeasure();
-  if (meshOnly || cochain) {
+  if (meshOnly || cochain || hierarchy) {
     PIC::DomainBlockDecomposition::UpdateBlockTable();
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
+    if (hierarchy) {
+      // Validate physical/image block congruence before using the
+      // catalogue. This path ends after assembly and geometry checks.
+      // The particle mover and Maxwell time advance run in other modes.
+      if (periodicCrossing) PIC::BC::ExternalBoundary::Periodic::InitBlockPairTable();
+      LinkedNodalCrossing::CheckThreeLevelHierarchy(mode=="--nodal-hierarchy-invalid");
+      MPI_Finalize();
+      return 0;
+    }
+#endif
     if(particleWork) LinkedCochainParticleWork::Run(amr_probe);
     else if(cochain) LinkedCochainAMR::Run(amr_probe,vacuum);
     else CheckMeshOnly(refined);

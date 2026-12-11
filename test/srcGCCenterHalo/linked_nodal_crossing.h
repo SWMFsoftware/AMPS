@@ -115,6 +115,45 @@ void CheckGeometry(const N::Operator& op,const std::vector<N::Leaf>& cells) {
   }
 }
 
+void CheckThreeLevelHierarchy(bool invalidWidth) {
+  // Exercise the library constructor using a catalogue from allocated,
+  // MPI-owned AMPS leaves after mesh reload. Every rank sees the same
+  // sorted physical catalogue. The negative control supplies a coarsest
+  // width of two ticks for a catalogue containing four-tick cells. This
+  // reaches the library guard after a valid mesh setup on every rank.
+  const auto leaves=C::GetLeaves(false,true);
+  std::array<std::size_t,3> counts{};
+  std::vector<N::Leaf> cells;
+  for (const auto& leaf:leaves) {
+    cells.push_back({leaf.lower,leaf.width});
+    ++counts[leaf.width==4 ? 0 : leaf.width==2 ? 1 : 2];
+  }
+  // The physical cube has volume 16^3. Remove the 8^3 refined cube
+  // from the unit cells, then the 4^3 inner cube from the half-width
+  // cells. The expected counts are 16^3 - 8^3, (8^3 - 4^3)/(1/2)^3
+  // and 4^3/(1/4)^3. They test both refinement transitions before any
+  // field quantity is compared across MPI layouts.
+  Require(counts==std::array<std::size_t,3>{3584,3584,4096},"nodal: wrong three-level leaf counts");
+  try {
+    const N::Operator op(cells,C::tick,invalidWidth ? 2 : 4,Fixture::FieldKeys());
+    Require(!invalidWidth,"nodal: accepted an inconsistent declared width");
+    // CheckGeometry exercises the constant magnetic projection and the
+    // field interpolation on the topology's coordinate chart. Sum
+    // just one Cartesian component of the lumped master volumes, since
+    // all three represent the same physical volume. The resulting
+    // receipt covers geometry and assembly before any time advance.
+    CheckGeometry(op,cells);
+    double volume=0.;
+    for (std::size_t i=0;i<op.volume.size();i+=3) volume+=op.volume[i];
+    Require(volume==4096.,"nodal: wrong three-level electric volume");
+    if (!PIC::ThisThread)
+      std::printf("FO_NODAL_HIERARCHY ranks=%d periodic=%d leaves=%zu masters=%zu volume=%.17g\n",
+                   PIC::nTotalThreads,periodicCrossing,cells.size(),op.nodes.size(),volume);
+  } catch (const N::UnsupportedNodalHierarchy& error) {
+    Fail(error.what());
+  }
+}
+
 double Kinetic(const Fixture::Markers& markers) {
   double energy=0.;
   for(const auto& m:markers) if(m.ptr>=0) energy+=.5*m.m*m.w*P::Inner(m.old,m.old);

@@ -3,17 +3,22 @@
 // corners and B at centres, with its existing adaptive-mesh guard.
 namespace LinkedCochainAMR {
 constexpr double tolerance=2e-13;
-std::vector<Leaf> GetLeaves(bool fieldThroughBody=false) {
+std::vector<Leaf> GetLeaves(bool fieldThroughBody=false,bool allowQuarter=false) {
   // Exchange only the small geometry catalogue. The fixture exercises the
   // real AMPS partition. The replicated degree table lets the checks compare
   // physical keys across process counts without a production halo contract.
+  // The nested nodal fixture opts in to h = 1/4 as well as h = 1 and
+  // h = 1/2. With tick = 1/4 these widths are exactly 4, 2 and 1 ticks.
+  // Each record carries the physical origin, width and owning MPI rank.
+  // Only owned leaves enter the catalogue, so covered parents, periodic
+  // images and ghost copies contribute no extra volume.
   std::vector<int> local;
   for(unsigned n=0;n<PIC::DomainBlockDecomposition::nLocalBlocks;++n) {
     Block* block=PIC::DomainBlockDecomposition::BlockTable[n];
     if(block->Thread!=PIC::ThisThread || !block->block || block->IsGhostNodeFlag) continue;
     Require(Physical(block) && block->lastBranchFlag()==_BOTTOM_BRANCH_TREE_,"cochain AMR: invalid physical leaf block");
     const double h=(block->xmax[0]-block->xmin[0])/block_side;
-    Require(h==.5 || h==1.,"cochain AMR: incorrect dyadic leaf width");
+    Require(h==.5 || h==1. || (allowQuarter && h==.25),"cochain AMR: incorrect dyadic leaf width");
     const int width=int(h/tick);
     Index origin{};
     for(int d=0;d<3;++d) {
