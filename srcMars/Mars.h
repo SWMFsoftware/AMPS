@@ -155,7 +155,7 @@ inline void ReadMTGCM() {
         {_nCO2_MGITM_,&CO2}, {_nCO_MGITM_,&CO}, {_nN2_MGITM_,&N2},
         {_UN_MGITM_,&Un}, {_VN_MGITM_,&Vn}, {_WN_MGITM_,&Wn}
     };
-    if (Settings().carbon==Carbon::Case::COpDR) fields.push_back({_nCOP_MGITM_,&COp});
+    if (Settings().carbon==Carbon::Reaction::RecombinationCOp) fields.push_back({_nCOP_MGITM_,&COp});
     for (const auto& [variable,grid]:fields) {
         // The logical ID range through electron density is contiguous.
         // Preserve scale-height extrapolation for densities and constant

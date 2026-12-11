@@ -2,6 +2,89 @@
 
 Last updated 2026-12-11 (America/Chicago)
 
+## Hot C model library; staging removed (2026-12-11)
+
+The Hot C build no longer needs `stage_handoff.py`. All five reactions are
+compiled into every C build. The `.in` selects the reaction model, its
+spectrum table and the C–O and C–CO₂ tables for each case. A table is a file
+with a required SHA-256, or its values are written in the `table` block.
+
+* **Removed.**
+  * `C/stage_handoff.py`, `C/native_tables.json`, `C/EID1561.cpp`,
+    `C/EID1657.cpp`;
+  * the git-ignored `C/data/`;
+  * the `Carbon::Case` enum and the `CarbonCases` table;
+  * the six `stage_handoff` lines of `MakefileTest/Table`.
+* **New.**
+  * `C/Tables.{h,cpp}`;
+  * `C/PhotonSpectrum.h`, `C/EIDSpectrum.h`, `C/CollisionCO.h`,
+    `C/CollisionCCO2.h` (handoff code, D1);
+  * `C/tools/import_hotc_handoff.py`;
+  * `test/hot_carbon/check_tables.py` with `table_bitwise.cpp`, and
+    `test/hot_carbon/check_library_inputs.py`;
+  * `srcMars/README.md`: code description and an extension manual.
+* **Changed.**
+  * `C/Carbon.{h,cpp}`, `Runtime.{h,cpp}`, `Mars.h`, `main.cpp`, `makefile`;
+  * `input/test/mars-hot-carbon.in`;
+  * `test/README.md`, `test/hot_carbon/README.md`;
+  * proposal §8.2.
+* **Data.** 36 tables in `data/input/Mars/MGITM_HotC/tables/` (82 MB,
+  restricted, untracked):
+  * 18 photon spectra;
+  * 16 EID spectra, 4 seasons × 4 emissions;
+  * the two collision sets.
+
+  The nightly host needs this directory.
+* **Behavior change.** The per-case subsolar-latitude guard is removed; the
+  latitude now comes only from the selected environment. The radius check
+  remains. The code does not check that a table's season matches the
+  atmosphere (README §8.2).
+
+Verification (`test_output/srcMars/hotc-model-library-20261211/`, final
+builds `C-build3` and `O-build`):
+
+* **T1:** all 36 runtime tables bitwise equal to the arrays compiled from
+  the original handoff headers, plus the three legacy photon totals. PASS.
+
+  ```
+  python3 -B srcMars/test/hot_carbon/check_tables.py HotC_handoff data/input/Mars/MGITM_HotC/tables OUT
+  ```
+* **T3:** `check_library_inputs.py C-build3/amps OUT`: 26/26 PASS, of
+  which:
+  * 6 reference cases;
+  * 4 selections without a reference: PDCO with the PERMAX spectrum, EID
+    APHMIN 1279 Å, an inline spectrum, and an absent unused table;
+  * 16 rejections with located messages.
+* **Replays** with `run_merged_regression.py`, all with empty DiffNum
+  against the unchanged frozen references:
+  * PDCO, PDCO₂, PICO and EIDCO₂ 1657 Å at 4 ranks;
+  * EIDCO₂ 1561 Å at 4 and 8 ranks;
+  * Hot O at 4 and 8 ranks.
+
+  The C replays were also run with the first library build.
+* `amps_nightly check-table`: 198 blocks, 0 problems.
+* **Failures preserved.**
+  * The first T1 run failed on 1657 Å because of a test defect: the
+    handoff's generic `freq_data.h` (equal to the PERMAX 1561 Å header) was
+    found first by the quoted include.
+  * The first T3 run rejected a file of the wrong kind with a misleading
+    message. The expectation was kept and the reader was fixed to check the
+    kind first.
+* The campaign's `REPORT.md` has the details.
+
+Profiling report for the same day:
+`test_output/srcMars/hot-oc-runtime-profile-20261211/REPORT.md`.
+
+* Source initialization dominates every C case. Cells that reach Gauss
+  order 32–64 (about 0.8 % of cells) take about 70 % of its time.
+* COpDR spends about 33 % of its samples in `acos`/`asin` from repeated
+  coordinate conversion.
+* Ranked candidates:
+  1. share the coordinate conversion (byte-identical);
+  2. write a smaller PDCO₂ map;
+  3. cost-balanced source integration;
+  4. cap the Carbon order, which needs re-freeze approval.
+
 ## Hot C references moved to output/test_Mars-HotC (2026-12-11)
 
 The frozen Hot C products moved from `srcMars/test/hot_carbon/references/`

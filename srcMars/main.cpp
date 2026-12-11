@@ -494,7 +494,7 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
    if (newMars::Settings().startupMaps) {
      if (newMars::Active(_O_SPEC_)) OxigenTGCM();
 #if _C_SPEC_ >= 0
-     if (newMars::Settings().carbon==newMars::Carbon::Case::PDCO2) newMars::Carbon::StartupMap();
+     if (newMars::Settings().carbon==newMars::Carbon::Reaction::PhotodissociationCO2) newMars::Carbon::StartupMap();
 #endif
    }
     

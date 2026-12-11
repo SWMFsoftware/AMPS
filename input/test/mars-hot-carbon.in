@@ -1,6 +1,13 @@
-! Runtime input for mars-hot-carbon.conf. Select the reaction with -case NAME.
-! Atmosphere file names are relative to the model data path set with
-! ./Config.pl -model-data-path=DIR; the nightly uses data/input/Mars/MGITM_HotC.
+! Runtime input for mars-hot-carbon.conf. Select the case with -case NAME.
+! Atmosphere and table file names are relative to the model data path set
+! with ./Config.pl -model-data-path=DIR; the nightly uses
+! data/input/Mars/MGITM_HotC. The table files are written once from the
+! restricted handoff by srcMars/C/tools/import_hotc_handoff.py.
+! A case is assembled from the Hot C model library (srcMars/README.md):
+!   reaction        one of the compiled reaction models
+!   spectrum        a table block of the kind that reaction needs
+!   collision_o     C-O cross sections   (table of kind dcs-c-o)
+!   collision_co2   C-CO2 cross sections (table of kind dcs-c-co2)
 #begin run
   time_step_mode = species-local
   maximum_time_steps = 100
@@ -22,28 +29,31 @@
   data_root = model-data-path
   startup_maps = off
 
-  ! The CLI chooses the reaction and its historical environment together.
-  ! The two EID cases share PERMAX but use different wavelength tables.
+  ! The CLI chooses the case: a reaction model, its tables and its historical
+  ! environment. The two EID cases share PERMAX but use different channels.
+  ! Any declared table may be selected; only the selected ones are read.
   #begin species: C
     loss_model = off
+    collision_o = C-O-BopGacesa
+    collision_co2 = C-CO2-Gacesa
     #begin case: pdco
       environment = legacy-c-aeqmin
       reaction = co-photodissociation
       source_atmosphere = AEQMIN
-      spectrum = PDCO_freq
+      spectrum = PDCO-EQUMIN
     #end case
     #begin case: pdco2
       environment = legacy-c-aeqmax
       reaction = co2-photodissociation
       source_atmosphere = AEQMAX
-      spectrum = PDCO2_freq
+      spectrum = PDCO2-EQUMAX
       diagnostic_atmosphere = PERMAX2
     #end case
     #begin case: pico
       environment = legacy-c-aeqmin
       reaction = co-dissociative-photoionization
       source_atmosphere = AEQMIN
-      spectrum = CO_PI_freq
+      spectrum = CO_PI-EQUMIN
     #end case
     #begin case: copdr
       environment = legacy-c-permin
@@ -57,14 +67,205 @@
       environment = legacy-c-permax
       reaction = co2-electron-impact-dissociation
       source_atmosphere = PERMAX
-      spectrum = freq_data_PERMAX_1561A
+      spectrum = EIDCO2-PERMAX-1561A
     #end case
     #begin case: eidco2-permax-1657a
       environment = legacy-c-permax
       reaction = co2-electron-impact-dissociation
       source_atmosphere = PERMAX
-      spectrum = freq_data_PERMAX_1657A
+      spectrum = EIDCO2-PERMAX-1657A
     #end case
+
+    ! Hot C table library: every table delivered with the handoff, converted
+    ! once by srcMars/C/tools/import_hotc_handoff.py. Photon spectra exist for
+    ! six seasons (APH/PER/EQU x MIN/MAX), electron-impact spectra for four
+    ! seasons and four emissions. The frozen references use the tables the
+    ! cases above select; any other table is selected the same way.
+    ! Photodissociation CO + hv -> C + O
+    #begin table: PDCO-APHMIN
+      kind = photon-spectrum
+      file = tables/PDCO-APHMIN.tbl
+      sha256 = 9d39ddc9ad4023366b6ff2e9298d5e9a05f9610fed5979cddd0cc865c4eb8f2d
+    #end table
+    #begin table: PDCO-APHMAX
+      kind = photon-spectrum
+      file = tables/PDCO-APHMAX.tbl
+      sha256 = 7c2196ad1324adbf7189b01428e47fc097c2539aee7ec87640fb561cc6dfe319
+    #end table
+    #begin table: PDCO-PERMIN
+      kind = photon-spectrum
+      file = tables/PDCO-PERMIN.tbl
+      sha256 = 6e620c893e9da0e33706df65687930bdb7543bb08cfd7aba90b24164588a9918
+    #end table
+    #begin table: PDCO-PERMAX
+      kind = photon-spectrum
+      file = tables/PDCO-PERMAX.tbl
+      sha256 = 8a90c7571a6d2a795171dbab51736977fe130d6fd983e8d2720e7c86f32907a3
+    #end table
+    #begin table: PDCO-EQUMIN
+      kind = photon-spectrum
+      file = tables/PDCO-EQUMIN.tbl
+      sha256 = b07a710a69a9ef986fe0462b12d487256c7b2bc21099efc7b07cec76a3db306e
+    #end table
+    #begin table: PDCO-EQUMAX
+      kind = photon-spectrum
+      file = tables/PDCO-EQUMAX.tbl
+      sha256 = 46c4df5d7cbae8f978a5465714b95223a97331594c0164635ae2f81a73cde488
+    #end table
+    ! Photodissociation CO2 + hv -> C + O2
+    #begin table: PDCO2-APHMIN
+      kind = photon-spectrum
+      file = tables/PDCO2-APHMIN.tbl
+      sha256 = 2aab5f59e164b4880d130d128b3f0a5c91631927f7e91a73f70fa4d1470d3bc9
+    #end table
+    #begin table: PDCO2-APHMAX
+      kind = photon-spectrum
+      file = tables/PDCO2-APHMAX.tbl
+      sha256 = 02b3138f92652281a2903e659fe5a22b1226e16ddd4f9b6dcfa4a6a4b8939fcc
+    #end table
+    #begin table: PDCO2-PERMIN
+      kind = photon-spectrum
+      file = tables/PDCO2-PERMIN.tbl
+      sha256 = 776b7220d0f7a62c3a6cb8da917c85276c0a23098ca1d86d82a0cc6dcc37140d
+    #end table
+    #begin table: PDCO2-PERMAX
+      kind = photon-spectrum
+      file = tables/PDCO2-PERMAX.tbl
+      sha256 = d499d376343cf27f1ffa34a126e71d78c0eb8f56335c6f8ab7c64638433cda05
+    #end table
+    #begin table: PDCO2-EQUMIN
+      kind = photon-spectrum
+      file = tables/PDCO2-EQUMIN.tbl
+      sha256 = 781931451b6ad6205e7477e80a060da313b14b706463fbd497a2273901b60a32
+    #end table
+    #begin table: PDCO2-EQUMAX
+      kind = photon-spectrum
+      file = tables/PDCO2-EQUMAX.tbl
+      sha256 = fe3b560ff3bc6404c8ac3fe854b96673130d9f84f93259a4e9b725e1db2bd0c8
+    #end table
+    ! Dissociative photoionization CO + hv -> C + O+ + e
+    #begin table: CO_PI-APHMIN
+      kind = photon-spectrum
+      file = tables/CO_PI-APHMIN.tbl
+      sha256 = d3eaa7e092969a75aa0273155c7485749bb123446525e09fe5575fc66f013502
+    #end table
+    #begin table: CO_PI-APHMAX
+      kind = photon-spectrum
+      file = tables/CO_PI-APHMAX.tbl
+      sha256 = 5907a5bcf1b38984d5b37f20b539228a2f64b584d6cff9bcd42684c4f9626976
+    #end table
+    #begin table: CO_PI-PERMIN
+      kind = photon-spectrum
+      file = tables/CO_PI-PERMIN.tbl
+      sha256 = af71b642fc16dc2a4036130dba03ea6c630c91ab1dfa771342a5c4b123a1c7eb
+    #end table
+    #begin table: CO_PI-PERMAX
+      kind = photon-spectrum
+      file = tables/CO_PI-PERMAX.tbl
+      sha256 = 08ed66dadad6624049d34400eaa73592804d6e6ea13fbe8d694911ff09e6781c
+    #end table
+    #begin table: CO_PI-EQUMIN
+      kind = photon-spectrum
+      file = tables/CO_PI-EQUMIN.tbl
+      sha256 = 6b27bcb63962a4193cb99424f989bd7e01d9e1a7bcc34c3c59bcf5941e2c4026
+    #end table
+    #begin table: CO_PI-EQUMAX
+      kind = photon-spectrum
+      file = tables/CO_PI-EQUMAX.tbl
+      sha256 = 56d18a5ca29a0ee7756046e0226cb04ec3126c9b803da5792de0c3d64938782e
+    #end table
+    ! Electron-impact dissociation CO2 + e -> C + O + O
+    #begin table: EIDCO2-APHMIN-1279A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMIN-1279A.tbl
+      sha256 = c78393113b1b6fd8749c1d416e60028a8aa1b7c2607ecaabbeb924833efac68b
+    #end table
+    #begin table: EIDCO2-APHMIN-1329A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMIN-1329A.tbl
+      sha256 = 072d83adda37821b2af672d8eb9191716a46df6308d30f1848beb09ece9898f8
+    #end table
+    #begin table: EIDCO2-APHMIN-1561A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMIN-1561A.tbl
+      sha256 = 91aab3e3aafbd22413a56dca45c5a8dd6b9b91b425e8781d01c9a31465449e21
+    #end table
+    #begin table: EIDCO2-APHMIN-1657A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMIN-1657A.tbl
+      sha256 = 0780753a6d0428760a4586e3e6456d7defbf15f4a8cefdb55c80799ec8043a7a
+    #end table
+    #begin table: EIDCO2-APHMAX-1279A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMAX-1279A.tbl
+      sha256 = 864ce53a63c3f1287db271b1a05a93401f1e6317463794978a054e744221fae9
+    #end table
+    #begin table: EIDCO2-APHMAX-1329A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMAX-1329A.tbl
+      sha256 = 5884d6395ef2b4261f56705887374670afd6b9bcc5d8162c1b1eef44156cfb12
+    #end table
+    #begin table: EIDCO2-APHMAX-1561A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMAX-1561A.tbl
+      sha256 = 4f10034fbb0bf553cff764b4364fd67117590241b1fec6bdf2737e32864274ce
+    #end table
+    #begin table: EIDCO2-APHMAX-1657A
+      kind = eid-spectrum
+      file = tables/EIDCO2-APHMAX-1657A.tbl
+      sha256 = 0b04cfef0e9f198f296605ce5597305ca470806987db1ae2c1b30c8f5f663346
+    #end table
+    #begin table: EIDCO2-PERMIN-1279A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMIN-1279A.tbl
+      sha256 = c7c7c81f95c14e800ef1ebc201230056138935659afbb0f42f806afb76ac4d49
+    #end table
+    #begin table: EIDCO2-PERMIN-1329A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMIN-1329A.tbl
+      sha256 = d8c670d267b28b205cb97f0e38d1e17915f80ce4f5b3430eaae11a481598c307
+    #end table
+    #begin table: EIDCO2-PERMIN-1561A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMIN-1561A.tbl
+      sha256 = 35edd820ae92e1fda8e28cce81b514282e127db0df8aa7db83f7b426bdaa809d
+    #end table
+    #begin table: EIDCO2-PERMIN-1657A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMIN-1657A.tbl
+      sha256 = 7b5fc4fd163374574a9a9ed83504a73783c3bd57c91c096907c9c09202eb2010
+    #end table
+    #begin table: EIDCO2-PERMAX-1279A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMAX-1279A.tbl
+      sha256 = 4f7cca8a42a30d90850beb22c4b042feff1d4c663ce37032ffd99c5243770aeb
+    #end table
+    #begin table: EIDCO2-PERMAX-1329A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMAX-1329A.tbl
+      sha256 = 16df7058509fb5940c7c275754b7f2a6bb183ba88f0b157d38963c41482cf3a6
+    #end table
+    #begin table: EIDCO2-PERMAX-1561A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMAX-1561A.tbl
+      sha256 = a81f79e4fb23894dd5db14ed2bbe269793e117d5a394cc97a10ef353754018c9
+    #end table
+    #begin table: EIDCO2-PERMAX-1657A
+      kind = eid-spectrum
+      file = tables/EIDCO2-PERMAX-1657A.tbl
+      sha256 = 1de86696d112b764cf1ce8a3ad7f3d779c4b6da603efc94463fc055b419632b0
+    #end table
+    ! Collision cross sections
+    #begin table: C-O-BopGacesa
+      kind = dcs-c-o
+      file = tables/C-O-BopGacesa.tbl
+      sha256 = e939dbc92899e9b02b917db5cd5d07b41620c43d28e32181d13a7f12cfdb5d87
+    #end table
+    #begin table: C-CO2-Gacesa
+      kind = dcs-c-co2
+      file = tables/C-CO2-Gacesa.tbl
+      sha256 = d9e97bb208d614a19e888ea130c6615d7504b6a30dc6de25727696965314a9fa
+    #end table
   #end species
 
   #begin environment: legacy-c-aeqmin

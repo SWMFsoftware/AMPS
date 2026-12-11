@@ -2,6 +2,7 @@
 #include "input/amps_input.h"
 #include "input/amps_input_digest.h"
 
+#include <cctype>
 #include <climits>
 #include <fstream>
 #include <stdexcept>
@@ -56,22 +57,35 @@ int PositiveInt(const Block& block, const char* key, int maximum) {
     return static_cast<int>(n);
 }
 
-struct CarbonCase {
-    const char* name;
-    Carbon::Case id;
-    const char* reaction;
-    const char* atmosphere;
-    const char* spectrum;
-};
+std::string VerifiedFile(const Block& block, const std::filesystem::path& dataRoot, const char* what) {
+    const auto* field = block.Find("file");
+    if (!field || field->value.empty()) throw std::runtime_error(block.Label() + ": missing file");
+    std::filesystem::path path(field->value);
+    // A custom included file keeps its declaration-relative path unless
+    // the application explicitly sets a common data root.
+    if (path.is_relative()) {
+        const auto base = dataRoot.empty() ? std::filesystem::path(field->where.file).parent_path() : dataRoot;
+        path = base/path;
+    }
+    if (!std::filesystem::is_regular_file(path)) throw std::runtime_error(std::string("Missing ") + what + " " + path.string());
+    const auto hash = Value(block, "sha256");
+    if (hash.size() != 64 || hash.find_first_not_of("0123456789abcdef") != std::string::npos)
+        throw std::runtime_error("Expected lowercase hexadecimal SHA-256 for " + path.string());
+    if (PIC::ThisThread == 0) {
+        // Hash the exact bytes once. All ranks subsequently verify the same
+        // resolved input, including this declared digest.
+        std::ifstream stream(path, std::ios::binary);
+        if (!stream) throw std::runtime_error(std::string("Cannot open ") + what + " " + path.string());
+        std::string contents(std::istreambuf_iterator<char>{stream}, {});
+        if (stream.bad() || AMPS::InputDigest::Sha256Hex(contents) != hash) {
+            std::string label = what;
+            label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+            throw std::runtime_error(label + " SHA-256 mismatch for " + path.string());
+        }
+    }
+    return std::filesystem::absolute(path).lexically_normal().string();
+}
 
-const CarbonCase CarbonCases[] = {
-    {"pdco", Carbon::Case::PDCO, "co-photodissociation", "AEQMIN", "PDCO_freq"},
-    {"pdco2", Carbon::Case::PDCO2, "co2-photodissociation", "AEQMAX", "PDCO2_freq"},
-    {"pico", Carbon::Case::PICO, "co-dissociative-photoionization", "AEQMIN", "CO_PI_freq"},
-    {"copdr", Carbon::Case::COpDR, "cop-electron-recombination", "PERMIN", nullptr},
-    {"eidco2-permax-1561a", Carbon::Case::EID1561, "co2-electron-impact-dissociation", "PERMAX", "freq_data_PERMAX_1561A"},
-    {"eidco2-permax-1657a", Carbon::Case::EID1657, "co2-electron-impact-dissociation", "PERMAX", "freq_data_PERMAX_1657A"}
-};
 
 // data_root selects the directory against which relative dataset names are
 // resolved:
@@ -107,6 +121,11 @@ std::filesystem::path DataRoot(const Block& app, const std::filesystem::path& in
     return root;
 }
 
+// Resolve block's `file` against the data root (or, without one, against
+// the declaring file), check its declared SHA-256 on rank 0 and return the
+// absolute path. All ranks later agree on the resolved input, hash included.
+std::string VerifiedFile(const Block& block, const std::filesystem::path& dataRoot, const char* what);
+
 std::string DataFile(const Block& environment, const std::string& name, const char* roles,
                      const std::filesystem::path& dataRoot) {
     const auto& dataset = Child(environment, "dataset", name.c_str());
@@ -120,29 +139,63 @@ std::string DataFile(const Block& environment, const std::string& name, const ch
     // requires provider metadata and a separately qualified environment.
     if (Number(dataset, "altitude_reference_radius_m") != _RADIUS_(_TARGET_))
         throw std::runtime_error("Dataset altitude datum must match the legacy replay radius");
-    const auto* field = dataset.Find("file");
-    if (!field) throw std::runtime_error("Missing dataset file");
-    std::filesystem::path path(field->value);
-    // A custom included dataset keeps its declaration-relative path unless
-    // the application explicitly sets a common data root.
-    if (path.is_relative()) {
-        const auto base = dataRoot.empty() ? std::filesystem::path(field->where.file).parent_path() : dataRoot;
-        path = base/path;
-    }
-    if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("Missing atmosphere " + path.string());
-    const auto hash = Value(dataset, "sha256");
+    return VerifiedFile(dataset, dataRoot, "atmosphere");
+}
+
+std::string HashText(const Block& block) {
+    const auto hash = Value(block, "sha256");
     if (hash.size() != 64 || hash.find_first_not_of("0123456789abcdef") != std::string::npos)
-        throw std::runtime_error("Expected lowercase hexadecimal SHA-256 for " + path.string());
-    if (PIC::ThisThread == 0) {
-        // Hash the exact native bytes once. All ranks subsequently verify
-        // the same resolved input, including this declared asset digest.
-        std::ifstream stream(path, std::ios::binary);
-        if (!stream) throw std::runtime_error("Cannot open atmosphere " + path.string());
-        std::string contents(std::istreambuf_iterator<char>{stream}, {});
-        if (stream.bad() || AMPS::InputDigest::Sha256Hex(contents) != hash)
-            throw std::runtime_error("Atmosphere SHA-256 mismatch for " + path.string());
+        throw std::runtime_error(block.Label() + ": expected lowercase hexadecimal SHA-256");
+    return hash;
+}
+
+// Check the keys of every declared Hot C table block without opening any
+// file, so a table no case uses may be absent from the data path. A table is
+// either a file (kind, file, sha256) or inline (kind plus the kind's arrays
+// and scalars; see C/Tables.h).
+void CheckTables(const Block& selected) {
+    for (const auto* table : selected.BlocksOfKind("table")) {
+        if (!table->blocks.empty()) throw std::runtime_error(table->Label() + ": a table holds no blocks");
+        const auto kind = Value(*table, "kind");
+        if (!Carbon::KnownTableKind(kind))
+            throw std::runtime_error(table->Label() + ": unknown kind '" + kind + "' (" + Carbon::TableKindNames() + ")");
+        if (table->Find("file")) {
+            RequireKeys(*table, {"kind", "file", "sha256"});
+            HashText(*table);
+            continue;
+        }
+        if (table->Find("sha256")) throw std::runtime_error(table->Label() + ": sha256 applies to a table file");
+        const auto allowed = Carbon::InlineTableKeys(kind);
+        for (const auto& entry : table->assignments)
+            if (entry.key != "kind" && std::find(allowed.begin(), allowed.end(), entry.key) == allowed.end())
+                throw std::runtime_error(entry.where.Prefix() + table->Label() + ": key " + entry.key +
+                                         " is not part of an inline " + kind + " table");
     }
-    return std::filesystem::absolute(path).lexically_normal().string();
+}
+
+// Resolve the table block named by `role`, check its kind and return it,
+// with a file table's bytes verified. Inline tables are parsed here, so a
+// malformed one fails the input check before any mesh work.
+Carbon::TableSource TableFor(const Block& selected, const char* role, const char* kind,
+                             const std::filesystem::path& dataRoot) {
+    const auto name = Value(selected, role);
+    const auto* table = selected.FindBlock("table", name);
+    if (!table) throw std::runtime_error(selected.Label() + ": " + role + " = " + name +
+                                         " names no #begin table: " + name + " block");
+    if (Value(*table, "kind") != kind)
+        throw std::runtime_error(table->Label() + ": " + role + " needs a table of kind " + kind +
+                                 ", not " + Value(*table, "kind"));
+    Carbon::TableSource source;
+    source.name = name;
+    source.kind = kind;
+    source.location = table->begin.file + ":" + std::to_string(table->begin.line);
+    if (table->Find("file")) source.path = VerifiedFile(*table, dataRoot, "table");
+    else {
+        for (const auto& entry : table->assignments)
+            if (entry.key != "kind") source.values.emplace_back(entry.key, entry.value);
+        Carbon::LoadTable(source);
+    }
+    return source;
 }
 }
 
@@ -285,33 +338,58 @@ bool LoadSettings(int argc, char** argv) {
             settings.photoMax != 1.7e6 || settings.ionopause != 350000)
             throw std::runtime_error("O environment does not match the historical replay constants");
     } else {
+        // A case is assembled from the Hot C library: the reaction model,
+        // the tables it needs and the shared collision tables. Species-level
+        // keys and table blocks are inherited by every case.
         RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere", "environment",
-                               "spectrum", "diagnostic_atmosphere"}, {"rate_coefficient"});
-        const auto* choice = std::find_if(std::begin(CarbonCases), std::end(CarbonCases),
-                                          [&](const auto& entry) { return name == entry.name; });
-        if (choice == std::end(CarbonCases)) throw std::runtime_error("Unsupported carbon case " + name);
-        settings.carbon = choice->id;
-        dataset = choice->atmosphere;
-        Is(selected, "reaction", choice->reaction);
+                               "spectrum", "diagnostic_atmosphere", "collision_o", "collision_co2"},
+                    {"rate_coefficient", "table"});
+        const auto reactionName = Value(selected, "reaction");
+        const auto* reaction = Carbon::FindReaction(reactionName);
+        if (!reaction)
+            throw std::runtime_error(selected.Label() + ": unknown reaction '" + reactionName +
+                                     "' (library: " + Carbon::ReactionNames() + ")");
+        settings.carbon = reaction->id;
+        dataset = Value(selected, "source_atmosphere");
         Is(selected, "loss_model", "off");
-        if (choice->spectrum) {
-            Is(selected, "spectrum", choice->spectrum);
+        CheckTables(selected);
+        if (reaction->tableKind) {
+            settings.spectrum = TableFor(selected, "spectrum", reaction->tableKind, dataRoot);
             // Shared user laws are still validated; a photon or EID case has
             // no rate coefficient to select.
             RateCoefficient::UserLaws(selected);
             if (selected.Find("rate_model"))
                 throw std::runtime_error(selected.Label() + ": rate_model applies only to recombination cases");
+        } else {
+            if (selected.Find("spectrum"))
+                throw std::runtime_error(selected.Label() + ": spectrum does not apply to " + reactionName);
+            settings.recombination = RateCoefficient::Select(selected, RateCoefficient::Reaction::COpElectron);
         }
-        else settings.recombination = RateCoefficient::Select(selected, RateCoefficient::Reaction::COpElectron);
-        const bool eid = choice->id == Carbon::Case::EID1561 || choice->id == Carbon::Case::EID1657;
-        if (_RADIUS_(_TARGET_) != 3388250 || settings.latitude != (eid ? -25.19 : 0) ||
-            settings.longitude != 180) throw std::runtime_error("C environment does not match the historical replay constants");
-        if (choice->id == Carbon::Case::PDCO2 && settings.startupMaps) {
-            // The historical map loads PERMAX2 independently of the active
-            // source and the neutral background, which both use AEQMAX.
-            Is(selected, "diagnostic_atmosphere", "PERMAX2");
-            settings.diagnostic = DataFile(environment, "PERMAX2", "diagnostic", dataRoot);
+        settings.collisionO = TableFor(selected, "collision_o", Carbon::CollisionTableKindO, dataRoot);
+        settings.collisionCO2 = TableFor(selected, "collision_co2", Carbon::CollisionTableKindCO2, dataRoot);
+        // The Carbon build compiles the 3388.25 km body of the handoff runs.
+        if (_RADIUS_(_TARGET_) != 3388250) throw std::runtime_error("Hot C requires the 3388250 m Carbon build");
+        if (reaction->id == Carbon::Reaction::PhotodissociationCO2 && settings.startupMaps) {
+            // The historical map loads its own atmosphere, independently of
+            // the active source and the neutral background.
+            settings.diagnostic = DataFile(environment, Value(selected, "diagnostic_atmosphere"), "diagnostic", dataRoot);
         }
+        // --check-input also parses the selected table files, so a file of
+        // the wrong kind, shape or total fails here; a run parses them in
+        // Carbon::Prepare and Carbon::Initialize.
+        if (checkInput) {
+            if (reaction->tableKind) Carbon::LoadTable(settings.spectrum);
+            Carbon::LoadTable(settings.collisionO);
+            Carbon::LoadTable(settings.collisionCO2);
+        }
+        // Only the tables this case uses enter the resolved input and its
+        // digest, so declaring another library table leaves the source cache
+        // and the recorded configuration of this case unchanged.
+        std::vector<std::string> used = {Value(selected, "collision_o"), Value(selected, "collision_co2")};
+        if (reaction->tableKind) used.push_back(Value(selected, "spectrum"));
+        selected.blocks.erase(std::remove_if(selected.blocks.begin(), selected.blocks.end(), [&](const Block& block) {
+            return block.kind == "table" && std::find(used.begin(), used.end(), block.name) == used.end();
+        }), selected.blocks.end());
     }
     Is(selected, "source_atmosphere", dataset);
     Is(environment, "collision_dataset", dataset);

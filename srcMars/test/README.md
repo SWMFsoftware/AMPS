@@ -30,15 +30,15 @@ the input file. Each dataset's SHA-256 is checked at startup. The
 pre-integration Carbon compile deck is archived as
 `mars-hot-carbon-legacy.input`.
 
-To build Carbon, provision the native tables from an authorized
-extraction and select the Mars Carbon compatibility deck. The staging
-script no longer links atmospheres under `srcMars`: the configurator
-rewrites every file of the build tree in place, and a link would carry
-that rewrite into the handoff. Use separate build checkouts for O and C
-because AMPS compiles the species list and body radius.
+To build Carbon, select the Mars Carbon deck; nothing is staged before
+the build. Every Hot C reaction model is compiled in, and its data are
+runtime tables declared in `mars-hot-carbon.in` (`srcMars/README.md`, §6).
+The tables are written once from an authorized extraction:
+`python3 -B srcMars/C/tools/import_hotc_handoff.py HotC_handoff data/input/Mars/MGITM_HotC/tables`.
+Use separate build checkouts for O and C because AMPS compiles the species
+list and body radius.
 
 ```sh
-python3 -B srcMars/C/stage_handoff.py /path/to/HotC_handoff
 ./Config.pl -application=test/mars-hot-carbon -spice-path=nospice -spice-kernels=nospice -amps-test=on -openmp=off \
   -model-data-path=$PWD/data/input/Mars/MGITM_HotC
 make -j4 amps

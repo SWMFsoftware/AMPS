@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include "C/Carbon.h"
+#include "C/Tables.h"
 #include "RateCoefficient.h"
 
 namespace newMars {
@@ -9,7 +10,7 @@ namespace newMars {
 // settings are written before seeding, then read by the AMPS callbacks.
 struct ReplaySettings {
     bool oxygen = false;
-    Carbon::Case carbon = Carbon::Case::Off;
+    Carbon::Reaction carbon = Carbon::Reaction::Off; // Selected Hot C reaction model.
     bool startupMaps = false;
     bool diagnostics = false;
     int steps = 0;                    // PIC iterations. Zero uses the compiled deck.
@@ -26,6 +27,10 @@ struct ReplaySettings {
     RateCoefficient::Law recombination;
     std::string atmosphere;           // Production and collision forcing.
     std::string diagnostic;           // Optional, separate PDCO2 startup-map forcing.
+    // Hot C library tables selected by the case (files SHA-256 verified):
+    Carbon::TableSource spectrum;     // Photon or electron-impact spectrum, if the reaction uses one.
+    Carbon::TableSource collisionO;   // C-O cross sections (kind dcs-c-o).
+    Carbon::TableSource collisionCO2; // C-CO2 cross sections (kind dcs-c-co2).
     std::string sourceCacheDirectory; // Optional scratch directory for initialized cell data.
     std::string inputDigest;          // Canonical selected input, including the asset hashes.
     std::string executablePath;      // Used to invalidate startup data when the build changes.
@@ -35,5 +40,5 @@ const ReplaySettings& Settings();
 // Return true after validating an input-only invocation.
 bool LoadSettings(int argc, char** argv);
 bool Active(int species);
-inline bool CarbonActive() { return Settings().carbon != Carbon::Case::Off; }
+inline bool CarbonActive() { return Settings().carbon != Carbon::Reaction::Off; }
 }

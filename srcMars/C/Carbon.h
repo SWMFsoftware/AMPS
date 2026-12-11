@@ -1,21 +1,42 @@
 #pragma once
+// Hot C model library.
+//
+// Every Hot C reaction model is compiled into the executable. The runtime
+// input selects one per case with `reaction = NAME`, and names the data each
+// model needs (spectrum and collision tables) in `#begin table` blocks; see
+// srcMars/README.md. Nothing about the choice is fixed at build time.
+#include <string>
 
 namespace newMars::Carbon {
-enum class Case { Off, PDCO, PDCO2, PICO, COpDR, EID1561, EID1657 };
-// Each EID channel has separate native float arrays and extrapolation state.
-// The interface uses altitude in km and SZA in degrees, matching the tables.
-// Frequencies are in s^-1 and both energy functions return joules.
-struct EIDChannel {
-    double (*maximumEnergy)();
-    void (*initialize)(bool);
-    double (*frequency)(double, double);
-    double (*energy)(double, double);
+// Source reactions. The string names are the values of `reaction` in the
+// runtime input; Reactions() lists them with the data each one requires.
+enum class Reaction {
+    Off,
+    PhotodissociationCO,   // co-photodissociation:              CO + hv -> C + O
+    PhotodissociationCO2,  // co2-photodissociation:             CO2 + hv -> C + O2
+    PhotoionizationCO,     // co-dissociative-photoionization:   CO + hv -> C + O+ + e
+    RecombinationCOp,      // cop-electron-recombination:        CO+ + e -> C + O
+    ElectronImpactCO2      // co2-electron-impact-dissociation:  CO2 + e -> C + O + O
 };
+
+// What the runtime input must provide for a reaction model.
+struct ReactionInfo {
+    Reaction id;
+    const char* name;       // Value of `reaction`.
+    const char* tableKind;  // Kind of the `spectrum` table, or nullptr when none is used.
+    bool rateModel;         // True when the case selects `rate_model` (recombination).
+};
+const ReactionInfo* FindReaction(const std::string& name);
+std::string ReactionNames(); // "co-photodissociation, ..." for error messages.
+
+// Table kinds of the two collision partners with tabulated cross sections.
+constexpr const char* CollisionTableKindO = "dcs-c-o";
+constexpr const char* CollisionTableKindCO2 = "dcs-c-co2";
+
 #if _C_SPEC_ >= 0
-extern const EIDChannel EID1561, EID1657;
-void Prepare();
-void Initialize();
-void StartupMap();
+void Prepare();     // Load the selected source tables; before callbacks are registered.
+void Initialize();  // Load collision tables and build samplers; after the atmosphere.
+void StartupMap();  // Optional historical PDCO2 diagnostic map (startup_maps = on).
 double Rate(double* x); // C atoms m^-3 s^-1 at body-centred x in m.
 // The background registry index, or -1 when the source uses another model.
 int PhotonParentSpecies();
@@ -28,5 +49,7 @@ int ReferenceInjectionParticleNumber(); // Normalization used in the frozen hand
 double CrossSection(int partner, double energy);
 double Majorant(int partner);
 double ScatteringAngle(int partner, double energy);
+// One line per selected library element, printed by rank 0 at startup.
+std::string Describe();
 #endif
 }

@@ -15,6 +15,13 @@ callbacks and particle statistics run for all cases.
 | `eidco2-permax-1561a` | CO₂ electron-impact dissociation | PERMAX | Named 1561 Å header and implementation |
 | `eidco2-permax-1657a` | CO₂ electron-impact dissociation | PERMAX | Named 1657 Å header and implementation |
 
+In the merged `srcMars` these inputs are runtime tables of the Hot C model
+library (`srcMars/README.md`, §6), selected by `mars-hot-carbon.in`: the
+spectra `PDCO-EQUMIN`, `PDCO2-EQUMAX`, `CO_PI-EQUMIN`,
+`EIDCO2-PERMAX-1561A` and `EIDCO2-PERMAX-1657A`, and the collision tables
+`C-O-BopGacesa` and `C-CO2-Gacesa`. The original headers are read only by
+the stand-alone handoff runner below and by gate T1.
+
 PDCO₂ also reads the legacy Hot O PERMAX2 atmosphere for its startup
 diagnostic. The regression preserves that input separately and reads its
 declared SZA/altitude and CO₂ columns. The two EID builds explicitly map
@@ -84,9 +91,11 @@ Use a checkout with the AMPS `share` and `util` repositories, GNU compilers,
 Open MPI and the extracted `HotC_handoff`. The six `Mars-HotC-<case>`
 entries in `MakefileTest/Table` use the Hot O host and compiler selection
 (passion/GNU) and the standard run-directory stage. They build the merged
-`srcMars` from `input/test/mars-hot-carbon.conf`, provision the authorized
-handoff inputs, and run with `mars-hot-carbon.in -case NAME`. Set
-`HOTC_HANDOFF` if the extraction is outside the checkout. Provide the
+`srcMars` from `input/test/mars-hot-carbon.conf` and run with
+`mars-hot-carbon.in -case NAME`; nothing is staged before the build. The
+Hot C tables must be present under `data/input/Mars/MGITM_HotC/tables`,
+written once from the authorized extraction with
+`python3 -B srcMars/C/tools/import_hotc_handoff.py HotC_handoff data/input/Mars/MGITM_HotC/tables`. Provide the
 frozen reference products under `output/test_Mars-HotC/<case>/` (the
 data checkout's `output` directory, beside `test_Mars-HotO`) for the
 numerical comparisons.
@@ -118,9 +127,22 @@ first-layer grid points (0,0), (150,150) and (299,299). Each
 `production.ref_np<N>` holds the `theoretical_injection_s_1` value recorded
 for that rank count in the case's `reference.json`. They were written on
 2026-12-11 and match the `run.log` text of every passing merged replay.
-Python appears in the Table only to provision the restricted handoff
-inputs (`srcMars/C/stage_handoff.py`); the runner below keeps its own
-Python check.
+The Table uses no Python; the runner below keeps its own Python check.
+
+## Library checks
+
+Two stand-alone gates cover the runtime tables and their selection:
+
+```sh
+# T1: each of the 36 tables equals, bit for bit, the array compiled from the
+# original handoff header (SKIPPED without the handoff).
+python3 -B srcMars/test/hot_carbon/check_tables.py HotC_handoff \
+    data/input/Mars/MGITM_HotC/tables test_output/srcMars/<campaign>/t1
+# T3: --check-input accepts library selections without references (another
+# season or channel, an inline spectrum, an absent unused table) and rejects
+# 16 malformed inputs with a located message.
+python3 -B srcMars/test/hot_carbon/check_library_inputs.py ./amps test_output/srcMars/<campaign>/t3
+```
 
 To run the original stand-alone case in a fresh directory, use the
 isolated target:
