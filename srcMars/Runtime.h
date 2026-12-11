@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include "C/Carbon.h"
+#include "RateCoefficient.h"
 
 namespace newMars {
 // One resolved input per executable invocation. Legacy single-species replay
@@ -20,6 +21,9 @@ struct ReplaySettings {
     double distance = 1.381497;       // Heliocentric distance in AU.
     double photoMin = 3.7e6;          // Solar-minimum photoionization lifetime at 1 AU, in s.
     double photoMax = 1.7e6;          // Solar-maximum photoionization lifetime at 1 AU, in s.
+    // alpha(Te) of the active recombination source (O2+ for O, CO+ for
+    // COpDR), selected with rate_model in the runtime input.
+    RateCoefficient::Law recombination;
     std::string atmosphere;           // Production and collision forcing.
     std::string diagnostic;           // Optional, separate PDCO2 startup-map forcing.
     std::string sourceCacheDirectory; // Optional scratch directory for initialized cell data.

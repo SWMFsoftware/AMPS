@@ -241,7 +241,9 @@ double RecombinationRate(double* x) {
         tE = tO2p;
     }
 
-         production_rate=2.75E-7*pow(300/Te.Interpolate(x),0.55)*(COp.Interpolate(x)/1.0E6)*(tE/1.0E6);//E.Interpolate(x);
+    // alpha(Te) in cm^3/s from rate_model (RateCoefficient.h); Rosen gives
+    // the legacy 2.75E-7*pow(300/Te,0.55) bit for bit.
+         production_rate=Settings().recombination.Evaluate(Te.Interpolate(x))*(COp.Interpolate(x)/1.0E6)*(tE/1.0E6);//E.Interpolate(x);
 
      return production_rate*1.0e6;
 }

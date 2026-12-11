@@ -19,19 +19,28 @@ The Mars decks live together in `input/test/`. Oxygen uses
 `mars-hot-oxygen.conf` and `mars-hot-oxygen.in`. Carbon uses
 `mars-hot-carbon.conf` and `mars-hot-carbon.in`. Each species has one
 runtime deck containing its reaction cases and their named environments.
-`data_root = checkout` resolves the staged native inputs from the
-checkout, including when `Config.pl` copies the runtime deck to its root.
-The pre-integration Carbon compile deck is archived as
+`data_root` sets the directory for relative dataset names. The Carbon
+deck uses `data_root = model-data-path`: its M-GITM atmospheres are found
+under `PIC::UserModelInputDataPath`, which `./Config.pl
+-model-data-path=DIR` compiles in. The nightly uses
+`data/input/Mars/MGITM_HotC`; PDCO₂'s map reads
+`../MTGCM_equinox_SL/MGITM_PERMAX2.dat` from there. The Oxygen deck still
+uses `data_root = checkout`, which resolves paths from the checkout above
+the input file. Each dataset's SHA-256 is checked at startup. The
+pre-integration Carbon compile deck is archived as
 `mars-hot-carbon-legacy.input`.
 
-To build Carbon, provision the native tables and atmospheres from an
-authorized extraction and select the Mars Carbon compatibility deck.
-Use separate build checkouts for O and C because AMPS compiles the species
-list and body radius.
+To build Carbon, provision the native tables from an authorized
+extraction and select the Mars Carbon compatibility deck. The staging
+script no longer links atmospheres under `srcMars`: the configurator
+rewrites every file of the build tree in place, and a link would carry
+that rewrite into the handoff. Use separate build checkouts for O and C
+because AMPS compiles the species list and body radius.
 
 ```sh
 python3 -B srcMars/C/stage_handoff.py /path/to/HotC_handoff
-./Config.pl -application=test/mars-hot-carbon -spice-path=nospice -spice-kernels=nospice -amps-test=on -openmp=off
+./Config.pl -application=test/mars-hot-carbon -spice-path=nospice -spice-kernels=nospice -amps-test=on -openmp=off \
+  -model-data-path=$PWD/data/input/Mars/MGITM_HotC
 make -j4 amps
 ```
 
@@ -39,6 +48,13 @@ Use `-case NAME` to select a reaction. The selected case also selects its
 environment. The same Carbon deck accepts `pdco`, `pdco2`, `pico`,
 `copdr`, `eidco2-permax-1561a` and `eidco2-permax-1657a`. The launcher
 rejects a missing or unknown case before building the mesh.
+
+The O and COpDR cases select their recombination rate coefficient with
+`rate_model`: a library law (`Mehr`, `Hodges`, `Peverall` for O2+;
+`Rosen`, `Cloutier`, `Mitchell` for CO+) or a user-defined
+`rate_coefficient` block. See
+[recombination-rate-coefficients.md](../doc/recombination-rate-coefficients.md);
+`rate_coefficients/check_rate_coefficients.py` is its stand-alone test.
 
 ```sh
 ./amps -i input/test/mars-hot-carbon.in -case pdco

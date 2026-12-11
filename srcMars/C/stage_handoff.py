@@ -23,19 +23,11 @@ def main():
         if hashlib.sha256(contents).hexdigest() != expected:
             parser.error(f"SHA-256 mismatch for {name}")
         verified[Path(name).name] = contents
-    registry = json.loads((MARS / "test/hot_carbon/cases.json").read_text())
-    forcing = target.parent / "atmospheres"
-    forcing.mkdir(exist_ok=True)
-    for filename, expected in registry["atmospheres"].values():
-        source = (args.handoff / "New_MGITM_HotC" / filename).resolve(strict=True)
-        if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
-            parser.error(f"SHA-256 mismatch for {source}")
-        link = forcing / filename
-        if link.exists():
-            if link.resolve() != source:
-                parser.error(f"{link} points to a different data installation")
-        else:
-            link.symlink_to(source)
+    # The M-GITM atmospheres are not staged. mars-hot-carbon.in names them
+    # relative to the model data path (./Config.pl -model-data-path=DIR, for
+    # the nightly data/input/Mars/MGITM_HotC) and checks their SHA-256 at
+    # startup. Links under srcMars would be copied into the build tree, where
+    # ampsConfigLib::RecursiveSubstitute rewrites every file through them.
     # Rename only C++ identifiers, leaving the spectral values intact. Each
     # channel owns its mutable extrapolation state and draws from AMPS.
     eid = verified.pop("EIDFrequency.h").decode()

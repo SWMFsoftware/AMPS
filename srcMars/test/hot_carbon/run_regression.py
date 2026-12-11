@@ -314,7 +314,9 @@ def compare_reference(args):
         if "planet_radius_m" in manifest and manifest["planet_radius_m"] != REGISTRY["planet_radius_m"]:
             raise ValueError("The build used a different Mars radius from the carbon reference")
     metrics = measure(args.directory, args.ranks)
-    refs = HERE / "references" / args.case
+    # Frozen products live with the other nightly references in the data
+    # checkout: output -> data/output.
+    refs = ROOT / "output/test_Mars-HotC" / args.case
     reference = refs / f"test_Mars.ref_np{args.ranks}"
     if not reference.is_file():
         raise ValueError(f"No frozen reference for {args.case} on {args.ranks} ranks")

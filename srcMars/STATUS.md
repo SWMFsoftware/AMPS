@@ -2,6 +2,86 @@
 
 Last updated 2026-12-11 (America/Chicago)
 
+## Hot C references moved to output/test_Mars-HotC (2026-12-11)
+
+The frozen Hot C products moved from `srcMars/test/hot_carbon/references/`
+to `output/test_Mars-HotC/<case>/`, beside `test_Mars-HotO`. `output` links
+to the data checkout's `data/output`, so the files are now in
+`SWMF_data/PT/AMPS/data/output/test_Mars-HotC/`, untracked. All 22 files
+were copied with `cp -a`; the SHA-256 lists before and after are identical,
+and the old directory was then removed. The six Table entries' 15
+`DiffNum.pl` paths, `run_merged_regression.py`, `hot_carbon/run_regression.py`
+and `hot_carbon/README.md` use the new location. The earlier entries below
+keep the old path as history.
+
+* `amps_nightly check-table`: 198 blocks, 0 problems. Every reference path
+  the Table names exists.
+* The Table's three PDCO `DiffNum.pl` comparisons, run on the np4 PDCO
+  replay in `test_output/srcMars/rate-coefficient-library-20261211/runs/C-pdco-mdp`:
+  empty diff. A perturbed production value gives a non-empty diff.
+* `run_merged_regression.py pdco ... runs/C-pdco-refmove --ranks 4`: PASS,
+  empty DiffNum.
+* COpDR still has no frozen particle reference; its entry is an input check.
+* All Mars Hot O and Hot C entries then passed on the current working tree
+  (C build `C-build-mdp`, `-model-data-path=.../MGITM_HotC`; O build
+  `O-build-final`), each with empty DiffNum against its frozen reference:
+  Hot O np4 and np8; PDCO, PDCO₂, PICO and EIDCO₂ 1657 Å np4; EIDCO₂ 1561 Å
+  np4 and np8 (`runs/C-<case>-now*`, `runs/C-pdco-refmove`, `runs/O-final`).
+  COpDR passed its input check. The first np8 1561 Å attempt reused the
+  np4 directory and stopped with FileExistsError before AMPS started; the
+  rerun in its own directory passed. Mars-ions builds `srcMars-ions` and
+  was not run.
+
+## Recombination rate library and model-data-path atmospheres (2026-12-11)
+
+`rate_model` now selects the O₂⁺ and CO⁺ recombination coefficient at run
+time from a compiled library (Mehr, Hodges, Peverall; Rosen, Cloutier,
+Mitchell) or from a user `rate_coefficient` block: a piecewise
+a·(Tref/Te)^b·exp(−c/Te) in cm³/s
+([doc](doc/recombination-rate-coefficients.md)). The `DRO2p`/`DRCOp`
+macros are gone. The m⁻³→cm⁻³ density conversion is applied once for
+every law. The former Hodges and Peverall branches omitted it, which made
+them 10¹² too large; that form dated from the cm⁻³ MTGCM files.
+
+Carbon atmospheres now resolve against `PIC::UserModelInputDataPath`
+(`data_root = model-data-path`). The six Hot C Table entries pass
+`-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC`.
+`stage_handoff.py` no longer links atmospheres under `srcMars`.
+
+**Incident.** Two concurrent isolated builds rewrote the four atmosphere
+symlinks' targets in `HotC_handoff/New_MGITM_HotC` at 11:27, through
+`ampsConfigLib::RecursiveSubstitute`. That zero-filled parts of AEQMIN,
+AEQMAX and PERMAX. All three were restored from `HotC_handoff.tar` and
+match their declared SHA-256. PERMIN lost only its mtime. The links that
+allowed this are now removed.
+
+Evidence is in `test_output/srcMars/rate-coefficient-library-20261211/`.
+
+* Stand-alone: `python3 -B srcMars/test/rate_coefficients/check_rate_coefficients.py OUTDIR`
+  PASS. 640,256 evaluations of library Mehr/Rosen are bitwise equal to
+  the removed expressions. All laws match an independent evaluation to
+  1e-14, and 12 parser rejections pass.
+* O replay, library Mehr: PASS at np4 and np8, plus np4 on the final
+  build. The DiffNum output is empty.
+* O replay, user block restating Mehr: PASS. `test_Mars.dat` is
+  byte-identical to the library run.
+* PDCO np4 from `MGITM_HotC` via `-model-data-path`: PASS. The DiffNum
+  output is empty.
+* Hot-O totals on PERMAX2 (s⁻¹): Mehr 3.388452e28, Hodges 2.652321e28,
+  Peverall 4.166782e28.
+* `--check-input`: all six C cases and O pass. Seven invalid inputs fail
+  before the mesh is built.
+* `amps_nightly check-table`: 198 blocks, 0 problems.
+* COpDR, one step, np4, Rosen: the new build and the `5d69b11` build give
+  the same total hot-C source, 1.604617e24 s⁻¹, and byte-identical
+  `test_Mars.dat` and output files. Each took 70.6 min, almost all of it
+  source initialization.
+* Open: library coefficients are not yet checked
+  against the cited papers. The stale-default model data path error is
+  untested. `MGITM_HotC` is untracked in SWMF_data, so the nightly needs
+  it committed there or copied to passion. The Oxygen deck still uses
+  `data_root = checkout`.
+
 ## Source lookup and repeat-run cache (2026-12-11)
 
 Photon source and background extrema now share the parent density at
@@ -27,6 +107,19 @@ handoff staging step from the build. The
 [proposal](doc/runtime-reaction-selection-proposal.md) lists the current
 build-time switches, the input schema, the gates and five open decisions.
 No code was changed.
+
+Revised the same day with the user's answers. The handoff
+implementations may be committed (D1). Reaction data follow the I3
+pattern: `.in` values or a user file (D2). Relative file names resolve
+against `Config.pl -model-data-path`; the tests use
+`data/input/Mars/MGITM_HotC` (D3). Its four C atmospheres hash equal
+to the staged copies. Every deck takes the O deck's execution-time load
+balancing (D4); test builds still force particle-number balancing
+(`src/pic/picGlobal.dfn:559-570`), so no reference is affected. D5
+stays open; proposal §8.1 lists the unused O₂⁺ and CO⁺ coefficient sets,
+the 10¹² unit defect of Hodges and Peverall, and an electron-temperature
+profile in `C/Recombination.cpp` that is computed but not used.
+`MGITM_HotC` is untracked in the SWMF_data checkout. No code was changed.
 
 ## PDCO startup profile (2026-12-11)
 

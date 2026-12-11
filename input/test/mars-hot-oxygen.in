@@ -28,6 +28,8 @@
       environment = legacy-o-permax2
       reaction = o2p-electron-recombination
       source_atmosphere = PERMAX2
+      ! Library: Mehr, Hodges, Peverall, or the name of a rate_coefficient
+      ! block (srcMars/doc/recombination-rate-coefficients.md).
       rate_model = Mehr
     #end case
   #end species

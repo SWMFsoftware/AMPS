@@ -6428,7 +6428,7 @@ Time=50
 
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
-Keys=-openmp=off
+Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-pdco_compile..." > test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
@@ -6447,9 +6447,9 @@ Run=
 Check=
 >>>@echo "test_Mars-HotC-pdco_check..." >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
 >>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-pdcoDIR}/run.log > ${TESTMars-HotC-pdcoDIR}/production.dat
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/pdco/test_Mars.ref_np`ls $(TESTMars-HotC-pdcoDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/production.dat srcMars/test/hot_carbon/references/pdco/production.ref_np`ls $(TESTMars-HotC-pdcoDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/PDfrequency.profile.dat srcMars/test/hot_carbon/references/pdco/source-profile.ref >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/PT/plots/test_Mars.dat output/test_Mars-HotC/pdco/test_Mars.ref_np`ls $(TESTMars-HotC-pdcoDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/production.dat output/test_Mars-HotC/pdco/production.ref_np`ls $(TESTMars-HotC-pdcoDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/PDfrequency.profile.dat output/test_Mars-HotC/pdco/source-profile.ref >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
 
 >>>@ls -l test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
 >>>@echo Test test_Mars-HotC-pdco has finished: `date`
@@ -6463,7 +6463,7 @@ Time=50
 
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
-Keys=-openmp=off
+Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-pdco2_compile..." > test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
@@ -6487,9 +6487,9 @@ Check=
 >>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-pdco2DIR}/run.log > ${TESTMars-HotC-pdco2DIR}/production.dat
 >>>@# The source profile ends with the PERMAX2 map header and the first-layer grid points (0,0), (150,150) and (299,299).
 >>>-@(cat ${TESTMars-HotC-pdco2DIR}/PDfrequency.profile.dat; sed -n '1p;3p;45153p;90002{p;q}' ${TESTMars-HotC-pdco2DIR}/interpolation.dat) > ${TESTMars-HotC-pdco2DIR}/source-profile.dat
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/pdco2/test_Mars.ref_np`ls $(TESTMars-HotC-pdco2DIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/production.dat srcMars/test/hot_carbon/references/pdco2/production.ref_np`ls $(TESTMars-HotC-pdco2DIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/source-profile.dat srcMars/test/hot_carbon/references/pdco2/source-profile.ref >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/PT/plots/test_Mars.dat output/test_Mars-HotC/pdco2/test_Mars.ref_np`ls $(TESTMars-HotC-pdco2DIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/production.dat output/test_Mars-HotC/pdco2/production.ref_np`ls $(TESTMars-HotC-pdco2DIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/source-profile.dat output/test_Mars-HotC/pdco2/source-profile.ref >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
 
 >>>@ls -l test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
 >>>@echo Test test_Mars-HotC-pdco2 has finished: `date`
@@ -6503,7 +6503,7 @@ Time=50
 
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
-Keys=-openmp=off
+Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-pico_compile..." > test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
@@ -6522,9 +6522,9 @@ Run=
 Check=
 >>>@echo "test_Mars-HotC-pico_check..." >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
 >>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-picoDIR}/run.log > ${TESTMars-HotC-picoDIR}/production.dat
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/pico/test_Mars.ref_np`ls $(TESTMars-HotC-picoDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/production.dat srcMars/test/hot_carbon/references/pico/production.ref_np`ls $(TESTMars-HotC-picoDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/PDfrequency.profile.dat srcMars/test/hot_carbon/references/pico/source-profile.ref >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/PT/plots/test_Mars.dat output/test_Mars-HotC/pico/test_Mars.ref_np`ls $(TESTMars-HotC-picoDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/production.dat output/test_Mars-HotC/pico/production.ref_np`ls $(TESTMars-HotC-picoDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/PDfrequency.profile.dat output/test_Mars-HotC/pico/source-profile.ref >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
 
 >>>@ls -l test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
 >>>@echo Test test_Mars-HotC-pico has finished: `date`
@@ -6538,7 +6538,7 @@ Time=5
 
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
-Keys=-openmp=off
+Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-copdr_compile..." > test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
@@ -6571,7 +6571,7 @@ Time=50
 
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
-Keys=-openmp=off
+Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-eidco2-permax-1561a_compile..." > test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
@@ -6590,9 +6590,9 @@ Run=
 Check=
 >>>@echo "test_Mars-HotC-eidco2-permax-1561a_check..." >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
 >>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-eidco2-permax-1561aDIR}/run.log > ${TESTMars-HotC-eidco2-permax-1561aDIR}/production.dat
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/eidco2-permax-1561a/test_Mars.ref_np`ls $(TESTMars-HotC-eidco2-permax-1561aDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/production.dat srcMars/test/hot_carbon/references/eidco2-permax-1561a/production.ref_np`ls $(TESTMars-HotC-eidco2-permax-1561aDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/total_freq_0_1000km_all_sza.dat srcMars/test/hot_carbon/references/eidco2-permax-1561a/source-profile.ref >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/PT/plots/test_Mars.dat output/test_Mars-HotC/eidco2-permax-1561a/test_Mars.ref_np`ls $(TESTMars-HotC-eidco2-permax-1561aDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/production.dat output/test_Mars-HotC/eidco2-permax-1561a/production.ref_np`ls $(TESTMars-HotC-eidco2-permax-1561aDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/total_freq_0_1000km_all_sza.dat output/test_Mars-HotC/eidco2-permax-1561a/source-profile.ref >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
 
 >>>@ls -l test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
 >>>@echo Test test_Mars-HotC-eidco2-permax-1561a has finished: `date`
@@ -6606,7 +6606,7 @@ Time=50
 
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
-Keys=-openmp=off
+Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-eidco2-permax-1657a_compile..." > test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
@@ -6625,9 +6625,9 @@ Run=
 Check=
 >>>@echo "test_Mars-HotC-eidco2-permax-1657a_check..." >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
 >>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-eidco2-permax-1657aDIR}/run.log > ${TESTMars-HotC-eidco2-permax-1657aDIR}/production.dat
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/eidco2-permax-1657a/test_Mars.ref_np`ls $(TESTMars-HotC-eidco2-permax-1657aDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/production.dat srcMars/test/hot_carbon/references/eidco2-permax-1657a/production.ref_np`ls $(TESTMars-HotC-eidco2-permax-1657aDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
->>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/total_freq_0_1000km_all_sza.dat srcMars/test/hot_carbon/references/eidco2-permax-1657a/source-profile.ref >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/PT/plots/test_Mars.dat output/test_Mars-HotC/eidco2-permax-1657a/test_Mars.ref_np`ls $(TESTMars-HotC-eidco2-permax-1657aDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/production.dat output/test_Mars-HotC/eidco2-permax-1657a/production.ref_np`ls $(TESTMars-HotC-eidco2-permax-1657aDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/total_freq_0_1000km_all_sza.dat output/test_Mars-HotC/eidco2-permax-1657a/source-profile.ref >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
 
 >>>@ls -l test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
 >>>@echo Test test_Mars-HotC-eidco2-permax-1657a has finished: `date`

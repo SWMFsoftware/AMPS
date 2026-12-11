@@ -27,7 +27,9 @@ def inputs(case, directory):
         forcing[PERMAX2.resolve(strict=True)] = PERMAX2_HASH
     if not oxygen:
         filename, digest = REGISTRY["atmospheres"][REGISTRY["cases"][case]["atmosphere"]]
-        atmosphere = ROOT / "srcMars/C/data/atmospheres" / filename
+        # The nightly model data path. The executable resolves the same name
+        # against its compiled -model-data-path and checks the hash itself.
+        atmosphere = ROOT / "data/input/Mars/MGITM_HotC" / filename
         forcing[atmosphere.resolve(strict=True)] = digest
     for path, digest in forcing.items():
         verify_hash(path, digest)
@@ -105,7 +107,7 @@ def main():
     if args.case == "oxygen":
         return 0 if compare_oxygen(args, run_directory, manifest, arguments) else 1
 
-    reference = ROOT / "srcMars/test/hot_carbon/references" / args.case / f"test_Mars.ref_np{args.ranks}"
+    reference = ROOT / "output/test_Mars-HotC" / args.case / f"test_Mars.ref_np{args.ranks}"
     if not reference.is_file():
         parser.error("No frozen reference for the requested Carbon case and rank count")
     run_model(args.executable, run_directory, args.ranks, manifest, arguments=arguments)

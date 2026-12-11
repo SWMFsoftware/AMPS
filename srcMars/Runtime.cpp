@@ -73,12 +73,24 @@ const CarbonCase CarbonCases[] = {
     {"eidco2-permax-1657a", Carbon::Case::EID1657, "co2-electron-impact-dissociation", "PERMAX", "freq_data_PERMAX_1657A"}
 };
 
-// The packaged decks can be read from input/test or from the copy made by
-// Config.pl at the checkout root. Snapshots may name an absolute data root.
+// data_root selects the directory against which relative dataset names are
+// resolved:
+//   model-data-path  PIC::UserModelInputDataPath, compiled in by
+//                    ./Config.pl -model-data-path=DIR (MODELINPUTDATA);
+//   checkout         the AMPS checkout above the input file, so the packaged
+//                    decks work from input/test or from Config.pl's copy;
+//   an absolute directory, as snapshots may name.
 // When a custom deck omits this key, paths remain relative to their owner.
 std::filesystem::path DataRoot(const Block& app, const std::filesystem::path& inputFile) {
     if (!app.Find("data_root")) return {};
     const auto root = Value(app, "data_root");
+    if (root == "model-data-path") {
+        const std::filesystem::path path(PIC::UserModelInputDataPath);
+        if (!path.is_absolute() || !std::filesystem::is_directory(path))
+            throw std::runtime_error("data_root = model-data-path: '" + path.string() +
+                                     "' is not a directory; configure with ./Config.pl -model-data-path=DIR");
+        return path.lexically_normal();
+    }
     if (root == "checkout") {
         auto directory = std::filesystem::absolute(inputFile).lexically_normal().parent_path();
         for (;;) {
@@ -91,7 +103,7 @@ std::filesystem::path DataRoot(const Block& app, const std::filesystem::path& in
         throw std::runtime_error("data_root = checkout requires a Mars input inside an AMPS checkout");
     }
     if (!std::filesystem::path(root).is_absolute() || !std::filesystem::is_directory(root))
-        throw std::runtime_error("data_root must be checkout or an existing absolute directory");
+        throw std::runtime_error("data_root must be model-data-path, checkout or an existing absolute directory");
     return root;
 }
 
@@ -148,6 +160,7 @@ bool LoadSettings(int argc, char** argv) {
         if (_O_SPEC_ < 0 || _C_SPEC_ >= 0)
             throw std::runtime_error(usage);
         settings.oxygen = true;
+        settings.recombination = *RateCoefficient::FindLibraryLaw(RateCoefficient::Reaction::O2pElectron, "Mehr");
         return false;
     }
     std::string filename, name;
@@ -249,9 +262,10 @@ bool LoadSettings(int argc, char** argv) {
 
     std::string dataset;
     if (oxygen) {
-        RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere", "environment"});
+        RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere", "environment"},
+                    {"rate_coefficient"});
         Is(selected, "reaction", "o2p-electron-recombination");
-        Is(selected, "rate_model", "Mehr");
+        settings.recombination = RateCoefficient::Select(selected, RateCoefficient::Reaction::O2pElectron);
         Is(selected, "loss_model", "hot-o-ionization");
         dataset = "PERMAX2";
         settings.oxygen = true;
@@ -272,7 +286,7 @@ bool LoadSettings(int argc, char** argv) {
             throw std::runtime_error("O environment does not match the historical replay constants");
     } else {
         RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere", "environment",
-                               "spectrum", "diagnostic_atmosphere"});
+                               "spectrum", "diagnostic_atmosphere"}, {"rate_coefficient"});
         const auto* choice = std::find_if(std::begin(CarbonCases), std::end(CarbonCases),
                                           [&](const auto& entry) { return name == entry.name; });
         if (choice == std::end(CarbonCases)) throw std::runtime_error("Unsupported carbon case " + name);
@@ -280,8 +294,15 @@ bool LoadSettings(int argc, char** argv) {
         dataset = choice->atmosphere;
         Is(selected, "reaction", choice->reaction);
         Is(selected, "loss_model", "off");
-        if (choice->spectrum) Is(selected, "spectrum", choice->spectrum);
-        else Is(selected, "rate_model", "Rosen");
+        if (choice->spectrum) {
+            Is(selected, "spectrum", choice->spectrum);
+            // Shared user laws are still validated; a photon or EID case has
+            // no rate coefficient to select.
+            RateCoefficient::UserLaws(selected);
+            if (selected.Find("rate_model"))
+                throw std::runtime_error(selected.Label() + ": rate_model applies only to recombination cases");
+        }
+        else settings.recombination = RateCoefficient::Select(selected, RateCoefficient::Reaction::COpElectron);
         const bool eid = choice->id == Carbon::Case::EID1561 || choice->id == Carbon::Case::EID1657;
         if (_RADIUS_(_TARGET_) != 3388250 || settings.latitude != (eid ? -25.19 : 0) ||
             settings.longitude != 180) throw std::runtime_error("C environment does not match the historical replay constants");
@@ -317,6 +338,10 @@ bool LoadSettings(int argc, char** argv) {
         out << input;
         if (!out) throw std::runtime_error("Cannot write resolved Mars input");
         std::cout << "Mars replay " << active << "/" << name << " configuration SHA-256 " << digest << std::endl;
+        if (!dataRoot.empty()) std::cout << "Mars data root " << dataRoot.string() << std::endl;
+        if (!settings.recombination.segments.empty())
+            std::cout << RateCoefficient::Describe(settings.recombination, oxygen ?
+                         RateCoefficient::Reaction::O2pElectron : RateCoefficient::Reaction::COpElectron) << std::endl;
         for (const auto& entry : doc.sourceBytes)
             std::cout << "Mars input SHA-256 " << AMPS::InputDigest::Sha256Hex(entry.second)
                       << " " << entry.first << std::endl;

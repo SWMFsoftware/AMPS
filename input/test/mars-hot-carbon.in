@@ -1,5 +1,6 @@
 ! Runtime input for mars-hot-carbon.conf. Select the reaction with -case NAME.
-! Packaged atmosphere paths are relative to the AMPS checkout.
+! Atmosphere file names are relative to the model data path set with
+! ./Config.pl -model-data-path=DIR; the nightly uses data/input/Mars/MGITM_HotC.
 #begin run
   time_step_mode = species-local
   maximum_time_steps = 100
@@ -18,7 +19,7 @@
 #end body
 #begin application: mars
   active_species = C
-  data_root = checkout
+  data_root = model-data-path
   startup_maps = off
 
   ! The CLI chooses the reaction and its historical environment together.
@@ -48,6 +49,8 @@
       environment = legacy-c-permin
       reaction = cop-electron-recombination
       source_atmosphere = PERMIN
+      ! Library: Rosen, Cloutier, Mitchell, or the name of a rate_coefficient
+      ! block (srcMars/doc/recombination-rate-coefficients.md).
       rate_model = Rosen
     #end case
     #begin case: eidco2-permax-1561a
@@ -74,7 +77,7 @@
     subsolar_longitude_deg = 180
     subsolar_latitude_deg = 0
     #begin dataset: AEQMIN
-      file = srcMars/C/data/atmospheres/MGITM_160704_034036_AEQMIN.dat
+      file = MGITM_160704_034036_AEQMIN.dat
       sha256 = fcf123fed7ebe0413f6a67e4b356d1c48e972fbf2d4560fbc6dbcb090da8fcad
       roles = source.C,collisions
       longitude_sign = 1
@@ -95,7 +98,7 @@
     subsolar_longitude_deg = 180
     subsolar_latitude_deg = 0
     #begin dataset: AEQMAX
-      file = srcMars/C/data/atmospheres/MGITM_160704_034036_AEQMAX.dat
+      file = MGITM_160704_034036_AEQMAX.dat
       sha256 = 33f4f3b8ef2593e25de6fadee5b2cc550e8455eaf7e2b5ca8cc243a14f76dcb5
       roles = source.C,collisions
       longitude_sign = 1
@@ -103,7 +106,7 @@
       altitude_reference_radius_m = 3388250
     #end dataset
     #begin dataset: PERMAX2
-      file = data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat
+      file = ../MTGCM_equinox_SL/MGITM_PERMAX2.dat
       sha256 = 74d6157e8a1a849e0ab515971347080209826f228a914b321b9cf8c4635250ee
       roles = diagnostic
       longitude_sign = 1
@@ -122,7 +125,7 @@
     subsolar_longitude_deg = 180
     subsolar_latitude_deg = 0
     #begin dataset: PERMIN
-      file = srcMars/C/data/atmospheres/MGITM_161029_072633_PERMIN.dat
+      file = MGITM_161029_072633_PERMIN.dat
       sha256 = f0a7347fa6e405b125533548a900ff1422a48792c18cb0ff9a416e92b85de15a
       roles = source.C,collisions
       longitude_sign = 1
@@ -141,7 +144,7 @@
     subsolar_longitude_deg = 180
     subsolar_latitude_deg = -25.19
     #begin dataset: PERMAX
-      file = srcMars/C/data/atmospheres/MGITM_161029_072633_PERMAX.dat
+      file = MGITM_161029_072633_PERMAX.dat
       sha256 = cba1d3817ad0ed10f30d04f414359ad97ab537acbd73069c2c8d477f7cb34f84
       roles = source.C,collisions
       longitude_sign = 1

@@ -87,8 +87,9 @@ entries in `MakefileTest/Table` use the Hot O host and compiler selection
 `srcMars` from `input/test/mars-hot-carbon.conf`, provision the authorized
 handoff inputs, and run with `mars-hot-carbon.in -case NAME`. Set
 `HOTC_HANDOFF` if the extraction is outside the checkout. Provide the
-local, frozen reference products under `references/` for the numerical
-comparisons.
+frozen reference products under `output/test_Mars-HotC/<case>/` (the
+data checkout's `output` directory, beside `test_Mars-HotO`) for the
+numerical comparisons.
 
 ```sh
 make test_Mars-HotC-pdco TESTCOMPILEJOBS=8
@@ -106,9 +107,9 @@ entries, and appends three comparisons to `test_Mars-HotC-<case>.diff`:
 
 | Run output | Frozen reference |
 |---|---|
-| `PT/plots/test_Mars.dat` | `references/<case>/test_Mars.ref_np<N>` |
-| `production.dat`, the `Total theoretical injection rate of hot C:` value from `run.log` | `references/<case>/production.ref_np<N>` |
-| `PDfrequency.profile.dat` (PDCO, PICO) or `total_freq_0_1000km_all_sza.dat` (EID) | `references/<case>/source-profile.ref` |
+| `PT/plots/test_Mars.dat` | `output/test_Mars-HotC/<case>/test_Mars.ref_np<N>` |
+| `production.dat`, the `Total theoretical injection rate of hot C:` value from `run.log` | `output/test_Mars-HotC/<case>/production.ref_np<N>` |
+| `PDfrequency.profile.dat` (PDCO, PICO) or `total_freq_0_1000km_all_sza.dat` (EID) | `output/test_Mars-HotC/<case>/source-profile.ref` |
 
 `N` is the number of `PT/thread*` rank logs. For PDCO₂ the check first
 writes `source-profile.dat`: its photon profile followed by lines 1, 3,

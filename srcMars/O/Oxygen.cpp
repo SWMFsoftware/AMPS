@@ -8,24 +8,19 @@ float newMars::HotOxygen::KineticEnergy3=0.0f;
 float newMars::HotOxygen::KineticEnergy4=0.0f;
 float newMars::HotOxygen::KineticEnergy=0.0f;
 
-// The active Mehr-Biondi branch evaluates the O2+ recombination event
-// density in SI. The coefficient is in cm^3/s and only the density products
-// in its formula are converted to the coefficient's centimetre units.
+// O2+ dissociative-recombination events per m^3 per s. The rate coefficient
+// alpha(Te) is in cm^3/s (RateCoefficient.h, selected by rate_model in the
+// runtime input). The M-GITM densities are m^-3, so both are converted to
+// cm^-3 and the product from cm^-3 s^-1 back to m^-3 s^-1. With Mehr this
+// is the legacy expression and order of operations. A NaN electron
+// temperature keeps the legacy zero rate.
 double newMars::ProductionRateCaluclation_HotO(double *x) {
     double production_rate=0.0;
     if (x[0]*x[0]+x[1]*x[1]+x[2]*x[2]<pow(O.PlanetRadius+O.minAltitude,2)) return 0.0;
 
-    #if DRO2p == Hodges //Hodges [2000]
-            production_rate=1.6E-7*pow(300/Te.Interpolate(x),0.55)*O2p.Interpolate(x)*E.Interpolate(x);
-    #endif
-    #if DRO2p == Mehr //Mehr and Biondi [1969]
-            if (Te.Interpolate(x)<=1200.0) {production_rate=1.95E-7*pow(300/Te.Interpolate(x),0.7)*(O2p.Interpolate(x)/1.0e6)*(E.Interpolate(x)/1.0e6);}
-            else if (Te.Interpolate(x)>1200.0) {production_rate=7.39E-8*pow(1200/Te.Interpolate(x),0.56)*(O2p.Interpolate(x)/1.0e6)*(E.Interpolate(x)/1.0e6);}
-    #endif
-    #if DRO2p == Peverall //Peverall [2001]
-            production_rate=2.4E-7*pow(300/Te.Interpolate(x),0.7)*O2p.Interpolate(x)*E.Interpolate(x);
-    #endif
-
+    const double electronTemperature=Te.Interpolate(x);
+    if (std::isnan(electronTemperature)) return 0.0;
+    production_rate=Settings().recombination.Evaluate(electronTemperature)*(O2p.Interpolate(x)/1.0e6)*(E.Interpolate(x)/1.0e6);
 
     return production_rate*1.0e6;
 

@@ -40,19 +40,9 @@
 #include "O/collisions/NewOCO2-allE-total-smoothed.h"
 #include "O/collisions/NewOCO2-table_E.h"
 
-//List of types of O2+ DR coefficients
-#define Hodges 0
-#define Mehr 1
-#define Peverall 2
-
-#define DRO2p Mehr
-
-//List of types of CO+ DR coefficients
-#define Rosen 3
-#define Cloutier 4
-#define Mitchell 5
-
-#define DRCOp Rosen
+//The O2+ and CO+ dissociative-recombination coefficients are selected at
+//run time with rate_model (RateCoefficient.h); the former DRO2p and DRCOp
+//macros are retired.
 
 using namespace std;
 
