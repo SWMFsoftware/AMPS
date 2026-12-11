@@ -35,6 +35,9 @@ the build. Every Hot C reaction model is compiled in, and its data are
 runtime tables declared in `mars-hot-carbon.in` (`srcMars/README.md`, §6).
 The tables are written once from an authorized extraction:
 `python3 -B srcMars/C/tools/import_hotc_handoff.py HotC_handoff data/input/Mars/MGITM_HotC/tables`.
+The 18 large tables are stored as `*.tbl.gz`. The nightly entries unpack
+them in place and keep the `.gz` files. Before running outside the
+nightly, use `gunzip -k data/input/Mars/MGITM_HotC/tables/*.tbl.gz`.
 Use separate build checkouts for O and C because AMPS compiles the species
 list and body radius.
 

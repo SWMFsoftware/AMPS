@@ -73,6 +73,17 @@ authorized handoff (§7):
 python3 -B srcMars/C/tools/import_hotc_handoff.py HotC_handoff data/input/Mars/MGITM_HotC/tables
 ```
 
+In the data checkout the 18 large tables (C–O, C–CO₂ and the EID cubes)
+are kept gzip-compressed as `*.tbl.gz`. The deck reads the `.tbl` files,
+and its SHA-256 values are those of the unpacked tables. The nightly Hot C
+entries unpack them beside the `.gz` files, which are kept, before
+building. A table is rewritten only when it is missing or older than its
+`.gz`. Outside the nightly, unpack them once:
+
+```sh
+gunzip -k data/input/Mars/MGITM_HotC/tables/*.tbl.gz
+```
+
 No other preparation is needed: there is no staging step before the build.
 
 ---
@@ -407,7 +418,7 @@ line of every error:
 |---|---|---|
 | M-GITM atmospheres for C (`MGITM_*_{AEQMIN,AEQMAX,PERMIN,PERMAX,APHMIN,APHMAX}.dat`) | `data/input/Mars/MGITM_HotC/` | No (SWMF_data) |
 | PERMAX2 atmosphere for O and the PDCO₂ map | `data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat` | No |
-| Hot C tables (36 files, 82 MB) | `data/input/Mars/MGITM_HotC/tables/` | No; restricted |
+| Hot C tables (36 files, 82 MB unpacked; 18 stored as `.tbl.gz`) | `data/input/Mars/MGITM_HotC/tables/` | No; restricted |
 | Original handoff (Y. Lee) | `HotC_handoff/` | No; restricted |
 | Frozen references | `output/test_Mars-HotO/`, `output/test_Mars-HotC/<case>/` | No (SWMF_data) |
 

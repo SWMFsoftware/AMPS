@@ -2,6 +2,29 @@
 
 Last updated 2026-12-11 (America/Chicago)
 
+## Hot C tables unpacked by the nightly entries (2026-12-11)
+
+The 18 large Hot C tables in `data/input/Mars/MGITM_HotC/tables` (C–O,
+C–CO₂, EID) are now stored as `*.tbl.gz`. The deck still reads the `.tbl`
+names, and its SHA-256 values are those of the unpacked tables.
+
+* **Table change.** The six Hot C entries (pdco, pdco2, pico, copdr,
+  eidco2-permax-1561a/1657a) unpack every `tables/*.tbl.gz` beside its
+  `.gz` before `Config.pl`, and keep the `.gz`.
+  * A table is written only when it is missing or older than its `.gz`.
+  * It is written to a temporary file and renamed into place, so concurrent
+    entries never read a partial table.
+  * A failed unpack stops the compile step.
+* **Verified.**
+  * The generated recipe was run twice under `make` on a scratch copy of
+    the tables. The first run unpacked 18 tables with no temporary files
+    left; the second rewrote nothing.
+  * All 36 tables named in `mars-hot-carbon.in` match their SHA-256.
+  * `amps-nightly check-table`: 204 blocks, 0 problems.
+* **Docs.** `README.md`, `test/README.md` and `test/hot_carbon/README.md`
+  give `gunzip -k data/input/Mars/MGITM_HotC/tables/*.tbl.gz` for runs
+  outside the nightly.
+
 ## Faster source initialization: A1–A4 implemented (2026-12-11)
 
 Plan: `doc/initialization-acceleration-plan.md`. Report and all runs:

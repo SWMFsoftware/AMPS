@@ -6432,6 +6432,9 @@ Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-pdco_compile..." > test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
+>>>@# Unpack the gzip-compressed Hot C tables beside their .gz files, which are kept. A table is written only when it is
+>>>@# missing or older than its .gz, through a temporary file renamed into place, so concurrent tests never read a partial table.
+>>>@for f in ${PTDIR}/data/input/Mars/MGITM_HotC/tables/*.tbl.gz; do t=$${f%.gz}; if [ ! -f "$$t" ] || [ "$$f" -nt "$$t" ]; then gunzip -c "$$f" > "$$t.$$$$" && mv -f "$$t.$$$$" "$$t" || exit 1; fi; done
 >>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-pdcoKEYS}
 >>>rm -rf $(WSD)
 >>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
@@ -6466,6 +6469,9 @@ Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-pdco2_compile..." > test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
+>>>@# Unpack the gzip-compressed Hot C tables beside their .gz files, which are kept. A table is written only when it is
+>>>@# missing or older than its .gz, through a temporary file renamed into place, so concurrent tests never read a partial table.
+>>>@for f in ${PTDIR}/data/input/Mars/MGITM_HotC/tables/*.tbl.gz; do t=$${f%.gz}; if [ ! -f "$$t" ] || [ "$$f" -nt "$$t" ]; then gunzip -c "$$f" > "$$t.$$$$" && mv -f "$$t.$$$$" "$$t" || exit 1; fi; done
 >>>gunzip -kf ${PTDIR}/data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat.gz
 >>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-pdco2KEYS}
 >>>rm -rf $(WSD)
@@ -6505,6 +6511,9 @@ Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-pico_compile..." > test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
+>>>@# Unpack the gzip-compressed Hot C tables beside their .gz files, which are kept. A table is written only when it is
+>>>@# missing or older than its .gz, through a temporary file renamed into place, so concurrent tests never read a partial table.
+>>>@for f in ${PTDIR}/data/input/Mars/MGITM_HotC/tables/*.tbl.gz; do t=$${f%.gz}; if [ ! -f "$$t" ] || [ "$$f" -nt "$$t" ]; then gunzip -c "$$f" > "$$t.$$$$" && mv -f "$$t.$$$$" "$$t" || exit 1; fi; done
 >>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-picoKEYS}
 >>>rm -rf $(WSD)
 >>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
@@ -6539,6 +6548,9 @@ Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-copdr_compile..." > test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
+>>>@# Unpack the gzip-compressed Hot C tables beside their .gz files, which are kept. A table is written only when it is
+>>>@# missing or older than its .gz, through a temporary file renamed into place, so concurrent tests never read a partial table.
+>>>@for f in ${PTDIR}/data/input/Mars/MGITM_HotC/tables/*.tbl.gz; do t=$${f%.gz}; if [ ! -f "$$t" ] || [ "$$f" -nt "$$t" ]; then gunzip -c "$$f" > "$$t.$$$$" && mv -f "$$t.$$$$" "$$t" || exit 1; fi; done
 >>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-copdrKEYS}
 >>>rm -rf $(WSD)
 >>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
@@ -6571,6 +6583,9 @@ Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-eidco2-permax-1561a_compile..." > test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
+>>>@# Unpack the gzip-compressed Hot C tables beside their .gz files, which are kept. A table is written only when it is
+>>>@# missing or older than its .gz, through a temporary file renamed into place, so concurrent tests never read a partial table.
+>>>@for f in ${PTDIR}/data/input/Mars/MGITM_HotC/tables/*.tbl.gz; do t=$${f%.gz}; if [ ! -f "$$t" ] || [ "$$f" -nt "$$t" ]; then gunzip -c "$$f" > "$$t.$$$$" && mv -f "$$t.$$$$" "$$t" || exit 1; fi; done
 >>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-eidco2-permax-1561aKEYS}
 >>>rm -rf $(WSD)
 >>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
@@ -6605,6 +6620,9 @@ Keys=-model-data-path=${PTDIR}/data/input/Mars/MGITM_HotC -openmp=off
 
 Compile=
 >>>@echo "test_Mars-HotC-eidco2-permax-1657a_compile..." > test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
+>>>@# Unpack the gzip-compressed Hot C tables beside their .gz files, which are kept. A table is written only when it is
+>>>@# missing or older than its .gz, through a temporary file renamed into place, so concurrent tests never read a partial table.
+>>>@for f in ${PTDIR}/data/input/Mars/MGITM_HotC/tables/*.tbl.gz; do t=$${f%.gz}; if [ ! -f "$$t" ] || [ "$$f" -nt "$$t" ]; then gunzip -c "$$f" > "$$t.$$$$" && mv -f "$$t.$$$$" "$$t" || exit 1; fi; done
 >>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-eidco2-permax-1657aKEYS}
 >>>rm -rf $(WSD)
 >>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)

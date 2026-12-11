@@ -95,7 +95,7 @@ entries in `MakefileTest/Table` use the Hot O host and compiler selection
 `mars-hot-carbon.in -case NAME`; nothing is staged before the build. The
 Hot C tables must be present under `data/input/Mars/MGITM_HotC/tables`,
 written once from the authorized extraction with
-`python3 -B srcMars/C/tools/import_hotc_handoff.py HotC_handoff data/input/Mars/MGITM_HotC/tables`. Provide the
+`python3 -B srcMars/C/tools/import_hotc_handoff.py HotC_handoff data/input/Mars/MGITM_HotC/tables`. Tables stored as `*.tbl.gz` are unpacked in place by the nightly entries; elsewhere run `gunzip -k data/input/Mars/MGITM_HotC/tables/*.tbl.gz` first. Provide the
 frozen reference products under `output/test_Mars-HotC/<case>/` (the
 data checkout's `output` directory, beside `test_Mars-HotO`) for the
 numerical comparisons.
