@@ -35,10 +35,9 @@ PDCO, PDCO₂, PICO and EIDCO₂ 1657 Å each completed one 100-step run at eigh
 | Proposed location | Responsibility |
 |---|---|
 | `srcMars/main.cpp`, `Mars.cpp`, `Mars.h` | One application entry point, mesh and spherical surface, MPI lifecycle, AMPS callback registration, mover invocation and common diagnostics. |
-| `srcMars/O/O.in`, `O/` | O case definitions, O₂⁺ rate and paired recoil sampling, O-specific loss and retention rules, oxygen collision tables, and O atmosphere descriptors. |
-| `srcMars/C/C.in`, `C/` | Six C case definitions, carbon source functions, photon spectra, the two named EID tables, COpDR coefficients and recoil branches, carbon collision tables, and C atmosphere descriptors. |
-| `srcMars/mars.in` | Root document. Its top-level `run`, `mesh` and `body: mars` blocks own iteration, mesh and surface settings. Its `application: mars` block selects active species, cases, startup diagnostics and a named environment. |
-| `srcMars/environments/<name>.in` | One Mars-owned `environment: <name>` block. The Mars environment reader validates collision forcing, solar and loss geometry, and each dataset’s mapping. The atmosphere provider supplies physical metadata. The file references hashed species assets and leaves the native arrays in their owning packages. |
+| `srcMars/O/` | O₂⁺ rate and paired recoil sampling, O-specific loss rules, and oxygen collision tables. |
+| `srcMars/C/` | Carbon source functions, photon spectra, the two named EID tables, COpDR coefficients and recoil branches, and carbon collision tables. |
+| `input/test/mars-hot-oxygen.in`, `input/test/mars-hot-carbon.in` | One runtime deck per species, alongside its compile-time `.conf`. Each deck defines reaction cases and named environments. The top-level `run`, `mesh` and `body: mars` blocks own iteration, mesh and surface settings. |
 | `srcMars/atmosphere/` | Readers for the two native layouts, field lookup, coordinate and unit conversion, and immutable dataset storage. Species files name the required inputs and their roles. |
 | `srcMars/test/` | Existing single-species checks plus case-selection, two-species dispatch, numerical and conservation tests. |
 
@@ -46,44 +45,50 @@ Place species-specific input under its owning species directory, including manif
 
 Use a small registry of compiled species keyed by chemical symbol and mapped to the AMPS species index. An entry supplies its case reader, source rate and product sampler, collision pairs, loss and thermalization rules, time-step and weight inputs, and diagnostic labels. Each case binds a reaction implementation to its inputs. The implementation exposes a local rate evaluated at a body-centered position in metres and a sampler returning product identities and velocities in m/s in that frame. Both use the same immutable case and field data. Oxygen and carbon each own their numerical tables and namespaced symbols. Replace the current EID swap into `freq_data.h/.cpp` with two independently addressable tables. Verify any conversion of native C++ arrays against every original numeric entry before adopting a new storage format.
 
-Keep AMPS build-time species layout, buffers, and required callback hooks in the build deck. Generate a clean O+C-capable build and explicit O-only and C-only compatibility builds from the same source. Runtime selection within the compiled set controls actual injection, losses, weights and sampling. Adding a compiled species can require a rebuild. Switching between that species’ installed cases must work with the same executable hash. Extend the Mars makefile and AMPS staging rules to preserve subdirectories, object dependencies and runtime assets. Exercise this from a clean checkout and from the staged nightly run directory. [Mars build](../makefile) · [Oxygen deck](../../input/test/mars-hot-oxygen.input) · Carbon deck (archive `srcMars/test/hot_carbon/compile.conf`)
+Keep AMPS build-time species layout, buffers, and required callback hooks in the build deck. Generate a clean O+C-capable build and explicit O-only and C-only compatibility builds from the same source. Runtime selection within the compiled set controls actual injection, losses, weights and sampling. Adding a compiled species can require a rebuild. Switching between that species’ installed cases must work with the same executable hash. Extend the Mars makefile and AMPS staging rules to preserve subdirectories, object dependencies and runtime assets. Exercise this from a clean checkout and from the staged nightly run directory. [Mars build](../makefile) · [Oxygen deck](../../input/test/mars-hot-oxygen.conf) · [Carbon deck](../../input/test/mars-hot-carbon.conf)
 
 ## 3. Runtime contract and worked inputs
 
-Use the existing `AMPS::Input::ParseFile` and `ResolveCase` grammar. One top-level `mars.in` owns the `application: mars` block and includes one file per species. Each included file defines a complete Mars-owned child block, `species: O` or `species: C`. Named cases are direct children of their respective species block. Common assignments are inherited and a selected case overrides matching keys. The existing compile-time Mars `Case=MTGCM_equinox_SL` command copies dataset headers. Its role is distinct from selecting a chemical source at launch. [AMPS runtime specification](../../src/INPUT_FILE.md) · [Case resolver](../../src/general/input/amps_input.h) · [Legacy Mars processor](../../input/mars.pl)
+Use the existing `AMPS::Input::ParseFile` and `ResolveCase` grammar. Each species runtime deck owns one `application: mars` block with a `species: O` or `species: C` child. Named cases are direct children of the species block. The CLI requires `-case NAME` and the selected case names its environment. Common assignments are inherited and a selected case overrides matching keys. The existing compile-time Mars `Case=MTGCM_equinox_SL` command copies dataset headers. Its role is distinct from selecting a chemical source at launch. [AMPS runtime specification](../../src/INPUT_FILE.md) · [Case resolver](../../src/general/input/amps_input.h) · [Legacy Mars processor](../../input/mars.pl)
 
-**Proposed C/C.in.** The asset identifiers below refer to entries in the species package manifest. The EID tables use their own wavelength identifiers. Each example uses the AMPS grammar. The Mars keys and CLI are proposed additions.
+The Carbon case block below comes from `input/test/mars-hot-carbon.in`. PDCO and PICO share AEQMIN. The EID cases share PERMAX and use distinct wavelength tables.
 
 ```text
 #begin species: C
   loss_model = off
   #begin case: pdco
+    environment = legacy-c-aeqmin
     reaction = co-photodissociation
     source_atmosphere = AEQMIN
     spectrum = PDCO_freq
   #end case
   #begin case: pdco2
+    environment = legacy-c-aeqmax
     reaction = co2-photodissociation
     source_atmosphere = AEQMAX
     spectrum = PDCO2_freq
     diagnostic_atmosphere = PERMAX2
   #end case
   #begin case: pico
+    environment = legacy-c-aeqmin
     reaction = co-dissociative-photoionization
     source_atmosphere = AEQMIN
     spectrum = CO_PI_freq
   #end case
   #begin case: copdr
+    environment = legacy-c-permin
     reaction = cop-electron-recombination
     source_atmosphere = PERMIN
     rate_model = Rosen
   #end case
   #begin case: eidco2-permax-1561a
+    environment = legacy-c-permax
     reaction = co2-electron-impact-dissociation
     source_atmosphere = PERMAX
     spectrum = freq_data_PERMAX_1561A
   #end case
   #begin case: eidco2-permax-1657a
+    environment = legacy-c-permax
     reaction = co2-electron-impact-dissociation
     source_atmosphere = PERMAX
     spectrum = freq_data_PERMAX_1657A
@@ -93,12 +98,13 @@ Use the existing `AMPS::Input::ParseFile` and `ResolveCase` grammar. One top-lev
 
 ## 4. Oxygen selection and launch behavior
 
-**Proposed O/O.in.** Start with the reaction exercised by the current oxygen deck. The source uses the Mehr and Biondi coefficient and four recoil branches. The application notes also describe a different historical oxygen calculation involving CO₂⁺. It needs its own reviewed inputs and tests before admission as another O case. [O rate](../Mars.h) · [O injection](../Mars.cpp) · [Model notes](CoronaSimulation-YL.docx)
+The Oxygen deck starts with the reaction exercised by the current oxygen regression. The source uses the Mehr and Biondi coefficient and four recoil branches. The application notes also describe a different historical oxygen calculation involving CO₂⁺. It needs its own reviewed inputs and tests before admission as another O case. [O rate](../Mars.h) · [O injection](../Mars.cpp) · [Model notes](CoronaSimulation-YL.docx)
 
 ```text
 #begin species: O
   loss_model = hot-o-ionization
   #begin case: o2p-dr-permax2
+    environment = legacy-o-permax2
     reaction = o2p-electron-recombination
     source_atmosphere = PERMAX2
     rate_model = Mehr
@@ -106,7 +112,7 @@ Use the existing `AMPS::Input::ParseFile` and `ResolveCase` grammar. One top-lev
 #end species
 ```
 
-**Worked mars.in.** This is the O-only compatibility executable, compiled at 3,396,000 m, launched with `./amps -i mars.in`. The root follows the AMPS block ownership rules. The Mars adapter must implement the example values and refinement keys. In an MPI-only build, `run.random_seed` is a positive integer base b. Before any draws, rank r (zero-based) initializes its stream with b + r. Reject a base whose highest rank seed exceeds the integer range of the AMPS seed API. Replay uses b = 1 and records the base, rank count, compiled parallel mode and rank mapping. In a hybrid MPI+OpenMP build the proposed loader rejects an explicit `run.random_seed` before RNG or mesh initialization, including when only one OpenMP thread is requested. With the key omitted, existing core seeding applies and hybrid replay is unqualified. A limit of 100 counts local-step iterations. The intended physical result is a statistically steady corona under fixed forcing. The short regression tests repeatability. [Runtime block owners](../../src/INPUT_FILE.md) · [Legacy O mesh and iteration loop](../main.cpp) · [AMPS rank seed](../../src/general/rnd.cpp)
+**Worked Oxygen runtime deck.** Launch the O-only compatibility executable, compiled at 3,396,000 m, with `./amps -i input/test/mars-hot-oxygen.in -case o2p-dr-permax2`. The root follows the AMPS block ownership rules. The Mars adapter must implement the example values and refinement keys. In an MPI-only build, `run.random_seed` is a positive integer base b. Before any draws, rank r (zero-based) initializes its stream with b + r. Reject a base whose highest rank seed exceeds the integer range of the AMPS seed API. Replay uses b = 1 and records the base, rank count, compiled parallel mode and rank mapping. In a hybrid MPI+OpenMP build the proposed loader rejects an explicit `run.random_seed` before RNG or mesh initialization, including when only one OpenMP thread is requested. With the key omitted, existing core seeding applies and hybrid replay is unqualified. A limit of 100 counts local-step iterations. The intended physical result is a statistically steady corona under fixed forcing. The short regression tests repeatability. [Runtime block owners](../../src/INPUT_FILE.md) · [Legacy O mesh and iteration loop](../main.cpp) · [AMPS rank seed](../../src/general/rnd.cpp)
 
 ```text
 #begin run
@@ -127,19 +133,17 @@ Use the existing `AMPS::Input::ParseFile` and `ResolveCase` grammar. One top-lev
 #end body
 #begin application: mars
   active_species = O
-  case.O = o2p-dr-permax2
-  environment = legacy-o-permax2
+  data_root = checkout
   startup_maps = off
-  #include environments/legacy-o-permax2.in
-  #include O/O.in
+  ! The complete deck defines the Oxygen species and PERMAX2 environment here.
 #end application
 ```
 
-The refinement requests reproduce the current O spatial-resolution callback, with strict inner and outer shell boundaries. The compatibility mesh retains the deck’s domain, block topology and surface-resolution callback. In the O+C build include `C/C.in` as well, specify a case for each active species and use its compiled radius of **3,388,250 m**. Both `run.time_step_mode` and `body: mars.radius_m` assert properties of the executable. Check `species-local` against the compiled time-step mode and the declared metres against the compiled Mars radius before mesh allocation. Reject either mismatch with the key, requested value and compiled value. Record both requested/compiled pairs in the manifest. A future runtime radius requires the linked-radius audit in §6.
+The refinement requests reproduce the current O spatial-resolution callback, with strict inner and outer shell boundaries. The compatibility mesh retains the deck’s domain, block topology and surface-resolution callback. Use the Carbon runtime deck for C-only controls with the O+C build at **3,388,250 m**. Simultaneous transport requires the Stage 4 gates in §6. Both `run.time_step_mode` and `body: mars.radius_m` assert properties of the executable. Check `species-local` against the compiled time-step mode and the declared metres against the compiled Mars radius before mesh allocation. Reject either mismatch with the key, requested value and compiled value. Record both requested/compiled pairs in the manifest. A future runtime radius requires the linked-radius audit in §6.
 
 ### Named environment and dataset mappings
 
-The root includes exactly one environment definition inside `application: mars`. Its name must match `environment`. Resolve its dataset IDs against the species manifests and verify the native asset hashes. Here is the O compatibility environment, stored in `srcMars/environments/legacy-o-permax2.in`. The identity mapping reproduces the O reader’s coordinates. The altitude reference is the radius used in replay.
+Each deck defines its named environment blocks inside `application: mars`. The selected case’s `environment` key identifies the block to validate. The loader checks the selected dataset roles and the native asset hashes. The O compatibility environment is defined in `input/test/mars-hot-oxygen.in`. The identity mapping reproduces the O reader’s coordinates. The altitude reference is the radius used in replay.
 
 ```text
 #begin environment: legacy-o-permax2
@@ -152,7 +156,8 @@ The root includes exactly one environment definition inside `application: mars`.
   subsolar_longitude_deg = 0
   subsolar_latitude_deg = -24
   #begin dataset: PERMAX2
-    asset = O/PERMAX2
+    file = data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat
+    sha256 = 74d6157e8a1a849e0ab515971347080209826f228a914b321b9cf8c4635250ee
     roles = source.O,collisions
     longitude_sign = 1
     longitude_offset_deg = 0

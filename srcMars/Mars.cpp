@@ -292,6 +292,7 @@ void newMars::Interpolate(PIC::Mesh::cDataCenterNode** nodes,double* coefficient
 
 //PRODUCTION RATE
 void newMars::ProductionRateCaluclation(bool *InjectionFlag,double *Rate, int iCellIndex,int jCellIndex,int kCellIndex,PIC::Mesh::cDataCenterNode *cell, cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node) {
+  if (SourceCache::RestoreCell(cell,InjectionFlag,Rate)) return;
   int spec;
 
   for (spec=0;spec<PIC::nTotalSpecies;spec++) {
@@ -303,7 +304,7 @@ void newMars::ProductionRateCaluclation(bool *InjectionFlag,double *Rate, int iC
     InjectionFlag[spec]=SingleSpeciesInjectionFlag;
     Rate[spec]=SingleSpeciesProductionRate;
   }
-
+  SourceCache::RecordCell(cell,Rate);
 }
 
 
@@ -366,6 +367,9 @@ void newMars::SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,doub
   double x[3],c,*maxRate=NULL,*minRate=NULL,*maxBdens=NULL,*minBdens=NULL;
 
   bspecMax=PIC::MolecularCollisions::BackgroundAtmosphere::GetTotalNumberBackgroundSpecies();
+#if _C_SPEC_ >= 0
+  const int parentSpecies=spec==_C_SPEC_ ? Carbon::PhotonParentSpecies() : -1;
+#endif
 
   maxRate=(double*)(maxLocalCellOxigenProductionRateOffset+cell->GetAssociatedDataBufferPointer())+spec;
   minRate=(double*)(minLocalCellOxigenProductionRateOffset+cell->GetAssociatedDataBufferPointer())+spec;
@@ -389,16 +393,27 @@ void newMars::SpeciesProductionRateCaluclation(int spec,bool &InjectionFlag,doub
       for (k=0;k<iLevel;k++) {
         x[2]=xCenter[2]+(double(k)/double(iLevel-1)-0.5)*dx[2];
 
-        c=evaluate(x);
+#if _C_SPEC_ >= 0
+        if (parentSpecies>=0) {
+          double parentDensity;
+          const bool hasParent=UpdateBackgroundDensityExtrema(x,bspecMax,maxBdens,minBdens,
+                                                               parentSpecies,&parentDensity);
+          // An exact lower-bound point can be allowed for the source while
+          // the neutral cutoff rejects it. Keep the original source lookup
+          // in that case rather than substituting a background zero.
+          c=hasParent ? Carbon::PhotonRateFromParentDensity(x,parentDensity) : evaluate(x);
+        }
+        else
+#endif
+        {
+          // The other reactions use their existing rate callbacks and the
+          // original order of source and neutral samples.
+          c=evaluate(x);
+          UpdateBackgroundDensityExtrema(x,bspecMax,maxBdens,minBdens);
+        }
 
         if (*maxRate<c) *maxRate=c;
         if ((*minRate<0.0)||(*minRate>c)) *minRate=c;
-
-        for (bspec=0;bspec<bspecMax;bspec++) {
-          c=PIC::MolecularCollisions::BackgroundAtmosphere::GetBackgroundLocalNumberDensity(bspec,x);
-          if (maxBdens[bspec]<c) maxBdens[bspec]=c;
-          if ((minBdens[bspec]<0.0)||(minBdens[bspec]>c)) minBdens[bspec]=c;
-        }
       }
     }
   }

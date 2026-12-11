@@ -59,6 +59,18 @@ bool InShadow(const double* x) {
                                   +pow(x[2]-anti[2]*axial, 2));
     return axial > 0.0 && transverse < _RADIUS_(_TARGET_);
 }
+
+bool BelowSourceAltitude(const double* x) {
+    // Coordinates and the native altitude are in metres. Retain the
+    // source's strict squared-radius test at the lower atmospheric surface.
+    return x[0]*x[0]+x[1]*x[1]+x[2]*x[2] < pow(O.PlanetRadius+O.minAltitude, 2);
+}
+
+double PhotonFrequency(const double* x) {
+    // The existing hard altitude cutoff and strict cylindrical shadow tests
+    // give zero production before any density is needed.
+    return BelowSourceAltitude(x) || InShadow(x) ? 0.0 : photon->totalFrequency;
+}
 }
 
 void Prepare() {
@@ -110,17 +122,34 @@ void Initialize() {
 double Rate(double* x) {
     // The legacy cutoff and all table lookups use the same body-centred
     // position. A photon rate is the parent density times frequency.
-    if (x[0]*x[0]+x[1]*x[1]+x[2]*x[2] < pow(O.PlanetRadius+O.minAltitude, 2)) return 0.0;
     if (photon) {
-        double frequency = InShadow(x) ? 0.0 : photon->totalFrequency;
+        const double frequency = PhotonFrequency(x);
+        // In shadow the photon source is zero for any parent density.
+        // Skip the density interpolation on the quadrature and birth paths.
+        if (frequency==0.0) return 0.0;
         return (photon->reaction == Case::PDCO2 ? CO2 : CO).Interpolate(x)*frequency;
     }
+    if (BelowSourceAltitude(x)) return 0.0;
     if (eid) {
         const double radius = Radius(x);
         double frequency = eid->frequency((radius-_RADIUS_(_TARGET_))/1000.0, SolarZenith(x, radius));
         return CO2.Interpolate(x)*frequency;
     }
     return RecombinationRate(x);
+}
+
+int PhotonParentSpecies() {
+    // Return a neutral-background registry index. A photon product remains
+    // tracked C even when CO or CO2 supplies the local parent density.
+    if (!photon) return -1;
+    return photon->reaction==Case::PDCO2 ? _CO2_BACKGROUND_SPEC_ : _CO_BACKGROUND_SPEC_;
+}
+
+double PhotonRateFromParentDensity(const double* x,double density) {
+    // This entry is used only with an active photon case. Reapply its
+    // independent source mask to the density already sampled for collisions.
+    const double frequency=PhotonFrequency(x);
+    return frequency==0.0 ? 0.0 : density*frequency;
 }
 
 double MaximumSpeed() { return maximumSpeed; }

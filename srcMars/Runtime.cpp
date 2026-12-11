@@ -73,7 +73,30 @@ const CarbonCase CarbonCases[] = {
     {"eidco2-permax-1657a", Carbon::Case::EID1657, "co2-electron-impact-dissociation", "PERMAX", "freq_data_PERMAX_1657A"}
 };
 
-std::string DataFile(const Block& environment, const std::string& name, const char* roles) {
+// The packaged decks can be read from input/test or from the copy made by
+// Config.pl at the checkout root. Snapshots may name an absolute data root.
+// When a custom deck omits this key, paths remain relative to their owner.
+std::filesystem::path DataRoot(const Block& app, const std::filesystem::path& inputFile) {
+    if (!app.Find("data_root")) return {};
+    const auto root = Value(app, "data_root");
+    if (root == "checkout") {
+        auto directory = std::filesystem::absolute(inputFile).lexically_normal().parent_path();
+        for (;;) {
+            if (std::filesystem::is_regular_file(directory/"Config.pl") &&
+                std::filesystem::is_directory(directory/"srcMars")) return directory;
+            const auto parent = directory.parent_path();
+            if (parent == directory) break;
+            directory = parent;
+        }
+        throw std::runtime_error("data_root = checkout requires a Mars input inside an AMPS checkout");
+    }
+    if (!std::filesystem::path(root).is_absolute() || !std::filesystem::is_directory(root))
+        throw std::runtime_error("data_root must be checkout or an existing absolute directory");
+    return root;
+}
+
+std::string DataFile(const Block& environment, const std::string& name, const char* roles,
+                     const std::filesystem::path& dataRoot) {
     const auto& dataset = Child(environment, "dataset", name.c_str());
     RequireKeys(dataset, {"file", "sha256", "roles", "longitude_sign", "longitude_offset_deg",
                           "altitude_reference_radius_m", "wind_basis"});
@@ -88,9 +111,12 @@ std::string DataFile(const Block& environment, const std::string& name, const ch
     const auto* field = dataset.Find("file");
     if (!field) throw std::runtime_error("Missing dataset file");
     std::filesystem::path path(field->value);
-    // Resolve paths against the file that declared them, even when the
-    // environment is included by a root input in another directory.
-    if (path.is_relative()) path = std::filesystem::path(field->where.file).parent_path()/path;
+    // A custom included dataset keeps its declaration-relative path unless
+    // the application explicitly sets a common data root.
+    if (path.is_relative()) {
+        const auto base = dataRoot.empty() ? std::filesystem::path(field->where.file).parent_path() : dataRoot;
+        path = base/path;
+    }
     if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("Missing atmosphere " + path.string());
     const auto hash = Value(dataset, "sha256");
     if (hash.size() != 64 || hash.find_first_not_of("0123456789abcdef") != std::string::npos)
@@ -115,21 +141,47 @@ bool Active(int species) {
                             (species == _C_SPEC_ && CarbonActive()));
 }
 
-void LoadSettings(int argc, char** argv) {
+bool LoadSettings(int argc, char** argv) {
+    const char* usage = "Usage: amps -i FILE.in -case NAME [--check-input] [--source-cache DIR]";
     if (argc == 1) {
         // Historical O-only Table runs use the compiled input deck.
         if (_O_SPEC_ < 0 || _C_SPEC_ >= 0)
-            throw std::runtime_error("Use -i mars.in to select a case for a carbon-capable build");
+            throw std::runtime_error(usage);
         settings.oxygen = true;
-        return;
+        return false;
     }
-    if ((argc != 3 && (argc != 4 || std::string(argv[3]) != "--check-input")) ||
-        std::string(argv[1]) != "-i")
-        throw std::runtime_error("Usage: amps -i mars.in [--check-input]");
+    std::string filename, name;
+    bool checkInput = false;
+    for (int i=1; i<argc; ++i) {
+        const std::string_view option = argv[i];
+        if (option == "--check-input" && !checkInput) {
+            checkInput = true;
+            continue;
+        }
+        if (i+1 < argc && argv[i+1][0] != '-') {
+            if (option == "-i" && filename.empty()) {
+                filename = argv[++i];
+                continue;
+            }
+            if (option == "-case" && name.empty()) {
+                name = argv[++i];
+                continue;
+            }
+            if (option == "--source-cache" && settings.sourceCacheDirectory.empty()) {
+                // This is an output location for reusable initialization
+                // data. It does not belong to the resolved physical deck.
+                settings.sourceCacheDirectory=std::filesystem::absolute(argv[++i]).lexically_normal().string();
+                continue;
+            }
+        }
+        throw std::runtime_error(usage);
+    }
+    if (filename.empty()) throw std::runtime_error(usage);
+    if (name.empty()) throw std::runtime_error("Specify the Mars reaction with -case NAME");
 
     using namespace AMPS::Input;
     Document doc;
-    auto status = ParseFile(argv[2], &doc);
+    auto status = ParseFile(filename, &doc);
     if (!status.ok()) throw std::runtime_error(status.message);
     RequireKeys(doc.root, {}, {"run", "body", "mesh", "application"});
     if (doc.root.blocks.size() != 4) throw std::runtime_error("Expected one run, mesh, body, and application block");
@@ -163,23 +215,23 @@ void LoadSettings(int argc, char** argv) {
     Is(shell, "target_cell_size_m", "200000");
     Is(shell, "background_cell_size_body_radii", "10");
     const auto& app = Child(doc.root, "application", "mars");
-    RequireKeys(app, {"active_species", "case.O", "case.C", "environment", "startup_maps"},
-                {"species", "environment"});
+    RequireKeys(app, {"active_species", "data_root", "startup_maps"}, {"species", "environment"});
     const auto active = Value(app, "active_species");
     if (active != "O" && active != "C")
         throw std::runtime_error("Physical joint Mars runs require a qualified environment and transport gates");
     const bool oxygen = active == "O";
     if ((oxygen ? _O_SPEC_ : _C_SPEC_) < 0) throw std::runtime_error("Requested species is not compiled");
-    if (app.Find(oxygen ? "case.C" : "case.O")) throw std::runtime_error("Selector for an inactive species");
-    const auto name = Value(app, oxygen ? "case.O" : "case.C");
+    if (app.BlocksOfKind("species").size() != 1)
+        throw std::runtime_error("Expected one Mars species per runtime input");
     Block selected;
     status = ResolveCase(Child(app, "species", active.c_str()), name, &selected);
     if (!status.ok()) throw std::runtime_error(status.message);
 
-    const auto environmentName = Value(app, "environment");
+    // The chemical case owns the environment choice. Different cases can
+    // share one forcing state, and unused datasets need not be installed.
+    const auto environmentName = Value(selected, "environment");
     const auto& environment = Child(app, "environment", environmentName.c_str());
-    if (app.BlocksOfKind("environment").size() != 1)
-        throw std::runtime_error("Expected one Mars environment");
+    const auto dataRoot = DataRoot(app, filename);
     RequireKeys(environment, {"purpose", "frame", "collision_dataset", "collision_partner_law",
                              "partner_temperature_k", "partner_wind_m_s", "subsolar_latitude_deg",
                              "subsolar_longitude_deg"}, {"dataset", "loss_forcing"});
@@ -197,7 +249,7 @@ void LoadSettings(int argc, char** argv) {
 
     std::string dataset;
     if (oxygen) {
-        RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere"});
+        RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere", "environment"});
         Is(selected, "reaction", "o2p-electron-recombination");
         Is(selected, "rate_model", "Mehr");
         Is(selected, "loss_model", "hot-o-ionization");
@@ -219,7 +271,7 @@ void LoadSettings(int argc, char** argv) {
             settings.photoMax != 1.7e6 || settings.ionopause != 350000)
             throw std::runtime_error("O environment does not match the historical replay constants");
     } else {
-        RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere",
+        RequireKeys(selected, {"reaction", "rate_model", "loss_model", "source_atmosphere", "environment",
                                "spectrum", "diagnostic_atmosphere"});
         const auto* choice = std::find_if(std::begin(CarbonCases), std::end(CarbonCases),
                                           [&](const auto& entry) { return name == entry.name; });
@@ -237,20 +289,25 @@ void LoadSettings(int argc, char** argv) {
             // The historical map loads PERMAX2 independently of the active
             // source and the neutral background, which both use AEQMAX.
             Is(selected, "diagnostic_atmosphere", "PERMAX2");
-            settings.diagnostic = DataFile(environment, "PERMAX2", "diagnostic");
+            settings.diagnostic = DataFile(environment, "PERMAX2", "diagnostic", dataRoot);
         }
     }
     Is(selected, "source_atmosphere", dataset);
     Is(environment, "collision_dataset", dataset);
-    settings.atmosphere = DataFile(environment, dataset, oxygen ? "source.O,collisions" : "source.C,collisions");
+    settings.atmosphere = DataFile(environment, dataset, oxygen ? "source.O,collisions" : "source.C,collisions", dataRoot);
 
     // Preserve the selected overlay and check that every rank resolved it identically.
     Document resolved = doc;
     auto* resolvedApp = &*std::find_if(resolved.root.blocks.begin(), resolved.root.blocks.end(),
                                        [](const Block& block) {return block.kind == "application" && block.name == "mars";});
+    resolvedApp->assignments.push_back({"case", name, {}, {}});
     resolvedApp->blocks = {environment, selected};
     auto input = ToCanonicalText(resolved.root);
     auto digest = AMPS::InputDigest::Sha256Hex(input);
+    // Persist identity in memory for the optional source cache. MPI rank
+    // agreement is checked before the application initializes any cells.
+    settings.inputDigest=digest;
+    settings.executablePath=argv[0];
     char rankZero[65] = {};
     if (PIC::ThisThread == 0) std::copy(digest.begin(), digest.end(), rankZero);
     MPI_Bcast(rankZero, sizeof(rankZero), MPI_CHAR, 0, MPI_GLOBAL_COMMUNICATOR);
@@ -264,5 +321,6 @@ void LoadSettings(int argc, char** argv) {
             std::cout << "Mars input SHA-256 " << AMPS::InputDigest::Sha256Hex(entry.second)
                       << " " << entry.first << std::endl;
     }
+    return checkInput;
 }
 }

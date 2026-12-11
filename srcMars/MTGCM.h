@@ -43,7 +43,62 @@
 #define Pi 3.14159265358979323846264338327950288419716939937510582
 
 class cDataSetMTGCM {
+  struct VerticalScale {
+    double slope;
+    int altitudeIndex;
+    bool rejectedNegativeSlope;
+  };
+
+  std::vector<VerticalScale> upperScaleHeights;
+  int cachedInterpolationMode = _MTGCM_INTERPOLATION_MODE_UNDEFINED_;
+
+  VerticalScale FindVerticalScale(int iAlt, int iLat, int iLon) const {
+    double slope;
+    bool rejectedNegativeSlope = false;
+    do {
+      // Keep the legacy downward search for a defined sample and two positive
+      // densities. Holes can start this search at a lower layer than the top.
+      for (;iAlt>0;iAlt--) if (DataBuffer[iAlt][iLat][iLon]<_TGCM_VALID_VALUE_LIMIT_) break;
+      for (;iAlt>0;iAlt--) if (DataBuffer[iAlt][iLat][iLon]>0.0 &&
+                             DataBuffer[iAlt-1][iLat][iLon]>0.0) break;
+
+      slope=(iAlt!=0) ? -1.0/dAltitude*log(DataBuffer[iAlt][iLat][iLon]/DataBuffer[iAlt-1][iLat][iLon]) : 0.0;
+      if (OutsideDomainInterpolationMode==_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_ &&
+          slope<0.0) {
+        rejectedNegativeSlope=true;
+        if (--iAlt<=0) return {0.0,-1,true};
+      } else {
+        break;
+      }
+    } while (true);
+    return {slope,iAlt,rejectedNegativeSlope};
+  }
+
+protected:
+  void PrepareUpperScaleHeights() {
+    upperScaleHeights.clear();
+    cachedInterpolationMode=OutsideDomainInterpolationMode;
+    if (nAltitudePoints<=0 ||
+        (cachedInterpolationMode!=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT_ &&
+         cachedInterpolationMode!=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_)) return;
+
+    // All queries above this dataset start in the same top layer. Resolve
+    // its reference index and logarithmic slope once per horizontal column.
+    // Interpolation still reports invalid columns or negative slopes when a
+    // query actually reaches them. The prepared table is read-only in use.
+    upperScaleHeights.reserve(nLatitudePoints*nLongitudePoints);
+    for (int iLat=0;iLat<nLatitudePoints;++iLat)
+      for (int iLon=0;iLon<nLongitudePoints;++iLon)
+        upperScaleHeights.push_back(FindVerticalScale(nAltitudePoints-1,iLat,iLon));
+  }
+
 public:
+  struct SphericalPoint {
+    double radius;
+    double latitude;
+    double longitude;
+  };
+
   char Label[_MTGCM_READER_STRING_LENGTH_],DataFileName[_MTGCM_READER_STRING_LENGTH_];
   long int nAltitudePoints,nLongitudePoints,nLatitudePoints;
   double minAltitude,maxAltitude,dAltitude;
@@ -242,15 +297,13 @@ public:
     }
 
     ifile.closefile();
+    PrepareUpperScaleHeights();
   }
 
 
   //==========================================================================
   //determine wether the value of the point can be determined
-  bool DataValueDefined(double *x) {
-    double r;
-    bool res;
-
+  bool DataValueDefined(double radius) {
     if ((nAltitudePoints==0)||(nLatitudePoints==0)||(nLongitudePoints==0)) {
       if (PrintWarningMessage__DataSetNotLoaded==false) {
         printf("WARNINIG: MTGCM interpolation module is accesssed before reading the dataset[file=%s, line=%i]\n",__FILE__,__LINE__);
@@ -260,29 +313,20 @@ public:
       return false;
     }
 
-    r=sqrt(x[0]*x[0]+x[1]*x[1]+x[2]*x[2]);
-    res=(r-PlanetRadius-minAltitude>0.0) ? true : false;
-
-    return res;
+    return radius-PlanetRadius-minAltitude>0.0;
   }
 
+  bool DataValueDefined(double* x) { return DataValueDefined(RadiusAt(x)); }
 
-  //==========================================================================
-  //interpolate the stored value
-  double Interpolate(double *x) {
-    double res,Lon,Lat,r,h;
-    int iAlt,iLon,iLat,idim;
-    bool AboveDomainLimit=false;
-    double cAlt,cLon,cLat; //interpolation coefficient
-//    PlanetRadius=3.396E6;
+  static double RadiusAt(const double* x) {
+    return sqrt(x[0]*x[0]+x[1]*x[1]+x[2]*x[2]);
+  }
 
-    for (r=0.0,idim=0;idim<3;idim++) r+=x[idim]*x[idim];
-    r=sqrt(r);
-    
-    //Lat=53.0*Pi/180;
-    Lat=asin(x[2]/r);
-//   Lon=165.0*Pi/180;
-
+  // Separate coordinate mapping from the field lookup so fields from the
+  // same native grid can share one spherical conversion per sample point.
+  SphericalPoint CoordinatesAt(const double* x, double radius) const {
+    const double Lat=asin(x[2]/radius);
+    double Lon;
     if (x[0]*x[0]+x[1]*x[1]<1.0E-20*x[2]*x[2]) Lon=0.0;
     else if (std::abs(lonMin)<1.0E-20) {
       // A grid with a 0-degree origin still covers both hemispheres. acos
@@ -297,6 +341,18 @@ public:
       // its historical tie convention at the seam.
       if (x[1]<1.0E-20 && lonMin>=1.0E-20) Lon=2.0*Pi-Lon;
     }
+    return {radius,Lat,Lon};
+  }
+
+  // Retain the Cartesian entry point for callers interpolating one field.
+  double Interpolate(double* x) { return Interpolate(CoordinatesAt(x,RadiusAt(x))); }
+
+  double Interpolate(const SphericalPoint& point) {
+    const double r=point.radius,Lon=point.longitude,Lat=point.latitude;
+    double res;
+    int iAlt,iLon,iLat;
+    bool AboveDomainLimit=false;
+    double cAlt,cLon,cLat;
 
     iAlt=(int)((r-PlanetRadius-minAltitude)/dAltitude);
     iLon=(int)((Lon-lonMin)/dLon);
@@ -337,6 +393,8 @@ cAlt=0.0,cLon=0.0,cLat=0.0;
     else { //the point is above the domain - use case dependent vertical interpolation
       int i,j,iAltInit=iAlt;
       double c=0.0,c1=0.0;
+      const bool useUpperCache=iAltInit==nAltitudePoints-1 && !upperScaleHeights.empty() &&
+                               OutsideDomainInterpolationMode==cachedInterpolationMode;
 
       for (res=0.0,i=0;i<2;i++) for (j=0;j<2;j++) {
         c=(i==0) ? (1.0-cLon) : cLon;
@@ -345,31 +403,23 @@ cAlt=0.0,cLon=0.0,cLat=0.0;
         iAlt=iAltInit;
 
         switch (OutsideDomainInterpolationMode) {
-        case _MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT_: case _MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_:
-          do {
-            //estimate the scale hight
-            for (;iAlt>0;iAlt--) if (DataBuffer[iAlt][iLat+j][iLon+i]<_TGCM_VALID_VALUE_LIMIT_) break;
-            for (;iAlt>0;iAlt--) if ((DataBuffer[iAlt][iLat+j][iLon+i]>0.0)&&(DataBuffer[iAlt-1][iLat+j][iLon+i]>0.0)) break;
-
-            h=(iAlt!=0) ? -1.0/dAltitude*log(DataBuffer[iAlt][iLat+j][iLon+i]/DataBuffer[iAlt-1][iLat+j][iLon+i]) : 0.0;
-
-            if ((OutsideDomainInterpolationMode==_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_)&&(h<0.0)) {
-              if (NegativeScaleHightFound==false) {
-                NegativeScaleHightFound=true;
-                printf("WARNING:  Negative value of the scale height is found by MTGCM interpolation procedure (filename is %s)\n",DataFileName);
-              }
-
-              if (--iAlt<=0) {
-                if (ExeptionHandlerMode==_MTGCM_INTERPOLATION_EXEPTION_HANDLING_MODE__RETURN_ZERO_) return 0.0;
-                exit(__LINE__,__FILE__,"Error: iAlt is out of the range");
-              }
-            }
+        case _MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT_:
+        case _MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_: {
+          const auto scale=useUpperCache ? upperScaleHeights[(iLat+j)*nLongitudePoints+iLon+i]
+                                        : FindVerticalScale(iAltInit,iLat+j,iLon+i);
+          if (scale.rejectedNegativeSlope && !NegativeScaleHightFound) {
+            NegativeScaleHightFound=true;
+            printf("WARNING:  Negative value of the scale height is found by MTGCM interpolation procedure (filename is %s)\n",DataFileName);
           }
-          while ((OutsideDomainInterpolationMode==_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_)&&(h<0.0));
-
-          c1=DataBuffer[iAlt][iLat+j][iLon+i]*exp(-h*(r-PlanetRadius-minAltitude-iAlt*dAltitude));
-
+          iAlt=scale.altitudeIndex;
+          if (iAlt<0) {
+            if (ExeptionHandlerMode==_MTGCM_INTERPOLATION_EXEPTION_HANDLING_MODE__RETURN_ZERO_) return 0.0;
+            exit(__LINE__,__FILE__,"Error: iAlt is out of the range");
+          }
+          // Preserve the original altitude arithmetic and corner summation.
+          c1=DataBuffer[iAlt][iLat+j][iLon+i]*exp(-scale.slope*(r-PlanetRadius-minAltitude-iAlt*dAltitude));
           break;
+        }
         case _MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_:
           for (;iAlt>=0;iAlt--) if ((c1=DataBuffer[iAlt][iLat+j][iLon+i])<_TGCM_VALID_VALUE_LIMIT_) break;
 

@@ -1,0 +1,152 @@
+! Runtime input for mars-hot-carbon.conf. Select the reaction with -case NAME.
+! Packaged atmosphere paths are relative to the AMPS checkout.
+#begin run
+  time_step_mode = species-local
+  maximum_time_steps = 100
+  random_seed = 1
+#end run
+#begin mesh
+  #begin refinement: mars-radial-shell
+    inner_radius_m = 3500000
+    outer_radius_m = 3800000
+    target_cell_size_m = 200000
+    background_cell_size_body_radii = 10
+  #end refinement
+#end mesh
+#begin body: mars
+  radius_m = 3388250
+#end body
+#begin application: mars
+  active_species = C
+  data_root = checkout
+  startup_maps = off
+
+  ! The CLI chooses the reaction and its historical environment together.
+  ! The two EID cases share PERMAX but use different wavelength tables.
+  #begin species: C
+    loss_model = off
+    #begin case: pdco
+      environment = legacy-c-aeqmin
+      reaction = co-photodissociation
+      source_atmosphere = AEQMIN
+      spectrum = PDCO_freq
+    #end case
+    #begin case: pdco2
+      environment = legacy-c-aeqmax
+      reaction = co2-photodissociation
+      source_atmosphere = AEQMAX
+      spectrum = PDCO2_freq
+      diagnostic_atmosphere = PERMAX2
+    #end case
+    #begin case: pico
+      environment = legacy-c-aeqmin
+      reaction = co-dissociative-photoionization
+      source_atmosphere = AEQMIN
+      spectrum = CO_PI_freq
+    #end case
+    #begin case: copdr
+      environment = legacy-c-permin
+      reaction = cop-electron-recombination
+      source_atmosphere = PERMIN
+      rate_model = Rosen
+    #end case
+    #begin case: eidco2-permax-1561a
+      environment = legacy-c-permax
+      reaction = co2-electron-impact-dissociation
+      source_atmosphere = PERMAX
+      spectrum = freq_data_PERMAX_1561A
+    #end case
+    #begin case: eidco2-permax-1657a
+      environment = legacy-c-permax
+      reaction = co2-electron-impact-dissociation
+      source_atmosphere = PERMAX
+      spectrum = freq_data_PERMAX_1657A
+    #end case
+  #end species
+
+  #begin environment: legacy-c-aeqmin
+    purpose = legacy-replay
+    frame = aeqmin-native
+    collision_dataset = AEQMIN
+    collision_partner_law = maxwellian
+    partner_temperature_k = 179
+    partner_wind_m_s = 0,0,0
+    subsolar_longitude_deg = 180
+    subsolar_latitude_deg = 0
+    #begin dataset: AEQMIN
+      file = srcMars/C/data/atmospheres/MGITM_160704_034036_AEQMIN.dat
+      sha256 = fcf123fed7ebe0413f6a67e4b356d1c48e972fbf2d4560fbc6dbcb090da8fcad
+      roles = source.C,collisions
+      longitude_sign = 1
+      longitude_offset_deg = 0
+      altitude_reference_radius_m = 3388250
+    #end dataset
+  #end environment
+
+  ! PDCO2 production and collisions use AEQMAX. The optional replay map
+  ! still reads its separate PERMAX2 diagnostic atmosphere.
+  #begin environment: legacy-c-aeqmax
+    purpose = legacy-replay
+    frame = aeqmax-native
+    collision_dataset = AEQMAX
+    collision_partner_law = maxwellian
+    partner_temperature_k = 179
+    partner_wind_m_s = 0,0,0
+    subsolar_longitude_deg = 180
+    subsolar_latitude_deg = 0
+    #begin dataset: AEQMAX
+      file = srcMars/C/data/atmospheres/MGITM_160704_034036_AEQMAX.dat
+      sha256 = 33f4f3b8ef2593e25de6fadee5b2cc550e8455eaf7e2b5ca8cc243a14f76dcb5
+      roles = source.C,collisions
+      longitude_sign = 1
+      longitude_offset_deg = 0
+      altitude_reference_radius_m = 3388250
+    #end dataset
+    #begin dataset: PERMAX2
+      file = data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat
+      sha256 = 74d6157e8a1a849e0ab515971347080209826f228a914b321b9cf8c4635250ee
+      roles = diagnostic
+      longitude_sign = 1
+      longitude_offset_deg = 0
+      altitude_reference_radius_m = 3388250
+    #end dataset
+  #end environment
+
+  #begin environment: legacy-c-permin
+    purpose = legacy-replay
+    frame = permin-native
+    collision_dataset = PERMIN
+    collision_partner_law = maxwellian
+    partner_temperature_k = 179
+    partner_wind_m_s = 0,0,0
+    subsolar_longitude_deg = 180
+    subsolar_latitude_deg = 0
+    #begin dataset: PERMIN
+      file = srcMars/C/data/atmospheres/MGITM_161029_072633_PERMIN.dat
+      sha256 = f0a7347fa6e405b125533548a900ff1422a48792c18cb0ff9a416e92b85de15a
+      roles = source.C,collisions
+      longitude_sign = 1
+      longitude_offset_deg = 0
+      altitude_reference_radius_m = 3388250
+    #end dataset
+  #end environment
+
+  #begin environment: legacy-c-permax
+    purpose = legacy-replay
+    frame = permax-native
+    collision_dataset = PERMAX
+    collision_partner_law = maxwellian
+    partner_temperature_k = 179
+    partner_wind_m_s = 0,0,0
+    subsolar_longitude_deg = 180
+    subsolar_latitude_deg = -25.19
+    #begin dataset: PERMAX
+      file = srcMars/C/data/atmospheres/MGITM_161029_072633_PERMAX.dat
+      sha256 = cba1d3817ad0ed10f30d04f414359ad97ab537acbd73069c2c8d477f7cb34f84
+      roles = source.C,collisions
+      longitude_sign = 1
+      longitude_offset_deg = 0
+      altitude_reference_radius_m = 3388250
+    #end dataset
+  #end environment
+#end application

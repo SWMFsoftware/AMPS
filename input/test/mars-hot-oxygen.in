@@ -1,0 +1,63 @@
+! Runtime input for mars-hot-oxygen.conf. Select the reaction with -case NAME.
+! Packaged atmosphere paths are relative to the AMPS checkout.
+#begin run
+  time_step_mode = species-local
+  maximum_time_steps = 100
+  random_seed = 1
+#end run
+#begin mesh
+  #begin refinement: mars-radial-shell
+    inner_radius_m = 3500000
+    outer_radius_m = 3800000
+    target_cell_size_m = 200000
+    background_cell_size_body_radii = 10
+  #end refinement
+#end mesh
+#begin body: mars
+  radius_m = 3396000
+#end body
+#begin application: mars
+  active_species = O
+  data_root = checkout
+  startup_maps = off
+
+  ! This case keeps the O2+ source and the legacy Hot O loss on PERMAX2.
+  #begin species: O
+    loss_model = hot-o-ionization
+    #begin case: o2p-dr-permax2
+      environment = legacy-o-permax2
+      reaction = o2p-electron-recombination
+      source_atmosphere = PERMAX2
+      rate_model = Mehr
+    #end case
+  #end species
+
+  #begin environment: legacy-o-permax2
+    purpose = legacy-replay
+    frame = permax2-native
+    collision_dataset = PERMAX2
+    collision_partner_law = maxwellian
+    partner_temperature_k = 179
+    partner_wind_m_s = 0,0,0
+    subsolar_longitude_deg = 0
+    subsolar_latitude_deg = -24
+    #begin dataset: PERMAX2
+      file = data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat
+      sha256 = 74d6157e8a1a849e0ab515971347080209826f228a914b321b9cf8c4635250ee
+      roles = source.O,collisions
+      longitude_sign = 1
+      longitude_offset_deg = 0
+      altitude_reference_radius_m = 3396000
+      wind_basis = legacy-o-native
+    #end dataset
+    #begin loss_forcing: O
+      heliocentric_distance_au = 1.381497
+      lifetime_solar_min_1au_s = 3700000
+      lifetime_solar_max_1au_s = 1700000
+      lifetime_selection = arithmetic-mean
+      ionopause_altitude_m = 350000
+      solar_wind_profile = legacy-o-1xeuv
+      bow_shock_frame = legacy-o-x-axis
+    #end loss_forcing
+  #end environment
+#end application

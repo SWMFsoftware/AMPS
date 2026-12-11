@@ -6378,6 +6378,12 @@ Compile=
 >>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
 >>>@echo "test_Mars-Hot-Oxygen_compile... done" >> test_Mars-Hot-Oxygen$(TESTMars-Hot-Oxygen-REF).diff
 
+Run=
+>>>@echo "test_Mars-Hot-Oxygen_run..." >> test_Mars-Hot-Oxygen$(TESTMars-Hot-Oxygen-REF).diff
+>>>@echo Test test_Mars-Hot-Oxygen has started: `date`
+>>>cd "$(TESTMars-Hot-OxygenDIR)" && ${MPIRUN} ./amps -i "$(PTDIR)/input/test/mars-hot-oxygen.in" -case o2p-dr-permax2
+>>>@echo "test_Mars-Hot-Oxygen_run... done" >> test_Mars-Hot-Oxygen$(TESTMars-Hot-Oxygen-REF).diff
+
 Check=
 >>>@echo "test_Mars-Hot-Oxygen_check..." >> test_Mars-Hot-Oxygen$(TESTMars-Hot-Oxygen-REF).diff
 >>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-Hot-OxygenDIR}/PT/plots/test_Mars.dat output/test_Mars-HotO/test_Mars-HotO$(TESTMars-Hot-Oxygen-REF).ref_np`ls $(TESTMars-Hot-OxygenDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-Hot-Oxygen$(TESTMars-Hot-Oxygen-REF).diff 2>&1
@@ -6419,17 +6425,34 @@ Check=
 Name=test/Mars-HotC-pdco@@(0+passion)
 Family=planets
 Time=50
+
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
+Keys=-openmp=off
 
 Compile=
->>>$(call hotc_table_compile,pdco)
+>>>@echo "test_Mars-HotC-pdco_compile..." > test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
+>>>python3 -B srcMars/C/stage_handoff.py "$(or $(HOTC_HANDOFF),$(PTDIR)/HotC_handoff)"
+>>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-pdcoKEYS}
+>>>rm -rf $(WSD)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_Mars-HotC-pdco_compile... done" >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
 
 Run=
->>>$(call hotc_table_run,pdco)
+>>>@echo "test_Mars-HotC-pdco_run..." >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
+>>>@echo Test test_Mars-HotC-pdco has started: `date`
+>>>cd "$(TESTMars-HotC-pdcoDIR)" && $(or ${TESTMPIRUN4},mpirun -np 4) ./amps -i "$(PTDIR)/input/test/mars-hot-carbon.in" -case pdco > run.log 2>&1
+>>>@echo "test_Mars-HotC-pdco_run... done" >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
 
 Check=
->>>$(call hotc_table_check,pdco)
+>>>@echo "test_Mars-HotC-pdco_check..." >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
+>>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-pdcoDIR}/run.log > ${TESTMars-HotC-pdcoDIR}/production.dat
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/pdco/test_Mars.ref_np`ls $(TESTMars-HotC-pdcoDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/production.dat srcMars/test/hot_carbon/references/pdco/production.ref_np`ls $(TESTMars-HotC-pdcoDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdcoDIR}/PDfrequency.profile.dat srcMars/test/hot_carbon/references/pdco/source-profile.ref >> test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff 2>&1
+
+>>>@ls -l test_Mars-HotC-pdco$(TESTMars-HotC-pdco-REF).diff
+>>>@echo Test test_Mars-HotC-pdco has finished: `date`
 <#
 
 /------------------------------------------------------------------------------
@@ -6437,17 +6460,39 @@ Check=
 Name=test/Mars-HotC-pdco2@@(0+passion)
 Family=planets
 Time=50
+
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
+Keys=-openmp=off
 
 Compile=
->>>$(call hotc_table_compile,pdco2)
+>>>@echo "test_Mars-HotC-pdco2_compile..." > test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
+>>>python3 -B srcMars/C/stage_handoff.py "$(or $(HOTC_HANDOFF),$(PTDIR)/HotC_handoff)"
+>>>gunzip -kf ${PTDIR}/data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat.gz
+>>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-pdco2KEYS}
+>>>rm -rf $(WSD)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_Mars-HotC-pdco2_compile... done" >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
 
 Run=
->>>$(call hotc_table_run,pdco2)
+>>>@echo "test_Mars-HotC-pdco2_run..." >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
+>>>@echo Test test_Mars-HotC-pdco2 has started: `date`
+>>>@# Enable the historical PERMAX2 startup map only for this comparison.
+>>>sed -e 's/^  startup_maps = off$$/  startup_maps = on/' "$(PTDIR)/input/test/mars-hot-carbon.in" > "$(TESTMars-HotC-pdco2DIR)/mars-hot-carbon.in"
+>>>cd "$(TESTMars-HotC-pdco2DIR)" && $(or ${TESTMPIRUN4},mpirun -np 4) ./amps -i mars-hot-carbon.in -case pdco2 > run.log 2>&1
+>>>@echo "test_Mars-HotC-pdco2_run... done" >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
 
 Check=
->>>$(call hotc_table_check,pdco2)
+>>>@echo "test_Mars-HotC-pdco2_check..." >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
+>>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-pdco2DIR}/run.log > ${TESTMars-HotC-pdco2DIR}/production.dat
+>>>@# The source profile ends with the PERMAX2 map header and the first-layer grid points (0,0), (150,150) and (299,299).
+>>>-@(cat ${TESTMars-HotC-pdco2DIR}/PDfrequency.profile.dat; sed -n '1p;3p;45153p;90002{p;q}' ${TESTMars-HotC-pdco2DIR}/interpolation.dat) > ${TESTMars-HotC-pdco2DIR}/source-profile.dat
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/pdco2/test_Mars.ref_np`ls $(TESTMars-HotC-pdco2DIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/production.dat srcMars/test/hot_carbon/references/pdco2/production.ref_np`ls $(TESTMars-HotC-pdco2DIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-pdco2DIR}/source-profile.dat srcMars/test/hot_carbon/references/pdco2/source-profile.ref >> test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff 2>&1
+
+>>>@ls -l test_Mars-HotC-pdco2$(TESTMars-HotC-pdco2-REF).diff
+>>>@echo Test test_Mars-HotC-pdco2 has finished: `date`
 <#
 
 /------------------------------------------------------------------------------
@@ -6455,35 +6500,67 @@ Check=
 Name=test/Mars-HotC-pico@@(0+passion)
 Family=planets
 Time=50
+
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
+Keys=-openmp=off
 
 Compile=
->>>$(call hotc_table_compile,pico)
+>>>@echo "test_Mars-HotC-pico_compile..." > test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
+>>>python3 -B srcMars/C/stage_handoff.py "$(or $(HOTC_HANDOFF),$(PTDIR)/HotC_handoff)"
+>>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-picoKEYS}
+>>>rm -rf $(WSD)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_Mars-HotC-pico_compile... done" >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
 
 Run=
->>>$(call hotc_table_run,pico)
+>>>@echo "test_Mars-HotC-pico_run..." >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
+>>>@echo Test test_Mars-HotC-pico has started: `date`
+>>>cd "$(TESTMars-HotC-picoDIR)" && $(or ${TESTMPIRUN4},mpirun -np 4) ./amps -i "$(PTDIR)/input/test/mars-hot-carbon.in" -case pico > run.log 2>&1
+>>>@echo "test_Mars-HotC-pico_run... done" >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
 
 Check=
->>>$(call hotc_table_check,pico)
+>>>@echo "test_Mars-HotC-pico_check..." >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
+>>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-picoDIR}/run.log > ${TESTMars-HotC-picoDIR}/production.dat
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/pico/test_Mars.ref_np`ls $(TESTMars-HotC-picoDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/production.dat srcMars/test/hot_carbon/references/pico/production.ref_np`ls $(TESTMars-HotC-picoDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-picoDIR}/PDfrequency.profile.dat srcMars/test/hot_carbon/references/pico/source-profile.ref >> test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff 2>&1
+
+>>>@ls -l test_Mars-HotC-pico$(TESTMars-HotC-pico-REF).diff
+>>>@echo Test test_Mars-HotC-pico has finished: `date`
 <#
 
 /------------------------------------------------------------------------------
 #>
 Name=test/Mars-HotC-copdr@@(0+passion)
 Family=planets
-Time=50
+Time=5
+
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
+Keys=-openmp=off
 
 Compile=
->>>$(call hotc_table_compile,copdr)
+>>>@echo "test_Mars-HotC-copdr_compile..." > test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
+>>>python3 -B srcMars/C/stage_handoff.py "$(or $(HOTC_HANDOFF),$(PTDIR)/HotC_handoff)"
+>>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-copdrKEYS}
+>>>rm -rf $(WSD)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_Mars-HotC-copdr_compile... done" >> test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
 
 Run=
->>>$(call hotc_table_run,copdr)
+>>>@echo "test_Mars-HotC-copdr_run..." >> test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
+>>>@echo Test test_Mars-HotC-copdr has started: `date`
+>>>@# No frozen particle reference is available. Check the case and forcing before quadrature.
+>>>cd "$(TESTMars-HotC-copdrDIR)" && $(or ${TESTMPIRUN1},mpirun -np 1) ./amps -i "$(PTDIR)/input/test/mars-hot-carbon.in" -case copdr --check-input > run.log 2>&1
+>>>@echo "test_Mars-HotC-copdr_run... done" >> test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
 
 Check=
->>>$(call hotc_table_check,copdr)
+>>>@echo "test_Mars-HotC-copdr_check..." >> test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
+>>>-@(grep -q "^Mars replay C/copdr configuration SHA-256 " ${TESTMars-HotC-copdrDIR}/run.log && test ! -e ${TESTMars-HotC-copdrDIR}/mesh.msh) > test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff || echo "COpDR input check failed: see ${TESTMars-HotC-copdrDIR}/run.log" > test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
+
+>>>@ls -l test_Mars-HotC-copdr$(TESTMars-HotC-copdr-REF).diff
+>>>@echo Test test_Mars-HotC-copdr has finished: `date`
 <#
 
 /------------------------------------------------------------------------------
@@ -6491,17 +6568,34 @@ Check=
 Name=test/Mars-HotC-eidco2-permax-1561a@@(0+passion)
 Family=planets
 Time=50
+
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
+Keys=-openmp=off
 
 Compile=
->>>$(call hotc_table_compile,eidco2-permax-1561a)
+>>>@echo "test_Mars-HotC-eidco2-permax-1561a_compile..." > test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
+>>>python3 -B srcMars/C/stage_handoff.py "$(or $(HOTC_HANDOFF),$(PTDIR)/HotC_handoff)"
+>>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-eidco2-permax-1561aKEYS}
+>>>rm -rf $(WSD)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_Mars-HotC-eidco2-permax-1561a_compile... done" >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
 
 Run=
->>>$(call hotc_table_run,eidco2-permax-1561a)
+>>>@echo "test_Mars-HotC-eidco2-permax-1561a_run..." >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
+>>>@echo Test test_Mars-HotC-eidco2-permax-1561a has started: `date`
+>>>cd "$(TESTMars-HotC-eidco2-permax-1561aDIR)" && ${MPIRUN} ./amps -i "$(PTDIR)/input/test/mars-hot-carbon.in" -case eidco2-permax-1561a > run.log 2>&1
+>>>@echo "test_Mars-HotC-eidco2-permax-1561a_run... done" >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
 
 Check=
->>>$(call hotc_table_check,eidco2-permax-1561a)
+>>>@echo "test_Mars-HotC-eidco2-permax-1561a_check..." >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
+>>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-eidco2-permax-1561aDIR}/run.log > ${TESTMars-HotC-eidco2-permax-1561aDIR}/production.dat
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/eidco2-permax-1561a/test_Mars.ref_np`ls $(TESTMars-HotC-eidco2-permax-1561aDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/production.dat srcMars/test/hot_carbon/references/eidco2-permax-1561a/production.ref_np`ls $(TESTMars-HotC-eidco2-permax-1561aDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1561aDIR}/total_freq_0_1000km_all_sza.dat srcMars/test/hot_carbon/references/eidco2-permax-1561a/source-profile.ref >> test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff 2>&1
+
+>>>@ls -l test_Mars-HotC-eidco2-permax-1561a$(TESTMars-HotC-eidco2-permax-1561a-REF).diff
+>>>@echo Test test_Mars-HotC-eidco2-permax-1561a has finished: `date`
 <#
 
 /------------------------------------------------------------------------------
@@ -6509,17 +6603,34 @@ Check=
 Name=test/Mars-HotC-eidco2-permax-1657a@@(0+passion)
 Family=planets
 Time=50
+
 ExeptionCode=SKIP{icc}
 ExeptionCode=SKIP{pgcc}
+Keys=-openmp=off
 
 Compile=
->>>$(call hotc_table_compile,eidco2-permax-1657a)
+>>>@echo "test_Mars-HotC-eidco2-permax-1657a_compile..." > test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
+>>>python3 -B srcMars/C/stage_handoff.py "$(or $(HOTC_HANDOFF),$(PTDIR)/HotC_handoff)"
+>>>./Config.pl -application=test/Mars-Hot-Carbon -spice-path=nospice -spice-kernels=nospice  -amps-test=on ${TESTMars-HotC-eidco2-permax-1657aKEYS}
+>>>rm -rf $(WSD)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_Mars-HotC-eidco2-permax-1657a_compile... done" >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
 
 Run=
->>>$(call hotc_table_run,eidco2-permax-1657a)
+>>>@echo "test_Mars-HotC-eidco2-permax-1657a_run..." >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
+>>>@echo Test test_Mars-HotC-eidco2-permax-1657a has started: `date`
+>>>cd "$(TESTMars-HotC-eidco2-permax-1657aDIR)" && $(or ${TESTMPIRUN4},mpirun -np 4) ./amps -i "$(PTDIR)/input/test/mars-hot-carbon.in" -case eidco2-permax-1657a > run.log 2>&1
+>>>@echo "test_Mars-HotC-eidco2-permax-1657a_run... done" >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
 
 Check=
->>>$(call hotc_table_check,eidco2-permax-1657a)
+>>>@echo "test_Mars-HotC-eidco2-permax-1657a_check..." >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
+>>>-@grep -o "Total theoretical injection rate of hot C: [^ ]*" ${TESTMars-HotC-eidco2-permax-1657aDIR}/run.log > ${TESTMars-HotC-eidco2-permax-1657aDIR}/production.dat
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/PT/plots/test_Mars.dat srcMars/test/hot_carbon/references/eidco2-permax-1657a/test_Mars.ref_np`ls $(TESTMars-HotC-eidco2-permax-1657aDIR)/PT/thread* |wc -l |tr -d ' '` > test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/production.dat srcMars/test/hot_carbon/references/eidco2-permax-1657a/production.ref_np`ls $(TESTMars-HotC-eidco2-permax-1657aDIR)/PT/thread* |wc -l |tr -d ' '` >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
+>>>-@${SCRIPTDIR}/DiffNum.pl ${TESTMars-HotC-eidco2-permax-1657aDIR}/total_freq_0_1000km_all_sza.dat srcMars/test/hot_carbon/references/eidco2-permax-1657a/source-profile.ref >> test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff 2>&1
+
+>>>@ls -l test_Mars-HotC-eidco2-permax-1657a$(TESTMars-HotC-eidco2-permax-1657a-REF).diff
+>>>@echo Test test_Mars-HotC-eidco2-permax-1657a has finished: `date`
 <#
 
 -------------------------------------------------------------------------------

@@ -12,6 +12,11 @@
 
 #include "MTGCM.h"
 
+#include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <limits>
+
 //the order of data variables in the M-GITM output file
 #define _Tn_MGITM_    4
 #define _Ti_MGITM_    5
@@ -28,134 +33,142 @@
 #define _nCOP_MGITM_  16 // logical CO+ field, Hot C native column 13
 
 class cDataSetMGITM : public cDataSetMTGCM {
+    // Own the native samples and the legacy [altitude][latitude][longitude]
+    // pointer view. The pointers are bound only after all rows have been read.
+    std::vector<double> values;
+    std::vector<double*> rows;
+    std::vector<double**> layers;
+
+    static int NativeColumn(int variable,bool hotCarbon) {
+        // Logical IDs follow PERMAX2. The Hot C layout omits SZA, reverses
+        // Te/Ti, and includes the C and CO+ density columns.
+        static constexpr int hotCarbonColumns[] = {
+            0, 1, -1, 2, 3, 5, 4, 6, 7, 8, 9, 11, 13, 14, 15, 16, 12
+        };
+        if (variable<0 || variable>_nCOP_MGITM_ || (!hotCarbon && variable==_nCOP_MGITM_))
+            exit(__LINE__,__FILE__,"M-GITM field is unavailable");
+        return hotCarbon ? hotCarbonColumns[variable] : variable;
+    }
+
+    static long HeaderCount(const std::string& line) {
+        // The native dimension lines end with a colon followed by a count.
+        // Return zero when that count cannot describe a usable grid axis.
+        const auto colon=line.rfind(':');
+        if (colon==std::string::npos) return 0;
+        const char* start=line.c_str()+colon+1;
+        char* end;
+        errno=0;
+        const long count=std::strtol(start,&end,10);
+        return errno!=ERANGE && end!=start && count>1 ? count : 0;
+    }
+
 public:
-    int VariableID;
+    struct Field {
+        int variable;
+        cDataSetMGITM* grid;
+    };
 
-    cDataSetMGITM() : cDataSetMTGCM() {
-		VariableID=-1;
-	}
+    int VariableID=-1;
+    cDataSetMGITM()=default;
+    cDataSetMGITM(const cDataSetMGITM&)=delete;
+    cDataSetMGITM& operator=(const cDataSetMGITM&)=delete;
 
-	void ReadDataFile(int nvar,const char* fname,bool hotCarbon=false) {
-	  CiFileOperations ifile;
-	  char *endptr,str[_MTGCM_READER_STRING_LENGTH_],str1[_MTGCM_READER_STRING_LENGTH_];
+    void ReadDataFile(int variable,const char* filename,bool hotCarbon=false) {
+        // Standalone users keep the single-field API and use the same
+        // column mapping and parser as the complete atmosphere load.
+        ReadFields(filename,hotCarbon,{{variable,this}});
+    }
 
-		  if (fname==NULL) exit(__LINE__,__FILE__,"Error: the M-GITM data file name is null");
+    static void ReadFields(const char* filename,bool hotCarbon,const std::vector<Field>& fields) {
+        if (!filename || std::strlen(filename)>=_MTGCM_READER_STRING_LENGTH_)
+            exit(__LINE__,__FILE__,"Invalid M-GITM data file name");
 
-		  const size_t DataFileNameLength=std::strlen(fname);
-		  if (DataFileNameLength>=sizeof(DataFileName)) {
-		    exit(__LINE__,__FILE__,"Error: the M-GITM data file name is too long");
-		  }
+        std::ifstream input(filename);
+        if (!input) exit(__LINE__,__FILE__,"Cannot open M-GITM data file");
+        std::string header[8];
+        for (auto& line:header)
+            if (!std::getline(input,line)) exit(__LINE__,__FILE__,"Incomplete M-GITM header");
 
-		  std::memcpy(DataFileName,fname,DataFileNameLength+1);
-	  // Callers use logical PERMAX2 column IDs. The Hot C layout has
-      // no SZA and carries Te/Ti in reverse order, C and CO+.
-      static constexpr int hotCarbonColumns[] = {
-          0, 1, -1, 2, 3, 5, 4, 6, 7, 8, 9, 11, 13, 14, 15, 16, 12
-      };
-      if (nvar < 0 || nvar > _nCOP_MGITM_ || (!hotCarbon && nvar == _nCOP_MGITM_))
-          exit(__LINE__,__FILE__,"M-GITM field is unavailable");
-      VariableID=hotCarbon ? hotCarbonColumns[nvar] : nvar;
-      if (VariableID < 0) exit(__LINE__,__FILE__,"M-GITM field is unavailable");
+        const size_t longitudeCount=HeaderCount(header[hotCarbon?2:3]);
+        const size_t altitudeCount=HeaderCount(header[4]);
+        const size_t declaredLatitudeCount=hotCarbon ? HeaderCount(header[3]) : 0;
+        const auto largest=std::numeric_limits<size_t>::max();
+        if (!longitudeCount || !altitudeCount || (hotCarbon && !declaredLatitudeCount) ||
+            altitudeCount>largest/longitudeCount)
+            exit(__LINE__,__FILE__,"Invalid M-GITM grid dimensions");
+        const size_t columnsPerLatitude=longitudeCount*altitudeCount;
+        if (declaredLatitudeCount>largest/columnsPerLatitude)
+            exit(__LINE__,__FILE__,"M-GITM grid dimensions overflow");
+        const size_t expected=columnsPerLatitude*declaredLatitudeCount;
+        for (const auto& [variable,grid]:fields) {
+            grid->VariableID=NativeColumn(variable,hotCarbon);
+            if (grid->VariableID<0 || grid->PlanetRadius<0.0 ||
+                grid->OutsideDomainInterpolationMode==_MTGCM_INTERPOLATION_MODE_UNDEFINED_)
+                exit(__LINE__,__FILE__,"Invalid M-GITM field configuration");
+            std::strcpy(grid->DataFileName,filename);
+            // A second read replaces this field's owned values. Pointer
+            // layers are rebuilt after the new grid size is verified.
+            grid->values.clear();
+        }
 
-	  //check initialization of the basic parameters:
-	  if (PlanetRadius<0.0) exit(__LINE__,__FILE__,"Error: the planet radiaus is not initialized");
-	  if (OutsideDomainInterpolationMode==_MTGCM_INTERPOLATION_MODE_UNDEFINED_) exit(__LINE__,__FILE__,"Error: the outside domain interpolation mode is not defined");
+        double lonMin=HUGE_VAL,lonMax=-HUGE_VAL,latMin=HUGE_VAL,latMax=-HUGE_VAL;
+        double altMin=HUGE_VAL,altMax=-HUGE_VAL;
+        size_t rowCount=0;
+        std::string line;
+        const int columnCount=hotCarbon ? 17 : 16;
+        const int altitudeColumn=hotCarbon ? 2 : 3;
+        // Native rows are altitude, latitude, then longitude order. Tokenize
+        // each row once, using the same strtod and unit conversions for both
+        // formats. PERMAX2 omits the latitude count, so derive it from rows.
+        while (std::getline(input,line)) {
+            const auto first=line.find_first_not_of(" \t\r");
+            if (first==std::string::npos || line[first]=='!') continue;
+            const char* token=line.c_str()+first;
+            double column[17];
+            for (int i=0;i<columnCount;++i) {
+                char* end;
+                column[i]=std::strtod(token,&end);
+                // Finite native values are also required for the dark-side
+                // source shortcut to preserve the finite zero-rate result.
+                if (end==token || !std::isfinite(column[i]))
+                    exit(__LINE__,__FILE__,"Invalid numeric field in M-GITM row");
+                token=end;
+            }
 
-	  ifile.openfile(fname);
+            const double lon=column[0]/180.0*Pi;
+            const double lat=column[1]/180.0*Pi;
+            const double altitude=column[altitudeColumn]*1.0E3;
+            lonMin=std::min(lonMin,lon); lonMax=std::max(lonMax,lon);
+            latMin=std::min(latMin,lat); latMax=std::max(latMax,lat);
+            altMin=std::min(altMin,altitude); altMax=std::max(altMax,altitude);
+            for (const auto& field:fields) field.grid->values.push_back(column[field.grid->VariableID]);
+            ++rowCount;
+        }
+        const size_t latitudeCount=rowCount/columnsPerLatitude;
+        if (input.bad() || latitudeCount<=1 || rowCount%columnsPerLatitude || (expected && expected!=rowCount))
+            exit(__LINE__,__FILE__,"M-GITM row count disagrees with grid dimensions");
 
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-
-	  if (!hotCarbon) ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  nLongitudePoints=strtol(str1,&endptr,10);
-      if (hotCarbon) ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  ifile.CutInputStr(str1,str);
-	  nAltitudePoints=strtol(str1,&endptr,10);
-
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-	  ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-
-	  //first pass thought the file: determine the range of variation of the Lon, Lat and altitude
-	  minAltitude=-1,maxAltitude=-1,dAltitude=-1;
-	  lonMin=-100.0,lonMax=-1.0,latMin=-100.0,latMax=-1.0;
-	  nLatitudePoints=0;
-
-      double t;
-
-	  while (ifile.eof()==false) {
-		  nLatitudePoints++;
-		  if (ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_)==false) break;
-
-		  ifile.CutInputStr(str1,str);
-		  t=strtod(str1,&endptr)/180.0*Pi;
-//		  if (t>Pi) t-=2.0*Pi;
-
-
-		  if (t>lonMax) lonMax=t;
-		  if ((lonMin<-10.0)||(lonMin>t)) lonMin=t;
-
-		  ifile.CutInputStr(str1,str);
-		  t=strtod(str1,&endptr)/180.0*Pi;
-		  if (t>latMax) latMax=t;
-		  if ((latMin<-10.0)||(latMin>t)) latMin=t;
-
-		  if (!hotCarbon) ifile.CutInputStr(str1,str);
-		  ifile.CutInputStr(str1,str);
-		  t=strtod(str1,&endptr)*1.0E3;
-		  if (t>maxAltitude) maxAltitude=t;
-		  if ((minAltitude<0.0)||(minAltitude>t)) minAltitude=t;
-	  }
-
-	  nLatitudePoints/=nLongitudePoints*nAltitudePoints;
-
-	  dLon=(lonMax-lonMin)/(nLongitudePoints-1);
-	  dLat=(latMax-latMin)/(nLatitudePoints-1);
-	  dAltitude=(maxAltitude-minAltitude)/(nAltitudePoints-1);
-
-	  //allocate the data buffer: DataBuffer[nAltitude][nLatitude][nLongitude];
-	  int i,j,offset;
-	  DataBuffer=new double** [nAltitudePoints];
-
-	  DataBuffer[0]=new double* [nAltitudePoints*nLatitudePoints];
-	  for (i=1;i<nAltitudePoints;i++) DataBuffer[i]=i*nLatitudePoints+DataBuffer[0];
-
-	  DataBuffer[0][0]=new double [nAltitudePoints*nLatitudePoints*nLongitudePoints];
-
-	  for (offset=0,i=0;i<nAltitudePoints;i++) for (j=0;j<nLatitudePoints;j++) {
-	    DataBuffer[i][j]=offset+DataBuffer[0][0];
-	    offset+=nLongitudePoints;
-	  }
-
-	  //rewind the file and read the data set
-	  int iAlt=0,iLat=0,iLon=0;
-
-	  ifile.rewindfile();
-	  for (i=0;i<8;i++) ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-
-
-	  for (iAlt=0;iAlt<nAltitudePoints;iAlt++) for (iLat=0;iLat<nLatitudePoints;iLat++) for (iLon=0;iLon<nLongitudePoints;iLon++) {
-		ifile.GetInputStr(str,_MTGCM_READER_STRING_LENGTH_);
-
-		for (i=0;i<=VariableID;i++) ifile.CutInputStr(str1,str);
-		DataBuffer[iAlt][iLat][iLon]=strtod(str1,&endptr);
-	  }
-
-	  ifile.closefile();
-	}
+        for (const auto& field:fields) {
+            auto& grid=*field.grid;
+            grid.nLongitudePoints=longitudeCount;
+            grid.nLatitudePoints=latitudeCount;
+            grid.nAltitudePoints=altitudeCount;
+            grid.lonMin=lonMin; grid.lonMax=lonMax;
+            grid.latMin=latMin; grid.latMax=latMax;
+            grid.minAltitude=altMin; grid.maxAltitude=altMax;
+            grid.dLon=(lonMax-lonMin)/(longitudeCount-1);
+            grid.dLat=(latMax-latMin)/(latitudeCount-1);
+            grid.dAltitude=(altMax-altMin)/(altitudeCount-1);
+            // Restore the reader's indexed field view over contiguous
+            // samples without copying the parsed values a second time.
+            grid.rows.resize(altitudeCount*latitudeCount);
+            grid.layers.resize(altitudeCount);
+            for (size_t row=0;row<grid.rows.size();++row) grid.rows[row]=grid.values.data()+row*longitudeCount;
+            for (size_t layer=0;layer<grid.layers.size();++layer) grid.layers[layer]=grid.rows.data()+layer*latitudeCount;
+            grid.DataBuffer=grid.layers.data();
+            grid.PrepareUpperScaleHeights();
+        }
+    }
 };
-
 
 #endif /* M_GITM_H_ */

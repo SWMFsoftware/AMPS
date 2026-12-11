@@ -1,6 +1,64 @@
 # Mars Corona Development Status
 
-Last updated 2026-12-10 (America/Chicago)
+Last updated 2026-12-11 (America/Chicago)
+
+## Source lookup and repeat-run cache (2026-12-11)
+
+Photon source and background extrema now share the parent density at
+each scan point. The photon rate bypasses interpolation in shadow, and
+M-GITM reads all of a rank's fields in one pass. The one-rank PDCO
+loader benchmark fell from 15.86 to 0.67 median CPU seconds. The
+optional `--source-cache` restores initialized rates and bounds from
+verified rank-local entries. Warm PDCO reached its first iteration in
+33.1 s and finished the 100-step comparison in 68.2 s. Hot O and the
+cold, warm and damaged-cache PDCO runs matched their frozen references.
+The damaged entry was rebuilt byte for byte. See the [benchmark and
+test receipts](../test_output/srcMars/pdco-source-reuse/REPORT.md).
+
+## Runtime reaction selection proposal (2026-12-11)
+
+At the user's direction, the build deck will hold only the species lists,
+build modes and callback wiring; debugger and load-balancing modes stay
+there. Everything initialized at run start moves to the runtime `.in`:
+body radius, atmosphere model, reactions, rate laws, tables, collisions
+and case numerics. All reaction implementations are compiled and selected
+by name. Tables become hash-checked runtime files, which removes the
+handoff staging step from the build. The
+[proposal](doc/runtime-reaction-selection-proposal.md) lists the current
+build-time switches, the input schema, the gates and five open decisions.
+No code was changed.
+
+## PDCO startup profile (2026-12-11)
+
+The four-rank PDCO baseline spent 306.4 s between cell-volume setup
+and time-step setup. M-GITM interpolation appeared in 35 of 36
+rank-zero samples from that interval. Sharing the spherical
+coordinates across neutral density fields and caching top-layer
+extrapolation coefficients reduced the interval to 213.1 s (30.5%).
+The full 100-step run fell from 395.0 s to 279.2 s and passed the
+frozen PDCO comparison with byte-identical particle statistics and
+photon profile. The reader comparison matched 2,479,518 probes
+bitwise across the five native atmospheres. The [profile report](../test_output/srcMars/pdco-startup-profile/REPORT.md)
+has the timing markers, stacks and regression receipts.
+
+## Hot C Table entry style (2026-12-11)
+
+At the user's request the six `Mars-HotC-<case>` Table entries now follow
+their `Mars-Hot-Oxygen` neighbor. Each check stage calls `DiffNum.pl`
+directly and writes one `.diff` file. It compares the statistics, the
+`run.log` injection rate and the source profile with frozen references.
+The Python checker, the trailing `test ! -s` lines and the PDCO₂
+`data_root` rewrite were removed. Python remains only for the
+`stage_handoff.py` step, which hash-checks the restricted handoff inputs
+and adapts their C++ source.
+
+The new `references/<case>/production.ref_np<N>` files copy the frozen
+`reference.json` rates. No tolerance or existing reference changed. The
+checks ran on copies of the passing merged replays: 6 PASS, including
+EIDCO₂ 1561 Å at eight ranks. Each of 10 deliberate defects produced a
+non-empty diff. COpDR's input-only check passed and failed as expected.
+The nightly Table lint reports 0 problems. No new 100-step simulation was
+run. Evidence is in `test_output/srcMars/hot-carbon-table-style-20261211/`.
 
 ## Shared Mars replay implementation (2026-12-10)
 
@@ -21,6 +79,14 @@ affinity limit. The O+C executable compiled and resolved a C-only PDCO
 input at 3,388.25 km. The [campaign report](../test_output/srcMars/merged-corona/REPORT.md)
 contains comparison receipts, build identity, and remaining joint-run
 qualification gates. The [test README](test/README.md) gives the commands.
+
+The launch decks now pair `.conf` with one `.in` per species under
+`input/test/`. Pass `-case NAME` to select a reaction and its named
+environment from that species deck. The three builds and all seven
+case selections passed linked input checks. The selected physical
+settings and dataset hashes matched the earlier replay inputs for
+every case, including the PDCO₂ diagnostic. The configuration checks
+are under `test_output/srcMars/mars-case-cli/`.
 
 ## Hot C integration baseline (2026-12-10)
 

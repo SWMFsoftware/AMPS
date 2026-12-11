@@ -83,16 +83,46 @@ reference was produced.
 Use a checkout with the AMPS `share` and `util` repositories, GNU compilers,
 Open MPI and the extracted `HotC_handoff`. The six `Mars-HotC-<case>`
 entries in `MakefileTest/Table` use the Hot O host and compiler selection
-(passion/GNU), the standard run-directory stage and the configured MPI launcher.
-The build stage preserves the private case sources and forcing under
-`test_output/srcMars`. Set `HOTC_HANDOFF` if the extraction is outside the
-checkout. From a dedicated, normally configured AMPS checkout:
+(passion/GNU) and the standard run-directory stage. They build the merged
+`srcMars` from `input/test/mars-hot-carbon.conf`, provision the authorized
+handoff inputs, and run with `mars-hot-carbon.in -case NAME`. Set
+`HOTC_HANDOFF` if the extraction is outside the checkout. Provide the
+local, frozen reference products under `references/` for the numerical
+comparisons.
 
 ```sh
-make test_Mars-HotC-pdco TESTCOMPILEJOBS=8 'MPIRUN=mpirun -np 4'
+make test_Mars-HotC-pdco TESTCOMPILEJOBS=8
 ```
 
-For an isolated replay in a fresh run directory:
+PDCO, PDCO₂, PICO and EIDCO₂ 1657 Å use four ranks. Set `TESTMPIRUN4`
+to supply a site-specific four-rank launcher. EIDCO₂ 1561 Å uses `MPIRUN`
+and has four- and eight-rank references. COpDR uses one rank through
+`TESTMPIRUN1` and exits after verifying the selected input and atmosphere.
+It has no frozen particle reference. The PDCO₂ entry enables the PERMAX2
+map in its run-local deck copy so the checker can read the frozen probes.
+
+The Table check stage uses `DiffNum.pl` directly, like its neighboring
+entries, and appends three comparisons to `test_Mars-HotC-<case>.diff`:
+
+| Run output | Frozen reference |
+|---|---|
+| `PT/plots/test_Mars.dat` | `references/<case>/test_Mars.ref_np<N>` |
+| `production.dat`, the `Total theoretical injection rate of hot C:` value from `run.log` | `references/<case>/production.ref_np<N>` |
+| `PDfrequency.profile.dat` (PDCO, PICO) or `total_freq_0_1000km_all_sza.dat` (EID) | `references/<case>/source-profile.ref` |
+
+`N` is the number of `PT/thread*` rank logs. For PDCO₂ the check first
+writes `source-profile.dat`: its photon profile followed by lines 1, 3,
+45153 and 90002 of `interpolation.dat`. Those are the map header and the
+first-layer grid points (0,0), (150,150) and (299,299). Each
+`production.ref_np<N>` holds the `theoretical_injection_s_1` value recorded
+for that rank count in the case's `reference.json`. They were written on
+2026-12-11 and match the `run.log` text of every passing merged replay.
+Python appears in the Table only to provision the restricted handoff
+inputs (`srcMars/C/stage_handoff.py`); the runner below keeps its own
+Python check.
+
+To run the original stand-alone case in a fresh directory, use the
+isolated target:
 
 ```sh
 make test_Mars-Hot-Carbon-pdco HOTC_RANKS=4
@@ -123,19 +153,15 @@ APIs, removes the invalid tracked-species write for temporary background
 particles, and fixes the M-GITM longitude-header position. The raw handoff
 files can be used to reproduce the starting point.
 
-After the merge, build each C-only case using `srcMars` with the same inputs,
-numerical settings and rank layout. Supply that executable to the Table
-entry, or use the isolated target for a fresh run under `test_output/srcMars`.
-For example, either command compares a merged PDCO candidate against the
-stand-alone PDCO reference.
+For a prebuilt merged executable, use the direct regression runner to
+compare a case against its stand-alone reference:
 
 ```sh
-make test_Mars-HotC-pdco HOTC_EXE=/path/to/pdco/amps 'MPIRUN=mpirun -np 4'
-make test_Mars-Hot-Carbon-pdco HOTC_EXE=/path/to/pdco/amps HOTC_RANKS=4
+python3 -B srcMars/test/run_merged_regression.py pdco /path/to/amps \
+    test_output/srcMars/merged-pdco --ranks 4
 ```
 
-Substitute any case name from the table in the target suffix. The
-`check` subcommand also accepts an existing production run directory with
+The `check` subcommand also accepts an existing production run directory with
 `run.log`, `PT/thread=<rank>.log`, `PT/plots/test_Mars.dat` and the case's source
 diagnostics (`PDfrequency.profile.dat`, `total_freq_0_1000km_all_sza.dat`
 or, for the additional PDCO₂ diagnostic, `interpolation.dat`).

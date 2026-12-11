@@ -17,6 +17,10 @@ void Prepare();
 void Initialize();
 void StartupMap();
 double Rate(double* x); // C atoms m^-3 s^-1 at body-centred x in m.
+// The background registry index, or -1 when the source uses another model.
+int PhotonParentSpecies();
+// Evaluate a photon source at x using a parent density already in m^-3.
+double PhotonRateFromParentDensity(const double* x,double density);
 double RecombinationRate(double* x);
 void Velocity(double* x, double* velocity);
 double MaximumSpeed(); // Legacy source limit for local time steps, in m/s.

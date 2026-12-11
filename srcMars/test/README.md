@@ -2,8 +2,10 @@
 
 `MakefileTest/Table` defines this test in the `planets` family, initially for
 passion/GNU. It builds the current `srcMars` with the normal AMPS configurator,
-uses the default run-directory and MPI run targets, and calls the shared
-`share/Scripts/DiffNum.pl` directly, as the neighboring Venus test does.
+uses the default run-directory target and the configured MPI launcher, and
+calls the shared `share/Scripts/DiffNum.pl` directly. The Table run passes
+`-i input/test/mars-hot-oxygen.in -case o2p-dr-permax2` using the deck's
+absolute path from the run directory.
 
 The test input selects oxygen, repeatable execution and 100 nightly iterations.
 `srcMars/main.cpp` reads `PIC::ModelTestRun::nTotalIteraction`, set by
@@ -13,45 +15,88 @@ Normal simulations retain the existing 100000001-step limit.
 
 ## Shared application replay
 
-The O compatibility deck remains `input/test/mars-hot-oxygen.input`. To
-build Carbon, provision the native tables and atmospheres from an authorized
-extraction and select the Mars Carbon compatibility deck. Use separate build
-checkouts for O and C because AMPS compiles the species list and body radius.
+The Mars decks live together in `input/test/`. Oxygen uses
+`mars-hot-oxygen.conf` and `mars-hot-oxygen.in`. Carbon uses
+`mars-hot-carbon.conf` and `mars-hot-carbon.in`. Each species has one
+runtime deck containing its reaction cases and their named environments.
+`data_root = checkout` resolves the staged native inputs from the
+checkout, including when `Config.pl` copies the runtime deck to its root.
+The pre-integration Carbon compile deck is archived as
+`mars-hot-carbon-legacy.input`.
+
+To build Carbon, provision the native tables and atmospheres from an
+authorized extraction and select the Mars Carbon compatibility deck.
+Use separate build checkouts for O and C because AMPS compiles the species
+list and body radius.
 
 ```sh
 python3 -B srcMars/C/stage_handoff.py /path/to/HotC_handoff
-./Config.pl -application=test/mars-merged-carbon -spice-path=nospice -spice-kernels=nospice -amps-test=on -openmp=off
+./Config.pl -application=test/mars-hot-carbon -spice-path=nospice -spice-kernels=nospice -amps-test=on -openmp=off
 make -j4 amps
 ```
 
-The Carbon executable supports all six runtime cases. For a direct launch
-use `amps -i mars.in` with the selected case and its environment. The
-regression driver creates a run-specific copy of the root input and included
-species/environment files and checks the native data hashes before launching
-the usual AMPS MPI calculation.
+Use `-case NAME` to select a reaction. The selected case also selects its
+environment. The same Carbon deck accepts `pdco`, `pdco2`, `pico`,
+`copdr`, `eidco2-permax-1561a` and `eidco2-permax-1657a`. The launcher
+rejects a missing or unknown case before building the mesh.
+
+```sh
+./amps -i input/test/mars-hot-carbon.in -case pdco
+./amps -i input/test/mars-hot-oxygen.in -case o2p-dr-permax2
+```
+
+Use each command with its corresponding executable. The regression
+driver snapshots the species deck and verifies the selected native data
+hashes before launching MPI.
 
 ```sh
 python3 -B srcMars/test/run_merged_regression.py pdco ./amps test_output/srcMars/merged-pdco --ranks 4
 python3 -B srcMars/test/run_merged_regression.py copdr ./amps test_output/srcMars/merged-copdr-input --check-input
 ```
 
+Use `--source-cache DIR` to reuse initialized cell rates and bounds across
+independent runs of the same deck, for example:
+
+```sh
+./amps -i input/test/mars-hot-carbon.in -case pdco --source-cache /path/to/mars-cache
+```
+
+Add the same option to `run_merged_regression.py` to check repeat runs
+against frozen references. Cache entries are scoped to the running build,
+resolved input, loaded fields, native host format and rank-local mesh order.
+Each rank reports a hit or miss. A missing or damaged entry is recomputed
+and then replaced atomically. The cache stores initialization data only.
+
 The first command compares the 100-step model against the existing Hot C
 reference. The second resolves the COpDR case and verifies its native input
 without starting volume quadrature. COpDR has no frozen reference. To
 compare the new O runtime path against the Hot O reference, use the O-only
-executable and the case argument `oxygen`. The Table C targets accept
-`HOTC_EXE` and `HOTC_INPUT` for a merged candidate with a prepared root input.
+executable and the case argument `oxygen`. The Table C targets build
+`test/mars-hot-carbon` and pass the target's case name to the single Carbon
+deck through the CLI. The PDCO₂ target enables its historical diagnostic
+map in a run-local copy of that deck. The COpDR target checks input
+selection before quadrature because its 100-step reference is unavailable.
+Their check stages call `DiffNum.pl` directly on the statistics, the
+injection rate and the source profile; the
+[Hot C README](hot_carbon/README.md) lists the reference files.
 
 Use `-application=test/mars-merged-oc` in a separate checkout to compile
-both species at 3,388.25 km. The same runner can check a C input against
-that executable with `--check-input`. This checks the compiled species
-and selected environment before mesh construction. The loader requires
-a qualified common environment and transport checks before enabling
-both species in one run.
+both species at 3,388.25 km. Use the same Carbon runtime deck for the
+C-only control:
+
+```sh
+./amps -i input/test/mars-hot-carbon.in -case pdco --check-input
+```
+
+This checks PDCO and its environment before mesh construction. The loader requires a
+qualified common environment and transport checks before enabling both
+species in one run.
 
 With the Oxygen-only executable, run the production input validation suite.
 It checks the canonical input agreement across two ranks and exercises
-separate failure paths before any mesh is built.
+separate failure paths before any mesh is built. Pass `--carbon-executable`
+with a Carbon-capable build to check all six Carbon cases against the same
+runtime deck.
 
 ```sh
 python3 -B srcMars/test/check_merged_inputs.py ./amps test_output/srcMars/merged-input-checks
@@ -114,8 +159,9 @@ remain unchanged: absolute tolerance `1e-30`, relative tolerance `1e-12`, text
 included. An empty `.diff` is the standard nightly PASS result.
 
 The statistics are mean speed and three mean Cartesian velocities in m/s,
-weighted by particle statistical weights. For these MPI-only runs, rank seeds use the production
-`rnd_seed()` default `1 + MPI rank`; nightly balancing uses particle counts.
+weighted by particle statistical weights. For these MPI-only runs, the
+runtime deck sets `random_seed = 1` and Mars passes `1 + MPI rank` to
+`rnd_seed()`. Nightly balancing uses particle counts.
 The `[3]` four-rank and eight-rank references were separately generated after
 100 steps and matched independent repeat runs byte for byte. The production
 background-particle generator required removal of an invalid background-index

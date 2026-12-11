@@ -450,15 +450,14 @@ int main(int argc,char **argv) {
 PIC::InitMPI();
 
   try {
-    newMars::LoadSettings(argc,argv);
+    if (newMars::LoadSettings(argc,argv)) {
+      MPI_Finalize();
+      return 0;
+    }
   } catch (const std::exception& error) {
     std::cerr << "Mars input: " << error.what() << std::endl;
     MPI_Abort(MPI_GLOBAL_COMMUNICATOR,1);
     return 1;
-  }
-  if (argc==4 && std::string(argv[3])=="--check-input") {
-    MPI_Finalize();
-    return 0;
   }
   rnd_seed(newMars::Settings().seed);
 #if _C_SPEC_ >= 0
@@ -661,7 +660,11 @@ MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);
 
 
 //init the PIC solver
+  // The mesh, cell storage and injection callback are ready at this point.
+  // Keep the optional cache active only while AMPS initializes cell rates.
+  newMars::SourceCache::Prepare();
   PIC::Init_AfterParser();
+  newMars::SourceCache::Finish();
   PIC::Mover::Init();
 //  PIC::Mover::TotalParticleAcceleration=TotalParticleAcceleration;
 

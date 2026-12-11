@@ -11,59 +11,48 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent / "hot_carbon"))
 from run_regression import REGISTRY, ROOT, check, run_model, sha256, verify_hash, write_json
 
-MARS = ROOT / "srcMars"
+TEST_INPUT = ROOT / "input/test"
+OXYGEN_CASE = "o2p-dr-permax2"
 PERMAX2 = ROOT / "data/input/Mars/MTGCM_equinox_SL/MGITM_PERMAX2.dat"
 PERMAX2_HASH = "74d6157e8a1a849e0ab515971347080209826f228a914b321b9cf8c4635250ee"
 
 
 def inputs(case, directory):
-    """Snapshot the root, selected catalog and environment with verified input paths."""
+    """Snapshot the species deck and independently verify the selected forcing."""
 
     oxygen = case == "oxygen"
     radius = 3396000 if oxygen else REGISTRY["planet_radius_m"]
-    name = "legacy-o-permax2" if oxygen else f"legacy-c-{case}"
-    env = (MARS / "environments" / (name + ".in")).read_text()
-    hashes = {}
-    for line in env.splitlines():
-        if not line.strip().startswith("file ="):
-            continue
-        declaration = line.split("=", 1)[1].strip()
-        path = (MARS / "environments" / declaration).resolve(strict=True)
-        digest = (PERMAX2_HASH if path.name == PERMAX2.name else
-                  next(value for filename, value in REGISTRY["atmospheres"].values()
-                       if path.name == filename))
+    forcing = {}
+    if oxygen or case == "pdco2":
+        forcing[PERMAX2.resolve(strict=True)] = PERMAX2_HASH
+    if not oxygen:
+        filename, digest = REGISTRY["atmospheres"][REGISTRY["cases"][case]["atmosphere"]]
+        atmosphere = ROOT / "srcMars/C/data/atmospheres" / filename
+        forcing[atmosphere.resolve(strict=True)] = digest
+    for path, digest in forcing.items():
         verify_hash(path, digest)
-        hashes[str(path)] = digest
-        env = env.replace(declaration, str(path))
 
     config = directory / "input"
     config.mkdir(parents=True)
-    (config / "environment.in").write_text(env)
-    symbol = "O" if oxygen else "C"
-    catalog = f"{symbol}.in"
-    shutil.copyfile(MARS / symbol / catalog, config / catalog)
-    root = (MARS / "mars.in").read_text().replace("3396000", str(radius))
-    root = (root.replace("active_species = O", f"active_species = {symbol}")
-            .replace("case.O = o2p-dr-permax2",
-                     f"case.{symbol} = {case if not oxygen else 'o2p-dr-permax2'}")
-            .replace("environment = legacy-o-permax2", f"environment = {name}")
-            .replace("environments/legacy-o-permax2.in", "environment.in")
-            .replace("O/O.in", catalog))
+    template = "mars-hot-oxygen" if oxygen else "mars-hot-carbon"
+    # Anchor the staged deck to the verified checkout so it can also run
+    # from an evidence directory outside the source tree.
+    root = (TEST_INPUT / f"{template}.in").read_text().replace("data_root = checkout", f"data_root = {ROOT}")
     # The existing PDCO2 comparison includes three probes from this historical map.
     if case == "pdco2":
         root = root.replace("startup_maps = off", "startup_maps = on")
     deck = config / "mars.in"
     deck.write_text(root)
-    return deck, radius, hashes
+    return deck, radius, {str(path): digest for path, digest in forcing.items()}
 
 
-def compare_oxygen(args, run_directory, manifest):
+def compare_oxygen(args, run_directory, manifest, arguments):
     """Run the normal Mars callback chain and apply the Hot O Table comparison."""
     run_directory.mkdir()
     (run_directory / "PT/plots").mkdir(parents=True)
     write_json(run_directory / "run_manifest.json", dict(manifest, mpi_ranks=args.ranks))
     with (run_directory / "run.log").open("wb") as output:
-        subprocess.run(["mpirun", "-np", str(args.ranks), args.executable, "-i", args.input],
+        subprocess.run(["mpirun", "-np", str(args.ranks), args.executable, *arguments],
                        cwd=run_directory, stdout=output, stderr=subprocess.STDOUT, check=True)
     if "Mars nightly test completed 100 iterations" not in (run_directory / "run.log").read_text():
         raise ValueError("Mars did not report completion of the 100 Oxygen test iterations")
@@ -87,30 +76,39 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--ranks", type=int, choices=(4, 8), default=4)
     parser.add_argument("--check-input", action="store_true")
+    parser.add_argument("--source-cache", type=Path, help="directory for cached cell rates and bounds")
     args = parser.parse_args()
     args.directory = args.directory.resolve()
     args.executable = args.executable.resolve(strict=True)
     args.input, radius, hashes = inputs(args.case, args.directory)
+    reaction = OXYGEN_CASE if args.case == "oxygen" else args.case
+    arguments = ("-i", args.input, "-case", reaction)
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["OMPI_MCA_hwloc_base_binding_policy"] = "none"
     run_directory = args.directory / f"np{args.ranks}"
-    manifest = {"case": args.case, "planet_radius_m": radius, "atmospheres": hashes,
+    manifest = {"case": reaction, "planet_radius_m": radius, "atmospheres": hashes,
                 "executable_sha256": sha256(args.executable),
                 "inputs": {p.name: sha256(p) for p in args.input.parent.glob("*.in")}}
+    if args.source_cache:
+        # Use one absolute directory across independently staged run
+        # directories so cold and warm runs can share the same cache.
+        directory = args.source_cache.resolve()
+        arguments += ("--source-cache", directory)
+        manifest["source_cache_directory"] = str(directory)
     # Configuration-only runs let us exercise COpDR's case resolution without
     # forcing the full-order source initialization or creating a baseline.
     if args.check_input:
         with (args.directory / "preflight.log").open("wb") as output:
-            subprocess.run(["mpirun", "-np", "1", args.executable, "-i", args.input, "--check-input"],
+            subprocess.run(["mpirun", "-np", "1", args.executable, *arguments, "--check-input"],
                            cwd=args.directory, stdout=output, stderr=subprocess.STDOUT, check=True)
         return 0
     if args.case == "oxygen":
-        return 0 if compare_oxygen(args, run_directory, manifest) else 1
+        return 0 if compare_oxygen(args, run_directory, manifest, arguments) else 1
 
-    reference = MARS / "test/hot_carbon/references" / args.case / f"test_Mars.ref_np{args.ranks}"
+    reference = ROOT / "srcMars/test/hot_carbon/references" / args.case / f"test_Mars.ref_np{args.ranks}"
     if not reference.is_file():
         parser.error("No frozen reference for the requested Carbon case and rank count")
-    run_model(args.executable, run_directory, args.ranks, manifest, arguments=("-i", args.input))
+    run_model(args.executable, run_directory, args.ranks, manifest, arguments=arguments)
     return check(argparse.Namespace(case=args.case, directory=run_directory, ranks=args.ranks))
 
 

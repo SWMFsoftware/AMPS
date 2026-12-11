@@ -55,17 +55,23 @@ int main(int argc, char** argv) {
     const bool hotC=std::string(argv[1])=="HotC";
     // Use the native header columns as the independent reference. The source
     // and collision callbacks use logical IDs even where Te/Ti order differs.
-    const std::array<int, 8> logical{_Tn_MGITM_,_Te_MGITM_,_Ti_MGITM_,_nCO2_MGITM_,
-                                     _nO2P_MGITM_,_Ne_MGITM_,_UN_MGITM_,_nCOP_MGITM_};
-    const std::array<int, 8> native=hotC ? std::array<int, 8>{3,4,5,6,11,13,14,12}
-                                         : std::array<int, 8>{4,6,5,7,11,12,13,-1};
+    const std::array<int, 13> logical{_Tn_MGITM_,_Te_MGITM_,_Ti_MGITM_,_nCO2_MGITM_,
+         _nO_MGITM_,_nN2_MGITM_,_nCO_MGITM_,_nO2P_MGITM_,_Ne_MGITM_,
+         _UN_MGITM_,_VN_MGITM_,_WN_MGITM_,_nCOP_MGITM_};
+    const std::array<int, 13> native=hotC ? std::array<int, 13>{3,4,5,6,7,8,9,11,13,14,15,16,12}
+                                         : std::array<int, 13>{4,6,5,7,8,9,10,11,12,13,14,15,-1};
     std::array<cDataSetMGITM, logical.size()> fields;
     const std::size_t count=hotC ? fields.size() : fields.size()-1;
+    std::vector<cDataSetMGITM::Field> inputFields;
     for (std::size_t field=0; field<count; ++field) {
         auto& grid=fields[field];
         grid.PlanetRadius=_MARS__RADIUS_;
         grid.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-        grid.ReadDataFile(logical[field],argv[2],hotC);
+        inputFields.push_back({logical[field],&grid});
+    }
+    cDataSetMGITM::ReadFields(argv[2],hotC,inputFields);
+    for (std::size_t field=0; field<count; ++field) {
+        const auto& grid=fields[field];
         if (grid.nLongitudePoints!=72 || grid.nLatitudePoints!=36 || grid.nAltitudePoints!=81) {
             std::cerr<<argv[2]<<": incorrect native dimensions\n";
             return 1;

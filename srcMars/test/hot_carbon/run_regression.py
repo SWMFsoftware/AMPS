@@ -246,7 +246,7 @@ def simulate(args):
     if "mars_input" in manifest:
         input_path = Path(manifest["mars_input"])
         verify_hash(input_path, manifest["mars_input_sha256"])
-        arguments = ("-i", input_path)
+        arguments = ("-i", input_path, "-case", manifest["case"])
     if prepared:
         if not args.launcher:
             raise ValueError("A Table MPI launcher is required")
@@ -414,7 +414,7 @@ def main():
                 arguments = ()
                 if args.mars_input:
                     input_path = args.mars_input.resolve(strict=True)
-                    arguments = ("-i", input_path)
+                    arguments = ("-i", input_path, "-case", args.case)
                     manifest.update(mars_input=str(input_path), mars_input_sha256=sha256(input_path))
                 run_model(executable, run_directory, args.ranks, manifest, arguments=arguments)
             else:

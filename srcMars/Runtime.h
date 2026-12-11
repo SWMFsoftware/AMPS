@@ -22,10 +22,14 @@ struct ReplaySettings {
     double photoMax = 1.7e6;          // Solar-maximum photoionization lifetime at 1 AU, in s.
     std::string atmosphere;           // Production and collision forcing.
     std::string diagnostic;           // Optional, separate PDCO2 startup-map forcing.
+    std::string sourceCacheDirectory; // Optional scratch directory for initialized cell data.
+    std::string inputDigest;          // Canonical selected input, including the asset hashes.
+    std::string executablePath;      // Used to invalidate startup data when the build changes.
 };
 
 const ReplaySettings& Settings();
-void LoadSettings(int argc, char** argv);
+// Return true after validating an input-only invocation.
+bool LoadSettings(int argc, char** argv);
 bool Active(int species);
 inline bool CarbonActive() { return Settings().carbon != Carbon::Case::Off; }
 }

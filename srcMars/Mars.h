@@ -142,63 +142,40 @@ extern double *IonizationRate;
 //request sampling buffer
 int RequestSamplingData(int);
 int RequestStaticCellData(int);
+// Return true if the optional parent density was obtained above the neutral
+// cutoff. The caller retains its own source validity condition at the edge.
+bool UpdateBackgroundDensityExtrema(double* x,int speciesCount,double* maximum,double* minimum,
+                                    int parentSpecies=-1,double* parentDensity=nullptr);
+
+namespace SourceCache {
+// The cache is open only across the core's initial volume-source pass.
+void Prepare();
+void Finish();
+bool RestoreCell(PIC::Mesh::cDataCenterNode* cell,bool* injectionFlag,double* rate);
+void RecordCell(PIC::Mesh::cDataCenterNode* cell,const double* rate);
+}
 
 inline void ReadMTGCM() {
-    const std::string fname=GetMGITMInputFilePath();
-    const bool carbon = CarbonActive();
-    
-		Te.PlanetRadius=_RADIUS_(_TARGET_);
-		Te.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-		Te.ReadDataFile(_Te_MGITM_,fname.c_str(),carbon);
-		
-		Tn.PlanetRadius=_RADIUS_(_TARGET_);
-		Tn.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-		Tn.ReadDataFile(_Tn_MGITM_,fname.c_str(),carbon);
-				
-		Ti.PlanetRadius=_RADIUS_(_TARGET_);
-		Ti.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-		Ti.ReadDataFile(_Ti_MGITM_,fname.c_str(),carbon);
-		
-		O2p.PlanetRadius=_RADIUS_(_TARGET_);
-		O2p.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		O2p.ReadDataFile(_nO2P_MGITM_,fname.c_str(),carbon);
-				
-		E.PlanetRadius=_RADIUS_(_TARGET_);
-		E.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		E.ReadDataFile(_Ne_MGITM_,fname.c_str(),carbon);
-		
-		O.PlanetRadius=_RADIUS_(_TARGET_);
-		O.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		O.ReadDataFile(_nO_MGITM_,fname.c_str(),carbon);
-			
-		CO2.PlanetRadius=_RADIUS_(_TARGET_);
-		CO2.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-		CO2.ReadDataFile(_nCO2_MGITM_,fname.c_str(),carbon);
-
-                CO.PlanetRadius=_RADIUS_(_TARGET_);
-                CO.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-                CO.ReadDataFile(_nCO_MGITM_,fname.c_str(),carbon);
-
-                N2.PlanetRadius=_RADIUS_(_TARGET_);
-                N2.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-                N2.ReadDataFile(_nN2_MGITM_,fname.c_str(),carbon);
-
-                Un.PlanetRadius=_RADIUS_(_TARGET_);
-                Un.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-                Un.ReadDataFile(_UN_MGITM_,fname.c_str(),carbon);
-
-                Vn.PlanetRadius=_RADIUS_(_TARGET_);
-                Vn.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-                Vn.ReadDataFile(_VN_MGITM_,fname.c_str(),carbon);
-
-                Wn.PlanetRadius=_RADIUS_(_TARGET_);
-                Wn.OutsideDomainInterpolationMode=_MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
-                Wn.ReadDataFile(_WN_MGITM_,fname.c_str(),carbon);
-    if (Settings().carbon == Carbon::Case::COpDR) {
-        COp.PlanetRadius = _RADIUS_(_TARGET_);
-        COp.OutsideDomainInterpolationMode = _MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_;
-        COp.ReadDataFile(_nCOP_MGITM_, fname.c_str(), true);
+    const std::string filename=GetMGITMInputFilePath();
+    // All fields in a run share one native grid and frame. Keep the existing
+    // set of loaded fields and request the extra CO+ column only for COpDR.
+    std::vector<cDataSetMGITM::Field> fields{
+        {_Te_MGITM_,&Te}, {_Tn_MGITM_,&Tn}, {_Ti_MGITM_,&Ti},
+        {_nO2P_MGITM_,&O2p}, {_Ne_MGITM_,&E}, {_nO_MGITM_,&O},
+        {_nCO2_MGITM_,&CO2}, {_nCO_MGITM_,&CO}, {_nN2_MGITM_,&N2},
+        {_UN_MGITM_,&Un}, {_VN_MGITM_,&Vn}, {_WN_MGITM_,&Wn}
+    };
+    if (Settings().carbon==Carbon::Case::COpDR) fields.push_back({_nCOP_MGITM_,&COp});
+    for (const auto& [variable,grid]:fields) {
+        // The logical ID range through electron density is contiguous.
+        // Preserve scale-height extrapolation for densities and constant
+        // vertical extrapolation for temperatures and each wind component.
+        const bool density=(variable>=_nCO2_MGITM_ && variable<=_Ne_MGITM_) || variable==_nCOP_MGITM_;
+        grid->PlanetRadius=_RADIUS_(_TARGET_);
+        grid->OutsideDomainInterpolationMode=density ? _MTGCM_INTERPOLATION_MODE_VERTICAL_SCALE_HIGHT__FORCE_POSITIVE_
+                                                    : _MTGCM_INTERPOLATION_MODE_VERTICAL_CONSTANT_;
     }
+    cDataSetMGITM::ReadFields(filename.c_str(),CarbonActive(),fields);
 }
 	
   //the total acceleration of the particles in the exosphere

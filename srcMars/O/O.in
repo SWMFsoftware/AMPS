@@ -1,8 +1,0 @@
-#begin species: O
-  loss_model = hot-o-ionization
-  #begin case: o2p-dr-permax2
-    reaction = o2p-electron-recombination
-    source_atmosphere = PERMAX2
-    rate_model = Mehr
-  #end case
-#end species

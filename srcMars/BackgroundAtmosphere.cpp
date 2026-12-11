@@ -137,32 +137,69 @@ void PIC::MolecularCollisions::BackgroundAtmosphere::GenerateBackgoundAtmosphere
   // Writing the background index here would abort on the first CO2 collision.
 }
 
-double PIC::MolecularCollisions::BackgroundAtmosphere::GetBackgroundLocalNumberDensity(int BackgroundSpecieNumber,double *x) {
-  double res=0.0;
-
-    
+namespace {
+#if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
+cDataSetMGITM& NeutralDensityField(int species) {
     using newMars::O; using newMars::CO2; using newMars::CO; using newMars::N2;
 
-#if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
-    switch (BackgroundSpecieNumber) {
-        case _O_BACKGROUND_SPEC_ :
-            res=(O.DataValueDefined(x)==true) ? O.Interpolate(x) : 0.0;
-            break;
-        case _CO2_BACKGROUND_SPEC_ :
-            res=(CO2.DataValueDefined(x)==true) ? CO2.Interpolate(x) : 0.0;
-            break;
-        case _CO_BACKGROUND_SPEC_ :
-            res=(CO.DataValueDefined(x)==true) ? CO.Interpolate(x) : 0.0;
-            break;
-        case _N2_BACKGROUND_SPEC_ :
-            res=(N2.DataValueDefined(x)==true) ? N2.Interpolate(x) : 0.0;
-            break;
+    switch (species) {
+        case _O_BACKGROUND_SPEC_: return O;
+        case _CO2_BACKGROUND_SPEC_: return CO2;
+        case _CO_BACKGROUND_SPEC_: return CO;
+        case _N2_BACKGROUND_SPEC_: return N2;
         default:
-            exit(__LINE__,__FILE__,"Error: the optino is not found");
+            exit(__LINE__,__FILE__,"Unsupported Mars background species");
+            return O;
     }
-    
-    // res*=1E6;
-    
+}
+#endif
+}
+
+bool newMars::UpdateBackgroundDensityExtrema(double* x,int speciesCount,double* maximum,double* minimum,
+                                             int parentSpecies,double* parentDensity) {
+    // Only a defined parent sample may be reused. Density initialization
+    // still visits every neutral collisional partner, including in shadow.
+    bool hasParent=false;
+#if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
+    const auto radius=cDataSetMGITM::RadiusAt(x);
+    cDataSetMGITM::SphericalPoint point{};
+    bool coordinatesValid=false;
+#endif
+    for (int species=0;species<speciesCount;++species) {
+#if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
+        auto& field=NeutralDensityField(species);
+        double density=0.0;
+        if (field.DataValueDefined(radius)) {
+            // ReadMTGCM loads every neutral column from the same native
+            // atmosphere file. All four share its longitude convention.
+            // Defer the angular conversion for points below the data grid.
+            if (!coordinatesValid) {
+                point=field.CoordinatesAt(x,radius);
+                coordinatesValid=true;
+            }
+            density=field.Interpolate(point);
+            if (species==parentSpecies && parentDensity) {
+                // Pass back the raw interpolated density in m^-3. The
+                // caller applies the photon frequency and source geometry.
+                *parentDensity=density;
+                hasParent=true;
+            }
+        }
+#else
+        const double density=PIC::MolecularCollisions::BackgroundAtmosphere::GetBackgroundLocalNumberDensity(species,x);
+#endif
+        if (maximum[species]<density) maximum[species]=density;
+        if (minimum[species]<0.0 || minimum[species]>density) minimum[species]=density;
+    }
+    return hasParent;
+}
+
+double PIC::MolecularCollisions::BackgroundAtmosphere::GetBackgroundLocalNumberDensity(int BackgroundSpecieNumber,double *x) {
+    double res=0.0;
+#if _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__MTGCM_
+    auto& field=NeutralDensityField(BackgroundSpecieNumber);
+    const auto radius=cDataSetMGITM::RadiusAt(x);
+    res=field.DataValueDefined(radius) ? field.Interpolate(field.CoordinatesAt(x,radius)) : 0.0;
 #elif _MARS_BACKGROUND_ATMOSPHERE_MODEL_ == _MARS_BACKGROUND_ATMOSPHERE_MODEL__FOX_
     switch (BackgroundSpecieNumber) {
         case _O_BACKGROUND_SPEC_ :
