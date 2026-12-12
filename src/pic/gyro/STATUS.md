@@ -79,6 +79,38 @@ that the relative source omits advected charge. This body-free experiment
 leaves wake and surface charge transport, sphere support, and AMR open.
 [Native and three-solver comparison](../../../test_output/gc_pic/native-bounded-comoving.fZC2ilSn/REPORT.md)
 
+### Comoving wind with a fixed refinement patch · 12 December 2026
+
+The body-free 32³ wind was rerun with a central 2:1 patch containing
+32,768 fine cells. The patch is centred on the intended body location.
+At 5 s and both timesteps, AMPS composite nodal kept both species near
+300 km/s, with electron cooling of 10.2–10.6% in the interior and
+20.1–21.4% just inside the patch. The external composite solve gave
+similar electron cooling. Its per-level solve gave 1.9% interior
+electron heating at 0.10 s and 20.2% at 0.05 s. In AMPS the 3-D
+inner-collar magnetic RMS was 0.96–0.97 nT, about 2.5 times the uniform
+value. Peak perturbations reached 3.95–4.05 nT inside the patch, with
+a 1.5 nT guide field. The cold and signed-charge controls passed, as
+did the solve, source-work and field-work checks on all 150 warm AMPS
+advances. The two-level drift estimator is a verification adapter.
+This result covers fixed refinement without a body.
+[Matched results, commands and temperature maps](../../../test_output/gc_pic/lunar-nodal-comoving-amr.CxprBKjr/REPORT.md)
+
+### Refined wind interface attribution · 12 December 2026
+
+On the same 3-D cell centres, the two composite solvers agree within
+2% in fine-side magnetic RMS. The external per-level algorithm gives
+2.13 times its composite RMS at half step. Matching the particle
+slab observer reduces the fine-side ion cooling gap from 8.51 to
+2.48 percentage points at half step. An AMPS test-only level-local
+magnetic gather changes the 1 s RMS by less than 1%. The external
+curl-interface treatment with a limited jump reduces its 5 s RMS
+by 12.6%, with little peak reduction and more electron cooling.
+The proposed AMPS midpoint EMF carries separate field and thermal
+gates before any release.
+[Attribution evidence](../../../test_output/gc_pic/lunar-amr-interface-attribution.ZXYSi5xW/REPORT.md) ·
+[AMR interface improvement proposal](../ecsim/COMPOSITE_NODAL_AMR_INTERFACE_IMPROVEMENT_PROPOSAL.md)
+
 ## Selectable sphere geometry · 11 December 2026
 
 The host Lapenta2017 sphere library supports the default analytic
