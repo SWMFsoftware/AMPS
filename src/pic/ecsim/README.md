@@ -14,6 +14,14 @@ this directory.
 
 The [four full-orbit field methods](#full-orbit-electromagnetic-field-solvers) section gives their discrete variables, operators, particle coupling, solver algorithms and wave verification.
 
+The fixed-hierarchy AMR policy library independently selects conservation of
+particle number on block crossings, MPI delivery of the owner block weights,
+and coarse-side pre-splitting. It runs on the existing physical AMPS octree.
+The fixed-step mover continues to operate on both bounded and supported
+periodic images for the weight transport policy. Pre-splitting currently
+uses the bounded, body-free two-level mesh. [Runtime input and API](SETTINGS.md#fixed-hierarchy-amr-policies) ·
+[AMR policy design and equations](BOUNDARY_AND_AMR_POLICY_DESIGN.md#6-fixed-hierarchy-particle-sampling-and-owner-exchange)
+
 The design review of the guiding-centre (GC) coupling is in
 `src/pic/gyro/GC_ELECTRON_IMPLICIT_PIC_PROPOSAL.md`. That document defines
 the finding labels F1–F14 used below.
@@ -1009,6 +1017,15 @@ at a stationary sphere through a runtime input or the C++ library. The
 admission budget, retained contact charge and Maxwell material coefficient
 serve independent roles. [Runtime settings](SETTINGS.md#spherical-particle-collection-in-full-orbit-ecsim) · [Particle policy and controls](../../../test/srcGCUniformOscillation/FO_SPHERE_PARTICLES.md)
 
+The default `trajectory` geometry uses first contact. The alternative
+`endpoint` geometry uses the centre of the endpoint cell for absorption
+and the particle's endpoint radius for standalone specular reflection.
+Both use the registered sphere and the same mover and particle migration
+path. `reflect` can also be selected with trajectory geometry. The field
+operator remains the selected ECSIM backend. The endpoint option is a
+particle boundary comparison and supplies no surface impact time.
+[Selectable body and AMR policies](BOUNDARY_AND_AMR_POLICY_DESIGN.md)
+
 #### From incoming marker to boundary flux
 
 In the body frame the host Lapenta2017 mover first advances the velocity in
@@ -1025,6 +1042,7 @@ base statistical weight, and $w_p$ is the marker's individual correction.
 | At first contact | When the marker is absorbed | Result |
 |---|---|---|
 | Absorbing surface | Every impact | Remove the marker. This policy allocates no admission budget. |
+| Reflecting surface | Zero collections | Reflect and continue the drift. This policy allocates no admission budget. |
 | Ambipolar, $q>0$ | The pre-impact cell budget satisfies $Q_c<q$ | Add $q$ to $Q_c$ and remove the marker. Equality reflects. |
 | Ambipolar, $q<0$ | $Q_c\geq \lvert q\rvert/2$ | Add $q$ to $Q_c$ and remove the marker. Equality collects. |
 | Ambipolar, $q=0$ | Every impact | Remove the neutral. The cell budget is unchanged. |
@@ -1277,6 +1295,42 @@ field has been published. The native routine also supports options beyond
 this comparison, including other stencil orders, unit conversions and
 boundary rows. [Native stencil assembly](get_stencil.cpp) · [Unit conversions](particle_units.h)
 
+#### Bounded relative-current source
+
+This opt-in source evaluates the midpoint rotation in the native full-orbit
+response using the particle's old magnetic gather. First, scatter plasma
+mass and laboratory momentum to the physical corners with CIC. Form their
+ratio on the owners and smooth that velocity along each axis with binomial
+taps `(1, 2, 1)/4`. Five passes use strides `1, 2, 1, 2, 1`. An empty raw
+node starts at zero velocity. At the physical wall, use the inward partner
+twice. Interior nodes whose second-neighbor sample crosses a wall use the
+application's constant exterior drift. The corner halo only exchanges
+prepared scratch values. Internal block faces are owned on their positive
+side, with terminal corners explicitly owned at the high physical walls.
+
+Let $G$ be the native CIC gather and $D_q$ its charge-weighted transpose
+divided by the current-density row volume. Let $A_p$ be the midpoint
+magnetic rotation above. For the prepared drift $U$, calculate
+$J_{\rm shift}=D_q[A_p G U]$. The motional field $E_m=-U\times B_g/c$
+uses the average of the old physical centre B values incident on each
+electric corner. The source passed to the original native matrix is
+
+$$
+\hat J_{\rm used}=\hat J_{\rm lab}-J_{\rm shift}-M E_m,
+\quad J_{\rm Maxwell}(E^{n+1/2})=\hat J_{\rm used}+M E^{n+1/2}.
+$$
+
+The existing sparse $M$ is contracted with the neighboring motional
+fields before GMRES, including columns on the wall. Prescribed electric
+rows retain their boundary values. The native mover gathers the total
+midpoint E and the same old B time level with the native stencil. For
+uniform $U$ and B, the subtraction reduces exactly to the cloud-in-cell
+charge current carried by $U$. The signed work diagnostic integrates the
+difference between the laboratory and field-visible current on free rows.
+It does not close a whole-domain flux budget. Use the collective startup
+API with the application exterior drift on a standalone uniform bounded
+full-orbit build. [Selection and limits](SETTINGS.md#bounded-relative-current)
+
 ### Compatible edge/face solver
 
 Electric degrees of freedom are oriented line integrals and magnetic
@@ -1494,6 +1548,184 @@ Consequently raw B arrays across representations have different units
 and sample locations. For wave comparisons, first reconstruct a common
 Cartesian observable or compare each raw history to its own discrete
 prediction.
+
+#### Fixed AMR charge diagnostics and the static-field hold
+
+The compatible edge/face charged-cavity control uses the same AMPS leaf
+geometry and hanging traces as the compatible Maxwell tests. The scalar
+potential lives on independent quadratic nodes. Edge and face values are
+oriented electric integrals and magnetic fluxes. With $G$ the vertex-to-edge
+incidence, $C$ the edge-to-face incidence, and $M_E$ and $M_B$ the
+owner-assembled Gram matrices, the initializer solves
+
+$$
+(G^TM_EG)_{ff}\phi_f=4\pi q_f-(G^TM_EG)_{fD}\phi_D,\qquad
+e=-G\phi .
+$$
+
+The right-hand side carries integrated charge moments in the same scalar
+tests as $G$. The input scalar trace fixes the electric tangential trace.
+Full-column $CG=0$ includes the wall columns, and free scalar variation
+has zero prescribed tangential electric trace. This makes the manufactured
+electrostatic field a fixed point of the midpoint Maxwell advance. The
+compact test compares the initializer result with the independently
+integrated gradient of a known continuum potential before advancing.
+
+For prescribed contact, split each supplied straight path at a leaf
+boundary and end it at the contact point. Three-point Gaussian
+integration gives the oriented current impulse $I$ in the electric dual:
+an edge shape is linear along its oriented axis and quadratic along
+each transverse axis. The basis and its adjoint give
+$G^T I=q_{\rm end}-q_{\rm start}$ for the same scalar scatter. With
+Gaussian NORM and $c=1$, the bounded midpoint system on free electric
+rows is taken from
+
+$$
+\bigl(M_E+(\Delta t/2)^2C^TM_BC\bigr)e_m
+=M_Ee^n+(\Delta t/2)C^TM_Bb^n-2\pi I .
+$$
+
+The field ledger measures $\Delta U_{\rm EM}+e_m^TI$ for homogeneous
+PEC. After the imposed impulse, the weak charge determines the
+charge-supported component on the exact compatible space. The control
+compares that component with an initializer driven by the terminal
+charge and measures the remaining quadratic wave energy. Shell runs
+report continuum monopole and dipole differences and angular quadrature
+sensitivity separately. This is a linked edge/face reference on fixed
+AMR. The compatible composite-nodal interface, persistent mixed-mesh
+surface store and nonlinear contact feedback are separate production
+gates. [Implementation](compatible_electrostatics.h) ·
+[Linked cases](../../../test/srcGCCenterHalo/README.md#compatible-charged-cavity-on-the-fixed-amps-hierarchy) ·
+[Verification proposal](CHARGED_SPHERE_AMR_VERIFICATION_PROPOSAL.md)
+
+Let $D=\operatorname{diag}(m_i)$ repeat each electric master volume for
+its three components, and let $V_B$ repeat each leaf volume for its
+three magnetic components. Here $H$ returns the geometric leaf-average
+electric divergence. For a cubic leaf of width $h_\ell$,
+
+$$
+(He)_\ell=\frac{1}{4h_\ell}\sum_{a,d}\operatorname{sgn}(a,d)(Pe)_{\ell a,d}.
+$$
+
+The corner sign in each direction selects outward flux. Each face
+integral is its trilinear corner mean times its area. Geometric
+Gauss's law measures $He-4\pi\rho$ with charge density per physical
+leaf volume. From the integrated Ampère equation
+$D\dot e=cL^TV_B b-4\pi j$ its vacuum derivative is
+$cH D^{-1}L^TV_B b$. This composition vanishes on the uniform periodic
+mesh. It can be nonzero on mixed leaves and at bounded wall rows, so the
+geometric residual is a diagnostic there. The stationary source fit
+and the vacuum advance obey different conditions. [Operator audit](MIXED_MESH_CHARGE_AND_SURFACE_FIELD_PROPOSAL.md)
+
+For a specified electrostatic target $g$, a stationary solution at
+fixed boundary potential requires $Le_*=0$ including its prescribed
+wall lift. With all wall components free, its best possible global
+field error is
+
+$$
+d(g)=\min_{Le=0}\frac{\|e-g\|_D}{\|g\|_D}.
+$$
+
+Setting $T=V_B^{1/2}LD^{-1/2}$, every vector $z=T^Ty$ is perpendicular
+to the mass-scaled null space. Thus
+$|z^TD^{1/2}g|/(\|z\|_2\|g\|_D)$ is a lower-bound witness in exact
+arithmetic. The oracle evaluates it in binary64 and reports the free-wall
+zero field as a feasible upper bound. A tight regional certificate needs
+a feasible primal trial and a dual witness, including rounding and the
+boundary data. The shifted patch has large tangential-dipole
+approximation error even with all wall components free.
+
+The sampled-field hold uses $e^0=g,b^0=0$, Gaussian NORM units and zero
+current. With $s=c\Delta t/2$, it solves
+
+$$
+(D+s^2 L^T V_B L)e_{1/2}=De^n+s L^TV_B b^n,\qquad
+e^{n+1}=2e_{1/2}-e^n,\qquad b^{n+1}=b^n-2sLe_{1/2}.
+$$
+
+The sparse reference applies Jacobi-preconditioned CG to the equivalent
+SPD system $I+s^2T^TT$, then recomputes the residual $r$ on the integrated
+rows. The signed energy discrepancy attributable to $r$ is
+$-2e_{1/2}^Tr/(4\pi)$. The endpoint error in the combined electric and
+magnetic mass norm due to this step's solve is bounded in exact
+arithmetic by $2\|D^{-1/2}r\|_2$. The oracle records the accumulated
+solver-only estimate and the energy ledger. Time discretization and
+field-storage rounding are separate sources of error. Midpoint rotates
+each nonzero singular pair of $T$ by $2\arctan(s\sigma)$ each step.
+Small nonzero $\sigma$ delay changes in the sampled field. Their
+arithmetic time mean tends to the curl-free projection for this
+unforced system even while the instantaneous field oscillates.
+
+To measure excess from AMR, the reference uses the same analytic field,
+physical cube, timestep, and all-free wall closure on the mixed and
+uniform-fine meshes. At each shared physical master it subtracts the
+two electric error vectors component by component. It reports the
+per-component probe RMS and maximum vector magnitude in units of
+$E_{\rm ref}$ across the interface band, fine interior and coarse exterior.
+For body-centred position $x$ and $a=R/2$, use
+$g_0=x/(|x|^2+a^2)^{3/2}$ and
+$g_1=3(p\cdot x)x/(|x|^2+a^2)^{5/2}-p/(|x|^2+a^2)^{3/2}$,
+with unit dipole $p=\hat z$. These are negative gradients of the
+softened monopole and dipole potentials. Their normalizations are
+$E_{\rm ref}=R^{-2}$ and $E_{\rm ref}=R^{-3}$. The shared-master
+comparison gives each selected probe equal weight. Signed maps preserve the location and
+time of the largest paired deviations. The global $D$-norm error of
+each mesh, measured on its own lattice, answers the absolute-error
+question. A similar global peak can coincide with a larger local
+AMR excess later in the hold.
+
+The linked PEC fixture separately advances an exact static field for
+eight steps. Its manufactured initial field is one normalized column
+of $D^{-1}H^T V$ supported on a cell strictly within the uniform portion
+of the hierarchy, where $V$ contains scalar leaf volumes. The signs
+are $-1$ and $+1$ on each pair of opposing corners for the corresponding
+component. The differences and transverse averages commute in that
+uniform region, giving $Le^0=0$. Homogeneous PEC data constrain
+tangential components only. The oracle compares every stored electric
+and magnetic value to the exact stationary solution. Omission and
+reversal of the seed give known discrepancies of one and two source
+amplitudes. This fixture verifies field and wall wiring for a
+representable manufactured charge.
+
+The prescribed-particle companion uses the actual AMPS mover, sphere
+contact callback and particle exchange. In zero applied fields the
+radial path reaches the sphere at $t=\mathrm{gap}/|v|$. With gap $5/128$,
+speed $1/4$ and $\Delta t=1/8$, the arrival is one quarter of the way
+through push two. Each event credits the fixture record with signed
+represented charge $Q=q_s w_s$ and first moment
+$Q(x_{\rm hit}-x_{\rm centre})$ in body coordinates. Live particles are
+counted independently after exchange. The unequal-charge and miss
+controls check both signs and destination geometry on uniform coarse,
+centred mixed and uniform fine. This record is local verification of
+absorption and its charge bookkeeping.
+
+For the same prescribed paths, the diagnostic applies the nodal
+transpose scatter to the launch velocity, $\Delta t\,S_p^T Qv$, where
+$S_p$ includes hanging-node traces. Summing the grid current over
+masters returns $\Delta t\,Qv$ because the weights sum to one.
+The physical charge dipole is the sum of mobile and retained moments.
+For a marker absorbed at fraction $f$ of its push, its dipole changes
+by $f\Delta t\,Qv$. The difference is the untravelled conduction-current
+tail $(1-f)\Delta t\,Qv$, with units of charge times length. The scorer
+checks its direction, amplitude and step by species, using the measured
+dipole change and the analytic radial trajectory as independent checks.
+The Q5a self-consistent, cell-resolved ledger requires a separate run.
+
+Dynamic coupling of real retained charge requires the same integrated
+test moments for bulk and surface values, and a compatible current.
+For a viable weak gradient $G$ with $LG=0$ and homogeneous test traces,
+$-G^TDe=4\pi q$ and the two-push continuity condition is
+$(q_k-q_{k-2})/2=\Delta t\,G^Tj_{1/2}$ after consistent wall and source
+terms. Here $j_{1/2}$ is the integrated current including the plasma
+mass response. A change $\delta j$ contributes
+$\Delta t\,e_{1/2}^T\delta j$ to particle work and requires a matching
+particle or material energy term. The physical surface scatter,
+dynamical coupling and restart remain open. The centred fixture has
+wiring and diagnostic evidence. Charged-surface accuracy requires
+application force and impulse allocations and matched histories through
+the specified duration on the application boundary closure.
+[Run commands](../../../test/srcGCCenterHalo/README.md#mixed-amr-charge-wiring-and-vacuum-hold) ·
+[Evidence and gate status](../../../test/srcFastWave/STATUS.md)
 
 #### Composite-nodal preconditioning
 

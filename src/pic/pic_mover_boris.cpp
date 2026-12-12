@@ -7,6 +7,8 @@
 #endif
 #include "pic_sphere_contact.h"
 #include "ecsim/particle_weight_transport.h"
+#include "ecsim/sphere_endpoint_geometry.h"
+#include "ecsim/sphere_particle_boundary.h"
 #if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
 #include "ecsim/boundary_diagnostics.h"
 #endif
@@ -183,6 +185,47 @@ namespace {
 using SphereBlock=cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>;
 
 namespace WeightTransport=PIC::FieldSolver::Electromagnetic::ECSIM::ParticleWeightTransport;
+namespace BodyPolicy=PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary;
+namespace EndpointGeometry=PIC::FieldSolver::Electromagnetic::ECSIM::SphereEndpointGeometry;
+
+#if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
+bool InteractAtSphereEndpoint(int spec,long ptr,double* endpoint,double* velocity,double dt,
+    cInternalSphericalData* sphere,SphereBlock* startNode,SphereBlock*& newNode,bool* reflected) {
+  newNode=PIC::Mesh::mesh->findTreeNode(endpoint,startNode);
+  if (!newNode) return false;
+  // Pure absorption represents the union of cells whose centres are
+  // inside the sphere. Use the endpoint cell's actual leaf width on
+  // AMR. Looking at the centre requires geometry only, even if the
+  // endpoint block's particle data are on a remote rank.
+  double sample[]{endpoint[0],endpoint[1],endpoint[2]};
+  if (BodyPolicy::Selection()==BodyPolicy::Policy::Absorb) {
+    int i,j,k;
+    if (PIC::Mesh::mesh->FindCellIndex(endpoint,i,j,k,newNode,false)<0)
+      exit(__LINE__,__FILE__,"sphere endpoint: cannot locate the physical endpoint cell");
+    const int index[]{i,j,k},counts[]{_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
+    for (int d=0;d<3;++d)
+      sample[d]=newNode->xmin[d]+(index[d]+.5)*(newNode->xmax[d]-newNode->xmin[d])/counts[d];
+  }
+  if (!EndpointGeometry::Inside(sample,sphere->OriginPosition,sphere->Radius)) return false;
+
+  // This callback receives the endpoint and its own block. There is no
+  // surface contact to use for charge retention or a truncated current.
+  const int result=sphere->ParticleSphereInteraction(spec,ptr,endpoint,velocity,dt,(void*)newNode,(void*)sphere);
+  if (result==_PARTICLE_DELETED_ON_THE_FACE_) {
+    PIC::ParticleBuffer::DeleteParticle(ptr);
+    return true;
+  }
+  if (result!=_PARTICLE_SPECULAR_CONTINUE_ON_SPHERE_ || !reflected ||
+      BodyPolicy::Selection()!=BodyPolicy::Policy::Reflect)
+    exit(__LINE__,__FILE__,"sphere endpoint: disposition inconsistent with selected policy");
+  EndpointGeometry::Reflect(endpoint,velocity,sphere->OriginPosition,sphere->Radius);
+  *reflected=true;
+  newNode=PIC::Mesh::mesh->findTreeNode(endpoint,startNode);
+  if (!WeightTransport::Routable(newNode))
+    exit(__LINE__,__FILE__,"sphere endpoint reflection: endpoint outside allocated exchange layer");
+  return false;
+}
+#endif
 
 bool InteractWithRegisteredSphere(int spec,long ptr,const double* xInit,double* xFinal,double* vFinal,double dt,
     SphereBlock* startNode,SphereBlock*& newNode,bool* reflected) {
@@ -195,6 +238,8 @@ bool InteractWithRegisteredSphere(int spec,long ptr,const double* xInit,double* 
   // collection budget; the eventual survivor can land in a third block.
   auto* sphere=PIC::Mover::GetRegisteredInternalSphere();
   if (sphere) {
+    if (BodyPolicy::Geometry()==BodyPolicy::GeometryModel::Endpoint)
+      return InteractAtSphereEndpoint(spec,ptr,xFinal,vFinal,dt,sphere,startNode,newNode,reflected);
     double contact[3],fraction=0.;
     const auto kind=PIC::SphereContact::FirstContact(xInit ? xInit:xFinal,xFinal,sphere->OriginPosition,
         sphere->Radius,contact,fraction);

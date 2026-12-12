@@ -24,9 +24,16 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent {
 // periodic lattice. Multiplying the finished correction by a local occupancy
 // mask would give it a divergence at the edge of the mask. Only the
 // configured periodic full-orbit host path constructs
-// these scratch fields. See SETTINGS.md for the collective startup examples.
-enum class Mode { Laboratory, LocalSmoothed, ZeroFilled, SupportNormalized, Advective, Solenoidal };
+// these periodic scratch fields.
+//   BoundedRelative   Jhat_lab-Jshift - M E_m on a bounded uniform mesh.
+// It smooths U, with zero raw U at an empty node. It uses no extra smoothing
+// on Jhat. The laboratory particle push still reads the total fields.
+enum class Mode { Laboratory, LocalSmoothed, ZeroFilled, SupportNormalized, Advective, Solenoidal, BoundedRelative };
 void Configure(Mode selection);
+// Collective startup API for BoundedRelative. Supply the exterior reservoir
+// drift in the same length/time units as ParticleBuffer velocities. The
+// application separately specifies the physical electric and particle BCs.
+void ConfigureBoundedRelative(const double exteriorVelocity[3]);
 bool Enabled();
 Mode Selection();
 // Stable names for input/diagnostic receipts. Advective uses the normalized

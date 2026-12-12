@@ -343,8 +343,11 @@ double DistanceSquared(const double* x) {
 }
 
 int CollectAtSphere(int spec,long marker,double* x,double* v,double& dt,void* contactBlock,void* surface) {
-  Check(surface==absorbingBody && std::abs(DistanceSquared(x)-sphereRadius*sphereRadius)<1e-12,
-      "application screen: mover reported contact off the registered surface");
+  namespace Boundary=FS::SphereParticleBoundary;
+  Check(surface==absorbingBody,"application screen: wrong registered sphere");
+  if (Boundary::Geometry()==Boundary::GeometryModel::Trajectory)
+    Check(std::abs(DistanceSquared(x)-sphereRadius*sphereRadius)<1e-12,
+          "application screen: mover reported contact off the registered surface");
   const int s=spec==species[0] ? 0 : 1;
   Check(species[s]==spec,"application screen: unknown collected species");
 #ifdef AMPS_SW1_PURE_ORBIT
@@ -1596,8 +1599,13 @@ void State() {
       const auto unit=FS::Units::ParticleChargeMass(spec);
       const double weight=node->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(particle);
       if (!Continuity::grid.empty()) Continuity::Scatter(PB::GetX(particle),s,weight*unit.qCode,nullptr);
-      if (absorbingBody) Check(DistanceSquared(PB::GetX(particle))>=sphereRadius*sphereRadius,
-          "application screen: surviving marker inside the absorbing sphere");
+      // In the staircase model a point inside the analytic radius can
+      // belong to an exterior cell. The exact-radius invariant applies
+      // to the trajectory model, whose surface has no cell mask.
+      if (absorbingBody && FS::SphereParticleBoundary::Geometry()==
+              FS::SphereParticleBoundary::GeometryModel::Trajectory)
+        Check(DistanceSquared(PB::GetX(particle))>=sphereRadius*sphereRadius,
+              "application screen: surviving marker inside the absorbing sphere");
       Vec velocity{};
       double perpendicular=0;
       if (s==0 && !fullOrbitElectrons) {

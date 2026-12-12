@@ -52,7 +52,7 @@ def main():
     for name,body,error in (
         ("misspelled","relative_permttivity = 1","unknown sphere material key"),
         ("duplicate","relative_permittivity = 2\nrelative_permittivity = 1","duplicate key"),
-        ("unknown-boundary","particle_boundary = specular","particle_boundary must be absorb or ambipolar")):
+        ("unknown-boundary","particle_boundary = specular","particle_boundary must be absorb, ambipolar, or reflect")):
         cases.append((name,HEADER+body+"\n"+FOOTER,error,"",1))
     for name, document, error, policy, ranks in cases:
         work=root/name
@@ -140,14 +140,53 @@ def main():
         try:
             old=options.old_checkpoint.resolve()
             target=root/key
-            run(binary,target,1,4,["--ecsim-resume",old])
+            # The pre-material fixture inherited a 200-column GMRES cap.
+            # Current defaults are hashed differently. Use the actual
+            # historical cap for both trajectories so a material test
+            # changes only the presence of the material block.
+            legacy=root/"historical-solver.in"
+            legacy.write_text("#begin linear_solver: ecsim\nmax_iter_per_call = 200\n#end linear_solver\n")
+            cli=["-i",legacy]
+            whole=root/(key+"-whole")
+            run(binary,whole,1,4,cli)
+            run(binary,target,1,4,cli+["--ecsim-resume",old])
             for kind in ("fields","corners","markers"):
                 compare(read(old.parent,kind,3,1),read(target,kind,3,1),exact=True)
-                compare(read(root/"restart-absorb-whole",kind,4,1),read(target,kind,4,1))
+                compare(read(whole,kind,4,1),read(target,kind,4,1))
             result[key]={"status":"PASS","ranks":1}
         except (ValueError,RuntimeError,AssertionError,OSError,subprocess.TimeoutExpired) as problem:
             result[key]={"status":"FAIL" if isinstance(problem,AssertionError) else "ERROR","reason":str(problem)}
         print(key,result[key],flush=True)
+
+    # Exercise the SW-1 named-case broadcast and the native manifest.
+    # Keep geometry distinct from particle disposition, so the failed
+    # restore changes just the contact algorithm with the same record size.
+    key="restart-endpoint-geometry"
+    try:
+        deck=root/"named-endpoint.in"
+        deck.write_text(named.replace("particle_boundary = absorb\n",
+                                      "particle_boundary = absorb\nparticle_geometry = endpoint\n"))
+        cli=["-i",deck,"-case","requested"]
+        writer=root/(key+"-writer")
+        generation=writer/"pair"
+        log=run(binary,writer,4,3,cli+["--ecsim-checkpoint",generation])
+        records=[json.loads(row[len(TAG):]) for row in log.splitlines() if row.startswith(TAG)]
+        if len(records)!=1 or records[0].get("particle_geometry")!="endpoint":
+            raise AssertionError("named-case MPI broadcast did not select endpoint geometry")
+        whole=root/(key+"-whole")
+        resumed=root/(key+"-resumed")
+        run(binary,whole,4,4,cli)
+        run(binary,resumed,4,4,cli+["--ecsim-resume",generation])
+        for kind in ("fields","corners","markers"):
+            compare(read(writer,kind,3,4),read(resumed,kind,3,4),exact=True)
+            compare(read(whole,kind,4,4),read(resumed,kind,4,4))
+        run(binary,root/(key+"-wrong"),4,4,
+            ["-i",root/"named-unity.in","-case","requested","--ecsim-resume",generation],
+            "ECSIM_RESTART_INCOMPATIBLE_DESCRIPTOR")
+        result[key]={"status":"PASS","ranks":4}
+    except (ValueError,RuntimeError,AssertionError,OSError,subprocess.TimeoutExpired) as problem:
+        result[key]={"status":"FAIL" if isinstance(problem,AssertionError) else "ERROR","reason":str(problem)}
+    print(key,result[key],flush=True)
     (root/"summary.json").write_text(json.dumps(result,indent=2)+"\n")
     return int(any(entry["status"]!="PASS" for entry in result.values()))
 

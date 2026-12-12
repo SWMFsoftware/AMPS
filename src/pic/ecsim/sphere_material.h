@@ -17,6 +17,7 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::SphereMaterial {
 struct Settings {
   double relativePermittivity=1.;
   SphereParticleBoundary::Policy particleBoundary=SphereParticleBoundary::Policy::Absorb;
+  SphereParticleBoundary::GeometryModel particleGeometry=SphereParticleBoundary::GeometryModel::Trajectory;
 };
 Settings ReadInputFile(const std::string& path);
 void Configure(const Settings& settings);

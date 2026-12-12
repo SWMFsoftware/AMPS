@@ -1015,6 +1015,11 @@ std::uint64_t Config(int capIdentity=LinearSolverSettings.EffectiveMaxIterPerCal
     identity=PF::LayoutIdentity({identity,1,Bits(SphereMaterial::RelativePermittivity()),
         static_cast<unsigned>(SphereParticleBoundary::Selection()),static_cast<std::uint64_t>(budget)});
   }
+  // Bind the endpoint option independently. A historical trajectory
+  // checkpoint (including ambipolar admission) preserves its old identity.
+  if (SphereParticleBoundary::Geometry()!=SphereParticleBoundary::GeometryModel::Trajectory)
+    identity=PF::LayoutIdentity({identity,0x53504847454f0001ULL,
+        static_cast<unsigned>(SphereParticleBoundary::Geometry())});
 #if _MESH_DIMENSION_ == 3
   // Equal centre-buffer lengths do not establish the meaning of two
   // doubles. Bind use of the insulating reservoir, schema and OLD/NEW

@@ -1,0 +1,5 @@
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = collective
+particle_population = none
+#end amr

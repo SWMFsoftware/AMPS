@@ -28,7 +28,7 @@ def maximum(m):
     return float(np.abs(m.data).max(initial=0))
 
 
-def read_rows(path):
+def read_rows(path, *, geometry_only=False):
     rows = {k: [] for k in "NLPCI"}
     for line in path.read_text().splitlines():
         kind, *vals = line.split()
@@ -41,7 +41,7 @@ def read_rows(path):
     return (nodes[:, :3].astype(int), nodes[:, 3], leaves,
             matrix("P", (8*len(leaves), len(nodes))),
             matrix("C", (3*len(leaves), 3*len(nodes))),
-            matrix("I", (3*len(nodes), 3)).toarray().reshape(-1,3,3))
+            None if geometry_only else matrix("I", (3*len(nodes), 3)).toarray().reshape(-1,3,3))
 
 
 def basis(points, master):

@@ -191,6 +191,9 @@ Settings ReadInputFile(const std::string& path) {
   int boundary=static_cast<int>(value.particleBoundary);
   MPI_Bcast(&boundary,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   value.particleBoundary=static_cast<SphereParticleBoundary::Policy>(boundary);
+  int geometry=static_cast<int>(value.particleGeometry);
+  MPI_Bcast(&geometry,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  value.particleGeometry=static_cast<SphereParticleBoundary::GeometryModel>(geometry);
   return value;
 }
 
@@ -205,7 +208,7 @@ void Configure(const Settings& settings) {
   if (limits[2]!=0 || limits[0]!=-limits[1])
     exit(__LINE__,__FILE__,"ECSIM_SPHERE_MATERIAL_INVALID_OR_INCONSISTENT_VALUE");
   epsilonRelative=value;
-  SphereParticleBoundary::Select(settings.particleBoundary);
+  SphereParticleBoundary::Select(settings.particleBoundary,settings.particleGeometry);
   configured=true;
 }
 double RelativePermittivity() { return epsilonRelative; }
@@ -227,8 +230,10 @@ void RequireMaxwellSupport() {
     exit(__LINE__,__FILE__,"ECSIM_SPHERE_MATERIAL_UNSUPPORTED_NONUNITY");
   }
   if (!reported && (configured || SolverConfig::Enabled())) {
-    const char* boundary=SphereParticleBoundary::Selection()==SphereParticleBoundary::Policy::Absorb ? "absorb" : "ambipolar";
-    if (!ThisThread) std::printf("ECSIM_SPHERE_MATERIAL_V1 {\"relative_permittivity\":%.17g,\"units\":\"dimensionless\",\"operator\":\"homogeneous-maxwell\",\"particle_boundary\":\"%s\"}\n",epsilonRelative,boundary);
+    const char* geometry=SphereParticleBoundary::Geometry()==SphereParticleBoundary::GeometryModel::Endpoint
+        ? ",\"particle_geometry\":\"endpoint\"" : "";
+    if (!ThisThread) std::printf("ECSIM_SPHERE_MATERIAL_V1 {\"relative_permittivity\":%.17g,\"units\":\"dimensionless\",\"operator\":\"homogeneous-maxwell\",\"particle_boundary\":\"%s\"%s}\n",
+        epsilonRelative,SphereParticleBoundary::PolicyName(),geometry);
     reported=true;
   }
 }

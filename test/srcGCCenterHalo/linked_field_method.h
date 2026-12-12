@@ -1,6 +1,8 @@
 // Runtime file selection on the dedicated full-orbit verification entry
 // point. Read on rank zero before allocating a mesh, then broadcast the
 // resolved method and geometry together.
+#include "ecsim/amr_policy_input.h"
+
 namespace LinkedFieldMethod {
 namespace ECSIM=PIC::FieldSolver::Electromagnetic::ECSIM;
 namespace F=LinkedCochainCrossing;
@@ -15,14 +17,15 @@ struct Options {
 };
 
 Options Read(const char* path) {
-  int wire[4]{1,int(ECSIM::FieldMethod::Native),int(Mesh::Coarse),0};
+  int wire[5]{1,int(ECSIM::FieldMethod::Native),int(Mesh::Coarse),0,0};
+  ECSIM::AMRPolicies::Settings amr;
   if(PIC::ThisThread==0) {
     namespace In=AMPS::Input;
     In::Document document;
     Options settings;
     auto status=In::ParseFile(path,&document);
     if(status.ok()) status=In::RequireOnlyBlocks(document.root,
-                      {"ecsim_method","amr_crossing"},"AMR crossing");
+                      {"ecsim_method","amr_crossing","amr"},"AMR crossing");
     if(status.ok() && !document.root.assignments.empty())
       status=In::ErrorAt(document.root.begin,"AMR crossing settings belong to a named block");
     bool hasMethod=false,hasMesh=false;
@@ -47,6 +50,14 @@ Options Read(const char* path) {
             status=In::ErrorAt(topology->where,"unknown AMR crossing topology",topology->text);
         }
         hasMesh=true;
+      } else if(block.Label()=="amr: ecsim") {
+        status=wire[4] ? In::ErrorAt(block.begin,"duplicate ECSIM AMR policy block") : ECSIM::AMRPolicies::ParseBlock(block,amr);
+        wire[4]=1;
+        // The paired crossing scorer follows the same IDs through every
+        // step. A split would change the reference population. Use the
+        // dedicated population card for this policy instead.
+        if(status.ok() && amr.population!=ECSIM::AMRPolicies::Population::None)
+          status=In::ErrorAt(block.begin,"presplitting requires the AMR population fixture");
       } else status=In::ErrorAt(block.begin,"unknown AMR crossing block label "+block.Label());
     }
     if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
@@ -55,11 +66,15 @@ Options Read(const char* path) {
     wire[2]=int(settings.mesh);
     wire[3]=settings.periodic;
   }
-  MPI_Bcast(wire,4,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,5,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   C::Require(wire[0]!=0,"AMR crossing: invalid runtime input");
   Options result{static_cast<ECSIM::FieldMethod>(wire[1]),static_cast<Mesh>(wire[2]),wire[3]!=0};
   C::Require(result.method!=ECSIM::FieldMethod::Native || result.mesh!=Mesh::Mixed,
              "ECSIM method native requires a uniform crossing mesh");
+  if(wire[4]) {
+    ECSIM::AMRPolicies::BroadcastSettings(amr);
+    ECSIM::AMRPolicies::Configure(amr);
+  }
   return result;
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "centre_charge_shape.h"
+#include "sphere_particle_boundary.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -38,6 +39,8 @@ inline int RequestSlots(int first) {
 }
 inline void Register() {
   Require(!requested,"body charge: duplicate registration");
+  Require(SphereParticleBoundary::Geometry()==SphereParticleBoundary::GeometryModel::Trajectory,
+          "body charge: retained charge requires first-contact trajectory geometry");
   Require(_MESH_DIMENSION_==3 && _PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ &&
           _INTERNAL_BOUNDARY_MODE_==_INTERNAL_BOUNDARY_MODE_ON_,
           "body charge: requires bounded three-dimensional mesh and registered internal sphere");

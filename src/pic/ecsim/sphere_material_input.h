@@ -20,7 +20,14 @@ inline AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& 
     if (item.key=="particle_boundary") {
       if (item.value=="absorb") requested.particleBoundary=SphereParticleBoundary::Policy::Absorb;
       else if (item.value=="ambipolar") requested.particleBoundary=SphereParticleBoundary::Policy::Ambipolar;
-      else return In::ErrorAt(item.where,"particle_boundary must be absorb or ambipolar",item.text);
+      else if (item.value=="reflect") requested.particleBoundary=SphereParticleBoundary::Policy::Reflect;
+      else return In::ErrorAt(item.where,"particle_boundary must be absorb, ambipolar, or reflect",item.text);
+      continue;
+    }
+    if (item.key=="particle_geometry") {
+      if (item.value=="trajectory") requested.particleGeometry=SphereParticleBoundary::GeometryModel::Trajectory;
+      else if (item.value=="endpoint") requested.particleGeometry=SphereParticleBoundary::GeometryModel::Endpoint;
+      else return In::ErrorAt(item.where,"particle_geometry must be trajectory or endpoint",item.text);
       continue;
     }
     if (item.key!="relative_permittivity")
@@ -31,6 +38,9 @@ inline AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& 
     if (!(number>>requested.relativePermittivity) || (number>>extra) || !std::isfinite(requested.relativePermittivity) || requested.relativePermittivity<=0)
       return In::ErrorAt(item.where,"relative_permittivity must be one positive finite dimensionless number",item.text);
   }
+  if (requested.particleGeometry==SphereParticleBoundary::GeometryModel::Endpoint &&
+      requested.particleBoundary==SphereParticleBoundary::Policy::Ambipolar)
+    return In::ErrorAt(block.begin,"endpoint ambipolar needs a separate cell-budget implementation");
   value=requested;
   return In::Status::OK();
 }

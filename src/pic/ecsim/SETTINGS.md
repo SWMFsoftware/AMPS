@@ -24,6 +24,9 @@ AMPS root unless they start with a name from this directory (for example `spatia
 > For moving-plasma results and the scope of each configuration, see section 15 and the
 > [full-orbit current comparison](#measured-sw-1-operating-point).
 
+For the current choice of field discretizations, runtime blocks and supported
+geometries, see [Field solver components and selection](#18-field-solver-components-and-selection).
+
 ## Contents
 
 1. [The model](#1-the-model)
@@ -43,6 +46,7 @@ AMPS root unless they start with a name from this directory (for example `spatia
 15. [Limitations and status](#15-limitations-and-status)
 16. [Checklists and common mistakes](#16-checklists-and-common-mistakes)
 17. [Reference set-ups](#17-reference-set-ups)
+18. [Field solver components and selection](#18-field-solver-components-and-selection)
 
 [Optional full-orbit comoving current](#optional-full-orbit-comoving-current)
 
@@ -59,7 +63,8 @@ AMPS root unless they start with a name from this directory (for example `spatia
 ECSIM solves the θ-implicit Maxwell system for the electric field at t^{n+θ}, using a current and a mass matrix
 deposited from the particles ([README.md](README.md) §1).
 
-**Grid:** E lives on cell corners and B on cell centres (centre-based B is the default and is required for GC).
+**Native grid:** E lives on cell corners and the default B layout uses cell centres. GC requires centre-based B.
+The verification backends use their own field spaces, described in [section 18](#18-field-solver-components-and-selection).
 
 **One time step** (section 9 gives the exact order):
 1. Solve for E^{n+θ} with GMRES.
@@ -151,7 +156,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | Permission for GC with ECSIM | driver: `ECSIM::AllowExperimentalGuidingCenterCoupling`, or environment `AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1` | not allowed |
 | Spatial filter | driver: `ECSIM::SpatialFilter::Configure`; a run-time file only if the driver reads one | `off` |
 
-**Fixed in the code:**
+**Fixed in the native code:**
 
 | Setting | Value |
 |---|---|
@@ -1279,11 +1284,170 @@ both stand-alone and coupled runs.
 **Table tests** (`MakefileTest/Table`): `test/gc-filter-library`, `test/gc-filter-periodic` and
 `test/gc-filter-bounded` build and run the GC filter set-ups; `make test_<name>` from the AMPS root.
 
+## 18. Field solver components and selection
+
+An AMPS run makes three independent choices. The **build deck** enables
+Maxwell's equations and sets the topology, units, mover and mesh. The **field
+method** determines where electric and magnetic degrees of freedom live and
+how Maxwell's equations and the particle response are assembled. **Run
+options** control such pieces as GMRES, filtering, boundary handling and
+particle transport. A `.in` file is read by a particular executable's startup
+code. The presence of a parser or kernel in the tree alone does not expose its
+options to every AMPS application.
+
+### 18.1 Electromagnetic field methods
+
+All four full-orbit methods use electric and magnetic fields coupled to a
+particle current and response. The supported comparison fixtures use the host
+Lapenta2017 midpoint mover. Each spatial method has one electric system across
+its physical mesh. On a mixed mesh the alternative methods impose the coarse–fine
+trace constraints before solving. The electric solve couples leaves on both levels
+and the update advances B from that solution.
+
+| `method` | Unknowns and numerical distinction | Use and current scope |
+|---|---|---|
+| `native` | Cartesian E at AMPS corners and, by default, Cartesian B at cell centres. Corner cloud-in-cell gathering and the corresponding particle deposit produce the current and mass response for the assembled sparse E system. The native advance calls the AMPS linear solver and updates the stored field levels. | Production ECSIM path once the application enables ECSIM. Use for existing full-orbit or FLUID-coupled applications and for the experimental GC+ECSIM species coupling. Periodic and application-defined bounded field conditions are available. The comparison drivers use native on their uniform controls. |
+| `composite-nodal` | Cartesian E at independent master corners, B at each physical leaf centre. Hanging corner values are interpolated from coarse master nodes. The electric gather, curl and transpose scatter use that same trace, and volume-weighted rows combine the field and particle terms. | Host full-orbit verification on periodic uniform and fixed refined meshes and bounded crossing/cavity fixtures. The small bounded absorbing-sphere case exercises particle loss and a field-through mesh. A self-consistent electric response to retained body charge across a refinement interface remains open. |
+| `edge-face` | Oriented E line integrals on half edges and B flux integrals on quarter faces. The discrete gradient, curl and divergence act by incidence, with compatible coarse–fine traces and separate metric operators. Faraday preserves the compatible magnetic divergence. The uniform periodic fixture has 24 independent electric unknowns per physical cell, compared with 3 for nodal. | Host full-orbit verification on periodic uniform and fixed refined meshes and bounded crossing fixtures. Use for compatible flux and interface comparisons. The bounded charged-cavity control also uses this space with independently prescribed charge and current histories. |
+| `whole-edge-reconstructed` | Oriented E integrals on whole edges and B fluxes on whole faces. The reconstructed basis supplies the profiles inside each leaf and preserves the integral curl/flux update. The uniform periodic fixture has 3 electric unknowns per physical cell. The full 3-D solve includes transverse variation. | Host full-orbit verification on periodic uniform meshes and supported fixed planar 2:1 slabs. Use to compare wave accuracy, flux preservation and solve cost at the lower unknown count. Bounded walls, spheres and intersecting refinement planes have no qualified path in this backend. |
+
+The three verification backends keep the field vectors replicated across MPI
+ranks and use owner-local particle work. Their timings describe those
+implementations. The mixed-mesh fixtures use fixed mesh geometry and ownership.
+Periodic refinement also requires congruent refinement of periodic images, which
+the comparison drivers check. General application dispatch, live regridding and
+application restart are separate qualifications for these backends. The reduced
+`whole-edge-reconstructed-slab` option is a transverse-invariant control for the
+nonzero compact periodic slab, with a smaller system than the full 3-D method.
+[Field equations and implementation](README.md#full-orbit-electromagnetic-field-solvers) ·
+[AMR coverage and release gates](AMR_RESOLUTION_CHANGE_CLOSURE.md)
+
+### 18.2 Select the field method in a supported driver
+
+For native application use, enable ECSIM in the build deck and choose the
+ordinary application advance. The relevant build controls are in
+[section 4.5](#45-field-solver-macros-define-in-general). In a verification
+build that reads method input, save the following as `method.in`. Replace
+`composite-nodal` with the required method name from the table. This block
+belongs to the method parser. The separate `field_solver: ecsim` block owns
+spatial filtering.
+
+```text
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+#end ecsim_method
+```
+
+Run each command from a fresh case directory containing `PT/plots`, with
+`AMPS_EXE` set to the absolute path to the executable built for that row.
+The fixed refinement geometry comes from the selected fixture and build deck.
+
+| Build deck under `input/test/` | Invocation after `mkdir -p PT/plots` | Scope |
+|---|---|---|
+| `fast-wave-periodic-methods.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --ecsim-method method.in` | Warm periodic uniform comparison. With no method argument the driver uses native ECSIM. |
+| `fast-wave-analytic.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --analytic-fast-wave method.in 2 128 2 8 2 0 0` | Cold periodic uniform analytic comparison. The seven numeric arguments specify blocks per axis, steps per period, signed amplitude index, advance steps, quadrature sites per axis, tight solve and omitted-field fault. |
+| `fast-wave-analytic-compact.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --analytic-fast-wave-amr method.in compact-slab mixed 128 2 4 1200` | Compact, nonzero periodic slab packet at fixed refinement. The numeric arguments are steps per period, signed amplitude index, steps to advance and GMRES column budget per solve. Use `coarse` or `fine` for native uniform companions. |
+| `gc-coupled-amr-norm.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" -i method.in` | Bounded centre-halo crossing. Accepts `native`, `edge-face` and `composite-nodal`. Add the fixture block below for a mixed mesh with either alternative method. |
+
+Fast wave reads one method block. Several [example inputs](../../../input/test/ecsim-method)
+for the centre-halo driver also include a mesh block. Use only their method
+block when running fast wave. For a bounded centre-halo mixed crossing,
+append the following to the method block. `mesh = coarse` and `mesh = fine`
+make uniform comparisons. To run the separately configured periodic
+centre-halo fixture, use `gc-coupled-amr-periodic-norm.input` and change
+`topology` to `periodic-xyz`.
+
+```text
+#begin amr_crossing: fixture
+  mesh = mixed
+  topology = bounded
+#end amr_crossing
+```
+
+Check `FW_ANALYTIC_RUN` in the analytic log, `FW_AMR_RUN` in the AMR
+history, or `FO_AMR_ECSIM_METHOD` in the centre-halo log for the method that
+actually ran. The [fast-wave test guide](../../../test/srcFastWave/README.md)
+lists the Table targets and records scored for each method. The
+[centre-halo guide](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md#select-a-solver-with-a-runtime-input-file)
+lists the linked crossing configurations and build commands.
+
+### 18.3 Linear solvers and preconditioners
+
+The native solve uses [GMRES iteration and restart settings](#setting-the-gmres-iteration-budget).
+Use `ECSIMMaxIterPerCall` and `ECSIMMaxRestarts` in the build deck or
+`max_iter_per_call` and `max_restarts` within `linear_solver: ecsim` on a
+driver that reads that block. A native restart solves for a correction to
+the accumulated field increment. The production defaults are 30 iterations
+per call and zero additional calls. The native `ECSIM::LinearSolverReport`
+shows the effective settings and original-system residual. Driver-specific
+budgets and tolerances govern the verification backends.
+
+For periodic composite-nodal fast wave, add `preconditioner = volume`
+inside the method block. `volume` scales by inverse master-node volume,
+`vacuum-diagonal` also accounts for the curl term, and `scalar-jacobi` and
+`point-jacobi` use a frozen loaded reference with scalar and $3\times3$
+blocks, respectively. `identity` is the unpreconditioned control. Omission
+or `archived` uses the Fourier inverse in uniform analytic fast wave and
+the volume inverse in the AMR entry. Every arm still solves the same
+particle-loaded equations and checks their original residual. Record
+`FW_NODAL_PC` for the applied arm and its work. For the small bounded
+nodal cavity use `AMPS_CAVITY_PC=volume` (the default), `C-point`, or
+`C-patch` with the matching hierarchy supplied through
+`AMPS_CAVITY_CYCLE_FILE` for either cycle. The bounded cavity uses these
+environment variables. Two weighted point sweeps and the separate Schwarz
+fallback are offline comparison arms. [Preconditioner equations and examples](README.md#composite-nodal-preconditioning)
+
+The reconstructed method accepts `initial_guess = previous` (default) in
+the fast-wave method block. The compact AMR launch also accepts
+`initial_guess = axial-predictor`. This starts from a lifted axial solution
+and still solves and checks the full 3-D rows. Read `RECONSTRUCTED_3D` for
+the axial work, additional full-space iterations and residual. The uniform
+edge/face comparison uses its own fixed Fourier-block preconditioner.
+[Reconstructed method controls](../../../test/srcFastWave/README.md#reconstructed-whole-edges-on-the-compact-periodic-slab)
+
+### 18.4 Native ECSIM extensions and boundary policies
+
+These controls configure the named portions of the update. Use each option
+on its declared topology and mover path and check the effective startup
+receipt. The examples illustrate individual selections.
+
+| Component | Effect and appropriate use | Selection |
+|---|---|---|
+| Species model | Full-orbit tracks $x,v$. GC evolves $X,v_\parallel,\mu$ and contributes its own polarization and magnetization terms to native ECSIM. GC is an experimental species coupling on the native field grid. | Enable `_PIC_GYROKINETIC_MODEL_MODE_`, select GC species in the driver and allow the experimental coupling. See [GC species](#8-guiding-centre-species) and [permission](#103-allowing-the-gc-coupling). |
+| Laboratory and comoving current | Laboratory current is the production default. Comoving current uses a smoothed mass-weighted flow and its motional field in the particle response. The baseline `LocalSmoothed` estimator requires positive plasma mass at every corner and a periodic, uniform, standalone full-orbit mesh. The other estimators are development controls with their own gates. | Set `_PIC_ECSIM_COMOVING_CURRENT_` in the build deck or use the collective `ComovingCurrent::Configure(...)` API before the first solve. See [requirements and modes](#optional-full-orbit-comoving-current). |
+| Matched spatial filter | `full-periodic` wraps all filter directions. `flat-seam` cuts filter links across one seam of a periodic mesh. `bounded-body` uses a bounded uniform static-Dirichlet box with an optional stationary sphere. In the supported mixed GC/full-orbit build, the gather and current scatter are paired and the filter participates in the electric operator. | `field_solver: ecsim` with `filter = off`, `full-periodic`, `flat-seam`, or `bounded-body`. Add `seam_axis` for `flat-seam`. Use SW-1 `-i FILE` or the collective `SpatialFilter::Configure` API. See [build constraints and startup order](#102-spatial-filter). |
+| Magnetic diffusion | Adds an EMF inside Faraday's curl. Lagged constant/minmod reconstructions use old B. Midpoint constant diffusion enters the electric solve. Use the supported uniform periodic full-orbit development build to measure front smoothing and wave damping. Default is off. | Call `MagneticDiffusion::ConfigureFromFile` in the driver or use the typed API. The standalone `magnetic_diffusion` block accepts `time`, `space` and `fixed_speed_over_c`. See [supported combinations and example](#runtime-reconstruction-file-and-typed-startup-api). |
+| Outer field and particle boundaries | Periodicity is selected in the build and governs the whole box. Native bounded drivers configure field faces and field callbacks separately from particle exits and injection. Bounded alternative-method fixtures use their own wall rows and lifts. | Use `_PIC_BC__PERIODIC_MODE_` for topology, and `DomainBC`, `ECSIM::set*_BC` and the particle boundary machinery for a native bounded case. See [field faces](#75-field-boundary-conditions-bounded-domain) and [particle exits](#78-particle-exits-at-the-domain-boundary). |
+| Internal sphere | The particle callback handles absorption, reflection or local charge-limited ambipolar collection. The full-orbit material-policy path supports analytic trajectory contact and its endpoint alternatives. The field-through mesh uses homogeneous Maxwell coefficients with `relative_permittivity = 1`. | In the bounded full-orbit SW-1 driver use `-i FILE` with `material: sphere`, or register the geometry and configure the policy through the API. See [particle geometry, policies and restrictions](#spherical-particle-collection-in-full-orbit-ecsim). |
+| Fixed-hierarchy AMR particle transport | Conservative transport preserves represented particle number when the base weight changes across blocks. `collective` and `neighbors` choose how owner weights arrive. `interface-presplit` adds samples on the supported bounded body-free fixture. These choices affect particle bookkeeping or sampling. Mesh construction determines where refinement occurs. | Use `amr: ecsim` with `weight_transport`, `weight_exchange` and `particle_population` in a supported driver, or call `AMRPolicies::ConfigureFromFile`. See [settings and restrictions](#fixed-hierarchy-amr-policies). |
+| Charge and Gauss controls | The native FLUID correction, experimental full-orbit particle relocation, and periodic projection diagnostics are separate operations. The constrained relocation changes particle positions and has bounded/uniform and periodic test configurations. Per-cell continuity and prescribed-trajectory ledgers measure the error of a selected update. | Use `#DIVE` in coupled mode, or `GaussCorrection::Configure(...)` in the dedicated full-orbit experiments. The face-cloud verification has its own `--fo-charge-cloud` selection. See [coupled mode](#13-coupled-operation-fluid-coupler), [relocation](#time-evolved-constrained-charge-correction) and [charge transport](#selecting-the-full-orbit-charge-transport-experiment). |
+
+### 18.5 Charged-sphere and S1 verification paths
+
+The bounded `gc-coupled-amr-norm` executable also accepts
+`--linked-charge-cavity-uniform`, `--linked-charge-cavity-amr`,
+`--linked-charge-shell-uniform`, and `--linked-charge-shell-amr`. These
+flags run the compatible edge/face reference with a prescribed source.
+It solves a Dirichlet potential problem on the selected mesh, scatters a
+specified impact path to its contact point, and checks retained weak charge
+and field work. The shell variants measure the monopole and dipole fields
+from prescribed surface charge. Live contact-time feedback, a persistent
+mixed-mesh charge source in composite nodal, and a charged composite-nodal
+restart remain open. The bounded composite-nodal `--nodal-cavity-central`
+with `AMPS_CAVITY_BODY=absorb` exercises a separate particle-loss fixture.
+[Launches and checks](../../../test/srcGCCenterHalo/README.md#compatible-charged-cavity-on-the-fixed-amps-hierarchy) ·
+[Charged-sphere verification status](CHARGED_SPHERE_AMR_VERIFICATION_PROPOSAL.md)
+
+S1 is a paused research prototype with its own trajectory-current and
+particle-work pairing. There is no supported application `.in` selection
+for S1. Its development state is preserved in the [S1 handoff](../../../S1/handoff.md).
+
 ## Optional full-orbit comoving current
 
 The Maxwell current and the species mover are independent selections. For the experimental
 full-orbit comoving current, keep `MoverIntegratorMode=Lapenta2017`. To make this current the
-executable's default, put the following in the AMPS build input, reconfigure and rebuild.
+executable's default on a periodic mesh, put the following in the AMPS build input,
+reconfigure and rebuild.
 The default in `picGlobal.dfn` is `_PIC_MODE_OFF_` (laboratory current).
 
 ```text
@@ -1321,7 +1485,42 @@ command. The driver uses `AMPS_SCREEN_FULL_ORBIT=1` to select the movers and
 driver. The `filter =` key in a runtime `.in` file selects the separate particle–field filter
 in section 10.2. [Regression command and input](../../../test/srcGCUniformOscillation/README.md#full-orbit-comoving-current-regression)
 
-### Current used by the solve
+### Bounded relative current
+
+On a standalone uniform 3-D nonperiodic full-orbit build, select the bounded
+relative current through the collective startup API before the first solve.
+The prescribed exterior velocity uses the same length and time units as the
+particle buffer. The application sets the electric boundary fields and the
+particle reservoir separately. The API also enables bounded owner publication
+for the electric field. There is no automatic reservoir velocity inferred
+from the application input.
+
+```cpp
+#include "ecsim/comoving_current.h"
+namespace Current = PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent;
+const double exteriorVelocity[3] = {-0.1, 0.0, 0.0}; // example in NORM
+Current::ConfigureBoundedRelative(exteriorVelocity);
+```
+
+The run receipt is `ECSIM_BOUNDED_RELATIVE_CURRENT`. This arm uses the
+native mass matrix and the ordinary laboratory-frame Lapenta2017 force.
+It subtracts the rotated drift deposit and `M E_m` from the explicit
+Maxwell source. It uses the same five bulk-velocity smoothing passes as
+the periodic option. A wall endpoint uses the inward neighbor in both
+taps. A stencil reaching outside from an interior point reads the
+specified reservoir drift. An empty corner gives zero raw velocity
+before smoothing. The bounded arm does not apply the extra peculiar-current
+smoothing used by periodic `LocalSmoothed`.
+
+Use centre B, a single global timestep, `theta=0.5`, zero grad-div blend and
+GC, coupling, spatial filtering, Gauss corrections and magnetic diffusion
+off. Internal surfaces, cut cells, AMR and standalone checkpoint/restart
+are outside this mode's supported scope. The source omits the resolved
+advected current for a uniformly drifting charged perturbation. Use the
+work receipt as a signed source diagnostic and qualify charge transport
+separately before using the mode in a wake. [Implementation](comoving_current.cpp)
+
+### Current used by the periodic solve
 
 At the deposited particle positions, scatter represented mass and momentum with CIC,
 sum over periodic copies and ranks, and form the nodal plasma velocity. Smooth this
@@ -1844,19 +2043,20 @@ remain separate work.
 ### Spherical particle collection in full-orbit ECSIM
 
 A bounded SW-1 full-orbit application reads the following block with
-`-i FILE`. Use `particle_boundary = absorb` for ordinary collection or
-`particle_boundary = ambipolar` for local charge-limited collection. An
-application that omits the new option keeps its existing impact callback.
+`-i FILE`. Use `particle_boundary = absorb` for ordinary collection,
+`ambipolar` for local charge-limited collection or `reflect` for
+specular reflection. `particle_geometry` defaults to `trajectory`.
 The example files select the policy explicitly. [Absorption input](../../../test/srcGCUniformOscillation/sphere/absorb.in) · [Ambipolar input](../../../test/srcGCUniformOscillation/sphere/ambipolar.in)
 
 ```text
 #begin material: sphere
   particle_boundary = ambipolar
+  particle_geometry = trajectory
   relative_permittivity = 1
 #end material
 ```
 
-The particle policy uses the actual first intersection of a marker's drift
+The trajectory geometry uses the first intersection of a marker's drift
 segment with the stationary sphere. Absorption deletes the incident marker.
 In ambipolar mode each Cartesian contact cell stores the net signed charge
 $Q_c$ it previously admitted. Let $q$ be the signed represented charge of the
@@ -1869,6 +2069,19 @@ can change. Two simultaneous arrivals can have order-dependent outcomes;
 MPI updates a shared cell in one serialized decision. The threshold depends
 on marker weight, so flux comparisons require a marker-weight refinement.
 [Implementation, scope, API, restart and linked commands](../../../test/srcGCUniformOscillation/FO_SPHERE_PARTICLES.md)
+
+Set `particle_geometry = endpoint` to test endpoint-based absorption
+or reflection on the bounded host Lapenta2017 path. For `absorb`, the
+mover checks whether the endpoint's **cell centre** lies inside the
+sphere. A particle can enter the analytic sphere and survive if its
+endpoint cell belongs to the exterior staircase. For `reflect`, the
+test uses the endpoint's radius and mirrors an interior endpoint
+radially, reversing any inward component of velocity. The two reflection
+geometries give different final positions and normals on oblique paths.
+Endpoint ambipolar admission and endpoint retained-charge storage need
+their own contracts. Input or store registration refuses those combinations.
+The geometry setting participates in checkpoint compatibility.
+[Policy design and scope](BOUNDARY_AND_AMR_POLICY_DESIGN.md)
 
 The current field solver uses homogeneous Maxwell coefficients, with
 dimensionless relative permittivity 1. A finite positive contrast in the input
@@ -2056,3 +2269,49 @@ mpiexec -n 4 "$amps" --fo-charge-cloud sphere relocate-box "$packet" 128 trace "
 The bounded direction solves a constrained charge-density fit on the state after the physical push and exchange. A marker displacement $d_p$ induces the first-order change $J_{ip}d_p=(q_p/V)\nabla S_i(x_p)\cdot d_p$ in the centre-CIC deposit. Here $q_p$ is the represented charge, $V$ is cell volume and $d_p$ has solver length units. The original request is fitted using owner-local particle coordinates. Each component is bounded by $h_d/64$ on this card. Markers whose displacement box approaches excluded support can have narrower admissible intervals. The algorithm minimizes the residual within these intervals with a row-space solve and componentwise projection. It can move several eligible particles to satisfy a request that a single capped, unconstrained displacement misses.
 
 Admission still tests the original linear request and the actual nonlinear charge re-deposit, geometry, predicted and observed residual reduction, and the post-commit exchange. The corrected positions change where the next physical particle push starts. `FO_GAUSS_BOX` reports the upper and lower bounds and the sparse-row contribution at each direction evaluation. `full-cap-linear-refusal` certifies a linear obstruction even under the full displacement cap. `inner-box-linear-refusal` applies to this direction's narrower allowed intervals. A work-limit or invalid numerical certificate stops the qualification run. The efficacy score also requires at least 32 genuine requests in 128 events, at least half admitted and usable common exposure before depletion or wall loss. This setting is experimental. [Implementation](gauss_box_direction.h) · [Pilot and scope](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)
+## Fixed-hierarchy AMR policies
+
+The `amr: ecsim` runtime block selects particle weight handling, delivery of
+owner weights and coarse-side pre-splitting independently of the electric
+field solver and boundary choices.
+
+```ini
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = interface-presplit
+base_particles_per_cell = 1
+collar_cells = 2
+#end amr
+```
+
+| Key | Values and effect |
+|---|---|
+| `weight_transport` | `build-default` retains the configured AMPS choice. `legacy` selects the original mover bookkeeping. `conservative` converts the individual correction once when a marker changes blocks and the species bases differ. |
+| `weight_exchange` | `collective` uses the existing owner-weight exchange and is the default. `neighbors` sends the same owner weights through cached peer requests and requires conservative transport. The communication changes, while the physical number used in the push and deposit is identical. |
+| `particle_population` | `none` is the default. `interface-presplit` adds spatial samples in coarse cells within the declared collar of a fine leaf. Requires conservative transport. |
+| `base_particles_per_cell` | Positive nominal marker count per cell **per species**. Required for pre-splitting. A 2:1 coarse collar cell targets eight times this count. Use the nominal loading of the application. The value `1` is for the small verification case. |
+| `collar_cells` | Width of the coarse-side search in coarse cells in each Cartesian direction. `1` and `2` are supported. The default is `2`. Valid only with pre-splitting. |
+
+The SW-1 parser accepts this block alongside existing options in a runtime
+`-i` document or a named case. An application that uses a dedicated AMR
+policy file calls `AMRPolicies::ConfigureFromFile(path)` collectively after
+MPI initialization and before the first mover sweep. An application with
+its own runtime input registry can call `AMRPolicies::ParseBlock`, publish
+the result with `BroadcastSettings`, then call `Configure` before the sweep.
+These controls do not change anything in the compile-time `.input` deck.
+Check `ECSIM_AMR_POLICY_V1` in stdout for the effective choices. With
+pre-splitting, `ECSIM_AMR_PRESPLIT_V1` reports added samples per step and
+their total. [Runtime parser and API](amr_policy_input.h)
+
+The population option currently supports bounded, body-free, fixed two-level
+meshes in the 3D host MPI, single-global-step, full-orbit configuration with
+the Lapenta2017 mover and individual species-local weights. Existing
+tracker tags, custom per-marker data, internal boundaries and simultaneous
+charge relocation or resampling require separate qualification. The policy
+refuses an unsupported configuration. Presplitting runs at the end of the
+push and owner exchange and before particles contribute to the next field
+response. It changes the number and location of samples. Its conservative
+weight split preserves represented charge, momentum and kinetic energy.
+It makes no claim about trapped and escaping populations, long-time numerical
+heating or performance. [Numerical derivation and remaining gates](BOUNDARY_AND_AMR_POLICY_DESIGN.md#6-fixed-hierarchy-particle-sampling-and-owner-exchange)

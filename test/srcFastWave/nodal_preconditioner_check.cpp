@@ -10,27 +10,35 @@
 #include "nodal_point_preconditioner.h"
 
 int main(int argc,char** argv) {
-  if(argc<3 || argc>4) return 2;
-  const std::string patch=argc==4 ? argv[3] : "central";
-  if(patch!="central" && patch!="wall" && patch!="uniform") return 2;
+  if(argc<3 || argc>5) return 2;
+  const std::string patch=argc>=4 ? argv[3] : "central";
+  const bool chargeStudy=argc==5 && std::string_view(argv[4])=="--charge-study";
+  if(argc==5 && !chargeStudy) return 2;
+  if(patch!="central" && patch!="wall" && patch!="uniform" &&
+     !(chargeStudy && (patch=="shifted" || patch=="fine"))) return 2;
   const int n=std::stoi(argv[1]);
   if(n<4 || n%4) return 2;
   namespace N=NodalStudy::N;
   std::vector<N::Leaf> leaves;
   const double tick=16./n;
-  for(int x=-n;x<n;x+=2) for(int y=-n;y<n;y+=2) for(int z=-n;z<n;z+=2) {
-    const int xlo=patch=="wall" ? -n : -n/2;
-    if(patch!="uniform" && x>=xlo && x<xlo+n && y>=-n/2 && y<n/2 && z>=-n/2 && z<n/2) {
+  const int width=patch=="fine" ? 1 : 2;
+  for(int x=-n;x<n;x+=width) for(int y=-n;y<n;y+=width) for(int z=-n;z<n;z+=width) {
+    const int xlo=patch=="wall" ? -n : patch=="shifted" ? 0 : -n/2;
+    const int xhi=patch=="wall" ? 0 : n/2;
+    if(width==2 && patch!="uniform" && x>=xlo && x<xhi && y>=-n/2 && y<n/2 && z>=-n/2 && z<n/2) {
       for(int i=0;i<2;++i) for(int j=0;j<2;++j) for(int k=0;k<2;++k)
         leaves.push_back({{x+i,y+j,z+k},1});
-    } else leaves.push_back({{x,y,z},2});
+    } else leaves.push_back({{x,y,z},width});
   }
-  const N::Operator mesh(leaves,tick,2);
+  const N::Operator mesh(leaves,tick,width);
   // An affine field must reproduce its value at the actual geometric
   // node even on wall edges, corners and the wall/AMR intersection.
   // Also evaluate a smooth nonlinear field against the Taylor remainder,
   // which includes the absolute weights of a one-sided extrapolation.
-  const auto rows=mesh.AffineMagneticProjection(leaves,{});
+  // The charge/hold oracle reads geometry alone. It uses the same
+  // production traces and integrated nodal volumes as the existing
+  // bounded preconditioner fixture, with no magnetic gather or plasma.
+  const auto rows=chargeStudy ? std::vector<N::Row>{} : mesh.AffineMagneticProjection(leaves,{});
   double moment=0.,worst=0.,maxL1=0.;
   for(std::size_t i=0;i<rows.size();++i) {
     N::Vector first{};
@@ -67,6 +75,10 @@ int main(int argc,char** argv) {
       out<<"P "<<8*l+c<<' '<<i<<' '<<w<<'\n';
     for(int d=0;d<3;++d) for(auto [i,w]:mesh.CurlRows(l)[d])
       if(w!=0.) out<<"C "<<3*l+d<<' '<<i<<' '<<w<<'\n';
+  }
+  if(chargeStudy) {
+    out.close();
+    return out ? 0 : 2;
   }
   // Compare the local factors to independently assembled principal blocks.
   // Use a non-axis-aligned SPD tensor to exercise all cross components.

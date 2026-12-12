@@ -27,11 +27,16 @@
 // collection model. See the equations in Admits and the linked tests in
 // test/srcGCUniformOscillation/FO_SPHERE_PARTICLES.md.
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary {
-enum class Policy { Absorb, Ambipolar };
+enum class Policy { Absorb, Ambipolar, Reflect };
+// Trajectory is the existing first-contact geometry. Endpoint combines a
+// centre-selected absorbing cell with a radial endpoint for reflection.
+enum class GeometryModel { Trajectory, Endpoint };
 Policy Selection();
+GeometryModel Geometry();
+const char* PolicyName();
 int BudgetOffset(); // byte offset of the serialized owner charge, or -1
 double PublishedBaseWeight(void* block,int species); // during an ambipolar sweep, 0 if unavailable
-void Select(Policy);
+void Select(Policy,GeometryModel geometry=GeometryModel::Trajectory);
 void BeginSweep();  // collective, after the fields and before physical pushes
 void EndSweep();    // collective, once every launch rank has finished pushing
 // Call at the first geometric contact while the incoming marker still exists.

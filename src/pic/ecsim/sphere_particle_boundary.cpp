@@ -17,6 +17,7 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary {
 namespace {
 using Block=cTreeNodeAMR<Mesh::cDataBlockAMR>;
 Policy selected=Policy::Absorb;
+GeometryModel geometryModel=GeometryModel::Trajectory;
 bool configured=false,initialized=false,inSweep=false;
 int offset=-1;
 long meshGeneration=-1;
@@ -123,20 +124,53 @@ void Transfer(bool put,int owner,int address,double* value,int count) {
 } // namespace
 
 Policy Selection(){ return selected; }
+GeometryModel Geometry(){ return geometryModel; }
+const char* PolicyName() {
+  switch (selected) {
+  case Policy::Absorb: return "absorb";
+  case Policy::Ambipolar: return "ambipolar";
+  case Policy::Reflect: return "reflect";
+  }
+  return "invalid";
+}
 int BudgetOffset(){return offset;}
 double PublishedBaseWeight(void* block,int species) {
   return ParticleWeightTransport::PublishedBase(static_cast<Block*>(block),species);
 }
-void Select(Policy policy) {
-  int mode=static_cast<int>(policy),low=mode,high=mode;
-  MPI_Allreduce(MPI_IN_PLACE,&low,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
-  MPI_Allreduce(MPI_IN_PLACE,&high,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  Require(low==high && (policy==Policy::Absorb || policy==Policy::Ambipolar),
+void Select(Policy policy,GeometryModel geometry) {
+  int low[]{static_cast<int>(policy),static_cast<int>(geometry)};
+  int high[]{low[0],low[1]};
+  MPI_Allreduce(MPI_IN_PLACE,low,2,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,high,2,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Require(std::equal(low,low+2,high) &&
+          (policy==Policy::Absorb || policy==Policy::Ambipolar || policy==Policy::Reflect) &&
+          (geometry==GeometryModel::Trajectory || geometry==GeometryModel::Endpoint),
           "sphere particle boundary: inconsistent or invalid selection");
-  Require(!configured || policy==selected,"sphere particle boundary: conflicting startup selection");
+  Require(geometry==GeometryModel::Trajectory || policy!=Policy::Ambipolar,
+          "sphere particle boundary: endpoint ambipolar needs a separate cell-budget implementation");
+  Require(!configured || (policy==selected && geometry==geometryModel),
+          "sphere particle boundary: conflicting startup selection");
   if(configured) return;
-  selected=policy;configured=true;
-  if(policy==Policy::Absorb) return;
+  if (policy==Policy::Reflect || geometry==GeometryModel::Endpoint) {
+    Require(_MESH_DIMENSION_==3 && _CUDA_MODE_==_OFF_ &&
+            _INTERNAL_BOUNDARY_MODE_==_INTERNAL_BOUNDARY_MODE_ON_ &&
+            _PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_ &&
+            _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_OFF_ &&
+            _PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__OFF_,
+            "sphere particle boundary: alternative geometry or reflection requires bounded 3D host Lapenta2017");
+#if _TARGET_ID_(_TARGET_) != _TARGET_NONE__ID_
+    Require(false,"sphere particle boundary: alternative geometry or reflection requires the registered sphere path");
+#endif
+    Mover::RequireECSIMFullOrbitMover();
+#if _MESH_DIMENSION_ == 3
+    Require(geometry==GeometryModel::Trajectory || !InsulatingBodyCharge::Enabled(),
+            "sphere particle boundary: endpoint geometry does not supply a surface contact for retained charge");
+#endif
+  }
+  selected=policy;
+  geometryModel=geometry;
+  configured=true;
+  if(policy!=Policy::Ambipolar) return;
   // MPI calls during contacts require the host mover on its MPI thread.
   // The unrestricted absorption callback is independent of this MPI path.
   Require(_MESH_DIMENSION_==3 && _CUDA_MODE_==_OFF_ && _COMPILATION_MODE_==_COMPILATION_MODE__MPI_ &&
@@ -153,7 +187,7 @@ void Select(Policy policy) {
 
 void BeginSweep() {
 #if _MESH_DIMENSION_ == 3
-  if(selected==Policy::Absorb) return;
+  if(selected!=Policy::Ambipolar) return;
   Require(!inSweep,"sphere particle boundary: duplicate physical sweep");
   if(!initialized) Initialize();
   Require(meshGeneration==Mesh::mesh->nMeshModificationCounter,"sphere particle boundary: remapping a live admission budget is unsupported");
@@ -179,6 +213,7 @@ void BeginSweep() {
 }
 bool AbsorbContact(int species,long marker,double* contact,void* contactBlock) {
   if(selected==Policy::Absorb) return true;
+  if(selected==Policy::Reflect) return false;
 #if _MESH_DIMENSION_ == 3
   Require(inSweep && species>=0 && species<nTotalSpecies,"sphere particle boundary: impact outside active sweep");
   const double particleCharge=Units::ParticleChargeMass(species).qGaussian;
@@ -242,7 +277,7 @@ int Interaction(int species,long marker,double* contact,double*,double&,void* co
 }
 void EndSweep() {
 #if _MESH_DIMENSION_ == 3
-  if(selected==Policy::Absorb) return;
+  if(selected!=Policy::Ambipolar) return;
   Require(inSweep,"sphere particle boundary: end without physical sweep");
   if(nTotalThreads>1) {
     MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);

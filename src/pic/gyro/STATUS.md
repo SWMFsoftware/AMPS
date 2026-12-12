@@ -15,6 +15,123 @@ Phase 2 started from `6f3fb72` using [the reviewed design](PHASE2_DESIGN.md) and
 | WI-7, injection | Standalone sampler, routing matrix and static linked pilot PASS | GCV-18 routing and D36 passed 19/19 with a D37 restart. Sixteen linked NORM runs tested the sampled static reservoir. The (a)/(a′) statistical power, integration enclosure and confirmation remain open. [The derivation](PHASE2_DERIVATIONS.md#g-2c-discrete-polarization-displacement-and-inlet-limits) shows the missing polarization flux in a driven counterexample. |
 | WI-8, surface and field boundary diagnostics | Prescribed loss and callback checks PASS | The push ledger passed 20 SI and NORM hit/miss controls. The inlet pre-step ledger passed a separate local hit and miss with distinct B time levels. The callback report matched 64 production records. GCV-23 still needs its coupled fixtures. |
 
+## Bounded three-dimensional wind comparison · 12 December 2026
+
+The exploratory comparison completed 21 four-rank runs, including five
+native full-orbit AMPS runs and an external fixed-AMR sphere run. In the
+32³ body-free AMPS case the imposed 300 km/s wind slowed to about 141 km/s
+in 5 s. Halving the step left that result essentially unchanged. All 300
+AMPS field solves met the `1e-10` relative residual limit. The external
+laboratory-frame case also slowed and heated, while its comoving-only
+control kept both species within 0.5 km/s of 300 km/s on the fine grid.
+AMPS bounded comoving operation, production particle inflow qualification,
+and the matched fixed-AMR sphere remain open. The comparison used numerical
+inputs and did not score lunar observations.
+[Configuration, runs and results](../../../test_output/gc_pic/lunar-solver-comparison.WRPZ6JaT/REPORT.md)
+
+### Composite-nodal follow-up · 12 December 2026
+
+The bounded comparison now exercises the linked composite-nodal advance
+through `PIC::TimeStep`, with the same production mover and particle
+callbacks. Cold uniform and fixed-AMR controls kept the motional fields
+and drift to round-off. In the 32³ warm body-free case at 5 s, composite
+nodal kept electron and ion wind speeds at 234.5 and 235.3 km/s, compared
+with 141.5 and 140.7 km/s for native ECSIM from the same launch. At half
+the timestep the composite-nodal speeds were 234.2 and 234.9 km/s. Species
+heating persists. The 2:1 central patch completed the warm wind and
+absorbing-sphere runs. The largest magnetic perturbation was in the same
+fine cell next to the refinement interface in both cases. All 402 nodal
+advances passed the residual, field-work and mover-sample checks. This
+numerical fixture uses a test inlet and has no retained-charge field response.
+[Composite-nodal campaign](../../../test_output/gc_pic/lunar-nodal-comparison.m8e2tqhU/REPORT.md)
+
+### Composite-nodal comoving comparison · 12 December 2026
+
+In the bounded body-free 32³ wind, the experimental relative-current
+source retained 299.62 and 299.97 km/s for electrons and ions at 5 s.
+The matched external comoving run gave 299.56 and 299.81 km/s. At half
+step the largest code-to-code speed difference was 1.16 km/s. Electron
+and ion temperatures decreased by 7.43% and 1.68% from the measured
+AMPS launch, within 0.54 percentage points of the external result.
+All 153 linked AMPS comoving updates passed the residual, work and
+mover-sample checks. The signed cold controls measured the advected
+charge current omitted by this source law. This test concerns the
+uniform upstream wind. Charge transport in a depleted wake, the
+fixed-AMR and sphere configurations remain open.
+[Comoving comparison](../../../test_output/gc_pic/lunar-nodal-comoving.1G443kym/REPORT.md)
+
+### Native bounded relative-current comparison · 12 December 2026
+
+Native ECSIM now has an opt-in relative-current startup API for a uniform
+bounded full-orbit box. The four cold and signed-charge checks passed on
+one and four ranks. The internal-surface guard refused the sphere control.
+Both 32³ warm runs finished at 5 s, with all 150 field solves below the
+`1e-10` relative residual gate. At 0.10 s, the electron and ion speeds were
+299.04 and 299.49 km/s. The matched composite-nodal and external runs
+kept similar speeds. Native electron and ion temperatures rose by 3.16%
+and 0.63%, falling to 1.56% and 0.49% at half step. Both comparison codes
+cooled slightly from their measured launches. The native laboratory and
+composite-nodal replays matched their earlier snapshots byte for byte.
+The periodic comoving pair used identical GMRES iteration counts and
+matched E and B to 6.18e-18 and 6.08e-18 in code units, respectively.
+The periodic field and particle hashes differed. The signed checks verify
+that the relative source omits advected charge. This body-free experiment
+leaves wake and surface charge transport, sphere support, and AMR open.
+[Native and three-solver comparison](../../../test_output/gc_pic/native-bounded-comoving.fZC2ilSn/REPORT.md)
+
+## Selectable sphere geometry · 11 December 2026
+
+The host Lapenta2017 sphere library supports the default analytic
+trajectory intersection and the opt-in endpoint geometry. Absorption
+in the endpoint model uses the endpoint cell centre. Standalone
+reflection is available with either geometry. The input reader and
+checkpoint identity carry the geometry selection. The linked test
+matrix scored 25 PASS on one and four ranks, including the refusal of
+endpoint ambipolar admission. The largest error in the independent
+survivor-state comparison was `1.78e-15` in code units. The existing
+loaded-sphere field history matched the prior build byte for byte.
+All 25 bounded material and restart controls passed, including the
+named endpoint setting on four ranks and the legacy trajectory
+checkpoint with its original GMRES cap.
+The staged charge budget, body field constraints, surface moment
+scaling, trajectory-current coupling and AMR Gauss variants have
+separate designs. [Policy design](../ecsim/BOUNDARY_AND_AMR_POLICY_DESIGN.md) ·
+[Build and test results](../../../test_output/gc_pic/sphere-geometry.5NfcqJkM/REPORT.md)
+
+## Runtime fixed-hierarchy AMR policies · 11 December 2026
+
+The `amr: ecsim` input library selects legacy or conservative marker weights,
+collective or cached neighbor publication, and opt-in coarse-side spatial
+pre-splitting. Omission retains the compiled AMPS behavior. The mixed-mesh
+population fixture selected three coarse cells and added `3, 6, 12, 0`
+markers with either one or four MPI ranks. Weight, momentum, kinetic energy
+and the tested local CIC weights closed exactly in this dyadic fixture.
+The four-rank crossing exercised 14 interrank transfers with zero marker
+charge change. Collective and neighbor delivery matched byte for byte there
+and in the loaded composite-nodal run. The omitted-policy mover regression
+and the explicit legacy SW-1 comparison also matched byte for byte. All 25
+SW-1 sphere/restart regression controls passed. Pre-splitting with a body
+is refused. Linked mixed-mesh application accuracy with pre-splitting,
+phase-space merging, level-local Gauss correction, field-vector distribution
+and live regrid transfer still have separate work and gates.
+[Input settings](../ecsim/SETTINGS.md#fixed-hierarchy-amr-policies) ·
+[Verification report](../../../test_output/gc_pic/amr-runtime-policies.VUcdMiv8/REPORT.md)
+
+## Charged-sphere compatible controls · 11 December 2026
+
+The fixed-AMR edge/face control now solves the Dirichlet electrostatic
+initialization from charge and scalar wall data and advances prescribed
+signed contact impulses using the conservative Maxwell midpoint update.
+The tests verify free-space exactness on three compact meshes, distinguish
+a wall-only gradient fault and measure held charge and residual wave energy.
+On the actual mixed AMPS mesh the imposed path crosses from fine to coarse.
+The separate A0/B0 composite-nodal export replay reproduces the old
+geometric charge-loss and sign-reversal controls. The edge/face results
+support CS-1, CS-3 and CS-4. They leave the compatible composite-nodal
+interface, self-consistent contact time and feedback, the mixed-mesh
+reservoir/restart and the 512-unit coupled campaign open.
+[Implementation and test record](../../../test_output/gc_pic/charged-sphere-implementation.i2T8s5jk/REPORT.md)
+
 ## Full-orbit ECSIM Priority 1 cluster return · 7 December 2026
 
 The local re-score of the returned cold-edge full boxes gives **1 PASS, 3

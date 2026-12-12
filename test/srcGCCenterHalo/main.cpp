@@ -1,6 +1,7 @@
 #include "pic.h"
 #include "ecsim/gc_center_halo.h"
 #include "ecsim/particle_weight_transport.h"
+#include "ecsim/amr_policies.h"
 #ifdef AMPS_LINKED_COCHAIN_PUSH
 #include "ecsim/linked_particle_fields.h"
 #include "ecsim/periodic_field_keys.h"
@@ -324,8 +325,10 @@ void CheckMeshOnly(bool refined) {
 
 #include "linked_cochain_amr.h"
 #include "linked_cochain_particle_work.h"
+#include "linked_charge_cavity.h"
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
 #include "linked_amr_particle_crossing.h"
+#include "linked_amr_population.h"
 #ifdef AMPS_LINKED_COCHAIN_PUSH
 #include "linked_cochain_crossing.h"
 #include "linked_nodal_crossing.h"
@@ -337,13 +340,20 @@ void CheckMeshOnly(bool refined) {
 
 int main(int argc, char** argv) {
   PIC::InitMPI();
-  const std::string_view mode = argc == 2 ? argv[1] : "";
+  const std::string_view mode = argc>=2 ? argv[1] : "";
+  const bool population=argc==3 && (mode=="--amr-population" || mode=="--amr-population-uniform");
+  const bool weightInput=argc==3 && mode=="--amr-weight-input";
+  if (argc>2 && !population && !weightInput && !(argc==3 && mode=="-i"))
+    Fail("unexpected centre halo arguments");
   const bool vacuum = mode=="--linked-vacuum-amr" || mode=="--linked-vacuum-uniform";
   const bool particleWork = mode=="--linked-particle-work-amr" || mode=="--linked-particle-work-uniform";
-  const bool cochain = particleWork || vacuum || mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
+  const bool chargeShell = mode=="--linked-charge-shell-amr" || mode=="--linked-charge-shell-uniform";
+  const bool chargeCavity = chargeShell || mode=="--linked-charge-cavity-amr" || mode=="--linked-charge-cavity-uniform";
+  const bool cochain = chargeCavity || particleWork || vacuum || mode=="--linked-cochain-amr" || mode=="--linked-cochain-uniform";
   const bool weightPeriodic = mode=="--periodic-weight-crossing";
-  const bool crossing = weightPeriodic || mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
-  const bool cavity=mode=="--nodal-cavity-uniform" || mode=="--nodal-cavity-central" || mode=="--nodal-cavity-wall";
+  const bool crossing = weightPeriodic || weightInput || mode=="--amr-crossing-mixed" || mode=="--amr-crossing-uniform";
+  const bool cavity=mode=="--nodal-cavity-uniform" || mode=="--nodal-cavity-central" ||
+                    mode=="--nodal-cavity-wall" || mode=="--nodal-cavity-fine";
   // Both hierarchy modes build the same valid AMPS octree. The invalid
   // mode changes the declared width passed to the nodal constructor.
   // The compile-time boundary setting determines the fixture topology.
@@ -367,8 +377,11 @@ int main(int argc, char** argv) {
   if(cochain && (periodic || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
     Fail("cochain AMR: expected bounded non-uniform mesh build");
   if(particleWork && si) Fail("cochain particle work: expected NORM build");
+  if(chargeCavity && si) Fail("compatible charge cavity: expected NORM build");
   if(crossing && (periodic!=weightPeriodic || si || (!weightPeriodic && _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_)))
     Fail("AMR particle crossing: expected bounded NORM non-uniform mesh build");
+  if(population && (periodic || si || _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__NON_UNIFORM_))
+    Fail("AMR population: expected bounded NORM non-uniform mesh build");
   const bool meshOnly = mode=="--amr-mesh-only" || mode=="--uniform-mesh-only" || mode=="--amr-mesh-only-flat-control";
   const bool refined = meshOnly && mode!="--uniform-mesh-only";
   if (meshOnly && (periodic || (_AMR_MESH_TYPE_==_AMR_MESH_TYPE__NON_UNIFORM_)!=refined))
@@ -389,7 +402,7 @@ int main(int argc, char** argv) {
                    || (si && (field_fixture || wall_probe || amr_probe));
   const bool production = mode == "--production" || mode == "--faraday" || mode == "--faraday-double"
                           || mode == "--quiet" || mode == "--field-refresh" || amr_probe || wall_probe || physical_smoke;
-  if (argc != 1 && !production && !meshOnly && !cochain && !crossing && !coupled && mode!="--workspace")
+  if (argc != 1 && !production && !meshOnly && !cochain && !crossing && !coupled && !population && mode!="--workspace")
     Fail("unknown centre halo witness mode");
   if (si && production && !physical_smoke) Fail("SI build requires a physically scaled field fixture");
   if (physical_smoke) SetPhysicalNormalization();
@@ -399,7 +412,7 @@ int main(int argc, char** argv) {
     PIC::ParticleBuffer::RequestDataStorage(LinkedAMRParticleCrossing::marker_id_offset,sizeof(unsigned),alignof(unsigned));
 #else
   if (production) Fail("production witness requires the S2_CENTRE compile-time switch");
-  if (crossing || coupled) Fail("AMR particle crossing requires the S2_CENTRE fixture build");
+  if (crossing || coupled || population) Fail("AMR particle policies require the S2_CENTRE fixture build");
 #endif
   PIC::Init_BeforeParser();
   if (_BLOCK_CELLS_X_ != block_side || _BLOCK_CELLS_Y_ != block_side || _BLOCK_CELLS_Z_ != block_side) {
@@ -412,8 +425,9 @@ int main(int argc, char** argv) {
   // The cochain modes deliberately stop before initializing ECSIM. Set
   // the refinement selector only for construction of their live mesh.
   if(cochain) amr_probe=mode=="--linked-cochain-amr" || mode=="--linked-vacuum-amr" ||
-                       mode=="--linked-particle-work-amr";
-  if(crossing) amr_probe=mode=="--amr-crossing-mixed";
+                       mode=="--linked-particle-work-amr" || mode=="--linked-charge-cavity-amr" ||
+                       mode=="--linked-charge-shell-amr";
+  if(crossing || population) amr_probe=weightInput || mode=="--amr-crossing-mixed" || mode=="--amr-population";
   if(coupled) {
     amr_probe=mode=="--linked-coupled-mixed";
     uniform_fine=mode=="--linked-coupled-fine";
@@ -475,11 +489,14 @@ int main(int argc, char** argv) {
       PIC::Mesh::mesh->CreateBottomBranchNodeList(PIC::Mesh::mesh->rootTree);
     }
     if(cavity && mode!="--nodal-cavity-uniform") {
-      // Split exactly the eight 4-cell blocks in the declared patch. A
-      // point callback sampling neighbours may select an adjacent block.
+      // Split exactly the eight 4-cell blocks in the declared patch,
+      // or all 64 for the uniform-fine contact companion. The point
+      // resolution callback can select adjacent blocks at an interface.
+      const bool fine=mode=="--nodal-cavity-fine";
+      const int count=fine ? 4 : 2;
       const double left=mode=="--nodal-cavity-wall" ? 0. : 4.;
-      for(int i=0;i<2;++i) for(int j=0;j<2;++j) for(int k=0;k<2;++k) {
-        double x[3]={left+2+4*i,double(6+4*j),double(6+4*k)};
+      for(int i=0;i<count;++i) for(int j=0;j<count;++j) for(int k=0;k<count;++k) {
+        double x[3]={2+4*i+(fine ? 0. : left),2.+4*j+(fine ? 0. : 4.),2.+4*k+(fine ? 0. : 4.)};
         auto* node=PIC::Mesh::mesh->findTreeNode(x);
         if(!node || node->xmax[0]-node->xmin[0]!=4. || !PIC::Mesh::mesh->splitTreeNode(node))
           Fail("bounded nodal cavity: cannot refine requested block");
@@ -529,7 +546,8 @@ int main(int argc, char** argv) {
       return 0;
     }
 #endif
-    if(particleWork) LinkedCochainParticleWork::Run(amr_probe);
+    if(chargeCavity) LinkedChargeCavity::Run(amr_probe,chargeShell);
+    else if(particleWork) LinkedCochainParticleWork::Run(amr_probe);
     else if(cochain) LinkedCochainAMR::Run(amr_probe,vacuum);
     else CheckMeshOnly(refined);
     MPI_Finalize();
@@ -569,7 +587,12 @@ int main(int argc, char** argv) {
 #endif
   if (crossing) {
     if(weightPeriodic) LinkedAMRParticleCrossing::PeriodicRun();
-    else LinkedAMRParticleCrossing::Run(amr_probe);
+    else LinkedAMRParticleCrossing::Run(amr_probe,weightInput ? argv[2] : nullptr);
+    MPI_Finalize();
+    return 0;
+  }
+  if (population) {
+    LinkedAMRPopulation::Run(argv[2],amr_probe);
     MPI_Finalize();
     return 0;
   }

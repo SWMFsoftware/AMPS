@@ -7934,6 +7934,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
       exit(__LINE__,__FILE__,"ECSIM_RESTART_INVALID_SETUP_PHASE");
     if (cnt==0) {
       const bool resumed=phase==Phase::NeedsRebuild;
+      if (ComovingCurrent::Selection()==ComovingCurrent::Mode::BoundedRelative)
+        SynchronizeGCTransportFields<true>();
       UpdateJMassMatrix();
       if (resumed) {
         ++deposits;
@@ -7962,6 +7964,14 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
     if (setB_corner_BC!=NULL) ECSIM_APPLY_BOUNDARY(setB_corner_BC,StartCornerB,CornerMagnetic,CurrentBOffset);
     ECSIM_OBSERVE_BOUNDARY(AfterStartCornerB);
     if (setE_curr_BC!=NULL) ECSIM_APPLY_BOUNDARY(setE_curr_BC,StartE,Electric,CurrentEOffset);
+    // The shift current and the native mass tensor must sample identical
+    // old B. A start-of-step magnetic callback can overwrite the field
+    // used by the cached deposit. Refresh the deposit only in this case,
+    // after publishing the changed physical B and before either RHS reads.
+    if (ComovingCurrent::Selection()==ComovingCurrent::Mode::BoundedRelative && setB_center_BC) {
+      SynchronizeGCTransportFields<true>();
+      UpdateJMassMatrix();
+    }
     // Keep the collective independent of the rank-local callback pointer.
     // A rank with no boundary work still exchanges E^n with its peers
     // before assembling the RHS. The deposit snapshot keeps its generation.
@@ -8067,7 +8077,9 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
   }
   else
 #endif
-    PIC::Mesh::mesh->ParallelBlockDataExchange(PackBlockData_B,UnpackBlockData_B);
+    if (ComovingCurrent::Selection()==ComovingCurrent::Mode::BoundedRelative)
+      SynchronizeGCTransportFields<true>(); // publish both push and next-deposit B levels
+    else PIC::Mesh::mesh->ParallelBlockDataExchange(PackBlockData_B,UnpackBlockData_B);
   
   if ((_PIC_COUPLER_MODE_ == _PIC_COUPLER_MODE__FLUID_) || (_PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CORNER_BASED_))  InterpolateB_C2N();
 

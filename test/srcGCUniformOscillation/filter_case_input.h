@@ -2,6 +2,7 @@
 // and sphere permittivity belong to the material block, filtering to ECSIM.
 // A named SW-1 case owns the sphere geometry selection independently of both.
 #pragma once
+#include "ecsim/amr_policy_input.h"
 #include "ecsim/filter_input.h"
 #include "ecsim/linear_solver_input.h"
 #include "ecsim/sphere_material_input.h"
@@ -9,14 +10,16 @@
 namespace ApplicationScreen {
 namespace SF=PIC::FieldSolver::Electromagnetic::ECSIM::SpatialFilter;
 namespace SphereInput=PIC::FieldSolver::Electromagnetic::ECSIM::SphereMaterial;
+namespace AMRInput=PIC::FieldSolver::Electromagnetic::ECSIM::AMRPolicies;
 
 inline bool ReadScreenInput(const std::string& path,const std::string& name,
                             SF::Settings& filterSelection,bool& hasFilter,bool& hasMaterial) {
   namespace In=AMPS::Input;
   // Filter, axis, sphere, material, particle policy, GMRES cap, filter block,
-  // GMRES restarts (-1 means no runtime override).
-  int wire[]{0,0,0,0,0,0,0,-1};
+  // GMRES restarts (-1 means no runtime override), particle geometry.
+  int wire[]{0,0,0,0,0,0,0,-1,0,0};
   SphereInput::Settings material;
+  AMRInput::Settings amr;
   int valid=1;
   if (PIC::ThisThread==0) {
     In::Document doc;
@@ -54,6 +57,9 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
       else if (child.Label()=="material: sphere") {
         status=SphereInput::ParseBlock(child,material);
         wire[3]=1;
+      } else if (child.Label()=="amr: ecsim") {
+        status=wire[9] ? In::ErrorAt(child.begin,"duplicate ECSIM AMR block") : AMRInput::ParseBlock(child,amr);
+        wire[9]=1;
       } else status=In::ErrorAt(child.begin,"unknown SW-1 runtime block '"+child.Label()+"'");
     }
     if (status.ok() && !name.empty() && wire[3] && !wire[2])
@@ -66,17 +72,31 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
     wire[0]=static_cast<int>(filterSelection.kind);
     wire[1]=static_cast<int>(filterSelection.axis);
     wire[4]=static_cast<int>(material.particleBoundary);
+    wire[8]=static_cast<int>(material.particleGeometry);
   }
   MPI_Bcast(&valid,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   if (!valid) exit(__LINE__,__FILE__,"application screen: invalid runtime input");
-  MPI_Bcast(wire,8,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,10,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (wire[9]) {
+    AMRInput::BroadcastSettings(amr);
+    AMRInput::Configure(amr);
+  }
   PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig::ApplyLinearSolverInput({wire[5],wire[7]});
   hasFilter=wire[6]!=0;
   filterSelection={static_cast<SF::Kind>(wire[0]),static_cast<SF::Axis>(wire[1])};
   hasMaterial=wire[3]!=0;
   if (hasMaterial) {
     MPI_Bcast(&material.relativePermittivity,1,MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
-    material.particleBoundary=static_cast<PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary::Policy>(wire[4]);
+    namespace Boundary=PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary;
+    material.particleBoundary=static_cast<Boundary::Policy>(wire[4]);
+    material.particleGeometry=static_cast<Boundary::GeometryModel>(wire[8]);
+#ifndef AMPS_SW1_PURE_ORBIT
+    // The ordinary guiding-centre screen uses a tally callback. The
+    // full-orbit screen delegates disposition to the sphere library.
+    if (material.particleGeometry!=Boundary::GeometryModel::Trajectory ||
+        material.particleBoundary==Boundary::Policy::Reflect)
+      exit(__LINE__,__FILE__,"application screen: sphere geometry and reflection require the full-orbit build");
+#endif
     SphereInput::Configure(material);
   }
   return wire[2]!=0;

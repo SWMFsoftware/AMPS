@@ -1,6 +1,9 @@
 #include "comoving_current.h"
 #include "../pic.h"
 #include "gc_center_halo.h"
+#include "bounded_full_orbit_fields.h"
+#include "gauss_correction.h"
+#include "magnetic_diffusion.h"
 
 #include <array>
 #include <cmath>
@@ -26,6 +29,7 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::ComovingCurrent {
 namespace {
 Mode mode=_PIC_ECSIM_COMOVING_CURRENT_==_PIC_MODE_ON_ ? Mode::LocalSmoothed : Mode::Laboratory;
 bool started=false;
+std::array<double,3> exteriorVelocity{};
 long double lastWork=0, accumulatedWork=0;
 unsigned long long solveNumber=0;
 unsigned long long haloBuilds=0;
@@ -41,15 +45,24 @@ bool NormalizedDrift() {
 
 bool UsesSupportMask() {return NormalizedDrift() || mode==Mode::ZeroFilled;}
 
-#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+#if _MESH_DIMENSION_ == 3
+constexpr bool bounded=_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_;
 using Block=cTreeNodeAMR<Mesh::cDataBlockAMR>;
-using Center=Mesh::cDataCenterNode;
+using Halo=std::conditional_t<bounded,BoundedCornerHalo,CenterMagnetizationHalo>;
+using HaloNode=std::conditional_t<bounded,Mesh::cDataCornerNode,Mesh::cDataCenterNode>;
+using Index=std::array<int,3>;
 using Vector=std::array<double,3>;
 constexpr int nx=_BLOCK_CELLS_X_, ny=_BLOCK_CELLS_Y_, nz=_BLOCK_CELLS_Z_;
 // Native CIC enumerates 00,10,11,01 on each z plane. The consistent
 // mass stencil uses a different ordering: [0,-1,+1] on every axis.
 constexpr int cx[]={0,1,1,0,0,1,1,0}, cy[]={0,0,1,1,0,0,1,1}, cz[]={0,0,0,0,1,1,1,1};
 constexpr int massShift[]={0,-1,1};
+
+template<bool Corner>
+auto* LatticeNode(Block* block,int i,int j,int k) {
+  if constexpr (Corner) return block->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k));
+  else return block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+}
 
 struct Site {
   // One physical index has multiple roles across the sequential passes.
@@ -73,9 +86,15 @@ struct Brick {
   Block* block;
   Vector curlScale; // h_min/h_d for the uniform periodic block geometry
   double volume; // solver volume, cm^3 in SI, code volume in NORM
+  Index origin,end,extent; // physical corner key = origin + block index
   std::vector<Site*> index;
   Site*& at(int i,int j,int k) {
-    return index[(i+1)+(nx+2)*((j+1)+(ny+2)*(k+1))];
+    return index[(i+1)+(end[0]+2)*((j+1)+(end[1]+2)*(k+1))];
+  }
+  bool wall(int i,int j,int k) const {
+    const Index key{origin[0]+i,origin[1]+j,origin[2]+k};
+    for(int d=0;d<3;++d) if(key[d]==0 || key[d]==extent[d]) return true;
+    return false;
   }
   double* electric(int i,int j,int k) const {
     auto* c=block->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k));
@@ -86,13 +105,13 @@ struct Brick {
 };
 
 struct MeshPlan {
-  CenterMagnetizationHalo halo;
+  Halo halo;
   // Prepare exchanges velocity, occupancy and current in sequence on this
   // mesh. Reuse the packing memory across those blocking MPI calls. The
   // workspace dies with this plan when any rank invalidates the topology;
   // the replacement plan sizes it from the new owner and replica counts.
-  CenterMagnetizationHalo::Workspace halo_workspace;
-  std::unordered_map<Center*,Site> sites;
+  Halo::Workspace halo_workspace;
+  std::unordered_map<HaloNode*,Site> sites;
   std::unordered_map<const char*,Site*> corners;
   std::vector<Brick> bricks;
   decltype(Mesh::mesh) tree=Mesh::mesh;
@@ -109,12 +128,20 @@ struct MeshPlan {
       for (int d=0;d<3;++d) spacing[d]=(block->xmax[d]-block->xmin[d])/count[d];
       const double shortest=*std::min_element(spacing.begin(),spacing.end());
       for (double& value:spacing) value=shortest/value;
-      bricks.push_back({block,spacing,volume,std::vector<Site*>((nx+2)*(ny+2)*(nz+2))});
+      const Index origin=halo.Origin(block),end=halo.OwnerEnd(origin),extent=halo.CellCounts();
+      bricks.push_back({block,spacing,volume,origin,end,extent,
+                        std::vector<Site*>(static_cast<std::size_t>(end[0]+2)*(end[1]+2)*(end[2]+2))});
       auto& b=bricks.back();
-      for (int k=-1;k<=nz;++k) for (int j=-1;j<=ny;++j) for (int i=-1;i<=nx;++i) {
-        auto* center=block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
-        if (!center) Fail("ECSIM comoving current: incomplete centre halo");
-        b.at(i,j,k)=&sites[center];
+      for (int k=-1;k<=end[2];++k) for (int j=-1;j<=end[1];++j) for (int i=-1;i<=end[0];++i) {
+        if constexpr (bounded) {
+          const Index key{origin[0]+i,origin[1]+j,origin[2]+k};
+          bool in=true;
+          for(int d=0;d<3;++d) in &= key[d]>=0 && key[d]<=extent[d];
+          if(!in) continue; // exterior reservoir, not an MPI field owner
+        }
+        auto* node=LatticeNode<bounded>(block,i,j,k);
+        if (!node) Fail("ECSIM comoving current: incomplete field halo");
+        b.at(i,j,k)=&sites[node];
         if (i>=0 && j>=0 && k>=0) {
           // Different ghost-centre objects may represent the same physical
           // corner. The forward exchange gives each the same final current.
@@ -125,8 +152,8 @@ struct MeshPlan {
   }
 
   template<class F> void owners(F f) {
-    for (auto& b:bricks) for (int k=0;k<nz;++k) for (int j=0;j<ny;++j)
-      for (int i=0;i<nx;++i) f(b,i,j,k,*b.at(i,j,k));
+    for (auto& b:bricks) for (int k=0;k<b.end[2];++k) for (int j=0;j<b.end[1];++j)
+      for (int i=0;i<b.end[0];++i) f(b,i,j,k,*b.at(i,j,k));
   }
   template<class F> void particles(F f) {
     // Visit each owned marker once. The represented number is the block's
@@ -135,6 +162,7 @@ struct MeshPlan {
     // deposit uses for the midpoint response. Ghost contributions return
     // to their owner before either normalization or smoothing.
     owners([&](Brick& b,int i,int j,int k,Site&) {
+      if (i==nx || j==ny || k==nz) return; // physical high-wall corner, no cell
       Site* corners8[8];
       for (int c=0;c<8;++c) corners8[c]=b.at(i+cx[c],j+cy[c],k+cz[c]);
       for (long id=b.block->block->FirstCellParticleTable[i+nx*(j+ny*k)];id!=-1;) {
@@ -158,13 +186,13 @@ struct MeshPlan {
   }
 
   void exchangeWork(int n,bool sum=false) {
-    halo.ExchangeValues(n,sum,halo_workspace,[&](Center* c) {return sites.at(c).work.data();});
+    halo.ExchangeValues(n,sum,halo_workspace,[&](HaloNode* c) {return sites.at(c).work.data();});
   }
   void forward(Vector Site::*member) {
-    halo.ExchangeValues(3,false,halo_workspace,[&](Center* c) {return (sites.at(c).*member).data();});
+    halo.ExchangeValues(3,false,halo_workspace,[&](HaloNode* c) {return (sites.at(c).*member).data();});
   }
   void forwardField(int components) {
-    halo.ExchangeValues(components,false,halo_workspace,[&](Center* c) {return sites.at(c).field.data();});
+    halo.ExchangeValues(components,false,halo_workspace,[&](HaloNode* c) {return sites.at(c).field.data();});
   }
 
   // For each axis S_s a_i = (a_{i-s}+2a_i+a_{i+s})/4. Each axis
@@ -195,6 +223,60 @@ struct MeshPlan {
     }
   }
 
+  // Field on a physical wall uses the reflected inward sample. A node one
+  // cell inside a wall can still see the exterior reservoir in a stride-two
+  // pass. Relay the unreflected first-neighbor samples (including reservoir
+  // values) and apply the reflection only at the destination wall node.
+  void smoothBoundedVelocity(int stride) {
+    for(int axis=0;axis<3;++axis) {
+      const Index offset{axis==0,axis==1,axis==2};
+      const auto minus=[&](Brick& b,int i,int j,int k){return b.at(i-offset[0],j-offset[1],k-offset[2]);};
+      const auto plus=[&](Brick& b,int i,int j,int k){return b.at(i+offset[0],j+offset[1],k+offset[2]);};
+      owners([&](Brick& b,int i,int j,int k,Site& s) {
+        const auto* lo=minus(b,i,j,k);
+        const auto* hi=plus(b,i,j,k);
+        for(int d=0;d<3;++d) {
+          s.work[d]=lo ? lo->field[d] : length_conv*exteriorVelocity[d];
+          s.work[d+3]=hi ? hi->field[d] : length_conv*exteriorVelocity[d];
+        }
+      });
+      if(stride==2) exchangeWork(6);
+      // In the one-cell case the result must use immutable work slots
+      // until the entire axial pass has finished.
+      owners([&](Brick& b,int i,int j,int k,Site& s) {
+        const auto* lo=minus(b,i,j,k);
+        const auto* hi=plus(b,i,j,k);
+        for(int d=0;d<3;++d) {
+          double left=stride==1 ? s.work[d] : lo ? lo->work[d] : length_conv*exteriorVelocity[d];
+          double right=stride==1 ? s.work[d+3] : hi ? hi->work[d+3] : length_conv*exteriorVelocity[d];
+          if(!lo) left=right;
+          if(!hi) right=left;
+          s.field[d]=0.5*s.field[d]+0.25*(left+right);
+        }
+      });
+      forwardField(3);
+    }
+  }
+
+  Vector boundedMagnetic(const Brick& b,int i,int j,int k) const {
+    Vector sum{};
+    int n=0;
+    for(int z=k-1;z<=k;++z) for(int y=j-1;y<=j;++y) for(int x=i-1;x<=i;++x) {
+      const Index key{b.origin[0]+x,b.origin[1]+y,b.origin[2]+z};
+      bool inside=true;
+      for(int d=0;d<3;++d) inside &= key[d]>=0 && key[d]<b.extent[d];
+      if(!inside) continue; // only incident physical cells contribute to the wall projection
+      auto* c=b.block->block->GetCenterNode(_getCenterNodeLocalNumber(x,y,z));
+      if(!c) Fail("ECSIM bounded relative current: missing incident magnetic centre");
+      const auto* v=reinterpret_cast<const double*>(c->GetAssociatedDataBufferPointer()+
+          CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+CurrentBOffset);
+      for(int d=0;d<3;++d) sum[d]+=v[d]*B_conv;
+      ++n;
+    }
+    for(double& value:sum) value/=n;
+    return sum;
+  }
+
   void prepare(BulkObserver observer) {
     // Deposit mass and lab momentum with the same CIC and particle weights
     // as the field solver. Form U=P/rho AFTER parallel summation, then smooth
@@ -223,7 +305,7 @@ struct MeshPlan {
     // that attenuation once, wherever its denominator is positive.
     owners([&](Brick&,int,int,int,Site& s) {
       const double mass=s.work[0];
-      if ((!sparse && !(mass>0)) || !std::isfinite(mass) || mass<0)
+      if ((!bounded && !sparse && !(mass>0)) || !std::isfinite(mass) || mass<0)
         Fail("ECSIM comoving current requires positive finite represented plasma mass at every corner");
       s.field[3]=mass>0 ? 1 : 0;
       for (int d=0;d<3;++d) {
@@ -237,7 +319,10 @@ struct MeshPlan {
     // once so the CIC gather at a particle sees the same prepared velocity.
     const int components=sparse ? 4 : 3;
     forwardField(components);
-    for (int stride:{1,2,1,2,1}) smooth(stride,components);
+    for (int stride:{1,2,1,2,1}) {
+      if constexpr (bounded) smoothBoundedVelocity(stride);
+      else smooth(stride,components);
+    }
     if (NormalizedDrift())
       for (auto& entry:sites) {
         auto& f=entry.second.field;
@@ -329,22 +414,25 @@ struct MeshPlan {
       forwardField(3);
       return;
     }
-    owners([](Brick& b,int i,int j,int k,Site& s) {
-      auto* center=b.block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
-      const auto* v=reinterpret_cast<const double*>(center->GetAssociatedDataBufferPointer()+
-          CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+CurrentBOffset);
-      for (int d=0;d<3;++d) s.magnetic[d]=B_conv*v[d];
-    });
-    forward(&Site::magnetic);
+    if constexpr (!bounded) {
+      owners([](Brick& b,int i,int j,int k,Site& s) {
+        auto* center=b.block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+        const auto* v=reinterpret_cast<const double*>(center->GetAssociatedDataBufferPointer()+
+            CPLR::DATAFILE::Offset::MagneticField.RelativeOffset+CurrentBOffset);
+        for (int d=0;d<3;++d) s.magnetic[d]=B_conv*v[d];
+      });
+      forward(&Site::magnetic);
+    }
     // The motional field lives at an electric corner, so this branch needs
     // the arithmetic mean of its eight incident B^n centres. The earlier
     // particle rotation used B_p^n interpolated at the marker's position.
     // At a gradient these operations differ. Replacing either with the
     // launch B or with the other gather changes the discrete source.
-    owners([](Brick& b,int i,int j,int k,Site& s) {
+    owners([&](Brick& b,int i,int j,int k,Site& s) {
       Vector B{};
-      for (int z=-1;z<=0;++z) for (int y=-1;y<=0;++y) for (int x=-1;x<=0;++x)
-        for (int d=0;d<3;++d) B[d]+=0.125*b.at(i+x,j+y,k+z)->magnetic[d];
+      if constexpr (bounded) B=boundedMagnetic(b,i,j,k);
+      else for (int z=-1;z<=0;++z) for (int y=-1;y<=0;++y) for (int x=-1;x<=0;++x)
+          for (int d=0;d<3;++d) B[d]+=0.125*b.at(i+x,j+y,k+z)->magnetic[d];
       const auto& u=s.field;
       const auto* raw=b.electric(i,j,k)+JxOffsetIndex;
       // Finish all three cross-product components before reusing field for J.
@@ -355,13 +443,21 @@ struct MeshPlan {
       for (int d=0;d<3;++d) s.field[d]=raw[d]-s.work[d]; // peculiar explicit J
     });
     forward(&Site::delta);
-    forwardField(3);
-    smooth(1,3);
+    if constexpr (!bounded) {
+      forwardField(3);
+      smooth(1,3);
+    }
     // J_Maxwell(E_theta)=S[Jhat_lab-Jshift]+M(E_theta-E_m).
     // Contract all 27 production 3x3 blocks. In particular M is not
     // diagonal, and neither M nor the implicit particle push is smoothed.
     owners([&](Brick& b,int i,int j,int k,Site& s) {
       auto* electric=b.electric(i,j,k);
+      // An outer electric row is prescribed. Its motional field remains
+      // a column of neighboring mass rows, but its own source does no work.
+      if constexpr (bounded) if (b.wall(i,j,k)) {
+        for (int d=0;d<3;++d) {s.field[d]=electric[JxOffsetIndex+d]; s.work[d]=0.;}
+        return;
+      }
       // No occupied corner lies within the entire velocity filter support.
       // Return the original laboratory explicit row (delta J=0). Its field
       // column E_m=0 was still present in every neighbouring contraction.
@@ -400,19 +496,43 @@ const char* Name(Mode selection) {
     case Mode::SupportNormalized: return "support-normalized";
     case Mode::Advective: return "advective";
     case Mode::Solenoidal: return "solenoidal";
+    case Mode::BoundedRelative: return "bounded-relative";
   }
   Fail("ECSIM current: invalid selection");
 }
 long double LastWork() {return lastWork;}
 unsigned long long HaloBuildCount() {return haloBuilds;}
 
-void Configure(Mode selection) {
+namespace {
+void Select(Mode selection) {
   int value=static_cast<int>(selection),lo,hi;
   MPI_Allreduce(&value,&lo,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(&value,&hi,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  if (started || lo!=hi || value<int(Mode::Laboratory) || value>int(Mode::Solenoidal))
+  if (started || lo!=hi || value<int(Mode::Laboratory) || value>int(Mode::BoundedRelative))
     Fail("ECSIM comoving current: configure one agreed mode before the first solve");
   mode=selection;
+}
+}
+
+void Configure(Mode selection) {
+  Select(selection);
+  if (selection==Mode::BoundedRelative)
+    Fail("ECSIM bounded relative current requires ConfigureBoundedRelative and the exterior drift");
+}
+
+void ConfigureBoundedRelative(const double velocity[3]) {
+  Select(Mode::BoundedRelative);
+  std::copy_n(velocity,3,exteriorVelocity.begin());
+  MPI_Bcast(exteriorVelocity.data(),3,MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+  int valid=1;
+  for(int d=0;d<3;++d)
+    valid &= std::isfinite(velocity[d]) && exteriorVelocity[d]==velocity[d];
+  MPI_Allreduce(MPI_IN_PLACE,&valid,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+  if (!valid) Fail("ECSIM bounded relative current requires one finite exterior drift across ranks");
+  if (!BoundedFullOrbitFields::enabled) BoundedFullOrbitFields::Enable();
+  if (!ThisThread)
+    std::printf("ECSIM_BOUNDED_RELATIVE_CURRENT exterior_velocity=%.17g,%.17g,%.17g\n",
+                velocity[0],velocity[1],velocity[2]);
 }
 
 void Prepare() {
@@ -423,7 +543,11 @@ void Prepare(BulkObserver observer) {
   started=true;
   if (!Enabled()) return;
   PIC::Mover::RequireECSIMFullOrbitMover();
-#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+#if _MESH_DIMENSION_ == 3
+  if (bounded!=(mode==Mode::BoundedRelative))
+    Fail("ECSIM comoving current: use bounded-relative on a bounded mesh and a periodic mode on a torus");
+  if (bounded && (GaussCorrection::Enabled() || MagneticDiffusion::Enabled()))
+    Fail("ECSIM bounded relative current requires magnetic diffusion and Gauss relocation off");
 #if _SIMULATION_TIME_STEP_MODE_ != _SINGLE_GLOBAL_TIME_STEP_
   // J_shift uses the same rotation interval as the mover and M. A single
   // dtTotal cannot represent local or species-specific particle intervals.
@@ -461,12 +585,12 @@ void Prepare(BulkObserver observer) {
   }
   meshPlan->prepare(observer);
 #else
-  Fail("ECSIM comoving current requires a three-dimensional periodic uniform mesh");
+  Fail("ECSIM comoving current requires a three-dimensional uniform mesh");
 #endif
 }
 
 double Explicit(const char* electricBase,int component) {
-#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+#if _MESH_DIMENSION_ == 3
   if (meshPlan && component>=0 && component<3) {
     const auto pos=meshPlan->corners.find(electricBase);
     if (pos!=meshPlan->corners.end()) return pos->second->field[component];
@@ -480,7 +604,7 @@ void LastOwnerCorrection(const char* ownerElectricBase,double correction[3]) {
     std::fill_n(correction,3,0.);
     return;
   }
-#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+#if _MESH_DIMENSION_ == 3
   if (meshPlan && solveNumber>0 && meshPlan->tree==Mesh::mesh &&
       meshPlan->version==Mesh::mesh->nMeshModificationCounter) {
     const auto pos=meshPlan->corners.find(ownerElectricBase);
@@ -494,7 +618,7 @@ void LastOwnerCorrection(const char* ownerElectricBase,double correction[3]) {
 }
 
 void RecordWork() {
-#if _MESH_DIMENSION_ == 3 && _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_
+#if _MESH_DIMENSION_ == 3
   // With midpoint Maxwell and laboratory particles the change attributable
   // to this source is dt*sum V E_theta.(J_lab-J_Maxwell). M E_theta cancels.
   // Each physical corner is owned once. Use signed work in solver energy

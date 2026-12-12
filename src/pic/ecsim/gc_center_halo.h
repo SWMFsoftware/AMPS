@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -34,11 +35,12 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM {
 // communicator must have the AMPS rank numbering. Rebuild when the mesh
 // or block ownership changes. Use Clear before every deposition cycle and
 // ReduceAndForward once after all block-local accumulators have been flushed.
-class CenterMagnetizationHalo {
+template<bool CornerLattice=false>
+class UniformFieldHalo {
   using Block = cTreeNodeAMR<Mesh::cDataBlockAMR>;
 
  public:
-  explicit CenterMagnetizationHalo(MPI_Comm communicator = MPI_GLOBAL_COMMUNICATOR,
+  explicit UniformFieldHalo(MPI_Comm communicator = MPI_GLOBAL_COMMUNICATOR,
                                    bool with_support_mask = false, bool with_mass_momentum = false)
       : communicator_(communicator), mesh_version_(Mesh::mesh->nMeshModificationCounter),
         with_support_mask_(with_support_mask), with_four_values_(with_support_mask || with_mass_momentum) {
@@ -52,15 +54,19 @@ class CenterMagnetizationHalo {
     }
 
     InitGrid();
+    if constexpr (CornerLattice) {
+      if (periodic_) Fail("bounded corner halo requires a non-periodic mesh");
+    }
 
     std::map<Key, Center*> owners;
     std::unordered_map<Center*, Key> represented;
     physical_blocks_ = OwnedBlocks();
     for (Block* node : physical_blocks_) {
       const Key origin = BlockOrigin(node);
-      for (int k = 0; k < block_cells_[2]; ++k)
-        for (int j = 0; j < block_cells_[1]; ++j)
-          for (int i = 0; i < block_cells_[0]; ++i) {
+      const Key end = OwnerEnd(origin);
+      for (int k = 0; k < end[2]; ++k)
+        for (int j = 0; j < end[1]; ++j)
+          for (int i = 0; i < end[0]; ++i) {
             const Key key{origin[0] + i, origin[1] + j, origin[2] + k};
             Center* cell = RequireCenter(node, i, j, k);
             if (!owners.emplace(key, cell).second || !represented.emplace(cell, key).second) {
@@ -73,11 +79,12 @@ class CenterMagnetizationHalo {
     std::vector<std::vector<Replica>> by_rank(nTotalThreads);
     for (Block* node : physical_blocks_) {
       const Key origin = BlockOrigin(node);
-      for (int k = -1; k <= block_cells_[2]; ++k)
-        for (int j = -1; j <= block_cells_[1]; ++j)
-          for (int i = -1; i <= block_cells_[0]; ++i) {
-            if (i >= 0 && i < block_cells_[0] && j >= 0 && j < block_cells_[1]
-                && k >= 0 && k < block_cells_[2]) continue;
+      const Key end = OwnerEnd(origin);
+      for (int k = -1; k <= end[2]; ++k)
+        for (int j = -1; j <= end[1]; ++j)
+          for (int i = -1; i <= end[0]; ++i) {
+            if (i >= 0 && i < end[0] && j >= 0 && j < end[1]
+                && k >= 0 && k < end[2]) continue;
             Key key{origin[0] + i, origin[1] + j, origin[2] + k};
             if (!Canonicalize(key)) continue;
             Center* cell = RequireCenter(node, i, j, k);
@@ -137,6 +144,19 @@ class CenterMagnetizationHalo {
     return physical_blocks_;
   }
 
+  // Indices refer to the physical lattice, independent of the MPI layout.
+  std::array<int,3> Origin(const Block* node) const {return BlockOrigin(node);}
+  const std::array<int,3>& CellCounts() const {return domain_cells_;}
+
+  std::array<int,3> OwnerEnd(const std::array<int,3>& origin) const {
+    auto end=block_cells_;
+    if constexpr (CornerLattice)
+      // The positive-side cell owns each lower corner. At an outer high
+      // face, add its terminal corner to the final block on that axis.
+      for (int d=0;d<3;++d) end[d]+=(origin[d]+end[d]==domain_cells_[d]);
+    return end;
+  }
+
   void Clear(std::size_t byte_offset, int components) const {
     CheckSlot(byte_offset, components);
     for (Center* cell : objects_) std::fill_n(Slot(cell, byte_offset), components, 0.0);
@@ -144,7 +164,7 @@ class CenterMagnetizationHalo {
 
   void ReduceAndForward(std::size_t byte_offset, int components) const {
     CheckSlot(byte_offset, components);
-    ExchangeValues(components, true, [=](Mesh::cDataCenterNode* cell) { return Slot(cell, byte_offset); });
+    ExchangeValues(components, true, [=](Center* cell) { return Slot(cell, byte_offset); });
   }
 
   // Packing storage belongs to one caller, not to a process-global pool. A
@@ -153,7 +173,7 @@ class CenterMagnetizationHalo {
   // the same workspace. Only numerical values live here; peer indices and
   // centre pointers belong exclusively to the mesh plan.
   class Workspace {
-    friend class CenterMagnetizationHalo;
+    friend class UniformFieldHalo;
     std::vector<double> partial_, owner_values_;
     Workspace(int replicas, int owners) : partial_(replicas), owner_values_(owners) {}
    public:
@@ -245,7 +265,7 @@ class CenterMagnetizationHalo {
   }
 
   using Key = std::array<int, 3>;
-  using Center = Mesh::cDataCenterNode;
+  using Center = std::conditional_t<CornerLattice,Mesh::cDataCornerNode,Mesh::cDataCenterNode>;
   static constexpr Key block_cells_{_BLOCK_CELLS_X_, _BLOCK_CELLS_Y_, _BLOCK_CELLS_Z_};
   static constexpr bool periodic_ = _PIC_BC__PERIODIC_MODE_ == _PIC_BC__PERIODIC_MODE_ON_;
 
@@ -294,8 +314,10 @@ class CenterMagnetizationHalo {
   }
 
   static Center* RequireCenter(Block* node, int i, int j, int k) {
-    Center* cell = node->block->GetCenterNode(_getCenterNodeLocalNumber(i, j, k));
-    if (cell == nullptr) Fail("centre halo is missing an in-domain or periodic S2 stencil centre");
+    Center* cell;
+    if constexpr (CornerLattice) cell=node->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k));
+    else cell=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+    if (cell == nullptr) Fail("field halo is missing an in-domain stencil node");
     return cell;
   }
 
@@ -377,7 +399,7 @@ class CenterMagnetizationHalo {
 
   bool Canonicalize(Key& key) const {
     for (int d = 0; d < 3; ++d) {
-      if (key[d] >= 0 && key[d] < domain_cells_[d]) continue;
+      if (key[d] >= 0 && key[d] < domain_cells_[d]+int(CornerLattice)) continue;
       if (!periodic_) return false;
       key[d] = key[d] < 0 ? key[d] + domain_cells_[d] : key[d] - domain_cells_[d];
     }
@@ -386,7 +408,10 @@ class CenterMagnetizationHalo {
 
   int OwnerRank(const Key& key) const {
     double x[3];
-    for (int d = 0; d < 3; ++d) x[d] = lower_[d] + (key[d] + 0.5) * width_[d];
+    for (int d = 0; d < 3; ++d) {
+      const int cell=CornerLattice ? std::min(key[d],domain_cells_[d]-1) : key[d];
+      x[d] = lower_[d] + (cell + 0.5) * width_[d];
+    }
     Block* node = Mesh::mesh->findTreeNode(x);
     if (node == nullptr || !InPhysicalDomain(node) || node->Thread < 0 || node->Thread >= nTotalThreads) {
       Fail("centre halo cannot locate a physical owner rank");
@@ -428,6 +453,9 @@ class CenterMagnetizationHalo {
   std::vector<Center*> objects_, outgoing_centres_, incoming_owners_;
   std::array<Layout, 4> outgoing_layout_, incoming_layout_;
 };
+
+using CenterMagnetizationHalo=UniformFieldHalo<false>;
+using BoundedCornerHalo=UniformFieldHalo<true>;
 
 }  // namespace PIC::FieldSolver::Electromagnetic::ECSIM
 

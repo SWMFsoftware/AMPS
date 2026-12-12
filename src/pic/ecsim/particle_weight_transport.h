@@ -10,6 +10,8 @@
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::ParticleWeightTransport {
 using Block=cTreeNodeAMR<Mesh::cDataBlockAMR>;
 void Enable();
+void Select(bool conservative,bool neighborExchange);
+void ValidateSelection();
 bool Enabled();
 extern bool trackingBirths;
 void RecordBirth(long marker);

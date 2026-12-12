@@ -10,6 +10,7 @@
 #include "ecsim/linked_particle_fields.h"
 #endif
 #if _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _MESH_DIMENSION_ == 3
+#include "ecsim/amr_policies.h"
 #include "ecsim/gauss_correction.h"
 #include "ecsim/insulating_body_charge.h"
 #include "ecsim/sphere_particle_boundary.h"
@@ -538,6 +539,10 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
 #if _PIC_FIELD_SOLVER_MODE_ != _PIC_FIELD_SOLVER_MODE__OFF_
 
+#if _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _MESH_DIMENSION_ == 3
+  FieldSolver::Electromagnetic::ECSIM::AMRPolicies::CheckBeforeStep();
+#endif
+
   auto FIELD_SOLVER_Task3 = [=] {
     PIC::BC::ExternalBoundary::Periodic::ExchangeParticles();
     PIC::Parallel::UpdateGhostBlockData();
@@ -687,8 +692,19 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 #ifdef AMPS_LINKED_COCHAIN_PUSH
     if (FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::step) {
       if (auto finish=FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::afterExchange) finish();
+#if _MESH_DIMENSION_ == 3
+      // Finalize this push's work and transport before inserting children.
+      // The next linked solve builds its response directly from owner lists.
+      FieldSolver::Electromagnetic::ECSIM::AMRPolicies::AfterExchange();
+#endif
       return;
     }
+#endif
+#if _MESH_DIMENSION_ == 3 && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+    // Native ECSIM caches the deposit for the following solve. Inserting
+    // children after this call would let the push and matrix see different
+    // particle populations, even if total charge and kinetic energy match.
+    FieldSolver::Electromagnetic::ECSIM::AMRPolicies::AfterExchange();
 #endif
     PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix();
   };

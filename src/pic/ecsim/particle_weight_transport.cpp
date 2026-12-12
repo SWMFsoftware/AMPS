@@ -14,6 +14,7 @@ static_assert(_PIC_ECSIM_CONSERVATIVE_WEIGHT_TRANSPORT_==_PIC_MODE_OFF_ ||
               _PIC_ECSIM_CONSERVATIVE_WEIGHT_TRANSPORT_==_PIC_MODE_ON_,
               "conservative weight transport expects _PIC_MODE_OFF_ or _PIC_MODE_ON_");
 bool conservative=_PIC_ECSIM_CONSERVATIVE_WEIGHT_TRANSPORT_==_PIC_MODE_ON_;
+bool neighborExchange=false;
 bool active=false,planned=false,moving=false,started=false;
 unsigned long generation=0;
 constexpr bool localBases=_SIMULATION_PARTICLE_WEIGHT_MODE_==_SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_ ||
@@ -24,6 +25,9 @@ std::unordered_map<Block*,size_t> slot;
 std::vector<Block*> required,serve;
 std::vector<int> owner,requestCount,requestStart,serveCount,serveStart;
 std::vector<double> published,answers,received;
+std::vector<int> receivePeers,sendPeers;
+std::vector<MPI_Request> requests;
+MPI_Comm publicationCommunicator=MPI_COMM_NULL;
 
 void Require(bool ok,const char* message) { if (!ok) exit(__LINE__,__FILE__,message); }
 
@@ -112,6 +116,17 @@ void BuildPlan() {
   for(size_t i=0;i<required.size();++i) {slot.at(required[i])=i;owner[i]=required[i]->Thread;}
   requestCount=Scale(ask,nTotalSpecies);requestStart=Scale(a,nTotalSpecies);
   serveCount=Scale(reply,nTotalSpecies);serveStart=Scale(r,nTotalSpecies);
+  if(neighborExchange) {
+    for(int rank=0;rank<nTotalThreads;++rank) {
+      if(requestCount[rank]) receivePeers.push_back(rank);
+      if(serveCount[rank]) sendPeers.push_back(rank);
+    }
+    requests.resize(receivePeers.size()+sendPeers.size());
+    // The rank pairs and buffer slices are fixed until the hierarchy or
+    // decomposition changes. A private communicator isolates their messages
+    // from the field, particle and other nonblocking exchanges in a step.
+    MPI_Comm_dup(MPI_GLOBAL_COMMUNICATOR,&publicationCommunicator);
+  }
   published.resize(Scaled(required.size(),nTotalSpecies));
   answers.resize(Scaled(nr,nTotalSpecies));received.resize(Scaled(na,nTotalSpecies));
   generation=Mesh::mesh->nMeshModificationCounter;
@@ -128,8 +143,19 @@ void Publish() {
   if(!planned) BuildPlan();
   Require(generation==Mesh::mesh->nMeshModificationCounter,"weight transport: stale fixed-mesh generation");
   for(size_t j=0;j<serve.size();++j) ReadOwner(serve[j],answers.data()+j*nTotalSpecies);
-  MPI_Alltoallv(answers.data(),serveCount.data(),serveStart.data(),MPI_DOUBLE,
-                received.data(),requestCount.data(),requestStart.data(),MPI_DOUBLE,MPI_GLOBAL_COMMUNICATOR);
+  if(neighborExchange) {
+    size_t next=0;
+    for(int peer:receivePeers)
+      MPI_Irecv(received.data()+requestStart[peer],requestCount[peer],MPI_DOUBLE,peer,0,
+                publicationCommunicator,&requests[next++]);
+    for(int peer:sendPeers)
+      MPI_Isend(answers.data()+serveStart[peer],serveCount[peer],MPI_DOUBLE,peer,0,
+                publicationCommunicator,&requests[next++]);
+    if(next) MPI_Waitall(Scaled(next,1),requests.data(),MPI_STATUSES_IGNORE);
+  } else {
+    MPI_Alltoallv(answers.data(),serveCount.data(),serveStart.data(),MPI_DOUBLE,
+                  received.data(),requestCount.data(),requestStart.data(),MPI_DOUBLE,MPI_GLOBAL_COMMUNICATOR);
+  }
   const size_t local=required.size()-received.size()/nTotalSpecies;
   for(size_t j=0;j<local;++j) ReadOwner(required[j],published.data()+j*nTotalSpecies);
   std::copy(received.begin(),received.end(),published.begin()+local*nTotalSpecies);
@@ -160,6 +186,15 @@ void Enable() {
   CheckConfiguration();
   conservative=true;
 }
+void Select(bool requested,bool neighbors) {
+  Require(!started && !active && !planned,"weight transport: select before the first particle sweep");
+  Require(requested || !neighbors,"weight transport: neighbors requires conservative transport");
+  // Input can be read before the application finishes defining species.
+  // The first sweep checks the effective mover and species classification.
+  conservative=requested;
+  neighborExchange=neighbors;
+}
+void ValidateSelection() {if(conservative) CheckConfiguration();}
 bool Enabled() {return conservative;}
 void RecordBirth(long marker) {births.insert(marker);}
 bool Routable(Block* b) {

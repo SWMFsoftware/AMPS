@@ -106,7 +106,9 @@ void InitializeParticles(const Settings& s) {
       node->block->SetLocalParticleWeight(base,spec);
     }
   }
-  if (s.fault!="disable-weight") Transport::Enable();
+  const bool runtimePolicy=PIC::FieldSolver::Electromagnetic::ECSIM::AMRPolicies::Configured();
+  if (runtimePolicy) Require(s.fault!="disable-weight","weight fault requires the fixture's default transport selection");
+  else if (s.fault!="disable-weight") Transport::Enable();
   if (s.loading=="vacuum") return;
 
   const unsigned axis=s.geometry=="y" ? 1 : s.geometry=="z" ? 2 : 0;

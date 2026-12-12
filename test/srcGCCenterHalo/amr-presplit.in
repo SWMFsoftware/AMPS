@@ -1,0 +1,7 @@
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = interface-presplit
+base_particles_per_cell = 1
+collar_cells = 2
+#end amr

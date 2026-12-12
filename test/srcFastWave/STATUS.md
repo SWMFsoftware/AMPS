@@ -1,5 +1,51 @@
 # Fast-wave optimization implementation and evidence
 
+## Fixed-AMR retained-charge development, 2026-12-11
+
+The composite-nodal F2 development campaign uses the linked bounded
+cavity and production particle mover. The manufactured stationary
+field is preserved exactly for eight PEC steps on uniform coarse
+and centred mixed meshes. Source-omission and sign-reversal controls
+give the predicted discrepancies. Unequal-collection and miss cases
+exercise the actual sphere callback on uniform coarse, centred mixed
+and uniform fine. The contact ledger records signed charge, body-frame
+dipole moments, and the prescribed-path difference between the full-step
+nodal current and the travelled path. These controls run on one and
+four MPI ranks. All 24 linked cases passed after rebuilding the full
+AMPS library and application from the current source in a private tree.
+The fresh and archived-library builds give the same fixture results.
+
+The offline Q3 implementation compares the same sampled static field
+and physical probes with a time-matched uniform-fine control. It checks
+the exported geometry independently and records absolute errors and
+signed AMR excess. Six paired holds completed, including the parent
+monopole and dipole through `t=64` at both timesteps. The centred
+parent dipole gives 1.191% and 1.188% mixed and uniform global peaks
+at the base timestep. Its largest same-point vector discrepancy in
+the interface band is 1.35% and 1.37% of the source electric field
+scale at the base and half timesteps, respectively. The coarser centred
+dipole at `t=512` reaches 8.71% global field-norm error in the all-free
+vacuum hold.
+
+F2 physical field accuracy, self-consistent cellwise continuity,
+the dynamic surface-to-field update and charged nodal restart remain
+SKIPPED. The centred patch can support further wiring checks. The
+shifted exact-curl construction remains parked. [Numerical design](../../src/pic/ecsim/README.md#fixed-amr-charge-diagnostics-and-the-static-field-hold) ·
+[Campaign commands and results](../../test_output/gc_pic/f2-mixed-charge.Kj4Ja8le/REPORT.md)
+
+## Compatible charged-cavity controls
+
+The independent compact edge/face rank checks passed on uniform, centre-
+refined and wall-refined meshes, including the planted defect in a
+prescribed wall gradient column. Linked uniform and mixed AMPS meshes
+at one and four ranks passed manufactured step-zero initialization,
+the eight-step hold, prescribed signed contact-current work, held charge
+and the omitted-source/impulse faults. The A0 and B0 composite-nodal
+exports reproduce the geometric held-charge loss and sign reversal. These
+are supporting CS-1, CS-3 and CS-4 controls. The target composite-nodal
+interface, dynamic body-source coupling, charged restart and application
+duration remain open. [Commands and evidence](../../test_output/gc_pic/charged-sphere-implementation.i2T8s5jk/REPORT.md)
+
 ## Full fast-wave Table rerun, 2026-12-11
 
 On the updated three-level AMR working tree, all **19 fast-wave Table

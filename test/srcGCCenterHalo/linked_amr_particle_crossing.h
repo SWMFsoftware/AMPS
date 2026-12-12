@@ -206,7 +206,7 @@ void BirthDeposit(int species) {
   }
 }
 
-void Run(bool mixed) {
+void Run(bool mixed,const char* policyPath=nullptr) {
   const char* choice=std::getenv("AMPS_AMR_CROSSING_CASE");
   const std::string_view scenario=choice ? choice : "";
   const bool gyro=scenario=="gyro-base" || scenario=="gyro-half";
@@ -259,7 +259,11 @@ void Run(bool mixed) {
   PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(spec,2.0);
   if(arm=="wrong-mover") PIC::Mover::UserDefinedMoverManager=[](){};
   if(arm=="gc-species") PIC::GYROKINETIC::SetGuidingCenterSpecies(spec,true);
-  if(conservative && arm!="late") Transport::Enable();
+  if(policyPath) {
+    Solver::AMRPolicies::ConfigureFromFile(policyPath);
+    if(Solver::AMRPolicies::PresplitEnabled() || conservative!=Transport::Enabled())
+      Fail("AMR particle crossing: runtime policy disagrees with crossing card");
+  } else if(conservative && arm!="late") Transport::Enable();
   if(arm=="pair") {
     if(gyro || negative<0) Fail("AMR particle crossing: paired signs need straight case");
     PIC::MolecularData::SetElectricCharge(-1.0/PIC::Units::Factors.Si2NoQ,negative);
