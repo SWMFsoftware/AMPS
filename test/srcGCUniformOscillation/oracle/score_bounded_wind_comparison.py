@@ -183,6 +183,34 @@ def particle_census(campaign, name, step):
 def run_checks(case, method, steps=50):
     assert (case / "exit.status").read_text().strip() == "0", case
     log = (case / "run.log").read_text()
+    if method == "assembled":
+        (receipt,) = [s for s in log.splitlines() if s.startswith("ECSIM_NATIVE_CONSTRAINED_AMR_V1 ")]
+        settings = dict(item.split("=", 1) for item in receipt.split()[1:])
+        assert float(settings["theta"]) == .5
+        assert float(settings["dt"]) == .1 * 3000000. / 3396000.
+        assert settings["preconditioner"] == "none"
+        assert settings["current"] == ("laboratory" if "-lab-" in case.name or
+                                       case.name.endswith("-lab") else "bounded-relative")
+        expected_leaves = 32**3 if "uniform" in case.name else 7680
+        assert int(settings["leaves"]) == expected_leaves
+        assert int(settings["rows"]) == (31**3*3 if expected_leaves == 32**3 else 19221)
+        limits = ((30, 12) if case.name == "restart-control" else (60, 4))
+        assert (int(settings["max_iter_per_call"]), int(settings["max_restarts"])) == limits
+        rows = np.array([list(map(float, s.split()[1:]))
+                         for s in log.splitlines() if s.startswith("WIND_NATIVE_AMR_SOLVE ")])
+        assert rows.shape == (steps, 11) and np.array_equal(rows[:, 0], np.arange(1, steps + 1))
+        assert np.isfinite(rows).all() and np.all(rows[:, 5] > 0)
+        assert np.max(rows[:, 1]) <= 1e-10 and np.max(abs(rows[:, 3:5])) <= 2e-11
+        assert np.all(rows[:, 7] >= rows[:, 2])
+        shadow = settings["shadow"] == "1"
+        if shadow:
+            assert np.max(rows[:, 8]) <= 1e-12
+            assert np.max(rows[:, 9]) <= 1e-10
+        return dict(residual=float(max(rows[:, 1])), field_work=float(max(abs(rows[:, 3]))),
+                    source_work=float(max(abs(rows[:, 4]))), iterations=rows[:, 2].astype(int).tolist(),
+                    restarts=int(np.sum(rows[:, 6])), actions=int(np.sum(rows[:, 7])),
+                    action_error=float(max(rows[:, 8])), reference_residual=float(max(rows[:, 9])),
+                    midpoint_difference=float(max(rows[:, 10])), shadow=shadow, settings=settings)
     if method == "nodal":
         rows = np.array([list(map(float, s.split()[1:]))
                          for s in log.splitlines() if s.startswith("WIND_NODAL_SOLVE ")])
@@ -208,11 +236,109 @@ def receipts(case):
             if line.startswith("WIND_TUPLES ")]
 
 
+def inflow_weighted_speed(case, step, ranks, method):
+    """Species speed along -x in the fine-side collar, in km/s.
+
+    A cell contributes mass times velocity and mass. Taking the ratio
+    after summation keeps empty cells from supplying a fictitious sample.
+    """
+    if method == "external":
+        (plot,) = (case / "PC" / "plots").glob(f"3d_var*_n{step:08d}_amrex")
+        header = (plot / "Header").read_text().splitlines()
+        count = int(header[1])
+        names = header[2:2 + count]
+        level = int(header[count + 4])
+        width = float(header[10 + count + level].split()[0])
+        assert abs(width - .125) <= 1e-14
+        keys = ("X", "Y", "Z", "rhoS0", "rhoS1", "uxS0", "uxS1")
+        raw = read_fabs(plot / f"Level_{level}", count, [names.index(k) for k in keys], .125)
+        represented = raw[:, 3:5] * width**3
+        momentum = represented * raw[:, 5:7]
+    else:
+        raw = np.concatenate([np.loadtxt(case / f"cells-{step}-r{i}.tsv", ndmin=2)
+                              for i in range(ranks)])
+        represented = raw[:, [3, 11]]
+        momentum = raw[:, [4, 12]] * 3000.
+    xyz = raw[:, :3]
+    radius = np.max(abs(xyz), axis=1)
+    select = ((radius >= .75) & (radius < 1.) & (abs(xyz).argmax(axis=1) == 0) &
+              (xyz[:, 0] > 0))
+    assert np.count_nonzero(select) == 452 and np.all(represented[select].sum(axis=0) > 0)
+    return (-momentum[select].sum(axis=0) / represented[select].sum(axis=0)).tolist()
+
+
+def score_native_assembly(root, external_root):
+    """Use the archived physical masks and the current solver receipts."""
+    cases = [
+        ("native-mixed-original", "assembled", True),
+        ("native-mixed-fine", "assembled", True),
+        ("nodal-mixed-original", "nodal", True),
+        ("nodal-mixed-fine", "nodal", True),
+        ("fleks-original", "external", True),
+        ("fleks-fine", "external", True),
+        ("native-uniform-fine", "assembled", False),
+        ("nodal-uniform-fine", "nodal", False),
+        ("fleks-uniform-fine", "external", False),
+    ]
+    results, coordinates, fields = {}, {}, {}
+    for name, method, mixed in cases:
+        case = external_root / name / "replay" if method == "external" else root / name
+        check = run_checks(case, method)
+        if method == "assembled":
+            assert not check["shadow"]
+        result = dict(checks=check, checkpoints={})
+        for step in (0, 50):
+            data = read_external(case, step) if method == "external" else read_amps(case, step, 4)
+            coords = geometry(data, mixed)
+            np.testing.assert_array_equal(coords, coordinates.setdefault(mixed, coords))
+            canonical = data[np.lexsort(data[:, :3].T)]
+            fields[name, step] = canonical
+            result["checkpoints"][step] = dict(regions=metrics(canonical),
+                inflow_bulk_speed_km_s=inflow_weighted_speed(case, step, 4, method))
+        results[name] = result
+        final = result["checkpoints"][50]
+        print(f'{name:25} {final["regions"]["inflow"]["rms_nT"]:.6f} nT  '
+              f'{final["inflow_bulk_speed_km_s"]} km/s  residual {check["residual"]:.3g}')
+
+    for label in ("mixed-original", "mixed-fine", "uniform-fine"):
+        a, b = f"native-{label}", f"nodal-{label}"
+        assert len(receipts(root / a)) == 51 and receipts(root / a) == receipts(root / b)
+        np.testing.assert_array_equal(fields[a, 0], fields[b, 0])
+        delta = float(np.max(abs(fields[a, 50][:, 3:6] - fields[b, 50][:, 3:6])))
+        results[a]["max_final_b_component_difference_nT"] = delta
+        print(f"{label:25} identical AMPS tuple receipts, largest B difference {delta:.3g} nT")
+
+    for name in ("cold-r1-original", "cold-r2-original", "cold-r4", "signed-plus", "signed-minus"):
+        results[name] = run_checks(root / name, "assembled", 1)
+        assert results[name]["shadow"]
+    for name in ("paired-relative-original", "paired-relative-fine",
+                 "paired-lab-original", "paired-lab-fine", "paired-uniform-lab"):
+        results[name] = run_checks(root / name, "assembled")
+        assert results[name]["shadow"]
+        print(f'{name:25} 50 paired steps, action difference {results[name]["action_error"]:.3g}')
+    results["restart-control"] = run_checks(root / "restart-control", "assembled", 2)
+    assert results["restart-control"]["shadow"] and results["restart-control"]["restarts"] >= 2
+    results["legacy-equal"] = run_checks(root / "legacy-equal", "native", 1)
+    for name, reason in (("bad-deck", "ECSIM_NATIVE_AMR_INVALID_INPUT"),
+                         ("legacy-mixed", "ECSIM_NATIVE_MIXED_LEVEL_UNSUPPORTED")):
+        case = root / name
+        log = (case / "run.log").read_text()
+        assert int((case / "exit.status").read_text()) not in (0, 124)
+        assert log.count(f"message={reason}") == 4 and not re.search(r"^WIND_.*SOLVE ", log, re.M)
+        results[name] = dict(refused=reason, ranks=4, solves=0)
+    (root / "comparison.json").write_text(json.dumps(results, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("campaign", type=Path)
+    parser.add_argument("--native-assembly", action="store_true")
+    parser.add_argument("--external-root", type=Path, help="directory containing separately built external runs")
     args = parser.parse_args()
     root = args.campaign
+    if args.native_assembly:
+        score_native_assembly(root, args.external_root or root)
+        return
     cases = [
         ("nodal-mixed-original", "nodal", True, 4),
         ("nodal-mixed-fine", "nodal", True, 4),

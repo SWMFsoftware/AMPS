@@ -2761,3 +2761,24 @@ A distributed filter prototype passed six MPI replays and detected both
 planted faults. The production schedules, formal common-state bounds
 and periodic N/A evidence are still open. The native constrained mode
 remains an architecture decision. [Evidence and reproduction](../../../test_output/gc_pic/native-amr-closure.7dHMDrH0/REPORT.md)
+
+### Experimental native constrained ECSIM on the fixed wind patch
+
+The bounded full-orbit wind driver can now select native constrained
+assembly. It uses one distributed electric matrix across the two
+levels, shares the composite-nodal trace and particle kernels, and
+keeps the native step entry and magnetic slot rotation. The default
+bounded native guard still refuses unequal levels. Three startup source
+controls include the co-drifting neutral case and both charge signs.
+
+Each of the four mixed same-state cases completed 50 steps for the
+two loadings and two current laws. The largest relative action
+difference was 5.14e-16. The separate 50-step AMPS and FLEKS histories
+finished on the same body-free fixed patch. Matching the AMPS tuple
+receipts gave at most 9.77e-14 nT difference in any final magnetic
+component. Inflow RMS was 1.1550 nT with original loading and 0.3626 nT
+with fine weights in either AMPS path. FLEKS gave 1.1382 and 0.3403 nT
+with its own sampled populations. The independent snapshot
+reconstruction, periodic guard and N/A comparisons, distributed
+preparation and timing, live regridding and body tests remain open.
+[Configuration, results and run commands](../../../test_output/gc_pic/native-amr-implementation.RP7QPp2g/REPORT.md)

@@ -19,18 +19,18 @@ struct KrylovResult { Values midpoint; double residual; int iterations; int rest
 // change of variables, including rounding from recovering the midpoint.
 // Count each Arnoldi column against the budget. A restart is counted only
 // when another cycle actually begins, rather than on the final check.
-template<class Action,class Residual,class Preconditioner>
-KrylovResult Solve(const Action& apply,const Values& rhs,Values x,
-                   int length,int budget,double target,
-                   const Residual& residual,const Preconditioner& precondition) {
-  const double scale=Norm(rhs);
+template<class Action,class Residual,class Preconditioner,class DotProduct>
+KrylovResult SolveWithDot(const Action& apply,Values x,
+                          int length,int budget,int maxCalls,double target,double scale,
+                          const Residual& residual,const Preconditioner& precondition,
+                          const DotProduct& dot) {
   int steps=0, cycles=0;
   while(true) {
     auto r=residual(x);
-    const double beta=Norm(r),relative=scale==0. ? beta : beta/scale;
+    const double beta=std::sqrt(dot(r,r)),relative=scale==0. ? beta : beta/scale;
     Require(std::isfinite(relative),"coupled AMR: nonfinite GMRES residual");
     if(relative<=target) return {std::move(x),relative,steps,std::max(0,cycles-1)};
-    if (steps>=budget) {
+    if (steps>=budget || cycles>=maxCalls) {
       if (!PIC::ThisThread)
         std::fprintf(stderr,"ECSIM GMRES exhausted: iterations=%d restart_length=%d residual=%.17g target=%.17g\n",
                      steps,length,relative,target);
@@ -52,11 +52,11 @@ KrylovResult Solve(const Action& apply,const Values& rhs,Values x,
       // the Hessenberg columns supplies the least-squares residual, used
       // only to decide when to recompute the original residual.
       for(int pass=0;pass<2;++pass) for(int i=0;i<=j;++i) {
-        const double c=C::Dot(basis[i],w);
+        const double c=dot(basis[i],w);
         h[j][i]+=c;
         w=V::Axpy(std::move(w),-c,basis[i]);
       }
-      const double next=Norm(w);
+      const double next=std::sqrt(dot(w,w));
       h[j][j+1]=next;
       for(int i=0;i<j;++i) {
         const double a=h[j][i],b=h[j][i+1];
@@ -71,7 +71,7 @@ KrylovResult Solve(const Action& apply,const Values& rhs,Values x,
       g[j+1]=-sn[j]*g[j];
       g[j]*=cs[j];
       used=j+1;
-      if(std::abs(g[j+1])<=.5*target*scale || next==0.) break;
+      if(std::abs(g[j+1])<=.5*target*(scale==0. ? 1. : scale) || next==0.) break;
       for(auto& v:w) v/=next;
       basis.push_back(std::move(w));
     }
@@ -83,6 +83,14 @@ KrylovResult Solve(const Action& apply,const Values& rhs,Values x,
     steps+=used;
     ++cycles;
   }
+}
+
+template<class Action,class Residual,class Preconditioner>
+KrylovResult Solve(const Action& apply,const Values& rhs,Values x,
+                   int length,int budget,double target,
+                   const Residual& residual,const Preconditioner& precondition) {
+  return SolveWithDot(apply,std::move(x),length,budget,budget,target,Norm(rhs),
+                      residual,precondition,C::Dot);
 }
 
 template<class Action,class Residual>

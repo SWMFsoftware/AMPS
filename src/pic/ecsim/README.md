@@ -2198,3 +2198,192 @@ The linked tests also retain the wave work, particle loading,
 magnetic divergence and periodic cut-flux checks appropriate to
 each discretization. Reflection and transmission are measured on
 full packet flights. [AMR run commands and evidence](../../../test/srcFastWave/README.md#run-the-nightly-amr-wave)
+
+### Experimental native ECSIM assembly on a fixed bounded 2:1 mesh
+
+This policy advances the body-free wind through the normal
+`PIC::TimeStep` → `ECSIM::TimeStep` → Lapenta2017 sequence. In the
+electric solve it assembles the coarse–fine operator in distributed rows.
+Composite nodal applies the leaf factors directly inside GMRES. Both
+policies use the same Cartesian mesh, boundary lift, particle response and
+midpoint time discretization. The legacy native stencil has its own
+entry and mixed-level guard. The supported fixture uses scalar host
+MPI, centre B, Gaussian NORM, one global timestep, fixed wall E and
+one or two isotropic levels. For relative current, the patch must be the
+central half-width cube in each axis. Body, coupling, periodic, live mesh
+changes, checkpoint restore and Gauss correction need separate tests and
+interfaces. [Bounded advance and native policy](bounded_composite_nodal.cpp)
+
+#### Field space and work
+
+Let $P_\ell$ be the trilinear trace of the independent electric master
+nodes on the eight corners of a physical leaf $\ell$. On a coarse edge
+a dependent corner takes the two bracketing masters. On a face it
+uses the four face-corner masters. Use the same trace to reconstruct
+field values and its transpose to distribute leaf contributions.
+With $V_\ell$ the leaf volume, $C_\ell$ the difference of the four-corner
+face averages, set
+$$
+D_{ii}=\sum_{\ell,a}(V_\ell/8)(P_\ell)_{ai},\qquad
+L_\ell=C_\ell P_\ell,\qquad V_B=\operatorname{diag}(V_\ell I_3).
+$$
+Here the volume of a master applies to each Cartesian electric
+component. The integrated Ampère curl is $L^TV_B$. As a consequence
+$b^TV_BL e=e^TL^TV_Bb$ on the same constrained field, including near
+the interface. All three components of $e=E-E_0$ are set to zero on
+the outer wall and their equations are removed from the solve. The
+physical wall cells remain in the leaf sum and in Faraday. Write
+$b=B-B_0$, with constant backgrounds $B_0,E_0$, and $s=\Delta t/2$ in
+the normalization $c=1$.
+
+At the stored particle position let $H_p=S_pP_\ell$ with $S_p$ the
+ordinary eight CIC weights. Form the old magnetic sample by
+volume-projecting the old centre field to masters and applying $H_p$.
+For $a_p=sq_p/m_p$ define $R_p=(I-(\cdot\times a_pB_p^n))^{-1}$.
+The midpoint velocity supplied by the Lapenta2017 equations is
+$R_p[v_p^n+a_p(E_0+H_pe_m)]$. The explicit source and response with
+laboratory current are
+$$
+j_0=\sum_p H_p^T q_pW_p R_p(v_p^n+a_p E_0),\qquad
+K=\sum_p H_p^T q_pW_p a_p R_p H_p .
+$$
+Here $W_p$ is the represented particle number. There is no leaf-volume
+division in either integrated sum. The full-orbit push updates velocity
+by $v^{n+1}=2v_m-v^n$ and propagates the staggered position with that
+end velocity. The force and the response read the same old B. The
+temporary gather hook ends before the particle buffer can reuse slots.
+
+The bounded-relative law folds the mass and momentum of each
+marker through $H_p^T$ before dividing momentum by mass on each
+master. An empty master has zero raw velocity. Both charts start
+from this same raw field, with dependent fine corners reconstructed
+through the trace. Starting with the coarse chart, apply the strides
+$(1,2,1,2,1)$ in order. At each stride $d$, sweep x, y and z in
+sequence. An axial pass reads frozen values and replaces $U_i$ by
+$\tfrac12 U_i+\tfrac14(U_{i-d}+U_{i+d})$. At a physical endpoint,
+use the inward tap on both sides. For a tap beyond the physical
+wall from an interior point, use the prescribed exterior drift.
+Use the finished coarse chart to interpolate fixed exterior donors
+for the fine sweeps. Keep fine results strictly inside the patch
+and coarse results on the interface and outside. The charts add no
+field degrees of freedom.
+It constructs $E_{\rm mot}=-U\times B_g^n$ on the masters where
+$B_g^n$ is the projected old field. The source subtracts
+$\sum_p H_p^Tq_pW_p R_p[H_p U+a_p H_p E_{\rm mot}]$.
+The response matrix and full laboratory particle force retain their
+original definitions. The omitted current and work have separate
+diagnostics. For a uniformly co-drifting net charge the omitted
+current contains its advective flux, which matters for a wake with
+a genuine charge imbalance.
+
+The midpoint current is built from instantaneous particle positions
+and linear response. It does not integrate current along a trajectory
+cut by a physical boundary. The field-work identity consequently
+certifies time centering and adjoint coupling, independent of local
+charge continuity. A charged sphere or a depleted wake needs the
+compatible charge and surface tests in its own geometry.
+
+#### Sparse assembly and the implicit solve
+
+Eliminate midpoint B using $b_m=b^n-sLe_m$ and solve
+$$
+A e_m=f,\qquad
+A=D+s^2L^TV_BL+4\pi sK,\qquad
+f=De^n+sL^TV_B b^n-4\pi s j_0 .
+$$
+The symbolic graph includes every master pair supported on a common
+leaf and excludes fixed electric wall rows and columns. A master's
+owner is the rank owning its first incident physical leaf in canonical
+leaf order. Real degrees of freedom are shared by coordinate and never
+multiplied by the number of blocks or MPI copies. Each owner stores
+three-component CSR blocks and a column halo. The matrix block
+$(i,j)$ may receive contributions from several leaf owners. Precompute
+those transfers in physical master order and check the announced keys
+and counts before transferring numerical blocks. Cache the vacuum
+matrix. Per step, accumulate the 36 distinct corner pairs of the
+consistent particle response on each owned leaf, then fold both
+indices with $P_\ell$. When the corner indices are exchanged, reuse
+the same Cartesian rotation block. Transposing its Cartesian
+components would change the gyromotion term.
+
+The native increment is $z=D^{1/2}(e_m-e^n)$. GMRES applies
+$D^{-1/2} A D^{-1/2}$ to owner-local vectors using neighbor column
+messages and global scalar dot products. The initial increment is zero.
+Every restart retains the accumulated correction. The wind deck starts
+with 60 columns per call and four possible restarts. It uses the
+identity preconditioner. Acceptance uses the recomputed
+$\|D^{-1/2}(Ae_m-f)\|_2/\|D^{-1/2}f\|_2\le10^{-10}$ on free rows.
+For an exactly zero RHS use the absolute weighted norm. Report actual
+columns, restarts and operator applications, including residual checks.
+[Symbolic graph and response fold](native_amr_operator.h)
+
+Advance all physical leaves by $b^{n+1}=b^n-\Delta t Le_m$ and set
+$e^{n+1}=2e_m-e^n$. Publish both E slots through $P_\ell$. Write new B
+to the spare slot and exchange the logical old/current offsets once.
+The native path completes the push and inlet events before depositing
+the next response. The next solve consumes that deposit once and
+checks that the mesh, owned leaves and timestep still match its plan.
+The signed field ledger for the perturbation fields is
+$$
+\Delta W_F+\Delta t\, e_m^T(j_0+Ke_m)
+  = \frac{2}{4\pi}\,e_m^T(Ae_m-f),\qquad
+W_F=\frac{e^TDe+b^TV_Bb}{8\pi}.
+$$
+For relative current the additional source-work check compares
+the transpose action against a separate sum from the actual mover
+samples. An optional verification run compares the assembled action
+and its midpoint with a matrix-free solve of the same frozen state.
+The two actions share the particle and trace kernels. The comparison
+can detect a bad sparse fold or MPI mapping. Independent geometry
+and particle reconstruction remain separate qualification work.
+
+The compact implementation still replicates the geometry and the
+pre-solve fields, charge-weighted moments and smoothing charts.
+The GMRES basis and electric rows are distributed. Preparation and
+the factored residual and work checks still communicate full field
+vectors outside Arnoldi. This partial distribution qualifies the
+small fixed-patch comparison. It leaves the fully distributed
+preprocessor, preconditioner selection and application scaling open.
+
+#### Wind fixture selection
+
+Build the host `AMPS_LINKED_COCHAIN_PUSH` full-orbit bounded wind
+fixture with non-uniform mesh support. Run from a case directory
+with `PT/plots`. Copy the example to `native.in`. [Example runtime deck](../../../input/test/ecsim-method/native-constrained-amr-wind.in)
+
+```text
+#begin ecsim_method: full_orbit
+method = native-constrained-amr
+#end ecsim_method
+#begin native_source: ecsim
+current = bounded-relative
+compare_reference = off
+#end native_source
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = none
+#end amr
+#begin linear_solver: ecsim
+max_iter_per_call = 60
+max_restarts = 4
+#end linear_solver
+```
+
+```bash
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind -i native.in mixed-wind 16 50 .1 fine 8054
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind composite-nodal mixed-wind 16 50 .1 fine 8054
+```
+
+Use `laboratory` to select the ordinary current law or
+`compare_reference = on` to run the additional same-state solve
+before updating fields. Use `original` in the command for eight
+markers per species per leaf at level-dependent weights. The `fine`
+option loads coarse leaves with eight times more independent markers
+to keep fine weight everywhere. In either arm the mover preserves
+the represented weight when the destination base weight differs.
+With `mixed-wind 16` the base has 16³ cells and the patch contains
+4,096 fine leaves. The run takes 50 steps of 0.1 s. The API is
+`NativeAMR::Enable` after collective startup. Read the
+`ECSIM_NATIVE_CONSTRAINED_AMR_V1` receipt to verify selection.
+[Design and qualification plan](NATIVE_ECSIM_FIXED_AMR_PROPOSAL.md)

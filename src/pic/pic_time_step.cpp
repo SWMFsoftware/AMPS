@@ -1,3 +1,4 @@
+#include "ecsim/bounded_composite_nodal.h"
 //the file contains parts of PIC::TimeStep
 
 #include <dirent.h>
@@ -606,7 +607,10 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
   //#if _CUDA_MODE_ == _OFF_ 
   FIELD_SOLVER_Task5();
 #ifdef AMPS_LINKED_COCHAIN_PUSH
-  if (FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::step)
+  // Both constrained paths lend a midpoint E and old B to Lapenta2017
+  // only during this push. Particle buffer slots can be reused afterward.
+  if (FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::step ||
+      FieldSolver::Electromagnetic::ECSIM::NativeAMR::Enabled())
     PIC::Mover::LinkedParticleFields::sample=nullptr;
 #endif
   //#else 
@@ -690,6 +694,8 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
     PIC::FieldSolver::Electromagnetic::ECSIM::SurfaceLoss::PrintStepIfRequested();
 #endif
 #ifdef AMPS_LINKED_COCHAIN_PUSH
+    if (FieldSolver::Electromagnetic::ECSIM::NativeAMR::Enabled())
+      FieldSolver::Electromagnetic::ECSIM::NativeAMR::Finish();
     if (FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::step) {
       if (auto finish=FieldSolver::Electromagnetic::ECSIM::LinkedAdvance::afterExchange) finish();
 #if _MESH_DIMENSION_ == 3

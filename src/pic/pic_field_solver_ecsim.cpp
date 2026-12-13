@@ -1,3 +1,4 @@
+#include "ecsim/bounded_composite_nodal.h"
 
 //$Id$
 //the field solver routines
@@ -4286,6 +4287,16 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::CaptureDepositElectricField() {
 #endif
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  // After migration and inlet delivery, cache the next response on the
+  // current geometry. The fixed-spacing corner moment exchange has no
+  // role when the column identities are constrained physical masters.
+  if (NativeAMR::Enabled()) {
+    NativeAMR::PrepareNext();
+    return;
+  }
+#endif
+
 #if _MESH_DIMENSION_ == 3
   // Stop unqualified GC + ECSIM runs before any deposit (proposal D1).
   CheckGuidingCenterCouplingAllowed();
@@ -7941,6 +7952,15 @@ void Notify(Stage stage) {
 #endif
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  // Keep the native PIC field entry. This policy owns the complete
+  // Maxwell advance and its B-slot update before the ordinary push.
+  if (NativeAMR::Enabled()) {
+    NativeAMR::Step();
+    return;
+  }
+#endif
+
   // A research application can replace a registered mover after Init_IC.
   // Recheck study runs before their next deposit/solve is consumed.
   if (SolverConfig::Enabled()) PIC::Mover::RequireECSIMFullOrbitMover();

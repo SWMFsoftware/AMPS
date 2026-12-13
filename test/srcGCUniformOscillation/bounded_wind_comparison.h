@@ -3,7 +3,8 @@
 // Numerical wind fixture. FullOrbitSparse supplies the ordinary AMPS
 // mesh, units, field initialization and mover. This fixture owns only
 // the sample distribution, open reservoir and field/census receipts.
-#include "ecsim/amr_policies.h"
+#include "ecsim/amr_policy_input.h"
+#include "ecsim/linear_solver_input.h"
 #include <random>
 #include "ecsim/bounded_composite_nodal.h"
 #include "ecsim/bounded_full_orbit_fields.h"
@@ -300,21 +301,94 @@ void Observe(bool snapshot) {
 
 namespace BoundedWindComparison {
 
+// Read the wind policy through the normal runtime parser on rank zero.
+// The driver owns the prescribed fields and inlet. This file selects the
+// numerical method/current, its iteration budget and marker weight policy.
+struct WindPolicy {
+  bool relative=false,shadow=false;
+  FS::AMRPolicies::Settings amr;
+  FS::SolverConfig::LinearSolverInput solver;
+};
+
+WindPolicy ReadNativePolicy(const char* path) {
+  namespace In=AMPS::Input;
+  int wire[5]{};
+  WindPolicy config;
+  config.amr.weight=FS::AMRPolicies::Weight::Conservative;
+  if(!PIC::ThisThread) {
+    In::Document document;
+    auto status=In::ParseFile(path,&document);
+    bool method=false,source=false,amr=false,solver=false;
+    if(status.ok() && !document.root.assignments.empty())
+      status=In::Status::Error("bounded wind: unexpected root assignment");
+    if(status.ok()) for(const auto& block:document.root.blocks) {
+      if(block.Label()=="ecsim_method: full_orbit" && !method) {
+        method=true;
+        const auto* field=block.Find("method");
+        if(!field || field->value!="native-constrained-amr" || block.assignments.size()!=1 ||
+           !block.blocks.empty()) status=In::ErrorAt(block.begin,"expected native-constrained-amr method");
+      } else if(block.Label()=="native_source: ecsim" && !source) {
+        source=true;
+        const auto* field=block.Find("current");
+        const auto* shadow=block.Find("compare_reference");
+        if(!field || (field->value!="laboratory" && field->value!="bounded-relative") ||
+           (shadow && shadow->value!="on" && shadow->value!="off") ||
+           block.assignments.size()!=std::size_t(shadow ? 2 : 1) || !block.blocks.empty())
+          status=In::ErrorAt(block.begin,"unsupported native source settings");
+        else {
+          config.relative=field->value=="bounded-relative";
+          config.shadow=shadow && shadow->value=="on";
+        }
+      } else if(block.Label()=="amr: ecsim" && !amr) {
+        amr=true;
+        status=FS::AMRPolicies::ParseBlock(block,config.amr);
+      } else if(block.Label()=="linear_solver: ecsim" && !solver) {
+        solver=true;
+        status=FS::SolverConfig::ParseLinearSolverBlock(block,config.solver);
+      } else status=In::ErrorAt(block.begin,"unknown or duplicate bounded wind block");
+      if(!status.ok()) break;
+    }
+    if(status.ok() && (!method || !source ||
+       config.amr.weight!=FS::AMRPolicies::Weight::Conservative ||
+       config.amr.population!=FS::AMRPolicies::Population::None))
+      status=In::Status::Error("bounded wind: method, source and conservative unsplit markers required");
+    if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
+    wire[0]=status.ok();
+    wire[1]=config.relative;
+    wire[2]=config.shadow;
+    wire[3]=config.solver.maxIterPerCall;
+    wire[4]=config.solver.maxRestarts;
+  }
+  MPI_Bcast(wire,5,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  Check(wire[0],"ECSIM_NATIVE_AMR_INVALID_INPUT");
+  FS::AMRPolicies::BroadcastSettings(config.amr);
+  config.relative=wire[1];
+  config.shadow=wire[2];
+  config.solver={wire[3],wire[4]};
+  return config;
+}
+
 int Run(int argc,char** argv) {
   PIC::InitMPI();
-  Check(argc==8,"usage: --bounded-wind native|native-lab|composite-nodal|composite-nodal-lab "
+  const bool readDeck=argc==9 && std::string(argv[1])=="-i";
+  Check(argc==8 || readDeck,"usage: --bounded-wind -i FILE|native|native-lab|composite-nodal|composite-nodal-lab "
         "[mixed-]wind|cold|charge-plus|charge-minus|bad-route|bad-peer|bad-id "
         "cells steps timestep_s original|fine seed");
-  stepSI=std::stod(argv[5]);
-  const std::string selection(argv[6]);
+  const int shift=readDeck ? 1 : 0;
+  WindPolicy policy;
+  policy.amr.weight=FS::AMRPolicies::Weight::Conservative;
+  if(readDeck) policy=ReadNativePolicy(argv[2]);
+  stepSI=std::stod(argv[5+shift]);
+  const std::string selection(argv[6+shift]);
   Check(selection=="original" || selection=="fine","wind fixture: unknown particle population");
   finePopulation=selection=="fine";
-  seed=std::stoull(argv[7]);
+  seed=std::stoull(argv[7+shift]);
   Check(stepSI==.1 || stepSI==.05,"wind fixture: illegal step");
-  const std::string method=argv[1],requested=argv[2];
+  const std::string method=readDeck ? "native-constrained-amr" : argv[1];
+  const std::string requested=argv[2+shift];
   mixed=requested.rfind("mixed-",0)==0;
   const std::string which=mixed ? requested.substr(6) : requested;
-  const int n=std::stoi(argv[3]), steps=std::stoi(argv[4]);
+  const int n=std::stoi(argv[3+shift]), steps=std::stoi(argv[4+shift]);
   signedCharge=which=="charge-plus" ? 1 : which=="charge-minus" ? -1 : 0;
   cold=which=="cold" || signedCharge!=0;
   const bool nativeRelative=method=="native";
@@ -322,7 +396,7 @@ int Run(int argc,char** argv) {
   const bool native=nativeRelative || nativeLab;
   const bool nodalLab=method=="composite-nodal-lab";
   const bool badRoute=which=="bad-route" || which=="bad-peer" || which=="bad-id";
-  Check(native || nodalLab || method=="composite-nodal","wind fixture: unknown solver method");
+  Check(readDeck || native || nodalLab || method=="composite-nodal","wind fixture: unknown solver method");
   Check(!nodalLab || signedCharge==0,"wind fixture: signed-current witness requires comoving source");
   Check(!badRoute || (nativeLab && !mixed && steps==1 && PIC::nTotalThreads>1),
         "wind fixture: bad-route needs uniform native lab on multiple ranks");
@@ -337,9 +411,7 @@ int Run(int argc,char** argv) {
   // With constant physical weight the injection and initialized density
   // agree even when a coarse leaf receives eight times more samples.
   baseCells=(finePopulation && !mixed) ? n/2 : n;
-  FS::AMRPolicies::Settings amr;
-  amr.weight=FS::AMRPolicies::Weight::Conservative;
-  FS::AMRPolicies::Configure(amr);
+  FS::AMRPolicies::Configure(policy.amr);
   const auto partition=+[](Block* block){
     return finePopulation && mixed && Width(block)==h ? 8. : 1.;
   };
@@ -415,7 +487,17 @@ int Run(int argc,char** argv) {
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
   PIC::Mover::RequireECSIMFullOrbitMover();
   Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
-  if(!native) {
+  if(readDeck) {
+    // Verification settings are local to this driver. The library uses
+    // the existing ECSIM settings object and a physical residual.
+    FS::LinearSolverSettings.MaxIterPerCall=60;
+    FS::LinearSolverSettings.MaxRestarts=4;
+    FS::LinearSolverSettings.Preconditioner=FS::LinearSolverPreconditioner::None;
+    FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
+    using Source=FS::BoundedCompositeNodal::Current;
+    FS::NativeAMR::Enable({electric,Vec{0.,guide,0.},flow,
+        policy.relative ? Source::Comoving : Source::Laboratory},policy.shadow);
+  } else if(!native) {
     // The lab source isolates the current law within the nodal advance
     // and allows comparisons with the native laboratory arm on equal
     // spacing. Both use the same injected tuples when loaded identically.
@@ -447,10 +529,14 @@ int Run(int argc,char** argv) {
         std::printf("WIND_NATIVE_SOLVE %d %.17g %d\n",cycle,
           FS::LinearSolverReport.RelativeResidual,FS::LinearSolverReport.nGmresIterations);
       } else {
-        const auto& r=FS::BoundedCompositeNodal::LastStep();
-        std::printf("WIND_NODAL_SOLVE %llu %.17g %d %.17g %.17g %lld\n",
+        const auto& r=readDeck ? FS::NativeAMR::LastStep() : FS::BoundedCompositeNodal::LastStep();
+        if(readDeck)
+          std::printf("WIND_NATIVE_AMR_SOLVE %llu %.17g %d %.17g %.17g %lld %d %d %.17g %.17g %.17g\n",
+                      r.step,r.relativeResidual,r.iterations,r.fieldDefect,r.sourceDefect,r.pushed,
+                      r.restarts,r.actions,r.shadowMatrixError,r.shadowResidual,r.shadowFieldNorm);
+        else std::printf("WIND_NODAL_SOLVE %llu %.17g %d %.17g %.17g %lld\n",
           r.step,r.relativeResidual,r.iterations,r.fieldDefect,r.sourceDefect,r.pushed);
-        if(cold) {
+        if(cold && (!readDeck || policy.relative)) {
           Check(std::abs(r.omittedCurrent[0]+wind*r.representedCharge)<=2e-13L,
                 "wind fixture: signed relative-current witness");
           Check(r.maxElectricPerturbation<1e-14 && r.maxMagneticPerturbation<1e-14,

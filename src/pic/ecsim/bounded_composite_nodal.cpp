@@ -13,11 +13,14 @@ const StepReport& LastStep() {return report;}
 
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _MESH_DIMENSION_ == 3
 #include "composite_nodal.h"
+#include "bounded_full_orbit_fields.h"
 #include "compatible_field_gather.h"
 #include "compatible_field_krylov.h"
+#include "comoving_current.h"
 #include "gauss_correction.h"
 #include "linked_particle_fields.h"
 #include "magnetic_diffusion.h"
+#include "native_amr_operator.h"
 #include "particle_units.h"
 #include "particle_weight_transport.h"
 #include "spatial_filter.h"
@@ -170,6 +173,14 @@ class Advance {
   std::vector<Particle> samples;
   std::unordered_map<long,std::size_t> sampleById;
   Values e,b,mid,rootVolume;
+  // Share the leaf response and boundary rules with the reference.
+  // The native policy assembles that response once per electric solve.
+  std::unique_ptr<NativeAMR::ElectricRows> rows;
+  Values preparedSource;
+  bool prepared=false;
+  const bool compareReference;
+  const int nativeKrylovLength=LinearSolverSettings.MaxIterPerCall;
+  const int nativeKrylovRestarts=LinearSolverSettings.MaxRestarts;
   const decltype(Mesh::mesh) tree=Mesh::mesh;
   const unsigned long generation=tree->nMeshModificationCounter;
   const double dt=dtTotal;
@@ -184,7 +195,8 @@ class Advance {
   double sourceError=0.;
   long long dispatched=0;
   double fieldDefect=0.,maxE=0.,maxB=0.;
-  int solveColumns=0;
+  int solveColumns=0,solveRestarts=0,solveActions=0;
+  double shadowFieldNorm=0.,shadowResidual=0.,shadowMatrixError=0.;
   double relative=0.;
 
   Vec LocalPosition(const Vec& world) const {
@@ -403,18 +415,22 @@ class Advance {
                               MPI_GLOBAL_COMMUNICATOR);
   }
 
-  void Publish() const {
-    // These copies are for the common observer only. The field operator
-    // and the push consume the original nodal state and transpose trace.
-    // Constrained corners on an AMR face are reconstructed for every
-    // owning leaf, including the upper corner of the physical boundary.
+  void Publish(const Values& oldE,const Values& oldB) const {
+    // Publish both E times through P, including the high physical wall.
+    // The native policy writes the next B into the spare slot and changes
+    // the slot identities once. The reference keeps its copy convention.
+    const auto oldOffset=CurrentBOffset/sizeof(double);
+    const auto newOffset=PrevBOffset/sizeof(double);
     for(const auto& cell:owned) {
       const auto [i,j,k]=cell.index;
       auto* center=Centre(cell.block,i,j,k);
       const auto currentB=CurrentBOffset/sizeof(double), previousB=PrevBOffset/sizeof(double);
       for(int d=0;d<3;++d) {
-        center[previousB+d]=center[currentB+d];
-        center[currentB+d]=b[3*cell.leaf+d]+settings.magnetic[d];
+        if(rows) center[previousB+d]=b[3*cell.leaf+d]+settings.magnetic[d];
+        else {
+          center[previousB+d]=center[currentB+d];
+          center[currentB+d]=b[3*cell.leaf+d]+settings.magnetic[d];
+        }
       }
       const auto& corners=mesh.CornerTrace(cell.leaf);
       for(unsigned c=0;c<8;++c) {
@@ -426,16 +442,63 @@ class Advance {
         }
       }
     }
+    if(rows) std::swap(CurrentBOffset,PrevBOffset);
+
+    if(!compareReference) return;
+    // Check the *stored* endpoints, including the outermost leaf and
+    // corners on its high faces. In the reference check reconstruct the
+    // addition of the constant lift and the midpoint formula in long
+    // double from the input state. The tolerance bounds the additions,
+    // curl products and scatter/gather terms in binary64.
+    const auto verify=[](double stored,long double expected,long double scale) {
+      const long double roundoff=128.*std::numeric_limits<double>::epsilon()*scale;
+      Check(std::abs(static_cast<long double>(stored)-expected)<=roundoff,
+            "ECSIM_NATIVE_AMR_STORED_UPDATE");
+    };
+    for(const auto& cell:owned) {
+      const auto [i,j,k]=cell.index;
+      const auto* center=Centre(cell.block,i,j,k);
+      for(int d=0;d<3;++d) {
+        const auto index=3*cell.leaf+d;
+        long double expected=static_cast<long double>(oldB[index])+settings.magnetic[d];
+        long double scale=std::abs(oldB[index])+std::abs(settings.magnetic[d]);
+        verify(center[oldOffset+d],expected,scale);
+        for(const auto& [k,coef]:mesh.CurlRows(cell.leaf)[d]) {
+          const long double term=static_cast<long double>(dt)*coef*mid[k];
+          expected-=term;
+          scale+=std::abs(term);
+        }
+        verify(center[newOffset+d],expected,scale);
+      }
+      const auto& corners=mesh.CornerTrace(cell.leaf);
+      for(unsigned c=0;c<8;++c) {
+        const auto* corner=Corner(cell.block,i+(c&1),j+(c>>1&1),k+(c>>2&1));
+        for(int d=0;d<3;++d) {
+          long double end=settings.electric[d],halfField=end,scale=std::abs(end);
+          for(const auto& [node,w]:corners[c]) {
+            const auto index=3*node+d;
+            const long double middle=static_cast<long double>(w)*mid[index];
+            const long double previous=static_cast<long double>(w)*oldE[index];
+            end+=2.*middle-previous;
+            halfField+=middle;
+            scale+=2.*std::abs(middle)+std::abs(previous);
+          }
+          verify(corner[CurrentEOffset/sizeof(double)+d],end,scale);
+          verify(corner[OffsetE_HalfTimeStep/sizeof(double)+d],halfField,scale);
+        }
+      }
+    }
   }
 
 public:
-  Advance(const Settings& config,Geometry geometry)
+  Advance(const Settings& config,Geometry geometry,bool native=false,bool shadow=false)
       :settings(config),origin(geometry.origin),leaves(std::move(geometry.leaves)),
        mesh(leaves,geometry.tick,geometry.coarseWidth),e(mesh.volume.size()),
-       b(3*leaves.size()),mid(e.size()),wallTick(geometry.wallTick),tick(geometry.tick) {
+       b(3*leaves.size()),mid(e.size()),compareReference(shadow),wallTick(geometry.wallTick),tick(geometry.tick) {
     std::map<Index,std::size_t> id;
     for(std::size_t l=0;l<leaves.size();++l) id.emplace(leaves[l].lower,l);
     Values coverage(leaves.size());
+    Values ownerPlusOne(native ? leaves.size() : 0);
     EachCell([&](Block* block,int i,int j,int k,const Index&) {
       const double size=(block->xmax[0]-block->xmin[0])/cells[0];
       const auto p=geometry.Key(block,{i,j,k},size);
@@ -452,6 +515,7 @@ public:
       }
       owned.push_back({block,{i,j,k},bin,leaf,{}});
       coverage[leaf]++;
+      if(native) ownerPlusOne[leaf]=ThisThread+1;
     });
     Sum(coverage);
     Check(std::all_of(coverage.begin(),coverage.end(),[](double n){return n==1.;}),
@@ -469,13 +533,32 @@ public:
         rootVolume.push_back(std::sqrt(mesh.volume[3*n+d]));
       }
     }
+    if(native) {
+      Sum(ownerPlusOne);
+      std::vector<int> owners;
+      for(double rank:ownerPlusOne) owners.push_back(int(rank)-1);
+      std::vector<std::size_t> localLeaves;
+      for(const auto& cell:owned) localLeaves.push_back(cell.leaf);
+      std::vector<bool> freeMaster(mesh.nodes.size());
+      for(auto dof:free) freeMaster[dof/3]=true;
+      rows=std::make_unique<NativeAMR::ElectricRows>(mesh,owners,freeMaster,localLeaves,half);
+      long long storage[]{static_cast<long long>(rows->Rows()),static_cast<long long>(rows->Blocks())};
+      MPI_Allreduce(MPI_IN_PLACE,storage,2,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+      Check(storage[0]==static_cast<long long>(free.size()),"ECSIM_NATIVE_AMR_LOST_ROWS");
+      if(!ThisThread)
+        std::printf("ECSIM_NATIVE_CONSTRAINED_AMR_V1 leaves=%zu masters=%zu rows=%lld blocks=%lld current=%s shadow=%d theta=%.17g dt=%.17g max_iter_per_call=%d max_restarts=%d preconditioner=none\n",
+                    leaves.size(),mesh.nodes.size(),storage[0],storage[1],
+                    comoving ? "bounded-relative" : "laboratory",int(compareReference),
+                    theta,dt,nativeKrylovLength,nativeKrylovRestarts);
+      return;
+    }
     if(!ThisThread)
       std::printf("ECSIM_COMPOSITE_NODAL_V1 leaves=%zu masters=%zu unknowns=%zu width_ratio=%d current=%s\n",
                   leaves.size(),mesh.nodes.size(),free.size(),geometry.coarseWidth,
                   settings.current==Current::Comoving ? "comoving" : "laboratory");
   }
 
-  void Step() {
+  void CheckLayout() const {
     // Refuse a changed topology or owner list on every rank before any
     // deposition or reduction. The cached volume and trace belong to
     // this hierarchy and cannot be used to remap old fields.
@@ -485,8 +568,21 @@ public:
       if(cell.block->Thread!=ThisThread || !cell.block->block) changed=1;
     MPI_Allreduce(MPI_IN_PLACE,&changed,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
     Check(!changed,"ECSIM_COMPOSITE_NODAL_FIXED_LAYOUT_CHANGED");
-    Values j0(e.size());
-    Deposit(j0);
+  }
+
+  void Prepare() {
+    CheckLayout();
+    Check(!prepared,"ECSIM_NATIVE_AMR_DOUBLE_DEPOSIT");
+    preparedSource.assign(e.size(),0.);
+    Deposit(preparedSource);
+    prepared=true;
+  }
+
+  void Step() {
+    if(!prepared) Prepare();
+    else CheckLayout();
+    auto j0=std::move(preparedSource);
+    prepared=false;
     // Eliminate b_m=b^n-s L e_m from integrated Ampère, using s=dt/2
     // and c=1 in Gaussian NORM:
     // (D + s² L^T V_B L + 4πs K) e_m =
@@ -505,14 +601,75 @@ public:
     const auto action=[&](const Values& y){return Restrict(apply(Expand(y)),true);};
     Values guess=Restrict(e);
     for(std::size_t i=0;i<guess.size();++i) guess[i]*=rootVolume[i];
-    const auto solution=K::Solve(action,scaledRhs,std::move(guess),60,250,.9*certificate,
-        [&](const Values& y){return C::Diff(scaledRhs,action(y));},[](Values r){return r;});
-    mid=Expand(solution.midpoint);
+    const auto referenceSolve=[&] {
+      return K::Solve(action,scaledRhs,guess,60,250,.9*certificate,
+          [&](const Values& y){return C::Diff(scaledRhs,action(y));},[](Values r){return r;});
+    };
+    if(rows) {
+      rows->Assemble(owned,fourPi*half);
+      // Solve for D^(1/2)(e_mid-e_old). A restart corrects the
+      // accumulated increment. The midpoint RHS sets the residual scale.
+      const auto dot=[](const Values& a,const Values& b) {
+        double value=C::Dot(a,b);
+        MPI_Allreduce(MPI_IN_PLACE,&value,1,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+        return value;
+      };
+      const auto previous=rows->Restrict(e,1);
+      const auto rhs=C::Diff(rows->Restrict(f,-1),rows->Multiply(previous));
+      const int length=nativeKrylovLength;
+      const int restarts=nativeKrylovRestarts;
+      const int budget=length*(restarts+1);
+      auto result=K::SolveWithDot([&](const Values& z){return rows->Multiply(z);},
+          Values(rhs.size()),length,budget,restarts+1,.9*certificate,K::Norm(scaledRhs),
+          [&](const Values& z){return C::Diff(rhs,rows->Multiply(z));},
+          [](Values z){return z;},dot);
+      mid=rows->ExpandOwned(V::Axpy(previous,1.,result.midpoint));
+      Sum(mid);
+      solveColumns=result.iterations;
+      solveRestarts=result.restarts;
+      solveActions=rows->Actions();
+      if(compareReference) {
+        // Excite all free rows even for a quiet or vacuum RHS. Use the
+        // separate leaf-factor action and a scratch midpoint with no
+        // field publication, source events or particle movement.
+        Values probe(e.size());
+        for(const auto i:free) probe[i]=std::sin(double(1+i));
+        const auto factored=rows->Restrict(apply(probe),-1);
+        const auto folded=rows->Multiply(rows->Restrict(probe,1));
+        const auto error=C::Diff(factored,folded);
+        shadowMatrixError=std::sqrt(dot(error,error)/dot(factored,factored));
+        Check(shadowMatrixError<=1.e-12,"ECSIM_NATIVE_AMR_SHADOW_OPERATOR");
+        const auto reference=referenceSolve();
+        const auto other=Expand(reference.midpoint);
+        const auto refError=Restrict(C::Diff(apply(other),f),true);
+        const double scale=K::Norm(scaledRhs);
+        shadowResidual=K::Norm(refError)/(scale>0. ? scale : 1.);
+        Check(shadowResidual<=certificate,"ECSIM_NATIVE_AMR_SHADOW_RESIDUAL");
+        long double difference=0.;
+        for(std::size_t k=0;k<mid.size();++k) {
+          const long double d=static_cast<long double>(mid[k])-other[k];
+          difference+=d*d*mesh.volume[k];
+        }
+        shadowFieldNorm=std::sqrt(difference);
+      }
+    } else {
+      auto solution=referenceSolve();
+      mid=Expand(solution.midpoint);
+      solveColumns=solution.iterations;
+      solveRestarts=solution.restarts;
+    }
     const auto applied=apply(mid),residual=C::Diff(applied,f),sr=Restrict(residual,true);
     const double rhsNorm=K::Norm(scaledRhs);
     relative=rhsNorm>0 ? K::Norm(sr)/rhsNorm : K::Norm(sr);
     Check(std::isfinite(relative) && relative<=certificate,"nodal wind: scaled physical residual failed");
-    solveColumns=solution.iterations;
+    if(compareReference) {
+      // Arithmetic consistency only. The individual physical residuals
+      // above certify the solves. Both paths use a common deposit.
+      const double rho=(relative+shadowResidual)*(rhsNorm>0. ? rhsNorm : 1.);
+      Check(shadowFieldNorm<=rho+64.*std::numeric_limits<double>::epsilon()
+                                  *K::Norm(Restrict(Mass(mid),true)),
+            "ECSIM_NATIVE_AMR_SHADOW_FIELD");
+    }
     auto en=V::Axpy(C::Diff(mid,e),1.,mid);
     auto bn=V::Axpy(b,-dt,mesh.Curl(mid));
     const auto jmid=V::Axpy(std::move(j0),1.,Response(mid));
@@ -525,7 +682,10 @@ public:
     fieldDefect=static_cast<double>(dField+work-residualWork)/scale;
     Check(std::isfinite(fieldDefect) && std::abs(fieldDefect)<=2e-11,
           "nodal wind: perturbation Maxwell work balance failed");
-    e=std::move(en); b=std::move(bn);
+    // Keep the old scratch vectors alive through the stored update audit.
+    // Swapping also avoids a full snapshot copy in non-shadow advances.
+    e.swap(en);
+    b.swap(bn);
     maxE=0.; maxB=0.;
     for(double value:e) maxE=std::max(maxE,std::abs(value));
     for(double value:b) maxB=std::max(maxB,std::abs(value));
@@ -535,7 +695,7 @@ public:
       Check(std::isfinite(sourceError) && std::abs(sourceError)<=2e-11,
             "relative current: mover samples disagree with the field-visible work");
     }
-    Publish();
+    Publish(en,bn);
   }
 
   void Sample(long slot,const double* x,double* electricOut,double* magneticOut) {
@@ -556,6 +716,11 @@ public:
     ++report.step;
     report.pushed=count;
     report.iterations=solveColumns;
+    report.restarts=solveRestarts;
+    report.actions=solveActions;
+    report.shadowFieldNorm=shadowFieldNorm;
+    report.shadowResidual=shadowResidual;
+    report.shadowMatrixError=shadowMatrixError;
     report.relativeResidual=relative;
     report.fieldDefect=fieldDefect;
     report.sourceDefect=sourceError;
@@ -582,7 +747,7 @@ void Step() {
 void Finish() {state->Finish();}
 }
 
-void Enable(const Settings& settings) {
+void Configure(const Settings& settings,bool native,bool shadow) {
   Check(!state && !LinkedAdvance::step && !LinkedAdvance::afterExchange &&
         !Mover::LinkedParticleFields::sample,"ECSIM_COMPOSITE_NODAL_ADVANCE_ALREADY_SELECTED");
   Check(_PIC_FIELD_SOLVER_MODE_==_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ &&
@@ -624,9 +789,9 @@ void Enable(const Settings& settings) {
   Mover::RequireECSIMFullOrbitMover();
   // Settings values and physical geometry are fixed for the lifetime of
   // this advance. Check all ranks choose the same field and inflow lifts.
-  std::array<double,10> selection{settings.electric[0],settings.electric[1],settings.electric[2],
+  std::array<double,12> selection{settings.electric[0],settings.electric[1],settings.electric[2],
       settings.magnetic[0],settings.magnetic[1],settings.magnetic[2],settings.exteriorDrift[0],
-      settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current)};
+      settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current),double(native),double(shadow)};
   auto master=selection;
   MPI_Bcast(master.data(),master.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&
@@ -635,13 +800,53 @@ void Enable(const Settings& settings) {
   Geometry geometry;
   if(geometry.coarseWidth>1)
     Check(ParticleWeightTransport::Enabled(),"ECSIM_COMPOSITE_NODAL_REQUIRES_CONSERVATIVE_WEIGHTS");
-  state=std::make_unique<Advance>(settings,std::move(geometry));
-  LinkedAdvance::step=Step;
-  LinkedAdvance::afterExchange=Finish;
+  if(native) {
+    Check(!BoundedFullOrbitFields::enabled && !ComovingCurrent::Enabled() &&
+          LinearSolverSettings.Preconditioner==LinearSolverPreconditioner::None,
+          "ECSIM_NATIVE_AMR_INCOMPATIBLE_LEGACY_POLICY");
+    const auto length=LinearSolverSettings.MaxIterPerCall;
+    const auto restarts=LinearSolverSettings.MaxRestarts;
+    const std::array<int,2> local{length,restarts};
+    auto agreed=local;
+    MPI_Bcast(agreed.data(),agreed.size(),MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+    Check(agreed==local && length>0 && restarts>=0 && restarts<INT_MAX &&
+          length<=INT_MAX/(restarts+1),"ECSIM_NATIVE_AMR_INVALID_GMRES_BUDGET");
+  }
+  state=std::make_unique<Advance>(settings,std::move(geometry),native,shadow);
+  if(!native) {
+    LinkedAdvance::step=Step;
+    LinkedAdvance::afterExchange=Finish;
+  }
 }
+
+void Enable(const Settings& settings) {Configure(settings,false,false);}
+}
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {
+namespace {bool enabled=false;}
+
+void Enable(const BoundedCompositeNodal::Settings& settings,bool shadow) {
+  BoundedCompositeNodal::Configure(settings,true,shadow);
+  enabled=true;
+}
+bool Enabled() {return enabled;}
+void PrepareNext() {BoundedCompositeNodal::state->Prepare();}
+void Step() {BoundedCompositeNodal::Step();}
+void Finish() {BoundedCompositeNodal::Finish();}
+const BoundedCompositeNodal::StepReport& LastStep() {return BoundedCompositeNodal::LastStep();}
 }
 #else
 void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::Enable(const Settings&) {
   exit(__LINE__,__FILE__,"ECSIM_COMPOSITE_NODAL_REQUIRES_AMPS_LINKED_COCHAIN_PUSH_3D");
+}
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {
+void Enable(const BoundedCompositeNodal::Settings&,bool) {
+  exit(__LINE__,__FILE__,"ECSIM_NATIVE_AMR_REQUIRES_AMPS_LINKED_COCHAIN_PUSH_3D");
+}
+bool Enabled() {return false;}
+void PrepareNext() {}
+void Step() {}
+void Finish() {}
+const BoundedCompositeNodal::StepReport& LastStep() {return BoundedCompositeNodal::LastStep();}
 }
 #endif

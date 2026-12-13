@@ -23,6 +23,10 @@ struct StepReport {
   long double laboratoryWork=0., omittedWork=0.;
   std::array<long double,3> omittedCurrent{};
   long double representedCharge=0.;
+  // The constrained assembly counts physical operator actions separately
+  // from Arnoldi columns and records a paired solve if requested.
+  int restarts=0,actions=0;
+  double shadowFieldNorm=0.,shadowResidual=0.,shadowMatrixError=0.;
 };
 
 // Call collectively once, after the fixed mesh, ECSIM fields and mover
@@ -32,4 +36,15 @@ struct StepReport {
 // exchange. This backend replaces the native Maxwell step and deposit.
 void Enable(const Settings& settings);
 const StepReport& LastStep();
+}
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {
+// Experimental fixed-mesh native assembly. The shared settings describe
+// the same physical problem as the compact matrix-free reference.
+void Enable(const BoundedCompositeNodal::Settings& settings,bool compareReference=false);
+bool Enabled();
+void PrepareNext();
+void Step();
+void Finish();
+const BoundedCompositeNodal::StepReport& LastStep();
 }

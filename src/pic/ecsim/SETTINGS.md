@@ -47,6 +47,10 @@ geometries, see [Field solver components and selection](#18-field-solver-compone
 16. [Checklists and common mistakes](#16-checklists-and-common-mistakes)
 17. [Reference set-ups](#17-reference-set-ups)
 18. [Field solver components and selection](#18-field-solver-components-and-selection)
+    - [Select the method and executable](#182-select-the-field-method-in-a-supported-driver)
+    - [Tune GMRES and preconditioning](#183-linear-solvers-and-preconditioners)
+    - [Run a controlled tuning comparison](#186-tune-a-run-with-controlled-comparisons)
+    - [Configure the bounded native AMR wind](#experimental-fixed-amr-native-assembly)
 
 [Optional full-orbit comoving current](#optional-full-orbit-comoving-current)
 
@@ -151,7 +155,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | Which species are GC | driver: `PIC::GYROKINETIC::SetGuidingCenterSpecies` | in a GC build: the electron species |
 | GC polarization term | driver: `PIC::GYROKINETIC::Implicit::PolarizationEnabled` | `true` |
 | θ | driver: `ECSIM::theta` | 0.5 |
-| Linear solver (tolerance, iterations, restarts, preconditioner, residual policy) | runtime `linear_solver: ecsim` or driver `ECSIM::LinearSolverSettings` | GMRES, 1e-6, 30, 0, none, report |
+| Native linear solver | `linear_solver: ecsim` sets the iteration and restart limits where the driver reads it. The driver sets tolerance, preconditioner and residual policy through `ECSIM::LinearSolverSettings`. | GMRES, 1e-6, 30, 0, none, report |
 | div E correction | driver: `ECSIM::DoDivECorrection`. **FLUID coupler only**; it stops any other run | `false` |
 | Permission for GC with ECSIM | driver: `ECSIM::AllowExperimentalGuidingCenterCoupling`, or environment `AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1` | not allowed |
 | Spatial filter | driver: `ECSIM::SpatialFilter::Configure`; a run-time file only if the driver reads one | `off` |
@@ -1297,7 +1301,7 @@ options to every AMPS application.
 
 ### 18.1 Electromagnetic field methods
 
-All four full-orbit methods use electric and magnetic fields coupled to a
+The full-orbit methods use electric and magnetic fields coupled to a
 particle current and response. The supported comparison fixtures use the host
 Lapenta2017 midpoint mover. Each spatial method has one electric system across
 its physical mesh. On a mixed mesh the alternative methods impose the coarse–fine
@@ -1307,11 +1311,13 @@ and the update advances B from that solution.
 | `method` | Unknowns and numerical distinction | Use and current scope |
 |---|---|---|
 | `native` | Cartesian E at AMPS corners and, by default, Cartesian B at cell centres. Corner cloud-in-cell gathering and the corresponding particle deposit produce the current and mass response for the assembled sparse E system. The native advance calls the AMPS linear solver and updates the stored field levels. | Production ECSIM path once the application enables ECSIM. Use for existing full-orbit or FLUID-coupled applications and for the experimental GC+ECSIM species coupling. Periodic and application-defined bounded field conditions are available. The comparison drivers use native on their uniform controls. |
+| `native-constrained-amr` | Same master-node E and leaf-centre B representation as composite nodal. The native step assembles one distributed sparse electric system with three Cartesian components per free master and exchanges only required column values during GMRES. The two methods share the coarse–fine trace and particle coupling on the bounded wind case. | Experimental standalone full-orbit mode for the fixed bounded wind fixture. Select laboratory or bounded-relative current. The comparison uses a central 2:1 patch without a body. Geometry, drift preparation and the factored residual still use replicated data. |
 | `composite-nodal` | Cartesian E at independent master corners, B at each physical leaf centre. Hanging corner values are interpolated from coarse master nodes. The electric gather, curl and transpose scatter use that same trace, and volume-weighted rows combine the field and particle terms. | Host full-orbit verification on periodic uniform and fixed refined meshes and bounded crossing/cavity fixtures. The small bounded absorbing-sphere case exercises particle loss and a field-through mesh. A self-consistent electric response to retained body charge across a refinement interface remains open. |
 | `edge-face` | Oriented E line integrals on half edges and B flux integrals on quarter faces. The discrete gradient, curl and divergence act by incidence, with compatible coarse–fine traces and separate metric operators. Faraday preserves the compatible magnetic divergence. The uniform periodic fixture has 24 independent electric unknowns per physical cell, compared with 3 for nodal. | Host full-orbit verification on periodic uniform and fixed refined meshes and bounded crossing fixtures. Use for compatible flux and interface comparisons. The bounded charged-cavity control also uses this space with independently prescribed charge and current histories. |
 | `whole-edge-reconstructed` | Oriented E integrals on whole edges and B fluxes on whole faces. The reconstructed basis supplies the profiles inside each leaf and preserves the integral curl/flux update. The uniform periodic fixture has 3 electric unknowns per physical cell. The full 3-D solve includes transverse variation. | Host full-orbit verification on periodic uniform meshes and supported fixed planar 2:1 slabs. Use to compare wave accuracy, flux preservation and solve cost at the lower unknown count. Bounded walls, spheres and intersecting refinement planes have no qualified path in this backend. |
 
-The three verification backends keep the field vectors replicated across MPI
+The composite-nodal, edge/face and reconstructed whole-edge verification
+backends keep the field vectors replicated across MPI
 ranks and use owner-local particle work. Their timings describe those
 implementations. The mixed-mesh fixtures use fixed mesh geometry and ownership.
 Periodic refinement also requires congruent refinement of periodic images, which
@@ -1328,13 +1334,26 @@ nonzero compact periodic slab, with a smaller system than the full 3-D method.
 
 ### 18.2 Select the field method in a supported driver
 
-For native application use, enable ECSIM in the build deck and choose the
-ordinary application advance. The relevant build controls are in
-[section 4.5](#45-field-solver-macros-define-in-general). In a verification
-build that reads method input, save the following as `method.in`. Replace
-`composite-nodal` with the required method name from the table. This block
-belongs to the method parser. The separate `field_solver: ecsim` block owns
-spatial filtering.
+Choose the executable for the geometry first. For native application use,
+enable ECSIM in the build deck and choose the ordinary application advance.
+The build controls are in [section 4.5](#45-field-solver-macros-define-in-general).
+Periodicity, mesh capability, units and mover come from that build. For
+example, the periodic wave build and the bounded wind build require
+different executables. Select the method only after choosing a compatible
+build. The driver decides which runtime blocks and keys it consumes.
+
+| What you want to run | Method and entry point |
+|---|---|
+| An existing ECSIM or GC+ECSIM application | Use the application's native ECSIM step. Select GC species and their settings separately under [section 8](#8-guiding-centre-species). |
+| Uniform periodic fast wave | Use `native`, `composite-nodal`, `edge-face` or `whole-edge-reconstructed` with `--ecsim-method` or `--analytic-fast-wave`. |
+| Periodic wave crossing a fixed refinement patch | Use `composite-nodal` or `edge-face` with `--analytic-fast-wave-amr`. For a nonzero compact slab packet, `whole-edge-reconstructed` is also available. Use native on the uniform companions. |
+| Bounded crossing and field work checks | Use the centre-halo fixture with `-i method.in`. Mixed mesh selection accepts `composite-nodal` or `edge-face`. Its native control uses equal spacing. |
+| Bounded wind with a central refinement patch and no body | Use the wind fixture's `--bounded-wind -i native.in` for `native-constrained-amr` or its positional `--bounded-wind composite-nodal` and `composite-nodal-lab` choices. See [the wind setup](#experimental-fixed-amr-native-assembly). |
+
+For the fast-wave and centre-halo method parsers, the minimal runtime
+`method.in` looks like this. Replace `composite-nodal` with a method
+accepted by that entry point. Spatial filtering has its own
+`field_solver: ecsim` block in the drivers that expose it.
 
 ```text
 #begin ecsim_method: full_orbit
@@ -1350,16 +1369,17 @@ The fixed refinement geometry comes from the selected fixture and build deck.
 |---|---|---|
 | `fast-wave-periodic-methods.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --ecsim-method method.in` | Warm periodic uniform comparison. With no method argument the driver uses native ECSIM. |
 | `fast-wave-analytic.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --analytic-fast-wave method.in 2 128 2 8 2 0 0` | Cold periodic uniform analytic comparison. The seven numeric arguments specify blocks per axis, steps per period, signed amplitude index, advance steps, quadrature sites per axis, tight solve and omitted-field fault. |
-| `fast-wave-analytic-compact.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --analytic-fast-wave-amr method.in compact-slab mixed 128 2 4 1200` | Compact, nonzero periodic slab packet at fixed refinement. The numeric arguments are steps per period, signed amplitude index, steps to advance and GMRES column budget per solve. Use `coarse` or `fine` for native uniform companions. |
+| `fast-wave-analytic-compact.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --analytic-fast-wave-amr method.in compact-slab mixed 128 2 4 1200` | Compact, nonzero periodic slab packet at fixed refinement. The numeric arguments are steps per period, signed amplitude index, steps to advance and the alternative solver's GMRES column budget per solve. Use `coarse` or `fine` for native uniform companions. |
 | `gc-coupled-amr-norm.input` | `OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" -i method.in` | Bounded centre-halo crossing. Accepts `native`, `edge-face` and `composite-nodal`. Add the fixture block below for a mixed mesh with either alternative method. |
 
-Fast wave reads one method block. Several [example inputs](../../../input/test/ecsim-method)
-for the centre-halo driver also include a mesh block. Use only their method
-block when running fast wave. For a bounded centre-halo mixed crossing,
-append the following to the method block. `mesh = coarse` and `mesh = fine`
-make uniform comparisons. To run the separately configured periodic
-centre-halo fixture, use `gc-coupled-amr-periodic-norm.input` and change
-`topology` to `periodic-xyz`.
+Fast wave reads a file containing exactly one method block. Some of the
+centre-halo examples include a mesh block. Copy just their method block
+for fast wave. For a bounded centre-halo mixed crossing, append the
+following to the method block. `mesh = coarse` and `mesh = fine` make
+uniform comparisons. Use `composite-nodal` or `edge-face` for
+`mesh = mixed`. To run the separately configured periodic centre-halo
+fixture, use `gc-coupled-amr-periodic-norm.input` and change `topology`
+to `periodic-xyz`. [Example inputs](../../../input/test/ecsim-method)
 
 ```text
 #begin amr_crossing: fixture
@@ -1368,46 +1388,126 @@ centre-halo fixture, use `gc-coupled-amr-periodic-norm.input` and change
 #end amr_crossing
 ```
 
-Check `FW_ANALYTIC_RUN` in the analytic log, `FW_AMR_RUN` in the AMR
-history, or `FO_AMR_ECSIM_METHOD` in the centre-halo log for the method that
-actually ran. The [fast-wave test guide](../../../test/srcFastWave/README.md)
-lists the Table targets and records scored for each method. The
-[centre-halo guide](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md#select-a-solver-with-a-runtime-input-file)
-lists the linked crossing configurations and build commands.
+Check the effective selection before interpreting any result. Use
+`FW_ANALYTIC_RUN` in the uniform analytic log, `FW_AMR_RUN` in
+`fw-amr.jsonl`, or `FO_AMR_ECSIM_METHOD` in the centre-halo log.
+Build commands and Table targets are in the [fast-wave test guide](../../../test/srcFastWave/README.md)
+and the [centre-halo guide](../../../test/srcGCCenterHalo/COUPLED_AMR_CROSSING.md#select-a-solver-with-a-runtime-input-file).
 
 ### 18.3 Linear solvers and preconditioners
 
-The native solve uses [GMRES iteration and restart settings](#setting-the-gmres-iteration-budget).
-Use `ECSIMMaxIterPerCall` and `ECSIMMaxRestarts` in the build deck or
-`max_iter_per_call` and `max_restarts` within `linear_solver: ecsim` on a
-driver that reads that block. A native restart solves for a correction to
-the accumulated field increment. The production defaults are 30 iterations
-per call and zero additional calls. The native `ECSIM::LinearSolverReport`
-shows the effective settings and original-system residual. Driver-specific
-budgets and tolerances govern the verification backends.
+#### Native ECSIM
 
-For periodic composite-nodal fast wave, add `preconditioner = volume`
-inside the method block. `volume` scales by inverse master-node volume,
-`vacuum-diagonal` also accounts for the curl term, and `scalar-jacobi` and
-`point-jacobi` use a frozen loaded reference with scalar and $3\times3$
-blocks, respectively. `identity` is the unpreconditioned control. Omission
-or `archived` uses the Fourier inverse in uniform analytic fast wave and
-the volume inverse in the AMR entry. Every arm still solves the same
-particle-loaded equations and checks their original residual. Record
-`FW_NODAL_PC` for the applied arm and its work. For the small bounded
-nodal cavity use `AMPS_CAVITY_PC=volume` (the default), `C-point`, or
-`C-patch` with the matching hierarchy supplied through
-`AMPS_CAVITY_CYCLE_FILE` for either cycle. The bounded cavity uses these
-environment variables. Two weighted point sweeps and the separate Schwarz
-fallback are offline comparison arms. [Preconditioner equations and examples](README.md#composite-nodal-preconditioning)
+The production defaults are 30 GMRES columns per call and zero additional
+calls. Use `ECSIMMaxIterPerCall` and `ECSIMMaxRestarts` in the build deck
+or `max_iter_per_call` and `max_restarts` in `linear_solver: ecsim` on a
+driver that reads the runtime block. Each restart solves for a correction
+to the accumulated midpoint increment. For example, a cap of 60 and two
+restarts allow up to 180 columns across three calls. Increasing the per-call
+cap holds more Krylov vectors in memory. Increasing the restart count
+retains the existing solution estimate and starts a fresh Krylov basis.
+[Runtime syntax, precedence and counters](#setting-the-gmres-iteration-budget)
 
-The reconstructed method accepts `initial_guess = previous` (default) in
-the fast-wave method block. The compact AMR launch also accepts
-`initial_guess = axial-predictor`. This starts from a lifted axial solution
-and still solves and checks the full 3-D rows. Read `RECONSTRUCTED_3D` for
-the axial work, additional full-space iterations and residual. The uniform
-edge/face comparison uses its own fixed Fourier-block preconditioner.
-[Reconstructed method controls](../../../test/srcFastWave/README.md#reconstructed-whole-edges-on-the-compact-periodic-slab)
+In a native application, set tolerance, block-Jacobi mode and residual
+policy in the C++ driver before the first solve. For example, use the
+following as a starting point for an unfiltered accuracy comparison. A
+driver that reads a runtime solver file can apply its two budget overrides
+after setting these defaults.
+
+```cpp
+namespace ECSIM = PIC::FieldSolver::Electromagnetic::ECSIM;
+auto& solver = ECSIM::LinearSolverSettings;
+solver.Tol = 1e-10;
+solver.MaxIterPerCall = 60;
+solver.MaxRestarts = 2;
+solver.Preconditioner = ECSIM::LinearSolverPreconditioner::None;
+solver.ResidualPolicy = ECSIM::LinearSolverResidualPolicy::Error;
+```
+
+For a performance pair, keep the same tolerance and try
+`BlockJacobiMass`, which adds the local mass response to the identity,
+or `BlockJacobiFull`, which extracts the full diagonal block. Keep
+whichever reduces elapsed time with comparable residuals and physical
+outputs. These values belong to the native driver API. The runtime
+`linear_solver: ecsim` parser accepts only the two budget keys. With
+the native matched spatial filter active, the code uses the smaller of
+the requested tolerance and `9e-13`. Check the effective preconditioner,
+`Tol`, `RelativeResidual`, `nGmresIterations` and `nRestarts` in the
+native settings receipt and `ECSIM::LinearSolverReport`.
+[Native solver and filter interactions](#711-field-solver-settings)
+
+#### Composite nodal and edge/face fast wave
+
+The **analytic fast-wave driver** accepts this method file for a
+periodic mixed-mesh nodal test.
+
+```text
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+  preconditioner = volume
+#end ecsim_method
+```
+
+| Nodal preconditioner | What it applies and when to try it |
+|---|---|
+| `archived` or omitted | Fourier inverse on the uniform analytic wave and electric-volume inverse on the AMR entry. Use for the baseline of the corresponding test. |
+| `identity` | Unpreconditioned control for measuring the benefit of other options. |
+| `volume` | Divides by the lumped electric volume of each master. This is the initial choice for the compact mixed test. |
+| `vacuum-diagonal` | Includes the diagonal of the curl term along with electric volume. Compare with `volume` at the same timestep when the curl term is large. |
+| `scalar-jacobi` | Adds the diagonal of a frozen, loaded plasma reference. Try it when the response of the plasma is important to the solve. |
+| `point-jacobi` | Inverts the frozen reference's local Cartesian $3\times3$ blocks. Check whether the added setup and application cost is offset by fewer calls to the field operator. |
+
+The selected inverse changes the search directions while GMRES still
+solves the full particle-loaded equations. In a diagnostic run add
+`dump_pre_solve = on` for replay data at steps 1 and 4. An explicit
+non-archived preconditioner or an enabled dump produces a
+`FW_NODAL_PC` receipt with actual columns, operator calls, true
+residual and timings. Time normal runs with dumps disabled. Edge/face
+uses the built-in Fourier-block inverse on the uniform wave and the
+diagonal electric metric in the periodic AMR fixture. Its method file
+contains just `method = edge-face`. The nodal preconditioner keys are
+specific to the analytic-wave driver and the nodal method.
+[Inverse formulas and example inputs](README.md#composite-nodal-preconditioning)
+
+The analytic wave's seventh numeric argument is the omitted-field
+fault switch. Leave it at `0` for an ordinary run. In the uniform
+command, the sixth numeric argument `tight` switches the residual
+target from `4.5e-13` to `4.5e-14` when set to `1`. The compact AMR
+command ends with an optional **total** GMRES column budget for the
+alternative solver. It defaults to 240, with a range of 1 to 2000.
+For example, `1200` permits multiple Krylov cycles and keeps the wave's
+original residual target. This positional argument and the native
+per-call and restart input refer to different solver paths.
+[Wave commands and scores](../../../test/srcFastWave/README.md)
+
+#### Reconstructed whole edge
+
+In the fast-wave runtime file set `method = whole-edge-reconstructed`.
+Omit `initial_guess` or set it to `previous` to start from the old
+three-dimensional electric field. In a nonzero compact AMR packet,
+`initial_guess = axial-predictor` first computes a transverse-invariant
+estimate and lifts it onto the full mesh. GMRES still solves and checks
+the full three-dimensional rows. The method uses its own electric-mass
+diagonal. Compare the predictor using the axial and full-space columns
+and time together. Inspect `RECONSTRUCTED_3D` in the AMR history for
+the initial and final residuals. Use `whole-edge-reconstructed-slab`
+only for the reduced reference, where the solution is invariant in the
+transverse directions. [Reconstructed method controls](../../../test/srcFastWave/README.md#reconstructed-whole-edges-on-the-compact-periodic-slab)
+
+#### Bounded composite nodal
+
+The bounded wind commands select either the laboratory or the relative
+current. The wind driver uses volume-scaled, unpreconditioned GMRES
+with a 60-column cycle, a 250-column total budget and a volume-weighted
+certificate of `1e-10`. The wind solver has its own defaults. The
+analytic-wave `preconditioner` key applies only to the wave inputs.
+For the small bounded cavity fixture, use `AMPS_CAVITY_PC=volume`
+(default), `C-point` or `C-patch`. The cycles need the matching
+hierarchy file through `AMPS_CAVITY_CYCLE_FILE`. They reduced columns
+in some archived cases but added more cost per solve. The two weighted
+point sweeps and separate Schwarz arms are offline tests. Those
+measurements cover the stated fixtures.
+[Bounded cavity setup and results](../../../test/srcFastWave/NODAL_PRECONDITIONERS.md#bounded-cavity-and-absorbing-sphere)
 
 ### 18.4 Native ECSIM extensions and boundary policies
 
@@ -1445,6 +1545,37 @@ with `AMPS_CAVITY_BODY=absorb` exercises a separate particle-loss fixture.
 S1 is a paused research prototype with its own trajectory-current and
 particle-work pairing. There is no supported application `.in` selection
 for S1. Its development state is preserved in the [S1 handoff](../../../S1/handoff.md).
+
+### 18.6 Tune a run with controlled comparisons
+
+1. **Establish a short baseline.** Use the closest supported fixture.
+   Save its input and effective startup receipt, timestep, mesh, particle
+   weights and seed. In a paired test keep the current law, physical
+   duration and marker loading fixed. A change from laboratory to
+   comoving current changes the Maxwell source and needs its own comparison.
+2. **Size the linear solve.** Check the returned residual on the original
+   equations. If the residual is still falling at the cap and memory
+   permits, try a longer GMRES call. If basis storage limits the call
+   length, try additional restarts and check the reduction per cycle.
+   For a residual that stalls, check units, boundary rows and the chosen
+   preconditioner before spending a larger budget. Use each method's own
+   residual definition. A plain native residual and the weighted
+   native constrained residual have different normalizations.
+3. **Time a successful solve.** Compare setup plus advance time in separate
+   runs with the same rank layout, output cadence and residual target.
+   Record actual GMRES columns, restarts and operator calls. Include
+   preconditioner setup and application, or axial predictor work, where
+   applicable. Smaller iteration counts can take longer when each
+   iteration costs more.
+4. **Check discretization and sampling independently.** First halve the
+   timestep at fixed mesh, then change the mesh at fixed timestep over
+   the same physical interval. Match represented weights when using a
+   uniform mesh to judge a refinement interface. For waves compare
+   phase, polarization, damping and reflection with the discrete
+   reference. For wind compare magnetic fluctuations, species drift
+   and temperature, particle occupancy and the work ledger. Apply the
+   charge and surface checks separately when those effects are part
+   of the intended application.
 
 ## Optional full-orbit comoving current
 
@@ -1499,6 +1630,124 @@ ordinary laboratory-current advance in that build. The optional native
 bounded corner publication and the bounded-relative setup documented
 below use a uniform build. For the fixed central 2:1 wind patch, the
 fixture uses the composite-nodal bounded advance. [Details of the guard and moment exchange](README.md#native-full-orbit-mixed-level-guard)
+
+**Scope of the refusal.** The [contact check](../pic_field_solver_ecsim.cpp#L511)
+requires a 3-D non-uniform build with GC compiled out, periodicity off
+and the coupler off. A standalone **periodic** full-orbit build with
+GC compiled out can bypass that check. Treat legacy native mixed
+resolution as unsupported there too. The crossing and analytic-wave
+drivers reject native mixed cases separately. GC-enabled builds have
+a distinct [matrix resolution check](gc_magnetization.h#L45).
+
+**Known limitation of the default magnetic gather.** In the bounded
+uniform 32³ laboratory-current wind at 0.10 s per step, the interior
+magnetic fluctuation grew faster with centre-trilinear B than in a
+private experiment that first volume-projected B to corners and then
+used CIC in the response and push. The effective e-folding times over
+steps 10–30 were 8.12 and 11.75 steps. At 5 s the RMS departures from
+the 1.5 nT guide were 7.44 and 3.27 nT, respectively. Both runs slowed
+and heated the plasma. Growth slowed after step 30. These interval
+rates apply only to this uniform laboratory-current launch. Native
+centre-trilinear B remains the default. The projected gather in this
+comparison has no native runtime switch. Selecting relative current
+changes the Maxwell source separately.
+[Uniform experiment](../../../test_output/gc_pic/native-amr-closure.7dHMDrH0/REPORT.md) ·
+[Interior RMS calculation](../../../test_output/gc_pic/native-amr-revision4.fYzB5WMr/growth.py)
+
+### Experimental fixed-AMR native assembly
+
+Use the standalone, scalar host MPI full-orbit wind build with
+`AMPS_LINKED_COCHAIN_PUSH`, Lapenta2017, Gaussian NORM, centre-based B,
+one global timestep and midpoint centering. For the mixed fixture the
+build deck sets `MeshType=non_uniform`, `BlockCells=4,4,4` and
+`_PIC_BC__PERIODIC_MODE_` to `_PIC_BC__PERIODIC_MODE_OFF_`. The
+fixture supplies uniform initial fields, fixed electric wall values
+and exterior drift. Use this path for a fixed patch without a body.
+Live regridding, general wall callbacks, body coupling, restart,
+magnetic diffusion, spatial filtering and Gauss correction are outside
+the tested configuration. [Build used for the comparison](../../../test_output/gc_pic/native-amr-implementation.RP7QPp2g/configured-wind-build.input)
+
+Save the following as `native.in` for the wind driver. Its method
+and source blocks are required. The other blocks supply the tested
+weight exchange and solver budgets. [Copyable test deck](../../../input/test/ecsim-method/native-constrained-amr-wind.in)
+
+```text
+#begin ecsim_method: full_orbit
+  method = native-constrained-amr
+#end ecsim_method
+#begin native_source: ecsim
+  current = bounded-relative
+  compare_reference = off
+#end native_source
+#begin amr: ecsim
+  weight_transport = conservative
+  weight_exchange = neighbors
+  particle_population = none
+#end amr
+#begin linear_solver: ecsim
+  max_iter_per_call = 60
+  max_restarts = 4
+#end linear_solver
+```
+
+| Key | What you can change |
+|---|---|
+| `current` | `laboratory` deposits the laboratory current. `bounded-relative` removes a source constructed from the smoothed local drift and its motional field. Both use the same particle force in the box frame. Relative current can omit advection of net charge, so use a charge-transport test before applying it to a charged wake. The relative-current AMR fixture uses the prescribed central 2:1 cube. |
+| `compare_reference` | `on` adds a matrix-free solve on the frozen state, compares both operator actions and checks the stored field update. Use it for a short verification run. `off` is the default and the setting for timing. |
+| `max_iter_per_call`, `max_restarts` | The driver defaults to 60 columns per call and four additional calls. For example, `30` and `12` exercised the restart path in a two-step control. Start from the 60/4 baseline for the wind. Tune the cap and restart count at the same physical residual target. |
+| `weight_transport` | Set `conservative`. On crossing a block interface, the new correction preserves the marker's represented weight. The wind driver defaults to this policy when the AMR block is absent. |
+| `weight_exchange` | `neighbors` uses cached peer requests and `collective` uses the collective exchange. Both publish the owner block weights used during a crossing. |
+| `particle_population` | Set `none`. The fixture selects the upstream sampling with its own `original` or `fine` argument. |
+
+The native constrained solve uses the identity preconditioner. Its
+internal target is `9e-11` and its free-row certificate is `1e-10`,
+based on the original midpoint equations weighted by inverse square
+root of master volume. These values are fixed in this mode. The
+iteration and restart keys control the budget. An application using
+the typed API calls `ECSIM::NativeAMR::Enable(settings, compareReference)`
+collectively after the mesh, fields and mover are initialized and
+before the first step. Set the supported linear-solver controls before
+calling `Enable`. [Implementation and equations](README.md#experimental-native-ecsim-assembly-on-a-fixed-bounded-21-mesh)
+
+Run each command in a fresh directory with `PT/plots`. Set `AMPS_EXE`
+to the absolute path to the bounded wind executable. Put `native.in`
+in the first case directory.
+
+```sh
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind -i native.in mixed-wind 16 50 .1 fine 8054
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind composite-nodal mixed-wind 16 50 .1 fine 8054
+```
+
+These are matched comoving-current arms. For a laboratory pair, set
+`current = laboratory` in the first deck and use `composite-nodal-lab`
+in the second command. The arguments after the method select the
+scenario, base cells per axis, number of steps, timestep in seconds,
+loading and seed. The example uses a 16³ base, 7,680 physical leaves
+and a 5 s duration. To halve the timestep at the same duration and
+grid, replace `16 50 .1` with `16 100 .05`. This investigates
+timestep sensitivity. For a uniform fine companion to the example,
+use `wind 32` in place of `mixed-wind 16`.
+
+`original` loads eight markers per species per leaf with weights
+proportional to leaf volume. `fine` uses the represented weight of a
+fine-cell marker throughout the box. It loads eight per species in a
+fine cell and 64 in a coarse cell, using independent samples. Inspect
+`LUNAR_PARTITION` for the per-rank particle capacity before scaling
+this test. The launch requires more than 1.25 times the planned
+per-rank count, and incoming particles consume additional slots.
+The four-rank runs with `fine` passed the local capacity check. The
+one-rank check used `original` to fit the same build. Compare solver
+variants with the same population and seed and verify their
+`WIND_TUPLES` launch and inlet receipts.
+
+Look for `ECSIM_NATIVE_CONSTRAINED_AMR_V1` to confirm the row count,
+current law, shadow check, timestep and GMRES budget that ran.
+`WIND_NATIVE_AMR_SOLVE` reports the step, weighted residual,
+GMRES columns, field and source work defects, push count, restarts,
+operator calls, and the three reference diagnostics in that order.
+With `compare_reference = off` the three reference entries are zero.
+`ECSIM_COMPOSITE_NODAL_V1` and `WIND_NODAL_SOLVE` identify the
+composite-nodal control and its per-step results. [Scored comparison and exact build commands](../../../test_output/gc_pic/native-amr-implementation.RP7QPp2g/REPORT.md)
 
 ### Bounded relative current
 
