@@ -834,8 +834,30 @@ void Configure(const Settings& settings,bool native,bool shadow) {
         (settings.current==Current::Laboratory || settings.current==Current::Comoving),
         "ECSIM_COMPOSITE_NODAL_INVALID_OR_INCONSISTENT_SETTINGS");
   Geometry geometry;
-  Check(!settings.fieldThroughAbsorbingSphere || geometry.coarseWidth==1,
-        "ECSIM_COMPOSITE_NODAL_ABSORBER_REQUIRES_UNIFORM_MESH");
+  if(settings.fieldThroughAbsorbingSphere && geometry.coarseWidth>1) {
+    // The sphere, all endpoint cells touching it and the centre-CIC
+    // support of every trajectory impact must lie inside the fine
+    // patch. Test a padded bounding box against the physical leaves.
+    // No claim is made for a surface cutting a refinement interface.
+    const auto* sphere=Mover::GetRegisteredInternalSphere();
+    const double extent=sphere->Radius+geometry.tick;
+    for(const auto& leaf:geometry.leaves) {
+      if(leaf.width==1) continue;
+      bool overlaps=true;
+      for(int d=0;d<3;++d) {
+        const double lower=geometry.origin[d]+geometry.tick*leaf.lower[d];
+        overlaps=overlaps && lower<sphere->OriginPosition[d]+extent &&
+            lower+geometry.tick*leaf.width>sphere->OriginPosition[d]-extent;
+      }
+      Check(!overlaps,"ECSIM_COMPOSITE_NODAL_ABSORBER_REQUIRES_FINE_CELL_CLEARANCE");
+    }
+    if(InsulatingBodyCharge::Enabled())
+      for(int d=0;d<3;++d)
+        Check(InsulatingBodyCharge::spacing[d]==geometry.tick &&
+              InsulatingBodyCharge::origin[d]<sphere->OriginPosition[d]-extent &&
+              InsulatingBodyCharge::regionUpper[d]>sphere->OriginPosition[d]+extent,
+              "ECSIM_COMPOSITE_NODAL_CONTACT_STORE_MUST_COVER_FINE_STENCIL");
+  }
   if(geometry.coarseWidth>1)
     Check(ParticleWeightTransport::Enabled(),"ECSIM_COMPOSITE_NODAL_REQUIRES_CONSERVATIVE_WEIGHTS");
   if(native) {

@@ -161,6 +161,21 @@ charge. The local contact store is available in trajectory mode.
 [Runtime selection](../ecsim/SETTINGS.md#uniform-bounded-wind-with-an-absorbing-sphere) ·
 [Full comparison](../../../test_output/gc_pic/lunar-absorption-modes.SWfTMRjy/REPORT.md)
 
+### Lunar absorber inside a fixed 2:1 refinement patch
+
+The four sphere runs and two empty-box controls passed for native
+constrained ECSIM and composite nodal. The fine patch used the
+prior uniform spacing of 424.5 km, with 849 km cells outside it.
+The two external reference runs and five AMPS smoke cases passed.
+Both AMPS solvers absorbed 6,078 markers with trajectory contact
+and 6,480 with endpoint absorption. The external endpoint run
+absorbed 6,544. The AMPS wake magnetic RMS was 0.661 nT for contact
+and 0.566 nT for endpoint absorption, against 0.618 nT in the
+external endpoint run. The fine-region trajectory charge ledger
+closed to `3.17e-15` in solver charge units.
+[Fixed-patch setup](../ecsim/SETTINGS.md#bounded-wind-with-a-refined-patch-around-the-sphere) ·
+[Verification and uniform comparison](../../../test_output/gc_pic/lunar-amr-absorption.DfnSszR3/REPORT.md)
+
 ## Selectable sphere geometry · 11 December 2026
 
 The host Lapenta2017 sphere library supports the default analytic

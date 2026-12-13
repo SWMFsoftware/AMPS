@@ -1606,14 +1606,25 @@ topology, owner or timestep changes, moving material boundaries,
 native Gauss relocation and magnetic diffusion. The linked driver for
 periodic or three-level verification uses a separate entry point.
 
-On a uniform mesh, either bounded advance can opt into one stationary
-absorbing sphere with `Settings::fieldThroughAbsorbingSphere`. This leaves
+Either bounded advance can opt into one stationary absorbing sphere
+with `Settings::fieldThroughAbsorbingSphere`. This leaves
 the full Cartesian field rows and cell volumes in place inside the
 sphere. The old-B gather and the electric gather still use the same nodal
 trace as the particle-response scatter. In a region of the body with no
 particle support, the deposited current and response vanish, leaving the
 vacuum Maxwell update. Near the surface, mobile shapes can overlap the
 geometric boundary. The solver uses vacuum permittivity throughout.
+
+On a fixed 2:1 mesh the sphere's bounding box, padded by one fine-cell
+spacing on all faces, must fit inside the fine region. Endpoint
+absorption thus uses the fine Cartesian mask. The trajectory contact
+store uses an aligned, uniformly tiled fine subregion. The caller
+registers its lower and upper limits before cell allocation. The
+initializer verifies that each centre has exactly one physical owner.
+The owner reduction then supplies the two stored charge levels to
+the fine halo. A contact whose centre stencil would exceed the region
+is an error. This keeps the centre-CIC deposit at the sphere on one
+level while particle transport elsewhere crosses the refinement interface.
 
 The field solve forms its implicit midpoint current for the full step
 using particle positions at the start of the advance. In the default
@@ -1634,7 +1645,8 @@ surface charge deposit. The two field solvers share this particle
 boundary path. Collected charge is diagnostic in both geometries.
 Dielectric polarization and the static electric response to accumulated
 surface charge require separate coupling and tests.
-[Setup and limits](SETTINGS.md#uniform-bounded-wind-with-an-absorbing-sphere)
+[Uniform setup](SETTINGS.md#uniform-bounded-wind-with-an-absorbing-sphere) ·
+[Refined setup](SETTINGS.md#bounded-wind-with-a-refined-patch-around-the-sphere)
 
 The library enumerates the active, physical AMPS leaves and translates
 their lower corners into a finest-spacing integer chart. Each volume

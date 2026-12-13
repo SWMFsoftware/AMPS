@@ -9,20 +9,24 @@
 #include <mutex>
 #include <vector>
 
-// Experimental stationary, insulating absorber on a uniform bounded mesh. A
+// Experimental stationary, insulating absorber on a uniform bounded lattice. A
 // deleted marker transfers Q=q_s w_p to its point of first contact. On the
 // full-cell ECSIM grid this is d(rho_body)_i=Q*S_i(X_contact)/V_i, with the
 // same centre CIC and full Cartesian volume used by ComputeNetCharge. There
 // is no tangential redistribution, emission, conductor potential or dielectric
 // polarization in this storage law. It supplies a charge ledger; any surface
 // field model has to demonstrate its coupling independently.
+// For a fixed mixed mesh the caller can select a rectangular subregion
+// tiled entirely by one level. The whole contact CIC stencil must fit
+// inside it. Slots outside that region never receive retained charge.
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::InsulatingBodyCharge {
 using Block=cTreeNodeAMR<Mesh::cDataBlockAMR>;
 using Centre=Mesh::cDataCenterNode;
 inline int offset=-1;
 inline bool requested=false,initialized=false;
+inline bool regionRequested=false;
 inline std::array<int,3> counts{};
-inline std::array<double,3> spacing{},origin{};
+inline std::array<double,3> spacing{},origin{},regionUpper{};
 inline double volume=0;
 inline std::vector<double> increments;
 inline long meshGeneration=-1;
@@ -46,6 +50,23 @@ inline void Register() {
           "body charge: requires bounded three-dimensional mesh and registered internal sphere");
   IndividualModelSampling::RequestStaticCellData.push_back(RequestSlots);
   requested=true;
+}
+inline void RegisterUniformRegion(const std::array<double,3>& lower,
+    const std::array<double,3>& upper) {
+  Require(!requested,"body charge: duplicate registration");
+  for (int d=0;d<3;++d)
+    Require(std::isfinite(lower[d]) && std::isfinite(upper[d]) && lower[d]<upper[d],
+            "body charge: invalid uniform region");
+  origin=lower;
+  regionUpper=upper;
+  regionRequested=true;
+  Register();
+}
+
+inline bool OverlapsRegion(const Block* node) {
+  for (int d=0;d<3;++d)
+    if (node->xmax[d]<=origin[d] || node->xmin[d]>=regionUpper[d]) return false;
+  return true;
 }
 inline double* Slots(Centre* cell) {
   return reinterpret_cast<double*>(cell->GetAssociatedDataBufferPointer()+offset);
@@ -85,24 +106,43 @@ template<class Visit> inline void ForCentres(bool ownerOnly,Visit visit) {
   for (int n=0;n<DomainBlockDecomposition::nLocalBlocks;++n) {
     Block* node=DomainBlockDecomposition::BlockTable[n];
     if (!node->block || node->Thread!=ThisThread || node->IsGhostNodeFlag) continue;
+    // A coarse ghost centre can geometrically overlap a fine cell.
+    // Visit only blocks that supplied the verified, equal-width tiling.
+    if (regionRequested && !OverlapsRegion(node)) continue;
     const int margin=ownerOnly ? 0 : 1;
     for (int k=-margin;k<_BLOCK_CELLS_Z_+margin;++k)
       for (int j=-margin;j<_BLOCK_CELLS_Y_+margin;++j)
         for (int i=-margin;i<_BLOCK_CELLS_X_+margin;++i) {
           Centre* c=node->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
-          if (!c) { Require(!ownerOnly,"body charge: missing owned field-through-body centre"); continue; }
           const auto x=Location(node,i,j,k);
           bool inside=true;
-          for (int d=0;d<3;++d) inside=inside && x[d]>Mesh::mesh->xGlobalMin[d] && x[d]<Mesh::mesh->xGlobalMax[d];
-          if (inside) visit(c,CentreKey(x));
+          for (int d=0;d<3;++d) inside=inside && x[d]>origin[d] && x[d]<regionUpper[d];
+          if (!inside) continue;
+          if (!c) { Require(!ownerOnly,"body charge: missing owned field-through-body centre"); continue; }
+          visit(c,CentreKey(x));
         }
   }
 }
 inline void Initialize(bool restore) {
   Require(requested && offset>=0 && !initialized,"body charge: register before centre allocation, initialize once after allocation");
+  const std::array<double,7> configuration{double(regionRequested),origin[0],origin[1],origin[2],
+       regionUpper[0],regionUpper[1],regionUpper[2]};
+  auto agreed=configuration;
+  MPI_Bcast(agreed.data(),agreed.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+  Require(configuration==agreed,"body charge: inconsistent uniform region across ranks");
+  Require(!restore || !regionRequested,"body charge: regional store restart is unsupported");
   const int blockCells[]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
   int total=1;
   volume=1.;
+  const auto* root=Mesh::mesh->rootTree;
+  for (int d=0;d<3;++d) {
+    if (!regionRequested) {
+      origin[d]=root->xmin[d];
+      regionUpper[d]=root->xmax[d];
+    }
+    Require(origin[d]>=root->xmin[d] && regionUpper[d]<=root->xmax[d],
+            "body charge: uniform region outside the physical domain");
+  }
   // Use actual allocated leaf widths. The AMR maximum refinement setting
   // is not the refinement level of this field grid (even on a uniform run).
   std::array<double,3> minWidth,maxWidth{};
@@ -110,6 +150,7 @@ inline void Initialize(bool restore) {
   for (int ib=0;ib<DomainBlockDecomposition::nLocalBlocks;++ib) {
     Block* node=DomainBlockDecomposition::BlockTable[ib];
     if (!node->block || node->Thread!=ThisThread || node->IsGhostNodeFlag) continue;
+    if (regionRequested && !OverlapsRegion(node)) continue;
     for (int d=0;d<3;++d) {
       const double width=(node->xmax[d]-node->xmin[d])/blockCells[d];
       minWidth[d]=std::min(minWidth[d],width); maxWidth[d]=std::max(maxWidth[d],width);
@@ -118,13 +159,16 @@ inline void Initialize(bool restore) {
   MPI_Allreduce(MPI_IN_PLACE,minWidth.data(),3,MPI_DOUBLE,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(MPI_IN_PLACE,maxWidth.data(),3,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
   for (int d=0;d<3;++d) {
-    origin[d]=Mesh::mesh->rootTree->xmin[d];
-    const double extent=Mesh::mesh->rootTree->xmax[d]-origin[d];
-    const double h=minWidth[d],n=extent/h;
+    const double h=minWidth[d],n=(regionUpper[d]-origin[d])/h;
     Require(std::isfinite(h) && h>0 && std::abs(h-maxWidth[d])<=32*std::numeric_limits<double>::epsilon()*h &&
             n>=2 && n<=std::numeric_limits<int>::max()/total &&
             std::abs(n-std::round(n))<=32*std::numeric_limits<double>::epsilon()*n,"body charge: invalid uniform extent");
     spacing[d]=h; counts[d]=static_cast<int>(std::round(n)); total*=counts[d]; volume*=h;
+    if (regionRequested) {
+      const double aligned=(origin[d]-root->xmin[d])/h;
+      Require(std::abs(aligned-std::round(aligned))<=32*std::numeric_limits<double>::epsilon()*
+              std::max(1.,std::abs(aligned)),"body charge: uniform region is off the cell lattice");
+    }
   }
   Require(std::isfinite(volume) && volume>0,"body charge: invalid full cell volume");
   increments.assign(total,0.);
@@ -164,6 +208,15 @@ inline void InitializeRestored() { Initialize(true); }
 inline void RecordAbsorption(int species,long marker,double* contact,Block* contactBlock) {
   Require(initialized && meshGeneration==Mesh::mesh->nMeshModificationCounter,"body charge: uninitialized or changed mesh");
   Require(contactBlock && contactBlock->block,"body charge: unavailable contact stencil");
+  if (regionRequested) {
+    Require(OverlapsRegion(contactBlock),"body charge: contact outside uniform region");
+    // Admit only contact sites whose entire linear centre stencil lies on
+    // the verified lattice. Its furthest nonzero tap is within one cell
+    // spacing of the hit along each axis.
+    for (int d=0;d<3;++d)
+      Require(contact[d]>origin[d]+spacing[d] && contact[d]<regionUpper[d]-spacing[d],
+              "body charge: contact stencil reaches the edge of the uniform region");
+  }
   auto* data=ParticleBuffer::GetParticleDataPointer(marker);
   Block* launch=Mesh::mesh->findTreeNode(ParticleBuffer::GetX(data),contactBlock);
   Require(launch && launch->block && ParticleBuffer::GetI(data)==species,"body charge: missing source weight or mismatched species");

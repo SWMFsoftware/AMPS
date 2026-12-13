@@ -1349,7 +1349,7 @@ build. The driver decides which runtime blocks and keys it consumes.
 | Periodic wave crossing a fixed refinement patch | Use `composite-nodal` or `edge-face` with `--analytic-fast-wave-amr`. For a nonzero compact slab packet, `whole-edge-reconstructed` is also available. Use native on the uniform companions. |
 | Bounded crossing and field work checks | Use the centre-halo fixture with `-i method.in`. Mixed mesh selection accepts `composite-nodal` or `edge-face`. Its native control uses equal spacing. |
 | Bounded wind with a central refinement patch and no body | Use the wind fixture's `--bounded-wind -i native.in` for `native-constrained-amr` or its positional `--bounded-wind composite-nodal` and `composite-nodal-lab` choices. See [the wind setup](#experimental-fixed-amr-native-assembly). |
-| Uniform bounded wind with an absorbing sphere | Use the `body` scenario with either solver and select analytic first contact or cell-mask endpoint absorption in `material: sphere`. See [the lunar-radius fixture](#uniform-bounded-wind-with-an-absorbing-sphere). |
+| Bounded wind with an absorbing sphere | Use `body` on a uniform mesh or `mixed-body` with the fixed fine patch. Select analytic first contact or cell-mask endpoint absorption in `material: sphere`. See [the uniform fixture](#uniform-bounded-wind-with-an-absorbing-sphere) and [the refined fixture](#bounded-wind-with-a-refined-patch-around-the-sphere). |
 
 For the fast-wave and centre-halo method parsers, the minimal runtime
 `method.in` looks like this. Replace `composite-nodal` with a method
@@ -1663,8 +1663,9 @@ one global timestep and midpoint centering. For the mixed fixture the
 build deck sets `MeshType=non_uniform`, `BlockCells=4,4,4` and
 `_PIC_BC__PERIODIC_MODE_` to `_PIC_BC__PERIODIC_MODE_OFF_`. The
 fixture supplies uniform initial fields, fixed electric wall values
-and exterior drift. Use this path for a fixed patch without a body.
-The uniform absorber below has its own restricted setup. Live regridding,
+and exterior drift. Use this path for a fixed patch. The absorbing
+sphere has an additional [fine-cell clearance rule](#bounded-wind-with-a-refined-patch-around-the-sphere).
+Live regridding,
 general wall callbacks, charged-body field coupling, restart, magnetic
 diffusion, spatial filtering and Gauss correction are outside the tested
 configuration. [Build used for the comparison](../../../test_output/gc_pic/native-amr-implementation.RP7QPp2g/configured-wind-build.input)
@@ -1816,10 +1817,44 @@ with a callback that uses the sphere policy. For trajectory mode,
 register `InsulatingBodyCharge` before centre allocation and initialize
 it after mesh setup. Leave the store disabled for endpoint mode.
 Enable the chosen field advance after those steps. Both solvers require
-one fixed level, the bounded host Lapenta2017 mover and unit relative
-permittivity. Their full-cell field grid extends through the sphere.
+the bounded host Lapenta2017 mover and unit relative permittivity. Their
+full-cell field grid extends through the sphere.
 The field equations contain no source from the collected charge.
 [Field and contact equations](README.md#standalone-bounded-composite-nodal-advance)
+
+### Bounded wind with a refined patch around the sphere
+
+Use the same `native.in` and `nodal.in` decks and the same material
+selection as for the [uniform wind fixture](#uniform-bounded-wind-with-an-absorbing-sphere).
+The `mixed-body` command builds the central 2:1 patch before the mesh
+is allocated and distributed. Use the non-uniform mesh build with
+conservative particle-weight transport. The matched empty-box controls
+take `mixed-wind` with the material block omitted.
+
+```sh
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind -i native.in mixed-body 16 100 .1 fine 8054
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind -i nodal.in mixed-body 16 100 .1 fine 8054
+```
+
+The base spacing is 849 km. The central 6,792 km cube has 424.5 km
+cells, the same spacing as the uniform 32³ companion. With `fine`,
+the launch uses the same represented weight on both levels, with
+64 candidate markers per species in a coarse cell and eight in a
+fine cell. Absorption and initial exclusion use the selected solid.
+
+The solver checks that the sphere's bounding box, padded by one
+fine cell in each direction, lies entirely in the fine region. This
+keeps the endpoint cell and the trajectory deposition stencil away
+from the coarse–fine transition. In trajectory mode the fixture
+registers the uniform fine region with
+`InsulatingBodyCharge::RegisterUniformRegion` before centre
+allocation. Initialization checks that the region is aligned with
+its cell lattice and that one owner supplies each centre. The
+solver deposits each accepted contact on that lattice, then sums the
+retained charge over those centres using the fine cell volume.
+Endpoint mode uses the signed impact tally. These fixed-patch runs
+qualify absorption and charge accounting with the surface inside
+the fine region. The collected charge is diagnostic in both modes.
 
 ### Bounded relative current
 

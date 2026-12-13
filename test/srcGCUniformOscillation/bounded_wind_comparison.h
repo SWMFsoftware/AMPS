@@ -35,6 +35,7 @@ bool finePopulation=false;
 bool body=false;
 // Lunar volumetric mean radius and the benchmark's fixed length unit.
 constexpr double lunarRadiusSI=1737400.;
+constexpr Vec patchLower{1.,1.,1.},patchUpper{3.,3.,3.};
 unsigned long long seed=8054;
 int baseCells=32;
 int signedCharge=0;
@@ -142,10 +143,10 @@ void ObserveSphere() {
 void RefineCentralPatch() {
   // AMPS uses [0,4]^3. Refine the blocks whose cell volumes tile
   // the physical cube [1,3]^3 before allocating fields and particles.
-  const int perSide=static_cast<int>(2./(h*blockCells[0]));
   const double width=h*blockCells[0];
+  const int perSide=static_cast<int>((patchUpper[0]-patchLower[0])/width);
   for(int k=0;k<perSide;++k) for(int j=0;j<perSide;++j) for(int i=0;i<perSide;++i) {
-    double x[]{1.+(i+.5)*width,1.+(j+.5)*width,1.+(k+.5)*width};
+    double x[]{patchLower[0]+(i+.5)*width,patchLower[1]+(j+.5)*width,patchLower[2]+(k+.5)*width};
     auto* block=PIC::Mesh::mesh->findTreeNode(x);
     Check(block && Width(block)==h && PIC::Mesh::mesh->splitTreeNode(block),
           "wind fixture: unable to refine the central patch");
@@ -178,13 +179,13 @@ void Load() {
   ForOwnedCells([](Block* block,int i,int j,int k,const Index& c) {
     const double size=Width(block);
     const Vec lower{block->xmin[0]+i*size,block->xmin[1]+j*size,block->xmin[2]+k*size};
+    const Vec centre{lower[0]+.5*size,lower[1]+.5*size,lower[2]+.5*size};
     if(finePopulation) {
       const double hf=FineWidth();
       const int n=int(size/hf), fineN=int(4./hf);
       for(int k=0;k<n;++k) for(int j=0;j<n;++j) for(int i=0;i<n;++i) {
         const Index fine{int(lower[0]/hf)+i,int(lower[1]/hf)+j,int(lower[2]/hf)+k};
         const auto cell=uint64_t(fine[0])+fineN*(fine[1]+fineN*fine[2]);
-        const Vec centre{hf*(fine[0]+.5),hf*(fine[1]+.5),hf*(fine[2]+.5)};
         for(int o=0;o<8;++o) {
           std::mt19937_64 position(Key(1,cell,o));
           Vec x{};
@@ -214,7 +215,6 @@ void Load() {
     // Stratify one site per cell octant. Co-locate species to cancel the
     // initial charge. A paired initial seed across body/no-body runs keeps
     // every unmasked cell's particle draw identical.
-    const Vec centre{lower[0]+.5*size,lower[1]+.5*size,lower[2]+.5*size};
     for (int o=0;o<ppc;++o) {
       Vec x{};
       for(int d=0;d<3;++d) x[d]=lower[d]+size*.5*((o>>d&1)+Uniform(rng));
@@ -502,8 +502,8 @@ int Run(int argc,char** argv) {
   Check(!nodalLab || signedCharge==0,"wind fixture: signed-current witness requires comoving source");
   Check(!badRoute || (nativeLab && !mixed && steps==1 && PIC::nTotalThreads>1),
         "wind fixture: bad-route needs uniform native lab on multiple ranks");
-  Check(!body || (!mixed && (constrainedNative || method=="composite-nodal")),
-        "wind fixture: the sphere requires uniform constrained native or composite nodal");
+  Check(!body || constrainedNative || method=="composite-nodal",
+        "wind fixture: the sphere requires constrained native or composite nodal");
   Check((which=="wind" || body || ((cold || badRoute) && steps==1)) && (n==16 || n==32 || n==64) &&
         steps>0 && steps*stepSI<=120. && (!mixed || n==16 || n==32),
         "wind fixture: invalid run arguments");
@@ -522,7 +522,13 @@ int Run(int argc,char** argv) {
   using Domain=FullOrbitSparse::DiagnosticDomain;
   if(body) {
     FS::SphereMaterial::Configure(policy.material);
-    if(!EndpointAbsorption()) FS::InsulatingBodyCharge::Register();
+    if(!EndpointAbsorption()) {
+      // AMR changes the transport cells outside the patch. The surface
+      // contacts and their centre-CIC support remain on a uniform fine
+      // lattice, which the production charge store verifies at setup.
+      if(mixed) FS::InsulatingBodyCharge::RegisterUniformRegion(patchLower,patchUpper);
+      else FS::InsulatingBodyCharge::Register();
+    }
     sphereCenter={2.,2.,2.};
     sphereRadius=lunarRadiusSI/lengthSI;
   }

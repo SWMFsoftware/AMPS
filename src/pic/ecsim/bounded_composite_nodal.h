@@ -12,8 +12,9 @@ struct Settings {
   // both B slots must contain these uniform backgrounds.
   std::array<double,3> electric{}, magnetic{}, exteriorDrift{};
   Current current=Current::Laboratory;
-  // Permit one stationary, absorbing particle surface on a uniform full-
-  // cell mesh. E and B still evolve inside the sphere at vacuum material
+  // Permit one stationary, absorbing particle surface on a full-cell
+  // mesh. The sphere and its contact support must lie inside one fine
+  // level. E and B still evolve inside the sphere at vacuum material
   // coefficients. The trajectory mode accounts for charge at contact.
   // Endpoint mode supplies only a collection tally. Neither mode adds a
   // retained-charge source or dielectric jump condition to the field step.
