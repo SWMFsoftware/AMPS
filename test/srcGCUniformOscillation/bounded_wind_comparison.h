@@ -9,9 +9,12 @@
 #include "ecsim/bounded_composite_nodal.h"
 #include "ecsim/bounded_full_orbit_fields.h"
 #include "ecsim/comoving_current.h"
+#include "ecsim/insulating_body_charge.h"
+#include "ecsim/sphere_material_input.h"
 
 namespace BoundedWindComparison {
 using namespace ApplicationScreen;
+namespace Sphere=FS::SphereParticleBoundary;
 
 // Gaussian solver units. Scale length by 3,396 km and speed by 3,000 km/s.
 // q_i/m_i = 1, B_y = 1.5 nT, E_z = -u_x B_y/c in code units. The numeric
@@ -29,10 +32,14 @@ int cycle=0;
 bool cold=false;
 bool mixed=false;
 bool finePopulation=false;
+bool body=false;
+// Lunar volumetric mean radius and the benchmark's fixed length unit.
+constexpr double lunarRadiusSI=1737400.;
 unsigned long long seed=8054;
 int baseCells=32;
 int signedCharge=0;
 long long inserted[2]{},rimExits[2]{};
+std::array<long double,2> collectedCharge{};
 using Counts=std::array<unsigned long long,3>;
 Counts placed{}, received{}, delivered{};
 
@@ -73,6 +80,64 @@ void PrintCounts(const char* stage,Counts count) {
     std::printf("WIND_TUPLES %s %d %llu %016llx %016llx\n",stage,cycle,count[0],count[1],count[2]);
 }
 double Width(const Block* block) {return (block->xmax[0]-block->xmin[0])/blockCells[0];}
+
+bool EndpointAbsorption() {return Sphere::Geometry()==Sphere::GeometryModel::Endpoint;}
+
+bool InSphere(const double* x) {return DistanceSquared(x)<=sphereRadius*sphereRadius;}
+
+bool MaskedCell(const double* centre) {
+  // Independently evaluate the analytic centre predicate used to define
+  // the staircase solid. The production mover tests this on its own
+  // endpoint block, which can belong to a different rank.
+  return DistanceSquared(centre)<sphereRadius*sphereRadius;
+}
+
+bool ExcludeLaunch(const Vec& x,const Vec& centre) {
+  return body && (EndpointAbsorption() ? MaskedCell(centre.data()) : InSphere(x.data()));
+}
+
+int Collect(int sp,long slot,double* x,double* v,double& duration,void* block,void* surface) {
+  // Independently sum each absorbed marker's represented charge. Use
+  // its launch block for the weight, even if contact is in a neighbour.
+  // The existing callback performs collection and records the contact
+  // shape when the trajectory store is enabled. Endpoint mode delivers
+  // only the end of the drift, so its tally has no local charge deposit.
+  auto* launch=PIC::Mesh::mesh->findTreeNode(PB::GetX(slot),static_cast<Block*>(block));
+  Check(launch && launch->block && (sp==species[0] || sp==species[1]),"wind sphere: bad launch weight");
+  const auto q=FS::Units::ParticleChargeMass(sp).qGaussian;
+  const auto w=launch->block->GetLocalParticleWeight(sp)*PB::GetIndividualStatWeightCorrection(slot);
+  const int result=CollectAtSphere(sp,slot,x,v,duration,block,surface);
+  Check(result==_PARTICLE_DELETED_ON_THE_FACE_,"wind sphere: absorption policy did not absorb");
+  collectedCharge[sp==species[1]]+=static_cast<long double>(q)*w;
+  return result;
+}
+
+void ObserveSphere() {
+  namespace Store=FS::InsulatingBodyCharge;
+  long double retained=0.;
+  const bool store=Store::Enabled();
+  if(store)
+    Store::ForCentres(true,[&](Store::Centre* cell,std::size_t) {
+      retained+=static_cast<long double>(Store::Density(cell,false))*Store::volume;
+    });
+  long double ledger[]{collectedCharge[0],collectedCharge[1],retained};
+  long long hits[]{sphereHits[0],sphereHits[1]};
+  MPI_Allreduce(MPI_IN_PLACE,ledger,3,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,hits,2,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  // Integrating the scattered surface charge over full Cartesian cell
+  // volumes must recover the signed marker sum. Scale convergence of
+  // the addition by the gross charge, since the net can cancel.
+  const long double gross=std::abs(ledger[0])+std::abs(ledger[1]);
+  if(store)
+    Check(std::abs(ledger[2]-(ledger[0]+ledger[1]))<=128*std::numeric_limits<double>::epsilon()*gross,
+          "wind sphere: deposited body charge differs from the impact ledger");
+  if(!PIC::ThisThread) {
+    std::printf("WIND_SPHERE_STEP %d %lld %lld %.18Lg %.18Lg ",
+                cycle,hits[0],hits[1],ledger[0],ledger[1]);
+    if(store) std::printf("%.18Lg\n",ledger[2]);
+    else std::puts("unavailable");
+  }
+}
 
 void RefineCentralPatch() {
   // AMPS uses [0,4]^3. Refine the blocks whose cell volumes tile
@@ -119,10 +184,12 @@ void Load() {
       for(int k=0;k<n;++k) for(int j=0;j<n;++j) for(int i=0;i<n;++i) {
         const Index fine{int(lower[0]/hf)+i,int(lower[1]/hf)+j,int(lower[2]/hf)+k};
         const auto cell=uint64_t(fine[0])+fineN*(fine[1]+fineN*fine[2]);
+        const Vec centre{hf*(fine[0]+.5),hf*(fine[1]+.5),hf*(fine[2]+.5)};
         for(int o=0;o<8;++o) {
           std::mt19937_64 position(Key(1,cell,o));
           Vec x{};
           for(int d=0;d<3;++d) x[d]=hf*(fine[d]+.5*((o>>d&1)+Uniform(position)));
+          if(ExcludeLaunch(x,centre)) continue;
           for(int s=0;s<2;++s) {
             Vec v{-wind,0.,0.};
             if(!cold) {
@@ -147,6 +214,7 @@ void Load() {
     // Stratify one site per cell octant. Co-locate species to cancel the
     // initial charge. A paired initial seed across body/no-body runs keeps
     // every unmasked cell's particle draw identical.
+    const Vec centre{lower[0]+.5*size,lower[1]+.5*size,lower[2]+.5*size};
     for (int o=0;o<ppc;++o) {
       Vec x{};
       for(int d=0;d<3;++d) x[d]=lower[d]+size*.5*((o>>d&1)+Uniform(rng));
@@ -157,7 +225,8 @@ void Load() {
         // Both species still have identical cold velocities and shapes.
         const bool witness=s==1 && (mixed ? lower==Vec{2.,2.,2.} :
           c==Index{cells[0]/2,cells[1]/2,cells[2]/2});
-        Put(s,x,v,n0*size*size*size/ppc*((witness && signedCharge) ? 1.+signedCharge/32. : 1.));
+        if(!ExcludeLaunch(x,centre))
+          Put(s,x,v,n0*size*size*size/ppc*((witness && signedCharge) ? 1.+signedCharge/32. : 1.));
       }
     }
   });
@@ -256,14 +325,23 @@ void Observe(bool snapshot) {
   std::ofstream cellsFile("cells-"+std::to_string(cycle)+"-r"+std::to_string(PIC::ThisThread)+".tsv");
   cellsFile << std::setprecision(17);
   long long counts[2]{};
+  long long analyticInterior[2]{};
   double sums[2][5]{};
   ForOwnedCells([&](Block* b,int i,int j,int k,const Index&) {
     double moments[2][8]{};
+    const double size=Width(b);
+    const Vec cellCentre{b->xmin[0]+(i+.5)*size,b->xmin[1]+(j+.5)*size,b->xmin[2]+(k+.5)*size};
+    const bool masked=body && EndpointAbsorption() && MaskedCell(cellCentre.data());
     const int bin=i+blockCells[0]*(j+blockCells[1]*k);
     for(long p=b->block->FirstCellParticleTable[bin];p!=-1;p=PB::GetNext(p)) {
       const int s=PB::GetI(p)==species[1];
       const double w=b->block->GetLocalParticleWeight(species[s])*PB::GetIndividualStatWeightCorrection(p);
       const auto* v=PB::GetV(p);
+      if(body) {
+        const bool interior=InSphere(PB::GetX(p));
+        Check(!(EndpointAbsorption() ? masked : interior),"wind sphere: mobile marker found in the selected solid");
+        analyticInterior[s]+=interior;
+      }
       ++counts[s]; ++moments[s][7];
       sums[s][0]+=w; moments[s][0]+=w;
       for (int d=0;d<3;++d) {
@@ -277,9 +355,7 @@ void Observe(bool snapshot) {
       const auto* corner=Corner(b,i+(a&1),j+(a>>1&1),k+(a>>2&1))+FS::CurrentEOffset/sizeof(double);
       for(int d=0;d<3;++d) e[d]+=corner[d]/8;
     }
-    const double size=Width(b);
-    const Index index{i,j,k};
-    for(int d=0;d<3;++d) cellsFile << b->xmin[d]+(index[d]+.5)*size-2. << ' ';
+    for(double x:cellCentre) cellsFile << x-2. << ' ';
     for(const auto& row:moments) for(double value:row) cellsFile << value << ' ';
     for(int d=0;d<3;++d)cellsFile << centre[FS::CurrentBOffset/sizeof(double)+d] << ' ';
     for(double value:e) cellsFile << value << ' ';
@@ -290,7 +366,10 @@ void Observe(bool snapshot) {
   long long totals[]{counts[0],counts[1],inserted[0],inserted[1],rimExits[0],rimExits[1]};
   MPI_Allreduce(MPI_IN_PLACE,totals,6,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(MPI_IN_PLACE,sums,10,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if(body) MPI_Allreduce(MPI_IN_PLACE,analyticInterior,2,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   if(!PIC::ThisThread) {
+    if(body) std::printf("WIND_SPHERE_ANALYTIC_INTERIOR %d %lld %lld\n",
+                         cycle,analyticInterior[0],analyticInterior[1]);
     std::printf("LUNAR_MOMENTS %d %.15g",cycle,cycle*stepSI);
     for(auto i:totals)std::printf(" %lld",i);
     for(const auto& row:sums) for(double i:row)std::printf(" %.17g",i);
@@ -303,16 +382,19 @@ namespace BoundedWindComparison {
 
 // Read the wind policy through the normal runtime parser on rank zero.
 // The driver owns the prescribed fields and inlet. This file selects the
-// numerical method/current, its iteration budget and marker weight policy.
+// numerical method/current, its iteration budget, marker weight policy
+// and absorbing geometry. Both methods use the shared sphere parser.
 struct WindPolicy {
   bool relative=false,shadow=false;
+  bool constrainedNative=true,materialSpecified=false;
   FS::AMRPolicies::Settings amr;
   FS::SolverConfig::LinearSolverInput solver;
+  FS::SphereMaterial::Settings material;
 };
 
-WindPolicy ReadNativePolicy(const char* path) {
+WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
-  int wire[5]{};
+  int wire[8]{};
   WindPolicy config;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(!PIC::ThisThread) {
@@ -325,8 +407,10 @@ WindPolicy ReadNativePolicy(const char* path) {
       if(block.Label()=="ecsim_method: full_orbit" && !method) {
         method=true;
         const auto* field=block.Find("method");
-        if(!field || field->value!="native-constrained-amr" || block.assignments.size()!=1 ||
-           !block.blocks.empty()) status=In::ErrorAt(block.begin,"expected native-constrained-amr method");
+        if(!field || (field->value!="native-constrained-amr" && field->value!="composite-nodal") ||
+           block.assignments.size()!=1 || !block.blocks.empty())
+          status=In::ErrorAt(block.begin,"expected native-constrained-amr or composite-nodal method");
+        else config.constrainedNative=field->value=="native-constrained-amr";
       } else if(block.Label()=="native_source: ecsim" && !source) {
         source=true;
         const auto* field=block.Find("current");
@@ -345,26 +429,40 @@ WindPolicy ReadNativePolicy(const char* path) {
       } else if(block.Label()=="linear_solver: ecsim" && !solver) {
         solver=true;
         status=FS::SolverConfig::ParseLinearSolverBlock(block,config.solver);
+      } else if(block.Label()=="material: sphere" && !config.materialSpecified) {
+        config.materialSpecified=true;
+        status=FS::SphereMaterial::ParseBlock(block,config.material);
+        if(status.ok() && (config.material.particleBoundary!=Sphere::Policy::Absorb ||
+                          config.material.relativePermittivity!=1.))
+          status=In::ErrorAt(block.begin,"bounded wind sphere requires absorb with relative_permittivity = 1");
       } else status=In::ErrorAt(block.begin,"unknown or duplicate bounded wind block");
       if(!status.ok()) break;
     }
-    if(status.ok() && (!method || !source ||
+    if(status.ok() && (!method || (config.constrainedNative ? !source : source || solver) ||
        config.amr.weight!=FS::AMRPolicies::Weight::Conservative ||
        config.amr.population!=FS::AMRPolicies::Population::None))
-      status=In::Status::Error("bounded wind: method, source and conservative unsplit markers required");
+      status=In::Status::Error("bounded wind: invalid method or controls, require conservative unsplit markers");
     if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
     wire[0]=status.ok();
     wire[1]=config.relative;
     wire[2]=config.shadow;
     wire[3]=config.solver.maxIterPerCall;
     wire[4]=config.solver.maxRestarts;
+    wire[5]=config.constrainedNative;
+    wire[6]=config.materialSpecified;
+    wire[7]=static_cast<int>(config.material.particleGeometry);
   }
-  MPI_Bcast(wire,5,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
-  Check(wire[0],"ECSIM_NATIVE_AMR_INVALID_INPUT");
+  MPI_Bcast(wire,8,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  Check(wire[0],wire[5] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
   FS::AMRPolicies::BroadcastSettings(config.amr);
   config.relative=wire[1];
   config.shadow=wire[2];
   config.solver={wire[3],wire[4]};
+  config.constrainedNative=wire[5];
+  config.materialSpecified=wire[6];
+  // Only the geometry can vary after the material validator fixes the
+  // absorption policy and permittivity. Send that choice to every rank.
+  config.material.particleGeometry=static_cast<Sphere::GeometryModel>(wire[7]);
   return config;
 }
 
@@ -372,22 +470,26 @@ int Run(int argc,char** argv) {
   PIC::InitMPI();
   const bool readDeck=argc==9 && std::string(argv[1])=="-i";
   Check(argc==8 || readDeck,"usage: --bounded-wind -i FILE|native|native-lab|composite-nodal|composite-nodal-lab "
-        "[mixed-]wind|cold|charge-plus|charge-minus|bad-route|bad-peer|bad-id "
+        "[mixed-]wind|body|cold|charge-plus|charge-minus|bad-route|bad-peer|bad-id "
         "cells steps timestep_s original|fine seed");
   const int shift=readDeck ? 1 : 0;
   WindPolicy policy;
   policy.amr.weight=FS::AMRPolicies::Weight::Conservative;
-  if(readDeck) policy=ReadNativePolicy(argv[2]);
+  if(readDeck) policy=ReadWindPolicy(argv[2]);
+  const bool constrainedNative=readDeck && policy.constrainedNative;
   stepSI=std::stod(argv[5+shift]);
   const std::string selection(argv[6+shift]);
   Check(selection=="original" || selection=="fine","wind fixture: unknown particle population");
   finePopulation=selection=="fine";
   seed=std::stoull(argv[7+shift]);
   Check(stepSI==.1 || stepSI==.05,"wind fixture: illegal step");
-  const std::string method=readDeck ? "native-constrained-amr" : argv[1];
+  const std::string method=readDeck ?
+    (constrainedNative ? "native-constrained-amr" : "composite-nodal") : argv[1];
   const std::string requested=argv[2+shift];
   mixed=requested.rfind("mixed-",0)==0;
   const std::string which=mixed ? requested.substr(6) : requested;
+  body=which=="body";
+  Check(!policy.materialSpecified || body,"wind fixture: material: sphere requires the body scenario");
   const int n=std::stoi(argv[3+shift]), steps=std::stoi(argv[4+shift]);
   signedCharge=which=="charge-plus" ? 1 : which=="charge-minus" ? -1 : 0;
   cold=which=="cold" || signedCharge!=0;
@@ -400,7 +502,9 @@ int Run(int argc,char** argv) {
   Check(!nodalLab || signedCharge==0,"wind fixture: signed-current witness requires comoving source");
   Check(!badRoute || (nativeLab && !mixed && steps==1 && PIC::nTotalThreads>1),
         "wind fixture: bad-route needs uniform native lab on multiple ranks");
-  Check((which=="wind" || ((cold || badRoute) && steps==1)) && (n==16 || n==32 || n==64) &&
+  Check(!body || (!mixed && (constrainedNative || method=="composite-nodal")),
+        "wind fixture: the sphere requires uniform constrained native or composite nodal");
+  Check((which=="wind" || body || ((cold || badRoute) && steps==1)) && (n==16 || n==32 || n==64) &&
         steps>0 && steps*stepSI<=120. && (!mixed || n==16 || n==32),
         "wind fixture: invalid run arguments");
   if(mixed) {
@@ -415,8 +519,15 @@ int Run(int argc,char** argv) {
   const auto partition=+[](Block* block){
     return finePopulation && mixed && Width(block)==h ? 8. : 1.;
   };
+  using Domain=FullOrbitSparse::DiagnosticDomain;
+  if(body) {
+    FS::SphereMaterial::Configure(policy.material);
+    if(!EndpointAbsorption()) FS::InsulatingBodyCharge::Register();
+    sphereCenter={2.,2.,2.};
+    sphereRadius=lunarRadiusSI/lengthSI;
+  }
   FullOrbitSparse::Initialize("rest",{n,n,n},4./n,stepSI*speedSI/lengthSI,
-      FullOrbitSparse::DiagnosticDomain::PinnedFace,
+      body ? Domain::PinnedFaceAndSphere : Domain::PinnedFace,
       +[](){axis={0,1,0};b0=guide;flow={-wind,0,0};electric={0,0,wind*guide};SetFields();},
       n0*std::pow(4./n,3)/ppc,0,partition);
   const auto& factors=PIC::Units::Factors;
@@ -425,6 +536,18 @@ int Run(int argc,char** argv) {
     const auto unit=FS::Units::ParticleChargeMass(species[s]);
     Check(std::abs(unit.mGaussian-(s==0 ? .0625 : 1.))<2e-15 &&
           std::abs(unit.qGaussian-(s==0 ? -1. : 1.))<2e-15,"wind fixture: species normalization mismatch");
+  }
+  if(body) {
+    Check(absorbingBody && absorbingBody->Radius==sphereRadius &&
+          std::equal(sphereCenter.begin(),sphereCenter.end(),absorbingBody->OriginPosition),
+          "wind sphere: registered sphere differs from the lunar fixture");
+    absorbingBody->ParticleSphereInteraction=Collect;
+    if(!EndpointAbsorption()) FS::InsulatingBodyCharge::InitializeFresh();
+    if(!PIC::ThisThread)
+      std::printf("WIND_SPHERE centre=2,2,2 radius=%.17g radius_m=%.17g "
+                  "geometry=%s relative_permittivity=1 field_charge_feedback=off contact_store=%s\n",
+                  sphereRadius,lunarRadiusSI,EndpointAbsorption() ? "endpoint" : "trajectory",
+                  EndpointAbsorption() ? "off" : "on");
   }
   FS::setParticle_BC=cold ? nullptr : Inflow;
   if (badRoute) {
@@ -487,7 +610,7 @@ int Run(int argc,char** argv) {
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
   PIC::Mover::RequireECSIMFullOrbitMover();
   Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
-  if(readDeck) {
+  if(constrainedNative) {
     // Verification settings are local to this driver. The library uses
     // the existing ECSIM settings object and a physical residual.
     FS::LinearSolverSettings.MaxIterPerCall=60;
@@ -496,14 +619,14 @@ int Run(int argc,char** argv) {
     FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
     using Source=FS::BoundedCompositeNodal::Current;
     FS::NativeAMR::Enable({electric,Vec{0.,guide,0.},flow,
-        policy.relative ? Source::Comoving : Source::Laboratory},policy.shadow);
+        policy.relative ? Source::Comoving : Source::Laboratory,body},policy.shadow);
   } else if(!native) {
     // The lab source isolates the current law within the nodal advance
     // and allows comparisons with the native laboratory arm on equal
     // spacing. Both use the same injected tuples when loaded identically.
     using Source=FS::BoundedCompositeNodal::Current;
     FS::BoundedCompositeNodal::Enable({
-        electric,Vec{0.,guide,0.},flow,nodalLab ? Source::Laboratory : Source::Comoving});
+        electric,Vec{0.,guide,0.},flow,nodalLab ? Source::Laboratory : Source::Comoving,body});
   }
   if(!PIC::ThisThread)
     std::printf("LUNAR_SETUP mesh=%d h=%.17g dt_norm=%.17g dt_s=%.17g c_si=%.17g n0=%.17g q=1 mass_e=.0625 bx=0 by=%.17g ez=%.17g ppc=%d ranks=%d body=%s method=%s\n",
@@ -522,21 +645,23 @@ int Run(int argc,char** argv) {
                 selection.c_str(),seed,FineWeight());
   Load();
   Observe(true);
+  if(body) ObserveSphere();
   for(cycle=1;cycle<=steps;++cycle) {
     PIC::TimeStep();
+    if(body) ObserveSphere();
     if(!PIC::ThisThread) {
       if(native) {
         std::printf("WIND_NATIVE_SOLVE %d %.17g %d\n",cycle,
           FS::LinearSolverReport.RelativeResidual,FS::LinearSolverReport.nGmresIterations);
       } else {
-        const auto& r=readDeck ? FS::NativeAMR::LastStep() : FS::BoundedCompositeNodal::LastStep();
-        if(readDeck)
+        const auto& r=constrainedNative ? FS::NativeAMR::LastStep() : FS::BoundedCompositeNodal::LastStep();
+        if(constrainedNative)
           std::printf("WIND_NATIVE_AMR_SOLVE %llu %.17g %d %.17g %.17g %lld %d %d %.17g %.17g %.17g\n",
                       r.step,r.relativeResidual,r.iterations,r.fieldDefect,r.sourceDefect,r.pushed,
                       r.restarts,r.actions,r.shadowMatrixError,r.shadowResidual,r.shadowFieldNorm);
         else std::printf("WIND_NODAL_SOLVE %llu %.17g %d %.17g %.17g %lld\n",
           r.step,r.relativeResidual,r.iterations,r.fieldDefect,r.sourceDefect,r.pushed);
-        if(cold && (!readDeck || policy.relative)) {
+        if(cold && (!constrainedNative || policy.relative)) {
           Check(std::abs(r.omittedCurrent[0]+wind*r.representedCharge)<=2e-13L,
                 "wind fixture: signed relative-current witness");
           Check(r.maxElectricPerturbation<1e-14 && r.maxMagneticPerturbation<1e-14,

@@ -18,12 +18,14 @@ const StepReport& LastStep() {return report;}
 #include "compatible_field_krylov.h"
 #include "comoving_current.h"
 #include "gauss_correction.h"
+#include "insulating_body_charge.h"
 #include "linked_particle_fields.h"
 #include "magnetic_diffusion.h"
 #include "native_amr_operator.h"
 #include "particle_units.h"
 #include "particle_weight_transport.h"
 #include "spatial_filter.h"
+#include "sphere_material.h"
 #include "standalone_restart.h"
 
 #include <memory>
@@ -781,7 +783,40 @@ void Configure(const Settings& settings,bool native,bool shadow) {
   Check(!SpatialFilter::IsEnabled(),"ECSIM_COMPOSITE_NODAL_UNSUPPORTED_NATIVE_FILTER");
 #endif
 #if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
-  Check(Mesh::mesh->InternalBoundaryList.empty(),"ECSIM_COMPOSITE_NODAL_BODY_UNSUPPORTED");
+  const auto& boundaries=Mesh::mesh->InternalBoundaryList;
+  Check(boundaries.empty()==!settings.fieldThroughAbsorbingSphere,
+        "ECSIM_COMPOSITE_NODAL_BODY_UNSUPPORTED");
+  if(settings.fieldThroughAbsorbingSphere) {
+    // The same full hexahedra, curl rows and electric volumes are used
+    // inside and outside the obstacle. On an empty interior the particle
+    // response vanishes, leaving the vacuum Maxwell update there. The
+    // implicit current describes the full midpoint push as in the empty
+    // box. Trajectory absorption truncates the drift at first contact
+    // and transfers charge to the stationary contact ledger. Endpoint
+    // absorption tests a cell only after the drift, and supplies no
+    // first-contact position for that ledger.
+    Check(boundaries.size()==1 && boundaries.front().BondaryType==_INTERNAL_BOUNDARY_TYPE_SPHERE_,
+          "ECSIM_COMPOSITE_NODAL_REQUIRES_ONE_SPHERE");
+    const auto* sphere=Mover::GetRegisteredInternalSphere();
+    Check(sphere && sphere->ParticleSphereInteraction &&
+          std::isfinite(sphere->Radius) && sphere->Radius>0.,
+          "ECSIM_COMPOSITE_NODAL_INVALID_ABSORBER");
+    for(int d=0;d<3;++d)
+      Check(sphere->OriginPosition[d]-sphere->Radius>Mesh::mesh->xGlobalMin[d] &&
+            sphere->OriginPosition[d]+sphere->Radius<Mesh::mesh->xGlobalMax[d],
+            "ECSIM_COMPOSITE_NODAL_ABSORBER_INTERSECTS_WALL");
+    Check(SphereMaterial::RelativePermittivity()==1. &&
+          SphereParticleBoundary::Selection()==SphereParticleBoundary::Policy::Absorb,
+          "ECSIM_COMPOSITE_NODAL_REQUIRES_FIELD_THROUGH_ABSORBER");
+    if(SphereParticleBoundary::Geometry()==SphereParticleBoundary::GeometryModel::Trajectory)
+      Check(InsulatingBodyCharge::Enabled() && InsulatingBodyCharge::initialized,
+            "ECSIM_COMPOSITE_NODAL_TRAJECTORY_REQUIRES_CHARGE_STORE");
+    else
+      Check(!InsulatingBodyCharge::Enabled(),
+            "ECSIM_COMPOSITE_NODAL_ENDPOINT_HAS_NO_CONTACT_CHARGE_STORE");
+  }
+#else
+  Check(!settings.fieldThroughAbsorbingSphere,"ECSIM_COMPOSITE_NODAL_BODY_UNSUPPORTED");
 #endif
 #if _AMR__CUT_CELL__MODE_ == _AMR__CUT_CELL__MODE__ON_
   Check(CutCell::nBoundaryTriangleFaces==0,"ECSIM_COMPOSITE_NODAL_CUT_CELL_UNSUPPORTED");
@@ -789,15 +824,18 @@ void Configure(const Settings& settings,bool native,bool shadow) {
   Mover::RequireECSIMFullOrbitMover();
   // Settings values and physical geometry are fixed for the lifetime of
   // this advance. Check all ranks choose the same field and inflow lifts.
-  std::array<double,12> selection{settings.electric[0],settings.electric[1],settings.electric[2],
+  std::array<double,13> selection{settings.electric[0],settings.electric[1],settings.electric[2],
       settings.magnetic[0],settings.magnetic[1],settings.magnetic[2],settings.exteriorDrift[0],
-      settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current),double(native),double(shadow)};
+      settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current),double(native),double(shadow),
+      double(settings.fieldThroughAbsorbingSphere)};
   auto master=selection;
   MPI_Bcast(master.data(),master.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&
         (settings.current==Current::Laboratory || settings.current==Current::Comoving),
         "ECSIM_COMPOSITE_NODAL_INVALID_OR_INCONSISTENT_SETTINGS");
   Geometry geometry;
+  Check(!settings.fieldThroughAbsorbingSphere || geometry.coarseWidth==1,
+        "ECSIM_COMPOSITE_NODAL_ABSORBER_REQUIRES_UNIFORM_MESH");
   if(geometry.coarseWidth>1)
     Check(ParticleWeightTransport::Enabled(),"ECSIM_COMPOSITE_NODAL_REQUIRES_CONSERVATIVE_WEIGHTS");
   if(native) {

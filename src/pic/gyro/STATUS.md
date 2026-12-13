@@ -132,6 +132,35 @@ population comparison and conditional field tests remain planned.
 [Split geometry and solver review](../../../test_output/gc_pic/composite-interface-proposal-review2.20261212T2139Z/REPORT.md) ·
 [AMR interface improvement proposal](../ecsim/COMPOSITE_NODAL_AMR_INTERFACE_IMPROVEMENT_PROPOSAL.md)
 
+### Uniform lunar-radius absorber · 12 December 2026
+
+Both bounded AMPS comoving solvers passed the 100-step, four-rank
+comparison on a uniform 32³ mesh with a 1,737.4 km absorbing sphere.
+The body-free controls passed at the same resolution. The two AMPS
+body runs collected the same 6,062 markers and their final magnetic
+vectors differed by at most `3.27e-13 nT`. The external composite run
+also passed its linked checks. At 10 s the three runs had zero markers
+in the same wake-core sample. The wake magnetic RMS was 0.575 nT
+for both AMPS runs and 0.552 nT for the external run, which collected
+7.4% more markers with its cell-tagged absorber. AMPS retained the
+signed impact charge in its local store. The self-consistent field
+response to that charge and physical lunar validation remain SKIPPED.
+[Runs, tests and scope](../../../test_output/gc_pic/lunar-uniform-sphere.PhLPFKqQ/REPORT.md)
+
+### Selectable endpoint absorption in both bounded solvers · 12 December 2026
+
+Both bounded comoving solvers passed with first-contact and cell-mask
+endpoint absorption. The two empty-box controls, both external replays
+and five input and smoke controls also passed. Both AMPS solvers
+collected 6,062 markers with first contact and 6,434 with the endpoint
+mask. The external run collected 6,511 using the same 304 tagged cells.
+The count gap fell from 6.9% to 1.2% of the external count. The AMPS
+wake magnetic RMS increased from 0.575 to 0.606 nT against 0.552 nT
+in the external run. The endpoint mode tallies signed collected
+charge. The local contact store is available in trajectory mode.
+[Runtime selection](../ecsim/SETTINGS.md#uniform-bounded-wind-with-an-absorbing-sphere) ·
+[Full comparison](../../../test_output/gc_pic/lunar-absorption-modes.SWfTMRjy/REPORT.md)
+
 ## Selectable sphere geometry · 11 December 2026
 
 The host Lapenta2017 sphere library supports the default analytic

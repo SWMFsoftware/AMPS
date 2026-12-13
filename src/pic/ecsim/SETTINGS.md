@@ -1349,6 +1349,7 @@ build. The driver decides which runtime blocks and keys it consumes.
 | Periodic wave crossing a fixed refinement patch | Use `composite-nodal` or `edge-face` with `--analytic-fast-wave-amr`. For a nonzero compact slab packet, `whole-edge-reconstructed` is also available. Use native on the uniform companions. |
 | Bounded crossing and field work checks | Use the centre-halo fixture with `-i method.in`. Mixed mesh selection accepts `composite-nodal` or `edge-face`. Its native control uses equal spacing. |
 | Bounded wind with a central refinement patch and no body | Use the wind fixture's `--bounded-wind -i native.in` for `native-constrained-amr` or its positional `--bounded-wind composite-nodal` and `composite-nodal-lab` choices. See [the wind setup](#experimental-fixed-amr-native-assembly). |
+| Uniform bounded wind with an absorbing sphere | Use the `body` scenario with either solver and select analytic first contact or cell-mask endpoint absorption in `material: sphere`. See [the lunar-radius fixture](#uniform-bounded-wind-with-an-absorbing-sphere). |
 
 For the fast-wave and centre-halo method parsers, the minimal runtime
 `method.in` looks like this. Replace `composite-nodal` with a method
@@ -1663,9 +1664,10 @@ build deck sets `MeshType=non_uniform`, `BlockCells=4,4,4` and
 `_PIC_BC__PERIODIC_MODE_` to `_PIC_BC__PERIODIC_MODE_OFF_`. The
 fixture supplies uniform initial fields, fixed electric wall values
 and exterior drift. Use this path for a fixed patch without a body.
-Live regridding, general wall callbacks, body coupling, restart,
-magnetic diffusion, spatial filtering and Gauss correction are outside
-the tested configuration. [Build used for the comparison](../../../test_output/gc_pic/native-amr-implementation.RP7QPp2g/configured-wind-build.input)
+The uniform absorber below has its own restricted setup. Live regridding,
+general wall callbacks, charged-body field coupling, restart, magnetic
+diffusion, spatial filtering and Gauss correction are outside the tested
+configuration. [Build used for the comparison](../../../test_output/gc_pic/native-amr-implementation.RP7QPp2g/configured-wind-build.input)
 
 Save the following as `native.in` for the wind driver. Its method
 and source blocks are required. The other blocks supply the tested
@@ -1748,6 +1750,76 @@ operator calls, and the three reference diagnostics in that order.
 With `compare_reference = off` the three reference entries are zero.
 `ECSIM_COMPOSITE_NODAL_V1` and `WIND_NODAL_SOLVE` identify the
 composite-nodal control and its per-step results. [Scored comparison and exact build commands](../../../test_output/gc_pic/native-amr-implementation.RP7QPp2g/REPORT.md)
+
+### Uniform bounded wind with an absorbing sphere
+
+Use the same bounded host build with internal-boundary support and the
+runtime `native.in` deck above. For the composite-nodal arm, save the
+following as `nodal.in`. The bounded wind driver selects the comoving
+current for this composite-nodal deck and uses its standard solver
+budget. The existing positional `composite-nodal` selector is also
+available with the default trajectory geometry.
+
+```text
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+#end ecsim_method
+```
+
+Append this material block to either deck to select absorption by
+endpoint cell. Use `particle_geometry = trajectory`, or omit the
+material block, to select the default analytic sphere.
+
+```text
+#begin material: sphere
+  particle_boundary = absorb
+  particle_geometry = endpoint
+  relative_permittivity = 1
+#end material
+```
+
+Run each command in a separate directory with `PT/plots`. This fixture
+puts a sphere of radius 1,737.4 km at the centre of a fixed Cartesian
+box.
+
+```sh
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind -i native.in body 32 100 .1 fine 8054
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind -i nodal.in body 32 100 .1 fine 8054
+```
+
+For the corresponding empty-box control, remove the material block
+and replace `body` with `wind`.
+The arguments set 32 cells per axis, 100 steps of 0.1 s, eight markers
+per species per cell before geometric exclusion, and the launch/inflow
+seed. The tested current setting is comoving for both solvers.
+
+The driver uses the selected solid when it loads plasma. With
+`trajectory`, it excludes marker positions on or inside the sphere.
+With `endpoint`, it leaves every cell whose centre is strictly inside
+the radius empty. Each solver uses the same loading rule for a given
+geometry. [Contact equations and numerical effects](#spherical-particle-collection-in-full-orbit-ecsim)
+
+The `WIND_SPHERE` receipt confirms the radius, collision geometry and
+vacuum material assumption. `WIND_SPHERE_STEP` reports the cumulative
+absorbed electron and ion counts and their signed charges in Gaussian
+NORM. Its last field is the integrated retained charge for trajectory
+geometry and `unavailable` for endpoint geometry.
+`WIND_SPHERE_ANALYTIC_INTERIOR` counts live markers inside the analytic
+radius at each snapshot. A nonzero count is allowed only from untagged
+cells in endpoint mode.
+
+An application using either bounded solver can set
+`BoundedCompositeNodal::Settings::fieldThroughAbsorbingSphere = true`.
+Select `Absorb` and either `Trajectory` or `Endpoint` via
+`SphereMaterial::Configure`, then register one stationary interior sphere
+with a callback that uses the sphere policy. For trajectory mode,
+register `InsulatingBodyCharge` before centre allocation and initialize
+it after mesh setup. Leave the store disabled for endpoint mode.
+Enable the chosen field advance after those steps. Both solvers require
+one fixed level, the bounded host Lapenta2017 mover and unit relative
+permittivity. Their full-cell field grid extends through the sphere.
+The field equations contain no source from the collected charge.
+[Field and contact equations](README.md#standalone-bounded-composite-nodal-advance)
 
 ### Bounded relative current
 
@@ -2320,8 +2392,81 @@ The example files select the policy explicitly. [Absorption input](../../../test
 #end material
 ```
 
-The trajectory geometry uses the first intersection of a marker's drift
-segment with the stationary sphere. Absorption deletes the incident marker.
+#### Absorbing geometry and mover update
+
+For `particle_boundary = absorb`, `particle_geometry` selects the solid
+and the condition for deleting a marker. The host Lapenta2017 mover
+first completes the electric and magnetic velocity update. Let $x_0$
+be the position at the start of the drift, $v_1$ the updated velocity
+and $x_1=x_0+\Delta t\,v_1$ the proposed endpoint. The mover applies the
+sphere policy before inserting any survivor in its destination cell.
+The application should use the same solid when loading markers.
+
+**Trajectory absorption (default).** The solid is the analytic sphere
+with centre $C$ and radius $R$. The mover tests the entire straight
+drift segment. For a marker approaching from outside, it solves
+$\lVert x_0+\lambda(x_1-x_0)-C\rVert^2=R^2$ and takes the first
+intersection with $0\le\lambda\le1$. This also catches a chord that
+enters and exits within one step. The contact routine projects the
+computed point onto the sphere to remove radial roundoff. If the step
+ends inside and the routine cannot resolve an entry, it projects the
+endpoint radially to give the callback a surface location. The mover
+finds the block containing the contact, calls the absorption callback
+there and deletes the marker. The callback receives the incident
+post-kick velocity. A resolved contact belongs to the drift at
+$\lambda\Delta t$, while the velocity update has already used the
+full timestep.
+
+**Endpoint absorption.** The solid is the union of Cartesian cells
+whose centres are strictly inside the sphere. After the full drift,
+the mover locates the leaf and cell containing $x_1$. It computes that
+cell's centre $c(x_1)$ from its leaf bounds and local cell indices and
+collects the marker if $\lVert c(x_1)-C\rVert<R$. A cell centre exactly
+on the radius belongs to the exterior. The mover can classify the
+endpoint using the mesh geometry even when another rank owns that
+cell. The callback receives the actual endpoint and its block, then
+the mover deletes the marker there. This supplies an end-of-step
+collection event. A marker that crosses a tagged cell during the drift
+and finishes in an untagged cell survives the sphere test.
+
+Near the surface, a tagged cell can contain points outside the
+analytic radius and an untagged cell can contain points inside it.
+Those points take the classification of their cell centre. The
+classification can differ from the analytic sphere within half the
+local cell diagonal of the surface. That layer depends on the mesh
+spacing and on the sphere's position relative to the grid. For a
+given drift velocity, reducing the timestep shortens the distance
+between endpoint tests. The cell mask depends on geometry alone.
+
+**Charge and field effects.** Either geometry can tally the signed
+charge $q_s W_p$ of a deleted marker, where $q_s$ is the species
+charge and $W_p$ is the marker's represented weight in its launch
+block. Trajectory geometry also supports the separate insulating
+contact store on a uniform mesh. It adds
+$q_s W_p S_i(x_{\rm hit})/V_i$ to the retained charge density in
+cell $i$, using the centre cloud-in-cell weight $S_i$ at the contact
+and the full cell volume $V_i$. The weights sum to one, so integrating
+over the affected cells recovers the signed impact charge. Endpoint
+geometry supplies only the collection tally in the bounded wind
+fixture.
+
+The bounded wind field solve uses the full-step implicit midpoint
+current in either mode. The geometry test happens after that solve,
+and the full field mesh extends through the absorber with unit
+relative permittivity. The retained-charge store is diagnostic in
+these field advances. Different deletions change which particles
+contribute charge and current on later steps and can change the wake
+density, fields and collection flux.
+
+In the four-rank uniform $32^3$ wind test at 10 s, each AMPS solver
+collected 6,062 markers with trajectory absorption and 6,434 with
+endpoint absorption. The wake-core magnetic RMS relative to the
+guide field was 0.575 nT and 0.606 nT, respectively. These values
+include the change in initial plasma exclusion required by each
+geometry. [Trajectory run log](../../../test_output/gc_pic/lunar-absorption-modes.SWfTMRjy/amps-native-trajectory/run.log) · [Endpoint run log](../../../test_output/gc_pic/lunar-absorption-modes.SWfTMRjy/amps-native-endpoint/run.log)
+
+#### Ambipolar collection and reflection
+
 In ambipolar mode each Cartesian contact cell stores the net signed charge
 $Q_c$ it previously admitted. Let $q$ be the signed represented charge of the
 incoming marker. A positive marker is collected if $Q_c<q$. A negative marker
@@ -2334,17 +2479,16 @@ MPI updates a shared cell in one serialized decision. The threshold depends
 on marker weight, so flux comparisons require a marker-weight refinement.
 [Implementation, scope, API, restart and linked commands](../../../test/srcGCUniformOscillation/FO_SPHERE_PARTICLES.md)
 
-Set `particle_geometry = endpoint` to test endpoint-based absorption
-or reflection on the bounded host Lapenta2017 path. For `absorb`, the
-mover checks whether the endpoint's **cell centre** lies inside the
-sphere. A particle can enter the analytic sphere and survive if its
-endpoint cell belongs to the exterior staircase. For `reflect`, the
-test uses the endpoint's radius and mirrors an interior endpoint
-radially, reversing any inward component of velocity. The two reflection
-geometries give different final positions and normals on oblique paths.
-Endpoint ambipolar admission and endpoint retained-charge storage need
-their own contracts. Input or store registration refuses those combinations.
-The geometry setting participates in checkpoint compatibility.
+For `particle_boundary = reflect` with `endpoint`, the mover tests
+the radius of the particle's endpoint, mirrors an interior endpoint
+radially and reverses any inward velocity component. With
+`trajectory`, the mover reflects at the resolved contact and uses
+the remaining fraction of the drift to advance the reflected marker.
+These two reflection geometries give different final positions and
+normals on oblique paths. The parser refuses endpoint geometry with
+ambipolar collection. The insulating charge store requires trajectory
+geometry at registration. The geometry setting participates in
+checkpoint compatibility.
 [Policy design and scope](BOUNDARY_AND_AMR_POLICY_DESIGN.md)
 
 The current field solver uses homogeneous Maxwell coefficients, with

@@ -1606,6 +1606,36 @@ topology, owner or timestep changes, moving material boundaries,
 native Gauss relocation and magnetic diffusion. The linked driver for
 periodic or three-level verification uses a separate entry point.
 
+On a uniform mesh, either bounded advance can opt into one stationary
+absorbing sphere with `Settings::fieldThroughAbsorbingSphere`. This leaves
+the full Cartesian field rows and cell volumes in place inside the
+sphere. The old-B gather and the electric gather still use the same nodal
+trace as the particle-response scatter. In a region of the body with no
+particle support, the deposited current and response vanish, leaving the
+vacuum Maxwell update. Near the surface, mobile shapes can overlap the
+geometric boundary. The solver uses vacuum permittivity throughout.
+
+The field solve forms its implicit midpoint current for the full step
+using particle positions at the start of the advance. In the default
+trajectory geometry, the Lapenta2017 mover finds the first intersection
+of its straight drift segment with the registered sphere. Deleting a
+marker of represented weight $W_p$ increments the retained charge
+density by $q_p W_p S_i(X_{\rm hit})/V_i$ using cell-centred CIC.
+Integrating over owning cells recovers the signed impact charge because
+$\sum_i S_i=1$.
+
+In the optional endpoint geometry, the mover completes the drift and
+resolves the endpoint's containing cell using the mesh. A cell is part
+of the absorber when its centre lies strictly within the sphere radius.
+Only the endpoint cell determines collection. An impact callback can
+tally the marker's represented charge while it still has its launch
+weight. This geometry supplies no first-contact position for a local
+surface charge deposit. The two field solvers share this particle
+boundary path. Collected charge is diagnostic in both geometries.
+Dielectric polarization and the static electric response to accumulated
+surface charge require separate coupling and tests.
+[Setup and limits](SETTINGS.md#uniform-bounded-wind-with-an-absorbing-sphere)
+
 The library enumerates the active, physical AMPS leaves and translates
 their lower corners into a finest-spacing integer chart. Each volume
 appears once and each leaf has one MPI owner. All ranks retain the same

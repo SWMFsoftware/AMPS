@@ -76,7 +76,7 @@ bool BoundedBody() { return filterSelection.kind==SF::Kind::BoundedBody; }
 // Fixture geometry in NORM lengths. The off-centre sphere intersects the
 // decomposition planes; its coordinates and radius are exactly representable.
 inline Vec sphereCenter{8.125,7.875,4.125};
-constexpr double sphereRadius=1.0625;
+inline double sphereRadius=1.0625;
 inline cInternalSphericalData* absorbingBody=nullptr;
 inline long long sphereHits[2]{}, initialPlasmaPairs=0;
 bool InteriorFilter() { return BoundedBody() || filterArm=="interior" || filterArm=="interior-box" || PlaneSeam(); }
