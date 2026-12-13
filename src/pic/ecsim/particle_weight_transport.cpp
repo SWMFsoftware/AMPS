@@ -1,4 +1,5 @@
 #include "particle_weight_transport.h"
+#include "bounded_openmp.h"
 #include "sphere_particle_boundary.h"
 #include <climits>
 #include <cmath>
@@ -166,10 +167,12 @@ double Base(Block* b,int species) {
   return published[it->second*nTotalSpecies+species];
 }
 void CheckConfiguration() {
+  const bool hostSweep=_COMPILATION_MODE_==_COMPILATION_MODE__MPI_ ||
+       (_COMPILATION_MODE_==_COMPILATION_MODE__HYBRID_ && BoundedOpenMP::Hybrid());
   Require(_MESH_DIMENSION_==3 && _SIMULATION_TIME_STEP_MODE_==_SINGLE_GLOBAL_TIME_STEP_ &&
           _SIMULATION_PARTICLE_WEIGHT_MODE_==_SPECIES_DEPENDENT_LOCAL_PARTICLE_WEIGHT_ &&
           _INDIVIDUAL_PARTICLE_WEIGHT_MODE_==_INDIVIDUAL_PARTICLE_WEIGHT_ON_ && _CUDA_MODE_==_OFF_ &&
-          _COMPILATION_MODE_==_COMPILATION_MODE__MPI_ && _PIC_MOVER__MPI_MULTITHREAD_==_PIC_MODE_OFF_ &&
+          hostSweep && _PIC_MOVER__MPI_MULTITHREAD_==_PIC_MODE_OFF_ &&
           _PIC_FIELD_SOLVER_MODE_==_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ &&
           !Mover::UserDefinedMoverManager && nTotalSpecies>0,
           "weight transport: requires 3D host MPI full-orbit ECSIM, individual species-local weights and single global timestep");
@@ -226,11 +229,17 @@ double PublishedBase(Block* b,int species) {
 Sweep::Sweep() {
   started=true;
   if(conservative) CheckConfiguration();
+  Require(!BoundedOpenMP::Hybrid() || BoundedOpenMP::pushing,
+          "weight transport: bounded hybrid requires the qualified timestep sweep");
   if(!conservative && !(localBases && SphereParticleBoundary::Selection()==SphereParticleBoundary::Policy::Ambipolar)) return;
   Require(!moving,"weight transport: nested particle sweep");
   ownsPublication=!active;
   if(ownsPublication) Publish();
-  trackingBirths=conservative;active=true;moving=true;
+  // The opt-in bounded hybrid path admits no in-sweep births. Its
+  // allocation guard runs before changing the particle buffer, so all
+  // workers can read the published owner bases without mutable birth state.
+  trackingBirths=conservative && !BoundedOpenMP::Hybrid();
+  active=true;moving=true;
   static bool reported=false;
   if(conservative && !reported && ThisThread==0) {
     std::printf("FO_WEIGHT_TRANSPORT_V1 policy=owner-conservative mover=%s mesh_generation=%lu timestep=global\n",

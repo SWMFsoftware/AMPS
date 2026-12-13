@@ -205,7 +205,10 @@ inline void InitializeRestored() { Initialize(true); }
 // intersecting the sphere. The stored quantity is volumetric free-charge
 // density; integrating over these cells recovers the charge at the impact.
 // Using one cell's admission Q_c here would give the wrong spatial shape.
-inline void RecordAbsorption(int species,long marker,double* contact,Block* contactBlock) {
+// Apply the same centre-CIC scatter for an immediate serial hit and a
+// deferred hit. The latter already owns the signed represented charge
+// captured before deletion, and is replayed outside the worker team.
+inline void DepositRepresentedCharge(double q,double* contact,Block* contactBlock) {
   Require(initialized && meshGeneration==Mesh::mesh->nMeshModificationCounter,"body charge: uninitialized or changed mesh");
   Require(contactBlock && contactBlock->block,"body charge: unavailable contact stencil");
   if (regionRequested) {
@@ -217,13 +220,7 @@ inline void RecordAbsorption(int species,long marker,double* contact,Block* cont
       Require(contact[d]>origin[d]+spacing[d] && contact[d]<regionUpper[d]-spacing[d],
               "body charge: contact stencil reaches the edge of the uniform region");
   }
-  auto* data=ParticleBuffer::GetParticleDataPointer(marker);
-  Block* launch=Mesh::mesh->findTreeNode(ParticleBuffer::GetX(data),contactBlock);
-  Require(launch && launch->block && ParticleBuffer::GetI(data)==species,"body charge: missing source weight or mismatched species");
-  const double represented=launch->block->GetLocalParticleWeight(species)*ParticleBuffer::GetIndividualStatWeightCorrection(data);
-  const double q=Units::ParticleChargeMass(species).qGaussian*represented;
-  Require(represented>0 && std::isfinite(q) && q!=0.,"body charge: invalid represented charge");
-  std::lock_guard<std::mutex> lock(contacts);
+  Require(std::isfinite(q) && q!=0.,"body charge: invalid represented charge");
   double shapeSum=0.;
   CentreChargeShape::Deposit(contact,contactBlock,q,[&](int localCell,Centre*,double signedPartial) {
     const double weight=signedPartial/q;
@@ -236,6 +233,17 @@ inline void RecordAbsorption(int species,long marker,double* contact,Block* cont
     shapeSum+=weight;
   });
   Require(std::abs(shapeSum-1.)<=32*std::numeric_limits<double>::epsilon(),"body charge: incomplete contact shape");
+}
+inline void RecordAbsorption(int species,long marker,double* contact,Block* contactBlock) {
+  auto* data=ParticleBuffer::GetParticleDataPointer(marker);
+  Block* launch=Mesh::mesh->findTreeNode(ParticleBuffer::GetX(data),contactBlock);
+  Require(launch && launch->block && ParticleBuffer::GetI(data)==species,
+          "body charge: missing source weight or mismatched species");
+  const double represented=launch->block->GetLocalParticleWeight(species)*
+                           ParticleBuffer::GetIndividualStatWeightCorrection(data);
+  Require(represented>0,"body charge: invalid represented weight");
+  std::lock_guard<std::mutex> lock(contacts);
+  DepositRepresentedCharge(Units::ParticleChargeMass(species).qGaussian*represented,contact,contactBlock);
 }
 inline void CompleteStep() {
   // If b is the retained density at the preceding completed push, write

@@ -1041,10 +1041,6 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
     dtTotal=startNode->block->GetLocalTimeStep(spec);
   }
 
-  static long int nCall=0;
-  nCall++;
-
-
   //interpolate the fields acting upon on the particle at the NEW location of the particle (Appendix D, Eq 2)
 
   PIC::InterpolationRoutines::CornerBased::cStencil ElectricFieldStencil;

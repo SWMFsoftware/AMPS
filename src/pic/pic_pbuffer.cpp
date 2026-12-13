@@ -8,12 +8,14 @@
 
 #include "pic.h"
 #include "ecsim/particle_weight_transport.h"
+#include "ecsim/bounded_openmp.h"
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
 #include "ecsim/gc_inlet.h"
 #endif
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 
@@ -481,6 +483,12 @@ long int PIC::ParticleBuffer::GetNewParticleGPU(bool RandomThread) {
 
 _TARGET_DEVICE_ _TARGET_HOST_
 long int PIC::ParticleBuffer::GetNewParticle(bool RandomThreadOpenMP) {
+#if _CUDA_MODE_ == _OFF_
+  if (PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP::pushing) {
+    std::fputs("Bounded ECSIM hybrid mover attempted an in-sweep birth\n",stderr);
+    std::abort(); // An MPI abort here would violate FUNNELED.
+  }
+#endif
   long int newptr;
   byte *pdataptr;
   
@@ -605,6 +613,12 @@ long int PIC::ParticleBuffer::GetNewParticleGPU(long int &ListFirstParticle,bool
 
 _TARGET_DEVICE_ _TARGET_HOST_
 long int PIC::ParticleBuffer::GetNewParticle(long int &ListFirstParticle,bool RandomThreadOpenMP) {
+#if _CUDA_MODE_ == _OFF_
+  if (PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP::pushing) {
+    std::fputs("Bounded ECSIM hybrid mover attempted an in-sweep birth\n",stderr);
+    std::abort(); // Inlet and exchange allocations occur after this sweep.
+  }
+#endif
   long int newptr;
   byte *pdataptr;
 
@@ -814,9 +828,25 @@ void PIC::ParticleBuffer::DeleteParticle_withoutTrajectoryTermination(long int p
 #endif
 #endif
 #elif _COMPILATION_MODE_ == _COMPILATION_MODE__HYBRID_
-  int thread; //=omp_get_thread_num();
-
-  thread=(RandomThreadOpenMP==false) ? omp_get_thread_num() : (int)(rnd()*Thread::NTotalThreads);
+  int thread=omp_get_thread_num();
+  if(RandomThreadOpenMP) {
+#if _CUDA_MODE_ == _OFF_
+    if(PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP::Hybrid()) {
+      // Exchange returns transmitted slots outside the worker team.
+      // The bounded driver uses independent, physically keyed random
+      // streams. It need not initialize AMPS's RNG just to choose a
+      // free list. Spread returns in a fixed round-robin order, paired
+      // with the exchange allocator's round-robin search. Slot identity
+      // changes do not affect the represented particle state.
+      static int nextReturn=0;
+      thread=nextReturn;
+      if(++nextReturn==Thread::NTotalThreads) nextReturn=0;
+    } else
+#endif
+    {
+      thread=static_cast<int>(rnd()*Thread::NTotalThreads);
+    }
+  }
   Thread::AvailableParticleListLength[thread]++;
   SetNext(Thread::FirstPBufferParticle[thread],ptr);
   Thread::FirstPBufferParticle[thread]=ptr;

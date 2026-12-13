@@ -7,14 +7,19 @@
 #include "ecsim/linear_solver_input.h"
 #include <random>
 #include "ecsim/bounded_composite_nodal.h"
+#include "ecsim/bounded_openmp.h"
 #include "ecsim/bounded_full_orbit_fields.h"
 #include "ecsim/comoving_current.h"
 #include "ecsim/insulating_body_charge.h"
 #include "ecsim/sphere_material_input.h"
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
 
 namespace BoundedWindComparison {
 using namespace ApplicationScreen;
 namespace Sphere=FS::SphereParticleBoundary;
+namespace Hybrid=FS::BoundedOpenMP;
 
 // Gaussian solver units. Scale length by 3,396 km and speed by 3,000 km/s.
 // q_i/m_i = 1, B_y = 1.5 nT, E_z = -u_x B_y/c in code units. The numeric
@@ -41,6 +46,50 @@ int baseCells=32;
 int signedCharge=0;
 long long inserted[2]{},rimExits[2]{};
 std::array<long double,2> collectedCharge{};
+
+// The shape is evaluated after the join, but at the exact contact and
+// on the leaf selected by the mover. Capturing charge here preserves
+// the pre-impact represented number even if a contact is on a peer leaf.
+struct Hit {
+  std::size_t ordinal;
+  long marker;
+  int speciesIndex;
+  double charge, weight;
+  Vec contact;
+  Block* contactBlock;
+};
+struct alignas(64) WorkerHits {
+  std::vector<Hit> records;
+  bool invalid=false;
+};
+std::vector<WorkerHits> hitBuffers;
+std::vector<Hit> orderedHits;
+
+void ReplayHits() {
+  namespace Store=FS::InsulatingBodyCharge;
+  orderedHits.clear();
+  int invalid=0;
+  for(auto& worker:hitBuffers) {
+    invalid|=worker.invalid;
+    orderedHits.insert(orderedHits.end(),worker.records.begin(),worker.records.end());
+    worker.records.clear();
+    worker.invalid=false;
+  }
+  std::sort(orderedHits.begin(),orderedHits.end(),
+      [](const Hit& a,const Hit& b){return a.ordinal<b.ordinal;});
+  for(std::size_t i=0;i<orderedHits.size();++i) {
+    const auto& hit=orderedHits[i];
+    invalid|=(i>0 && hit.ordinal==orderedHits[i-1].ordinal) || PB::IsParticleAllocated(hit.marker);
+  }
+  MPI_Allreduce(MPI_IN_PLACE,&invalid,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Check(!invalid,"wind sphere: invalid deferred absorption event");
+  for(auto& hit:orderedHits) {
+    if(Store::Enabled())
+      Store::DepositRepresentedCharge(hit.charge*hit.weight,hit.contact.data(),hit.contactBlock);
+    ++sphereHits[hit.speciesIndex];
+    collectedCharge[hit.speciesIndex]+=static_cast<long double>(hit.charge)*hit.weight;
+  }
+}
 using Counts=std::array<unsigned long long,3>;
 Counts placed{}, received{}, delivered{};
 
@@ -80,6 +129,20 @@ void PrintCounts(const char* stage,Counts count) {
   if(!PIC::ThisThread)
     std::printf("WIND_TUPLES %s %d %llu %016llx %016llx\n",stage,cycle,count[0],count[1],count[2]);
 }
+// Hash the ordered binary64 phase-space stream inside a rank. The tuple
+// hash above is order-independent for cross-rank launch/inlet checks.
+// Here list order matters because it fixes the order of all later moments.
+void ObserveMarkerBits(std::array<std::uint64_t,2>& digest,std::uint64_t word) {
+  digest[0]=Mix(digest[0]^word);
+  digest[1]=Mix(digest[1]+word);
+}
+
+std::uint64_t Bits(double value) {
+  std::uint64_t bits=0;
+  std::memcpy(&bits,&value,sizeof(bits));
+  return bits;
+}
+
 double Width(const Block* block) {return (block->xmax[0]-block->xmin[0])/blockCells[0];}
 
 bool EndpointAbsorption() {return Sphere::Geometry()==Sphere::GeometryModel::Endpoint;}
@@ -104,12 +167,38 @@ int Collect(int sp,long slot,double* x,double* v,double& duration,void* block,vo
   // shape when the trajectory store is enabled. Endpoint mode delivers
   // only the end of the drift, so its tally has no local charge deposit.
   auto* launch=PIC::Mesh::mesh->findTreeNode(PB::GetX(slot),static_cast<Block*>(block));
+  if(Hybrid::pushing) {
+    int worker=0;
+#if defined(_OPENMP)
+    worker=omp_get_thread_num();
+#endif
+    auto& queue=hitBuffers[worker];
+    const bool valid=launch && launch->block && launch->Thread==PIC::ThisThread &&
+        (sp==species[0] || sp==species[1]) && surface==absorbingBody && block &&
+        (EndpointAbsorption() || std::abs(DistanceSquared(x)-sphereRadius*sphereRadius)<1e-12);
+    if(!valid) {
+      queue.invalid=true;
+      return _PARTICLE_DELETED_ON_THE_FACE_;
+    }
+    const double q=FS::Units::ParticleChargeMass(sp).qGaussian;
+    const double w=launch->block->GetLocalParticleWeight(sp)*PB::GetIndividualStatWeightCorrection(slot);
+    if(!(std::isfinite(w) && w>0. && std::isfinite(q) && q!=0.)) queue.invalid=true;
+    else queue.records.push_back({Hybrid::launchOrdinal(slot),slot,sp==species[1],q,w,
+                                 {x[0],x[1],x[2]},static_cast<Block*>(block)});
+    // Configure has certified the pure absorber on this bounded path.
+    // The mover deletes the marker now. Replaying the record cannot
+    // change its disposition or inspect recycled particle data.
+    return _PARTICLE_DELETED_ON_THE_FACE_;
+  }
   Check(launch && launch->block && (sp==species[0] || sp==species[1]),"wind sphere: bad launch weight");
   const auto q=FS::Units::ParticleChargeMass(sp).qGaussian;
   const auto w=launch->block->GetLocalParticleWeight(sp)*PB::GetIndividualStatWeightCorrection(slot);
   const int result=CollectAtSphere(sp,slot,x,v,duration,block,surface);
   Check(result==_PARTICLE_DELETED_ON_THE_FACE_,"wind sphere: absorption policy did not absorb");
   collectedCharge[sp==species[1]]+=static_cast<long double>(q)*w;
+  if(Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness)
+    std::printf("WIND_HIT_BITS rank=%d step=%d sp=%d weight=%a point=%a,%a,%a\n",
+                PIC::ThisThread,cycle,sp,w,x[0],x[1],x[2]);
   return result;
 }
 
@@ -324,8 +413,15 @@ void Observe(bool snapshot) {
   if(!snapshot) return;
   std::ofstream cellsFile("cells-"+std::to_string(cycle)+"-r"+std::to_string(PIC::ThisThread)+".tsv");
   cellsFile << std::setprecision(17);
+  std::ofstream witnessFile;
+  if(Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness)
+    witnessFile.open("field-witness-"+std::to_string(cycle)+"-r"+
+                     std::to_string(PIC::ThisThread)+".bin",std::ios::binary);
+  Check(Hybrid::settings.diagnostics!=Hybrid::Diagnostics::Witness || bool(witnessFile),
+        "wind fixture: opening field witness failed");
   long long counts[2]{};
   long long analyticInterior[2]{};
+  std::array<std::uint64_t,2> particleDigest{};
   double sums[2][5]{};
   ForOwnedCells([&](Block* b,int i,int j,int k,const Index&) {
     double moments[2][8]{};
@@ -333,6 +429,10 @@ void Observe(bool snapshot) {
     const Vec cellCentre{b->xmin[0]+(i+.5)*size,b->xmin[1]+(j+.5)*size,b->xmin[2]+(k+.5)*size};
     const bool masked=body && EndpointAbsorption() && MaskedCell(cellCentre.data());
     const int bin=i+blockCells[0]*(j+blockCells[1]*k);
+    if(witnessFile.is_open()) {
+      for(double coordinate:cellCentre) ObserveMarkerBits(particleDigest,Bits(coordinate));
+      ObserveMarkerBits(particleDigest,Bits(size));
+    }
     for(long p=b->block->FirstCellParticleTable[bin];p!=-1;p=PB::GetNext(p)) {
       const int s=PB::GetI(p)==species[1];
       const double w=b->block->GetLocalParticleWeight(species[s])*PB::GetIndividualStatWeightCorrection(p);
@@ -341,6 +441,15 @@ void Observe(bool snapshot) {
         const bool interior=InSphere(PB::GetX(p));
         Check(!(EndpointAbsorption() ? masked : interior),"wind sphere: mobile marker found in the selected solid");
         analyticInterior[s]+=interior;
+      }
+      if(witnessFile.is_open()) {
+        ObserveMarkerBits(particleDigest,static_cast<std::uint64_t>(s));
+        const auto* x=PB::GetX(p);
+        for(int d=0;d<3;++d) {
+          ObserveMarkerBits(particleDigest,Bits(x[d]));
+          ObserveMarkerBits(particleDigest,Bits(v[d]));
+        }
+        ObserveMarkerBits(particleDigest,Bits(w));
       }
       ++counts[s]; ++moments[s][7];
       sums[s][0]+=w; moments[s][0]+=w;
@@ -360,9 +469,39 @@ void Observe(bool snapshot) {
     for(int d=0;d<3;++d)cellsFile << centre[FS::CurrentBOffset/sizeof(double)+d] << ' ';
     for(double value:e) cellsFile << value << ' ';
     cellsFile << size << '\n';
+    if(witnessFile.is_open()) {
+      // Write exactly 60 native binary64 values per physical cell. The
+      // key is (centre x,y,z, width). Logical time levels follow the
+      // key and have the same meaning for the rotating native B slots
+      // and the copying composite slots. No object padding is written.
+      std::array<double,60> row{};
+      std::copy(cellCentre.begin(),cellCentre.end(),row.begin());
+      row[3]=size;
+      std::copy_n(centre+FS::PrevBOffset/sizeof(double),3,row.begin()+4);
+      std::copy_n(centre+FS::CurrentBOffset/sizeof(double),3,row.begin()+7);
+      for(int a=0;a<8;++a) {
+        const auto* corner=Corner(b,i+(a&1),j+(a>>1&1),k+(a>>2&1));
+        std::copy_n(corner+FS::OffsetE_HalfTimeStep/sizeof(double),3,row.begin()+10+6*a);
+        std::copy_n(corner+FS::CurrentEOffset/sizeof(double),3,row.begin()+13+6*a);
+      }
+      namespace Store=FS::InsulatingBodyCharge;
+      if(Store::Enabled()) {
+        auto* node=b->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+        row[58]=Store::Density(node,true);
+        row[59]=Store::Density(node,false);
+      }
+      witnessFile.write(reinterpret_cast<const char*>(row.data()),sizeof(double)*row.size());
+    }
   });
   cellsFile.close();
   Check(bool(cellsFile),"wind fixture: slice record write failed");
+  if(witnessFile.is_open()) {
+    witnessFile.close();
+    Check(bool(witnessFile),"wind fixture: field witness write failed");
+    std::printf("WIND_PARTICLE_BITS rank=%d step=%d counts=%lld,%lld digest=%016llx,%016llx\n",
+                PIC::ThisThread,cycle,counts[0],counts[1],
+                static_cast<unsigned long long>(particleDigest[0]),static_cast<unsigned long long>(particleDigest[1]));
+  }
   long long totals[]{counts[0],counts[1],inserted[0],inserted[1],rimExits[0],rimExits[1]};
   MPI_Allreduce(MPI_IN_PLACE,totals,6,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
   MPI_Allreduce(MPI_IN_PLACE,sums,10,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
@@ -390,11 +529,84 @@ struct WindPolicy {
   FS::AMRPolicies::Settings amr;
   FS::SolverConfig::LinearSolverInput solver;
   FS::SphereMaterial::Settings material;
+  Hybrid::Settings execution;
+  bool sortedParticles=false;
 };
+
+AMPS::Input::Status ParseExecution(const AMPS::Input::Block& block,Hybrid::Settings& settings,bool& sortedParticles) {
+  namespace In=AMPS::Input;
+  const auto* mode=block.Find("mode");
+  const auto* field=block.Find("operator");
+  const auto* deposit=block.Find("deposit");
+  const auto* mover=block.Find("mover");
+  const auto* diagnostics=block.Find("diagnostics");
+  const auto* chunks=block.Find("krylov_vectors");
+  const auto* shape=block.Find("shape");
+  const auto* curl=block.Find("curl");
+  const auto* order=block.Find("particle_order");
+  if(!mode || !field || !deposit || !mover || !diagnostics || !block.blocks.empty() ||
+     block.assignments.size()!=std::size_t(5+bool(chunks)+bool(shape)+bool(curl)+bool(order)) ||
+     (mode->value!="reference" && mode->value!="hybrid") ||
+     (field->value!="serial" && field->value!="threaded") ||
+     (deposit->value!="serial" && deposit->value!="cells") ||
+     (mover->value!="blocks" && mover->value!="cells") ||
+     (diagnostics->value!="summary" && diagnostics->value!="trace" && diagnostics->value!="witness") ||
+     (chunks && chunks->value!="serial" && chunks->value!="fixed_chunks") ||
+     (shape && shape->value!="ordered-map" && shape->value!="compact") ||
+     (curl && curl->value!="ordered-map" && curl->value!="packed") ||
+     (order && order->value!="exchange" && order->value!="sorted"))
+    return In::ErrorAt(block.begin,"unsupported bounded_openmp: ecsim settings");
+  settings={mode->value=="hybrid" ? Hybrid::Mode::Hybrid : Hybrid::Mode::Reference,
+      field->value=="threaded",deposit->value=="cells",mover->value=="cells",
+      diagnostics->value=="summary" ? Hybrid::Diagnostics::Summary :
+      diagnostics->value=="trace" ? Hybrid::Diagnostics::Trace : Hybrid::Diagnostics::Witness,
+      chunks && chunks->value=="fixed_chunks",
+      shape && shape->value=="compact",curl && curl->value=="packed"};
+  sortedParticles=order && order->value=="sorted";
+  return {};
+}
+
+void SelectExecution(const Hybrid::Settings& selection) {
+  if(selection.mode==Hybrid::Mode::Absent) return;
+  int provided=0,mainThread=0;
+  MPI_Query_thread(&provided);
+  MPI_Is_thread_main(&mainThread);
+  const int threads=PIC::nTotalThreadsOpenMP;
+  int minimum=threads,maximum=threads;
+  MPI_Allreduce(MPI_IN_PLACE,&minimum,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,&maximum,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  bool valid=minimum==maximum && mainThread && !selection.threadedOperator &&
+      !selection.cellDeposit && !selection.fixedChunks;
+  if(selection.mode==Hybrid::Mode::Reference)
+    valid=valid && threads==1 && !selection.cellMover;
+  else {
+    valid=valid && provided>=MPI_THREAD_FUNNELED &&
+      _COMPILATION_MODE_==_COMPILATION_MODE__HYBRID_ &&
+      _PIC__OPENMP_THREAD_SPLIT_MODE_==_PIC__OPENMP_THREAD_SPLIT_MODE__BLOCKS_ &&
+      _PIC_TEMP_PARTICLE_LIST_MODE_==_PIC_TEMP_PARTICLE_LIST_MODE__UNIQUE_ &&
+      _PIC_DYNAMIC_LOAD_BALANCING_MODE_!=_PIC_DYNAMIC_LOAD_BALANCING_EXECUTION_TIME_ &&
+      _PIC_PARTICLE_TRACKER_MODE_==_PIC_MODE_OFF_;
+#if defined(_OPENMP)
+    valid=valid && !omp_get_dynamic() && omp_get_max_active_levels()==1;
+#endif
+  }
+  int bad=!valid;
+  MPI_Allreduce(MPI_IN_PLACE,&bad,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Check(!bad,"ECSIM_BOUNDED_OPENMP_UNQUALIFIED_CONFIGURATION");
+  Hybrid::settings=selection;
+  char library[MPI_MAX_LIBRARY_VERSION_STRING]{};
+  int length=0;
+  MPI_Get_library_version(library,&length);
+  std::printf("BOUNDED_OPENMP rank=%d world=%d workers=%d mode=%s mover=%s "
+              "operator=serial deposit=serial krylov_vectors=serial shape=%s curl=%s mpi=%.*s\n",
+              PIC::ThisThread,PIC::nTotalThreads,threads,Hybrid::Hybrid() ? "hybrid" : "reference",
+              selection.cellMover ? "cells" : "blocks",selection.compactShape ? "compact" : "ordered-map",
+              selection.packedCurl ? "packed" : "ordered-map",length,library);
+}
 
 WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
-  int wire[8]{};
+  int wire[17]{};
   WindPolicy config;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(!PIC::ThisThread) {
@@ -435,7 +647,9 @@ WindPolicy ReadWindPolicy(const char* path) {
         if(status.ok() && (config.material.particleBoundary!=Sphere::Policy::Absorb ||
                           config.material.relativePermittivity!=1.))
           status=In::ErrorAt(block.begin,"bounded wind sphere requires absorb with relative_permittivity = 1");
-      } else status=In::ErrorAt(block.begin,"unknown or duplicate bounded wind block");
+      } else if(block.Label()=="bounded_openmp: ecsim" && config.execution.mode==Hybrid::Mode::Absent)
+        status=ParseExecution(block,config.execution,config.sortedParticles);
+      else status=In::ErrorAt(block.begin,"unknown or duplicate bounded wind block");
       if(!status.ok()) break;
     }
     if(status.ok() && (!method || (config.constrainedNative ? !source : source || solver) ||
@@ -451,8 +665,17 @@ WindPolicy ReadWindPolicy(const char* path) {
     wire[5]=config.constrainedNative;
     wire[6]=config.materialSpecified;
     wire[7]=static_cast<int>(config.material.particleGeometry);
+    wire[8]=static_cast<int>(config.execution.mode);
+    wire[9]=config.execution.threadedOperator;
+    wire[10]=config.execution.cellDeposit;
+    wire[11]=config.execution.cellMover;
+    wire[12]=static_cast<int>(config.execution.diagnostics);
+    wire[13]=config.execution.fixedChunks;
+    wire[14]=config.execution.compactShape;
+    wire[15]=config.execution.packedCurl;
+    wire[16]=config.sortedParticles;
   }
-  MPI_Bcast(wire,8,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,17,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   Check(wire[0],wire[5] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
   FS::AMRPolicies::BroadcastSettings(config.amr);
   config.relative=wire[1];
@@ -463,6 +686,9 @@ WindPolicy ReadWindPolicy(const char* path) {
   // Only the geometry can vary after the material validator fixes the
   // absorption policy and permittivity. Send that choice to every rank.
   config.material.particleGeometry=static_cast<Sphere::GeometryModel>(wire[7]);
+  config.execution={static_cast<Hybrid::Mode>(wire[8]),bool(wire[9]),bool(wire[10]),bool(wire[11]),
+                    static_cast<Hybrid::Diagnostics>(wire[12]),bool(wire[13]),bool(wire[14]),bool(wire[15])};
+  config.sortedParticles=wire[16];
   return config;
 }
 
@@ -476,6 +702,14 @@ int Run(int argc,char** argv) {
   WindPolicy policy;
   policy.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(readDeck) policy=ReadWindPolicy(argv[2]);
+  SelectExecution(policy.execution);
+  // A verification pair can use the same production exchange sorter in
+  // both arms to remove message-completion order from the next deposit.
+  // Regular timing uses ordinary exchange and excludes this sorting cost.
+  if(policy.sortedParticles) PIC::Parallel::DeterministicParticleExchangeOrder=true;
+  if(!PIC::ThisThread && policy.execution.mode!=Hybrid::Mode::Absent)
+    std::printf("ECSIM_BOUNDED_PARTICLE_ORDER sorted=%d\n",
+      int(PIC::Parallel::DeterministicParticleExchangeOrder));
   const bool constrainedNative=readDeck && policy.constrainedNative;
   stepSI=std::stod(argv[5+shift]);
   const std::string selection(argv[6+shift]);
@@ -497,6 +731,9 @@ int Run(int argc,char** argv) {
   const bool nativeLab=method=="native-lab";
   const bool native=nativeRelative || nativeLab;
   const bool nodalLab=method=="composite-nodal-lab";
+  Check(!(policy.execution.compactShape || policy.execution.packedCurl) ||
+        constrainedNative || method=="composite-nodal",
+        "wind fixture: storage options require a bounded AMR field method");
   const bool badRoute=which=="bad-route" || which=="bad-peer" || which=="bad-id";
   Check(readDeck || native || nodalLab || method=="composite-nodal","wind fixture: unknown solver method");
   Check(!nodalLab || signedCharge==0,"wind fixture: signed-current witness requires comoving source");
@@ -548,6 +785,10 @@ int Run(int argc,char** argv) {
           std::equal(sphereCenter.begin(),sphereCenter.end(),absorbingBody->OriginPosition),
           "wind sphere: registered sphere differs from the lunar fixture");
     absorbingBody->ParticleSphereInteraction=Collect;
+    if(Hybrid::Hybrid()) {
+      hitBuffers.resize(PIC::nTotalThreadsOpenMP);
+      Hybrid::afterMove=ReplayHits;
+    }
     if(!EndpointAbsorption()) FS::InsulatingBodyCharge::InitializeFresh();
     if(!PIC::ThisThread)
       std::printf("WIND_SPHERE centre=2,2,2 radius=%.17g radius_m=%.17g "
@@ -675,8 +916,12 @@ int Run(int argc,char** argv) {
         }
       }
     }
-    Observe(cycle==steps);
+    Observe(cycle==steps || Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness);
   }
+  if(Hybrid::settings.diagnostics!=Hybrid::Diagnostics::Summary)
+    for(std::size_t i=0;i<Hybrid::totals.size();++i)
+      std::printf("BOUNDED_OPENMP_PHASE rank=%d phase=%s calls=%llu seconds=%.9f\n",
+                  PIC::ThisThread,Hybrid::phaseNames[i],Hybrid::totals[i].calls,Hybrid::totals[i].seconds);
   MPI_Finalize();
   return 0;
 }

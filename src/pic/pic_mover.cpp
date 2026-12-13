@@ -5,6 +5,8 @@
 //====================================================
 //the functions that controls the particle motion
 
+#include "ecsim/periodic_openmp.h"
+#include "ecsim/bounded_openmp.h"
 #include <algorithm>
 #include <memory>
 #include "pic.h"
@@ -1719,6 +1721,8 @@ void PIC::Mover::MoveParticles() {
 #pragma omp single
       {
         PIC::OpenMP::ContiguousPartition(BlockWeight,omp_get_num_threads(),ThreadBegin);
+        namespace Hybrid=PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP;
+        if(Hybrid::pushing) Hybrid::actualMoverWorkers=omp_get_num_threads();
 
         SetSharedTempListOwners(omp_get_num_threads(),[&] (int nLocalNode) {
           return (int)(std::upper_bound(ThreadBegin.begin(),ThreadBegin.end(),nLocalNode)-ThreadBegin.begin())-1;
@@ -1816,6 +1820,8 @@ void PIC::Mover::MoveParticles() {
 #pragma omp single
       {
         PIC::OpenMP::ContiguousPartition(CellWeight,omp_get_num_threads(),ThreadBegin);
+        namespace Hybrid=PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP;
+        if(Hybrid::pushing) Hybrid::actualMoverWorkers=omp_get_num_threads();
 
         //the owner of a block: the thread that moves the particles of its first cell
         SetSharedTempListOwners(omp_get_num_threads(),[&] (int nLocalNode) {
@@ -2189,7 +2195,10 @@ void PIC::Mover::MoveParticles() {
   case _COMPILATION_MODE__HYBRID_:
     switch (_PIC__OPENMP_THREAD_SPLIT_MODE_) {
     case _PIC__OPENMP_THREAD_SPLIT_MODE__BLOCKS_:
-      mpi_openmp__split_blocks();
+      if (PIC::FieldSolver::Electromagnetic::ECSIM::PeriodicOpenMP::cellMover ||
+          PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP::Cells())
+        mpi_openmp__split_cells();
+      else mpi_openmp__split_blocks();
       break;
 
     case _PIC__OPENMP_THREAD_SPLIT_MODE__CELLS_:

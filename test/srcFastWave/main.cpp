@@ -58,6 +58,7 @@
 #include "pic.h"
 #include "Exosphere.dfn"
 #include "Exosphere.h"
+#include "openmp_profile.h"
 
 
 int nVars=3; //number of variables in center associated data
@@ -515,6 +516,7 @@ int main(int argc,char **argv) {
 
 
   PIC::InitMPI();
+  FastWaveOpenMP::Parse(argc,argv);
 #ifdef AMPS_LINKED_COCHAIN_PUSH
   auto fieldMethod=PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native;
   if (argc>1 && std::strcmp(argv[1],"--ecsim-method")==0) {
@@ -612,7 +614,8 @@ int main(int argc,char **argv) {
     PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,FastWaveAnalytic::blocks);
   else
 #endif
-  if(_PIC_BC__PERIODIC_MODE_== _PIC_BC__PERIODIC_MODE_ON_){
+  if (FastWaveOpenMP::mesh64) PIC::BC::ExternalBoundary::Periodic::InitUniformBox(xmin,xmax,4);
+  else if(_PIC_BC__PERIODIC_MODE_== _PIC_BC__PERIODIC_MODE_ON_){
   PIC::BC::ExternalBoundary::Periodic::Init(xmin,xmax,BulletLocalResolution);
   }else{
     PIC::Mesh::mesh->init(xmin,xmax,BulletLocalResolution);
@@ -633,7 +636,7 @@ int main(int argc,char **argv) {
 #ifdef AMPS_LINKED_COCHAIN_PUSH
   if (!FastWaveAnalytic::active)
 #endif
-    fmesh=fopen(fullname.c_str(),"r");
+    if (!FastWaveOpenMP::active) fmesh=fopen(fullname.c_str(),"r");
 
   if (fmesh!=NULL) {
     fclose(fmesh);
@@ -712,6 +715,7 @@ int main(int argc,char **argv) {
   if(_PIC_BC__PERIODIC_MODE_== _PIC_BC__PERIODIC_MODE_ON_){
   PIC::BC::ExternalBoundary::Periodic::InitBlockPairTable();
   }
+  if (FastWaveOpenMP::active) FastWaveOpenMP::CheckMesh();
   //-387.99e2
   int s,i,j,k;
 
@@ -797,7 +801,16 @@ int main(int argc,char **argv) {
       MPI_Allreduce(&LocalParticleNumber,&GlobalParticleNumber,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
       printf("After cleaning, LocalParticleNumber,GlobalParticleNumber,iThread:%d,%d,%d\n",LocalParticleNumber,GlobalParticleNumber,PIC::ThisThread);
 
-      PrepopulateDomain();
+      if (FastWaveOpenMP::active && !FastWaveOpenMP::writeSnapshot)
+        FastWaveOpenMP::LoadParticles();
+      else PrepopulateDomain();
+      if (FastWaveOpenMP::writeSnapshot)
+        FastWaveOpenMP::SaveParticles(FastWaveOpenMP::snapshotPath,true);
+      if (FastWaveOpenMP::witness) {
+        FastWaveOpenMP::SaveParticles("launch",false);
+        FastWaveOpenMP::SaveFields();
+        FastWaveOpenMP::O::depositWitness=FastWaveOpenMP::ObserveDeposit;
+      }
 #ifdef AMPS_LINKED_COCHAIN_PUSH
       if (argc==2 && (std::strcmp(argv[1],"--check-native-nodal-vacuum")==0 ||
                      std::strcmp(argv[1],"--check-native-nodal-loaded")==0)) {
@@ -983,6 +996,7 @@ for (int i=0;i<PIC::DomainBlockDecomposition::nLocalBlocks*_BLOCK_CELLS_X_*_BLOC
     
       //TransportEquation::TimeStep();
   
+      if (FastWaveOpenMP::active) FastWaveOpenMP::O::step=niter;
       PIC::TimeStep();
       //PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep();
 
@@ -995,11 +1009,25 @@ for (int i=0;i<PIC::DomainBlockDecomposition::nLocalBlocks*_BLOCK_CELLS_X_*_BLOC
 	break;
 
       case _PIC_BC__PERIODIC_MODE_ON_:
-	PIC::BC::ExternalBoundary::UpdateData();
+        {
+          FastWaveOpenMP::O::Site site("driver");
+          // Isolate the two omissions. The normal wrap inside the ECSIM
+          // step and the next Task 3 are retained in every arm.
+          const bool finalStep=niter+1==totalIter;
+          if (finalStep || !(FastWaveOpenMP::omitDriverFields || FastWaveOpenMP::omitDriverParticles))
+            PIC::BC::ExternalBoundary::UpdateData();
+          else {
+            if (!FastWaveOpenMP::omitDriverParticles) PIC::BC::ExternalBoundary::Periodic::ExchangeParticles();
+            PIC::Parallel::ProcessBlockBoundaryNodes();
+            if (!FastWaveOpenMP::omitDriverFields) PIC::Parallel::UpdateGhostBlockData();
+          }
+        }
 	break;
       }
+      if (FastWaveOpenMP::witness) FastWaveOpenMP::SaveFields();
 
     }
+    if (FastWaveOpenMP::witness) FastWaveOpenMP::SaveParticles("final",false);
   
   PIC::RunTimeSystemState::CumulativeTiming::Print();
   MPI_Finalize();

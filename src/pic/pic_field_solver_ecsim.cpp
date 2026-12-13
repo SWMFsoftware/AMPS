@@ -1,3 +1,5 @@
+#include <chrono>
+#include "ecsim/periodic_openmp.h"
 #include "ecsim/bounded_composite_nodal.h"
 
 //$Id$
@@ -695,6 +697,22 @@ int UnpackBlockData_E(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>** NodeTable,int Nod
       &ibegin,&dataLengthByte,1,
       NULL,NULL,0,
       NULL,NULL,0);
+}
+
+namespace {
+// Publish the same six E or B words as the native packer. Only the
+// physical-owner to image transfer changes its payload here. Retaining
+// the native replica masks isolates the two independent communication legs.
+template<bool magnetic>
+void PublishNativePeriodicField() {
+  PIC::BC::ExternalBoundary::Periodic::ExchangeFixedBlockRecords(transportBlockBytes,
+      TransferGCTransportBlock<magnetic,false>,TransferGCTransportBlock<magnetic,true>);
+  if constexpr (magnetic)
+    PIC::Mesh::mesh->ParallelBlockDataExchange(PackBlockData_B,UnpackBlockData_B);
+  else
+    PIC::Mesh::mesh->ParallelBlockDataExchange(PackBlockData_E,UnpackBlockData_E);
+}
+
 }
 
 // Checkpoint files contain owned centre values and corner fields. Publish
@@ -3350,10 +3368,6 @@ __syncwarp;
     }// while (ptrNext!=-1)
   }//if (ptr!=-1)
 
-#ifndef __CUDA_ARCH__
-  CumulativeTiming::UpdateJMassMatrixTime.UpdateTimer();
-#endif
-
   return res;
 #else
   // DIM<3 build: this is a 3D algorithm.  It uses all three components of
@@ -4178,8 +4192,6 @@ bool PIC::FieldSolver::Electromagnetic::ECSIM::ProcessCell(int iCellIn,int jCell
     }// while (ptrNext!=-1)
   }//if (ptr!=-1)
 
-  CumulativeTiming::UpdateJMassMatrixTime.UpdateTimer();
-
   return res;
 #else
   // DIM<3 build: this is a 3D algorithm.  It uses all three components of
@@ -4285,6 +4297,25 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::CaptureDepositElectricField() {
   gcDepositElectricFieldCaptured=true;
 }
 #endif
+
+namespace {
+// The particle-count balancing mode never needs a clock in the cell loop.
+// A worker may read steady_clock even with MPI_THREAD_FUNNELED.
+constexpr bool MeasureDepositLoad =
+    _PIC_DYNAMIC_LOAD_BALANCING_MODE_ == _PIC_DYNAMIC_LOAD_BALANCING_EXECUTION_TIME_;
+
+auto DepositLoadStart() {
+  using Clock=std::chrono::steady_clock;
+  if constexpr (MeasureDepositLoad) return Clock::now();
+  else return Clock::time_point{};
+}
+
+double DepositLoadElapsed(std::chrono::steady_clock::time_point start) {
+  if constexpr (MeasureDepositLoad)
+    return std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+  else return 0.;
+}
+}
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
 #ifdef AMPS_LINKED_COCHAIN_PUSH
@@ -4976,7 +5007,9 @@ barrier.Sync();
   //     come after those of the lower ones, as in the MPI-only loop.
   // The particle energy (a diagnostic) is summed in the order of the MPI-only loop as well.
   {
-    const int nThreads=thread_id_table_size;
+    const int activeBlocks=std::count(block_active.begin(),block_active.end(),1);
+    const int nThreads=PeriodicOpenMP::capDepositTeam ?
+        std::max(1,std::min(activeBlocks,thread_id_table_size)) : thread_id_table_size;
     const int nBlockCells=_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_*_BLOCK_CELLS_Z_;
     const int nBlockCorners=(_BLOCK_CELLS_X_+1)*(_BLOCK_CELLS_Y_+1)*(_BLOCK_CELLS_Z_+1);
     const int particle_data_length=PIC::ParticleBuffer::ParticleDataLength;
@@ -5006,11 +5039,155 @@ barrier.Sync();
       }
     };
 
+    const auto planRanges=[&]() {
+      namespace O=PeriodicOpenMP;
+      if (O::depositPlanes<=0 || nThreads<=1 ||
+          _PIC_BC__PERIODIC_MODE_!=_PIC_BC__PERIODIC_MODE_ON_ ||
+          _AMR_MESH_TYPE_!=_AMR_MESH_TYPE__UNIFORM_ ||
+          _PIC_GYROKINETIC_MODEL_MODE_!=_PIC_MODE_OFF_) return false;
+
+      // A work item is one or two complete xy planes. The worker gets a
+      // contiguous sequence of items, in the same owner/block/cell order
+      // as the original deposit. Only a cut between workers can require
+      // deferred arithmetic. ProcessCell still accumulates q W S R v and
+      // q W a S R S with its original gather, units and old B.
+      struct Unit { int block, first, end; };
+      const int plane=_BLOCK_CELLS_X_*_BLOCK_CELLS_Y_;
+      std::vector<Unit> units;
+      for (int ib=0;ib<block_count;++ib) if (block_active[ib])
+        for (int k=0;k<_BLOCK_CELLS_Z_;k+=O::depositPlanes)
+          units.push_back({ib,k*plane,std::min(k+O::depositPlanes,_BLOCK_CELLS_Z_)*plane});
+      if (units.empty()) return false;
+      std::vector<long> counts(units.size());
+      std::vector<int> begin;
+      // One eight-bit mask per cell. Each set bit queues one original
+      // cCornerData record, including any enabled species moments.
+      std::vector<unsigned char> mask(static_cast<std::size_t>(block_count)*nBlockCells,0);
+      std::vector<std::size_t> offsets;
+      std::vector<cCellData::cCornerData> staged;
+      std::vector<double> energy(mask.size(),0.), load(mask.size(),0.);
+      bool ready=false;
+      int team=0, nonempty=0;
+      constexpr int di[8]={0,1,1,0,0,1,1,0}, dj[8]={0,0,1,1,0,0,1,1}, dk[8]={0,0,0,0,1,1,1,1};
+      const auto decode=[&](int c) {
+        return std::array<int,3>{c%_BLOCK_CELLS_X_,c/_BLOCK_CELLS_X_%_BLOCK_CELLS_Y_,c/plane};
+      };
+
+#pragma omp parallel num_threads(nThreads) default(shared)
+      {
+#pragma omp for schedule(static)
+        for (std::size_t u=0;u<units.size();++u) {
+          const auto& unit=units[u];
+          auto* block=BlockTable[unit.block]->block;
+          long count=unit.end-unit.first;
+          for (int c=unit.first;c<unit.end;++c)
+            for (long p=block->FirstCellParticleTable[c];p!=-1;p=PIC::ParticleBuffer::GetNext(p))
+              ++count;
+          counts[u]=count;
+        }
+
+#pragma omp single
+        {
+          team=omp_get_num_threads();
+          PIC::OpenMP::ContiguousPartition(counts,team,begin);
+          offsets.assign(team+1,0);
+          // Key by the actual node pointer. Block-edge aliases and
+          // internal plane cuts must agree about the sole direct writer.
+          std::unordered_map<PIC::Mesh::cDataCornerNode*,int> writer;
+          const auto active=std::count(block_active.begin(),block_active.end(),1);
+          bool canStage=static_cast<std::size_t>(active)<=staged.max_size()/(8*nBlockCells);
+          const auto recordLimit=canStage ?
+              std::min(static_cast<std::size_t>(active)*8*nBlockCells,
+                       O::depositScratchLimit/sizeof(cCellData::cCornerData)) : 0;
+          for (int t=0;t<team && canStage;++t) {
+            nonempty+=begin[t]!=begin[t+1];
+            auto next=offsets[t];
+            for (int u=begin[t];u<begin[t+1] && canStage;++u) {
+              const auto& unit=units[u];
+              auto* block=BlockTable[unit.block]->block;
+              for (int c=unit.first;c<unit.end && canStage;++c) {
+                const auto q=decode(c);
+                auto& bits=mask[static_cast<std::size_t>(unit.block)*nBlockCells+c];
+                for (int a=0;a<8;++a) {
+                  auto* corner=block->GetCornerNode(_getCornerNodeLocalNumber(
+                      q[0]+di[a],q[1]+dj[a],q[2]+dk[a]));
+                  if (!corner) { canStage=false; break; }
+                  if (writer.emplace(corner,t).first->second!=t) {
+                    if (next==recordLimit) { canStage=false; break; }
+                    bits|=1u<<a;
+                    ++next;
+                  }
+                }
+              }
+            }
+            offsets[t+1]=next;
+          }
+          if (canStage) {
+            staged.reserve(offsets.back());
+            // reserve() may allocate more than the requested capacity.
+            ready=staged.capacity()<=recordLimit;
+            if (ready) staged.resize(offsets.back());
+          }
+        } // implicit barrier publishes the complete plan before any scatter
+
+        if (ready) {
+          const int t=omp_get_thread_num();
+          auto* cellData=CellDataTable_Bank0+t;
+          auto next=offsets[t];
+          for (int u=begin[t];u<begin[t+1];++u) {
+            const auto& unit=units[u];
+            auto* node=BlockTable[unit.block];
+            for (int c=unit.first;c<unit.end;++c) {
+              const auto start=DepositLoadStart();
+              const auto q=decode(c);
+              const auto key=static_cast<std::size_t>(unit.block)*nBlockCells+c;
+              cellData->clean();
+              if (ProcessCell(q[0],q[1],q[2],node,cellData,0,1,MassTable,ChargeTable,
+                              particle_data_length,particle_data_buffer,block_data[unit.block])) {
+                energy[key]=cellData->ParticleEnergy;
+                for (int s=0;s<PIC::nTotalSpecies;++s)
+                  cflTable[t][s]=std::max(cflTable[t][s],cellData->cflCell[s]);
+                for (int a=0;a<8;++a) {
+                  auto* src=&cellData->CornerData[a];
+                  if ((mask[key]>>a)&1u) staged[next++]=*src;
+                  else add_corner(src);
+                }
+              }
+              else {
+                // An empty cell contributes no addition, including no
+                // signed-zero addition. Leave these queued records inert.
+                for (int a=0;a<8;++a) if ((mask[key]>>a)&1u)
+                  staged[next++].CornerNode=nullptr;
+              }
+              if constexpr (MeasureDepositLoad) load[key]=DepositLoadElapsed(start);
+            }
+          }
+        }
+      }
+      if (O::trace)
+        std::printf("FW_RANGES rank=%d step=%d team=%d active=%d units=%zu ready=%d records=%zu bytes=%zu\n",
+            ThisThread,O::step,team,nonempty,units.size(),int(ready),staged.size(),
+            staged.capacity()*sizeof(cCellData::cCornerData));
+      if (!ready) return false;
+
+      // The first worker's additions are already in the accumulator.
+      // Replay later cell-corner additions in traversal order, without
+      // re-associating any floating-point sums.
+      for (auto& item:staged) if (item.CornerNode) add_corner(&item);
+      for (const auto& unit:units) for (int c=unit.first;c<unit.end;++c) {
+        const auto key=static_cast<std::size_t>(unit.block)*nBlockCells+c;
+        ParticleEnergyTable[0]+=energy[key];
+        if constexpr (MeasureDepositLoad) BlockTable[unit.block]->ParallelLoadMeasure+=load[key];
+      }
+      return true;
+    };
+    if (!planRanges()) {
+
     //1. the partition: the weight of a block is the number of its particles and cells
     std::vector<long int> block_weight(block_count,0);
     std::vector<int> thread_begin;
 
-#pragma omp parallel for schedule(static) default(shared)
+#pragma omp parallel for num_threads(nThreads) schedule(static) default(shared)
     for (int ib=0;ib<block_count;ib++) if (block_active[ib]!=0) {
       PIC::Mesh::cDataBlockAMR *block=BlockTable[ib]->block;
       long int n=nBlockCells;
@@ -5064,7 +5241,7 @@ barrier.Sync();
     if ((int)deferred.size()<nThreads) deferred.resize(nThreads);
     for (auto& d : deferred) d.clear();
 
-#pragma omp parallel default(shared)
+#pragma omp parallel num_threads(nThreads) default(shared)
     {
       const int this_thread_id=omp_get_thread_num();
       cCellData *CellData_TH=CellDataTable_Bank0+this_thread_id;
@@ -5092,7 +5269,7 @@ barrier.Sync();
 
           i=ii;
 
-          double StartTime=MPI_Wtime();
+          const auto StartTime=DepositLoadStart();
 
           CellData_TH->clean();
 
@@ -5124,7 +5301,7 @@ barrier.Sync();
 
           //increment the time counter
           if (_PIC_DYNAMIC_LOAD_BALANCING_MODE_ == _PIC_DYNAMIC_LOAD_BALANCING_EXECUTION_TIME_) {
-            node->ParallelLoadMeasure+=MPI_Wtime()-StartTime;
+            node->ParallelLoadMeasure+=DepositLoadElapsed(StartTime);
           }
         }
       }
@@ -5142,6 +5319,7 @@ barrier.Sync();
 
     ParticleEnergyTable[0]=e;
     for (int t=1;t<nThreads;t++) ParticleEnergyTable[t]=0.0;
+    } // whole-block path or preflight fallback
   }
 #else
   // Loop through all blocks.
@@ -5180,7 +5358,7 @@ barrier.Sync();
       cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> * node=BlockTable[nLocalNode];
 
       if (block_active[nLocalNode]==0) continue;
-      double StartTime=MPI_Wtime();
+      const auto StartTime=DepositLoadStart();
 
       CellData_TH->clean();
       CellProcessingFlagTable[this_thread_id]=ProcessCell(i,j,k,node,CellData_TH,0,1,MassTable,ChargeTable,PIC::ParticleBuffer::ParticleDataLength,PIC::ParticleBuffer::ParticleDataBuffer,block_data[nLocalNode]);
@@ -5259,7 +5437,7 @@ barrier.Sync();
 
       //increment the time counter
       if (_PIC_DYNAMIC_LOAD_BALANCING_MODE_ == _PIC_DYNAMIC_LOAD_BALANCING_EXECUTION_TIME_) {
-        node->ParallelLoadMeasure+=MPI_Wtime()-StartTime;
+        node->ParallelLoadMeasure+=DepositLoadElapsed(StartTime);
       }
     }
 
@@ -5277,6 +5455,10 @@ barrier.Sync();
 
 
 
+  // The initiating thread owns this timer. All local scatters and merges
+  // are complete before the additive boundary exchange.
+  CumulativeTiming::UpdateJMassMatrixTime.UpdateTimer();
+
   //reduce the particle energy table
   for (int i=0;i<thread_id_table_size /*PIC::nTotalThreadsOpenMP*/;i++) ParticleEnergy+=ParticleEnergyTable[i];
 
@@ -5290,6 +5472,7 @@ barrier.Sync();
   Magnetization::DepositAndScatter(magnetizationHalo);
 #endif
 
+  if (PeriodicOpenMP::depositWitness) PeriodicOpenMP::depositWitness(false);
   switch (_PIC_FIELD_SOLVER_SAMPLE_SPECIES_ON_CORNER_) {
   case _PIC_MODE_ON_:
     PIC::Parallel::CornerBlockBoundaryNodes::ProcessCornerNodeAssociatedData=PIC::FieldSolver::Electromagnetic::ECSIM::ProcessJMassMatrixSpeciesData;
@@ -5387,6 +5570,7 @@ barrier.Sync();
   }
 
   PIC::Parallel::CornerBlockBoundaryNodes::SetActiveFlag(false);
+  if (PeriodicOpenMP::depositWitness) PeriodicOpenMP::depositWitness(true);
 
   MPI_Reduce(&ParticleEnergy, &TotalParticleEnergy, 1, MPI_DOUBLE, MPI_SUM, 0, MPI_GLOBAL_COMMUNICATOR);
   // get max cfl over all mpi process
@@ -5587,7 +5771,7 @@ __syncwarp;
       if (node->block==NULL) continue;
 
 #ifndef __CUDA_ARCH__
-      double StartTime=MPI_Wtime();
+      const auto StartTime=DepositLoadStart();
 #endif
 
       if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_) {
@@ -5672,7 +5856,7 @@ __syncwarp;
       //increment the time counter
 #ifndef __CUDA_ARCH__
       if (_PIC_DYNAMIC_LOAD_BALANCING_MODE_ == _PIC_DYNAMIC_LOAD_BALANCING_EXECUTION_TIME_) {
-        node->ParallelLoadMeasure+=MPI_Wtime()-StartTime;
+        node->ParallelLoadMeasure+=DepositLoadElapsed(StartTime);
       }
 #endif
     }
@@ -5702,6 +5886,9 @@ __syncwarp;
     #else 
     PrcessCellSubsetAll(cflTable,ParticleEnergyTable,ProcessCellData);
     #endif
+
+  // Charge the completed device work once, on the host after the join.
+  CumulativeTiming::UpdateJMassMatrixTime.UpdateTimer();
 
   //reduce the particle energy table
   for (int i=0;i<thread_id_table_size /*PIC::nTotalThreadsOpenMP*/;i++) ParticleEnergy+=ParticleEnergyTable[i];
@@ -7192,7 +7379,11 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateB() {
     if (gcDepositElectricFieldCaptured) SynchronizeGCTransportFields<true>();
     else
 #endif
-      Parallel::UpdateGhostBlockData(PackBlockData_B,UnpackBlockData_B);
+    {
+      PeriodicOpenMP::Site site("update-b");
+      if (PeriodicOpenMP::selectiveFields) PublishNativePeriodicField<true>();
+      else Parallel::UpdateGhostBlockData(PackBlockData_B,UnpackBlockData_B);
+    }
   }
 #if _PIC_GC_DBDT_MODE_ == _PIC_GC_DBDT_MODE__LAGGED_
   PIC::GYROKINETIC::Dbdt::DeclareMagneticHistory(dtTotal);
@@ -7521,7 +7712,11 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateE() {
       break;
     }
 #endif
-    PIC::Parallel::UpdateGhostBlockData(PackBlockData_E,UnpackBlockData_E);
+    {
+      PeriodicOpenMP::Site site("update-e");
+      if (PeriodicOpenMP::selectiveFields) PublishNativePeriodicField<false>();
+      else PIC::Parallel::UpdateGhostBlockData(PackBlockData_E,UnpackBlockData_E);
+    }
     break;
   }
  
@@ -8151,7 +8346,10 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::TimeStep() {
 #endif
     if (ComovingCurrent::Selection()==ComovingCurrent::Mode::BoundedRelative)
       SynchronizeGCTransportFields<true>(); // publish both push and next-deposit B levels
-    else PIC::Mesh::mesh->ParallelBlockDataExchange(PackBlockData_B,UnpackBlockData_B);
+    else if (!PeriodicOpenMP::omitSecondB) {
+      PeriodicOpenMP::Site site("second-b");
+      PIC::Mesh::mesh->ParallelBlockDataExchange(PackBlockData_B,UnpackBlockData_B);
+    }
   
   if ((_PIC_COUPLER_MODE_ == _PIC_COUPLER_MODE__FLUID_) || (_PIC_FIELD_SOLVER_B_MODE_== _PIC_FIELD_SOLVER_B_CORNER_BASED_))  InterpolateB_C2N();
 
@@ -8348,6 +8546,8 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
   else if (gcDepositElectricFieldCaptured && UsesStandaloneBoundedGCElectricExchange())
     exchangeSolution=SynchronizeBoundedGCElectric;
 #endif
+  PeriodicOpenMP::Site site("publish-midpoint-e");
+  if (PeriodicOpenMP::selectiveFields) exchangeSolution=PublishNativePeriodicField<false>;
   Solver->SolveControlled(SetInitialGuess,ProcessFinalSolution,Control,Result,PackBlockData_E,UnpackBlockData_E,
       exchangeSolution);
 

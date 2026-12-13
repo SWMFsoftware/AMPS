@@ -10,6 +10,8 @@
  */
 
 
+#include "ecsim/periodic_openmp.h"
+#include <chrono>
 #include "pic.h"
 #include "parallel/ordered_periodic_exchange.h"
 #include <cstdlib>
@@ -357,8 +359,36 @@ amps_periodic_exchange::Statistics ExchangePeriodicRecords(std::size_t bytes,Pac
   }
   if (std::getenv("AMPS_PERIODIC_EXCHANGE_REFERENCE")!=nullptr) snapshot_safe=false;
   static amps_periodic_exchange::Workspace workspace;
-  return workspace.Exchange(pairs,bytes,PIC::ThisThread,PIC::nTotalThreads,MPI_GLOBAL_COMMUNICATOR,
-      pack,unpack,snapshot_safe);
+  namespace O=PIC::FieldSolver::Electromagnetic::ECSIM::PeriodicOpenMP;
+  if (!O::trace) return workspace.Exchange(pairs,bytes,PIC::ThisThread,PIC::nTotalThreads,
+      MPI_GLOBAL_COMMUNICATOR,pack,unpack,snapshot_safe);
+
+  // Pair classification uses the unwrapped destination geometry. MPI
+  // batches can contain both classes, so count bytes by pair and physical
+  // messages from the actual exchange, with no double-counted bytes.
+  const auto start=std::chrono::steady_clock::now();
+  auto result=workspace.Exchange(pairs,bytes,PIC::ThisThread,PIC::nTotalThreads,
+      MPI_GLOBAL_COMMUNICATOR,pack,unpack,snapshot_safe);
+  const double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+  std::size_t copies[2]{}, sends[2]{}, receives[2]{};
+  for (std::size_t i=0;i<pairs.size();++i) {
+    const auto* dest=BlockPairTable[i].GhostBlock;
+    bool touches=true;
+    for (int d=0;d<3;++d)
+      touches &= dest->xmin[d]<=xmaxOriginal[d] && dest->xmax[d]>=xminOriginal[d];
+    const auto far=touches ? 0 : 1;
+    const auto pair=pairs[i];
+    if (pair.source==PIC::ThisThread && pair.destination==PIC::ThisThread) ++copies[far];
+    else if (pair.source==PIC::ThisThread) ++sends[far];
+    else if (pair.destination==PIC::ThisThread) ++receives[far];
+  }
+  for (int far=0;far<2;++far)
+    std::printf("FW_IMAGE rank=%d step=%d site=%s far=%d copies=%zu sends=%zu receives=%zu record_bytes=%zu "
+                "sent=%zu received=%zu local=%zu\n",PIC::ThisThread,O::step,O::site,far,
+                copies[far],sends[far],receives[far],bytes,sends[far]*bytes,receives[far]*bytes,copies[far]*bytes);
+  std::printf("FW_IMAGE_CALL rank=%d step=%d site=%s msg_send=%zu msg_recv=%zu seconds=%.9g\n",
+              PIC::ThisThread,O::step,O::site,result.send_messages,result.receive_messages,elapsed);
+  return result;
 }
 }
 

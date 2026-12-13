@@ -1,3 +1,5 @@
+#include "ecsim/periodic_openmp.h"
+#include "ecsim/bounded_openmp.h"
 #include "ecsim/bounded_composite_nodal.h"
 //the file contains parts of PIC::TimeStep
 
@@ -545,6 +547,7 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 #endif
 
   auto FIELD_SOLVER_Task3 = [=] {
+    PIC::FieldSolver::Electromagnetic::ECSIM::PeriodicOpenMP::Site site("task3");
     PIC::BC::ExternalBoundary::Periodic::ExchangeParticles();
     PIC::Parallel::UpdateGhostBlockData();
   };
@@ -581,6 +584,7 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
   //#if _CUDA_MODE_ == _OFF_ 
   FIELD_SOLVER_Task4();
+  FieldSolverTime=MPI_Wtime()-FieldSolverTime;
   //#else 
   //exit(__LINE__,__FILE__,"Error: not implemented");
   //#endif
@@ -595,10 +599,17 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 #endif
 
   auto FIELD_SOLVER_Task5 = [=] () {
+    namespace Hybrid=PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP;
+    Hybrid::Timer timing(Hybrid::Phase::Move);
 #if _MESH_DIMENSION_ == 3 && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
     PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary::BeginSweep();
 #endif
+    Hybrid::pushing=Hybrid::Hybrid();
+    if (Hybrid::pushing) Hybrid::actualMoverWorkers=0;
     PIC::Mover::MoveParticles();
+    Hybrid::pushing=false;
+    if (Hybrid::verifyMove) Hybrid::verifyMove();
+    if (Hybrid::afterMove) Hybrid::afterMove();
 #if _MESH_DIMENSION_ == 3 && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
     PIC::FieldSolver::Electromagnetic::ECSIM::SphereParticleBoundary::EndSweep();
 #endif
@@ -621,7 +632,6 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
   PIC::FieldSolver::Electromagnetic::ECSIM::Inlet::RunBeforeParticleExchange();
 #endif
   ParticleMovingTime=MPI_Wtime()-ParticleMovingTime;
-  RunTimeSystemState::CumulativeTiming::ParticleMovingTime+=ParticleMovingTime;
 
   //check the consistence of the particles lists
   if ((_PIC_DEBUGGER_MODE_ == _PIC_DEBUGGER_MODE_ON_)&&(_CUDA_MODE_ == _OFF_)) {
@@ -641,7 +651,6 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
   PIC::FieldSolver::Electromagnetic::ECSIM::CumulativeTiming::ParticleMoverTime.UpdateTimer();
   ParticleExchangeTime=MPI_Wtime()-ParticleExchangeTime;
-  RunTimeSystemState::CumulativeTiming::ParticleExchangeTime+=ParticleExchangeTime;
 
   auto FIELD_SOLVER_Task6 = [=] () {
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ && _PIC_GC_INLET_MODE_ == _PIC_MODE_ON_
@@ -670,6 +679,7 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
   if (_PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_ON_ ) { 
     auto FIELD_SOLVER_Task7 = [=] () {
+      PIC::FieldSolver::Electromagnetic::ECSIM::PeriodicOpenMP::Site site("post-push-wrap");
       PIC::BC::ExternalBoundary::Periodic::ExchangeParticles();
     };
 
@@ -687,7 +697,10 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
     // signed charge at impact sites, then resolve any artificial displacement
     // before Jhat and M are assembled for the following Maxwell solve.
     namespace ECSIM=PIC::FieldSolver::Electromagnetic::ECSIM;
-    if (ECSIM::InsulatingBodyCharge::Enabled()) ECSIM::InsulatingBodyCharge::CompleteStep();
+    if (ECSIM::InsulatingBodyCharge::Enabled()) {
+      ECSIM::BoundedOpenMP::Timer timing(ECSIM::BoundedOpenMP::Phase::ChargeComplete);
+      ECSIM::InsulatingBodyCharge::CompleteStep();
+    }
     if (ECSIM::GaussCorrection::Enabled()) ECSIM::GaussCorrection::AfterExchange();
 #endif
 #if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_ && _PIC_FIELD_SOLVER_MODE_ == _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
@@ -716,7 +729,11 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
   };
 
   //#if _CUDA_MODE_ == _OFF_
+  // Return disjoint durations. PIC::TimeStep owns the cumulative counters.
+  // The solve and the following step's deposit belong to the field timer.
+  const double depositStart=MPI_Wtime();
   FIELD_SOLVER_Task8();
+  FieldSolverTime+=MPI_Wtime()-depositStart;
   //#else 
   //exit(__LINE__,__FILE__,"Error: not implemented");
   //#endif
@@ -749,7 +766,5 @@ void PIC::TimeStepInternal::ExecutionTrackFieldSolverECSIM(double& ParticleMovin
 
   //  #endif
 
-  FieldSolverTime=MPI_Wtime()-FieldSolverTime;
-  RunTimeSystemState::CumulativeTiming::FieldSolverTime+=FieldSolverTime;
 #endif //_PIC_FIELD_SOLVER_MODE_
 }

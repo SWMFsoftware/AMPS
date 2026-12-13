@@ -2429,3 +2429,155 @@ With `mixed-wind 16` the base has 16³ cells and the patch contains
 `NativeAMR::Enable` after collective startup. Read the
 `ECSIM_NATIVE_CONSTRAINED_AMR_V1` receipt to verify selection.
 [Design and qualification plan](NATIVE_ECSIM_FIXED_AMR_PROPOSAL.md)
+
+### Periodic full-orbit OpenMP profiling
+
+The periodic native fast-wave driver has profiling options for testing
+shared-memory deposition, particle movement and field publication. The
+ordinary fast-wave invocation uses the existing block partition and full
+periodic refresh schedule. The profiling options apply to the uniform,
+standalone, CPU full-orbit fixture with centre-based B and the
+Lapenta2017 mover.
+
+Build `test/fast-wave` for the eight-block fixture. Build
+`test/fast-wave-openmp-64` in a separate build directory for the same
+4,096 unit cells arranged as 64 blocks. Enable OpenMP at configuration
+time to test worker partitions. The 64-block fixture calls
+`Periodic::InitUniformBox` and checks the geometry and periodic image
+counts at launch.
+
+The following example writes a four-rank launch and reuses those
+particle records in the two fixtures. Use a fresh run directory for
+each launch. `/path/to/snapshot/particles` is a file prefix in an
+existing directory accessible to all ranks.
+
+```sh
+OMP_NUM_THREADS=1 mpiexec -n 4 /path/to/stock-build/amps \
+  --profile-fast-wave --export /path/to/snapshot/particles 4
+OMP_NUM_THREADS=4 mpiexec -n 4 /path/to/stock-build/amps \
+  --profile-fast-wave --load /path/to/snapshot/particles 4 --planes --witness
+OMP_NUM_THREADS=4 mpiexec -n 4 /path/to/64-block-build/amps \
+  --profile-fast-wave-64 --load /path/to/snapshot/particles 4 --selective-fields
+```
+
+| Option | Operation |
+|---|---|
+| `--planes` or `--slabs` | Feed one or two complete x–y planes at a time to the weighted contiguous partitioner. Count markers and cells before assigning work. |
+| `--cap-team` | Limit the deposition team's size to the number of active blocks. Use it with the ordinary block partition. |
+| `--scratch-control` | Set the deferred-record capacity to zero for the fallback test. |
+| `--cell-mover` | Select the existing hybrid cell-partitioned mover. The shared or unique temporary-list policy still comes from the compiled input deck. |
+| `--selective-fields` | Send only six doubles per node on the periodic-image leg of the midpoint E, new B and new E publications. The existing MPI replica exchanges retain their original masks and packers. |
+| `--omit-driver-fields`, `--omit-driver-particles`, `--omit-second-b` | Exercise individual exchange omissions. The first two apply to the driver's intermediate end-of-step calls. The last targets the MPI-only B refresh. Use these as distinct experiments. |
+| `--witness` | Save both physical E/B slots at every step, write ordered launch and final particle lists, and hash J and all 243 mass coefficients per corner before and after MPI sums. |
+| `--trace` | Log periodic image record size, local and remote traffic by adjacency, and the range plan where used. Disable diagnostic options for elapsed-time measurements. |
+
+All profiling arms use AMPS's deterministic particle exchange order.
+This keeps the order of incoming particle lists independent of MPI
+message arrival. Without it, local deposit sums can drift by roundoff
+even when two launches use the same particle tuples and rank layout.
+
+Within a range, the particle response follows the same equations and
+addition order as ordinary ECSIM. The first range touching a corner
+owns its direct writes. Later ranges queue each cell's contributions
+to that corner. After joining the workers, the initiating thread
+applies those records in the original order. No additional atomic
+current or mass additions are needed. The stored response contains
+three current values and 27 three-by-three neighbour matrices, plus
+optional species moments. A larger team can therefore trade extra
+concurrency for more scratch traffic at range boundaries.
+
+The selective halo carries the two stored three-component vectors
+in their original slot order. Magnetic slot swaps and the midpoint
+electric field retain their meanings across exchanges. Periodic copies
+publish owner values. The separate corner-combination step adds current
+and mass contributions and is part of the native solve on both paths.
+
+### Compact interpolation and curl storage on bounded fixed AMR
+
+The standalone bounded wind driver supports two independent serial
+storage options for both `native-constrained-amr` and `composite-nodal`.
+Use the CPU full-orbit configuration with a fixed bounded hierarchy and
+the existing global timestep. Add this block to the method's runtime
+`.in` file.
+
+```text
+#begin bounded_openmp: ecsim
+  mode = reference
+  operator = serial
+  deposit = serial
+  mover = blocks
+  diagnostics = summary
+  shape = compact
+  curl = packed
+#end bounded_openmp
+```
+
+Each storage key defaults to `ordered-map`. Select one at a time to measure
+individual effects. The options also work with the existing hybrid mover
+in a qualified hybrid build. The storage loops themselves run on the
+initiating thread. Shape scratch is rank-local and has a single writer.
+The fixed-layout check covers topology, owner and timestep changes before
+a cached plan is used.
+
+**Particle interpolation.** If $P$ maps independent electric masters to
+the eight corners of a leaf and $S_p$ contains trilinear CIC weights at the
+marker position, the marker gather is $H_p=S_pP$. The compact plan stores
+the sorted master keys and a corner-to-slot list for each leaf. At each
+evaluation it recomputes all eight values of $S_p$. It accumulates
+$sum_c(S_p)_cP_{ci}$ in the same corner and trace order as the map. It
+visits the resulting master slots in their original sorted order. The
+plan sizes its scratch from the maximum support in the actual geometry.
+Hanging corners can share a master slot. Wall keys and zero-weight terms
+are included.
+
+The old-position drift moments add $m_pW_pH_{pi}$ and
+$m_pW_pH_{pi}mathbf v_p$ to the same masters as before. Each marker's
+represented weight $W_p$ includes its individual weight correction.
+MPI sums the four raw moments before velocity division and smoothing.
+The later midpoint force gather uses the same shape and adds the prescribed
+electric lift after gathering the perturbation. Shapes are evaluated again
+at the positions supplied to each pass. Current and response deposition
+retain their original eight-corner gathers, particle rotation and 36
+unordered corner pairs.
+
+**Curl and transpose.** Each stored leaf row contains the already folded
+coefficients of $L=CP$, where $C$ is the corner-to-centre curl. Packing
+copies those coefficients and scalar master indices to contiguous arrays,
+with one offset per row plus the end offset. It preserves leaf, component
+and index order. If $V_B$ contains the physical leaf volumes, forward
+traversal applies $Le$ and transpose traversal adds
+$(L_{ri}V_{B,r})b_r$ to master $i$ in the original order and precision.
+The midpoint Faraday and Ampère terms thus use the same pair in the
+identity $b^TV_BLe=e^TL^TV_Bb$.
+
+In Gaussian NORM with $s=Delta t/2$, the free midpoint electric equation
+is $(D+s^2L^TV_BL+4\pi sK)e_{1/2}=D e^n+sL^TV_Bb^n-4\pi s j_0$.
+$D$ is the electric volume and $K$ the particle response built from the
+same force gather and transpose scatter. Composite uses the packed curl
+within its factored action when selected. It still sums only the local
+particle response across ranks. Native continues to assemble and solve
+its distributed block rows, including the same halo and dot reductions.
+It uses the packed curl for the RHS, factored residual evaluation and
+Faraday update. Neither storage option changes the number of unknowns,
+the wall lift, the scaled residual target, particle absorption or the
+physical old and new magnetic time levels.
+
+**Verification and profiling.** The `BOUNDED_OPENMP` receipt includes
+the effective storage choices. In `diagnostics = witness`, each selected
+shape and curl traversal is compared bitwise with the original on that
+same state. The fixture also records particle counts and ordered
+phase-space digests, the physical field slots and charge store. Set
+`particle_order = sorted` in both arms when comparing complete histories
+bit for bit. This selects the existing AMPS exchange sorter and incurs its
+normal cost. With the default `particle_order = exchange`, incoming MPI
+messages can change list order and the last bits of later deposits.
+`diagnostics = trace` measures the inclusive cost of preparation, moment
+scatter, drift completion, curl, particle deposition, MPI source sum,
+native assembly, the native initial multiplication, GMRES and
+post-solve work. Nested clocks such as curl within the factored action
+share elapsed time. Compare phase totals on the same rank.
+`diagnostics = summary` disables the extra comparisons and phase clocks
+for elapsed-time measurements. Requalify bitwise claims after a change of
+compiler, instruction target, contraction policy or collective ordering.
+
+[Implementation and verification proposal](BOUNDED_ECSIM_FIELD_OPTIMIZATION_PROPOSAL.md)

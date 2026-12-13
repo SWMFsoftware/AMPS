@@ -2758,3 +2758,193 @@ response. It changes the number and location of samples. Its conservative
 weight split preserves represented charge, momentum and kinetic energy.
 It makes no claim about trapped and escaping populations, long-time numerical
 heating or performance. [Numerical derivation and remaining gates](BOUNDARY_AND_AMR_POLICY_DESIGN.md#6-fixed-hierarchy-particle-sampling-and-owner-exchange)
+## Bounded AMR OpenMP development controls
+
+The `--bounded-wind -i` fixture accepts an optional `bounded_openmp: ecsim`
+block for the constrained native and composite-nodal methods. Use it with the
+host scalar Lapenta2017 build, a fixed bounded AMR hierarchy, global timestep,
+conservative weight transport and no particle splitting. The hybrid build
+requires thread-unique temporary particle lists, a block-split build, particle
+tracking off and execution-time load balancing disabled. Set
+`OMP_DYNAMIC=false`, `OMP_MAX_ACTIVE_LEVELS=1` and the requested
+`OMP_NUM_THREADS`. Bind the MPI ranks and workers to a known CPU allocation.
+
+```text
+#begin bounded_openmp: ecsim
+  mode = hybrid
+  operator = serial
+  deposit = serial
+  mover = cells
+  diagnostics = summary
+#end bounded_openmp
+```
+
+Use `mover = blocks` to compare the two particle work partitions at the same
+rank and worker counts. Use `mode = reference` with the MPI-only build and
+`mover = blocks`. Without this block the existing bounded configuration
+checks apply. The solver and deposit options currently accept the serial
+implementations in this development path. Requests for the proposed threaded
+operator, cell deposit or fixed-chunk Krylov variant receive an explicit
+configuration error.
+
+Hybrid workers read the fixed owner-weight publication and claim each
+particle's prepared fields once. The particle mover retains its normal
+absorption decision and deletes each absorbed marker before its slot can be
+reused. Exchange returns released slots to the hybrid free lists in
+round-robin order. This bookkeeping consumes no random numbers from the
+plasma loader. A worker saves the signed charge, represented weight and contact
+location before deletion. The initiating thread replays the hits in launch
+order. For trajectory absorption the centre-CIC store receives each hit at
+its contact. For endpoint absorption the replay updates the signed collection
+ledger. The retained store continues to use the normal MPI completion and
+does not feed back into the field equation in this fixture.
+
+Use `diagnostics = trace` for per-rank elapsed times and call counts.
+The timers are inclusive, so a sum of all reported phases double counts work.
+Use `diagnostics = witness` for the same timers and cell histories at every
+step. The witness also saves both magnetic time levels, midpoint and updated
+corner E, and both body-charge slots keyed by physical cell. Use `summary`
+for wall-time comparisons.
+
+### Compact particle shapes and packed field curl
+
+The optimized bounded advance has two independent storage options for
+`native-constrained-amr` and `composite-nodal` in the `--bounded-wind -i`
+driver. Each defaults to `ordered-map` when its key is omitted. Enable both
+to reproduce the combined optimization, or select one to measure its cost
+separately. Both run on the initiating thread of each MPI rank. The same
+options can be used with the qualified OpenMP mover in `mode = hybrid`.
+
+| Runtime key | Default | Optimized value | Work affected |
+|---|---|---|---|
+| `shape` | `ordered-map` | `compact` | Forms the particle interpolation weights used to scatter the raw mass and momentum moments and to gather the midpoint electric field for the mover. Reuses indices and scratch instead of constructing an ordered map for each marker at each of these sites. |
+| `curl` | `ordered-map` | `packed` | Applies the corner-to-centre curl and its volume-weighted transpose using contiguous arrays of row offsets, indices and coefficients. Applies to the physical field operations in both solvers and to the composite-nodal GMRES action. |
+
+#### Select the optimized storage in the runtime file
+
+Save the following as `nodal-optimized.in` and pass it to the bounded
+wind driver. Add the storage keys to the existing `bounded_openmp: ecsim`
+block if the file already has one. The five execution keys shown below
+alongside the storage keys are required when that block is present.
+`particle_order` is optional and defaults to `exchange`.
+
+```ini
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+#end ecsim_method
+
+#begin amr: ecsim
+  weight_transport = conservative
+  weight_exchange = neighbors
+  particle_population = none
+#end amr
+
+#begin bounded_openmp: ecsim
+  mode = reference
+  operator = serial
+  deposit = serial
+  mover = blocks
+  diagnostics = summary
+  particle_order = exchange
+  shape = compact
+  curl = packed
+#end bounded_openmp
+```
+
+For constrained native ECSIM, append that same `bounded_openmp: ecsim`
+block to the supplied native deck. It already selects
+`method = native-constrained-amr`, the bounded-relative current, conservative
+weight transport and the native GMRES budget. Keep `compare_reference = off`
+for timing. The extra native reference solve is useful in a verification
+run. The driver supplies the composite-nodal solve settings internally.
+Use the `native_source: ecsim` and `linear_solver: ecsim` blocks with the
+constrained native deck. [Native runtime deck](../../../input/test/ecsim-method/native-constrained-amr-wind.in)
+
+Use the bounded CPU full-orbit build with the Lapenta2017 mover, a fixed
+nonperiodic 2:1 hierarchy, a global timestep, and conservative unsplit
+particles. With an absolute executable path in `AMPS_EXE`, run this command
+from a fresh output directory containing the runtime file. The arguments
+select the 16³ base mesh and its refinement patch around the sphere,
+100 steps of 0.1 s, fine-weight loading and seed 8054. For the native arm,
+pass the corresponding native runtime file to the same command.
+
+```bash
+mkdir -p PT/plots
+OMP_NUM_THREADS=1 mpiexec -n 8 "$AMPS_EXE" \
+  --bounded-wind -i nodal-optimized.in mixed-body 16 100 .1 fine 8054
+```
+
+For a hybrid run, select `mode = hybrid` in a qualified hybrid build
+and use `mover = cells` or `mover = blocks` with the desired worker
+count and binding. Keep `operator = serial` and `deposit = serial`.
+For the original-storage control, use `shape = ordered-map` and
+`curl = ordered-map` with the same method, build, input, worker layout
+and diagnostics. Check the startup `BOUNDED_OPENMP` receipt for the
+effective shape, curl, worker count and mover. The method receipt
+`ECSIM_NATIVE_CONSTRAINED_AMR_V1` or `ECSIM_COMPOSITE_NODAL_V1`
+identifies the field solve.
+
+#### How the optimized advance computes the same operators
+
+For a leaf, $P$ maps independent electric master nodes to its eight corners,
+including the hanging-node constraints at the refinement interface.
+The trilinear CIC weights $S_p$ depend on the marker's position and give
+the master-node interpolation $H_p=S_pP$. With compact shapes, preparation
+stores the leaf's sorted master keys and the trace terms that contribute
+to each slot. Each call recomputes the eight CIC weights at the supplied
+particle position, clears the reusable scratch, and evaluates
+$H_{pi}=\sum_c (S_p)_c P_{ci}$. The terms accumulate in the original
+corner and trace order, and the resulting slots are visited in sorted
+master order. Several hanging corners can contribute to the same slot.
+Prescribed wall nodes and zero weights are retained.
+
+The raw drift calculation scatters $m_p W_p H_{pi}$ for mass and
+$m_p W_p H_{pi}\mathbf v_p$ for momentum, where $m_p$, $W_p$ and
+$\mathbf v_p$ are the particle mass, represented weight and velocity.
+The existing MPI sum, velocity division and directional smoothing then
+give the comoving velocity used by the relative current. After the field
+solve, the particle gather evaluates $H_p e_{1/2}$ and adds the prescribed
+electric field to obtain the midpoint force sample. The current and
+particle-response deposit still use the existing corner gathers and
+36 unordered corner-pair blocks.
+
+For the field operations, $L=CP$ is the leaf curl with the hanging-node
+constraints already folded into its coefficients. Packed storage copies
+those coefficients and master component indices into arrays in leaf,
+component and index order. If $V_B$ is the diagonal matrix of physical
+leaf volumes, the forward pass applies $Le$ and the transpose pass
+accumulates $(L_{ri}V_{B,r})b_r$ into the corresponding master component
+for each stored entry. This preserves the pairing
+$b^T V_B Le=e^T L^T V_B b$ used by the midpoint field-work check.
+Composite nodal uses the packed passes in the factored curl term
+$L^T V_B L$ of its repeated electric operator application. Constrained
+native ECSIM retains its assembled distributed electric matrix. Its
+packed passes evaluate the right-hand side, the factored residual check
+and the Faraday update. Both layouts use the same field unknowns,
+particle coupling and convergence certificate as their ordered-map
+controls. Storage is constructed at setup. The fixed-layout check
+refuses changes in topology, leaf ownership or timestep while the
+bounded advance is active. [Storage implementation](bounded_field_storage.h) · [Field advance](bounded_composite_nodal.cpp)
+
+#### Verification and measured cost
+
+For a bitwise comparison, use `diagnostics = witness` and
+`particle_order = sorted` in both arms. The witness compares selected
+shape and curl calls against the original traversals on the same inputs
+and records each step's physical field slots and ordered particle digests.
+The `ECSIM_BOUNDED_STORAGE` receipt reports allocated plan bytes and
+actual shape and packed curl call counts. Sorted exchange controls the
+order of particle lists before the next deposit. With ordinary exchange,
+MPI message arrival can affect that order and change later deposits in
+their last bits. Use `diagnostics = summary` and normal exchange in
+both arms for the timing configuration shown above.
+
+Both methods reproduced their 100-step C16 sorted histories with bitwise
+agreement in the stored fields and matching ordered particle digests.
+The linked C32 verification covered two steps. In the local 100-step C16
+sphere case, enabling both options at eight MPI ranks with one worker per
+rank reduced launch-to-exit time from 21.71 to 12.87 s for constrained
+native ECSIM and from 126.72 to 38.18 s for composite nodal. The two plans
+used about 11.9 MiB per rank at C16 and 83.0 MiB per rank at C32. The times
+are diagnostic measurements from the workstation. Formal performance
+qualification calls for clean repeated pairs. [Test and timing evidence](../../../test_output/gc_pic/bounded-field-optimization.Xq9LrPdK/REPORT.md) · [Detailed numerical design](README.md#compact-interpolation-and-curl-storage-on-bounded-fixed-amr)

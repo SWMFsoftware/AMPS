@@ -13,6 +13,8 @@ const StepReport& LastStep() {return report;}
 
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _MESH_DIMENSION_ == 3
 #include "composite_nodal.h"
+#include "bounded_openmp.h"
+#include "bounded_field_storage.h"
 #include "bounded_full_orbit_fields.h"
 #include "compatible_field_gather.h"
 #include "compatible_field_krylov.h"
@@ -28,9 +30,11 @@ const StepReport& LastStep() {return report;}
 #include "sphere_material.h"
 #include "standalone_restart.h"
 
+#include <atomic>
 #include <memory>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal {
 namespace {
@@ -170,6 +174,10 @@ class Advance {
   const Vec origin;
   Catalogue leaves;
   N::Operator mesh;
+  std::unique_ptr<BoundedFieldStorage::ParticleShapes> particleShapes;
+  std::unique_ptr<BoundedFieldStorage::CurlRows> packedCurl;
+  unsigned long long momentShapes=0, gatherShapes=0;
+  unsigned long long curlCalls=0, transposeCalls=0;
   std::vector<Cell> owned;
   std::vector<std::size_t> free;
   std::vector<Particle> samples;
@@ -196,6 +204,9 @@ class Advance {
   std::array<long double,Count> currentAudit{};
   double sourceError=0.;
   long long dispatched=0;
+  std::unique_ptr<std::atomic<unsigned char>[]> claims;
+  std::size_t claimCapacity=0;
+  std::atomic<bool> invalidClaim{false};
   double fieldDefect=0.,maxE=0.,maxB=0.;
   int solveColumns=0,solveRestarts=0,solveActions=0;
   double shadowFieldNorm=0.,shadowResidual=0.,shadowMatrixError=0.;
@@ -232,20 +243,89 @@ class Advance {
     return value;
   }
 
+  template<class Compute>
+  static auto Measure(BoundedOpenMP::Phase phase,const Compute& compute) {
+    BoundedOpenMP::Timer timing(phase);
+    return compute();
+  }
+
+  bool StorageWitness() const {
+    return BoundedOpenMP::settings.diagnostics==BoundedOpenMP::Diagnostics::Witness;
+  }
+
+  // Evaluate the original shape on the identical particle and field state
+  // in witness runs. Timing runs use only the selected storage.
+  template<class Visit>
+  void VisitShape(std::size_t leaf,const Vec& position,const Visit& visit) {
+    if(!particleShapes) {
+      for(const auto& [node,weight]:mesh.Shape(leaf,leaves[leaf],position))
+        visit(node,weight);
+      return;
+    }
+    if(!StorageWitness()) {
+      particleShapes->Visit(leaf,leaves[leaf],tick,position,visit);
+      return;
+    }
+    const auto reference=mesh.Shape(leaf,leaves[leaf],position);
+    try {
+      particleShapes->Visit(leaf,leaves[leaf],tick,position,visit,&reference);
+    } catch(const std::runtime_error& error) {
+      std::fprintf(stderr,"ECSIM_BOUNDED_SHAPE_MISMATCH rank=%d step=%llu leaf=%zu position=%.17g,%.17g,%.17g %s\n",
+                   ThisThread,report.step+1,leaf,position[0],position[1],position[2],error.what());
+      Check(false,"ECSIM_BOUNDED_SHAPE_MISMATCH");
+    }
+  }
+
+  void CheckStorageBits(const Values& result,const Values& reference,const char* operation) const {
+    Check(result.size()==reference.size(),"ECSIM_BOUNDED_CURL_SIZE");
+    if(std::memcmp(result.data(),reference.data(),result.size()*sizeof(double))==0) return;
+    for(std::size_t i=0;i<result.size();++i)
+      if(std::memcmp(&result[i],&reference[i],sizeof(double))!=0) {
+        std::fprintf(stderr,"ECSIM_BOUNDED_STORAGE_MISMATCH rank=%d step=%llu operation=%s index=%zu packed=%a map=%a\n",
+                     ThisThread,report.step+1,operation,i,result[i],reference[i]);
+        Check(false,"ECSIM_BOUNDED_STORAGE_MISMATCH");
+      }
+  }
+
+  Values Curl(const Values& electric,bool original=false) {
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Curl);
+    if(!packedCurl || original) return mesh.Curl(electric);
+    ++curlCalls;
+    auto result=packedCurl->Apply(electric);
+    if(StorageWitness()) CheckStorageBits(result,mesh.Curl(electric),"curl");
+    return result;
+  }
+
+  Values CurlTranspose(const Values& magnetic,bool original=false) {
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::CurlTranspose);
+    if(!packedCurl || original) return mesh.CurlTranspose(magnetic);
+    ++transposeCalls;
+    auto result=packedCurl->Transpose(mesh,magnetic);
+    if(StorageWitness()) CheckStorageBits(result,mesh.CurlTranspose(magnetic),"transpose");
+    return result;
+  }
+
   void PrepareDrift(const Values& nodalB) {
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Drift);
     comoving->Begin();
-    for(const auto& cell:owned) {
-      const auto& leaf=leaves[cell.leaf];
-      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
-        Vec x{},v{};
-        PB::GetX(x.data(),p);
-        PB::GetV(v.data(),p);
-        const int spec=PB::GetI(p);
-        const double mass=Units::ParticleChargeMass(spec).mGaussian*
-            cell.block->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(p);
-        for(const auto& [node,shape]:mesh.Shape(cell.leaf,leaf,LocalPosition(x))) comoving->Add(node,mass*shape,v);
+    {
+      BoundedOpenMP::Timer moments(BoundedOpenMP::Phase::Moment);
+      for(const auto& cell:owned) {
+        for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+          Vec x{},v{};
+          PB::GetX(x.data(),p);
+          PB::GetV(v.data(),p);
+          const int spec=PB::GetI(p);
+          const double mass=Units::ParticleChargeMass(spec).mGaussian*
+              cell.block->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(p);
+          VisitShape(cell.leaf,LocalPosition(x),[&](std::size_t node,double shape) {
+            comoving->Add(node,mass*shape,v);
+          });
+          ++momentShapes;
+        }
       }
     }
+    BoundedOpenMP::Timer finish(BoundedOpenMP::Phase::DriftFinish);
     comoving->Finish(nodalB);
   }
 
@@ -257,93 +337,105 @@ class Advance {
     // hanging-node trace. The motional field is a constant lift E_0.
     // A magnetic guide is added only to the force. Its background wall
     // contribution is prescribed, so Ampère advances the perturbations.
-    auto nodalB=mesh.MagneticNodes(b);
+    auto nodalB=Measure(BoundedOpenMP::Phase::MagneticProjection,[&]{return mesh.MagneticNodes(b);});
     for(std::size_t i=0;i<nodalB.size();++i) nodalB[i]+=settings.magnetic[i%3];
     if(comoving) PrepareDrift(nodalB);
-    samples.clear();
-    sampleById.clear();
-    dispatched=0;
-    for(auto& cell:owned) {
-      cell.response={};
-      const auto& leaf=leaves[cell.leaf];
-      const auto& corners=mesh.CornerTrace(cell.leaf);
-      std::array<Vec,8> vertexB{},vertexDrift{},vertexMotional{},j{};
-      for(unsigned c=0;c<8;++c)
-        vertexB[c]=N::Operator::Gather(corners[c],nodalB);
-      if(comoving) for(unsigned c=0;c<8;++c) {
-        vertexDrift[c]=N::Operator::Gather(corners[c],comoving->velocity);
-        vertexMotional[c]=N::Operator::Gather(corners[c],comoving->motional);
-      }
-      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
-        auto& sample=samples.emplace_back();
-        Check(sampleById.emplace(p,samples.size()-1).second,"nodal wind: duplicate launched particle");
-        PB::GetX(sample.position.data(),p);
-        Vec v{},relative{};
-        const auto local=LocalPosition(sample.position);
-        PB::GetV(v.data(),p);
-        for(int d=0;d<3;++d) {
-          relative[d]=(local[d]/tick-leaf.lower[d])/leaf.width;
-          Check(relative[d]>=-1e-12 && relative[d]<=1.+1e-12,"nodal wind: particle not in owner leaf");
+    {
+      BoundedOpenMP::Timer deposition(BoundedOpenMP::Phase::ParticleDeposit);
+      samples.clear();
+      sampleById.clear();
+      dispatched=0;
+      for(auto& cell:owned) {
+        cell.response={};
+        const auto& leaf=leaves[cell.leaf];
+        const auto& corners=mesh.CornerTrace(cell.leaf);
+        std::array<Vec,8> vertexB{},vertexDrift{},vertexMotional{},j{};
+        for(unsigned c=0;c<8;++c)
+          vertexB[c]=N::Operator::Gather(corners[c],nodalB);
+        if(comoving) for(unsigned c=0;c<8;++c) {
+          vertexDrift[c]=N::Operator::Gather(corners[c],comoving->velocity);
+          vertexMotional[c]=N::Operator::Gather(corners[c],comoving->motional);
         }
-        std::array<double,8> shape{};
-        for(unsigned c=0;c<8;++c) {
-          shape[c]=N::CIC(relative,c);
+        for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+          auto& sample=samples.emplace_back();
+          Check(sampleById.emplace(p,samples.size()-1).second,"nodal wind: duplicate launched particle");
+          PB::GetX(sample.position.data(),p);
+          Vec v{},relative{};
+          const auto local=LocalPosition(sample.position);
+          PB::GetV(v.data(),p);
           for(int d=0;d<3;++d) {
-            sample.b[d]+=shape[c]*vertexB[c][d];
-            if(comoving) {
-              sample.drift[d]+=shape[c]*vertexDrift[c][d];
-              sample.motional[d]+=shape[c]*vertexMotional[c][d];
+            relative[d]=(local[d]/tick-leaf.lower[d])/leaf.width;
+            Check(relative[d]>=-1e-12 && relative[d]<=1.+1e-12,"nodal wind: particle not in owner leaf");
+          }
+          std::array<double,8> shape{};
+          for(unsigned c=0;c<8;++c) {
+            shape[c]=N::CIC(relative,c);
+            for(int d=0;d<3;++d) {
+              sample.b[d]+=shape[c]*vertexB[c][d];
+              if(comoving) {
+                sample.drift[d]+=shape[c]*vertexDrift[c][d];
+                sample.motional[d]+=shape[c]*vertexMotional[c][d];
+              }
+            }
+          }
+          const int spec=PB::GetI(p);
+          const auto units=Units::ParticleChargeMass(spec);
+          const double w=cell.block->block->GetLocalParticleWeight(spec)*
+                         PB::GetIndividualStatWeightCorrection(p);
+          Check(std::isfinite(w) && w>0. && std::isfinite(units.qGaussian) &&
+                std::isfinite(units.mGaussian) && units.mGaussian>0.,
+                "ECSIM_COMPOSITE_NODAL_INVALID_PARTICLE");
+          const double a=half*units.qGaussian/units.mGaussian;
+          const double qw=units.qGaussian*w;
+          Vec t=sample.b;
+          for(int d=0;d<3;++d) {
+            t[d]*=a;
+            v[d]+=a*settings.electric[d];
+            // Grid current is relative to the inferred flow. Because the
+            // linear unknown is e=E-E_reference, the affine source is
+            // H^T qW R[v-HU+a H(E_reference-E_motional)]. This retains
+            // the same K and field operator. No bulk-advection current
+            // has been restored in this comparison arm.
+            if(comoving) v[d]-=sample.drift[d]+a*sample.motional[d];
+          }
+          const Vec source=P::Rotate(v,t);
+          Tensor response{};
+          for(int d=0;d<3;++d) {
+            Vec basis{};
+            basis[d]=qw*a;
+            response[d]=P::Rotate(basis,t);
+          }
+          // For each leaf, cache its 36 unordered shape products times
+          // the full 3-by-3 (generally nonsymmetric) rotation tensor.
+          // The factor H_a H_b is symmetric in the two corner numbers,
+          // while no symmetry is assumed between Cartesian components.
+          unsigned pair=0;
+          for(unsigned i=0;i<8;++i) {
+            for(int d=0;d<3;++d) j[i][d]+=shape[i]*qw*source[d];
+            for(unsigned k=0;k<=i;++k) {
+              const double shapeProduct=shape[i]*shape[k];
+              auto& block=cell.response[pair++];
+              for(int col=0;col<3;++col)
+                for(int row=0;row<3;++row) block[col][row]+=shapeProduct*response[col][row];
             }
           }
         }
-        const int spec=PB::GetI(p);
-        const auto units=Units::ParticleChargeMass(spec);
-        const double w=cell.block->block->GetLocalParticleWeight(spec)*
-                       PB::GetIndividualStatWeightCorrection(p);
-        Check(std::isfinite(w) && w>0. && std::isfinite(units.qGaussian) &&
-              std::isfinite(units.mGaussian) && units.mGaussian>0.,
-              "ECSIM_COMPOSITE_NODAL_INVALID_PARTICLE");
-        const double a=half*units.qGaussian/units.mGaussian;
-        const double qw=units.qGaussian*w;
-        Vec t=sample.b;
-        for(int d=0;d<3;++d) {
-          t[d]*=a;
-          v[d]+=a*settings.electric[d];
-          // Grid current is relative to the inferred flow. Because the
-          // linear unknown is e=E-E_reference, the affine source is
-          // H^T qW R[v-HU+a H(E_reference-E_motional)]. This retains
-          // the same K and field operator. No bulk-advection current
-          // has been restored in this comparison arm.
-          if(comoving) v[d]-=sample.drift[d]+a*sample.motional[d];
-        }
-        const Vec source=P::Rotate(v,t);
-        Tensor response{};
-        for(int d=0;d<3;++d) {
-          Vec basis{};
-          basis[d]=qw*a;
-          response[d]=P::Rotate(basis,t);
-        }
-        // For each leaf, cache its 36 unordered shape products times
-        // the full 3-by-3 (generally nonsymmetric) rotation tensor.
-        // The factor H_a H_b is symmetric in the two corner numbers,
-        // while no symmetry is assumed between Cartesian components.
-        unsigned pair=0;
-        for(unsigned i=0;i<8;++i) {
-          for(int d=0;d<3;++d) j[i][d]+=shape[i]*qw*source[d];
-          for(unsigned k=0;k<=i;++k) {
-            const double shapeProduct=shape[i]*shape[k];
-            auto& block=cell.response[pair++];
-            for(int col=0;col<3;++col)
-              for(int row=0;row<3;++row) block[col][row]+=shapeProduct*response[col][row];
-          }
-        }
+        for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],j[c],1.,current);
       }
-      for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],j[c],1.,current);
     }
-    Sum(current);
+    Measure(BoundedOpenMP::Phase::SourceSum,[&]{Sum(current);});
+    if(BoundedOpenMP::Hybrid()) {
+      if(samples.size()>claimCapacity) {
+        claims=std::make_unique<std::atomic<unsigned char>[]>(samples.size());
+        claimCapacity=samples.size();
+      }
+      invalidClaim.store(false,std::memory_order_relaxed);
+      for(std::size_t i=0;i<samples.size();++i) claims[i].store(0,std::memory_order_relaxed);
+    }
   }
 
   Values Response(const Values& v) const {
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Response);
     Values result(e.size());
     for(const auto& cell:owned) {
       const auto& corners=mesh.CornerTrace(cell.leaf);
@@ -362,7 +454,10 @@ class Advance {
       }
       for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],out[c],1.,result);
     }
-    Sum(result);
+    {
+      BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::ResponseSum);
+      Sum(result);
+    }
     return result;
   }
 
@@ -376,6 +471,7 @@ class Advance {
   }
 
   void SetMoverFields() {
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::MoverFields);
     // Re-gather with precisely the original H used by the mass matrix.
     // Cache only the resulting force and old magnetic field across the
     // push. Particle slot IDs may be reused by the inlet after exchange.
@@ -383,7 +479,11 @@ class Advance {
     for(const auto& cell:owned)
       for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
         auto& sample=samples[sampleById.at(p)];
-        sample.midpointE=N::Operator::Gather(mesh.Shape(cell.leaf,leaves[cell.leaf],LocalPosition(sample.position)),mid);
+        sample.midpointE={};
+        VisitShape(cell.leaf,LocalPosition(sample.position),[&](std::size_t node,double shape) {
+          for(int d=0;d<3;++d) sample.midpointE[d]+=shape*mid[3*node+d];
+        });
+        ++gatherShapes;
         const auto perturbation=sample.midpointE;
         for(int d=0;d<3;++d) sample.midpointE[d]+=settings.electric[d];
         if(comoving) {
@@ -418,6 +518,7 @@ class Advance {
   }
 
   void Publish(const Values& oldE,const Values& oldB) const {
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Publish);
     // Publish both E times through P, including the high physical wall.
     // The native policy writes the next B into the spare slot and changes
     // the slot identities once. The reference keeps its copy convention.
@@ -497,6 +598,13 @@ public:
       :settings(config),origin(geometry.origin),leaves(std::move(geometry.leaves)),
        mesh(leaves,geometry.tick,geometry.coarseWidth),e(mesh.volume.size()),
        b(3*leaves.size()),mid(e.size()),compareReference(shadow),wallTick(geometry.wallTick),tick(geometry.tick) {
+    {
+      BoundedOpenMP::Timer storage(BoundedOpenMP::Phase::StorageSetup);
+      if(BoundedOpenMP::settings.compactShape)
+        particleShapes=std::make_unique<BoundedFieldStorage::ParticleShapes>(mesh,leaves.size());
+      if(BoundedOpenMP::settings.packedCurl)
+        packedCurl=std::make_unique<BoundedFieldStorage::CurlRows>(mesh,leaves.size());
+    }
     std::map<Index,std::size_t> id;
     for(std::size_t l=0;l<leaves.size();++l) id.emplace(leaves[l].lower,l);
     Values coverage(leaves.size());
@@ -573,6 +681,7 @@ public:
   }
 
   void Prepare() {
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Prepare);
     CheckLayout();
     Check(!prepared,"ECSIM_NATIVE_AMR_DOUBLE_DEPOSIT");
     preparedSource.assign(e.size(),0.);
@@ -583,6 +692,7 @@ public:
   void Step() {
     if(!prepared) Prepare();
     else CheckLayout();
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Advance);
     auto j0=std::move(preparedSource);
     prepared=false;
     // Eliminate b_m=b^n-s L e_m from integrated Ampère, using s=dt/2
@@ -595,38 +705,57 @@ public:
     // For y = D^(1/2) e_m, minimize ||D^(-1/2)r||_2 on the free rows.
     // Faraday uses exactly the L in this Schur product. For free-row
     // r=A e_m-f the work defect predicted by the algebra is 2 e_m^T r/4π.
-    const auto f=V::Axpy(V::Axpy(Mass(e),half,mesh.CurlTranspose(b)),-fourPi*half,j0);
+    const auto f=V::Axpy(V::Axpy(Mass(e),half,CurlTranspose(b)),-fourPi*half,j0);
     const auto scaledRhs=Restrict(f,true);
-    const auto apply=[&](const Values& u) {
-      return V::Axpy(V::Axpy(Mass(u),half*half,mesh.CurlTranspose(mesh.Curl(u))),fourPi*half,Response(u));
+    const auto apply=[&](const Values& u,bool original=false) {
+      return V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(Curl(u,original),original)),fourPi*half,Response(u));
     };
-    const auto action=[&](const Values& y){return Restrict(apply(Expand(y)),true);};
+    const auto factoredAction=[&](const Values& y,bool original){
+      BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Apply);
+      return Restrict(apply(Expand(y),original),true);
+    };
     Values guess=Restrict(e);
     for(std::size_t i=0;i<guess.size();++i) guess[i]*=rootVolume[i];
-    const auto referenceSolve=[&] {
-      return K::Solve(action,scaledRhs,guess,60,250,.9*certificate,
-          [&](const Values& y){return C::Diff(scaledRhs,action(y));},[](Values r){return r;});
+    const auto referenceSolve=[&](bool original) {
+      const auto action=[&](const Values& y){return factoredAction(y,original);};
+      BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Krylov);
+      const auto dot=[](const Values& a,const Values& b) {
+        BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Dot);
+        return C::Dot(a,b);
+      };
+      return K::SolveWithDot(action,guess,60,250,250,.9*certificate,K::Norm(scaledRhs),
+          [&](const Values& y){return C::Diff(scaledRhs,action(y));},[](Values r){return r;},dot);
     };
     if(rows) {
-      rows->Assemble(owned,fourPi*half);
+      Measure(BoundedOpenMP::Phase::Assembly,[&]{rows->Assemble(owned,fourPi*half);});
       // Solve for D^(1/2)(e_mid-e_old). A restart corrects the
       // accumulated increment. The midpoint RHS sets the residual scale.
       const auto dot=[](const Values& a,const Values& b) {
+        BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Dot);
         double value=C::Dot(a,b);
         MPI_Allreduce(MPI_IN_PLACE,&value,1,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
         return value;
       };
       const auto previous=rows->Restrict(e,1);
-      const auto rhs=C::Diff(rows->Restrict(f,-1),rows->Multiply(previous));
+      const auto rhs=Measure(BoundedOpenMP::Phase::NativeInitialAction,[&]{
+        return C::Diff(rows->Restrict(f,-1),rows->Multiply(previous));
+      });
       const int length=nativeKrylovLength;
       const int restarts=nativeKrylovRestarts;
       const int budget=length*(restarts+1);
-      auto result=K::SolveWithDot([&](const Values& z){return rows->Multiply(z);},
+      const auto nativeAction=[&](const Values& z) {
+        BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Apply);
+        return rows->Multiply(z);
+      };
+      auto result=[&] {
+        BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Krylov);
+        return K::SolveWithDot(nativeAction,
           Values(rhs.size()),length,budget,restarts+1,.9*certificate,K::Norm(scaledRhs),
-          [&](const Values& z){return C::Diff(rhs,rows->Multiply(z));},
+          [&](const Values& z){return C::Diff(rhs,nativeAction(z));},
           [](Values z){return z;},dot);
+      }();
       mid=rows->ExpandOwned(V::Axpy(previous,1.,result.midpoint));
-      Sum(mid);
+      Measure(BoundedOpenMP::Phase::MidpointSum,[&]{Sum(mid);});
       solveColumns=result.iterations;
       solveRestarts=result.restarts;
       solveActions=rows->Actions();
@@ -636,14 +765,14 @@ public:
         // field publication, source events or particle movement.
         Values probe(e.size());
         for(const auto i:free) probe[i]=std::sin(double(1+i));
-        const auto factored=rows->Restrict(apply(probe),-1);
+        const auto factored=rows->Restrict(apply(probe,true),-1);
         const auto folded=rows->Multiply(rows->Restrict(probe,1));
         const auto error=C::Diff(factored,folded);
         shadowMatrixError=std::sqrt(dot(error,error)/dot(factored,factored));
         Check(shadowMatrixError<=1.e-12,"ECSIM_NATIVE_AMR_SHADOW_OPERATOR");
-        const auto reference=referenceSolve();
+        const auto reference=referenceSolve(true);
         const auto other=Expand(reference.midpoint);
-        const auto refError=Restrict(C::Diff(apply(other),f),true);
+        const auto refError=Restrict(C::Diff(apply(other,true),f),true);
         const double scale=K::Norm(scaledRhs);
         shadowResidual=K::Norm(refError)/(scale>0. ? scale : 1.);
         Check(shadowResidual<=certificate,"ECSIM_NATIVE_AMR_SHADOW_RESIDUAL");
@@ -655,12 +784,13 @@ public:
         shadowFieldNorm=std::sqrt(difference);
       }
     } else {
-      auto solution=referenceSolve();
+      auto solution=referenceSolve(false);
       mid=Expand(solution.midpoint);
       solveColumns=solution.iterations;
       solveRestarts=solution.restarts;
     }
-    const auto applied=apply(mid),residual=C::Diff(applied,f),sr=Restrict(residual,true);
+    const auto applied=Measure(BoundedOpenMP::Phase::Residual,[&]{return apply(mid);});
+    const auto residual=C::Diff(applied,f),sr=Restrict(residual,true);
     const double rhsNorm=K::Norm(scaledRhs);
     relative=rhsNorm>0 ? K::Norm(sr)/rhsNorm : K::Norm(sr);
     Check(std::isfinite(relative) && relative<=certificate,"nodal wind: scaled physical residual failed");
@@ -673,7 +803,7 @@ public:
             "ECSIM_NATIVE_AMR_SHADOW_FIELD");
     }
     auto en=V::Axpy(C::Diff(mid,e),1.,mid);
-    auto bn=V::Axpy(b,-dt,mesh.Curl(mid));
+    auto bn=V::Axpy(b,-dt,Curl(mid));
     const auto jmid=V::Axpy(std::move(j0),1.,Response(mid));
     const double work=dt*C::Dot(mid,jmid), residualWork=2*C::Dot(mid,residual)/fourPi;
     const long double dField=FieldEnergyChange(en,bn);
@@ -701,6 +831,25 @@ public:
   }
 
   void Sample(long slot,const double* x,double* electricOut,double* magneticOut) {
+    if(BoundedOpenMP::Hybrid()) {
+      // The slot map and field samples are immutable from publication to
+      // the join. Only the individual claim byte is writable. No shared
+      // increment or modification of the unordered map occurs in the push.
+      const auto& index=std::as_const(sampleById);
+      const auto found=index.find(slot);
+      if(found==index.end() ||
+         claims[found->second].exchange(1,std::memory_order_relaxed)!=0 ||
+         !std::equal(samples[found->second].position.begin(),samples[found->second].position.end(),x)) {
+        invalidClaim.store(true,std::memory_order_relaxed);
+        std::fill_n(electricOut,3,0.);
+        std::fill_n(magneticOut,3,0.);
+        return;
+      }
+      const auto& sample=samples[found->second];
+      std::copy(sample.midpointE.begin(),sample.midpointE.end(),electricOut);
+      std::copy(sample.b.begin(),sample.b.end(),magneticOut);
+      return;
+    }
     auto& sample=samples[sampleById.at(slot)];
     Check(!sample.sampled && std::equal(sample.position.begin(),sample.position.end(),x),
           "nodal wind: repeated or stale midpoint particle sample");
@@ -710,10 +859,24 @@ public:
     std::copy(sample.b.begin(),sample.b.end(),magneticOut);
   }
 
+  std::size_t LaunchOrdinal(long slot) const {
+    const auto it=sampleById.find(slot);
+    return it==sampleById.end() ? samples.size() : it->second;
+  }
+
+  void CheckClaims() const {
+    int bad=invalidClaim.load(std::memory_order_relaxed) ||
+        BoundedOpenMP::actualMoverWorkers!=nTotalThreadsOpenMP;
+    for(std::size_t i=0;i<samples.size() && !bad;++i)
+      bad=claims[i].load(std::memory_order_relaxed)!=1;
+    MPI_Allreduce(MPI_IN_PLACE,&bad,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    Check(!bad,"ECSIM_BOUNDED_OPENMP_MOVER_CLAIM");
+  }
+
   void Finish() const {
-    Check(dispatched==static_cast<long long>(samples.size()),
+    Check(BoundedOpenMP::Hybrid() || dispatched==static_cast<long long>(samples.size()),
           "ECSIM_COMPOSITE_NODAL_MOVER_COUNT_MISMATCH");
-    long long count=dispatched;
+    long long count=BoundedOpenMP::Hybrid() ? static_cast<long long>(samples.size()) : dispatched;
     MPI_Allreduce(MPI_IN_PLACE,&count,1,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
     ++report.step;
     report.pushed=count;
@@ -732,10 +895,24 @@ public:
     report.omittedWork=currentAudit[ShiftWork];
     for(int d=0;d<3;++d) report.omittedCurrent[d]=currentAudit[ShiftX+d];
     report.representedCharge=currentAudit[Charge];
+    // These counts cover actual packed traversals and original-position
+    // shape visits. The native route may prepare once beyond the last solve.
+    if(StorageWitness())
+      std::printf("ECSIM_BOUNDED_STORAGE rank=%d step=%llu shape_bytes=%zu curl_bytes=%zu "
+                  "moment_shapes=%llu gather_shapes=%llu packed_curl_calls=%llu packed_transpose_calls=%llu\n",
+                  ThisThread,report.step,particleShapes ? particleShapes->Bytes() : 0,
+                  packedCurl ? packedCurl->Bytes() : 0,momentShapes,gatherShapes,curlCalls,transposeCalls);
   }
 };
 
 std::unique_ptr<Advance> state;
+
+std::size_t LaunchOrdinal(long slot) {
+  return state->LaunchOrdinal(slot);
+}
+void CheckClaims() {
+  state->CheckClaims();
+}
 
 void Sample(long p,const double* x,double* electric,double* magnetic) {
   state->Sample(p,x,electric,magnetic);
@@ -757,7 +934,7 @@ void Configure(const Settings& settings,bool native,bool shadow) {
         _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_ &&
         _PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__OFF_ &&
         _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_OFF_ &&
-        _CUDA_MODE_==_OFF_ && nTotalThreadsOpenMP==1 &&
+        _CUDA_MODE_==_OFF_ && (nTotalThreadsOpenMP==1 || BoundedOpenMP::Hybrid()) &&
         _SIMULATION_TIME_STEP_MODE_==_SINGLE_GLOBAL_TIME_STEP_ &&
         _PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_,
         "ECSIM_COMPOSITE_NODAL_REQUIRES_BOUNDED_SCALAR_NORM_FULL_ORBIT");
@@ -822,6 +999,10 @@ void Configure(const Settings& settings,bool native,bool shadow) {
   Check(CutCell::nBoundaryTriangleFaces==0,"ECSIM_COMPOSITE_NODAL_CUT_CELL_UNSUPPORTED");
 #endif
   Mover::RequireECSIMFullOrbitMover();
+  if(BoundedOpenMP::Hybrid()) {
+    BoundedOpenMP::launchOrdinal=LaunchOrdinal;
+    BoundedOpenMP::verifyMove=CheckClaims;
+  }
   // Settings values and physical geometry are fixed for the lifetime of
   // this advance. Check all ranks choose the same field and inflow lifts.
   std::array<double,13> selection{settings.electric[0],settings.electric[1],settings.electric[2],
@@ -833,6 +1014,7 @@ void Configure(const Settings& settings,bool native,bool shadow) {
   Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&
         (settings.current==Current::Laboratory || settings.current==Current::Comoving),
         "ECSIM_COMPOSITE_NODAL_INVALID_OR_INCONSISTENT_SETTINGS");
+  BoundedOpenMP::Timer setup(BoundedOpenMP::Phase::Setup);
   Geometry geometry;
   if(settings.fieldThroughAbsorbingSphere && geometry.coarseWidth>1) {
     // The sphere, all endpoint cells touching it and the centre-CIC
