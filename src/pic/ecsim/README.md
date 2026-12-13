@@ -1549,6 +1549,169 @@ and sample locations. For wave comparisons, first reconstruct a common
 Cartesian observable or compare each raw history to its own discrete
 prediction.
 
+#### Standalone bounded composite-nodal advance
+
+The bounded full-orbit library takes ownership of the field advance when
+the application calls `BoundedCompositeNodal::Enable`. Enable it
+collectively after constructing and distributing the mesh, setting the
+single global particle timestep, and initializing the mover and both
+electric and magnetic field levels. Build the scalar host Lapenta2017
+path with `AMPS_LINKED_COCHAIN_PUSH`. The configuration contains the
+constant Cartesian electric and magnetic backgrounds, the exterior
+reservoir drift for the comoving estimator, and the laboratory or
+comoving source choice. All are in Gaussian NORM, with $c=1$. The
+application continues to own the particle load, inflow and escape.
+[Startup API](bounded_composite_nodal.h)
+
+The advance supports a fixed bounded cube tiled by cubic cells of one
+width or two with ratio 2:1. The comoving estimator on a mixed grid
+requires the central refined cube with faces at one-quarter and
+three-quarters of the box length. The laboratory current uses the
+actual leaf chart without the velocity scratch grids. Both paths pin
+all three electric components on each outer face to the prescribed
+constant vector $E_0$. This is a Dirichlet numerical comparison
+boundary. The initial physical E and B, including their history slots,
+must agree with the declared uniform backgrounds. The solver refuses
+topology, owner or timestep changes, moving material boundaries,
+native Gauss relocation and magnetic diffusion. The linked driver for
+periodic or three-level verification uses a separate entry point.
+
+The library enumerates the active, physical AMPS leaves and translates
+their lower corners into a finest-spacing integer chart. Each volume
+appears once and each leaf has one MPI owner. All ranks retain the same
+electric and magnetic vectors, leaf volumes and hanging trace. The
+corner-to-master trace $P$ and the leaf curl $L$ are assembled once.
+Owner-local cells retain only the particle response and their references
+to the topology. MPI sums the owner deposits and response actions.
+Replicated vectors bound the current implementation to cases whose
+field and Krylov storage fit on each rank.
+
+Let $e=E-E_0$ and $b=B-B_0$, with $B_0$ the constant magnetic
+background. $D$ is the diagonal electric volume above and $V_B$
+contains the physical leaf volumes for B. For particle $p$, $H_p=S_pP$
+is trilinear CIC on the particle's leaf composed with the master trace.
+It is evaluated at the stored half-step position. The older B is
+volume-averaged from centres to masters and gathered with $H_p$.
+For represented number $W_p$, signed species charge $q_p$,
+mass $m_p$, and $s=\Delta t/2$, define
+
+$$
+a_p=sq_p/m_p,\quad
+t_p=a_p B_p^n,\quad
+R_p z=\frac{z+z\times t_p+t_p(t_p\cdot z)}{1+t_p\cdot t_p}.
+$$
+
+The midpoint laboratory velocity is
+$R_p[v_p^n+a_p(E_0+H_p e_m)]$. The integrated particle response to
+$e_m$ is $K=\sum_p q_p W_p a_p H_p^T R_p H_p$. On each leaf the
+implementation caches the 36 unordered products of the eight CIC
+weights multiplied by their summed $3\times3$ rotations. The corner
+pair is symmetric in its scalar shape product. The Cartesian
+rotation remains nonsymmetric. In an operator application, the
+solver prolongs through $P$, applies these local tensors, and folds
+back with $P^T$. This applies the same response as direct particle
+gather and scatter with the state frozen at the start of the step.
+
+With the laboratory source, $j_0=\sum_p H_p^T q_pW_p R_p(v_p^n+a_pE_0)$.
+The comoving estimator subtracts $H_p U + a_p H_p E_{\rm mot}$ inside
+the rotation in $j_0$. The mass and momentum deposited with $H_p^T$
+are summed globally before taking their ratio, with zero raw velocity
+at zero mass. The estimator applies separable $[1/4,1/2,1/4]$ passes
+at strides 1, 2, 1, 2, 1 along each axis. It doubles the inward
+sample on a physical face and uses the ambient drift beyond the
+domain. The mixed estimator reconstructs raw fine values with the
+master trace before smoothing. It filters the coarse chart first,
+extends its values trilinearly into fine stencil ghosts, and retains
+the filtered fine result only at strictly interior fine masters.
+Finally $E_{\rm mot}=-U\times B_g^n$ at the masters, with $B_g^n$
+the volume-projected old B. The comoving choice changes the Maxwell
+source while the mover still uses the total laboratory fields.
+The signed work of the omitted current is recorded separately.
+[Drift stencil](composite_nodal_drift.h)
+
+Faraday gives $b_m=b^n-sLe_m$. Substitution into Ampère gives the
+integrated electric equation on free rows
+
+$$
+\big[D+s^2L^TV_BL+4\pi sK\big]e_m
+=D e^n+s L^T V_B b^n-4\pi s j_0.
+$$
+
+The matrix-free solve uses $y=D^{1/2}e_m$, GMRES with restart length
+60 and a 250-column budget. The perturbation $e^n$ initializes the
+iterate. The accepted free-row residual is recomputed with the
+original operator and scaled by the volume-weighted right-hand side.
+The acceptance limit is $10^{-10}$. The update is
+$e^{n+1}=2e_m-e^n$ and $b^{n+1}=b^n-\Delta t\,Le_m$. For the free-row
+residual $r=Ae_m-f$, the perturbation field-energy ledger checks
+$\Delta W_{\rm field}+\Delta t\,e_m^T(j_0+Ke_m)-2e_m^Tr/(4\pi)$.
+The comoving path independently compares its particle-sampled source
+work with the assembled current work. Each normalized defect is
+bounded by $2\times10^{-11}$. These checks cover the midpoint coupling
+and the linear solve in the prescribed box.
+
+`PIC::TimeStep` invokes the linked field update once before the ordinary
+AMPS mover. The mover receives the exact gathered midpoint total E
+and older B saved for the response. The sampler is cleared after the
+push. When AMPS has completed MPI exchange and inlet insertion, the
+backend checks that every particle assembled at step start received
+one push. The next deposit traverses the new owner lists. The
+authoritative master fields and B levels stay in the backend. It also
+publishes Cartesian field values to the AMPS observer buffers.
+[Field advance](bounded_composite_nodal.cpp) ·
+[Timestep dispatch](../pic_time_step.cpp)
+
+#### Empty refined wind comparison
+
+The `--bounded-wind` entry in the full-orbit test driver exercises the
+same startup API and the ordinary AMPS particle loop. Its mixed mesh
+refines the region containing the future body centre. It leaves
+plasma and fields everywhere in the box. In the fine-weight case
+the fixture draws one marker per octant of each geometric fine cell
+and an independent Maxwellian velocity for each species at that
+position. A coarse leaf contains eight such fine cells. Each marker
+represents $n_0 h_f^3/8$ particles per species and conservative weight
+transport preserves that number through cell and rank crossings.
+The +x reservoir uses Poisson arrivals on a physical fine lattice
+of inlet tiles at the matching represented weight. The mean per
+tile and species is $n_0 h_f^2\Delta t\langle v_{\rm in}^+\rangle/W_f$.
+Keys for random draws use physical indices and intervals. The
+independent sampling changes marker count and weight while holding
+the prescribed represented density and mean inlet flux fixed.
+
+The wind driver is in `test/srcGCUniformOscillation`. To configure it,
+start from the [full-orbit NORM deck](../../../input/test/fo-application-screen-norm.input).
+Retain `MoverIntegratorMode=Lapenta2017` and single global timestep.
+Set `ParticleWeightMode=SpeciesLocalParticleWeight` in `#main`.
+In `#General`, set `MeshType=non_uniform`, `BlockCells=4,4,4`,
+`define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_OFF_` and
+`define AMPS_LINKED_COCHAIN_PUSH _PIC_MODE_ON_`. Use a scalar host
+build. The native bounded relative-current companion uses
+`MeshType=uniform` with the same block size. Run each command from a
+fresh directory containing `PT/plots`. The comparisons used seed 8054.
+
+```sh
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind composite-nodal mixed-cold 16 1 .10 fine 8054
+OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" --bounded-wind composite-nodal mixed-wind 16 50 .10 fine 8054
+```
+
+Use `original` for the eight-per-leaf reference population. On a uniform
+companion use `wind 32` to match the fine spacing in the `mixed-wind 16`
+patch. For the native bounded relative-current reference use `native`
+with the uniform full-orbit build and the same uniform case. Native
+bounded corner publication currently requires a uniform configuration.
+Its coarse–fine ownership, stencil and transpose scatter require a
+qualified mixed-mesh extension before a native refined comparison.
+For diagnostic use, `composite-nodal-lab` and `native-lab` select
+the laboratory current. On the mixed fixture, the laboratory native
+path reaches the existing corner exchange directly. The four-rank
+trial stopped in the current and mass-matrix boundary exchange before
+the first electric solve. The one-rank diagnostic exercises the same
+mesh without the cross-rank exchange. Native mixed-mesh qualification
+requires verified current and field coupling across ranks.
+[Wind driver](../../../test/srcGCUniformOscillation/bounded_wind_comparison.h) ·
+[Native ownership contract](bounded_full_orbit_fields.h)
+
 #### Fixed AMR charge diagnostics and the static-field hold
 
 The compatible edge/face charged-cavity control uses the same AMPS leaf

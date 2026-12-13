@@ -137,7 +137,14 @@
 #include "fo_charge_cloud.h"
 #include "fo_sphere_particles.h"
 #include "fo_gauss_pilot.h"
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+#include "bounded_wind_comparison.h"
+#endif
 int main(int argc,char** argv) {
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+  if (argc>1 && !std::strcmp(argv[1],"--bounded-wind"))
+    return BoundedWindComparison::Run(argc-1,argv+1);
+#endif
   if (argc>1 && !std::strcmp(argv[1],"--fo-s1-maxwell")) return FullOrbitS1Maxwell::Run(argc,argv);
   if (argc>1 && !std::strcmp(argv[1],"--fo-magnetic-diffusion")) return FullOrbitMagnetic::Run(argc,argv);
   // The magnetic similarity test rescales length, time, E and B explicitly.

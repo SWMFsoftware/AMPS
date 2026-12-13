@@ -1784,6 +1784,9 @@ int RunSW1PrescribedInduction(const char* induced);
 // physical positions, CIC weights and volumes fixed. This lets the taper
 // put an occupied scoring plane next to a real MPI seam. InitCellMeasure
 // supplies the volume V_g used in the current-density normalization.
+// Optional fixture geometry callback. It runs on rank zero before the
+// physical leaf topology is saved and distributed to the other ranks.
+inline void (*BeforeScreenOwnership)()=nullptr;
 void BuildScreenMesh(double* lo,double* hi,double (*partitionWeight)(Block*)=nullptr,
                      int uniformPeriodicBlocks=0) {
   PIC::Mesh::mesh->AllowBlockAllocation=false;
@@ -1795,6 +1798,7 @@ void BuildScreenMesh(double* lo,double* hi,double (*partitionWeight)(Block*)=nul
   else PIC::Mesh::mesh->init(lo,hi,Resolution);
   if (PIC::ThisThread==0) {
     PIC::Mesh::mesh->buildMesh();
+    if (BeforeScreenOwnership) BeforeScreenOwnership();
     PIC::Mesh::mesh->saveMeshFile("application-screen.mesh");
   }
   MPI_Barrier(MPI_GLOBAL_COMMUNICATOR);

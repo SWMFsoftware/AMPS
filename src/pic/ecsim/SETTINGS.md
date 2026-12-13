@@ -1315,11 +1315,15 @@ The three verification backends keep the field vectors replicated across MPI
 ranks and use owner-local particle work. Their timings describe those
 implementations. The mixed-mesh fixtures use fixed mesh geometry and ownership.
 Periodic refinement also requires congruent refinement of periodic images, which
-the comparison drivers check. General application dispatch, live regridding and
+the comparison drivers check. A standalone application can opt into the
+bounded, body-free composite-nodal advance with
+`BoundedCompositeNodal::Enable` after startup. The full-orbit wind driver
+exposes that entry as `--bounded-wind composite-nodal`. Live regridding and
 application restart are separate qualifications for these backends. The reduced
 `whole-edge-reconstructed-slab` option is a transverse-invariant control for the
 nonzero compact periodic slab, with a smaller system than the full 3-D method.
 [Field equations and implementation](README.md#full-orbit-electromagnetic-field-solvers) ·
+[Bounded nodal startup and wind fixture](README.md#standalone-bounded-composite-nodal-advance) ·
 [AMR coverage and release gates](AMR_RESOLUTION_CHANGE_CLOSURE.md)
 
 ### 18.2 Select the field method in a supported driver

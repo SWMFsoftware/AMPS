@@ -1,0 +1,418 @@
+#pragma once
+
+// Numerical wind fixture. FullOrbitSparse supplies the ordinary AMPS
+// mesh, units, field initialization and mover. This fixture owns only
+// the sample distribution, open reservoir and field/census receipts.
+#include "ecsim/amr_policies.h"
+#include <random>
+#include "ecsim/bounded_composite_nodal.h"
+#include "ecsim/bounded_full_orbit_fields.h"
+#include "ecsim/comoving_current.h"
+
+namespace BoundedWindComparison {
+using namespace ApplicationScreen;
+
+// Gaussian solver units. Scale length by 3,396 km and speed by 3,000 km/s.
+// q_i/m_i = 1, B_y = 1.5 nT, E_z = -u_x B_y/c in code units. The numeric
+// unit factors and thermal standard deviations are read back from the stock
+// input receipt. Code density is n_s times the proton mass density factor,
+// with the code moment convention m_i=1. The mass ratio is 16.
+constexpr double lengthSI=3396000., speedSI=3000000.;
+constexpr double wind=.1;
+double stepSI=.1;
+constexpr double n0=35.3987853357466;
+constexpr double guide=1.5e-9*108432391.293784;
+constexpr std::array<double,2> sigma{.0296727031,.007418175775};
+constexpr int ppc=8;
+int cycle=0;
+bool cold=false;
+bool mixed=false;
+bool finePopulation=false;
+unsigned long long seed=8054;
+int baseCells=32;
+int signedCharge=0;
+long long inserted[2]{},rimExits[2]{};
+using Counts=std::array<unsigned long long,3>;
+Counts placed{}, received{}, delivered{};
+
+double FineWidth() {return 2./baseCells;}
+double FineWeight() {return n0*std::pow(FineWidth(),3)/ppc;}
+
+// A tuple checksum independent of MPI ownership and list order. Combine a
+// count, sum and xor of 64-bit tuple hashes. Keep launch and accepted inlet
+// receipts separate and check receipt after the actual buffer insertion.
+uint64_t Mix(uint64_t x) {
+  x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
+  x=(x^(x>>27))*0x94d049bb133111ebULL;
+  return x^(x>>31);
+}
+uint64_t Key(uint64_t stream,uint64_t item,uint64_t time=0,uint64_t species=0) {
+  return Mix(Mix(seed)^Mix(stream)^Mix(item+0x5328c027ULL)^
+             Mix(time+0x97661a9bULL)^Mix(species+0x10076113ULL));
+}
+void CountTuple(Counts& count,int s,const Vec& x,const Vec& v,double weight) {
+  uint64_t hash=Mix(s+761u);
+  const auto add=[&](double a) {
+    uint64_t bits=0;
+    std::memcpy(&bits,&a,sizeof(bits));
+    hash=Mix(hash^bits);
+  };
+  for(double a:x) add(a);
+  for(double a:v) add(a);
+  add(weight);
+  ++count[0]; count[1]+=hash; count[2]^=hash;
+}
+Counts GlobalCounts(Counts count) {
+  MPI_Allreduce(MPI_IN_PLACE,count.data(),2,MPI_UNSIGNED_LONG_LONG,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,count.data()+2,1,MPI_UNSIGNED_LONG_LONG,MPI_BXOR,MPI_GLOBAL_COMMUNICATOR);
+  return count;
+}
+void PrintCounts(const char* stage,Counts count) {
+  if(!PIC::ThisThread)
+    std::printf("WIND_TUPLES %s %d %llu %016llx %016llx\n",stage,cycle,count[0],count[1],count[2]);
+}
+double Width(const Block* block) {return (block->xmax[0]-block->xmin[0])/blockCells[0];}
+
+void RefineCentralPatch() {
+  // AMPS uses [0,4]^3. Refine the blocks whose cell volumes tile
+  // the physical cube [1,3]^3 before allocating fields and particles.
+  const int perSide=static_cast<int>(2./(h*blockCells[0]));
+  const double width=h*blockCells[0];
+  for(int k=0;k<perSide;++k) for(int j=0;j<perSide;++j) for(int i=0;i<perSide;++i) {
+    double x[]{1.+(i+.5)*width,1.+(j+.5)*width,1.+(k+.5)*width};
+    auto* block=PIC::Mesh::mesh->findTreeNode(x);
+    Check(block && Width(block)==h && PIC::Mesh::mesh->splitTreeNode(block),
+          "wind fixture: unable to refine the central patch");
+  }
+  PIC::Mesh::mesh->CreateBottomBranchNodeList(PIC::Mesh::mesh->rootTree);
+}
+
+double Uniform(std::mt19937_64& rng) {
+  return std::ldexp(static_cast<double>(rng()>>11)+.25,-53);
+}
+
+void Put(int s,Vec x,Vec v,double weight,bool inlet=false) {
+  auto* node=PIC::Mesh::mesh->findTreeNode(x.data());
+  Check(node && node->Thread==PIC::ThisThread,"wind fixture: incorrect marker owner");
+  const double blockWeight=node->block->GetLocalParticleWeight(species[s]);
+  double correction=weight/blockWeight;
+  int sp=species[s];
+  const long slot=PB::InitiateParticle(x.data(),v.data(),&correction,&sp,nullptr,_PIC_INIT_PARTICLE_MODE__ADD2LIST_,node);
+  const double stored=blockWeight*PB::GetIndividualStatWeightCorrection(slot);
+  Check(std::abs(stored-weight)<=4*std::numeric_limits<double>::epsilon()*weight,
+        "wind fixture: incorrect represented particle weight");
+  Vec actualX{},actualV{};
+  PB::GetX(actualX.data(),slot);
+  PB::GetV(actualV.data(),slot);
+  Check(PB::GetI(slot)==sp && actualX==x && actualV==v,"wind fixture: incorrect inserted tuple");
+  CountTuple(inlet ? delivered : placed,s,actualX,actualV,weight);
+}
+
+void Load() {
+  ForOwnedCells([](Block* block,int i,int j,int k,const Index& c) {
+    const double size=Width(block);
+    const Vec lower{block->xmin[0]+i*size,block->xmin[1]+j*size,block->xmin[2]+k*size};
+    if(finePopulation) {
+      const double hf=FineWidth();
+      const int n=int(size/hf), fineN=int(4./hf);
+      for(int k=0;k<n;++k) for(int j=0;j<n;++j) for(int i=0;i<n;++i) {
+        const Index fine{int(lower[0]/hf)+i,int(lower[1]/hf)+j,int(lower[2]/hf)+k};
+        const auto cell=uint64_t(fine[0])+fineN*(fine[1]+fineN*fine[2]);
+        for(int o=0;o<8;++o) {
+          std::mt19937_64 position(Key(1,cell,o));
+          Vec x{};
+          for(int d=0;d<3;++d) x[d]=hf*(fine[d]+.5*((o>>d&1)+Uniform(position)));
+          for(int s=0;s<2;++s) {
+            Vec v{-wind,0.,0.};
+            if(!cold) {
+              std::mt19937_64 velocity(Key(2,cell,o,s));
+              std::normal_distribution<double> normal;
+              for(int d=0;d<3;++d) v[d]+=sigma[s]*normal(velocity);
+            }
+            const bool witness=s==1 && fine==Index{fineN/2,fineN/2,fineN/2};
+            Put(s,x,v,FineWeight()*(1.+(witness ? signedCharge/32. : 0.)));
+          }
+        }
+      }
+      return;
+    }
+    // Keep the original seeds on all base leaves. Fine cells use a
+    // disjoint stream keyed by their physical coordinate, even when
+    // the stock patch changes MPI ownership.
+    const std::uint64_t fineKey=std::uint64_t(2*lower[0]/h)
+      +2*cells[0]*(std::uint64_t(2*lower[1]/h)+2*cells[1]*std::uint64_t(2*lower[2]/h));
+    std::mt19937_64 rng(seed+(size==h ? CellID(c) : CellCount()+fineKey));
+    std::normal_distribution<double> normal;
+    // Stratify one site per cell octant. Co-locate species to cancel the
+    // initial charge. A paired initial seed across body/no-body runs keeps
+    // every unmasked cell's particle draw identical.
+    for (int o=0;o<ppc;++o) {
+      Vec x{};
+      for(int d=0;d<3;++d) x[d]=lower[d]+size*.5*((o>>d&1)+Uniform(rng));
+      for (int s=0;s<2;++s) {
+        Vec v{-wind,0.,0.};
+        if(!cold) for (int d=0;d<3;++d) v[d]+=sigma[s]*normal(rng);
+        // Unequal charge is an intentionally manufactured source check.
+        // Both species still have identical cold velocities and shapes.
+        const bool witness=s==1 && (mixed ? lower==Vec{2.,2.,2.} :
+          c==Index{cells[0]/2,cells[1]/2,cells[2]/2});
+        Put(s,x,v,n0*size*size*size/ppc*((witness && signedCharge) ? 1.+signedCharge/32. : 1.));
+      }
+    }
+  });
+  PrintCounts("launch",GlobalCounts(placed));
+}
+
+double Pdf(double z) {return std::exp(-z*z/2)/std::sqrt(2*pi);}
+double Cdf(double z) {return .5*std::erfc(-z/std::sqrt(2.));}
+
+// A short fixture routes injected records on the PIC communicator. Reuse the
+// ordinary particle buffer insert at the destination after tagged exchange.
+// A launch has far fewer source records than live particles, and no field or
+// whole particle state is communicated by this adapter.
+struct Entry { Vec x,v; double weight; int species,owner; };
+std::vector<Entry> pending;
+void Deliver() {
+  static_assert(std::is_trivially_copyable_v<Entry>);
+  const int n=static_cast<int>(pending.size()*sizeof(Entry));
+  std::vector<int> sizes(PIC::nTotalThreads), offsets(PIC::nTotalThreads);
+  MPI_Allgather(&n,1,MPI_INT,sizes.data(),1,MPI_INT,MPI_GLOBAL_COMMUNICATOR);
+  int end=0;
+  for(int r=0;r<PIC::nTotalThreads;++r){offsets[r]=end;end+=sizes[r];}
+  std::vector<Entry> entries(end/sizeof(Entry));
+  MPI_Allgatherv(pending.data(),n,MPI_BYTE,entries.data(),sizes.data(),offsets.data(),MPI_BYTE,MPI_GLOBAL_COMMUNICATOR);
+  received={};
+  delivered={};
+  for(const auto& e:pending) CountTuple(received,e.species,e.x,e.v,e.weight);
+  const auto expected=GlobalCounts(received);
+  const auto count=std::count_if(entries.begin(),entries.end(),
+      [](const auto& e){return e.owner==PIC::ThisThread;});
+  Check(count<=PB::GetMaxNPart()-PB::GetAllPartNum(),"wind fixture: inlet capacity exceeded");
+  for(const auto& e:entries) if(e.owner==PIC::ThisThread) Put(e.species,e.x,e.v,e.weight,true);
+  Check(GlobalCounts(delivered)==expected,"wind fixture: lost or duplicate inlet tuple");
+  PrintCounts("inlet",expected);
+  pending.clear();
+}
+
+long Inflow() {
+  // For inward normal speed a>0, the flux density is proportional to
+  // a times a Gaussian of mean U and width sigma. Its integral is
+  // U Phi(U/sigma)+sigma phi(U/sigma). Draw Poisson arrivals at that
+  // rate per face area and per step. Invert the flux CDF; tangential
+  // velocities stay Maxwellian. Insert at the free-flight endpoint for
+  // the fraction of the current step since entry. The next ordinary
+  // Lapenta push supplies the first self-consistent acceleration.
+  // This reservoir model is a measured comparison limitation.
+  long total=0;
+  ForOwnedCells([&](Block*,int,int,int,const Index& c) {
+    if(c[0]!=cells[0]-1)return;
+    const bool fine=finePopulation;
+    const double side=fine ? FineWidth() : h;
+    const int subdivisions=int(h/side);
+    const int tiles=int(4./side);
+    const double weight=n0*side*side*side/ppc;
+    for(int j=0;j<subdivisions;++j) for(int k=0;k<subdivisions;++k) for(int s=0;s<2;++s) {
+      const int tileY=subdivisions*c[1]+j,tileZ=subdivisions*c[2]+k;
+      const uint64_t physicalTile=uint64_t(tileY)+tiles*tileZ;
+      const uint64_t original=0x83f653a9UL+(seed-8054)+2*(CellID(c)+CellCount()*static_cast<std::uint64_t>(cycle))+s;
+      std::mt19937_64 rng(fine ? Key(4,physicalTile,cycle,s) : original);
+      std::normal_distribution<double> normal;
+      const double sd=sigma[s], z0=-wind/sd;
+      const double incoming=wind*Cdf(-z0)+sd*Pdf(z0);
+      std::poisson_distribution<int> arrivals(n0*incoming*side*side*dt/weight);
+      const int count=arrivals(rng);
+      for (int sample=0;sample<count;++sample) {
+        const double goal=incoming*Uniform(rng);
+        double lower=0,upper=wind+12*sd;
+        for (int k=0;k<56;++k) {
+          const double mid=.5*(lower+upper),z=(mid-wind)/sd;
+          const double cumulative=wind*(Cdf(z)-Cdf(z0))+sd*(Pdf(z0)-Pdf(z));
+          if(cumulative<goal)lower=mid; else upper=mid;
+        }
+        Vec v{-.5*(lower+upper),sd*normal(rng),sd*normal(rng)};
+        const double age=dt*Uniform(rng);
+        Vec x{4.+age*v[0],side*(tileY+Uniform(rng))+age*v[1],side*(tileZ+Uniform(rng))+age*v[2]};
+        if(x[1]<0 || x[1]>=cells[1]*h || x[2]<0 || x[2]>=cells[2]*h) {++rimExits[s];continue;}
+        auto* node=PIC::Mesh::mesh->findTreeNode(x.data());
+        // Only the source-face owner samples arrivals. Route tangential
+        // cross-block arrivals to the final owner before the next deposit.
+        Check(node,"wind fixture: failed finding arrival destination");
+        pending.push_back({x,v,weight,s,node->Thread});
+        ++inserted[s];++total;
+      }
+    }
+  });
+  Deliver();
+  return total;
+}
+
+void Observe(bool snapshot) {
+  // Use owned physical cells and actual represented weight. Archive cell
+  // counts, density, first/second velocity moments, centre B, cell-mean E,
+  // and the solver's actual direct-centre charge and div E. Cell-binned
+  // particle density is a separate measurement from centre-CIC charge.
+  if(!snapshot) return;
+  std::ofstream cellsFile("cells-"+std::to_string(cycle)+"-r"+std::to_string(PIC::ThisThread)+".tsv");
+  cellsFile << std::setprecision(17);
+  long long counts[2]{};
+  double sums[2][5]{};
+  ForOwnedCells([&](Block* b,int i,int j,int k,const Index&) {
+    double moments[2][8]{};
+    const int bin=i+blockCells[0]*(j+blockCells[1]*k);
+    for(long p=b->block->FirstCellParticleTable[bin];p!=-1;p=PB::GetNext(p)) {
+      const int s=PB::GetI(p)==species[1];
+      const double w=b->block->GetLocalParticleWeight(species[s])*PB::GetIndividualStatWeightCorrection(p);
+      const auto* v=PB::GetV(p);
+      ++counts[s]; ++moments[s][7];
+      sums[s][0]+=w; moments[s][0]+=w;
+      for (int d=0;d<3;++d) {
+        moments[s][1+d]+=w*v[d]; moments[s][4+d]+=w*v[d]*v[d];
+        sums[s][1+d]+=w*v[d]; sums[s][4]+=w*v[d]*v[d];
+      }
+    }
+    const auto* centre=Centre(b,i,j,k);
+    Vec e{};
+    for(int a=0;a<8;++a) {
+      const auto* corner=Corner(b,i+(a&1),j+(a>>1&1),k+(a>>2&1))+FS::CurrentEOffset/sizeof(double);
+      for(int d=0;d<3;++d) e[d]+=corner[d]/8;
+    }
+    const double size=Width(b);
+    const Index index{i,j,k};
+    for(int d=0;d<3;++d) cellsFile << b->xmin[d]+(index[d]+.5)*size-2. << ' ';
+    for(const auto& row:moments) for(double value:row) cellsFile << value << ' ';
+    for(int d=0;d<3;++d)cellsFile << centre[FS::CurrentBOffset/sizeof(double)+d] << ' ';
+    for(double value:e) cellsFile << value << ' ';
+    cellsFile << size << '\n';
+  });
+  cellsFile.close();
+  Check(bool(cellsFile),"wind fixture: slice record write failed");
+  long long totals[]{counts[0],counts[1],inserted[0],inserted[1],rimExits[0],rimExits[1]};
+  MPI_Allreduce(MPI_IN_PLACE,totals,6,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,sums,10,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if(!PIC::ThisThread) {
+    std::printf("LUNAR_MOMENTS %d %.15g",cycle,cycle*stepSI);
+    for(auto i:totals)std::printf(" %lld",i);
+    for(const auto& row:sums) for(double i:row)std::printf(" %.17g",i);
+    std::puts("");
+  }
+}
+}
+
+namespace BoundedWindComparison {
+
+int Run(int argc,char** argv) {
+  PIC::InitMPI();
+  Check(argc==8,"usage: --bounded-wind native|native-lab|composite-nodal|composite-nodal-lab "
+        "[mixed-]wind|cold|charge-plus|charge-minus cells steps timestep_s original|fine seed");
+  stepSI=std::stod(argv[5]);
+  const std::string selection(argv[6]);
+  Check(selection=="original" || selection=="fine","wind fixture: unknown particle population");
+  finePopulation=selection=="fine";
+  seed=std::stoull(argv[7]);
+  Check(stepSI==.1 || stepSI==.05,"wind fixture: illegal step");
+  const std::string method=argv[1],requested=argv[2];
+  mixed=requested.rfind("mixed-",0)==0;
+  const std::string which=mixed ? requested.substr(6) : requested;
+  const int n=std::stoi(argv[3]), steps=std::stoi(argv[4]);
+  signedCharge=which=="charge-plus" ? 1 : which=="charge-minus" ? -1 : 0;
+  cold=which=="cold" || signedCharge!=0;
+  const bool nativeRelative=method=="native";
+  const bool nativeLab=method=="native-lab";
+  const bool native=nativeRelative || nativeLab;
+  const bool nodalLab=method=="composite-nodal-lab";
+  Check(native || nodalLab || method=="composite-nodal","wind fixture: unknown solver method");
+  Check(!nodalLab || signedCharge==0,"wind fixture: signed-current witness requires comoving source");
+  Check((which=="wind" || (cold && steps==1)) && (n==16 || n==32 || n==64) &&
+        steps>0 && steps*stepSI<=120. && (!mixed || n==16 || n==32),
+        "wind fixture: invalid run arguments");
+  if(mixed) {
+    Check(_AMR_MESH_TYPE_==_AMR_MESH_TYPE__NON_UNIFORM_,
+          "wind fixture: fixed AMR needs the non-uniform mesh build");
+    BeforeScreenOwnership=RefineCentralPatch;
+  }
+  // With constant physical weight the injection and initialized density
+  // agree even when a coarse leaf receives eight times more samples.
+  baseCells=(finePopulation && !mixed) ? n/2 : n;
+  FS::AMRPolicies::Settings amr;
+  amr.weight=FS::AMRPolicies::Weight::Conservative;
+  FS::AMRPolicies::Configure(amr);
+  const auto partition=+[](Block* block){
+    return finePopulation && mixed && Width(block)==h ? 8. : 1.;
+  };
+  FullOrbitSparse::Initialize("rest",{n,n,n},4./n,stepSI*speedSI/lengthSI,
+      FullOrbitSparse::DiagnosticDomain::PinnedFace,
+      +[](){axis={0,1,0};b0=guide;flow={-wind,0,0};electric={0,0,wind*guide};SetFields();},
+      n0*std::pow(4./n,3)/ppc,0,partition);
+  const auto& factors=PIC::Units::Factors;
+  for(int s=0;s<2;++s) {
+    PIC::MolecularData::SetMass((s==0 ? .0625 : 1.)/factors.Si2NoM,species[s]);
+    const auto unit=FS::Units::ParticleChargeMass(species[s]);
+    Check(std::abs(unit.mGaussian-(s==0 ? .0625 : 1.))<2e-15 &&
+          std::abs(unit.qGaussian-(s==0 ? -1. : 1.))<2e-15,"wind fixture: species normalization mismatch");
+  }
+  FS::setParticle_BC=cold ? nullptr : Inflow;
+  if(nativeRelative) {
+    // The relative-current implementation needs the uniform publication.
+    // Keep that production refusal. The lab diagnostic below exercises
+    // the original native advance and its existing mixed-mesh stencils.
+    FS::BoundedFullOrbitFields::Enable();
+#if _AMR_MESH_TYPE_ == _AMR_MESH_TYPE__UNIFORM_
+    FS::ComovingCurrent::ConfigureBoundedRelative(flow.data());
+#endif
+  }
+  if(nativeLab && !mixed) FS::BoundedFullOrbitFields::Enable();
+  FS::LinearSolverSettings.Tol=1e-10;
+  FS::LinearSolverSettings.MaxIterPerCall=250;
+  FS::LinearSolverSettings.MaxRestarts=0;
+  FS::LinearSolverSettings.Preconditioner=FS::LinearSolverPreconditioner::BlockJacobiMass;
+  FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
+  PIC::Mover::RequireECSIMFullOrbitMover();
+  Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
+  if(!native) {
+    // The lab source provides a same-current comparison with the original
+    // native path on one rank. Both use exactly the same injected tuples.
+    using Source=FS::BoundedCompositeNodal::Current;
+    FS::BoundedCompositeNodal::Enable({
+        electric,Vec{0.,guide,0.},flow,nodalLab ? Source::Laboratory : Source::Comoving});
+  }
+  if(!PIC::ThisThread)
+    std::printf("LUNAR_SETUP mesh=%d h=%.17g dt_norm=%.17g dt_s=%.17g c_si=%.17g n0=%.17g q=1 mass_e=.0625 bx=0 by=%.17g ez=%.17g ppc=%d ranks=%d body=%s method=%s\n",
+      n,h,dt,stepSI,speedSI,n0,guide,electric[2],ppc,PIC::nTotalThreads,requested.c_str(),method.c_str());
+  long long localCells=0,planned=0;
+  ForOwnedCells([&](Block* block,int,int,int,const Index&){
+    ++localCells;
+    const int sub=finePopulation ? int(Width(block)/FineWidth()) : 1;
+    planned+=2LL*ppc*sub*sub*sub;
+  });
+  std::printf("LUNAR_PARTITION rank=%d cells=%lld planned_slots=%lld capacity=%ld\n",
+              PIC::ThisThread,localCells,planned,PB::GetMaxNPart());
+  Check(1.25*planned<PB::GetMaxNPart(),"wind fixture: insufficient local particle headroom");
+  if(!PIC::ThisThread)
+    std::printf("WIND_CONFIGURATION %s seed=%llu weight_f=%.17g\n",
+                selection.c_str(),seed,FineWeight());
+  Load();
+  Observe(true);
+  for(cycle=1;cycle<=steps;++cycle) {
+    PIC::TimeStep();
+    if(!PIC::ThisThread) {
+      if(native) {
+        std::printf("WIND_NATIVE_SOLVE %d %.17g %d\n",cycle,
+          FS::LinearSolverReport.RelativeResidual,FS::LinearSolverReport.nGmresIterations);
+      } else {
+        const auto& r=FS::BoundedCompositeNodal::LastStep();
+        std::printf("WIND_NODAL_SOLVE %llu %.17g %d %.17g %.17g %lld\n",
+          r.step,r.relativeResidual,r.iterations,r.fieldDefect,r.sourceDefect,r.pushed);
+        if(cold) {
+          Check(std::abs(r.omittedCurrent[0]+wind*r.representedCharge)<=2e-13L,
+                "wind fixture: signed relative-current witness");
+          Check(r.maxElectricPerturbation<1e-14 && r.maxMagneticPerturbation<1e-14,
+                "wind fixture: cold manufactured equilibrium moved");
+        }
+      }
+    }
+    Observe(cycle==steps);
+  }
+  MPI_Finalize();
+  return 0;
+}
+}

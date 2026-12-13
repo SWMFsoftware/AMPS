@@ -1,0 +1,647 @@
+#include "bounded_composite_nodal.h"
+
+#include "pic.h"
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal {
+
+namespace {
+StepReport report;
+}
+
+const StepReport& LastStep() {return report;}
+}
+
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && _MESH_DIMENSION_ == 3
+#include "composite_nodal.h"
+#include "compatible_field_gather.h"
+#include "compatible_field_krylov.h"
+#include "gauss_correction.h"
+#include "linked_particle_fields.h"
+#include "magnetic_diffusion.h"
+#include "particle_units.h"
+#include "particle_weight_transport.h"
+#include "spatial_filter.h"
+#include "standalone_restart.h"
+
+#include <memory>
+#include <tuple>
+#include <unordered_map>
+
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal {
+namespace {
+namespace N=CompositeNodal;
+namespace K=LinkedCochainCrossing;
+namespace C=LinkedCochainAMR;
+namespace V=C::LinkedVacuum;
+namespace P=LinkedCochainParticleWork;
+namespace PB=PIC::ParticleBuffer;
+using Vec=N::Vector;
+using Index=N::Point;
+using Block=ParticleWeightTransport::Block;
+using N::Values;
+using Tensor=std::array<Vec,3>;
+constexpr double fourPi=4.*3.141592653589793238462643383279502884;
+constexpr double certificate=1.e-10;
+constexpr Index cells{_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
+
+void Check(bool ok,const char* message) {
+  if(!ok) exit(__LINE__,__FILE__,message);
+}
+
+template<class Fn>
+void EachCell(Fn callback) {
+  for(unsigned b=0;b<DomainBlockDecomposition::nLocalBlocks;++b) {
+    auto* leaf=DomainBlockDecomposition::BlockTable[b];
+    if(!leaf->block || leaf->Thread!=ThisThread || leaf->IsGhostNodeFlag ||
+       !leaf->IsUsedInCalculationFlag) continue;
+    for(int k=0;k<cells[2];++k) for(int j=0;j<cells[1];++j) for(int i=0;i<cells[0];++i)
+      callback(leaf,i,j,k,Index{i,j,k});
+  }
+}
+
+double* Corner(Block* b,int i,int j,int k) {
+  return reinterpret_cast<double*>(b->block->GetCornerNode(_getCornerNodeLocalNumber(i,j,k))
+      ->GetAssociatedDataBufferPointer()+CPLR::DATAFILE::Offset::ElectricField.RelativeOffset);
+}
+
+double* Centre(Block* b,int i,int j,int k) {
+  return reinterpret_cast<double*>(b->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k))
+      ->GetAssociatedDataBufferPointer()+CPLR::DATAFILE::Offset::MagneticField.RelativeOffset);
+}
+
+void CheckInitialField(const double* values,const Vec& expected) {
+  for(int d=0;d<3;++d)
+    Check(std::isfinite(values[d]) && std::abs(values[d]-expected[d])<=
+          8.*std::numeric_limits<double>::epsilon()*std::max(std::abs(expected[d]),1.),
+          "ECSIM_COMPOSITE_NODAL_REQUIRES_UNIFORM_INITIAL_FIELDS");
+}
+
+struct Cell {
+  Block* block;
+  Index index;
+  int bin;
+  std::size_t leaf;
+  std::array<Tensor,36> response;
+};
+
+struct Particle {
+  Vec position, b, midpointE, drift, motional;
+  bool sampled=false;
+};
+
+using Catalogue=std::vector<N::Leaf>;
+
+
+// AMPS replicates the physical octree topology. Enumerate geometry on every
+// rank and use the owner lists separately for particle work. Integer keys
+// translate the physical origin away before mapping to the finest spacing.
+struct Geometry {
+  Vec origin{};
+  Catalogue leaves;
+  double tick=std::numeric_limits<double>::infinity();
+  int wallTick=0,coarseWidth=0;
+
+  int Tick(double x) const {
+    const double q=x/tick;
+    Check(std::isfinite(q) && std::abs(q)<std::numeric_limits<int>::max(),
+          "ECSIM_COMPOSITE_NODAL_TICK_OVERFLOW");
+    const int key=std::lround(q);
+    Check(std::abs(q-key)<=8.*std::numeric_limits<double>::epsilon()*std::max(std::abs(q),1.),
+          "ECSIM_COMPOSITE_NODAL_OFF_LATTICE");
+    return key;
+  }
+
+  Index Key(const Block* b,const Index& idx,double width) const {
+    Index key{};
+    for(int d=0;d<3;++d) key[d]=Tick(b->xmin[d]-origin[d])+idx[d]*Tick(width);
+    return key;
+  }
+
+  Geometry() {
+    const auto* root=Mesh::mesh->rootTree;
+    std::copy_n(root->xmin,3,origin.begin());
+    const auto physical=[](const Block* b){return b->IsUsedInCalculationFlag && !b->IsGhostNodeFlag;};
+    for(auto* b=Mesh::mesh->BranchBottomNodeList;b;b=b->nextBranchBottomNode) {
+      if(!physical(b)) continue;
+      const double width=(b->xmax[0]-b->xmin[0])/cells[0];
+      Check(std::isfinite(width) && width>0.,"ECSIM_COMPOSITE_NODAL_INVALID_LEAF");
+      tick=std::min(tick,width);
+    }
+    Check(std::isfinite(tick),"ECSIM_COMPOSITE_NODAL_EMPTY_MESH");
+    wallTick=Tick(root->xmax[0]-origin[0]);
+    for(int d=1;d<3;++d)
+      Check(Tick(root->xmax[d]-origin[d])==wallTick,"ECSIM_COMPOSITE_NODAL_REQUIRES_CUBE");
+    long double volume=0.;
+    for(auto* b=Mesh::mesh->BranchBottomNodeList;b;b=b->nextBranchBottomNode) {
+      if(!physical(b)) continue;
+      const double width=(b->xmax[0]-b->xmin[0])/cells[0];
+      const int size=Tick(width);
+      coarseWidth=std::max(coarseWidth,size);
+      Check(size==1 || size==2,"ECSIM_COMPOSITE_NODAL_REQUIRES_TWO_LEVELS");
+      for(int d=1;d<3;++d)
+        Check(Tick((b->xmax[d]-b->xmin[d])/cells[d])==size,
+              "ECSIM_COMPOSITE_NODAL_REQUIRES_CUBIC_CELLS");
+      for(int k=0;k<cells[2];++k) for(int j=0;j<cells[1];++j) for(int i=0;i<cells[0];++i) {
+        const auto key=Key(b,{i,j,k},width);
+        for(int d=0;d<3;++d)
+          Check(key[d]>=0 && key[d]<=wallTick-size,"ECSIM_COMPOSITE_NODAL_LEAF_OUTSIDE_DOMAIN");
+        leaves.push_back({key,size});
+        volume+=size*size*size;
+      }
+    }
+    Check(volume==static_cast<long double>(wallTick)*wallTick*wallTick,
+          "ECSIM_COMPOSITE_NODAL_DOMAIN_COVERAGE");
+    std::sort(leaves.begin(),leaves.end(),[](const auto& a,const auto& b) {
+      return std::tie(a.lower[2],a.lower[1],a.lower[0])<
+             std::tie(b.lower[2],b.lower[1],b.lower[0]);
+    });
+  }
+};
+
+#include "composite_nodal_drift.h"
+
+class Advance {
+  const Settings settings;
+  const Vec origin;
+  Catalogue leaves;
+  N::Operator mesh;
+  std::vector<Cell> owned;
+  std::vector<std::size_t> free;
+  std::vector<Particle> samples;
+  std::unordered_map<long,std::size_t> sampleById;
+  Values e,b,mid,rootVolume;
+  const decltype(Mesh::mesh) tree=Mesh::mesh;
+  const unsigned long generation=tree->nMeshModificationCounter;
+  const double dt=dtTotal;
+  const double half=.5*dt;
+  const int wallTick;
+  const double tick;
+  std::unique_ptr<BoundedComoving> comoving;
+  // Step-integrated works and signed charge witness. WorkScalar uses
+  // laboratory velocities and the total electric field supplied to the mover.
+  enum WorkTerm { PerturbationRelative, LaboratoryWork, ShiftWork, ShiftX, ShiftY, ShiftZ, Charge, Count };
+  std::array<long double,Count> currentAudit{};
+  double sourceError=0.;
+  long long dispatched=0;
+  double fieldDefect=0.,maxE=0.,maxB=0.;
+  int solveColumns=0;
+  double relative=0.;
+
+  Vec LocalPosition(const Vec& world) const {
+    return {world[0]-origin[0],world[1]-origin[1],world[2]-origin[2]};
+  }
+
+  // All ranks hold the same geometry and field vectors. K and j0, in
+  // contrast, use only locally owned markers before the dual sums. There
+  // is one global electric system. Each leaf gets a single old B value.
+  void Sum(Values& v) const {
+    Check(v.size()<=static_cast<std::size_t>(std::numeric_limits<int>::max()),
+          "ECSIM_COMPOSITE_NODAL_MPI_COUNT_OVERFLOW");
+    MPI_Allreduce(MPI_IN_PLACE,v.data(),int(v.size()),MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  }
+
+  Values Restrict(const Values& full,bool scaled=false) const {
+    Values result(free.size());
+    for(std::size_t i=0;i<free.size();++i)
+      result[i]=scaled ? full[free[i]]/rootVolume[i] : full[free[i]];
+    return result;
+  }
+
+  Values Expand(const Values& value) const {
+    Values full(e.size());
+    for(std::size_t i=0;i<free.size();++i) full[free[i]]=value[i]/rootVolume[i];
+    return full;
+  }
+
+  Values Mass(Values value) const {
+    for(std::size_t i=0;i<value.size();++i) value[i]*=mesh.volume[i];
+    return value;
+  }
+
+  void PrepareDrift(const Values& nodalB) {
+    comoving->Begin();
+    for(const auto& cell:owned) {
+      const auto& leaf=leaves[cell.leaf];
+      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+        Vec x{},v{};
+        PB::GetX(x.data(),p);
+        PB::GetV(v.data(),p);
+        const int spec=PB::GetI(p);
+        const double mass=Units::ParticleChargeMass(spec).mGaussian*
+            cell.block->block->GetLocalParticleWeight(spec)*PB::GetIndividualStatWeightCorrection(p);
+        for(const auto& [node,shape]:mesh.Shape(cell.leaf,leaf,LocalPosition(x))) comoving->Add(node,mass*shape,v);
+      }
+    }
+    comoving->Finish(nodalB);
+  }
+
+  void Deposit(Values& current) {
+    // Deposition at the same stored position and old B that the production
+    // mover will use. With a=dt*q/(2*m) and R=(I-a (· × B_old))^{-1},
+    // J(E_0+e_m) = sum H^T qW R(v + a H E_0) + K e_m,
+    // K = sum H^T qW a R H. H is trilinear CIC composed with the
+    // hanging-node trace. The motional field is a constant lift E_0.
+    // A magnetic guide is added only to the force. Its background wall
+    // contribution is prescribed, so Ampère advances the perturbations.
+    auto nodalB=mesh.MagneticNodes(b);
+    for(std::size_t i=0;i<nodalB.size();++i) nodalB[i]+=settings.magnetic[i%3];
+    if(comoving) PrepareDrift(nodalB);
+    samples.clear();
+    sampleById.clear();
+    dispatched=0;
+    for(auto& cell:owned) {
+      cell.response={};
+      const auto& leaf=leaves[cell.leaf];
+      const auto& corners=mesh.CornerTrace(cell.leaf);
+      std::array<Vec,8> vertexB{},vertexDrift{},vertexMotional{},j{};
+      for(unsigned c=0;c<8;++c)
+        vertexB[c]=N::Operator::Gather(corners[c],nodalB);
+      if(comoving) for(unsigned c=0;c<8;++c) {
+        vertexDrift[c]=N::Operator::Gather(corners[c],comoving->velocity);
+        vertexMotional[c]=N::Operator::Gather(corners[c],comoving->motional);
+      }
+      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+        auto& sample=samples.emplace_back();
+        Check(sampleById.emplace(p,samples.size()-1).second,"nodal wind: duplicate launched particle");
+        PB::GetX(sample.position.data(),p);
+        Vec v{},relative{};
+        const auto local=LocalPosition(sample.position);
+        PB::GetV(v.data(),p);
+        for(int d=0;d<3;++d) {
+          relative[d]=(local[d]/tick-leaf.lower[d])/leaf.width;
+          Check(relative[d]>=-1e-12 && relative[d]<=1.+1e-12,"nodal wind: particle not in owner leaf");
+        }
+        std::array<double,8> shape{};
+        for(unsigned c=0;c<8;++c) {
+          shape[c]=N::CIC(relative,c);
+          for(int d=0;d<3;++d) {
+            sample.b[d]+=shape[c]*vertexB[c][d];
+            if(comoving) {
+              sample.drift[d]+=shape[c]*vertexDrift[c][d];
+              sample.motional[d]+=shape[c]*vertexMotional[c][d];
+            }
+          }
+        }
+        const int spec=PB::GetI(p);
+        const auto units=Units::ParticleChargeMass(spec);
+        const double w=cell.block->block->GetLocalParticleWeight(spec)*
+                       PB::GetIndividualStatWeightCorrection(p);
+        Check(std::isfinite(w) && w>0. && std::isfinite(units.qGaussian) &&
+              std::isfinite(units.mGaussian) && units.mGaussian>0.,
+              "ECSIM_COMPOSITE_NODAL_INVALID_PARTICLE");
+        const double a=half*units.qGaussian/units.mGaussian;
+        const double qw=units.qGaussian*w;
+        Vec t=sample.b;
+        for(int d=0;d<3;++d) {
+          t[d]*=a;
+          v[d]+=a*settings.electric[d];
+          // Grid current is relative to the inferred flow. Because the
+          // linear unknown is e=E-E_reference, the affine source is
+          // H^T qW R[v-HU+a H(E_reference-E_motional)]. This retains
+          // the same K and field operator. No bulk-advection current
+          // has been restored in this comparison arm.
+          if(comoving) v[d]-=sample.drift[d]+a*sample.motional[d];
+        }
+        const Vec source=P::Rotate(v,t);
+        Tensor response{};
+        for(int d=0;d<3;++d) {
+          Vec basis{};
+          basis[d]=qw*a;
+          response[d]=P::Rotate(basis,t);
+        }
+        // For each leaf, cache its 36 unordered shape products times
+        // the full 3-by-3 (generally nonsymmetric) rotation tensor.
+        // The factor H_a H_b is symmetric in the two corner numbers,
+        // while no symmetry is assumed between Cartesian components.
+        unsigned pair=0;
+        for(unsigned i=0;i<8;++i) {
+          for(int d=0;d<3;++d) j[i][d]+=shape[i]*qw*source[d];
+          for(unsigned k=0;k<=i;++k) {
+            const double shapeProduct=shape[i]*shape[k];
+            auto& block=cell.response[pair++];
+            for(int col=0;col<3;++col)
+              for(int row=0;row<3;++row) block[col][row]+=shapeProduct*response[col][row];
+          }
+        }
+      }
+      for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],j[c],1.,current);
+    }
+    Sum(current);
+  }
+
+  Values Response(const Values& v) const {
+    Values result(e.size());
+    for(const auto& cell:owned) {
+      const auto& corners=mesh.CornerTrace(cell.leaf);
+      std::array<Vec,8> field{},out{};
+      for(unsigned i=0;i<8;++i) field[i]=N::Operator::Gather(corners[i],v);
+      unsigned pair=0;
+      for(unsigned i=0;i<8;++i) {
+        for(unsigned j=0;j<=i;++j) {
+          const auto& a=cell.response[pair++];
+          for(int col=0;col<3;++col)
+            for(int row=0;row<3;++row) out[i][row]+=a[col][row]*field[j][col];
+          if(i!=j)
+            for(int col=0;col<3;++col)
+              for(int row=0;row<3;++row) out[j][row]+=a[col][row]*field[i][col];
+        }
+      }
+      for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],out[c],1.,result);
+    }
+    Sum(result);
+    return result;
+  }
+
+  long double FieldEnergyChange(const Values& en,const Values& bn) const {
+    long double change=0;
+    for(std::size_t i=0;i<e.size();++i)
+      change+=static_cast<long double>(en[i]-e[i])*mesh.volume[i]*(en[i]+e[i]);
+    for(std::size_t i=0;i<b.size();++i)
+      change+=static_cast<long double>(bn[i]-b[i])*mesh.CellVolume(i/3)*(bn[i]+b[i]);
+    return change/(2*fourPi);
+  }
+
+  void SetMoverFields() {
+    // Re-gather with precisely the original H used by the mass matrix.
+    // Cache only the resulting force and old magnetic field across the
+    // push. Particle slot IDs may be reused by the inlet after exchange.
+    currentAudit={};
+    for(const auto& cell:owned)
+      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+        auto& sample=samples[sampleById.at(p)];
+        sample.midpointE=N::Operator::Gather(mesh.Shape(cell.leaf,leaves[cell.leaf],LocalPosition(sample.position)),mid);
+        const auto perturbation=sample.midpointE;
+        for(int d=0;d<3;++d) sample.midpointE[d]+=settings.electric[d];
+        if(comoving) {
+          // The actual mover still uses total E. Check the independently
+          // sampled current against the solve's cached transpose action.
+          // At each marker J_lab-J_rel has velocity factor
+          // R[H U + a H E_motional]. It equals H U for uniform U and B.
+          const int spec=PB::GetI(p);
+          const auto unit=Units::ParticleChargeMass(spec);
+          const double a=half*unit.qGaussian/unit.mGaussian;
+          const double qw=unit.qGaussian*cell.block->block->GetLocalParticleWeight(spec)*
+                          PB::GetIndividualStatWeightCorrection(p);
+          Vec v{},shift=sample.drift,t=sample.b;
+          PB::GetV(v.data(),p);
+          for(int d=0;d<3;++d) {
+            v[d]+=a*sample.midpointE[d];
+            shift[d]+=a*sample.motional[d];
+            t[d]*=a;
+          }
+          const auto lab=P::Rotate(v,t),gap=P::Rotate(shift,t);
+          Vec rel{};
+          for(int d=0;d<3;++d) rel[d]=lab[d]-gap[d];
+          currentAudit[PerturbationRelative]+=dt*qw*P::Inner(perturbation,rel);
+          currentAudit[LaboratoryWork]+=dt*qw*P::Inner(sample.midpointE,lab);
+          currentAudit[ShiftWork]+=dt*qw*P::Inner(sample.midpointE,gap);
+          for(int d=0;d<3;++d) currentAudit[ShiftX+d]+=qw*gap[d];
+          currentAudit[Charge]+=qw;
+        }
+      }
+    if(comoving) MPI_Allreduce(MPI_IN_PLACE,currentAudit.data(),Count,MPI_LONG_DOUBLE,MPI_SUM,
+                              MPI_GLOBAL_COMMUNICATOR);
+  }
+
+  void Publish() const {
+    // These copies are for the common observer only. The field operator
+    // and the push consume the original nodal state and transpose trace.
+    // Constrained corners on an AMR face are reconstructed for every
+    // owning leaf, including the upper corner of the physical boundary.
+    for(const auto& cell:owned) {
+      const auto [i,j,k]=cell.index;
+      auto* center=Centre(cell.block,i,j,k);
+      const auto currentB=CurrentBOffset/sizeof(double), previousB=PrevBOffset/sizeof(double);
+      for(int d=0;d<3;++d) {
+        center[previousB+d]=center[currentB+d];
+        center[currentB+d]=b[3*cell.leaf+d]+settings.magnetic[d];
+      }
+      const auto& corners=mesh.CornerTrace(cell.leaf);
+      for(unsigned c=0;c<8;++c) {
+        auto* corner=Corner(cell.block,i+(c&1),j+(c>>1&1),k+(c>>2&1));
+        const auto end=N::Operator::Gather(corners[c],e),halfField=N::Operator::Gather(corners[c],mid);
+        for(int d=0;d<3;++d) {
+          corner[CurrentEOffset/sizeof(double)+d]=settings.electric[d]+end[d];
+          corner[OffsetE_HalfTimeStep/sizeof(double)+d]=settings.electric[d]+halfField[d];
+        }
+      }
+    }
+  }
+
+public:
+  Advance(const Settings& config,Geometry geometry)
+      :settings(config),origin(geometry.origin),leaves(std::move(geometry.leaves)),
+       mesh(leaves,geometry.tick,geometry.coarseWidth),e(mesh.volume.size()),
+       b(3*leaves.size()),mid(e.size()),wallTick(geometry.wallTick),tick(geometry.tick) {
+    std::map<Index,std::size_t> id;
+    for(std::size_t l=0;l<leaves.size();++l) id.emplace(leaves[l].lower,l);
+    Values coverage(leaves.size());
+    EachCell([&](Block* block,int i,int j,int k,const Index&) {
+      const double size=(block->xmax[0]-block->xmin[0])/cells[0];
+      const auto p=geometry.Key(block,{i,j,k},size);
+      const auto leaf=id.at(p);
+      Check(leaves[leaf].width*tick==size,"nodal wind: distinct owner and catalogue leaf widths");
+      const int bin=i+cells[0]*(j+cells[1]*k);
+      const double* magnetic=Centre(block,i,j,k);
+      for(int offset:{CurrentBOffset,PrevBOffset})
+        CheckInitialField(magnetic+offset/sizeof(double),settings.magnetic);
+      for(unsigned c=0;c<8;++c) {
+        const double* electric=Corner(block,i+(c&1),j+(c>>1&1),k+(c>>2&1));
+        for(int offset:{CurrentEOffset,OffsetE_HalfTimeStep})
+          CheckInitialField(electric+offset/sizeof(double),settings.electric);
+      }
+      owned.push_back({block,{i,j,k},bin,leaf,{}});
+      coverage[leaf]++;
+    });
+    Sum(coverage);
+    Check(std::all_of(coverage.begin(),coverage.end(),[](double n){return n==1.;}),
+          "nodal wind: mesh ownership is incomplete or duplicated");
+    if(settings.current==Current::Comoving)
+      comoving=std::make_unique<BoundedComoving>(mesh,leaves,wallTick,
+                                                geometry.coarseWidth==2,settings.exteriorDrift);
+    for(std::size_t n=0;n<mesh.nodes.size();++n) {
+      // Freeze all three electric components, matching the intended
+      // fixed background outer E of the stock uniform companion.
+      const auto& at=mesh.nodes[n];
+      if(std::any_of(at.begin(),at.end(),[&](int x){return x==0 || x==wallTick;})) continue;
+      for(int d=0;d<3;++d) {
+        free.push_back(3*n+d);
+        rootVolume.push_back(std::sqrt(mesh.volume[3*n+d]));
+      }
+    }
+    if(!ThisThread)
+      std::printf("ECSIM_COMPOSITE_NODAL_V1 leaves=%zu masters=%zu unknowns=%zu width_ratio=%d current=%s\n",
+                  leaves.size(),mesh.nodes.size(),free.size(),geometry.coarseWidth,
+                  settings.current==Current::Comoving ? "comoving" : "laboratory");
+  }
+
+  void Step() {
+    // Refuse a changed topology or owner list on every rank before any
+    // deposition or reduction. The cached volume and trace belong to
+    // this hierarchy and cannot be used to remap old fields.
+    int changed=tree!=Mesh::mesh || generation!=Mesh::mesh->nMeshModificationCounter ||
+                dt!=dtTotal;
+    if(!changed) for(const auto& cell:owned)
+      if(cell.block->Thread!=ThisThread || !cell.block->block) changed=1;
+    MPI_Allreduce(MPI_IN_PLACE,&changed,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    Check(!changed,"ECSIM_COMPOSITE_NODAL_FIXED_LAYOUT_CHANGED");
+    Values j0(e.size());
+    Deposit(j0);
+    // Eliminate b_m=b^n-s L e_m from integrated Ampère, using s=dt/2
+    // and c=1 in Gaussian NORM:
+    // (D + s² L^T V_B L + 4πs K) e_m =
+    //     D e^n + s L^T V_B b^n - 4πs j0.
+    // Fixed wall perturbations are zero at n, midpoint and n+1. Expand
+    // inserts these zeros before applying the operator. Restrict excludes
+    // the corresponding test rows. No constraint modifies an interior row.
+    // For y = D^(1/2) e_m, minimize ||D^(-1/2)r||_2 on the free rows.
+    // Faraday uses exactly the L in this Schur product. For free-row
+    // r=A e_m-f the work defect predicted by the algebra is 2 e_m^T r/4π.
+    const auto f=V::Axpy(V::Axpy(Mass(e),half,mesh.CurlTranspose(b)),-fourPi*half,j0);
+    const auto scaledRhs=Restrict(f,true);
+    const auto apply=[&](const Values& u) {
+      return V::Axpy(V::Axpy(Mass(u),half*half,mesh.CurlTranspose(mesh.Curl(u))),fourPi*half,Response(u));
+    };
+    const auto action=[&](const Values& y){return Restrict(apply(Expand(y)),true);};
+    Values guess=Restrict(e);
+    for(std::size_t i=0;i<guess.size();++i) guess[i]*=rootVolume[i];
+    const auto solution=K::Solve(action,scaledRhs,std::move(guess),60,250,.9*certificate,
+        [&](const Values& y){return C::Diff(scaledRhs,action(y));},[](Values r){return r;});
+    mid=Expand(solution.midpoint);
+    const auto applied=apply(mid),residual=C::Diff(applied,f),sr=Restrict(residual,true);
+    const double rhsNorm=K::Norm(scaledRhs);
+    relative=rhsNorm>0 ? K::Norm(sr)/rhsNorm : K::Norm(sr);
+    Check(std::isfinite(relative) && relative<=certificate,"nodal wind: scaled physical residual failed");
+    solveColumns=solution.iterations;
+    auto en=V::Axpy(C::Diff(mid,e),1.,mid);
+    auto bn=V::Axpy(b,-dt,mesh.Curl(mid));
+    const auto jmid=V::Axpy(std::move(j0),1.,Response(mid));
+    const double work=dt*C::Dot(mid,jmid), residualWork=2*C::Dot(mid,residual)/fourPi;
+    const long double dField=FieldEnergyChange(en,bn);
+    const double background=std::pow(tick*wallTick,3)*
+        (P::Inner(settings.electric,settings.electric)+P::Inner(settings.magnetic,settings.magnetic))/(2*fourPi);
+    const long double scale=std::max<long double>({background,std::abs(dField),
+                                                  std::abs(work),1.e-300L});
+    fieldDefect=static_cast<double>(dField+work-residualWork)/scale;
+    Check(std::isfinite(fieldDefect) && std::abs(fieldDefect)<=2e-11,
+          "nodal wind: perturbation Maxwell work balance failed");
+    e=std::move(en); b=std::move(bn);
+    maxE=0.; maxB=0.;
+    for(double value:e) maxE=std::max(maxE,std::abs(value));
+    for(double value:b) maxB=std::max(maxB,std::abs(value));
+    SetMoverFields();
+    if(comoving) {
+      sourceError=static_cast<double>(currentAudit[PerturbationRelative]-work)/scale;
+      Check(std::isfinite(sourceError) && std::abs(sourceError)<=2e-11,
+            "relative current: mover samples disagree with the field-visible work");
+    }
+    Publish();
+  }
+
+  void Sample(long slot,const double* x,double* electricOut,double* magneticOut) {
+    auto& sample=samples[sampleById.at(slot)];
+    Check(!sample.sampled && std::equal(sample.position.begin(),sample.position.end(),x),
+          "nodal wind: repeated or stale midpoint particle sample");
+    sample.sampled=true;
+    ++dispatched;
+    std::copy(sample.midpointE.begin(),sample.midpointE.end(),electricOut);
+    std::copy(sample.b.begin(),sample.b.end(),magneticOut);
+  }
+
+  void Finish() const {
+    Check(dispatched==static_cast<long long>(samples.size()),
+          "ECSIM_COMPOSITE_NODAL_MOVER_COUNT_MISMATCH");
+    long long count=dispatched;
+    MPI_Allreduce(MPI_IN_PLACE,&count,1,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    ++report.step;
+    report.pushed=count;
+    report.iterations=solveColumns;
+    report.relativeResidual=relative;
+    report.fieldDefect=fieldDefect;
+    report.sourceDefect=sourceError;
+    report.maxElectricPerturbation=maxE;
+    report.maxMagneticPerturbation=maxB;
+    report.laboratoryWork=currentAudit[LaboratoryWork];
+    report.omittedWork=currentAudit[ShiftWork];
+    for(int d=0;d<3;++d) report.omittedCurrent[d]=currentAudit[ShiftX+d];
+    report.representedCharge=currentAudit[Charge];
+  }
+};
+
+std::unique_ptr<Advance> state;
+
+void Sample(long p,const double* x,double* electric,double* magnetic) {
+  state->Sample(p,x,electric,magnetic);
+}
+
+void Step() {
+  state->Step();
+  Mover::LinkedParticleFields::sample=Sample;
+}
+
+void Finish() {state->Finish();}
+}
+
+void Enable(const Settings& settings) {
+  Check(!state && !LinkedAdvance::step && !LinkedAdvance::afterExchange &&
+        !Mover::LinkedParticleFields::sample,"ECSIM_COMPOSITE_NODAL_ADVANCE_ALREADY_SELECTED");
+  Check(_PIC_FIELD_SOLVER_MODE_==_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ &&
+        _PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_ &&
+        _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_ &&
+        _PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__OFF_ &&
+        _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_OFF_ &&
+        _CUDA_MODE_==_OFF_ && nTotalThreadsOpenMP==1 &&
+        _SIMULATION_TIME_STEP_MODE_==_SINGLE_GLOBAL_TIME_STEP_ &&
+        _PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_,
+        "ECSIM_COMPOSITE_NODAL_REQUIRES_BOUNDED_SCALAR_NORM_FULL_ORBIT");
+  Check(theta==.5 && LightSpeed==1. && E_conv==1. && B_conv==1. && length_conv==1. &&
+        std::isfinite(dtTotal) && dtTotal>0.,
+        "ECSIM_COMPOSITE_NODAL_REQUIRES_NORM_MIDPOINT");
+  for(int sp=0;sp<nTotalSpecies;++sp) {
+    // In single-global-step builds only slot zero is initialized. This
+    // accessor resolves the same mode as cDataBlockAMR::GetLocalTimeStep
+    // in the mover, including when sp is an ion in a two-species build.
+    Check(ParticleWeightTimeStep::GetGlobalTimeStep(sp)==dtTotal,
+          "ECSIM_COMPOSITE_NODAL_REQUIRES_GLOBAL_DT");
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+    Check(!GYROKINETIC::IsGuidingCenterSpecies(sp),"ECSIM_COMPOSITE_NODAL_REQUIRES_FULL_ORBIT_SPECIES");
+#endif
+  }
+  Check(!DoDivECorrection && corrCoeff==0. && !GaussCorrection::Enabled() &&
+        !MagneticDiffusion::Enabled() &&
+        StandaloneRestart::phase==StandaloneRestart::Phase::Fresh &&
+        !setB_center_BC && !setB_corner_BC && !setE_curr_BC && !setE_half_BC,
+        "ECSIM_COMPOSITE_NODAL_UNSUPPORTED_EVOLUTION_OR_BOUNDARY_CALLBACK");
+#if _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
+  Check(!SpatialFilter::IsEnabled(),"ECSIM_COMPOSITE_NODAL_UNSUPPORTED_NATIVE_FILTER");
+#endif
+#if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
+  Check(Mesh::mesh->InternalBoundaryList.empty(),"ECSIM_COMPOSITE_NODAL_BODY_UNSUPPORTED");
+#endif
+#if _AMR__CUT_CELL__MODE_ == _AMR__CUT_CELL__MODE__ON_
+  Check(CutCell::nBoundaryTriangleFaces==0,"ECSIM_COMPOSITE_NODAL_CUT_CELL_UNSUPPORTED");
+#endif
+  Mover::RequireECSIMFullOrbitMover();
+  // Settings values and physical geometry are fixed for the lifetime of
+  // this advance. Check all ranks choose the same field and inflow lifts.
+  std::array<double,10> selection{settings.electric[0],settings.electric[1],settings.electric[2],
+      settings.magnetic[0],settings.magnetic[1],settings.magnetic[2],settings.exteriorDrift[0],
+      settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current)};
+  auto master=selection;
+  MPI_Bcast(master.data(),master.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+  Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&
+        (settings.current==Current::Laboratory || settings.current==Current::Comoving),
+        "ECSIM_COMPOSITE_NODAL_INVALID_OR_INCONSISTENT_SETTINGS");
+  Geometry geometry;
+  if(geometry.coarseWidth>1)
+    Check(ParticleWeightTransport::Enabled(),"ECSIM_COMPOSITE_NODAL_REQUIRES_CONSERVATIVE_WEIGHTS");
+  state=std::make_unique<Advance>(settings,std::move(geometry));
+  LinkedAdvance::step=Step;
+  LinkedAdvance::afterExchange=Finish;
+}
+}
+#else
+void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::Enable(const Settings&) {
+  exit(__LINE__,__FILE__,"ECSIM_COMPOSITE_NODAL_REQUIRES_AMPS_LINKED_COCHAIN_PUSH_3D");
+}
+#endif

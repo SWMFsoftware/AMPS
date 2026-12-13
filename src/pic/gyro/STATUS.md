@@ -105,10 +105,31 @@ slab observer reduces the fine-side ion cooling gap from 8.51 to
 2.48 percentage points at half step. An AMPS test-only level-local
 magnetic gather changes the 1 s RMS by less than 1%. The external
 curl-interface treatment with a limited jump reduces its 5 s RMS
-by 12.6%, with little peak reduction and more electron cooling.
-The proposed AMPS midpoint EMF carries separate field and thermal
-gates before any release.
+by 12.6%. It also damps the patch core by 14.3% and the far coarse
+region by 16.9%, while electron cooling increases. The archived
+particle census in both composite runs shows about one coarse-weight
+marker per fine inflow cell and 7.1 markers per patch-core cell.
+The inflow RMS is about 2.2 times the core RMS and rises as the
+coarse-weight front arrives. The 5 s records cover only 0.44 code
+lengths of advection into the two-code-length patch.
+
+The revised wind proposal starts with the unsplit baseline and a
+matched mixed/64³ uniform pair using identical independent fine-weight
+draws. The +x face is primary. Scoring follows replacement by
+injected plasma, nominally 33.96 s to the far patch face. Only a
+resolved excess in that pair can open field work. The existing
+front/wave gates apply before a wind trial with diffusion.
+
+The second review's ballistic replay gives 13.3–14.5 pre-split
+markers per inflow cell from only 1.56–1.66 parent draws. Splitting
+copies velocity and keeps the children in the same fine subcell at
+creation. Its short library check follows the randomized coarse-weight
+launch control. The archived driver needs mesh, duration, partition,
+buffer and sampling changes before the matched runs. The linked
+population comparison and conditional field tests remain planned.
 [Attribution evidence](../../../test_output/gc_pic/lunar-amr-interface-attribution.ZXYSi5xW/REPORT.md) ·
+[Independent review](../../../test_output/gc_pic/composite-interface-proposal-review.20261212T1928Z/REPORT.md) ·
+[Split geometry and solver review](../../../test_output/gc_pic/composite-interface-proposal-review2.20261212T2139Z/REPORT.md) ·
 [AMR interface improvement proposal](../ecsim/COMPOSITE_NODAL_AMR_INTERFACE_IMPROVEMENT_PROPOSAL.md)
 
 ## Selectable sphere geometry · 11 December 2026
