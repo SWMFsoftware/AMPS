@@ -2736,3 +2736,28 @@ magnetic amplitude differed from native by +12.42% for edge/face and
 verification scope are in
 [the campaign](../../../test_output/gc_pic/periodic-ecsim.d5Fp9aWu/README.md).
 [Algorithms and numerics](../ecsim/README.md#native-edgeface-and-composite-nodal-field-advances)
+
+### Native bounded fixed-AMR guard and wind replay · 12 December 2026
+
+The native standalone full-orbit guard rejects mixed leaf contacts on
+one, two and four ranks before legacy deposition or matrix assembly.
+Eight linked checks passed, including both equal-level build controls
+and three injected MPI moment route faults. Composite nodal passed the cold and
+both signed-current controls on the four-rank fixed patch.
+
+Four-rank 50-step replays gave mixed-case inflow magnetic RMS values of
+1.1550 and 0.3626 nT with original and independent fine-weight loading
+for composite nodal. The external results were 1.1382 and 0.3403 nT.
+On the uniform fine control, native bounded relative, composite nodal
+and the external solve gave 0.3609, 0.3721 and 0.3702 nT. The matched
+native mixed arms remain SKIPPED. A separate uniform laboratory test
+found the native walls already hold E fixed. A matched magnetic gather
+recovers about 99% of the wind-speed gap. Matching the Faraday update
+on the outermost physical cells in the private control reduces the
+first-step wall B difference from 0.348 nT to `5.20e-11 nT` and
+brings both species' final speeds within `6e-8 km/s` of composite nodal.
+
+A distributed filter prototype passed six MPI replays and detected both
+planted faults. The production schedules, formal common-state bounds
+and periodic N/A evidence are still open. The native constrained mode
+remains an architecture decision. [Evidence and reproduction](../../../test_output/gc_pic/native-amr-closure.7dHMDrH0/REPORT.md)

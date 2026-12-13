@@ -1013,6 +1013,10 @@ void PIC::Parallel::ProcessCenterBlockBoundaryNodes_new() {
 //-------------------------------------
 
 void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
+  ProcessBlockBoundaryNodes(mgr,false);
+}
+
+void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr,bool checkUniformRouting) {
 
   /*
     1. The algorithm:
@@ -1289,7 +1293,8 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
   //----------lambda end---------------------------------------------
 
 
-  std::map<int, int> mapProc2BufferSize; 
+  std::map<int, long long> mapProc2BufferSize;
+  int invalidRoute=0;
   cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node, *neibNode;
   
   //---- count send/recv buffer size ------------------
@@ -1307,15 +1312,59 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
 		const int nZeros = 3 - fabs(iNeib) - fabs(jNeib) - fabs(kNeib);
 
 		// In the data buffer: recvNodeId, -iNeib, -jNeib, -kNeib, coeff, data.....
-		const int nByteData = get_points_number_all(iNeib, jNeib, kNeib, isCorner)*pointBufferSize;
-		const int nByteSend = nByteData + nByteID + sizeof(double)*nSubDomain[nZeros];
-		add_map_val(mapProc2BufferSize, neibNode->Thread, nByteSend);
+		const long long nByteData = 1LL*get_points_number_all(iNeib,jNeib,kNeib,isCorner)*pointBufferSize;
+		const long long nByteSend = nByteData + nByteID + sizeof(double)*nSubDomain[nZeros];
+		if (neibThread<0 || neibThread>=PIC::nTotalThreads || nByteSend<=0) {
+		  invalidRoute=1;
+		  continue;
+		}
+		mapProc2BufferSize[neibThread]+=nByteSend;
+		if (checkUniformRouting) {
+		  // An incoming index denotes the same point only on a reciprocal,
+		  // equally spaced contact. Use the directional endpoints and
+		  // tangential bounds to verify the geometry of the entire record.
+		  if (neibNode->RefinmentLevel!=node->RefinmentLevel ||
+		      get_neib_node(neibNode,-iNeib,-jNeib,-kNeib)!=node ||
+		      PIC::Mesh::mesh->findAMRnodeWithID(neibNode->AMRnodeID)!=neibNode)
+		    invalidRoute=1;
+		  const int direction[]{iNeib,jNeib,kNeib};
+		  for (int axis=0;axis<3;++axis) {
+		    const auto coincides=[](double a,double b,double width) {
+		      const double scale=std::max({std::abs(a),std::abs(b),width});
+		      return std::abs(a-b)<=8*std::numeric_limits<double>::epsilon()*scale;
+		    };
+		    const double width=node->xmax[axis]-node->xmin[axis];
+		    if (direction[axis]==0) {
+		      if (!coincides(node->xmin[axis],neibNode->xmin[axis],width) ||
+		          !coincides(node->xmax[axis],neibNode->xmax[axis],width)) invalidRoute=1;
+		    }
+		    else if (direction[axis]>0) {
+		      if (!coincides(node->xmax[axis],neibNode->xmin[axis],width)) invalidRoute=1;
+		    }
+		    else if (!coincides(node->xmin[axis],neibNode->xmax[axis],width)) invalidRoute=1;
+		  }
+		}
 	      }
 	    }
 	  }// for kNeib	      
     }// if node
   }// for iNodeIdx
 
+
+  for (const auto& [peer,bytes]:mapProc2BufferSize)
+    if (bytes>std::numeric_limits<int>::max()) invalidRoute=1;
+  if (checkUniformRouting) {
+    // A missing sender is also a mismatch. Exchange one count with each
+    // rank so an asymmetric peer set cannot deadlock a point-to-point
+    // negotiation. Zero is the receipt for an absent peer.
+    std::vector<long long> outgoing(PIC::nTotalThreads),incoming(PIC::nTotalThreads);
+    for (const auto& [peer,bytes]:mapProc2BufferSize) outgoing[peer]=bytes;
+    MPI_Alltoall(outgoing.data(),1,MPI_LONG_LONG_INT,
+        incoming.data(),1,MPI_LONG_LONG_INT,MPI_GLOBAL_COMMUNICATOR);
+    if (outgoing!=incoming) invalidRoute=1;
+    MPI_Allreduce(MPI_IN_PLACE,&invalidRoute,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  }
+  if (invalidRoute) exit(__LINE__,__FILE__,"ECSIM_CORNER_MOMENT_ROUTE_MISMATCH");
 
   // -------------prepare buffer begin-------------------------------
   int nProcSendTo, *procSendToList=nullptr, *sendBufferSizePerProc=nullptr;
@@ -1330,7 +1379,7 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
   sendBufferSizePerProc = new int[nProcSendTo];
   sendBuffer = new char*[nProcSendTo];
 
-  // For uniform grid, send and receive is asymmetric. 
+  // This layout pairs the outgoing and incoming records by equal size.
   nProcRecvFrom = nProcSendTo; 
   procRecvFromList = new int[nProcRecvFrom];
   recvBufferSizePerProc = new int[nProcRecvFrom];
@@ -1380,12 +1429,14 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
 	      if(neibNode != NULL && neibNode->IsUsedInCalculationFlag){
 		int neibThread = neibNode->Thread; 		
 		if(neibThread == iTarget){		  
-		  *((cAMRnodeID*)(sendBuffer[ii]+offset)) = neibNode->AMRnodeID;
+		  // Packed records have no alignment padding between the ID,
+		  // direction, coefficients and point values.
+		  std::memcpy(sendBuffer[ii]+offset,&neibNode->AMRnodeID,sizeof(cAMRnodeID));
 		  offset += sizeof(cAMRnodeID);		  
 
-		  *((int*)(sendBuffer[ii]+offset)) =  -iNeib; offset +=sizeof(int);
-		  *((int*)(sendBuffer[ii]+offset)) =  -jNeib; offset +=sizeof(int);
-		  *((int*)(sendBuffer[ii]+offset)) =  -kNeib; offset +=sizeof(int);
+		  const int reverse[]{-iNeib,-jNeib,-kNeib};
+		  std::memcpy(sendBuffer[ii]+offset,reverse,sizeof(reverse));
+		  offset+=sizeof(reverse);
 
 
 		  const int iNeibMin = (iNeib==0)? -1:iNeib;
@@ -1405,7 +1456,8 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
 
 			double coef = 1./get_n_share(node, iDir, jDir, kDir); 
 			
-			*((double*)(sendBuffer[ii]+offset)) = coef; offset +=sizeof(double);
+			std::memcpy(sendBuffer[ii]+offset,&coef,sizeof(coef));
+			offset+=sizeof(coef);
 		  		 
 			for(int i=iMin; i<=iMax; i++)
 			  for(int j=jMin; j<=jMax; j++)
@@ -1432,7 +1484,17 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
     MPI_Isend(sendBuffer[iSend], sendBufferSizePerProc[iSend], MPI_CHAR, procSendToList[iSend],0, MPI_GLOBAL_COMMUNICATOR, &reqList[nRequest++]);
   }
 
-  MPI_Waitall(nRequest, &reqList[0], &statusList[0]);
+  MPI_Waitall(nRequest,reqList,statusList);
+  if (checkUniformRouting) {
+    int invalidPayload=0;
+    for (int i=0;i<nProcRecvFrom;++i) {
+      int actual=0;
+      MPI_Get_count(&statusList[i],MPI_CHAR,&actual);
+      if (actual!=recvBufferSizePerProc[i]) invalidPayload=1;
+    }
+    MPI_Allreduce(MPI_IN_PLACE,&invalidPayload,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    if (invalidPayload) exit(__LINE__,__FILE__,"ECSIM_CORNER_MOMENT_PAYLOAD_MISMATCH");
+  }
 
   // Unpacking data
   for(int ii=0; ii<nProcRecvFrom; ii++){
@@ -1441,12 +1503,16 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
     int iNeib, jNeib, kNeib;
     double coef; 
     while(offset < recvBufferSizePerProc[ii]){
-      nodeId = *((cAMRnodeID*)(recvBuffer[ii]+offset)); offset += sizeof(cAMRnodeID);
+      std::memcpy(&nodeId,recvBuffer[ii]+offset,sizeof(nodeId));
+      offset+=sizeof(nodeId);
       node = PIC::Mesh::mesh->findAMRnodeWithID(nodeId);
 
-      iNeib = *((int*)(recvBuffer[ii]+offset)); offset += sizeof(int);
-      jNeib = *((int*)(recvBuffer[ii]+offset)); offset += sizeof(int);
-      kNeib = *((int*)(recvBuffer[ii]+offset)); offset += sizeof(int);      
+      int direction[3];
+      std::memcpy(direction,recvBuffer[ii]+offset,sizeof(direction));
+      offset+=sizeof(direction);
+      iNeib=direction[0];
+      jNeib=direction[1];
+      kNeib=direction[2];
 
       const int iNeibMin = (iNeib==0)? -1:iNeib;
       const int jNeibMin = (jNeib==0)? -1:jNeib;
@@ -1459,7 +1525,8 @@ void PIC::Parallel::ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr) {
       for(int iDir=iNeibMin; iDir<=iNeibMax; iDir++)
 	for(int jDir=jNeibMin; jDir<=jNeibMax; jDir++)
 	  for(int kDir=kNeibMin; kDir<=kNeibMax; kDir++){
-	    coef = *((double*)(recvBuffer[ii]+offset)); offset +=sizeof(double);
+	    std::memcpy(&coef,recvBuffer[ii]+offset,sizeof(coef));
+	    offset+=sizeof(coef);
 
 	    // For cell centers, the receive cells are all physical cells, and
 	    // they can NOT be shared by nearby blocks. 

@@ -507,6 +507,53 @@ bool UsesStandaloneBoundedGCElectricExchange() {
       && _PIC_COUPLER_MODE_==_PIC_COUPLER_MODE__OFF_;
 }
 
+void RequireBoundedNativeEqualLevelContacts() {
+#if _MESH_DIMENSION_ == 3 && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_OFF_ \
+    && _AMR_MESH_TYPE_ == _AMR_MESH_TYPE__NON_UNIFORM_
+  // The legacy 27-corner response identifies columns by offsets in units
+  // of the local cell width. At a level jump the same offset names a
+  // different physical location on the other leaf. A matching MPI byte
+  // count cannot fix the wrong column, and a single rank has the same
+  // problem even though it never sends the moment packet.
+  if (!UsesStandaloneBoundedGCElectricExchange()) return;
+  auto* mesh=PIC::Mesh::mesh;
+  static decltype(mesh) checkedMesh=nullptr;
+  static decltype(mesh->nMeshModificationCounter) checkedGeneration=0;
+  static int mixedContact=0;
+  if (mesh!=checkedMesh || mesh->nMeshModificationCounter!=checkedGeneration) {
+    mixedContact=0;
+    for (int i=0;i<PIC::DomainBlockDecomposition::nLocalBlocks && !mixedContact;++i) {
+      auto* leaf=PIC::DomainBlockDecomposition::BlockTable[i];
+      if (leaf->Thread!=PIC::ThisThread || !leaf->block || !leaf->IsUsedInCalculationFlag)
+        continue;
+      const auto different=[leaf](const TransportBlock* neighbour) {
+        return neighbour && neighbour->IsUsedInCalculationFlag &&
+            neighbour->RefinmentLevel!=leaf->RefinmentLevel;
+      };
+      // Each coarse face can touch four fine leaves and each edge two.
+      // Include contacts owned by this rank as well as remote ones.
+      for (int face=0;face<6;++face)
+        for (int b=0;b<2;++b)
+          for (int a=0;a<2;++a)
+            mixedContact |= different(leaf->GetNeibFace(face,a,b,mesh));
+      for (int edge=0;edge<12;++edge)
+        for (int tile=0;tile<2;++tile)
+          mixedContact |= different(leaf->GetNeibEdge(edge,tile,mesh));
+      for (int corner=0;corner<8;++corner)
+        mixedContact |= different(leaf->GetNeibCorner(corner,mesh));
+    }
+    checkedMesh=mesh;
+    checkedGeneration=mesh->nMeshModificationCounter;
+  }
+  // Mesh generations can differ locally. All participating ranks enter
+  // this check, even on ranks that reused their topology scan.
+  int refuse=mixedContact;
+  if (PIC::nTotalThreads>1)
+    MPI_Allreduce(MPI_IN_PLACE,&refuse,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (refuse) exit(__LINE__,__FILE__,"ECSIM_NATIVE_MIXED_LEVEL_UNSUPPORTED");
+#endif
+}
+
 // Match the bounded standalone matrix's corner ownership. In an interior
 // direction the block supplies [0,N); index N belongs to the block across
 // that face. Only at the physical high wall is there no such block. Include
@@ -4242,6 +4289,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::UpdateJMassMatrix(){
 #if _MESH_DIMENSION_ == 3
   // Stop unqualified GC + ECSIM runs before any deposit (proposal D1).
   CheckGuidingCenterCouplingAllowed();
+  RequireBoundedNativeEqualLevelContacts();
 #ifdef AMPS_ECSIM_P15_DIAGNOSTICS
   ReportECSIMUnitConversions();
 #endif
@@ -5319,7 +5367,9 @@ barrier.Sync();
         }
 #endif
       };
-      PIC::Parallel::ProcessBlockBoundaryNodes(cornerMoments);
+      const bool checkUniformRouting=(_PIC_GYROKINETIC_MODEL_MODE_==_PIC_MODE_OFF_)
+          && UsesStandaloneBoundedGCElectricExchange();
+      PIC::Parallel::ProcessBlockBoundaryNodes(cornerMoments,checkUniformRouting);
       break;
     }
     }
@@ -7645,6 +7695,8 @@ double PIC::FieldSolver::Electromagnetic::ECSIM::UpdateRhs_Legacy(int iVar,
 }
 
 void PIC::FieldSolver::Electromagnetic::ECSIM::BuildMatrix() {
+  // A topology-triggered rebuild can precede the next deposit.
+  RequireBoundedNativeEqualLevelContacts();
   SphereMaterial::RequireMaxwellSupport();
   ValidateGradDivBlend(corrCoeff);
 #if (_PIC_STENCIL_NUMBER_ == 375) && (_PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_OFF_)

@@ -1549,6 +1549,36 @@ and sample locations. For wave comparisons, first reconstruct a common
 Cartesian observable or compare each raw history to its own discrete
 prediction.
 
+#### Native full-orbit mixed-level guard
+
+The standalone bounded native ECSIM matrix expresses a particle response
+column by a Cartesian corner offset measured in the local cell width.
+At equal spacing the offsets identify the same physical columns on both
+blocks. If one block uses width $h$ and the other $h/2$, a unit offset
+refers to two different physical points. The matching integrated
+composite response would instead accumulate $H_p^T R_p H_p$ using a
+common constrained particle row $H_p$. The native equal-spacing moment
+packet has no representation for that trace.
+
+The native standalone full-orbit path checks actual mixed-level
+contacts before deposition and matrix construction in a non-uniform
+build. It inspects all face and edge tiles and the eight corner contacts
+of owned leaves. A topology generation change invalidates each rank's
+local scan. An MPI reduction propagates the decision to ranks with no
+interface leaves and the same refusal applies on one rank. The receipt
+is `ECSIM_NATIVE_MIXED_LEVEL_UNSUPPORTED`. This check is scoped to the
+standalone bounded full-orbit path. Periodic, coupled and guiding-centre
+configurations use their own setup and exchange rules.
+
+For the standalone equal-level native corner moment exchange, each rank
+checks outgoing block IDs, reciprocal contacts and matching coordinates
+of each face, edge or corner record. Ranks exchange byte counts with
+zero for an absent peer before allocating receive payloads. A peer or
+count mismatch raises `ECSIM_CORNER_MOMENT_ROUTE_MISMATCH`. The
+unpacker checks the received count against the announced count before
+applying data to the corners. A constrained mixed-level native advance
+requires its own field and moment assembly.
+
 #### Standalone bounded composite-nodal advance
 
 The bounded full-orbit library takes ownership of the field advance when

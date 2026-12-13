@@ -303,7 +303,8 @@ namespace BoundedWindComparison {
 int Run(int argc,char** argv) {
   PIC::InitMPI();
   Check(argc==8,"usage: --bounded-wind native|native-lab|composite-nodal|composite-nodal-lab "
-        "[mixed-]wind|cold|charge-plus|charge-minus cells steps timestep_s original|fine seed");
+        "[mixed-]wind|cold|charge-plus|charge-minus|bad-route|bad-peer|bad-id "
+        "cells steps timestep_s original|fine seed");
   stepSI=std::stod(argv[5]);
   const std::string selection(argv[6]);
   Check(selection=="original" || selection=="fine","wind fixture: unknown particle population");
@@ -320,9 +321,12 @@ int Run(int argc,char** argv) {
   const bool nativeLab=method=="native-lab";
   const bool native=nativeRelative || nativeLab;
   const bool nodalLab=method=="composite-nodal-lab";
+  const bool badRoute=which=="bad-route" || which=="bad-peer" || which=="bad-id";
   Check(native || nodalLab || method=="composite-nodal","wind fixture: unknown solver method");
   Check(!nodalLab || signedCharge==0,"wind fixture: signed-current witness requires comoving source");
-  Check((which=="wind" || (cold && steps==1)) && (n==16 || n==32 || n==64) &&
+  Check(!badRoute || (nativeLab && !mixed && steps==1 && PIC::nTotalThreads>1),
+        "wind fixture: bad-route needs uniform native lab on multiple ranks");
+  Check((which=="wind" || ((cold || badRoute) && steps==1)) && (n==16 || n==32 || n==64) &&
         steps>0 && steps*stepSI<=120. && (!mixed || n==16 || n==32),
         "wind fixture: invalid run arguments");
   if(mixed) {
@@ -351,16 +355,59 @@ int Run(int argc,char** argv) {
           std::abs(unit.qGaussian-(s==0 ? -1. : 1.))<2e-15,"wind fixture: species normalization mismatch");
   }
   FS::setParticle_BC=cold ? nullptr : Inflow;
+  if (badRoute) {
+    // Plant each fault on one rank after mesh initialization. The
+    // check must reach one collective decision before either callback.
+    if (PIC::ThisThread==0 && which=="bad-peer") {
+      // Hide the remote receivers from rank zero. The other ranks still
+      // expect their original reciprocal traffic with rank zero.
+      for (auto* leaf=PIC::Mesh::mesh->BranchBottomNodeList;leaf;leaf=leaf->nextBranchBottomNode)
+        if (leaf->Thread!=0) leaf->IsUsedInCalculationFlag=false;
+    }
+    if (PIC::ThisThread==0 && which=="bad-id") {
+      // Keep the geometry and byte count and redirect one face record
+      // to a valid ID for the wrong physical block.
+      bool planted=false;
+      for (int i=0;i<PIC::DomainBlockDecomposition::nLocalBlocks && !planted;++i) {
+        auto* leaf=PIC::DomainBlockDecomposition::BlockTable[i];
+        if (leaf->Thread!=0 || !leaf->block) continue;
+        for (int face=0;face<6 && !planted;++face) {
+          auto* neighbour=leaf->GetNeibFace(face,0,0,PIC::Mesh::mesh);
+          if (neighbour && neighbour->Thread!=0 && neighbour->IsUsedInCalculationFlag) {
+            neighbour->AMRnodeID=leaf->AMRnodeID;
+            planted=true;
+          }
+        }
+      }
+      Check(planted,"wind fixture: no remote face for wrong-ID control");
+    }
+    PIC::Parallel::BoundaryProcessManager incompatible{};
+    incompatible.isCorner=true;
+    incompatible.pointBufferSize=(which=="bad-route" && PIC::ThisThread==0 ? 2 : 1)*sizeof(double);
+    incompatible.copy_node_to_buffer=+[](Block*,int,int,int,char*) {
+      Check(false,"wind fixture: incompatible payload reached pack");
+    };
+    incompatible.add_buffer_to_node=+[](Block*,int,int,int,char*,double) {
+      Check(false,"wind fixture: incompatible payload reached scatter");
+    };
+    PIC::Parallel::ProcessBlockBoundaryNodes(incompatible,true);
+    Check(false,"wind fixture: incompatible route was accepted");
+  }
   if(nativeRelative) {
     // The relative-current implementation needs the uniform publication.
-    // Keep that production refusal. The lab diagnostic below exercises
-    // the original native advance and its existing mixed-mesh stencils.
+    // Its setup has its own guard. The laboratory arm also exercises
+    // the native deposit guard independently of this setup.
     FS::BoundedFullOrbitFields::Enable();
 #if _AMR_MESH_TYPE_ == _AMR_MESH_TYPE__UNIFORM_
     FS::ComovingCurrent::ConfigureBoundedRelative(flow.data());
 #endif
   }
+  // The diagnostic also admits an equal-level mesh in a non-uniform
+  // build to test the legacy matrix and moment-route guard. The optional
+  // bounded full-orbit publication has a uniform-build contract.
+#if _AMR_MESH_TYPE_ == _AMR_MESH_TYPE__UNIFORM_
   if(nativeLab && !mixed) FS::BoundedFullOrbitFields::Enable();
+#endif
   FS::LinearSolverSettings.Tol=1e-10;
   FS::LinearSolverSettings.MaxIterPerCall=250;
   FS::LinearSolverSettings.MaxRestarts=0;
@@ -369,8 +416,9 @@ int Run(int argc,char** argv) {
   PIC::Mover::RequireECSIMFullOrbitMover();
   Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
   if(!native) {
-    // The lab source provides a same-current comparison with the original
-    // native path on one rank. Both use exactly the same injected tuples.
+    // The lab source isolates the current law within the nodal advance
+    // and allows comparisons with the native laboratory arm on equal
+    // spacing. Both use the same injected tuples when loaded identically.
     using Source=FS::BoundedCompositeNodal::Current;
     FS::BoundedCompositeNodal::Enable({
         electric,Vec{0.,guide,0.},flow,nodalLab ? Source::Laboratory : Source::Comoving});

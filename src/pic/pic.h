@@ -7214,6 +7214,9 @@ memcpy(v,ParticleDataStart+_PIC_PARTICLE_DATA__VELOCITY_OFFSET_,3*sizeof(double)
      void ProcessCornerBlockBoundaryNodes_new();
      void ProcessCenterBlockBoundaryNodes_new();
      void ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr);
+     // The standalone native ECSIM moment packet uses a reciprocal,
+     // equal-spacing layout. Check that contract before posting payloads.
+     void ProcessBlockBoundaryNodes(BoundaryProcessManager &mgr,bool checkUniformRouting);
    
      //Latency of the run
      extern double Latency;

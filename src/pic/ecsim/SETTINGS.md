@@ -1489,6 +1489,17 @@ command. The driver uses `AMPS_SCREEN_FULL_ORBIT=1` to select the movers and
 driver. The `filter =` key in a runtime `.in` file selects the separate particle–field filter
 in section 10.2. [Regression command and input](../../../test/srcGCUniformOscillation/README.md#full-orbit-comoving-current-regression)
 
+### Native full orbit on a bounded mesh
+
+The standalone native full-orbit deposit and matrix check actual leaf
+contacts in a non-uniform-capable build. A mixed-level contact produces
+`ECSIM_NATIVE_MIXED_LEVEL_UNSUPPORTED` before field deposition or
+matrix assembly, including on one rank. An equal-level mesh can use the
+ordinary laboratory-current advance in that build. The optional native
+bounded corner publication and the bounded-relative setup documented
+below use a uniform build. For the fixed central 2:1 wind patch, the
+fixture uses the composite-nodal bounded advance. [Details of the guard and moment exchange](README.md#native-full-orbit-mixed-level-guard)
+
 ### Bounded relative current
 
 On a standalone uniform 3-D nonperiodic full-orbit build, select the bounded
