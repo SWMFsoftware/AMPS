@@ -14,6 +14,8 @@ this directory.
 
 The [four full-orbit field methods](#full-orbit-electromagnetic-field-solvers) section gives their discrete variables, operators, particle coupling, solver algorithms and wave verification.
 
+For input syntax, accepted values, defaults, and the driver that owns each setting, see the [ECSIM runtime input manual](#ecsim-runtime-input-manual).
+
 The fixed-hierarchy AMR policy library independently selects conservation of
 particle number on block crossings, MPI delivery of the owner block weights,
 and coarse-side pre-splitting. It runs on the existing physical AMPS octree.
@@ -2934,3 +2936,344 @@ for elapsed-time measurements. Requalify bitwise claims after a change of
 compiler, instruction target, contraction policy or collective ordering.
 
 [Implementation and verification proposal](BOUNDED_ECSIM_FIELD_OPTIMIZATION_PROPOSAL.md)
+
+## ECSIM runtime input manual
+
+The executable's driver chooses which `.in` blocks to read. Choose the reader first, then use the definitions below. A runtime file can select features compiled into that executable. Build-deck settings are read during configuration, and coupled `PARAM.in` commands use a separate reader.
+
+| Reader | Blocks read and file placement |
+|---|---|
+| Bounded wind, `--bounded-wind -i FILE.in` | Requires `ecsim_method: full_orbit`. Constrained native also requires `native_source: ecsim`. The file can contain `amr: ecsim`, `material: sphere` for a body case, `linear_solver: ecsim`, and `bounded_openmp: ecsim`. |
+| Native fast wave, `--linear-solver FILE.in` | The solver file contains only `linear_solver: ecsim`. The cold-edge refinement driver also accepts a solver-only file through `-i`. |
+| Periodic method and analytic fast-wave drivers | A method file contains one `ecsim_method: full_orbit` block. The analytic driver also reads the method-specific settings documented below. |
+| Centre-halo coupled crossing, `-i FILE.in` | Reads `ecsim_method: full_orbit`, `amr_crossing: fixture`, and `amr: ecsim` at the root. The AMR weight and population fixtures also have an AMR-only file reader. |
+| SW-1 application, `-i FILE.in` with optional `-case NAME` | Reads `field_solver: ecsim`, `linear_solver: ecsim`, `amr: ecsim`, and `material: sphere`. A named case uses the `application: sw1` wrapper and a `case: NAME` block. |
+| Magnetic front/wave fixture, `--input FILE.in` | Reads a file containing `magnetic_diffusion`. Applications can also call `MagneticDiffusion::ConfigureFromFile` collectively before the first solve. |
+| Standalone library readers | An application can read a filter-only file with `SpatialFilter::ReadInputFile`, a material-only file with `SphereMaterial::ReadInputFile`, or a policy-only file with `AMRPolicies::ConfigureFromFile`. A reader returning settings needs the corresponding `Configure` call. |
+
+### File grammar
+
+`#begin KIND: NAME` opens a named block and `#end KIND` closes it. For an unnamed block such as magnetic diffusion, write `#begin magnetic_diffusion`. Put each `key = value` assignment inside its block. Names and keys must match the reader's vocabulary. A repeated key or repeated sibling block is an error.
+
+`!` starts a comment. A trailing `\` continues an assignment on the next line. `#include "parts/solver.in"` reads the file at that point, relative to the file containing the include. Drivers typically parse and resolve the input on rank zero and broadcast the resulting choices before allocating the advance. The `.in` examples in this manual use the generic runtime grammar. [Grammar reference](../../INPUT_FILE.md#3-grammar) · [Optimization examples and measurements](SETTINGS_OPTIMIZATIONS.md)
+
+### `ecsim_method: full_orbit`
+
+#### `method`
+
+Chooses the field unknowns and the operator used to solve the electric field at the midpoint. When the block is present, `method` is required. The ordinary fast-wave driver without a method file and the default centre-halo crossing select `native`. Bounded wind requires its method block in the runtime file.
+
+| Value | What the solver does | Readers and restrictions |
+|---|---|---|
+| `native` | Advances electric vectors on corners and, in the default build, magnetic vectors at cell centres. Assembles the ordinary ECSIM rows and solves them on rank owners. | Native fast wave and centre-halo. The centre-halo reader admits `coarse` and `fine` bounded controls for this method. The analytic AMR wave uses uniform controls. |
+| `native-constrained-amr` | Assembles rank-owned sparse electric block rows with the coarse–fine electric constraints applied. | Bounded wind with `native_source: ecsim`. |
+| `edge-face` | Advances oriented electric circulations on split edges and magnetic fluxes on split faces. | Periodic fast-wave methods and bounded or periodic centre-halo verification builds. |
+| `composite-nodal` | Advances three electric components on each independent corner master and magnetic vectors at leaf centres. Applies the constrained curl and particle response as factors. | Fast-wave and centre-halo method readers, and the bounded wind reader with its own fixed hierarchy. |
+| `whole-edge-reconstructed` | Uses whole-edge electric circulations and reconstructs the fields used by the three-dimensional update. | Linked periodic fast-wave method reader. On its analytic AMR entry the driver requires a nonzero compact packet. |
+| `whole-edge-reconstructed-slab` | Uses the slab prototype for the compact periodic packet comparison. | Analytic AMR fast-wave verification only, with the nonzero compact packet fixture. |
+
+[Method names and common parser](field_method_input.h) · [Field discretizations](#full-orbit-electromagnetic-field-solvers)
+
+#### `preconditioner`
+
+**Default `archived`.** The fast-wave method reader accepts this key with `method = composite-nodal`. It defines a right preconditioner, which changes the directions passed to the electric operator inside GMRES. The solver evaluates convergence against the full particle-loaded equation. A nondefault choice needs the analytic nodal fixture.
+
+| Value | Inverse applied in GMRES |
+|---|---|
+| `archived` | The reference Fourier inverse on the uniform analytic wave, or the lumped electric-volume inverse in the analytic AMR entry. |
+| `identity` | Passes the direction through unchanged for an unpreconditioned control. |
+| `volume` | Divides each direction component by its electric master volume. |
+| `vacuum-diagonal` | Divides by the scalar diagonal of electric volume plus the vacuum curl term. |
+| `scalar-jacobi` | Adds the diagonal of a frozen symmetric plasma reference to the vacuum diagonal. |
+| `point-jacobi` | Inverts each master's local Cartesian 3×3 block from the vacuum operator and frozen plasma reference. It includes cross-component entries in the preconditioner. |
+
+#### `dump_pre_solve`
+
+**Default `off`.** The fast-wave method reader accepts `off` and `on` with `method = composite-nodal`. `on` requires the analytic nodal fixture and saves the geometry, field state, right-hand side, and owned marker samples before solves 1 and 4 for preconditioner replay. The dump adds diagnostic output at the solve boundary.
+
+#### `initial_guess` in the method block
+
+**Default `previous`.** In the fast-wave `ecsim_method` block this key belongs to `whole-edge-reconstructed`. `previous` starts the full three-dimensional solve from the previous field. `axial-predictor` first solves the slab predictor and supplies that midpoint as the starting field for the full solve. The predictor is admitted on the analytic AMR packet entry. The warm and uniform analytic wave entries require the previous-field start. The ordinary Maxwell `linear_solver` block uses its own `initial_guess` key and value spelling.
+
+[Fast-wave input and solve](../../../test/srcFastWave/periodic_fields.h) · [Composite-nodal preconditioning](#composite-nodal-preconditioning)
+
+### `native_source: ecsim`
+
+This block is required for `native-constrained-amr` in bounded wind. It sets the source convention and same-state matrix verification. Bounded composite nodal selects its comoving source in the driver.
+
+#### `current`
+
+**Required in the native source block.** Selects the background-flow convention used when depositing the electric solver's particle current source before GMRES.
+
+- `laboratory` forms the source from the body-frame particle velocities and the prescribed electric lift.
+- `bounded-relative` first deposits mass and momentum to infer the local bulk flow $U$. The solver smooths $U$, forms the motional electric field $-U\times B/c$, and uses the particle velocity relative to that flow and the corresponding electric lift in the current source. This removes the modeled bulk transport contribution from the field-visible source. The mover still evaluates the actual total midpoint electric field and old magnetic field in the body frame.
+
+#### `compare_reference`
+
+**Default `off`.** Controls a same-state check of the constrained native electric matrix. `on` applies an independent factored operator to a probe and runs a shadow solve on the same frozen field and particles. Before publishing the native result it checks matrix action, residual, and recovered midpoint agreement. `off` runs the selected solver alone. Use `on` for checking matrix assembly and `off` for timing.
+
+### `linear_solver: ecsim`
+
+This optional block selects the linear algebra kernel and its budget. The application supplies the tolerance, field equation, and preconditioner. The bounded step checks the true residual of the recovered midpoint before accepting it.
+
+#### `gmres_implementation`
+
+**Default `share`.** `share` selects the linked Fortran GMRES implementation from SHARE. `amps` selects the AMPS C++ implementation. The choice controls Arnoldi arithmetic and Krylov storage during the electric solve. Constrained native uses rank-owned rows with either backend. In bounded composite nodal, SHARE stores rank-owned slices and gathers trial vectors for the factored action. AMPS stores the basis on each rank and evaluates its dot products locally.
+
+#### `orthogonalization`
+
+**Default `cgs2_block4` with AMPS.** This key chooses how a new Arnoldi direction is made orthogonal to the previous basis. `cgs2_block4` calculates projections in groups of four and applies two classical Gram–Schmidt passes. `mgs2` calculates and subtracts one projection at a time in two modified Gram–Schmidt passes. Values of `gmres_threads` above one require `cgs2_block4`.
+
+#### `krylov_dot`
+
+**Default `original` with AMPS.** Controls the local sum order in the dot products that produce GMRES projections and norms. `original` uses an ascending-index sum. `ordered_chunks` uses fixed chunks of 1,024 entries and merges them in order. `interleaved4` advances four chunk sums together and keeps the same within-chunk and merge order. The two chunked choices require `orthogonalization = mgs2`.
+
+#### `gmres_threads`
+
+**Default `1` with AMPS.** A positive integer giving the number of workers per rank for AMPS Arnoldi projection coefficients and vector updates. A value above one requires a host OpenMP build, available pinned cores, and `cgs2_block4`. The threads share a rank's Krylov basis. This setting does not select workers for sparse multiplication, deposit, gather, or particle pushing.
+
+#### `initial_guess`
+
+**Default and only accepted value `previous_field`.** At the start of the electric solve, use the previous accepted full-step electric field as the first estimate. Constrained native represents that start as a zero increment. Composite nodal loads it as a starting midpoint vector. On a restart, GMRES keeps the accumulated estimate and computes another correction.
+
+#### `max_iter_per_call`
+
+**Default `60` columns for either bounded wind method.** Limits the number of Arnoldi columns in one GMRES cycle, including a correction cycle. Increasing it lets the solver search a larger space before restarting and uses more basis memory. The parser accepts a positive integer through `INT_MAX - 2`. Composite nodal limits the cycle and total solve to 250 columns. Constrained native checks that the cycle length times the allowed call count fits in an integer.
+
+#### `max_restarts`
+
+**Default `4` additional calls for constrained native bounded wind.** Bounded composite nodal allows up to 250 calls including the first by default, subject to its 250-column total. An explicit value is a nonnegative integer through `INT_MAX - 1`. `0` permits only the first call. When a cycle ends above tolerance, another allowed cycle solves for a correction using the current true residual. The previous estimate carries forward. Composite caps the call count at 250 and native checks the total column budget.
+
+#### `gmres_diagnostics`
+
+**Default `off`.** `on` prints extra solve records. On bounded methods it also evaluates residuals for alternate starting fields on the same state before the actual solve. These actions provide a diagnostic comparison. The actual solve starts from `previous_field`. `off` avoids the extra diagnostic actions when timing.
+
+Ordinary native applications that read this block use the same backend and arithmetic keys. Their budget comes from their own build and application setup. The built-in limits are 30 columns and zero restarts. Standard fast wave sets 200 and zero through its compile deck. The native analytic driver supplies three restarts if the runtime restart key is omitted, and SW-1 starts with three restarts before applying runtime overrides. [Linear solver parser](linear_solver_input.h) · [GMRES algorithm and examples](../../utilities/gmres/README.md) · [Ordinary native budgets](SETTINGS.md#setting-the-gmres-iteration-budget)
+
+### `field_solver: ecsim`
+
+This block selects the matched spatial filter. The filter changes the fields seen by the particle response and pairs those gathers with transpose scatters in the field solve. The same selection applies to the supported guiding-centre and full-orbit species. It attenuates short grid wavelengths while preserving a constant field. Its use requires the qualified three-dimensional, fixed uniform, host, standalone NEW ECSIM build with centre B, S₂ guiding-centre coupling, both species classes, midpoint stepping, and both Gauss corrections off.
+
+#### `filter`
+
+**Default `off` when the application makes no filter selection.** A supplied block requires a `filter` key. Install the filter after initial fields and particles exist, before the first field step. The matched gathers, response assembly, and scatters then use the selected operator every step.
+
+- `off` uses the ordinary particle and field coupling.
+- `full-periodic` applies the compensated binomial smoother $F=2S-S^2$ with wrapping along all three axes. Here $S$ is the separable three-point binomial average. This mode requires physical periodicity and admits the periodic compact assembly.
+- `flat-seam` applies the same compensated smoother on a physically periodic mesh, but the smoother cuts the neighbour links across one plane normal to `seam_axis`. The normal endpoint weights move to the endpoint itself. The other directions still wrap, and ordinary Maxwell and particle periodicity remain in effect.
+- `bounded-body` uses symmetric local graph weights on a nonperiodic uniform grid. It preserves prescribed wall sites and excludes links through the registered sphere. It supports an empty bounded box or one sphere with the qualified static Dirichlet boundary setup.
+
+#### `seam_axis`
+
+**Default unset.** Supply exactly one of `x`, `y`, or `z` with `filter = flat-seam`. It chooses the normal of the cut used when setting up the filter. Omit the axis for `off`, `full-periodic`, and `bounded-body`.
+
+```ini
+#begin field_solver: ecsim
+  filter = flat-seam
+  seam_axis = y
+#end field_solver
+```
+
+[Filter input and validation](filter_input.h) · [Catalogue](filter_library.cpp) · [Topology and coupling requirements](spatial_filter.cpp)
+
+### `magnetic_diffusion`
+
+The unnamed block controls an optional numerical electromotive term in the magnetic evolution. All three assignments are required when the block is supplied. Without configuration the library defaults are `time = off`, `space = constant`, and three zero speeds. The supported field advance uses uniform periodic host NEW ECSIM with centre B, $\theta=1/2$, the 81-entry curl stencil, standalone laboratory-current full-orbit Lapenta2017, and a fixed global step. Use zero grad-div blend and disable Gauss correction and matched filtering. The periodic box may contain plasma or vacuum. The setup guard rejects internal bodies and cut cells. The added numerical term enters the field update. Particles use the physical midpoint electric field.
+
+#### `time`
+
+- `off` disables the term and requires `space = constant` and `fixed_speed_over_c = 0 0 0`.
+- `lagged` freezes the additional increment from old magnetic field jumps before the Maxwell solve. Faraday uses that frozen increment in the step. Supports `constant` or `minmod` reconstruction.
+- `midpoint` uses magnetic jumps at the implicit midpoint. Its contribution enters the electric right-hand side and Krylov action, and the recovered increment is used in Faraday. Requires `space = constant` and the equal directional diffusivity condition below.
+
+#### `space`
+
+- `constant` uses piecewise constant face states, so the jump comes from the two adjacent cell values.
+- `minmod` reconstructs each side of a face with a limited slope. This admits slopes where the one-sided differences agree in sign and reduces diffusion on smooth gradients. Uses `time = lagged`.
+- `mc` is recognized by the parser as monotonized-central reconstruction. Validation refuses this value in the linked solver. It is an offline comparison arm.
+
+#### `fixed_speed_over_c`
+
+Enter **three space-separated finite nonnegative numbers** in `x y z` order. They set the directional speeds $a_d/c$ multiplying the reconstructed jumps. Zero disables the term in that direction. The lagged update requires $\sum_d (a_d/c)c\Delta t/h_d\le1$ on each cell. The midpoint operator requires the values $(a_d/c)h_d/2$ to agree across directions and owners, including the all-zero control. Choose the speeds with the mesh widths and timestep in mind because they set both smoothing and its physical effect on waves.
+
+```ini
+#begin magnetic_diffusion
+  time = lagged
+  space = minmod
+  fixed_speed_over_c = 0.125 0.125 0.125
+#end magnetic_diffusion
+```
+
+The front/wave fixture checks compatibility with its requested `off`, `minmod`, or `midpoint` test arm. Use the collective library reader for other admitted configurations such as `lagged` with `constant`. [Parser](magnetic_input.h) · [Reconstruction validation](magnetic_reconstruction.h) · [Field equations and work](MAGNETIC_DIFFUSION.md)
+
+### `amr: ecsim`
+
+This block controls the number of physical particles represented by each marker, the MPI publication of destination weights, and optional splitting near a fixed coarse–fine interface. The driver supplies the mesh. The shared AMR parser defaults to `weight_transport = build-default`, `weight_exchange = collective`, and `particle_population = none`. The bounded wind driver selects `conservative` when the block is absent and requires an explicit `weight_transport = conservative` when the block is supplied.
+
+#### `weight_transport`
+
+**Controls how much plasma a marker represents after it crosses into a block with a different nominal weight.** Each simulation marker stands in for a number of physical particles. AMPS stores that number as the product of the block's nominal weight for the marker's species, $W_b$, and a dimensionless correction carried by the marker, $a_p$. The represented particle number is $N_p=W_ba_p$.
+
+With `conservative`, the mover applies one conversion to a surviving marker, after it knows the final destination and before inserting it in a local list or forwarding it to another rank. It replaces the individual correction with
+
+$$
+a_{p,\mathrm{dest}}=a_{p,\mathrm{source}}\frac{W_{\mathrm{source}}}{W_{\mathrm{dest}}}.
+$$
+
+For example, a coarse block has a nominal weight of **8 physical particles per marker**, and a fine block has a nominal weight of **1**. A marker with correction **1** starts out representing **8 particles**. After the move, the correction becomes **8**, so the marker still represents **8 particles** on the fine block. Carrying the correction of **1** across unchanged would reduce that marker's represented particle number from **8 to 1**. The converted weight is what the next deposit uses to calculate charge, current, and plasma response.
+
+- `conservative` enables this conversion using published weights from the real block owners. It operates between the physical push and particle exchange, without changing the marker's position, velocity, or count. Bounded wind requires this value.
+- `legacy` disables the general conservative conversion. An ordinary migrant carries its stored individual correction to the destination, where the local species weight determines its represented particle number.
+- `build-default` inherits the application's selection or the compile-time `_PIC_ECSIM_CONSERVATIVE_WEIGHT_TRANSPORT_` policy. This is the shared parser's default **inside a supplied `amr` block**. Bounded wind selects `conservative` if the entire block is omitted, and rejects `build-default` and `legacy` when the block is supplied.
+
+[Owner weight publication and conversion](particle_weight_transport.cpp)
+
+#### `weight_exchange`
+
+**Default `collective`.** Selects how MPI ranks obtain the source and destination block weights needed by `weight_transport = conservative`. Before the push, a rank obtains the nominal weights of the remote-owned blocks it may forward markers to. The mover then reads those published values during conversion.
+
+- `collective` publishes the remote block weights with `MPI_Alltoallv`.
+- `neighbors` sends the same records to the ranks in the cached peer plan with point-to-point MPI. Its cost depends on the number of participating peers.
+
+The payload contains one nominal weight per species for each requested block. Particle migration and the electric solver's field exchanges have their own MPI paths.
+
+#### `particle_population`
+
+**Default `none`.** Controls whether AMPS changes the number of simulation markers near a refinement boundary.
+
+- `none` keeps the existing marker population through transport. The inlet and physical losses still add and remove markers in their normal stages. This is the only value qualified for bounded wind.
+- `interface-presplit` is accepted by the shared AMR parser. In drivers that support it, after particle exchange and before the next deposit, AMPS splits eligible markers in nearby coarse cells. The daughter weights sum to the parent weight. This increases the sample count without increasing represented charge or mass. The children inherit the parent's velocity. This mode requires conservative transport and the qualified fixed two-level population fixture. Bounded wind and the linked field crossing reject it at startup.
+
+#### `base_particles_per_cell`
+
+**Default unset.** Required only when `particle_population = interface-presplit` is enabled by a supporting driver. A positive integer up to `INT_MAX / 8` sets the nominal fine-cell marker target **per species**. At a 2:1 interface a coarse cell has eight fine-cell volumes, so a value of `8` gives the presplit coarse cell a target of `64` markers of that species. This is a target for splitting existing eligible markers, subject to their availability. Bounded wind uses its established unsplit loading.
+
+#### `collar_cells`
+
+**Default `2` for presplitting.** Allowed values are `1` and `2` when `particle_population = interface-presplit`. The number is the search distance in coarse-cell widths used at mesh setup to mark coarse cells near a finer leaf. Only the marked owner cells participate when the presplit stage runs. Omit this key with the bounded wind's `particle_population = none`.
+
+[AMR parser](amr_policy_input.h) · [Presplit and transport policies](amr_policies.cpp)
+
+### `material: sphere`
+
+This optional block supplies a registered sphere's particle policy and material. The application defines its position and radius. Bounded wind accepts it for `body` and `mixed-body`, while a named SW-1 case uses `body = sphere`. The current field advance uses homogeneous Maxwell coefficients through the body.
+
+#### `particle_boundary`
+
+**Default `absorb`.** Decides what happens once the mover finds a sphere impact. `absorb` deletes the marker and records the collected particle. The shared parser also accepts `reflect`, which returns the marker to the exterior using the boundary law, and `ambipolar`, which selects collection or reflection with a local charge budget. Bounded wind accepts `absorb`. The guiding-centre SW-1 screen admits its trajectory collection policies and the full-orbit screen can exercise reflection. The general sphere parser disallows ambipolar collection with endpoint geometry.
+
+#### `particle_geometry`
+
+**Default `trajectory`.** Selects which region counts as solid when loading particles and when checking their drift for absorption.
+
+- `trajectory` checks the complete drift segment against the analytic sphere and absorbs at the first surface contact. A chord can produce a hit even when the drift ends outside. The contact position is used for the surface-charge ledger.
+- `endpoint` locates the destination cell after the full drift. A cell counts as solid when its centre is strictly within the analytic radius. The marker is collected at its endpoint if the destination cell is solid. A drift that crosses the sphere and ends in a cell classified as exterior survives that test. This choice counts collected charge without storing a surface contact.
+
+#### `relative_permittivity`
+
+**Default `1`.** The sphere's dimensionless dielectric constant, $\epsilon_{\mathrm{inside}}/\epsilon_0$. The material parser reads a positive finite number at startup. The homogeneous Maxwell setup requires `1`, which uses the same field coefficients inside and outside the sphere. A positive nonunity input can parse, then fails the field capability check. The particle absorption geometry is controlled by `particle_geometry`.
+
+[Sphere material input](sphere_material_input.h) · [Particle contact and endpoint implementation](SETTINGS.md#spherical-particle-collection-in-full-orbit-ecsim)
+
+### `bounded_openmp: ecsim`
+
+This block controls the work done by each rank and its threads. In the current interface a supplied block requires `mode`, `deposit`, `operator`, `mover`, and `diagnostics`. When the whole block is absent, the MPI-only driver uses serial field phases, the original storage and ordinary exchange ordering. An OpenMP build for the bounded conservative particle path uses `mode = hybrid` even in a one-worker control.
+
+#### `mode`
+
+**Required in a supplied block.** `reference` uses one worker per rank with `mover = blocks` and serial field phases. Choose it for the MPI-only comparison. `hybrid` enables the qualified OpenMP execution path, so the field phases and mover can each use their selected teams. The check occurs at startup and requires fixed, unnested teams and the supported mover and particle-list configuration.
+
+#### `deposit`
+
+**Required in a supplied block. Effective default `serial` without the block.** Selects how the solver prepares particle current and the field-dependent response before solving for the electric field. `serial` traverses cells on the initiating thread. `cells` distributes complete cells to workers, then combines the contributions in reference order before MPI completes the source. This is the deposition half of T1.
+
+#### `gather`
+
+**Default `serial`.** Selects how the updated midpoint electric field is interpolated to the particles after GMRES and before the push. `serial` evaluates the samples on the initiating thread. `samples` evaluates independent groups of particles on workers and then accumulates the work audit in particle order. This is the gather half of T1.
+
+#### `operator`
+
+**Required in a supplied block. Effective default `serial` without the block.** Controls execution of the action that takes a trial electric field and returns its matrix–vector product. `serial` evaluates the local action on the initiating thread. `threaded` shares native sparse rows or the composite curl, transpose and response across workers. Composite nodal also uses those kernels in field preparation and recovery. Its threaded action requires `curl = packed`. The physical residual check retains its separate serial action.
+
+#### `assembly`
+
+**Default `serial`.** Controls who fills the numerical coefficients of the constrained native sparse matrix before GMRES. `serial` accumulates the particle response blocks on the initiating thread. `threaded` assigns whole 3×3 destination blocks to workers and keeps the original order within each block. MPI combines remote contributions at their row owners. Composite nodal applies its factored operator and requires `assembly = serial`.
+
+#### `field_threads`
+
+**Default inherits the mover team size when a field phase is threaded.** Enter a positive integer. A threaded field phase requires at least two workers and the corresponding core allocation and OpenMP capacity. This team runs deposit, gather, operator, or assembly regions selected above. When all these phases are serial, the effective field team is one. `field_threads = 4` with `OMP_NUM_THREADS=1` exercises threaded field work while holding the particle push to one worker.
+
+#### `mover`
+
+**Required in a supplied block. Effective default `blocks` without the block.** Partitions the particle push after the field has been gathered. `blocks` gives each worker a range of complete mesh blocks. `cells` builds work ranges from local cells and their marker counts, so one heavily populated block can be shared. Both use the team set by `OMP_NUM_THREADS`. The numerical push and sphere policy are selected separately.
+
+#### `diagnostics`
+
+**Required in a supplied block. Effective default `summary` without the block.** `summary` prints the normal run summary. `trace` adds rank-local elapsed times and call counts for the field and mover phases. `witness` also checks the optimized storage actions and writes field time levels, particle digests, and available body-charge slots at each step. Use `witness` with sorted lists for numerical comparisons and `summary` for launch-to-exit timing.
+
+#### `shape`
+
+**Default `ordered-map`.** Controls how particle interpolation weights are stored and accumulated across coarse–fine constraints. `ordered-map` constructs the reference ordered map of master-node weights for each sample. `compact` builds each leaf's slot map once and reuses arrays for the particle weights. It affects the comoving mass and momentum deposit when active and the midpoint force gather on each push. [Compact shape details](#compact-interpolation-and-curl-storage-on-bounded-fixed-amr)
+
+#### `curl`
+
+**Default `ordered-map`.** Controls the representation of the discrete curl and its transpose. `ordered-map` traverses the original maps. `packed` builds contiguous row arrays at setup and applies the same coefficients in the reference order. It serves field preparation and recovery for both methods, and every factored GMRES product for composite nodal. [Packed curl details](#compact-interpolation-and-curl-storage-on-bounded-fixed-amr)
+
+#### `particle_order`
+
+**Default `exchange`.** `exchange` keeps the build's ordinary exchange order. `sorted` sorts particles after MPI exchange, so the next step deposits contributions in a deterministic list order. Use `sorted` when checking bitwise agreement between variants. When timing, keep the order policy identical in both runs.
+
+#### `krylov_vectors`
+
+**Default `serial`.** The bounded execution parser also recognizes `fixed_chunks` as a reserved value. Startup refuses that value in this implementation. The working control for threaded GMRES projections is `gmres_threads` in the separate `linear_solver: ecsim` block.
+
+[Execution parser and defaults](bounded_openmp.cpp) · [Execution policy](bounded_openmp.h)
+
+### `amr_crossing: fixture`
+
+This block belongs to the centre-halo field and particle crossing fixture. It determines the mesh geometry and boundary topology before allocating field storage. Omitting the block gives `mesh = coarse` and `topology = bounded`.
+
+- **`mesh`** is required if the block is supplied. `coarse` makes the uniform coarse reference, `fine` makes the uniform fine reference, and `mixed` inserts the fixed 2:1 patch. The mixed mesh uses `edge-face` or `composite-nodal` in this fixture.
+- **`topology`** defaults to `bounded`. `bounded` uses the nonperiodic closure, and `periodic-xyz` identifies the seams in all three directions. The selected topology must match the build. The periodic fixture uses an alternative method. Run ordinary periodic native in the wave driver.
+
+[Crossing reader](../../../test/srcGCCenterHalo/linked_field_method.h) · [Fixture build and method guards](../../../test/srcGCCenterHalo/main.cpp)
+
+### `application: sw1` and `case: NAME`
+
+These are SW-1 document wrappers. Use `-i FILE.in` for a flat file of SW-1 runtime blocks, or `-i FILE.in -case NAME` to select a named case in a single `application: sw1` wrapper. A case name is case-sensitive and can contain letters, digits, underscores, and hyphens. It has no implicit default. The selected case overlays the common assignments and child blocks from its wrapper, then the driver validates the resolved settings.
+
+**`body`** is required in the resolved named case. `none` initializes the domain without a sphere. `sphere` registers the internal sphere before particle loading and makes `material: sphere` available. The material block supplies the particle boundary law and field material parameters. Every resolved case requires at least one supported runtime block.
+
+```ini
+#begin application: sw1
+  #begin field_solver: ecsim
+    filter = off
+  #end field_solver
+  #begin case: sphere
+    body = sphere
+    #begin material: sphere
+      particle_boundary = absorb
+      particle_geometry = trajectory
+      relative_permittivity = 1
+    #end material
+  #end case
+#end application
+```
+
+Use the bounded SW-1 build for this example. [SW-1 input adapter](../../../test/srcGCUniformOscillation/filter_case_input.h) · [Case grammar](../../INPUT_FILE.md#3-grammar)
+
+### Related native build-deck and coupled controls
+
+The traditional `.input` build deck and FLUID `PARAM.in` select some of the values inherited by the runtime controls. Their syntax is separate from `#begin … #end` blocks. Consult the [AMPS build and model settings](SETTINGS.md#4-the-application-input-file) for the remaining compile-time mesh, units, mover, and coupling choices.
+
+| Reader and command | Default and accepted values | Effect |
+|---|---|---|
+| Build deck `#General`, `ECSIMMaxIterPerCall` | `30`. Integer from `1` through `2147483645`. | Sets the compiled shared `EFieldIter` budget inherited by the Maxwell solve and the legacy FLUID Poisson solve. A runtime Maxwell override takes precedence for Maxwell. |
+| Build deck `#General`, `ECSIMMaxRestarts` | `0`. Integer from `0` through `2147483646`. | Sets the compiled allowance for additional Maxwell GMRES correction cycles. |
+| Build deck `#General`, `DivEDiscretization` | `DEFAULT` for 81 entries. `YUXI` selects 375 entries. | Chooses the compiled grad-div row support used in electric matrix assembly. |
+| Build deck `#General`, `CorrectionFactorDivE` | `0`. Finite number in `[0,1]`. | Sets the spatial grad-div blend. Values above `1e-6` require the 375-entry build. The matched filter and the fixed bounded comparison require zero. |
+| FLUID `PARAM.in`, `#EFIELDSOLVER` | Reads `EFieldTol` then `EFieldIter`. The compiled fallbacks are `1e-6` and `30`, with the iteration budget overridable at build time. Use a positive finite relative tolerance and a positive iteration budget. | Sets the shared tolerance and per-call budget used by the coupled field solve unless Maxwell overrides them, and by the legacy FLUID Poisson path. |
+| FLUID `PARAM.in`, `#DISCRETIZATION` | Reads `th`, `gradRhoRatio`, `cDiff`, `ratioDivC2C` in that order. ECSIM starts with `theta = 0.5` and blend `0`. `ratioDivC2C` must be in `[0,1]`. Use a time coefficient supported by the enabled mover and field options. | `th` sets the time level of the implicit electric field. `ratioDivC2C` sets the spatial grad-div blend used for the rows and RHS supports. The reader consumes `gradRhoRatio` and `cDiff` as format fields. |
+| FLUID `PARAM.in`, `#DIVE` | Particle Gauss correction defaults to off. `F` turns it off. The reader enables it for other `divECleanType` tokens. | Selects the legacy coupled particle position correction after the push and particle exchange. |
+
+[Build-deck parser](../../../ampsConfig.pl) · [FLUID command reader](../pic_fluid.cpp) · [Native solve controls](SETTINGS.md#setting-the-gmres-iteration-budget)
