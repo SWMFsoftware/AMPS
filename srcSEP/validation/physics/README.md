@@ -21,7 +21,20 @@ python3 -B srcSEP/validation/physics/a6_stage12_reference.py --output NEW_RECEIP
 
 ## Bastille Day upstream wave amplification
 
-The [15 July 2000 proposal](BASTILLE_20000715_OBSERVATIONAL_VALIDATION_PROPOSAL.md) uses a measured SOHO proton boundary and ACE magnetic spectra at two upstream distances. The [preflight](bastille_20000715_preflight.py) verifies the measurements and sizes the stationary experiment. Observational scoring is pending.
+The 15 July 2000 proposal compares ACE magnetic excess at 0.066 AU and SOHO proton attenuation at 0.110 AU upstream of the shock. Current inputs support conditional intervals only. The observed ACE-to-SOHO lag rejects the published ACE/Wind planar normal. Wind lies within a broad set of allowed directions. The five-cutoff sweep shows that the chosen harmonic limit sets the apparent upper bound on frozen proton attenuation. The proposed kinetic calibration injects at the shock and measures attenuation between two interior exposures. A steady check reproduces the source-placement effect. The finite-age transport error and uncertainty from downstream return still need separate bounds. The wave precision budget covers all seven tube fields. Seven ambient Fourier bins leave the wave-precision scenarios unresolved. Shock obliquity, the plasma density used for wave propagation and the transfer of far-upstream turbulence into the comparison windows all enter the uncertainty budget. The manual preflight verifies the archive hashes and reports coverage, geometry and finite-age sizing. [Proposal and reopening criteria](BASTILLE_20000715_OBSERVATIONAL_VALIDATION_PROPOSAL.md) · [Manual preflight](bastille_20000715_preflight.py)
+
+The [single-field-line pilot](BASTILLE_SINGLE_LINE_PILOT.md) evolves the
+agreed historical incoming spectrum with the Track A and resolved Track B
+kernels in parallel. Both run live and frozen waves. The pilot reports the
+ACE magnetic trace and SOHO HSTOF proton comparisons under the same
+one-branch and shock-source assumptions.
+
+The [28 h Parker precursor pilot](BASTILLE_PARKER_PILOT.md) uses four spatial
+MPI ranks and compares 13 HSTOF energy channels in each upstream exposure.
+Its prescribed-diffusion extension covers 0.10 MeV to 3 GeV and compares
+the same HSTOF-calibrated source with GOES-8 EPS and ACE/SIS proton fluxes.
+GOES-8 HEPAD finite bands provide high-energy context. The extrapolated
+source substantially underpredicts the GOES and ACE peaks. [Run and data provenance](BASTILLE_PARKER_PILOT.md#radiation-energy-extension-and-goes-8ace-comparison)
 
 ## Measured-tube Solar Orbiter foreshock case
 
