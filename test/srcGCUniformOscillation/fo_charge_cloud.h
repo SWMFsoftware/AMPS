@@ -1,9 +1,12 @@
 #pragma once
 #include "fo_field_projection.h"
+#include "ecsim/gauss_relocation_input.h"
 #include <cerrno>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <limits>
 #include <memory>
 
 // Small, uniform full-orbit experiments in Gaussian NORM (c=1). Both arms
@@ -20,6 +23,8 @@ inline Vec guide;
 inline long idOffset=-1;
 inline int cloudStep;
 inline bool extraTrace;
+inline bool auditHistory=false;
+inline Correction::ChargeLevel lastCharge;
 // This diagnostic changes only the stopping tolerance for the implicit
 // electric-field solve A x = b. Running identical particle packets at two
 // tolerances tests whether the measured radial electric field or the set of
@@ -229,9 +234,21 @@ inline void Markers(int last,bool beforeCorrection=false) {
 }
 inline void PilotRequest(std::uint64_t step,const Correction::RequestAudit& request) {
   Check(step==static_cast<std::uint64_t>(cloudStep),"cloud: correction cadence is off the physical push");
-  Markers(cloudStep,true);
+  if(!auditHistory) Markers(cloudStep,true);
   WriteArray("cloud-gauss-request",request.fullRequest);
   WriteArray("cloud-gauss-supported",std::vector<double>(request.active.begin(),request.active.end()));
+}
+inline void PilotHistory(std::uint64_t step,bool scheduled,const Correction::ChargeLevel& old) {
+  Check(step==static_cast<std::uint64_t>(cloudStep),"cloud: charge rotated at the wrong physical push");
+  auto identical=[](const auto& a,const auto& b) {
+    return a.size()==b.size() && std::memcmp(a.data(),b.data(),a.size()*sizeof(double))==0;
+  };
+  Check(identical(old.plasma,lastCharge.plasma),"cloud: stale old plasma charge");
+  Check(identical(old.retained,lastCharge.retained),"cloud: stale old retained charge");
+  WriteArray("cloud-old-plasma",old.plasma);
+  WriteArray("cloud-old-retained",old.retained);
+  Markers(cloudStep,true);
+  if(!PIC::ThisThread) std::printf("FO_CLOUD_HISTORY_V1 push=%d scheduled=%d\n",cloudStep,int(scheduled));
 }
 inline void PilotEvent(const Correction::Event& event) {
   if (!PIC::ThisThread)
@@ -239,13 +256,77 @@ inline void PilotEvent(const Correction::Event& event) {
       cloudStep,event.status.c_str(),event.fullRequestNorm,event.fullRequestError,
       event.unsupported,event.binChanges);
 }
+
+// Each rank parses its own input path so relative #include and budget paths
+// resolve locally. A success flag alone cannot detect two valid decks with
+// different effective settings. Compare explicit values after canonical
+// parsing, avoiding struct padding, before any dependent MPI calls or push.
+inline void RequireAllRanks(bool localSuccess,const char* message) {
+  int failed=!localSuccess;
+  MPI_Allreduce(MPI_IN_PLACE,&failed,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Check(!failed,message);
+}
+
+template <std::size_t Count>
+inline void CompareRankValues(const std::array<double,Count>& local,const char* message) {
+  auto rankZero=local;
+  MPI_Bcast(rankZero.data(),static_cast<int>(Count),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+  RequireAllRanks(rankZero==local,message);
+}
+
+inline double ReadPilotBudget(const std::filesystem::path& path) {
+  // The calibration is one scalar measured in volume-weighted NORM charge
+  // density. Compare the bytes as provenance and the effective value as
+  // policy. Valid identical numbers with different source text are distinct
+  // budget artifacts, while different paths may point to identical bytes.
+  std::ifstream file(path,std::ios::binary);
+  RequireAllRanks(file.is_open(),"cloud: unable to open the frozen Gauss calibration allowance");
+  std::string bytes((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
+  std::istringstream input(bytes);
+  input.imbue(std::locale::classic());
+  double value=0.;
+  std::string extra;
+  RequireAllRanks(bool(input>>value) && !(input>>extra) && std::isfinite(value) && value>0.
+    && bytes.size()<=static_cast<std::size_t>(std::numeric_limits<int>::max()),
+    "cloud: expected one finite positive frozen domain calibration allowance");
+  int length=static_cast<int>(bytes.size());
+  MPI_Bcast(&length,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  RequireAllRanks(length==static_cast<int>(bytes.size()),"cloud: inconsistent Gauss budget contents across ranks");
+  std::string rankZero=bytes;
+  MPI_Bcast(rankZero.data(),length,MPI_CHAR,0,MPI_GLOBAL_COMMUNICATOR);
+  RequireAllRanks(rankZero==bytes,"cloud: inconsistent Gauss budget contents across ranks");
+  CompareRankValues(std::array<double,1>{value},"cloud: inconsistent Gauss budget values across ranks");
+  return value;
+}
+
 inline int Run(int argc,char** argv) {
   PIC::InitMPI();
-  Check(argc==7 || argc==8,"usage: --fo-charge-cloud sphere|empty|periodic native|project|prescribed|relocate|relocate-box packet.txt steps compact|trace [budget.txt]");
+  CompareRankValues(std::array<double,1>{double(argc)},"cloud: inconsistent argument count across ranks");
+  Check(argc==7 || argc==8 || (argc==9 && std::string(argv[7])=="--settings"),
+        "usage: --fo-charge-cloud sphere|empty|periodic native|project|prescribed|relocate|relocate-box packet.txt steps compact|trace [budget.txt | --settings FILE.in]");
   const std::string geometry=argv[2],mode=argv[3];
   const bool sphere=geometry=="sphere", projected=mode=="project", prescribed=mode=="prescribed";
   const bool boxDirection=mode=="relocate-box";
   const bool relocate=mode=="relocate" || boxDirection;
+  Correction::PilotInput pilotInput;
+  if(argc==9){
+    namespace In=AMPS::Input;
+    In::Document doc;
+    auto status=In::ParseFile(argv[8],&doc);
+    if(status.ok() && (doc.root.blocks.size()!=1 || !doc.root.assignments.empty()))
+      status=In::Status::Error("cloud: expected one gauss_relocation: ecsim block");
+    if(status.ok()) status=Correction::ParsePilotBlock(doc.root.blocks.front(),pilotInput);
+    if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
+    RequireAllRanks(status.ok(),"cloud: invalid runtime relocation input");
+    // The only admitted level policy is uniform and the parser refuses
+    // anything else. Zero in the cutoff field uniquely denotes omission.
+    CompareRankValues(std::array<double,8>{double(pilotInput.enabled),
+      double(static_cast<int>(pilotInput.species)),double(pilotInput.passes),pilotInput.eta,
+      pilotInput.cadence,pilotInput.maxCellFraction,double(pilotInput.lastCorrectionEvent),double(boxDirection)},
+      "cloud: inconsistent Gauss relocation settings across ranks");
+    Check(pilotInput.enabled ? boxDirection : mode=="native",
+          "cloud: runtime relocation method conflicts with the selected mode");
+  }
   // The native and projected trajectories both use exactly one ECSIM field
   // solve per push. The projection on the latter trajectory runs separately
   // after the push with its own fixed least-squares stopping rule.
@@ -274,8 +355,34 @@ inline int Run(int argc,char** argv) {
     kind==(periodicScreen?"periodic":"bounded") && n>=8 && n<=64 &&
     spacing*n==domainWidth && (interval==.125 || interval==.0625) &&
     std::abs(Dot(guide,guide)-1.)<1e-13 && count>0,"cloud: incompatible particle packet");
-  Check(relocate ? (padded && sphere && extraTrace && argc==8 && interval==.125) : argc==7,
-        "cloud: relocate requires padded traced sphere, 1/8 timestep and a calibration file");
+  Check(relocate ? (padded && sphere && extraTrace && ((argc==8 && interval==.125) || argc==9)) :
+        (argc==7 || (argc==9 && !pilotInput.enabled)),
+        "cloud: relocate requires the padded traced sphere and a calibration file");
+  CompareRankValues(std::array<double,5>{double(relocate),double(last),interval,spacing,double(n)},
+    "cloud: inconsistent Gauss schedule or mesh across ranks");
+  double absoluteBudget=0.;
+  std::uint64_t stride=0,firstSuppressedPush=0;
+  if(relocate){
+    const double cadence=argc==9 ? pilotInput.cadence : .125;
+    const double stepRatio=cadence/interval;
+    Check(std::isfinite(stepRatio) && stepRatio>=1 && stepRatio<std::ldexp(1.,53) &&
+      std::floor(stepRatio)==stepRatio,"cloud: cadence must be a positive integral number of pushes");
+    stride=static_cast<std::uint64_t>(stepRatio);
+    const auto totalEvents=static_cast<std::uint64_t>(last)/stride;
+    if(pilotInput.lastCorrectionEvent>0){
+      const auto limit=static_cast<std::uint64_t>(pilotInput.lastCorrectionEvent);
+      Check(limit<=totalEvents,"cloud: last_correction_event exceeds the scheduled opportunities");
+      if(limit<totalEvents) firstSuppressedPush=(limit+1)*stride;
+    }
+    auto budgetPath=std::filesystem::path(argc==9 ? pilotInput.budgetFile : argv[7]);
+    if(argc==9 && budgetPath.is_relative())
+      budgetPath=std::filesystem::path(argv[8]).parent_path()/budgetPath;
+    absoluteBudget=ReadPilotBudget(budgetPath);
+  }
+  if(argc==9 && !PIC::ThisThread)
+    std::printf("FO_CLOUD_CUTOFF_V1 last_correction_event=%d stride=%llu first_suppressed_push=%llu\n",
+      pilotInput.lastCorrectionEvent,static_cast<unsigned long long>(stride),
+      static_cast<unsigned long long>(firstSuppressedPush));
   PIC::Mover::RequireECSIMFullOrbitMover();
   PB::RequestDataStorage(idOffset,sizeof(std::uint64_t),alignof(std::uint64_t));
   if(sphere) {
@@ -329,9 +436,24 @@ inline int Run(int argc,char** argv) {
     cfg.sphereBoxDirection=boxDirection;
     // The budget comes from disjoint correction-off particle packets.
     // It is in units of volume-weighted request density, rather than E.
-    std::ifstream budget(argv[7]);
-    Check(bool(budget>>cfg.absoluteUnsupported) && !(budget>>unexpected),
-          "cloud: expected one frozen domain calibration allowance");
+    if(argc==9){
+      using Selection=Correction::PilotInput::Species;
+      cfg.movableSpecies=species[pilotInput.species==Selection::Ions ? 1 : 0];
+      if(pilotInput.species==Selection::Joint) cfg.additionalMovableSpecies=species[1];
+      cfg.cadence=pilotInput.cadence;
+      cfg.eta=pilotInput.eta;
+      cfg.passes=pilotInput.passes;
+      cfg.maxCellFraction=pilotInput.maxCellFraction;
+      cfg.lastCorrectionEvent=pilotInput.lastCorrectionEvent;
+      auditHistory=true;
+      Correction::observeHistory=PilotHistory;
+      if(!PIC::ThisThread)
+        std::printf("FO_CLOUD_RELOCATION_V1 movable=%s primary=%d additional=%d passes=%d\n",
+          pilotInput.species==Selection::Joint ? "electrons-and-ions" :
+          pilotInput.species==Selection::Ions ? "ions" : "electrons",cfg.movableSpecies,
+          cfg.additionalMovableSpecies,cfg.passes);
+    }
+    cfg.absoluteUnsupported=absoluteBudget;
     cfg.compatibilityTolerance=.05;
     Correction::Configure(cfg);
     Correction::observeRequest=PilotRequest;
@@ -410,6 +532,11 @@ inline int Run(int argc,char** argv) {
         for(double e:field) scale=std::max(scale,std::abs(e));
         Check(postError<=2048*std::numeric_limits<double>::epsilon()*scale,"cloud: field projection publication failed");
       }
+    }
+    if(auditHistory){
+      lastCharge=Correction::ReadChargeLevel(false);
+      WriteArray("cloud-final-plasma",lastCharge.plasma);
+      WriteArray("cloud-final-retained",lastCharge.retained);
     }
     if(!PIC::ThisThread) std::printf("FO_CLOUD_STATE %d %.17g %.17g %d %.17g %.17g\n",cloudStep,stored,work,iterations,normal,postError);
     older.swap(previous); previous.swap(q);

@@ -8,7 +8,7 @@
 #include <vector>
 
 // Experimental uniform-volume, periodic, full-orbit charge correction.
-// Caller supplies owner particles of ONE movable species and the same
+// Caller supplies owner particles of the selected movable species and the same
 // physical-centre RHS on every rank. No production timestep selects this
 // option. A direction returned by Solve still needs a geometry check, a cap
 // and a fresh physical charge deposition; it is only the tangent solution.

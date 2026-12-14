@@ -70,13 +70,14 @@ inline double Inner(const Field& a,const Field& b) {
 inline Result Solve(const std::vector<Row>& local,const Field& b,const std::vector<int>& active,
     const std::vector<Bounds>& bounds,const Vec& cap,double volume,double absoluteAllowance,
     double requestError,int maxIterations,MPI_Comm comm,
-    void (*observeIterate)(int,const std::vector<Vec>&)=nullptr) {
+    void (*observeIterate)(int,const std::vector<Vec>&)=nullptr,double fullRequestNorm=-1.) {
   Result out;
   // All input checks that depend on a local particle list are voted on
   // before any process can leave its peers inside a collective.
   int valid=local.size()==bounds.size() && b.size()==active.size() && volume>0. &&
     std::isfinite(volume) && std::isfinite(absoluteAllowance) && absoluteAllowance>0. &&
-    std::isfinite(requestError) && requestError>=0 && maxIterations>0;
+    std::isfinite(requestError) && requestError>=0 && maxIterations>0 &&
+    (fullRequestNorm==-1. || (fullRequestNorm>=0 && std::isfinite(fullRequestNorm)));
   std::vector<int> key(b.size(),-1);
   Field rhs;
   for(size_t i=0;valid && i<b.size();++i) if(active[i]){
@@ -116,8 +117,13 @@ inline Result Solve(const std::vector<Row>& local,const Field& b,const std::vect
   // sides for uncertain RHS data. Subsequent independent production
   // image and endpoint gates include charge-deposition uncertainties.
   const double error=requestError/std::sqrt(volume);
-  const double targetLo=std::min(absoluteAllowance/std::sqrt(volume),.05*std::max(0.,norm-error));
-  const double targetHi=std::min(absoluteAllowance/std::sqrt(volume),.05*(norm+error));
+  // When solving an incremental relinearization, the physical allowance
+  // still refers to the original request. Smaller incremental residuals
+  // neither reset nor shrink that tolerance. All norms here are density
+  // norms (the common sqrt(volume) is factored out).
+  const double requested=fullRequestNorm>=0 ? fullRequestNorm : norm;
+  const double targetLo=std::min(absoluteAllowance/std::sqrt(volume),.05*std::max(0.,requested-error));
+  const double targetHi=std::min(absoluteAllowance/std::sqrt(volume),.05*(requested+error));
   MPI_Allreduce(MPI_IN_PLACE,&band,1,MPI_INT,MPI_MAX,comm);
   if(n<=0 || band<0 || size_t(n)>size_t(INT_MAX)/(band+1)) return out;
   out.rows=n;out.bandwidth=band;

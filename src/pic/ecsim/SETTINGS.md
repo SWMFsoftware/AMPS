@@ -2786,6 +2786,55 @@ mpiexec -n 4 "$amps" --fo-charge-cloud sphere relocate-box "$packet" 128 trace "
 The bounded direction solves a constrained charge-density fit on the state after the physical push and exchange. A marker displacement $d_p$ induces the first-order change $J_{ip}d_p=(q_p/V)\nabla S_i(x_p)\cdot d_p$ in the centre-CIC deposit. Here $q_p$ is the represented charge, $V$ is cell volume and $d_p$ has solver length units. The original request is fitted using owner-local particle coordinates. Each component is bounded by $h_d/64$ on this card. Markers whose displacement box approaches excluded support can have narrower admissible intervals. The algorithm minimizes the residual within these intervals with a row-space solve and componentwise projection. It can move several eligible particles to satisfy a request that a single capped, unconstrained displacement misses.
 
 Admission still tests the original linear request and the actual nonlinear charge re-deposit, geometry, predicted and observed residual reduction, and the post-commit exchange. The corrected positions change where the next physical particle push starts. `FO_GAUSS_BOX` reports the upper and lower bounds and the sparse-row contribution at each direction evaluation. `full-cap-linear-refusal` certifies a linear obstruction even under the full displacement cap. `inner-box-linear-refusal` applies to this direction's narrower allowed intervals. A work-limit or invalid numerical certificate stops the qualification run. The efficacy score also requires at least 32 genuine requests in 128 events, at least half admitted and usable common exposure before depletion or wall loss. This setting is experimental. [Implementation](gauss_box_direction.h) · [Pilot and scope](../../../test/srcGCUniformOscillation/FO_GAUSS_PILOT.md)
+
+### Runtime inputs for joint-species relocation experiments
+
+The uniform full-orbit cloud driver accepts a runtime `.in` file after
+`--settings`. Put one `gauss_relocation: ecsim` block in that file. These
+options apply to the calibrated sphere pilot with trajectory absorption
+and laboratory current. The normal application settings continue to
+select their own field and particle algorithms.
+
+```ini
+#begin gauss_relocation: ecsim
+method = bounded-fit
+movable_species = electrons-and-ions
+passes = 1
+eta = 0.5
+cadence = 0.125
+max_cell_fraction = 0.015625
+level_policy = uniform
+budget_file = budget.txt
+#end gauss_relocation
+```
+
+| Key | Meaning and validation |
+|---|---|
+| `method` | `bounded-fit` enables the constrained experiment for `relocate-box`. Use `off` alone with the `native` control. |
+| `movable_species` | Required for `bounded-fit`. `electrons`, `ions` and `electrons-and-ions` select which marker coordinates contribute columns to the fit. All species contribute to the measured charge. Joint motion preserves the sign of each marker's charge in its shape derivative. |
+| `passes` | `1` is the default and fits one tangent model per scheduled opportunity, with the usual endpoint trials. `3` enables up to two scratch relinearizations when a legal, tangent-admissible full-length trial within the cap fails the endpoint charge budget and its line search yields no accepted trial. The original charge target, support and cumulative cap apply throughout. The first admissible endpoint commits once. |
+| `eta` | Requested fraction of the current weighted Gauss residual. The default is 0.5. The amplitude controls are 0.25 and 0.125. With exact deposition and zero physical drive, the next pre-event residual is multiplied by $1-\eta/\gamma$, with $\gamma=0.51$. For the matched frequent arm use 0.4385857157145715. The parser matches $(1-\eta/\gamma)^2=1/51$ to $10^{-14}$ with $0<\eta<\gamma$, which allows ordinary rounding of the specified factor. |
+| `cadence` | Required physical interval in solver time units. Use an integer multiple of the packet timestep. For a timestep of 0.0625, 0.125 schedules an opportunity every two pushes. Old plasma and retained charge are published every push. |
+| `max_cell_fraction` | Componentwise movement bound relative to the start of the event. The default is 0.015625 ($1/64$). The tighter control 0.0078125 ($1/128$) is also supported. Protection near the sphere and outer walls can reduce an allowed movement further. |
+| `level_policy` | `uniform` selects the current uniform field and particle chart and is the default. |
+| `budget_file` | Required for `bounded-fit`. Use the campaign's calibrated positive absolute allowance in volume-weighted density units. The pilot reads the existing one-number calibration format. Relative paths resolve next to the runtime file. The campaign preserves the calibration seeds, mesh, timestep, cadence, strength and file digest alongside the run. |
+
+```sh
+OMP_NUM_THREADS=1 mpiexec -n 4 "$amps" --fo-charge-cloud sphere relocate-box \
+  "$padded_packet" 128 trace --settings "$runtime_input"
+```
+
+Run each case in its own output directory. Read `FO_CLOUD_RELOCATION_V1`
+and `FO_GAUSS_PILOT_SETTINGS` for the selected species, timestep, stride
+and retained-charge mode. Check `FO_CLOUD_HISTORY_V1` on intervening
+pushes and after refusals. It compares the actual old plasma and body
+charge arrays with the preceding final arrays using the same owner order.
+`FO_GAUSS_RELINEARIZE` records each extra fit, its iterations, status and
+certified upper bound.
+The 5% unresolved-request limit, endpoint test and geometric exclusions
+apply to all eligible rows. A newly supported row has full weight at its
+first opportunity. [Runtime parser](gauss_relocation_input.h) · [Pilot input and cutoff runs](../../../test/srcGCUniformOscillation/FO_P3_RELOCATION_CAMPAIGN.md)
+
 ## Fixed-hierarchy AMR policies
 
 The `amr: ecsim` runtime block selects particle weight handling, delivery of

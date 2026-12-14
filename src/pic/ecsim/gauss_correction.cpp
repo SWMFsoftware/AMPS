@@ -118,7 +118,8 @@ std::vector<Marker> Markers() {
       const double q=Units::ParticleChargeMass(species).qGaussian*weight;
       Vec x; ParticleBuffer::GetX(x.data(),data);
       Require(std::isfinite(q) && weight>0,"Gauss: invalid represented weight or charge");
-      result.push_back({p,s.block,s.cell,x,q,species==cfg.movableSpecies && (!cfg.protectSphere || !layout.ProtectedMarker(x,sphere))});
+      const bool selected=species==cfg.movableSpecies || species==cfg.additionalMovableSpecies;
+      result.push_back({p,s.block,s.cell,x,q,selected && (!cfg.protectSphere || !layout.ProtectedMarker(x,sphere))});
     }
   return result;
 }
@@ -212,6 +213,25 @@ void Validate() {
 #endif
 } // namespace
 bool Enabled(){return enabled;}
+ChargeLevel ReadChargeLevel(bool previous) {
+#if _MESH_DIMENSION_ == 3
+  Require(initialized,"Gauss: cannot read uninitialized charge history");
+  Validate();
+  ChargeLevel level{grid.Read(previous ? netChargeOldIndex : netChargeNewIndex),Field(grid.size)};
+  if(InsulatingBodyCharge::Enabled()){
+    for(const auto& site:grid.sites){
+      const auto& i=site.ijk;
+      auto* centre=site.block->block->GetCenterNode(_getCenterNodeLocalNumber(i[0],i[1],i[2]));
+      level.retained[site.id]=InsulatingBodyCharge::Density(centre,previous);
+    }
+    MPI_Allreduce(MPI_IN_PLACE,level.retained.data(),grid.size,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  }
+  return level;
+#else
+  Require(false,"Gauss: three space dimensions required");
+  return {};
+#endif
+}
 void Configure(const Settings& s) {
 #if _MESH_DIMENSION_ == 3
   // All ranks enter the solver collectives in the order selected by this
@@ -220,7 +240,9 @@ void Configure(const Settings& s) {
   const double local[] = {double(s.movableSpecies),s.cadence,s.eta,s.gamma,s.maxCellFraction,
       s.normalTolerance,s.compatibilityTolerance,double(s.maxIterations),s.minDecreaseRatio,
       double(s.maxHalvings),double(s.protectSphere),s.sphereCentre[0],s.sphereCentre[1],s.sphereCentre[2],
-      s.sphereRadius,double(s.calibratedPilot),s.absoluteUnsupported,dtTotal,double(proposeDirection!=nullptr),double(s.sphereBoxDirection)};
+      s.sphereRadius,double(s.calibratedPilot),s.absoluteUnsupported,dtTotal,double(proposeDirection!=nullptr),
+      double(s.sphereBoxDirection),double(s.additionalMovableSpecies),double(observeHistory!=nullptr),double(s.passes),
+      double(s.lastCorrectionEvent)};
   std::vector<double> root(std::begin(local),std::end(local));
   MPI_Bcast(root.data(),int(root.size()),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   int mismatch=!std::equal(root.begin(),root.end(),std::begin(local));
@@ -235,6 +257,16 @@ void Configure(const Settings& s) {
           s.maxIterations>0 && s.minDecreaseRatio>0 && s.minDecreaseRatio<=1 &&
           s.maxHalvings>=0 && s.maxHalvings<=std::numeric_limits<double>::digits,
           "Gauss: invalid or repeated configuration");
+  Require(s.additionalMovableSpecies==-1 ||
+          (s.sphereBoxDirection && s.additionalMovableSpecies>=0 && s.additionalMovableSpecies<nTotalSpecies &&
+           s.additionalMovableSpecies!=s.movableSpecies &&
+           Units::ParticleChargeMass(s.additionalMovableSpecies).qGaussian!=0),
+          "Gauss: additional species requires a distinct charged species in the bounded box pilot");
+  Require(s.passes==1 || (s.passes==3 && s.sphereBoxDirection),
+          "Gauss: three passes require the bounded box pilot");
+  Require(s.lastCorrectionEvent>=0 &&
+          (s.lastCorrectionEvent==0 || (s.sphereBoxDirection && s.calibratedPilot)),
+          "Gauss: cutoff requires the calibrated bounded box pilot");
   Require(s.strata.size()<=INT_MAX,"Gauss: too many regions");
   int regionCount=static_cast<int>(s.strata.size());
   MPI_Bcast(&regionCount,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
@@ -328,6 +360,10 @@ void Configure(const Settings& s) {
       cfg.compatibilityTolerance,cfg.maxIterations,cfg.minDecreaseRatio,cfg.maxHalvings,periodic?"periodic":"unpinned",
       s.calibratedPilot?"calibrated":"strict",s.absoluteUnsupported,s.protectSphere?"impact-exclusion":(hasSphere?"insulating-retained":"none"),
       sphere.centre[0],sphere.centre[1],sphere.centre[2],sphere.radius);
+  if(!ThisThread && (s.additionalMovableSpecies>=0 || observeHistory))
+    std::printf("FO_GAUSS_PILOT_SETTINGS primary=%d additional=%d dt=%.17g stride=%llu retained=%d\n",
+        s.movableSpecies,s.additionalMovableSpecies,dtTotal,static_cast<unsigned long long>(stride),
+        int(InsulatingBodyCharge::Enabled()));
 #else
   Require(false,"Gauss: three space dimensions required");
 #endif
@@ -350,7 +386,7 @@ void AdvanceHistory() {
   Compare(grid.Read(netChargeNewIndex),scratch,scratch.error);newError=std::move(scratch.error);
 #endif
 }
-Event CorrectSnapshot() {
+static Event EvaluateSnapshot(bool suppressRelocation) {
   Event event;
 #if _MESH_DIMENSION_ == 3
   Require(initialized,"Gauss: missing history before correction");Validate();
@@ -430,6 +466,17 @@ Event CorrectSnapshot() {
   event.fullRequestNorm=std::sqrt(fullNorm2);
   event.fullRequestError=std::nextafter(static_cast<double>(std::sqrt(fullError2)),INFINITY);
   if(observeRequest) observeRequest(steps,{div,old,now,requestsAll,scoreRow});
+  // A cutoff changes a single intervention decision. At scheduled push k
+  // both arms report the same kind of request
+  //   b_k = (eta/gamma) [div_h E_k/(4*pi)
+  //                 - (1-gamma)*rho_(k-1)^+ - gamma*rho_k^-].
+  // Charge densities include the retained body charge, and the minus and
+  // plus superscripts refer to positions before and after relocation.
+  // Skipping here sets delta_k = rho_k^+ - rho_k^- = 0 without disturbing
+  // the freshly rotated histories or evaluating any trial direction. The
+  // subsequent physical response to earlier accepted moves remains in E,
+  // in the plasma positions and in the deposit at the next physical push.
+  if(suppressRelocation){event.status="cutoff-suppressed";return event;}
   if(knot && !zero){event.status="initial-knot";return event;}
   if(zero){
     event.status=cfg.calibratedPilot && event.fullRequestNorm>event.fullRequestError ?
@@ -437,15 +484,15 @@ Event CorrectSnapshot() {
     return event;
   }
   PeriodicGauss::Solution sol;
+  std::vector<GaussBox::Bounds> originalBoxes;
+  Vec boxCap{};
   if(cfg.sphereBoxDirection){
     // The default direction minimizes charge-weighted motion over the
     // unconstrained tangent fit. This branch fits the actual bounded
     // request first. It therefore has its own primal/dual certificate.
     // The independent full residual and charge-deposition tests below
     // apply to both. No normal-equation certificate is fabricated.
-    std::vector<GaussBox::Bounds> bounds;
-    Vec cap{};
-    for(int d=0;d<3;++d) cap[d]=cfg.maxCellFraction*grid.h[d];
+    for(int d=0;d<3;++d) boxCap[d]=cfg.maxCellFraction*grid.h[d];
     std::vector<int> support(grid.size);
     for(size_t p=0;p<eligible.size();++p){
       const auto& x=markers[eligible[p]].x;
@@ -456,14 +503,14 @@ Event CorrectSnapshot() {
         for(int k=0;k<j;++k) counted|=row.centre[k]==row.centre[j] && row.gradient[k]!=Vec{};
         if(!counted) ++support[row.centre[j]];
       }
-      bounds.push_back(GaussBox::SupportBox(x,grid.lo,grid.h,grid.n,cap,scoreRow));
+      originalBoxes.push_back(GaussBox::SupportBox(x,grid.lo,grid.h,grid.n,boxCap,scoreRow));
     }
     MPI_Allreduce(MPI_IN_PLACE,support.data(),grid.size,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
     int sparseRows=0;long double sparseSum=0,sparseNorm2=0;
     for(int i=0;i<grid.size;++i) if(scoreRow[i] && support[i]<=2){
       ++sparseRows;sparseSum+=b[i]*grid.volume;sparseNorm2+=b[i]*b[i]*grid.volume;
     }
-    const auto box=GaussBox::Solve(rows,b,scoreRow,bounds,cap,grid.volume,cfg.absoluteUnsupported,
+    const auto box=GaussBox::Solve(rows,b,scoreRow,originalBoxes,boxCap,grid.volume,cfg.absoluteUnsupported,
                                    event.fullRequestError,cfg.maxIterations,MPI_GLOBAL_COMMUNICATOR);
     using BS=GaussBox::Status;
     const char* disposition=box.status==BS::Feasible ? "feasible" : box.status==BS::FullBoxExcluded ?
@@ -500,7 +547,7 @@ Event CorrectSnapshot() {
     Require(votes==0 || votes==nTotalThreads,"Gauss: direction ranks disagree on request support");
     if(!votes){event.status="unsupported-direction";return event;}
   }
-  if(proposeDirection || cfg.sphereBoxDirection){
+  auto computeOriginalImage=[&](){
     Require(sol.displacement.size()==rows.size(),"Gauss: proposed direction size mismatch");
     std::fill(sol.linearChange.begin(),sol.linearChange.end(),0.);
     for(size_t a=0;a<rows.size();++a) for(int d=0;d<3;++d){
@@ -517,7 +564,8 @@ Event CorrectSnapshot() {
       unresolved2+=std::pow(b[i]-sol.linearChange[i],2);
     }
     sol.relativeUnresolved=std::sqrt(unresolved2/PeriodicGauss::SquaredNorm(b));
-  }
+  };
+  if(proposeDirection || cfg.sphereBoxDirection) computeOriginalImage();
   if(observeLinearAudit){
     // Record actual pre-displacement positions plus signed represented
     // charges. An independent replay can differentiate the centre tents or
@@ -564,7 +612,7 @@ Event CorrectSnapshot() {
     }
     return ok;
   };
-  if(cfg.calibratedPilot){
+  auto linearEnclosure=[&](){
     // Each tangible density change is a difference between two deposits.
     // Before trial deposition, bound the rounded model image using the
     // magnitude of its signed gradient products and their reduction depth.
@@ -577,7 +625,10 @@ Event CorrectSnapshot() {
     long double mu=(24.L*totalRows+64.L+nTotalThreads)*std::numeric_limits<double>::epsilon();
     Require(mu<.25L,"Gauss: linear image error unresolved");
     for(double& x:imageError) x=std::nextafter(static_cast<double>(x*mu/(1-2*mu)),INFINITY);
-    if(!admitted(sol.linearChange,imageError,"linear")){event.status="pilot-refusal";return event;}
+    return imageError;
+  };
+  if(cfg.calibratedPilot){
+    if(!admitted(sol.linearChange,linearEnclosure(),"linear")){event.status="pilot-refusal";return event;}
   } else if(!sol.compatible){event.status="incompatible";return event;}
   double maxFraction=0;
   for(const auto& v:sol.displacement) for(int d=0;d<3;++d)
@@ -586,7 +637,10 @@ Event CorrectSnapshot() {
   const double cap=maxFraction>cfg.maxCellFraction ? cfg.maxCellFraction/maxFraction : 1.;
   GaussRelocation::Transaction prepared;
   Density scratch;
-  event.trials=GaussTrial::Search(cap,cfg.minDecreaseRatio,cfg.maxHalvings,[&](double scale){
+  Density fullEndpoint;
+  std::vector<Endpoint> fullPositions;
+  Field rescueImageError;
+  auto evaluate=[&](double scale){
     std::vector<GaussRelocation::Request> requests;
     for(size_t a=0;a<eligible.size();++a){
       const auto& m=markers[eligible[a]];Vec endpoint=m.x;
@@ -601,6 +655,10 @@ Event CorrectSnapshot() {
     for(size_t a=0;a<eligible.size();++a)
       endpoints[eligible[a]]={prepared.routes[a].sendBlock,prepared.routes[a].move.endpoint};
     scratch=Deposit(markers,endpoints);
+    if(cfg.passes>1 && scale==1.){
+      fullEndpoint=scratch;
+      fullPositions=std::move(endpoints);
+    }
     if(cfg.calibratedPilot){
       Field change(grid.size),errors(grid.size);
       for(int i=0;i<grid.size;++i){
@@ -608,6 +666,17 @@ Event CorrectSnapshot() {
         errors[i]=std::nextafter(scratch.error[i]+newError[i]+std::abs(change[i])*std::numeric_limits<double>::epsilon(),INFINITY);
       }
       work.material=admitted(change,errors,"endpoint");
+      if(!rescueImageError.empty()){
+        Field trialImage=sol.linearChange,trialError=rescueImageError;
+        for(size_t i=0;i<trialImage.size();++i){
+          trialImage[i]*=scale;
+          trialError[i]=std::nextafter(trialError[i]*scale+
+            std::abs(trialImage[i])*std::numeric_limits<double>::epsilon(),INFINITY);
+        }
+        // A relinearized proposal must still satisfy the *original*
+        // tangent gate at the actually tested scale.
+        work.material &= admitted(trialImage,trialError,"original-tangent");
+      }
     }
     for(int i=0;i<grid.size;++i){
       const Interval rt=Around(div[i],divError[i])-fourPiI*((Interval(1)-gamma)*(Around(old[i],oldError[i])+Interval(bodyOld[i]))+
@@ -622,7 +691,74 @@ Event CorrectSnapshot() {
       work.actual=work.actual+GaussTrial::Decrease(e,rt-target[i],grid.volume);
     }
     return work;
-  });
+  };
+  event.trials=GaussTrial::Search(cap,cfg.minDecreaseRatio,cfg.maxHalvings,evaluate);
+  // Only a legal, material-limited full-length trial opens a rescue.
+  // Every pass is scratch work. The already-completed physical push and
+  // the original particle lists, charge slots and owner maps stay fixed
+  // through all attempts. A subsequent pass starts from the full trial,
+  // including cases where a halved trial would give a smaller displacement.
+  const bool canRescue=cfg.passes==3 && !event.trials.accepted() &&
+    event.trials.attempts.front().scale==1. &&
+    event.trials.attempts.front().verdict==GaussTrial::Verdict::MaterialBudget &&
+    event.trials.attempts.front().work.geometry && !fullEndpoint.value.empty();
+  const double originalNorm=canRescue ? std::sqrt(GaussBox::Inner(b,b)) : 0.;
+  for(int pass=2;canRescue && pass<=cfg.passes && !event.trials.accepted();++pass){
+    if(fullEndpoint.value.empty()) break;
+    Field remaining=b;
+    long double error2=0;
+    for(size_t i=0;i<remaining.size();++i) if(scoreRow[i]){
+      remaining[i]-=fullEndpoint.value[i]-now[i];
+      const long double e=requestErrors[i]+fullEndpoint.error[i]+newError[i]+
+        4*std::numeric_limits<double>::epsilon()*(std::abs(fullEndpoint.value[i])+std::abs(now[i])+std::abs(b[i]));
+      error2+=e*e*grid.volume;
+    }
+    auto adjustedBoxes=originalBoxes;
+    std::vector<PeriodicGauss::Row> fresh(rows.size());
+    int knot=0,bad=0;
+    for(size_t p=0;p<fresh.size();++p){
+      const size_t index=eligible[p];
+      const auto status=PeriodicGauss::BuildRow(fullPositions[index].x,grid.lo,grid.h,grid.n,
+                                                markers[index].charge,fresh[p],true);
+      knot|=status==PeriodicGauss::RowStatus::InitialKnot;
+      bad|=status==PeriodicGauss::RowStatus::InvalidInput;
+      for(int d=0;d<3;++d){
+        adjustedBoxes[p][0][d]-=sol.displacement[p][d];
+        adjustedBoxes[p][1][d]-=sol.displacement[p][d];
+      }
+    }
+    int flags[]={knot,bad};
+    MPI_Allreduce(MPI_IN_PLACE,flags,2,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    Require(!flags[1],"Gauss: invalid scratch relinearization position");
+    if(flags[0]) break;
+    // An increment can span from one side of the original box to the
+    // other, which gives a conservative 2*cap for its dual outer bound.
+    // Actual projected increments have the narrower translated intervals.
+    const Vec bound{2*boxCap[0],2*boxCap[1],2*boxCap[2]};
+    auto next=GaussBox::Solve(fresh,remaining,scoreRow,adjustedBoxes,bound,grid.volume,cfg.absoluteUnsupported,
+      std::nextafter(static_cast<double>(std::sqrt(error2)),INFINITY),cfg.maxIterations,
+      MPI_GLOBAL_COMMUNICATOR,nullptr,originalNorm);
+    Require(next.status!=GaussBox::Status::Invalid && next.status!=GaussBox::Status::Exhausted,
+            "Gauss: uncertified scratch relinearization or exhausted work limit");
+    event.iterations+=next.iterations;
+    event.passCount=pass;
+    if(!ThisThread) std::printf("FO_GAUSS_RELINEARIZE step=%llu pass=%d iterations=%d status=%d certified_upper=%.17g\n",
+       static_cast<unsigned long long>(steps),pass,next.iterations,int(next.status),next.upper*std::sqrt(grid.volume));
+    if(!std::isfinite(next.upper)) break;
+    for(size_t p=0;p<fresh.size();++p)
+      for(int d=0;d<3;++d)
+        sol.displacement[p][d]=std::clamp(sol.displacement[p][d]+next.displacement[p][d],
+                                        originalBoxes[p][0][d],originalBoxes[p][1][d]);
+    computeOriginalImage();
+    rescueImageError=linearEnclosure();
+    event.linearChange=sol.linearChange;
+    event.displacement=sol.displacement;
+    event.unsupported=sol.relativeUnresolved;
+    fullEndpoint={};
+    fullPositions.clear();
+    const auto trial=GaussTrial::Search(1.,cfg.minDecreaseRatio,cfg.maxHalvings,evaluate);
+    event.trials.attempts.insert(event.trials.attempts.end(),trial.attempts.begin(),trial.attempts.end());
+  }
   if(!event.trials.accepted()){event.status="line-search-refusal";return event;}
   // Count a marker once even if it crosses several coordinate planes. Use
   // the unwrapped segment to distinguish a physical bin face (integer cell
@@ -655,6 +791,8 @@ Event CorrectSnapshot() {
 #endif
   return event;
 }
+Event CorrectSnapshot() { return EvaluateSnapshot(false); }
+
 void AfterExchange() {
   if(!enabled) return;
 #if _MESH_DIMENSION_ == 3
@@ -664,8 +802,17 @@ void AfterExchange() {
   Require(periodic || BoundedFullOrbitFields::enabled,"Gauss: bounded evolution requires the owner-published electric fields");
 #endif
   AdvanceHistory();
-  if(++steps%stride!=0) return;
-  auto e=CorrectSnapshot();
+  const bool scheduled=++steps%stride==0;
+  // Test drivers compare this old level with the last completed push,
+  // including when a stride skips correction and when the fit is refused.
+  // No diagnostic MPI collectives are incurred when the observer is unset.
+  if(observeHistory) observeHistory(steps,scheduled,ReadChargeLevel(true));
+  if(!scheduled) return;
+  // The branch pair T_m and T_(m-1) has the same incoming state at event m.
+  // This comparison requires a count of opportunities, not successful fits.
+  const bool suppress=cfg.lastCorrectionEvent>0 &&
+      steps/stride>static_cast<std::uint64_t>(cfg.lastCorrectionEvent);
+  auto e=EvaluateSnapshot(suppress);
   if(observeEvent) observeEvent(e);
   if(ThisThread==0){
     std::printf("FO_GAUSS_EVENT step=%llu status=%s iterations=%d unsupported=%.17g scale=%.17g post=%.17g\n",

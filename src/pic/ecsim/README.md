@@ -15,6 +15,7 @@ this directory.
 The [four full-orbit field methods](#full-orbit-electromagnetic-field-solvers) section gives their discrete variables, operators, particle coupling, solver algorithms and wave verification.
 
 For input syntax, accepted values, defaults, and the driver that owns each setting, see the [ECSIM runtime input manual](#ecsim-runtime-input-manual).
+For the available electric-solve preconditioners and how to select them, see the [ECSIM preconditioner manual](#ecsim-preconditioner-manual).
 
 The fixed-hierarchy AMR policy library independently selects conservation of
 particle number on block crossings, MPI delivery of the owner block weights,
@@ -1125,6 +1126,22 @@ routes cross-block displacements and compares paired physical timesteps on
 small host meshes. Bounded controls exercise inhibited surface displacement,
 retained charge and odd-step restart. [Implementation contract](FULL_ORBIT_GAUSS_CORRECTION_PROPOSAL.md) · [Measured results](../gyro/STATUS.md#bounded-full-orbit-charge-correction-and-sphere-controls)
 
+In the uniform sphere experiment, the relocation Jacobian has one column
+per movable coordinate. For marker $p$ and centre $i$ its action is
+$Q_p\nabla S_i(x_p)\cdot d_p/V_i$, which includes the sign of the marker
+charge for each selected species. The least-squares fit uses the total
+measured charge of all species and the retained sphere contribution.
+The optional rescue rebuilds the Jacobian about a rejected full
+endpoint. It subtracts the charge already delivered in that scratch
+trial from the original target before fitting another increment. The
+remaining box translates the original per-marker bounds by the
+cumulative trial displacement. Every proposed endpoint still has to
+pass the original tangent and re-deposit conditions, geometry and
+measured descent. The physical timestep advances only once. The
+controller compares old plasma charge and old retained charge with the
+previous completed state, including pushes on which the stride skips a
+correction. [Uniform pilot input and receipts](SETTINGS.md#runtime-inputs-for-joint-species-relocation-experiments)
+
 The fixed-trajectory face-crossing diagnostic measures a separate source
 of local Gauss error. Even in zero fields, a live marker traversing an
 interior face supplies a triangular corner-current pulse over two cell
@@ -1139,6 +1156,29 @@ surface collection, particle forces and the field solve. [Equations, production 
 
 The full-orbit development driver can record the native current and an independent trajectory-based charge balance over every cell in a bounded uniform box. Use `--fo-cell-continuity pair-sphere ion base on` on the bounded NORM test build. The two-push balance uses the electric solve's time centring and includes charge retained by the insulating sphere. The local ledger resolves a surface hit, an MPI crossing and a true outer exit, distinguishes pinned-field reactions from interior Ampère terms, and locates discrepancies that cancel when summed over a closed surface. Units, build and run commands, record layouts and scorer controls are in the [cell continuity test card](../../../test/srcGCUniformOscillation/FO_CELL_CONTINUITY.md).
 
+The cloud trace adds a many-particle check with two independently
+charge-conserving comparisons. A charge of species $s$ contributes once
+to its mobile tensor shape or to its stationary shape at first contact.
+Let $Q_k$ be their total after push $k$, $C$ the signed incidence of the
+physical cell faces and $F_k$ the integrated transfer along the recorded
+paths. If numerical relocation changes the deposited charge by
+$\delta_k$, the balance is $Q_k-Q_{k-1}+CF_k-\delta_k=0$. The diagnostic
+also forms its average over two adjacent pushes for comparison with the
+current consumed by the $\theta=1/2$ field solve.
+
+One pairing uses the direct centre-CIC charge. The other uses node-CIC
+charge shared among adjacent cells and the matching face transfer. The
+normal flux averages the two bracketing dual faces and the transverse
+weights use the same sharing as the charge. On a physical wall the
+single adjacent cell receives the entire normal share of its boundary
+node. This second pairing measures transport in its own charge space.
+Using its flux with direct centre charge yields a measurable residual,
+even when the global charge sum closes. At a true contact the diagnostic
+extends the kicked path in scratch to measure how much hypothetical
+face transport the physical move omitted. It accounts separately for
+absorption, native current and numerical relocation. Both references
+observe the solve and mover passively. [Source attribution test and equations](../../../test/srcGCUniformOscillation/FO_P3_SOURCE_ATTRIBUTION.md)
+
 ### Full-orbit face current and particle work
 
 `CentreChargeTransport::Grid` integrates signed represented charge along a supplied unwrapped particle path onto oriented Cartesian faces. Its per-cell divergence balances the existing direct centre-CIC charge change. The AMPS full-orbit tests call this header as a passive observer alongside the native implicit current. The optional field-only intervention measures how much the field-visible continuity error affects particle collection. The periodic 1D3V reference implements a separate node-averaged charge and matched current/gather with a fully coupled implicit midpoint step. All three use different equations and have separate evidence. [Face kernel](centre_charge_transport.h) · [Linked cases and run commands](../../../test/srcGCUniformOscillation/FO_FACE_ORBITS_AND_CLOUD.md) · [Midpoint reference](../../../test/srcGCUniformOscillation/fo_s1_midpoint.md)
@@ -1148,6 +1188,122 @@ The full-orbit development driver can record the native current and an independe
 An opt-in Lapenta2017 transport policy preserves the represented particle number across a change in block base weight. The bounded sphere development driver also offers a least-squares charge correction constrained by each movable marker’s displacement and geometry. These options act at different points in the timestep. Transport converts the statistical correction after a physical push. The Gauss pilot proposes a separate displacement after particle exchange and checks its actual induced density change before commit. [Weight-transport settings](SETTINGS.md#conserving-marker-weight-on-a-fixed-refinement-hierarchy) · [Sphere pilot settings](SETTINGS.md#bounded-sphere-correction-direction-in-the-uniform-full-orbit-pilot)
 
 <a id="native-edgeface-and-composite-nodal-field-advances"></a>
+
+### Measuring one Gauss correction in the bounded sphere pilot
+
+The uniform full-orbit cloud fixture can stop applying numerical
+relocation after a selected opportunity. This allows two trajectories to
+share the same physical state up to a move and differ in just the decision
+to apply that move. Use the bounded sphere executable with Gaussian NORM,
+one global timestep, laboratory current and a stationary absorbing sphere.
+The cutoff is a development setting for this calibrated fixture. The
+bounded AMR wind solver has its own charge and boundary requirements and
+continues to reject relocation. [Test protocol](../../../test/srcGCUniformOscillation/FO_P3_RELOCATION_CAMPAIGN.md#cutoff-runs-and-single-event-persistence)
+
+#### Charge deposit, fit and time levels
+
+Let $V_i=h^3$ be the volume of a centre cell and $S_i(\mathbf x)$ its
+tensor-product cloud-in-cell shape. A marker of represented signed charge
+$Q_p$ contributes $Q_pS_i(\mathbf x_p)/V_i$. The retained surface deposit
+adds the same shape evaluated at each absorbing contact point. The
+numerical move occurs after physical drift, absorption and particle
+exchange. It leaves velocities, represented charge and the impact ledger
+intact. Protected marker supports and the component displacement cap
+constrain candidate endpoints.
+
+Write $\rho_k^-$ for total charge density after physical push $k$ and
+before its numerical move, $\rho_k^+$ for the total afterward, and
+$a_k=D_h E_k/(4\pi)$ for the cell-centred discrete divergence. Define
+
+$$
+\begin{aligned}
+p_k &= \rho_k^- - \rho_{k-1}^+, &
+\delta_k &= \rho_k^+ - \rho_k^-,\\
+r_k &= a_k - \rho_{k-1}^+ - \gamma p_k, &
+b_k &= (\eta/\gamma)r_k .
+\end{aligned}
+$$
+
+The pilot uses $\gamma=0.51$. It fits $b_k$ using signed derivatives
+$J_{i,pd}=Q_p\,\partial_d S_i(\mathbf x_p)/V_i$ of the centre deposit.
+It checks the residual of the original tangent fit and the actual change
+after recomputing the deposit at the proposed endpoints. The accepted
+$\delta_k$ replaces the current charge and becomes part of the next old
+level. At the same physical step the residual changes by
+$-\gamma\delta_k$. Across the next push the recurrence is
+
+$$
+r_{k+1}=r_k-\delta_k+(a_{k+1}-a_k)-(1-\gamma)p_k-\gamma p_{k+1}.
+$$
+
+The last three terms depend on subsequent physical evolution. Later
+moves can change them. Subtracting only the explicit density shifts from
+an unrestricted trajectory leaves that feedback in the difference.
+
+#### Selecting an inclusive cutoff
+
+The cloud driver reads the following block through its `--settings`
+argument. The example allows the first opportunity and suppresses all
+later ones. The same run directory must provide the calibrated scalar
+`budget.txt` associated with the timestep, strength and cadence. The
+budget has units of charge density times the square root of volume.
+
+```text
+#begin gauss_relocation: ecsim
+  method = bounded-fit
+  movable_species = electrons-and-ions
+  passes = 1
+  eta = 0.5
+  cadence = 0.125
+  max_cell_fraction = 0.015625
+  level_policy = uniform
+  budget_file = budget.txt
+  last_correction_event = 1
+#end gauss_relocation
+```
+
+The opportunity count starts at one. A refusal still consumes an
+opportunity. If the cadence spans $s$ pushes, opportunity $m$ occurs at
+push $ms$. The first suppressed push is $(m+1)s$ when it lies within the
+run. Every push still rotates charge history and advances fields,
+particles and surface charge. A suppressed event records zero numerical
+displacement. Omit the cutoff for the ordinary schedule. For the
+zero-event control, select the `native` cloud mode with `method = off`
+and the same physical input. Keep the same executable, MPI layout and
+initial marker packet in each pair.
+
+Before advancing, ranks compare effective options and the calibration
+input. Local parsing success alone cannot detect valid, different values
+on different ranks. A collective mismatch stops the fixture before the
+field or particle update. The cutoff receipt records the selected index,
+stride and first suppressed push. The paired scorer checks the requested
+cutoff and the actual trajectory as separate requirements.
+[Cloud driver](../../../test/srcGCUniformOscillation/fo_charge_cloud.h)
+
+#### Comparing adjacent cutoffs
+
+Let $T_m$ be the trajectory that allows opportunities through $m$, and
+let $k_m$ be the physical push of the selected commit. Compare $T_m$ and
+$T_{m-1}$ through their common state immediately before that commit. At a
+later push $k$ measure the retained component along the actual density
+change using the volume inner product
+$\langle u,v\rangle_V=\sum_i V_i u_iv_i$,
+
+$$
+P_{m,k}=
+-\frac{\langle r_k(T_m)-r_k(T_{m-1}),\,\delta_{k_m}\rangle_V}
+{\langle\delta_{k_m},\,\delta_{k_m}\rangle_V}.
+$$
+
+The field contribution uses $\Delta a_k$ and the charge contribution
+uses $-\Delta[(1-\gamma)\rho_{k-1}^++\gamma\rho_k^-]$. Their projections
+sum to $P_{m,k}$. The fraction is signed and may overshoot or change
+sign. A refused or unresolved move supplies no denominator. At stride
+two, record both elapsed time and physical push lag so comparisons
+across timesteps use the same clock. Comparing $T_m$ to OFF along the
+sum of all its moves measures the cumulative effect through $m$.
+Report those comparisons separately. Exclude cut trajectories from
+application exposure counts. [Reproduction and settings](../../../test/srcGCUniformOscillation/FO_P3_RELOCATION_CAMPAIGN.md)
 
 ## Full-orbit electromagnetic field solvers
 
@@ -1837,6 +1993,35 @@ surface store and nonlinear contact feedback are separate production
 gates. [Implementation](compatible_electrostatics.h) ·
 [Linked cases](../../../test/srcGCCenterHalo/README.md#compatible-charged-cavity-on-the-fixed-amps-hierarchy) ·
 [Verification proposal](CHARGED_SPHERE_AMR_VERIFICATION_PROPOSAL.md)
+
+The P3 offline nodal experiment changes the electric basis. Let $L_f$
+be the cell curl on the free electric rows of the grounded cavity and
+$T$ a volume-metric orthonormal basis of the complement of $\ker L_f$.
+For continuous scalar basis functions $w_a$ with the mesh hanging
+constraints, reconstruct the electric field as
+$$
+E_h(x)=\mathcal I_{\rm node}(x)T a+\sum_j p_j\nabla w_j(x).
+$$
+The curl in coefficient coordinates is $[L_fT,0]$. Its free nullity
+equals the rank of the scalar gradient block after removing any scalar
+gauge. The full electric Gram matrix $M$ integrates products of both
+sets of basis functions over the physical leaves. The cross terms
+$M_{Tg}$ and $M_{gT}$ couple their electric energy. Even a source-free
+wave sees these terms through the reduced mass
+$M_{TT}-M_{Tg}M_{gg}^{-1}M_{gT}$. For a prescribed path, scattering
+the path integral using the transpose of the reconstructed electric
+basis gives $G^TI=q_{\rm end}-q_{\rm start}$, where each weak charge
+uses $q_j=\sum_p Q_p w_j(x_p)$ plus the corresponding retained
+charge. This places charge delivery and work in the same field space.
+
+The grounded cavity allows normal electric wall reactions. The current
+wind wall constrains all three electric components, so the free scalar
+gradients would have to vanish in the normal direction as well. The
+tested continuous scalar space violates that constraint. Restricting
+the gradients to remove that trace also loses part of the tested weak
+charges. The compact experiment therefore supports separate cavity
+verification and leaves the wind field representation and mixed-mesh
+relocation open. [Enriched-space equations, test criteria and reproduction](../../../test/srcFastWave/P3_ENRICHED_NODAL.md)
 
 Let $D=\operatorname{diag}(m_i)$ repeat each electric master volume for
 its three components, and let $V_B$ repeat each leaf volume for its
@@ -2937,6 +3122,93 @@ compiler, instruction target, contraction policy or collective ordering.
 
 [Implementation and verification proposal](BOUNDED_ECSIM_FIELD_OPTIMIZATION_PROPOSAL.md)
 
+## ECSIM preconditioner manual
+
+A right preconditioner approximates the inverse of the electric system $A x=b$. GMRES applies $A P^{-1}$ to each search direction and recovers the electric solution in the original variables. The field solver checks the residual of the full electric equation in its documented norm. The preconditioner can change the cost and roundoff of the solve. The current deposit, boundary equations, and field used in the particle push still come from the selected field method.
+
+### Select by field solver and driver
+
+| Driver and field method | Default | Available controls |
+|---|---|---|
+| Ordinary native ECSIM | `None` in the core. Some drivers, including SW-1, select `BlockJacobiMass`. | `None`, `BlockJacobiMass`, or `BlockJacobiFull` through `LinearSolverSettings.Preconditioner`. The GCV-05 v3 fixture exposes the same names in its parameter file. |
+| Bounded wind, `native-constrained-amr` or `composite-nodal` | Symmetric electric-volume scaling with identity right preconditioning. | `linear_solver: ecsim` selects GMRES implementation and budget. Neither bounded wind method exposes a separate preconditioner key. |
+| Periodic analytic fast wave, `composite-nodal` | `archived`. Uses the vacuum Fourier inverse on the uniform entry and electric-volume inverse on the AMR entry. | `preconditioner` in `ecsim_method: full_orbit`. Accepts `archived`, `identity`, `volume`, `vacuum-diagonal`, `scalar-jacobi`, and `point-jacobi`. |
+| Bounded composite-nodal cavity and small absorbing sphere verification | `volume` | `AMPS_CAVITY_PC` accepts `volume`, `C-point`, or `C-patch`. The cycles also require the matching `AMPS_CAVITY_CYCLE_FILE`. |
+| Periodic fast wave, `edge-face` | Fourier block inverse on the uniform entry and inverse electric metric diagonal on the mixed entry. | Selected by the driver from the mesh and method. |
+| Analytic fast wave, `whole-edge-reconstructed` | Inverse diagonal of the reconstructed electric metric. | Selected by the driver. The `initial_guess` setting changes the starting field. |
+
+The `gmres_implementation` key selects SHARE or AMPS GMRES. Ordinary native passes its block-Jacobi setting to either implementation. The bounded wind solve keeps identity right preconditioning with either implementation. [Native control wiring](../pic_field_solver_ecsim.cpp) · [Bounded electric solve](bounded_composite_nodal.cpp) · [Fast-wave method reader and solve](../../../test/srcFastWave/periodic_fields.h)
+
+### Ordinary native block Jacobi
+
+Each owned corner contributes three electric unknowns. Write the unfiltered native matrix as $A=I+K_{\rm curl}+K_{\rm plasma}$ and let $A_{cc}$ denote the $3\times3$ block coupling corner $c$ to itself.
+
+| Value | Applied inverse | Numerical effect |
+|---|---|---|
+| `None` | Identity | Baseline. Builds no local inverses. |
+| `BlockJacobiMass` | $[I+(K_{\rm plasma})_{cc}]^{-1}$ | Uses the current assembled plasma response, including cross-component coupling at the corner. The local approximation omits the curl term. |
+| `BlockJacobiFull` | $A_{cc}^{-1}$ | Includes the local vacuum and plasma coefficients. Use as a comparison arm to measure whether the additional terms improve convergence. |
+
+An application sets the mode before the first native solve.
+
+```cpp
+using namespace PIC::FieldSolver::Electromagnetic::ECSIM;
+LinearSolverSettings.Preconditioner = LinearSolverPreconditioner::BlockJacobiMass;
+```
+
+In a GCV-05 v3 parameter file, set all three keys together. `solver_max_restarts` is a nonnegative integer. `solver_residual_policy` accepts `Report`, `Warn`, and `Error`. Keep the case's `solver_tol` and `solver_max_iter` fixed when comparing modes.
+
+```text
+solver_preconditioner BlockJacobiMass
+solver_max_restarts 5
+solver_residual_policy Error
+```
+
+The ordinary runtime `linear_solver: ecsim` block has no block-Jacobi selection key. The native solver rebuilds the local blocks after updating matrix coefficients each solve. The owner applies the inverse before the existing vector halo exchange. A singular or insufficiently conditioned block stops the run. The solver report records the applied mode, block count, minimum reciprocal condition estimate, true residual, GMRES iterations and restarts. When a matched spatial filter uses the filtered diagonal callback, the solver includes that contribution in its local approximation. [Assembly and diagnostics](#52-ecsim-linear-solver-settings) · [GCV-05 v3 parameter example](../../../test/srcGCUniformOscillation/gcv05v3_params_norm_c2.txt)
+
+### Electric-volume inverse on AMR
+
+Let $D$ be the diagonal matrix of lumped electric volumes. At a coarse–fine interface, the volume of an independent electric master includes leaf contributions through the hanging-node constraints. The explicit `volume` arm computes $z=D^{-1}r$ component by component. It needs only the field geometry, which makes it usable at empty plasma nodes and in the field-through-body cavity.
+
+The bounded wind solver already uses $D$ through the symmetric change of variables $A_s=D^{-1/2}AD^{-1/2}$. Its volume term is the identity in scaled coordinates, so inverting that term leaves a GMRES direction unchanged. A second application of the raw $D^{-1}$ in the scaled solve would introduce another volume weighting. This applies to the fixed 2:1 bounded wind case with a field-through sphere and trajectory absorption. The constrained native wind receipt reports `preconditioner=none` for the identity right preconditioner. [Native volume assembly](native_amr_operator.h) · [Bounded wind configuration](../../../test/srcGCUniformOscillation/bounded_wind_comparison.h)
+
+### Periodic composite-nodal `.in` choices
+
+Pass a method file containing this block to an analytic fast-wave executable.
+
+```text
+#begin ecsim_method: full_orbit
+  method = composite-nodal
+  preconditioner = volume
+#end ecsim_method
+```
+
+| Value | What GMRES applies | Setup and use |
+|---|---|---|
+| `archived` | Uniform periodic vacuum Fourier inverse on `--analytic-fast-wave`. Electric-volume inverse on `--analytic-fast-wave-amr`, including its uniform controls. | Reproduces the default of the selected entry. |
+| `identity` | Leaves the search direction unchanged. | Baseline for the unscaled electric system. |
+| `volume` | Divides by the lumped electric volume. | Geometry-only scaling. Includes the constrained fine-leaf contributions. |
+| `vacuum-diagonal` | Divides by the diagonal of electric volume plus the vacuum curl product. | Accounts for local curl stiffness without assembling a particle reference. |
+| `scalar-jacobi` | Divides by the diagonal of the vacuum operator plus a frozen symmetric plasma reference. | Uses the initial per-leaf species populations and guide field. |
+| `point-jacobi` | Applies the inverse of each master's $3\times3$ block of that same reference. | Stores local Cholesky factors and retains Cartesian coupling at each master. |
+
+The last two arms approximate the particle response only in the preconditioner. The full matrix action uses the actual marker positions and magnetized response at every solve. Check `FW_NODAL_PC` for the applied arm, Arnoldi columns, residual, and timings. The driver prints this record for explicit arms other than `archived` or when `dump_pre_solve = on`. [Reference equations and standalone command](#composite-nodal-preconditioning) · [Tracked `.in` examples](../../../input/test/ecsim-method)
+
+To run a pair of arms through the registered compact AMR test, use the Table target from the AMPS root.
+
+```sh
+make test_analytic_fast_wave_amr_composite_nodal_preconditioners \
+  NODAL_PC_ARMS='volume point-jacobi'
+```
+
+Omit `NODAL_PC_ARMS` to run all five explicit comparison arms. The test checks the applied arm and the usual compact wave diagnostics. [Table setup and result paths](../../../test/srcFastWave/README.md#run-the-table-preconditioner-comparison)
+
+### Bounded composite-nodal cavity choices
+
+Use the bounded `gc-coupled-amr-norm` verification executable. Set `AMPS_CAVITY_PC=volume`, `AMPS_CAVITY_PC=C-point`, or `AMPS_CAVITY_PC=C-patch` in the launch environment. The default `volume` needs no hierarchy file. `C-point` uses a damped node-block sweep on each side of a Galerkin coarse correction. `C-patch` applies the same cycle with overlapping incident-leaf patches. Both require `AMPS_CAVITY_CYCLE_FILE` with the matching mesh, wall conditions, timestep, and loading. The absorbing sphere has a separate hierarchy from the body-free cavity. The static-hold entry requires `volume`. Read `PC_CAVITY_ARM` to confirm the applied choice. [Hierarchy generation and run commands](../../../test/srcFastWave/NODAL_PRECONDITIONERS.md#bounded-cavity-and-absorbing-sphere)
+
+In the four-rank, four-step sphere fixture, `volume` used seven columns per step in 4.96 s from launch to exit. `C-point` and `C-patch` used five columns per step in 6.13 s and 6.36 s respectively. The times include reading the hierarchy and exclude offline hierarchy generation. These measurements apply to the small cavity fixture. Judge a different case by elapsed time and true residual with the same mesh, loading, MPI layout, and solve budget. Two weighted sweeps and the additive Schwarz fallback are available in the offline oracle. [Cavity and replay results](../../../test/srcFastWave/NODAL_PRECONDITIONERS.md#evidence-and-decisions)
+
 ## ECSIM runtime input manual
 
 The executable's driver chooses which `.in` blocks to read. Choose the reader first, then use the definitions below. A runtime file can select features compiled into that executable. Build-deck settings are read during configuration, and coupled `PARAM.in` commands use a separate reader.
@@ -2976,16 +3248,7 @@ Chooses the field unknowns and the operator used to solve the electric field at 
 
 #### `preconditioner`
 
-**Default `archived`.** The fast-wave method reader accepts this key with `method = composite-nodal`. It defines a right preconditioner, which changes the directions passed to the electric operator inside GMRES. The solver evaluates convergence against the full particle-loaded equation. A nondefault choice needs the analytic nodal fixture.
-
-| Value | Inverse applied in GMRES |
-|---|---|
-| `archived` | The reference Fourier inverse on the uniform analytic wave, or the lumped electric-volume inverse in the analytic AMR entry. |
-| `identity` | Passes the direction through unchanged for an unpreconditioned control. |
-| `volume` | Divides each direction component by its electric master volume. |
-| `vacuum-diagonal` | Divides by the scalar diagonal of electric volume plus the vacuum curl term. |
-| `scalar-jacobi` | Adds the diagonal of a frozen symmetric plasma reference to the vacuum diagonal. |
-| `point-jacobi` | Inverts each master's local Cartesian 3×3 block from the vacuum operator and frozen plasma reference. It includes cross-component entries in the preconditioner. |
+**Default `archived`.** The fast-wave method reader accepts this key with `method = composite-nodal`. A nondefault choice needs the analytic nodal fixture. [Accepted values, examples and diagnostics](#periodic-composite-nodal-in-choices)
 
 #### `dump_pre_solve`
 

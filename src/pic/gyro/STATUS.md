@@ -15,6 +15,126 @@ Phase 2 started from `6f3fb72` using [the reviewed design](PHASE2_DESIGN.md) and
 | WI-7, injection | Standalone sampler, routing matrix and static linked pilot PASS | GCV-18 routing and D36 passed 19/19 with a D37 restart. Sixteen linked NORM runs tested the sampled static reservoir. The (a)/(a′) statistical power, integration enclosure and confirmation remain open. [The derivation](PHASE2_DERIVATIONS.md#g-2c-discrete-polarization-displacement-and-inlet-limits) shows the missing polarization flux in a driven counterexample. |
 | WI-8, surface and field boundary diagnostics | Prescribed loss and callback checks PASS | The push ledger passed 20 SI and NORM hit/miss controls. The inlet pre-step ledger passed a separate local hit and miss with distinct B time levels. The callback report matched 64 production records. GCV-23 still needs its coupled fixtures. |
 
+## Priority 3 charge-correction closure experiments · 14 December 2026
+
+The P3 study separates uniform relocation from the field's ability to
+retain charge on the mixed mesh. The run reports in this section are
+local campaign evidence. The archived OFF/ON pair had six accepted moves and
+insufficient exposure for a physical efficacy verdict.
+
+**Uniform relocation.** Both named A3 seeds completed all three
+one-pass mover sets. Electron-only and joint fits accepted six of
+128 opportunities per seed. Ion-only fits accepted five. The sixth
+ion event on each trajectory passed the original tangent budget and
+missed the post-displacement budget. The scratch rescue admitted the
+first seed in three passes with the original cumulative cap. The
+second seed's endpoint fit passed while its original tangent still
+exceeded 5%. Direct old-plasma and retained-charge checks passed the
+stride-two pilot. Omitted rotation and stale pre-commit charge
+controls each failed at the first wrong read.
+[Relocation evidence](../../../test_output/gc_pic/p3-relocation.Dg0tXDVR/)
+
+The fresh matched ion rescue accepted 6 of 128 opportunities on seed
+4101 and 5 of 128 on seed 4103. Reducing the requested strength to
+1/8 increased the joint count to 7 of 128 on each seed. The frequent
+decay-matched arms at the original displacement cap accepted 12 and
+13 of 256, compared with 6 of 128 on both every-second-push arms.
+The reviewed matched input now passes the decay-factor check despite
+the rounding difference between the entered and computed strengths.
+The equal-travel half-cap frequent arms also accept 12 and 13 of 256.
+All eight A3 and ten A4 intervention runs pass their numerical checks
+and have insufficient exposure for efficacy.
+[Integrated campaign report](../../../test_output/gc_pic/p3-implementation.AfOR5uEq/REPORT.md)
+
+**Persistence of accepted moves.** The offline replay separates loss of
+earlier gains from refusal of a new move. On seed 101 the paired request
+retained 90.10% of the accumulated correction along its original direction
+at push 7, 28.08% at push 32 and 25.37% at push 128. The paired continuity
+defect accounts for the return after including charge timing and wall
+terms. Newly supported cells alone exceeded the 5% limit at pushes 7
+and 8 even when the request used the OFF drive on the same ON positions.
+Across the 18 later A3/A4 pairs, 16.7–24.7% of the projected effect
+persisted by the common supply cutoff at time 11. Retained charge and
+plasma continuity contributions partially cancel on the 172 protected
+cells in both pilot arms. These diagnostics leave the exposure verdict
+and Track B prerequisites unchanged.
+[Revision 4 replay and evidence](../../../test_output/gc_pic/p3-closure-review-r4.SB2czuRH/REPORT.md)
+
+**Review 4 follow-up.** The cumulative projections above describe the
+combined corrections. Later moves also change the drive, so subtraction
+of their direct shifts cannot isolate one event. In the archived ion
+comparison the rescue run committed one extra move at push 6 on seed
+4101. Its projected difference fell to 0.760, 0.501 and 0.112 after
+8, 16 and 32 more pushes. The two builds differ. The subsequent uniform
+comparison uses adjacent correction cutoffs in a single executable.
+The forecast audit covers all 18 interventions through each first predicted
+exclusion. The 22 run inventories are retrospective. The contact-row
+mean square changed by only 0.7–1.3% when a scratch fault booked charge
+at the unimpeded endpoint through time 6. Keep the direct position and
+deposit checks. No new linked run or change to the exposure verdict.
+[Revision 5 evidence](../../../test_output/gc_pic/p3-closure-review-r5.WOGAPmqs/REPORT.md)
+
+**Controlled single-event persistence.** The calibrated uniform pilot
+accepts an inclusive cutoff in scheduled opportunities and checks actual
+settings and budget contents across ranks. Four paired cards on two
+timesteps passed across 18 linked histories. A refused event supplied
+zero displacement and no normalized fraction. At four normalized time
+units the portion along the deposited correction direction was
+28.2–31.8% for the first move and 20.8–22.3% for the last. All 3,328
+Maxwell solves met the original $5\times10^{-13}$ relative target.
+This establishes the loss of persistence in controlled uniform
+trajectories. Physical efficacy and bounded AMR charge coupling remain
+open. [Run evidence and equations](../../../test_output/gc_pic/p3-persistence.4vpzM35S/REPORT.md)
+
+**Bounded AMR charge.** On a compact centred grounded cavity, the
+enriched nodal gradient rank and free curl nullity are both 53. The
+offline work and prescribed-charge checks close to roundoff. The same
+gradient space fails the pinned wind wall because of its normal trace.
+Enforcing zero normal trace removes 26 of 53 scalar directions on that
+mesh and leaves a 37% relative error in the original weak near-sphere
+charge. The independent cold-plasma control
+resolves the critical iteration factor $-1$ at $\omega_p\Delta t=2$
+and the diverging factor $-14.0625$ at $\omega_p\Delta t=7.5$.
+[Cold-mode prerequisite](../../../test_output/gc_pic/p3-implementation.AfOR5uEq/b4-arithmetic/README.md)
+
+**A5 source attribution.** Eight particle histories passed the
+direct-centre and averaged nodal charge balance checks, with maximum
+relative discrepancy $1.28\times10^{-14}$ across the charge, current and
+inventory comparisons. The deliberate omission and repeated-deposit
+controls failed the signed charge witness at the first hit. In the
+body-free twin the protected-region sampling volume still accumulated
+a native continuity defect. Halving the timestep reduced the hypothetical
+untravelled impact transport by 34%, while the cumulative native RMS over
+that region stayed nearly constant. A separate boundary event trace is
+needed for a cloud with inflow or escape.
+[A5 results and commands](../../../test_output/gc_pic/p3-implementation.AfOR5uEq/a5/REPORT.md)
+
+**External reference.** The six 100-step four-rank empty and body arms
+each satisfy the independently reapplied Maxwell residual target of
+$10^{-10}$, including both correction-OFF cases. The four legacy
+correction-enabled arms miss their own separately configured charge
+solve target of 0.01 on the fine level. All complete execution. In
+the sphere comparison the OFF, one-pass and three-pass cases collect
+6,544, 3,676 and 3,470 hits, respectively. Treat the ON results as
+diagnostic outcomes from uncertified charge solves.
+[Pinned external reference evidence](../../../test_output/gc_pic/p3-external-reference.n3UjNiRs/REPORT.md)
+
+### Shipped AMR inflow correction regressions · 14 December 2026
+
+Both shipped FLEKS `amr_dive_inflow` variants passed their original log
+and plot validators. Their masked AMReX/Jacobi charge correction met the
+0.01 true-residual target in 260 of 260 level solves. The paired
+body-free run on the same physical mesh and launch conditions as AMPS
+met that target in 100 of 100 solves. Changing just the charge backend
+to legacy caused 16 misses on the fine level. On this body-free
+companion, enabling the converged correction reduced the inflow-collar
+magnetic RMS from 1.138 to 0.738 nT and raised the electron and ion
+densities from 1.97/1.98 to 3.13/3.70 cm⁻³. Both AMPS bounded solvers
+passed the field gates with correction off and measured 1.155 nT and
+2.00/1.97 cm⁻³. An attempted AMPS runtime Gauss selection was refused
+before the first AMR solve. That ON arm remains SKIPPED.
+[Matched inputs, commands and results](../../../test_output/gc_pic/p3-shipped-amr.MqH6K6j8/REPORT.md)
+
 ## Bounded three-dimensional wind comparison · 12 December 2026
 
 The exploratory comparison completed 21 four-rank runs, including five

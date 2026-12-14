@@ -37,11 +37,23 @@ struct Settings {
   // Solve a least-squares direction inside per-marker boxes before any
   // unconstrained CGLS call. All physical admission checks still run.
   bool sphereBoxDirection=false;
-
+  // Optional second charged species for the bounded pilot. Each marker
+  // still contributes one signed shape column and can move at most once.
+  int additionalMovableSpecies=-1;
+  // Three enables up to two extra scratch fits on an endpoint-limited
+  // event. They share the box centred at the physical endpoint, the
+  // original request and the single commit transaction.
+  int passes=1;
+  // Optional cut for the calibrated bounded reference pilot. Opportunity j
+  // occurs after physical push k = j * stride and counts even if refused.
+  // Evaluate the request at later scheduled pushes, but never fit or move
+  // particles there. Zero represents the ordinary unlimited schedule.
+  int lastCorrectionEvent=0;
 };
 struct Event {
   std::string status;
   int iterations=0;
+  int passCount=1;
   double normalResidual=0;              // norm of the least-squares normal residual
   long long binChanges=0,knotChanges=0; // committed markers, counted once per category
   double unsupported=0,scale=0,postDepositError=0,fullRequestNorm=0,fullRequestError=0;
@@ -60,6 +72,13 @@ struct RequestAudit {
   const std::vector<int>& active;
 };
 inline void (*observeRequest)(std::uint64_t,const RequestAudit&)=nullptr;
+// An owner-ordered copy for history verification. The two arrays remain
+// separate so cancelling errors in the two stores cannot pass the audit.
+struct ChargeLevel {
+  Field plasma,retained;
+};
+ChargeLevel ReadChargeLevel(bool previous);
+inline void (*observeHistory)(std::uint64_t,bool,const ChargeLevel&)=nullptr;
 // Optional read-only witness of one tangent solve, before admission, capping,
 // trial deposition or relocation. Requests and masks use the global physical
 // centre ordering. Marker records and trial directions are local to each

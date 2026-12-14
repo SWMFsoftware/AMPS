@@ -75,7 +75,7 @@ def read_log(path, *, padded=False):
     need(header is not None and ended == 1, "missing header or unique completion")
     geom, mode, n, h, dt, count, last, ranks = header
     modes = ('native', 'relocate', 'relocate-box') if padded else ('native', 'project', 'prescribed')
-    geometries = ('sphere',) if padded else ('sphere', 'empty', 'periodic')
+    geometries = ('sphere', 'empty') if padded else ('sphere', 'empty', 'periodic')
     need(geom in geometries and mode in modes,
          "unsupported cloud geometry or current")
     length = 16. if padded else 8.
@@ -214,7 +214,7 @@ class Mesh:
         return out
 
 
-def recover(old, new, events, mesh, dt):
+def recover(old, new, events, mesh, dt, *, sphere_centre=CENTRE):
     # The join is by stable marker key across owners. A lost ID is legal only
     # when the sphere callback supplies a real first-contact event. Counting
     # missing IDs as wall hits or reconnecting paths by nearest position can
@@ -244,7 +244,7 @@ def recover(old, new, events, mesh, dt):
         kick[idx] = hit[:, 6:9]
         end[idx] = contact
         dr = dt*kick[idx]
-        rel = old[idx, 3:6]-CENTRE
+        rel = old[idx, 3:6]-sphere_centre
         # Stable quadratic first root using c/(-b+sqrt(b*b-a*c)).
         a = np.sum(dr*dr, axis=1)
         b = np.sum(rel*dr, axis=1)

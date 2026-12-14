@@ -25,15 +25,16 @@ CENTRE = np.array((8.125, 7.875, 8.125))
 RADIUS = 1.0625
 
 
-def load_run(path, *, padded):
+def load_run(path, *, padded, dt=DT, pushes=STEPS, mpi_ranks=4, markers_at_launch=30248):
     need((path / "exit.status").read_text().strip() == "0", f"incomplete {path}")
     run = read_log(path / "run.log", padded=padded)
-    _, _, n, h, dt, _, last, ranks = run[0]
-    need(last == STEPS and dt == DT and ranks == 4, "unexpected time/placement")
+    _, _, n, h, actual_dt, count, last, ranks = run[0]
+    need(last == pushes and actual_dt == dt and ranks == mpi_ranks, "unexpected time/placement")
     need(n * h == (LENGTH if padded else 8.), "incorrect launch lattice")
     if padded:
-        need((n, h, dt, run[0][5]) == (32, H, DT, 30248), "wrong padded-sphere fixture")
-        need(len(run[2]) == STEPS + 1, "missing per-step particle inventories")
+        need(n == 32 and h == H and (markers_at_launch is None or count == markers_at_launch),
+             "wrong padded-sphere fixture")
+        need(len(run[2]) == pushes + 1, "missing per-step particle inventories")
     return run
 
 
@@ -69,18 +70,19 @@ def calibrate(root):
                 noise_scale=float(max(differences)), budget=abs_budget)
 
 
-def transport(path):
-    header, states, inventories, hits = load_run(path, padded=True)
+def transport(path, dt=DT, pushes=STEPS, mpi_ranks=4, markers_at_launch=30248):
+    header, states, inventories, hits = load_run(path, padded=True, dt=dt, pushes=pushes,
+                                                mpi_ranks=mpi_ranks, markers_at_launch=markers_at_launch)
     _, mode, _, _, _, count, _, ranks = header
     old = markers(path, 0, ranks, LENGTH)
     need(len(old) == count and np.array_equal(old[:, 0], np.arange(count)), "launch identity mismatch")
-    bins = np.zeros((16, 2))
+    bins = np.zeros((int(np.ceil(pushes * dt)), 2))
     wall_loss = np.zeros(2)
     sphere = np.zeros(2)
     first_wall = None
     margin = LENGTH
     max_abs_accounting_error = 0.
-    for k in range(1, STEPS + 1):
+    for k in range(1, pushes + 1):
         new = markers(path, k, ranks, LENGTH)
         physical = markers(path, k, ranks, LENGTH, physical=True) if mode in ("relocate", "relocate-box") else new
         margin = min(margin, float(np.min(np.minimum(physical[:, 3:6], LENGTH - physical[:, 3:6]))))
@@ -107,7 +109,7 @@ def transport(path):
         missing = np.setdiff1d(old[:, 0], trajectories[:, 0], assume_unique=True)
         if len(missing):
             if first_wall is None:
-                first_wall = k * DT
+                first_wall = k * dt
             lost = old[np.searchsorted(old[:, 0], missing)]
             wall_loss += np.bincount(lost[:, 1].astype(int), lost[:, 2], minlength=2)
         face = CENTRE[0] - RADIUS
@@ -118,7 +120,7 @@ def transport(path):
         inside = np.linalg.norm(yz - CENTRE[1:], axis=1) <= RADIUS
         # All hits and survivors belong to one push. Keep boundary-time
         # ambiguity of a terminal leg within its push's physical bin.
-        time_bin = (k - 1) // 8
+        time_bin = int((k - 1) * dt)
         bins[time_bin] += np.bincount(b[inside, 1].astype(int), b[inside, 2], minlength=2)
         live = np.bincount(new[:, 1].astype(int), new[:, 2], minlength=2)
         max_abs_accounting_error = max(max_abs_accounting_error,
@@ -157,13 +159,13 @@ def spectrum(path):
                 final_by_mode=amplitude[-1].tolist(), max_E_energy_density=max(energies))
 
 
-def exposure_end(*arms):
+def exposure_end(*arms, dt=DT, pushes=STEPS):
     """Last common physical time preceding outer loss or source depletion."""
-    cutoffs = [STEPS * DT]
+    cutoffs = [pushes * dt]
     for arm in arms:
         if arm["first_wall_loss_t"] is not None:
             # A loss is dated at push completion. Exclude the affected push.
-            cutoffs.append(arm["first_wall_loss_t"] - DT)
+            cutoffs.append(arm["first_wall_loss_t"] - dt)
         for start in arm["depletion_first_bin"]:
             if start == "no-measured-inflow":
                 return 0.
@@ -173,7 +175,7 @@ def exposure_end(*arms):
     return min(cutoffs)
 
 
-def check_field_solves(path):
+def check_field_solves(path, pushes=STEPS):
     """Validate each linked Maxwell exit independently of correction admission.
 
     Expected settings are the frozen pilot values, in normalized units.
@@ -185,7 +187,7 @@ def check_field_solves(path):
     need(len(settings) == 1 and list(map(float, settings[0])) == [5e-13, 200, 3],
          "missing or changed Maxwell settings")
     rec = [s.split()[1:] for s in lines if s.startswith("FO_CLOUD_GMRES_V1 ")]
-    need(len(rec) == STEPS, "missing or duplicate Maxwell solve")
+    need(len(rec) == pushes, "missing or duplicate Maxwell solve")
     maximum = 0.
     for expected, row in enumerate(rec, 1):
         need(len(row) == 9 and [int(row[0]), int(row[1])] == [expected, expected - 1]
@@ -198,12 +200,13 @@ def check_field_solves(path):
     return maximum
 
 
-def admission(path, exposure):
+def admission(path, exposure, dt=DT, pushes=STEPS, stride=1):
     real, eligible_real, eligible_applied = 0, 0, 0
     statuses = Counter()
     events = [line.split()[1:] for line in (path / "run.log").read_text().splitlines()
               if line.startswith("FO_CLOUD_ADMISSION ")]
-    need([int(e[0]) for e in events] == list(range(1, STEPS + 1)), "missing/duplicate admission event")
+    need([int(e[0]) for e in events] == list(range(stride, pushes + 1, stride)),
+         "missing/duplicate admission event")
     for step, status, request, error, _, _ in events:
         need(np.isfinite([float(request), float(error)]).all() and float(error) >= 0
              and float(request) >= 0, "invalid requested charge or uncertainty")
@@ -211,7 +214,7 @@ def admission(path, exposure):
         need(active or status != "applied", "applied a numerically unresolved charge request")
         real += active
         statuses[status] += 1
-        if int(step) * DT <= exposure:
+        if int(step) * dt <= exposure:
             eligible_real += active
             eligible_applied += (status == "applied")
     applied = statuses["applied"]

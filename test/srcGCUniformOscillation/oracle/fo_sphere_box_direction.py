@@ -42,7 +42,7 @@ def protected(x):
     return result
 
 
-def bounds(x, active):
+def bounds(x, active, cap=U):
     """Construct an inner box for endpoints, retaining the whole scored RHS.
 
     If the box sweeps a forbidden or previously untouched centre support,
@@ -52,8 +52,8 @@ def bounds(x, active):
     chosen endpoint and segment. Certificates excluding the full cap box
     are computed separately with both unrestricted signs.
     """
-    start = np.floor((x-U)/H-.5).astype(int)
-    stop = np.floor((x+U)/H-.5).astype(int)+1
+    start = np.floor((x-cap)/H-.5).astype(int)
+    stop = np.floor((x+cap)/H-.5).astype(int)+1
     if start.min()<0 or stop.max()>=N:
         raise ValueError("reference requires interior endpoint support")
     unsafe = np.zeros(len(x), dtype=bool)
@@ -65,12 +65,12 @@ def bounds(x, active):
         unsafe |= inside & ~active[key]
     knot = H*(np.floor(x/H-.5)+.5)
     guard = 16*EPS*np.maximum(np.abs(x), H)
-    lower = np.where(unsafe[:,None], np.maximum(-U,np.minimum(0.,knot+guard-x)), -U)
-    upper = np.where(unsafe[:,None], np.minimum( U,np.maximum(0.,knot+H-guard-x)), U)
+    lower = np.where(unsafe[:,None], np.maximum(-cap,np.minimum(0.,knot+guard-x)), -cap)
+    upper = np.where(unsafe[:,None], np.minimum( cap,np.maximum(0.,knot+H-guard-x)), cap)
     return lower.ravel(),upper.ravel()
 
 
-def fit(a, b, low, high, iterations, target, original=False):
+def fit(a, b, low, high, iterations, target, original=False, cap=U):
     """ADMM with an exact sparse solve on the scored density rows.
 
     Split d=z in min 1/2 ||A d-b||^2, lo<=z<=hi. If u is the scaled
@@ -104,10 +104,10 @@ def fit(a, b, low, high, iterations, target, original=False):
             if size==0:
                 break
             dual = residual/size
-            support = U*np.abs(at@dual).sum()
+            support = cap*np.abs(at@dual).sum()
             # Outward error proportional to the absolute sums on this box,
             # including signed dot products and the normalization of z*.
-            scale = np.abs(dual*b).sum()+U*(abs(at)@abs(dual)).sum()+target
+            scale = np.abs(dual*b).sum()+cap*(abs(at)@abs(dual)).sum()+target
             enclosure = (32*a.shape[1]+256)*EPS*scale
             if original:
                 candidate=float(dual@b-support-enclosure)
