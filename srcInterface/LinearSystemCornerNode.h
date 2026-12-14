@@ -9,6 +9,7 @@
  */
 
 #include "linear_solver_wrapper_c.h"
+#include "gmres/gmres.h"
 #include <functional>
 #include <iostream>
 #include <vector>   //solver-control work buffers (SolveControlled)
@@ -1693,6 +1694,9 @@ bool operator==(const cMatrixRow& other) const {
     int MaxIterPerCall;   //maximum number of matvecs (= Krylov dimension) of one GMRES call; >= 1
     int MaxRestarts;      //iterative-refinement restarts after the first GMRES call; >= 0
     cBlockJacobiMode Preconditioner;
+    // Keep the generic corner-node caller on its historical SHARE path.
+    AMPS::GMRES::Implementation Implementation=AMPS::GMRES::Implementation::Share;
+    AMPS::GMRES::Options Arnoldi;
 
     //UserBlock only: the contribution of the element iElement of 'row' to the row of P (called only for the
     //elements whose column is an unknown of the row's own corner node).  The identity is added by the solver.
@@ -1706,6 +1710,7 @@ bool operator==(const cMatrixRow& other) const {
 
   class cSolveResult {
   public:
+    int GmresWorkers=1;             //smallest actual AMPS team of nonempty cycles
     int nGmresCalls;                 //linear_solver_wrapper() calls (1 + restarts performed)
     int nGmresIterations;            //matvecs made by GMRES, summed over all calls (= total GMRES iterations)
     int nCallsAtIterationCap;        //GMRES calls that used all MaxIterPerCall matvecs
@@ -3635,6 +3640,7 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
   if (Control.MaxRestarts<0) exit(__LINE__,__FILE__,"Error: SolveControlled() needs MaxRestarts >= 0");
 
   Result.Reset();
+  Result.GmresWorkers=1;
 
   //count the total number of the variables, and create the data buffers
   if (SubdomainPartialRHS==NULL) {
@@ -3732,7 +3738,44 @@ void cLinearSystemCornerNode<cCornerNode, NodeUnknownVariableVectorLength,MaxSte
   //one GMRES call for A sol = rhs with relative tolerance CallTolIn (stop: ||rhs - A sol|| <= CallTolIn ||rhs||), zero
   //initial guess (set by the wrapper).  With the preconditioner GMRES returns y of (A P^-1) y = rhs, and sol <- P^-1 y.
   //Returns the number of matvecs GMRES made (= its iterations).
+  // The AMPS cycle works on the same rank-owned rows and matrix halo.
+  // Allocate scratch before starting any Arnoldi collective and agree on
+  // failures across ranks so one rank cannot strand the remaining ranks.
+  AMPS::GMRES::Workspace workspace;
+  AMPS::GMRES::Vector ampsRhs,ampsCorrection;
+  if (Control.Implementation==AMPS::GMRES::Implementation::Amps) {
+    int available=1;
+    try {
+      workspace.Prepare(cnt,Control.MaxIterPerCall,!UsePreconditioner);
+      ampsRhs.resize(cnt);
+      ampsCorrection.resize(cnt);
+    } catch (const std::exception&) {available=0;}
+    MPI_Allreduce(MPI_IN_PLACE,&available,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+    if (!available) exit(__LINE__,__FILE__,"ECSIM_AMPS_GMRES_ALLOCATION_FAILED");
+  }
   auto RunGmres=[&](double* rhs,double* sol,double CallTolIn) -> int {
+    if (Control.Implementation==AMPS::GMRES::Implementation::Amps) {
+      std::copy_n(rhs,cnt,ampsRhs.begin());
+      std::fill(ampsCorrection.begin(),ampsCorrection.end(),0.);
+      const auto apply=[&](const AMPS::GMRES::Vector& in,AMPS::GMRES::Vector& out) {
+        // The existing callback has a non-const ABI and reads the input.
+        UserMatvec(const_cast<double*>(in.data()),out.data(),cnt);
+      };
+      const auto precondition=[&](const AMPS::GMRES::Vector& in,AMPS::GMRES::Vector& out) {
+        ApplyBlockJacobiInverse(in.data(),out.data(),cnt);
+      };
+      const auto reduce=[](double* values,int count) {
+        MPI_Allreduce(MPI_IN_PLACE,values,count,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+      };
+      const auto cycle=AMPS::GMRES::SolveCycle(ampsRhs,ampsCorrection,Control.MaxIterPerCall,
+          CallTolIn*GlobalNorm2(rhs,cnt),Control.Arnoldi,!UsePreconditioner,
+          workspace,apply,precondition,reduce);
+      if(cycle.columns>0)
+        Result.GmresWorkers=Result.nGmresIterations==0 ? cycle.workers :
+            std::min(Result.GmresWorkers,cycle.workers);
+      std::copy(ampsCorrection.begin(),ampsCorrection.end(),sol);
+      return cycle.columns;
+    }
     cControlledMatvecState& State=ControlledMatvecState();
 
     State.Instance=this,State.UserMatvec=UserMatvec,State.ApplyPreconditioner=UsePreconditioner,State.nCalls=0;

@@ -13,32 +13,82 @@
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig {
 
+namespace {
+LinearSolverInput linearSolverSelection;
+}
+
+const LinearSolverInput& LinearSolverSelection() {return linearSolverSelection;}
+
+void BroadcastLinearSolverInput(LinearSolverInput& options) {
+  using namespace AMPS::GMRES;
+  // Keep this schema independent of the application-dependent option
+  // packets and reject incompatible enum or version data on all ranks.
+  int wire[]{2,options.maxIterPerCall,options.maxRestarts,
+      static_cast<int>(options.implementation),static_cast<int>(options.arithmetic.orthogonalization),
+      static_cast<int>(options.arithmetic.dot),options.explicitImplementation,options.diagnostics,
+      options.arithmetic.threads};
+  MPI_Bcast(wire,9,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (wire[0]!=2 || wire[1]<0 || wire[2]<-1 || wire[3]<0 || wire[3]>1 ||
+      wire[4]<0 || wire[4]>1 || wire[5]<0 || wire[5]>2 ||
+      wire[6]<0 || wire[6]>1 || wire[7]<0 || wire[7]>1 || wire[8]<1)
+    exit(__LINE__,__FILE__,"ECSIM_INVALID_LINEAR_SOLVER_WIRE");
+  options={wire[1],wire[2],static_cast<Implementation>(wire[3]),
+           {static_cast<Orthogonalization>(wire[4]),static_cast<DotOrder>(wire[5]),wire[8]},
+           bool(wire[6]),bool(wire[7])};
+}
+
 void ApplyLinearSolverInput(const LinearSolverInput& options) {
+  if (options.arithmetic.threads>1) {
+    int provided=0,initiator=0,actual=0;
+    MPI_Query_thread(&provided);
+    MPI_Is_thread_main(&initiator);
+    bool valid=initiator && provided>=MPI_THREAD_FUNNELED &&
+        options.implementation==AMPS::GMRES::Implementation::Amps &&
+        options.arithmetic.orthogonalization==AMPS::GMRES::Orthogonalization::Cgs2Block4;
+#ifdef _OPENMP
+    const int requested=options.arithmetic.threads;
+    valid=valid && !omp_get_dynamic() && omp_get_level()==0 &&
+        requested<=omp_get_thread_limit() && requested<=omp_get_num_procs();
+    if (valid) {
+      // The process's normal OMP_NUM_THREADS can still be one. An
+      // explicit team keeps the mover and matrix action fixed in a
+      // comparison of different GMRES worker counts.
+      #pragma omp parallel num_threads(requested)
+      {
+        #pragma omp master
+        actual=omp_get_num_threads();
+      }
+    }
+#endif
+    int supported=valid && actual==options.arithmetic.threads;
+    MPI_Allreduce(MPI_IN_PLACE,&supported,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+    if (!supported)
+      exit(__LINE__,__FILE__,"ECSIM_GMRES_OPENMP_TEAM_UNAVAILABLE");
+    std::fprintf(stderr,"ECSIM_GMRES_OPENMP rank=%d requested=%d actual=%d mpi_thread=%d\n",
+                 ThisThread,options.arithmetic.threads,actual,provided);
+  }
+  linearSolverSelection=options;
   if (options.maxIterPerCall>0) LinearSolverSettings.MaxIterPerCall=options.maxIterPerCall;
   if (options.maxRestarts>=0) LinearSolverSettings.MaxRestarts=options.maxRestarts;
 }
 
 void ConfigureLinearSolverFromFile(const std::string& path) {
   namespace In=AMPS::Input;
-  int wire[]{0,-1}; // An invalid or absent input leaves both keys unset.
+  int valid=1;
+  LinearSolverInput options;
   if (ThisThread==0) {
     In::Document document;
     auto status=In::ParseFile(path,&document);
-    if (status.ok() && document.root.blocks.size()!=1)
+    if (status.ok() && (document.root.blocks.size()!=1 || !document.root.assignments.empty()))
       status=In::Status::Error(path+": expected exactly one linear_solver: ecsim block");
-    LinearSolverInput options;
     if (status.ok()) status=ParseLinearSolverBlock(document.root.blocks.front(),options);
-    if (status.ok()) {
-      wire[0]=options.maxIterPerCall;
-      wire[1]=options.maxRestarts;
-    } else {
-      std::fprintf(stderr,"%s\n",status.message.c_str());
-      std::fflush(stderr);
-    }
+    valid=status.ok();
+    if (!valid) std::fprintf(stderr,"%s\n",status.message.c_str());
   }
-  MPI_Bcast(wire,2,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
-  if (wire[0]==0 && wire[1]<0) exit(__LINE__,__FILE__,"ECSIM_INVALID_LINEAR_SOLVER_INPUT");
-  ApplyLinearSolverInput({wire[0],wire[1]});
+  MPI_Bcast(&valid,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (!valid) exit(__LINE__,__FILE__,"ECSIM_INVALID_LINEAR_SOLVER_INPUT");
+  BroadcastLinearSolverInput(options);
+  ApplyLinearSolverInput(options);
 }
 
 namespace {

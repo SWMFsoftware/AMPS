@@ -6,6 +6,7 @@
 #include "ecsim/composite_nodal.h"
 #include "ecsim/field_method_input.h"
 #include "ecsim/linked_particle_fields.h"
+#include "ecsim/linear_solver_input.h"
 
 #include "periodic_vacuum_inverse.h"
 #include "nodal_point_preconditioner.h"
@@ -1594,7 +1595,10 @@ inline void RunAnalytic(E::FieldMethod method) {
   for (int s=0;s<2;++s)
     PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,A::density*A::h*A::h*A::h/A::SiteCount());
   E::LinearSolverSettings.Tol=A::solveTolerance;
-  E::LinearSolverSettings.MaxRestarts=3;
+  // The analytic driver uses three refinements by default. Let an
+  // explicit solver deck override that limit for restart experiments.
+  if (E::SolverConfig::LinearSolverSelection().maxRestarts<0)
+    E::LinearSolverSettings.MaxRestarts=3;
   E::LinearSolverSettings.ResidualPolicy=E::LinearSolverResidualPolicy::Error;
   E::SetIC=A::SetFields;
   E::Init_IC();

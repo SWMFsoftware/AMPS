@@ -114,6 +114,7 @@ PICOBJ = pic.o \
 	ecsim/solver_config.o \
 	ecsim/magnetic_diffusion.o \
 	ecsim/comoving_current.o \
+	ecsim/bounded_openmp.o \
 	ecsim/bounded_composite_nodal.o \
 	ecsim/spatial_filter.o \
 	ecsim/get_stencil.o \

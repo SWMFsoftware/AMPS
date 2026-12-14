@@ -15,9 +15,12 @@ namespace AMRInput=PIC::FieldSolver::Electromagnetic::ECSIM::AMRPolicies;
 inline bool ReadScreenInput(const std::string& path,const std::string& name,
                             SF::Settings& filterSelection,bool& hasFilter,bool& hasMaterial) {
   namespace In=AMPS::Input;
-  // Filter, axis, sphere, material, particle policy, GMRES cap, filter block,
-  // GMRES restarts (-1 means no runtime override), particle geometry.
+  // Solver options have a separate versioned broadcast. This packet
+  // carries filter, material, sphere geometry and AMR selection.
   int wire[]{0,0,0,0,0,0,0,-1,0,0};
+  namespace SolverInput=PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig;
+  SolverInput::LinearSolverInput solverOptions;
+  bool solverSpecified=false;
   SphereInput::Settings material;
   AMRInput::Settings amr;
   int valid=1;
@@ -48,11 +51,9 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
         wire[6]=1;
       }
       else if (child.Label()=="linear_solver: ecsim") {
-        namespace SolverInput=PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig;
-        SolverInput::LinearSolverInput options;
-        status=SolverInput::ParseLinearSolverBlock(child,options);
-        wire[5]=options.maxIterPerCall;
-        wire[7]=options.maxRestarts;
+        status=solverSpecified ? In::ErrorAt(child.begin,"duplicate ECSIM linear solver block") :
+                                SolverInput::ParseLinearSolverBlock(child,solverOptions);
+        solverSpecified=true;
       }
       else if (child.Label()=="material: sphere") {
         status=SphereInput::ParseBlock(child,material);
@@ -81,7 +82,8 @@ inline bool ReadScreenInput(const std::string& path,const std::string& name,
     AMRInput::BroadcastSettings(amr);
     AMRInput::Configure(amr);
   }
-  PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig::ApplyLinearSolverInput({wire[5],wire[7]});
+  SolverInput::BroadcastLinearSolverInput(solverOptions);
+  SolverInput::ApplyLinearSolverInput(solverOptions);
   hasFilter=wire[6]!=0;
   filterSelection={static_cast<SF::Kind>(wire[0]),static_cast<SF::Axis>(wire[1])};
   hasMaterial=wire[3]!=0;

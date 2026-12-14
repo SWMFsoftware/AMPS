@@ -1,6 +1,7 @@
 #pragma once
 
 #include "composite_nodal.h"
+#include "bounded_openmp.h"
 
 #include <climits>
 #include <set>
@@ -18,6 +19,12 @@ class ElectricRows {
   using Block=std::array<double,9>; // row component first
   struct Contribution {
     std::size_t destination;
+    unsigned particlePair;
+    double traceProduct;
+  };
+
+  struct AssemblyTerm {
+    std::size_t leaf;
     unsigned particlePair;
     double traceProduct;
   };
@@ -79,6 +86,9 @@ class ElectricRows {
   std::vector<double> sqrtVolume;
   std::vector<std::size_t> localTargets,remoteTargets;
   std::vector<std::vector<Contribution>> leafResponse;
+  BoundedOpenMP::OrderedIncidence<AssemblyTerm> byDestination;
+  std::vector<std::size_t> rowCuts;
+  const int actionThreads,assemblyThreads;
   std::vector<Block> vacuum,matrix,partial;
   Values outgoing,incoming;
   mutable Values haloSendValues,haloReceiveValues;
@@ -87,7 +97,8 @@ class ElectricRows {
 public:
   ElectricRows(const Operator& op,const std::vector<int>& owners,
                const std::vector<bool>& free,const std::vector<std::size_t>& localLeaves,
-               double s) {
+               double s,int multiplyWorkers=1,int assemblyWorkers=1)
+      :actionThreads(multiplyWorkers),assemblyThreads(assemblyWorkers) {
     Require(op.nodes.size()<=std::size_t(INT_MAX)/3,"ECSIM_NATIVE_AMR_TOO_MANY_MASTERS");
     const int count=int(op.nodes.size());
     std::vector<int> owner(count,-1),local(count,-1);
@@ -237,19 +248,58 @@ public:
                                       pi*pj/(sqrtVolume[i]*sqrtVolume[j])});
       }
     }
+    if(assemblyThreads>1) {
+      // Fold onto rank-local destinations in precisely the original leaf
+      // and corner-pair order. A destination may belong to a neighboring
+      // rank. Its block is still accumulated once on this rank, then sent
+      // by the existing MPI exchange. The receive merge retains peer order.
+      byDestination.Build(partial.size(),[&](const auto& emit) {
+        for(std::size_t leaf=0;leaf<leafResponse.size();++leaf)
+          for(const auto& entry:leafResponse[leaf])
+            emit(entry.destination,{leaf,entry.particlePair,entry.traceProduct});
+      });
+      std::vector<std::vector<Contribution>>().swap(leafResponse);
+    }
+    if(actionThreads>1) {
+      // Partition complete block rows by cumulative nonzero blocks. A
+      // worker writes all three components of each row in its interval.
+      rowCuts.resize(actionThreads+1);
+      rowCuts.back()=masters.size();
+      for(int worker=1;worker<actionThreads;++worker) {
+        const auto target=static_cast<long long>(rowPointers.back())*worker/actionThreads;
+        rowCuts[worker]=std::lower_bound(rowPointers.begin(),rowPointers.end(),target)-rowPointers.begin();
+      }
+    }
+  }
+
+  std::size_t ThreadPlanBytes() const {
+    return byDestination.Bytes()+rowCuts.capacity()*sizeof(std::size_t);
   }
 
   template<class Cell>
   void Assemble(const std::vector<Cell>& cells,double scale) {
     actions=0;
-    std::fill(partial.begin(),partial.end(),Block{});
-    for(std::size_t l=0;l<cells.size();++l)
-      for(const auto& c:leafResponse[l]) {
-        auto& dest=partial[c.destination];
-        const auto& response=cells[l].response[c.particlePair];
-        for(int row=0;row<3;++row) for(int col=0;col<3;++col)
-          dest[3*row+col]+=c.traceProduct*response[col][row];
-      }
+    const auto add=[](Block& dest,const auto& response,double weight) {
+      // The two corner indices are symmetric. The rotated 3x3 Cartesian
+      // tensor itself is nonsymmetric and uses its original orientation.
+      for(int row=0;row<3;++row) for(int col=0;col<3;++col)
+        dest[3*row+col]+=weight*response[col][row];
+    };
+    if(assemblyThreads>1) {
+      BoundedOpenMP::For(partial.size(),assemblyThreads,[&](std::size_t dest,int) {
+        Block block{};
+        for(auto k=byDestination.offsets[dest];k<byDestination.offsets[dest+1];++k) {
+          const auto& entry=byDestination.entries[k];
+          add(block,cells[entry.leaf].response[entry.particlePair],entry.traceProduct);
+        }
+        partial[dest]=block;
+      });
+    } else {
+      std::fill(partial.begin(),partial.end(),Block{});
+      for(std::size_t l=0;l<cells.size();++l)
+        for(const auto& c:leafResponse[l])
+          add(partial[c.destination],cells[l].response[c.particlePair],c.traceProduct);
+    }
     matrix=vacuum;
     for(std::size_t k=0;k<localTargets.size();++k)
       for(int d=0;d<9;++d) matrix[localTargets[k]][d]+=scale*partial[k][d];
@@ -268,12 +318,21 @@ public:
       std::copy_n(x.data()+3*haloSend[k],3,haloSendValues.data()+3*k);
     Transfer(haloSendValues,haloOut,haloReceiveValues,haloIn,MPI_DOUBLE,174);
     Values result(x.size());
-    for(std::size_t i=0;i<masters.size();++i) for(int k=rowPointers[i];k<rowPointers[i+1];++k) {
-      const auto j=std::size_t(columns[k]);
-      const auto* v=j<masters.size() ? x.data()+3*j : haloReceiveValues.data()+3*(j-masters.size());
-      for(int row=0;row<3;++row) for(int col=0;col<3;++col)
-        result[3*i+row]+=matrix[k][3*row+col]*v[col];
-    }
+    // Halo values are complete before workers read any column. Reserve
+    // complete rows so no two workers accumulate into the same vector slot.
+    const auto multiplyRows=[&](std::size_t first,std::size_t last) {
+      for(std::size_t i=first;i<last;++i) for(int k=rowPointers[i];k<rowPointers[i+1];++k) {
+        const auto j=std::size_t(columns[k]);
+        const auto* v=j<masters.size() ? x.data()+3*j : haloReceiveValues.data()+3*(j-masters.size());
+        for(int row=0;row<3;++row) for(int col=0;col<3;++col)
+          result[3*i+row]+=matrix[k][3*row+col]*v[col];
+      }
+    };
+    if(actionThreads>1)
+      BoundedOpenMP::For(rowCuts.size()-1,actionThreads,[&](std::size_t range,int) {
+        multiplyRows(rowCuts[range],rowCuts[range+1]);
+      });
+    else multiplyRows(0,masters.size());
     return result;
   }
 

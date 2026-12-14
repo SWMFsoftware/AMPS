@@ -1,0 +1,30 @@
+#begin ecsim_method: full_orbit
+method = composite-nodal
+#end ecsim_method
+
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = none
+#end amr
+
+#begin linear_solver: ecsim
+gmres_implementation = amps
+orthogonalization = cgs2_block4
+gmres_threads = 4
+max_iter_per_call = 60
+max_restarts = 4
+#end linear_solver
+
+#begin bounded_openmp: ecsim
+mode = hybrid
+deposit = cells
+gather = samples
+operator = threaded
+assembly = serial
+field_threads = 4
+mover = cells
+diagnostics = summary
+shape = compact
+curl = packed
+#end bounded_openmp

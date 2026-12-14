@@ -1,6 +1,7 @@
 #pragma once
 
 #include "composite_nodal.h"
+#include "bounded_openmp.h"
 #include <cstring>
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedFieldStorage {
@@ -54,29 +55,35 @@ public:
   // This scratch belongs to the serial preparation and gather on each
   // rank. A threaded caller would need private scratch for each worker.
   // The coordinate expression and CIC multiplication match Operator::Shape.
+  std::size_t ScratchSize() const {return scratch.size();}
+
   template<class VisitWeight>
   void Visit(std::size_t l,const N::Leaf& leaf,double tick,
              const N::Vector& position,const VisitWeight& visit,
-             const N::Row* reference=nullptr) {
+             const N::Row* reference=nullptr,std::vector<double>* privateScratch=nullptr) {
+    // The compact coefficients are immutable. T1 supplies one pre-sized
+    // scratch array per gather worker, while the serial caller reuses
+    // the rank's existing array.
+    auto& weights=privateScratch ? *privateScratch : scratch;
     N::Vector x{};
     for(int d=0;d<3;++d) x[d]=(position[d]/tick-leaf.lower[d])/leaf.width;
     std::array<double,8> cornerWeights{};
     for(unsigned c=0;c<8;++c) cornerWeights[c]=N::CIC(x,c);
     const auto begin=keyOffsets[l], count=keyOffsets[l+1]-begin;
-    std::fill_n(scratch.begin(),count,0.);
+    std::fill_n(weights.begin(),count,0.);
     for(auto i=termOffsets[l];i<termOffsets[l+1];++i) {
       const auto& term=terms[i];
-      scratch[term.slot]+=term.weight*cornerWeights[term.corner];
+      weights[term.slot]+=term.weight*cornerWeights[term.corner];
     }
     if(reference) {
       if(reference->size()!=count) throw std::runtime_error("bounded shape support size");
       auto it=reference->begin();
       for(std::size_t i=0;i<count;++i,++it)
         if(keys[begin+i]!=it->first ||
-           std::memcmp(&scratch[i],&it->second,sizeof(double))!=0)
+           std::memcmp(&weights[i],&it->second,sizeof(double))!=0)
           throw std::runtime_error("bounded shape key or weight differs from map");
     }
-    for(std::size_t i=0;i<count;++i) visit(keys[begin+i],scratch[i]);
+    for(std::size_t i=0;i<count;++i) visit(keys[begin+i],weights[i]);
   }
 
   std::size_t Bytes() const {
@@ -96,8 +103,10 @@ public:
 class CurlRows {
   std::vector<std::size_t> offsets{0}, columns;
   std::vector<double> coefficients;
+  struct TransposeTerm {std::size_t row, entry;};
+  BoundedOpenMP::OrderedIncidence<TransposeTerm> transposed;
 public:
-  CurlRows(const N::Operator& op,std::size_t leafCount) {
+  CurlRows(const N::Operator& op,std::size_t leafCount,bool parallelTranspose=false) {
     for(std::size_t l=0;l<leafCount;++l)
       for(const auto& row:op.CurlRows(l)) {
         for(const auto& [index,coefficient]:row) {
@@ -106,18 +115,37 @@ public:
         }
         offsets.push_back(columns.size());
       }
+    if(parallelTranspose)
+      transposed.Build(op.volume.size(),[&](const auto& emit) {
+        for(std::size_t row=0;row+1<offsets.size();++row)
+          for(auto entry=offsets[row];entry<offsets[row+1];++entry)
+            emit(columns[entry],{row,entry});
+      });
   }
 
-  N::Values Apply(const N::Values& electric) const {
+  N::Values Apply(const N::Values& electric,int threads=1) const {
     N::Values curl(offsets.size()-1);
-    for(std::size_t r=0;r<curl.size();++r)
+    BoundedOpenMP::For(curl.size(),threads,[&](std::size_t r,int) {
       for(auto i=offsets[r];i<offsets[r+1];++i)
         curl[r]+=coefficients[i]*electric[columns[i]];
+    });
     return curl;
   }
 
-  N::Values Transpose(const N::Operator& op,const N::Values& magnetic) const {
+  N::Values Transpose(const N::Operator& op,const N::Values& magnetic,int threads=1) const {
     N::Values out(op.volume.size());
+    if(threads>1) {
+      // Each output scalar owns a stable list of incident leaf rows.
+      // Reuse the forward coefficients with the same volume weighting
+      // and order as the scatter so the discrete work pairing is intact.
+      BoundedOpenMP::For(out.size(),threads,[&](std::size_t i,int) {
+        for(auto k=transposed.offsets[i];k<transposed.offsets[i+1];++k) {
+          const auto& term=transposed.entries[k];
+          out[i]+=coefficients[term.entry]*op.CellVolume(term.row/3)*magnetic[term.row];
+        }
+      });
+      return out;
+    }
     for(std::size_t r=0;r+1<offsets.size();++r) {
       const auto volume=op.CellVolume(r/3);
       for(auto i=offsets[r];i<offsets[r+1];++i)
@@ -128,7 +156,7 @@ public:
 
   std::size_t Bytes() const {
     return sizeof(*this)+sizeof(std::size_t)*(offsets.capacity()+columns.capacity())
-        +sizeof(double)*coefficients.capacity();
+        +sizeof(double)*coefficients.capacity()+transposed.Bytes();
   }
 };
 }

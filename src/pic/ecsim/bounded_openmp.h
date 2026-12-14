@@ -3,6 +3,16 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+namespace AMPS::Input {
+struct Block;
+struct Status;
+}
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedOpenMP {
 
@@ -19,10 +29,22 @@ struct Settings {
   // Fixed topology only. Policies affect local storage and preserve term order.
   bool compactShape=false;
   bool packedCurl=false;
+  bool gatherSamples=false;
+  bool threadedAssembly=false;
+  int fieldThreads=1;
+  bool sortedParticles=false;
 };
 
-// The bounded advance installs this policy once on the initiating MPI
-// thread. Workers only read it. A separate push flag limits the weight
+// Parse the optional runtime block on rank zero. The application owns the
+// document and any boundary callbacks. After checking the parse result,
+// broadcast the selection and configure it collectively after InitMPI and
+// before initializing the bounded advance or importing particle lists.
+AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& selection);
+void BroadcastSettings(Settings& selection);
+void Configure(const Settings& selection);
+
+// Configure installs this policy once on the initiating MPI thread.
+// Workers only read it. A separate push flag limits the weight
 // and hit paths to the fixed-mesh, unsplit, full-orbit sweep.
 inline Settings settings;
 inline bool pushing=false;
@@ -32,6 +54,50 @@ inline void (*afterMove)()=nullptr;
 inline std::size_t (*launchOrdinal)(long)=nullptr;
 inline bool Hybrid() { return settings.mode==Mode::Hybrid; }
 inline bool Cells() { return pushing && settings.cellMover; }
+
+// Complete every worker range before returning to the initiating thread.
+// The callback owns disjoint destinations and makes no MPI calls. Static
+// ranges preserve locality and keep indexed scratch exclusive to a worker.
+template<class Work>
+void For(std::size_t size,int threads,const Work& work) {
+#ifdef _OPENMP
+  if(threads>1) {
+    #pragma omp parallel num_threads(threads)
+    {
+      const int worker=omp_get_thread_num();
+      #pragma omp for schedule(static)
+      for(std::size_t index=0;index<size;++index) work(index,worker);
+    }
+    return;
+  }
+#else
+  (void)threads;
+#endif
+  for(std::size_t index=0;index<size;++index) work(index,0);
+}
+
+// Compress a scatter route by destination without changing the order of
+// contributions to any one destination. Enumeration is repeated during
+// setup to avoid building a second full list before packing.
+template<class Entry>
+struct OrderedIncidence {
+  std::vector<std::size_t> offsets;
+  std::vector<Entry> entries;
+
+  template<class Enumerate>
+  void Build(std::size_t destinations,const Enumerate& enumerate) {
+    offsets.assign(destinations+1,0);
+    enumerate([&](std::size_t key,const Entry&) {++offsets[key+1];});
+    for(std::size_t i=0;i<destinations;++i) offsets[i+1]+=offsets[i];
+    entries.resize(offsets.back());
+    auto next=offsets;
+    enumerate([&](std::size_t key,const Entry& entry) {entries[next[key]++]=entry;});
+  }
+
+  std::size_t Bytes() const {
+    return offsets.capacity()*sizeof(std::size_t)+entries.capacity()*sizeof(Entry);
+  }
+};
 
 enum class Phase : std::size_t {
   Prepare, Drift, Advance, Krylov, Apply, Dot, ResponseSum, Publish, Move,

@@ -1,6 +1,7 @@
 #include "bounded_composite_nodal.h"
 
 #include "pic.h"
+#include "pic_openmp_partition.h"
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal {
 
@@ -18,6 +19,8 @@ const StepReport& LastStep() {return report;}
 #include "bounded_full_orbit_fields.h"
 #include "compatible_field_gather.h"
 #include "compatible_field_krylov.h"
+#include "linear_solver_input.h"
+#include "gmres/share_cycle.h"
 #include "comoving_current.h"
 #include "gauss_correction.h"
 #include "insulating_body_charge.h"
@@ -31,6 +34,7 @@ const StepReport& LastStep() {return report;}
 #include "standalone_restart.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <tuple>
 #include <unordered_map>
@@ -182,7 +186,25 @@ class Advance {
   std::vector<std::size_t> free;
   std::vector<Particle> samples;
   std::unordered_map<long,std::size_t> sampleById;
+  using CornerVectors=std::array<Vec,8>;
+  struct CornerTerm {std::size_t cell; unsigned corner; double weight;};
+  BoundedOpenMP::OrderedIncidence<CornerTerm> cornerScatter;
+  // The deposit and operator execute in sequence, so one staging buffer
+  // suffices for their per-cell vectors. No worker copies the full field.
+  mutable std::vector<CornerVectors> stagedCorners;
+  std::vector<std::size_t> sampleOffset;
+  std::vector<std::vector<double>> gatherScratch;
+  const int fieldThreads=BoundedOpenMP::settings.fieldThreads;
+  const bool threadDeposit=BoundedOpenMP::settings.cellDeposit && fieldThreads>1;
+  const bool threadGather=BoundedOpenMP::settings.gatherSamples && fieldThreads>1;
+  const bool threadOperator=BoundedOpenMP::settings.threadedOperator && fieldThreads>1;
+  const bool threadAssembly=BoundedOpenMP::settings.threadedAssembly && fieldThreads>1;
   Values e,b,mid,rootVolume;
+  // Only the diagnostic arm saves an explicit endpoint. The I1 runtime
+  // needs neither that history nor an additional full-size field vector.
+  Values diagnosticPreviousE;
+  AMPS::GMRES::Workspace gmresWorkspace;
+  const SolverConfig::LinearSolverInput gmres=SolverConfig::LinearSolverSelection();
   // Share the leaf response and boundary rules with the reference.
   // The native policy assembles that response once per electric solve.
   std::unique_ptr<NativeAMR::ElectricRows> rows;
@@ -256,22 +278,24 @@ class Advance {
   // Evaluate the original shape on the identical particle and field state
   // in witness runs. Timing runs use only the selected storage.
   template<class Visit>
-  void VisitShape(std::size_t leaf,const Vec& position,const Visit& visit) {
+  void VisitShape(std::size_t leaf,const Vec& position,const Visit& visit,
+                  std::vector<double>* scratch=nullptr) {
     if(!particleShapes) {
       for(const auto& [node,weight]:mesh.Shape(leaf,leaves[leaf],position))
         visit(node,weight);
       return;
     }
     if(!StorageWitness()) {
-      particleShapes->Visit(leaf,leaves[leaf],tick,position,visit);
+      particleShapes->Visit(leaf,leaves[leaf],tick,position,visit,nullptr,scratch);
       return;
     }
     const auto reference=mesh.Shape(leaf,leaves[leaf],position);
     try {
-      particleShapes->Visit(leaf,leaves[leaf],tick,position,visit,&reference);
+      particleShapes->Visit(leaf,leaves[leaf],tick,position,visit,&reference,scratch);
     } catch(const std::runtime_error& error) {
       std::fprintf(stderr,"ECSIM_BOUNDED_SHAPE_MISMATCH rank=%d step=%llu leaf=%zu position=%.17g,%.17g,%.17g %s\n",
                    ThisThread,report.step+1,leaf,position[0],position[1],position[2],error.what());
+      if(scratch) throw; // The initiating thread handles a worker failure.
       Check(false,"ECSIM_BOUNDED_SHAPE_MISMATCH");
     }
   }
@@ -287,20 +311,20 @@ class Advance {
       }
   }
 
-  Values Curl(const Values& electric,bool original=false) {
+  Values Curl(const Values& electric,bool original=false,bool allowThreads=true) {
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Curl);
     if(!packedCurl || original) return mesh.Curl(electric);
     ++curlCalls;
-    auto result=packedCurl->Apply(electric);
+    auto result=packedCurl->Apply(electric,allowThreads && !rows && threadOperator ? fieldThreads : 1);
     if(StorageWitness()) CheckStorageBits(result,mesh.Curl(electric),"curl");
     return result;
   }
 
-  Values CurlTranspose(const Values& magnetic,bool original=false) {
+  Values CurlTranspose(const Values& magnetic,bool original=false,bool allowThreads=true) {
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::CurlTranspose);
     if(!packedCurl || original) return mesh.CurlTranspose(magnetic);
     ++transposeCalls;
-    auto result=packedCurl->Transpose(mesh,magnetic);
+    auto result=packedCurl->Transpose(mesh,magnetic,allowThreads && !rows && threadOperator ? fieldThreads : 1);
     if(StorageWitness()) CheckStorageBits(result,mesh.CurlTranspose(magnetic),"transpose");
     return result;
   }
@@ -329,7 +353,21 @@ class Advance {
     comoving->Finish(nodalB);
   }
 
-  void Deposit(Values& current) {
+  // The transpose of the corner trace P sends each staged cell value
+  // to its incident masters. Each master has one writer. Its route lists
+  // the same cell/corner terms in the same order as the serial scatter.
+  void ScatterStagedCorners(Values& result) const {
+    BoundedOpenMP::For(mesh.nodes.size(),fieldThreads,[&](std::size_t master,int) {
+      for(auto k=cornerScatter.offsets[master];k<cornerScatter.offsets[master+1];++k) {
+        const auto& entry=cornerScatter.entries[k];
+        const auto& value=stagedCorners[entry.cell][entry.corner];
+        for(int d=0;d<3;++d) result[3*master+d]+=entry.weight*value[d];
+      }
+    });
+  }
+
+  template<class SampleAt>
+  bool DepositCell(Cell& cell,const Values& nodalB,CornerVectors& j,const SampleAt& sampleAt) {
     // Deposition at the same stored position and old B that the production
     // mover will use. With a=dt*q/(2*m) and R=(I-a (· × B_old))^{-1},
     // J(E_0+e_m) = sum H^T qW R(v + a H E_0) + K e_m,
@@ -337,6 +375,85 @@ class Advance {
     // hanging-node trace. The motional field is a constant lift E_0.
     // A magnetic guide is added only to the force. Its background wall
     // contribution is prescribed, so Ampère advances the perturbations.
+    cell.response={};
+    const auto& leaf=leaves[cell.leaf];
+    const auto& corners=mesh.CornerTrace(cell.leaf);
+    CornerVectors vertexB{},vertexDrift{},vertexMotional{};
+    j={};
+    for(unsigned c=0;c<8;++c)
+      vertexB[c]=N::Operator::Gather(corners[c],nodalB);
+    if(comoving) for(unsigned c=0;c<8;++c) {
+      vertexDrift[c]=N::Operator::Gather(corners[c],comoving->velocity);
+      vertexMotional[c]=N::Operator::Gather(corners[c],comoving->motional);
+    }
+    for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+      auto* slot=sampleAt(p);
+      if(!slot) return false;
+      auto& sample=*slot;
+      PB::GetX(sample.position.data(),p);
+      Vec v{},relative{};
+      const auto local=LocalPosition(sample.position);
+      PB::GetV(v.data(),p);
+      for(int d=0;d<3;++d) {
+        relative[d]=(local[d]/tick-leaf.lower[d])/leaf.width;
+        if(!(relative[d]>=-1e-12 && relative[d]<=1.+1e-12)) return false;
+      }
+      std::array<double,8> shape{};
+      for(unsigned c=0;c<8;++c) {
+        shape[c]=N::CIC(relative,c);
+        for(int d=0;d<3;++d) {
+          sample.b[d]+=shape[c]*vertexB[c][d];
+          if(comoving) {
+            sample.drift[d]+=shape[c]*vertexDrift[c][d];
+            sample.motional[d]+=shape[c]*vertexMotional[c][d];
+          }
+        }
+      }
+      const int spec=PB::GetI(p);
+      const auto units=Units::ParticleChargeMass(spec);
+      const double w=cell.block->block->GetLocalParticleWeight(spec)*
+                     PB::GetIndividualStatWeightCorrection(p);
+      if(!(std::isfinite(w) && w>0. && std::isfinite(units.qGaussian) &&
+           std::isfinite(units.mGaussian) && units.mGaussian>0.)) return false;
+      const double a=half*units.qGaussian/units.mGaussian;
+      const double qw=units.qGaussian*w;
+      Vec t=sample.b;
+      for(int d=0;d<3;++d) {
+        t[d]*=a;
+        v[d]+=a*settings.electric[d];
+        // Grid current is relative to the inferred flow. Because the
+        // linear unknown is e=E-E_reference, the affine source is
+        // H^T qW R[v-HU+a H(E_reference-E_motional)]. This retains
+        // the same K and field operator. No bulk-advection current
+        // has been restored in this comparison arm.
+        if(comoving) v[d]-=sample.drift[d]+a*sample.motional[d];
+      }
+      const Vec source=P::Rotate(v,t);
+      Tensor response{};
+      for(int d=0;d<3;++d) {
+        Vec basis{};
+        basis[d]=qw*a;
+        response[d]=P::Rotate(basis,t);
+      }
+      // For each leaf, cache its 36 unordered shape products times
+      // the full 3-by-3 (generally nonsymmetric) rotation tensor.
+      // The factor H_a H_b is symmetric in the two corner numbers,
+      // while no symmetry is assumed between Cartesian components.
+      unsigned pair=0;
+      for(unsigned i=0;i<8;++i) {
+        for(int d=0;d<3;++d) j[i][d]+=shape[i]*qw*source[d];
+        for(unsigned k=0;k<=i;++k) {
+          const double shapeProduct=shape[i]*shape[k];
+          auto& block=cell.response[pair++];
+          for(int col=0;col<3;++col)
+            for(int row=0;row<3;++row) block[col][row]+=shapeProduct*response[col][row];
+        }
+      }
+    }
+    return true;
+  }
+
+  void Deposit(Values& current) {
     auto nodalB=Measure(BoundedOpenMP::Phase::MagneticProjection,[&]{return mesh.MagneticNodes(b);});
     for(std::size_t i=0;i<nodalB.size();++i) nodalB[i]+=settings.magnetic[i%3];
     if(comoving) PrepareDrift(nodalB);
@@ -345,82 +462,55 @@ class Advance {
       samples.clear();
       sampleById.clear();
       dispatched=0;
-      for(auto& cell:owned) {
-        cell.response={};
-        const auto& leaf=leaves[cell.leaf];
-        const auto& corners=mesh.CornerTrace(cell.leaf);
-        std::array<Vec,8> vertexB{},vertexDrift{},vertexMotional{},j{};
-        for(unsigned c=0;c<8;++c)
-          vertexB[c]=N::Operator::Gather(corners[c],nodalB);
-        if(comoving) for(unsigned c=0;c<8;++c) {
-          vertexDrift[c]=N::Operator::Gather(corners[c],comoving->velocity);
-          vertexMotional[c]=N::Operator::Gather(corners[c],comoving->motional);
+      if(threadDeposit) {
+        // Freeze the slot order using a per-cell count and one prefix sum.
+        // Workers evaluate the same particle rotation into disjoint slices.
+        // Only the initiating thread inserts particle keys in the mover map.
+        std::vector<long> weights(owned.size(),1);
+        BoundedOpenMP::For(owned.size(),fieldThreads,[&](std::size_t index,int) {
+          const auto& cell=owned[index];
+          for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p))
+            ++weights[index];
+        });
+        for(std::size_t i=0;i<owned.size();++i) sampleOffset[i+1]=sampleOffset[i]+weights[i]-1;
+        samples.resize(sampleOffset.back());
+        std::vector<int> ranges;
+        PIC::OpenMP::ContiguousPartition(weights,fieldThreads,ranges);
+        std::vector<int> bad(fieldThreads);
+        BoundedOpenMP::For(std::size_t(fieldThreads),fieldThreads,[&](std::size_t range,int) {
+          for(int i=ranges[range];i<ranges[range+1];++i) {
+            auto slot=sampleOffset[i];
+            const auto at=[&](long) -> Particle* {
+              return slot<sampleOffset[i+1] ? &samples[slot++] : nullptr;
+            };
+            if(!DepositCell(owned[i],nodalB,stagedCorners[i],at) || slot!=sampleOffset[i+1])
+              bad[range]=1;
+          }
+        });
+        Check(std::none_of(bad.begin(),bad.end(),[](int value){return value!=0;}),
+              "ECSIM_BOUNDED_DEPOSIT_INVALID_PARTICLE_OR_COUNT");
+        for(std::size_t i=0;i<owned.size();++i) {
+          const auto& cell=owned[i];
+          auto slot=sampleOffset[i];
+          for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p))
+            Check(sampleById.emplace(p,slot++).second,"nodal wind: duplicate launched particle");
+          Check(slot==sampleOffset[i+1],"ECSIM_BOUNDED_DEPOSIT_PARTICLE_LIST_CHANGED");
         }
-        for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
-          auto& sample=samples.emplace_back();
-          Check(sampleById.emplace(p,samples.size()-1).second,"nodal wind: duplicate launched particle");
-          PB::GetX(sample.position.data(),p);
-          Vec v{},relative{};
-          const auto local=LocalPosition(sample.position);
-          PB::GetV(v.data(),p);
-          for(int d=0;d<3;++d) {
-            relative[d]=(local[d]/tick-leaf.lower[d])/leaf.width;
-            Check(relative[d]>=-1e-12 && relative[d]<=1.+1e-12,"nodal wind: particle not in owner leaf");
-          }
-          std::array<double,8> shape{};
-          for(unsigned c=0;c<8;++c) {
-            shape[c]=N::CIC(relative,c);
-            for(int d=0;d<3;++d) {
-              sample.b[d]+=shape[c]*vertexB[c][d];
-              if(comoving) {
-                sample.drift[d]+=shape[c]*vertexDrift[c][d];
-                sample.motional[d]+=shape[c]*vertexMotional[c][d];
-              }
-            }
-          }
-          const int spec=PB::GetI(p);
-          const auto units=Units::ParticleChargeMass(spec);
-          const double w=cell.block->block->GetLocalParticleWeight(spec)*
-                         PB::GetIndividualStatWeightCorrection(p);
-          Check(std::isfinite(w) && w>0. && std::isfinite(units.qGaussian) &&
-                std::isfinite(units.mGaussian) && units.mGaussian>0.,
-                "ECSIM_COMPOSITE_NODAL_INVALID_PARTICLE");
-          const double a=half*units.qGaussian/units.mGaussian;
-          const double qw=units.qGaussian*w;
-          Vec t=sample.b;
-          for(int d=0;d<3;++d) {
-            t[d]*=a;
-            v[d]+=a*settings.electric[d];
-            // Grid current is relative to the inferred flow. Because the
-            // linear unknown is e=E-E_reference, the affine source is
-            // H^T qW R[v-HU+a H(E_reference-E_motional)]. This retains
-            // the same K and field operator. No bulk-advection current
-            // has been restored in this comparison arm.
-            if(comoving) v[d]-=sample.drift[d]+a*sample.motional[d];
-          }
-          const Vec source=P::Rotate(v,t);
-          Tensor response{};
-          for(int d=0;d<3;++d) {
-            Vec basis{};
-            basis[d]=qw*a;
-            response[d]=P::Rotate(basis,t);
-          }
-          // For each leaf, cache its 36 unordered shape products times
-          // the full 3-by-3 (generally nonsymmetric) rotation tensor.
-          // The factor H_a H_b is symmetric in the two corner numbers,
-          // while no symmetry is assumed between Cartesian components.
-          unsigned pair=0;
-          for(unsigned i=0;i<8;++i) {
-            for(int d=0;d<3;++d) j[i][d]+=shape[i]*qw*source[d];
-            for(unsigned k=0;k<=i;++k) {
-              const double shapeProduct=shape[i]*shape[k];
-              auto& block=cell.response[pair++];
-              for(int col=0;col<3;++col)
-                for(int row=0;row<3;++row) block[col][row]+=shapeProduct*response[col][row];
-            }
-          }
+        ScatterStagedCorners(current);
+      } else {
+        for(std::size_t i=0;i<owned.size();++i) {
+          auto& cell=owned[i];
+          CornerVectors j{};
+          const auto at=[&](long p) {
+            auto& sample=samples.emplace_back();
+            Check(sampleById.emplace(p,samples.size()-1).second,"nodal wind: duplicate launched particle");
+            return &sample;
+          };
+          Check(DepositCell(cell,nodalB,j,at),"ECSIM_BOUNDED_DEPOSIT_INVALID_PARTICLE_OR_COUNT");
+          sampleOffset[i+1]=samples.size();
+          const auto& corners=mesh.CornerTrace(cell.leaf);
+          for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],j[c],1.,current);
         }
-        for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],j[c],1.,current);
       }
     }
     Measure(BoundedOpenMP::Phase::SourceSum,[&]{Sum(current);});
@@ -434,25 +524,41 @@ class Advance {
     }
   }
 
-  Values Response(const Values& v) const {
+  CornerVectors CellResponse(const Cell& cell,const Values& v) const {
+    const auto& corners=mesh.CornerTrace(cell.leaf);
+    CornerVectors field{},out{};
+    for(unsigned i=0;i<8;++i) field[i]=N::Operator::Gather(corners[i],v);
+    unsigned pair=0;
+    for(unsigned i=0;i<8;++i) {
+      for(unsigned j=0;j<=i;++j) {
+        const auto& a=cell.response[pair++];
+        for(int col=0;col<3;++col)
+          for(int row=0;row<3;++row) out[i][row]+=a[col][row]*field[j][col];
+        if(i!=j)
+          for(int col=0;col<3;++col)
+            for(int row=0;row<3;++row) out[j][row]+=a[col][row]*field[i][col];
+      }
+    }
+    return out;
+  }
+
+  Values Response(const Values& v,bool allowThreads=true) const {
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Response);
     Values result(e.size());
-    for(const auto& cell:owned) {
-      const auto& corners=mesh.CornerTrace(cell.leaf);
-      std::array<Vec,8> field{},out{};
-      for(unsigned i=0;i<8;++i) field[i]=N::Operator::Gather(corners[i],v);
-      unsigned pair=0;
-      for(unsigned i=0;i<8;++i) {
-        for(unsigned j=0;j<=i;++j) {
-          const auto& a=cell.response[pair++];
-          for(int col=0;col<3;++col)
-            for(int row=0;row<3;++row) out[i][row]+=a[col][row]*field[j][col];
-          if(i!=j)
-            for(int col=0;col<3;++col)
-              for(int row=0;row<3;++row) out[j][row]+=a[col][row]*field[i][col];
-        }
+    if(allowThreads && !rows && threadOperator) {
+      // A full cell response has one writer. Its 36 unordered corner
+      // pair blocks encode a symmetric pair of corner indices and a
+      // generally nonsymmetric Cartesian particle-rotation response.
+      BoundedOpenMP::For(owned.size(),fieldThreads,[&](std::size_t index,int) {
+        stagedCorners[index]=CellResponse(owned[index],v);
+      });
+      ScatterStagedCorners(result);
+    } else {
+      for(const auto& cell:owned) {
+        const auto out=CellResponse(cell,v);
+        const auto& corners=mesh.CornerTrace(cell.leaf);
+        for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],out[c],1.,result);
       }
-      for(unsigned c=0;c<8;++c) N::Operator::Scatter(corners[c],out[c],1.,result);
     }
     {
       BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::ResponseSum);
@@ -470,51 +576,206 @@ class Advance {
     return change/(2*fourPi);
   }
 
+  using AuditTerms=std::array<long double,Count>;
+
+  AuditTerms GatherMoverFields(const Cell& cell,long p,Particle& sample,
+                               std::vector<double>* scratch=nullptr) {
+    AuditTerms work{};
+    sample.midpointE={};
+    VisitShape(cell.leaf,LocalPosition(sample.position),[&](std::size_t node,double shape) {
+      for(int d=0;d<3;++d) sample.midpointE[d]+=shape*mid[3*node+d];
+    },scratch);
+    const auto perturbation=sample.midpointE;
+    for(int d=0;d<3;++d) sample.midpointE[d]+=settings.electric[d];
+    if(comoving) {
+      // The actual mover still uses total E. Check the independently
+      // sampled current against the solve's cached transpose action.
+      // At each marker J_lab-J_rel has velocity factor
+      // R[H U + a H E_motional]. It equals H U for uniform U and B.
+      const int spec=PB::GetI(p);
+      const auto unit=Units::ParticleChargeMass(spec);
+      const double a=half*unit.qGaussian/unit.mGaussian;
+      const double qw=unit.qGaussian*cell.block->block->GetLocalParticleWeight(spec)*
+                      PB::GetIndividualStatWeightCorrection(p);
+      Vec v{},shift=sample.drift,t=sample.b;
+      PB::GetV(v.data(),p);
+      for(int d=0;d<3;++d) {
+        v[d]+=a*sample.midpointE[d];
+        shift[d]+=a*sample.motional[d];
+        t[d]*=a;
+      }
+      const auto lab=P::Rotate(v,t),gap=P::Rotate(shift,t);
+      Vec rel{};
+      for(int d=0;d<3;++d) rel[d]=lab[d]-gap[d];
+      work[PerturbationRelative]=dt*qw*P::Inner(perturbation,rel);
+      work[LaboratoryWork]=dt*qw*P::Inner(sample.midpointE,lab);
+      work[ShiftWork]=dt*qw*P::Inner(sample.midpointE,gap);
+      for(int d=0;d<3;++d) work[ShiftX+d]=qw*gap[d];
+      work[Charge]=qw;
+    }
+    return work;
+  }
+
   void SetMoverFields() {
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::MoverFields);
-    // Re-gather with precisely the original H used by the mass matrix.
-    // Cache only the resulting force and old magnetic field across the
-    // push. Particle slot IDs may be reused by the inlet after exchange.
     currentAudit={};
-    for(const auto& cell:owned)
-      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
-        auto& sample=samples[sampleById.at(p)];
-        sample.midpointE={};
-        VisitShape(cell.leaf,LocalPosition(sample.position),[&](std::size_t node,double shape) {
-          for(int d=0;d<3;++d) sample.midpointE[d]+=shape*mid[3*node+d];
-        });
-        ++gatherShapes;
-        const auto perturbation=sample.midpointE;
-        for(int d=0;d<3;++d) sample.midpointE[d]+=settings.electric[d];
-        if(comoving) {
-          // The actual mover still uses total E. Check the independently
-          // sampled current against the solve's cached transpose action.
-          // At each marker J_lab-J_rel has velocity factor
-          // R[H U + a H E_motional]. It equals H U for uniform U and B.
-          const int spec=PB::GetI(p);
-          const auto unit=Units::ParticleChargeMass(spec);
-          const double a=half*unit.qGaussian/unit.mGaussian;
-          const double qw=unit.qGaussian*cell.block->block->GetLocalParticleWeight(spec)*
-                          PB::GetIndividualStatWeightCorrection(p);
-          Vec v{},shift=sample.drift,t=sample.b;
-          PB::GetV(v.data(),p);
-          for(int d=0;d<3;++d) {
-            v[d]+=a*sample.midpointE[d];
-            shift[d]+=a*sample.motional[d];
-            t[d]*=a;
+    const auto accumulate=[&](const AuditTerms& terms) {
+      for(std::size_t i=0;i<terms.size();++i) currentAudit[i]+=terms[i];
+    };
+    if(threadGather) {
+      struct Item {std::size_t cell, sample; long slot;};
+      // Retain per-marker terms for just one batch. Reducing worker sums
+      // would change the long-double accumulation, so replay each marker
+      // in original order after the workers publish the sampled fields.
+      constexpr std::size_t batchSize=16384;
+      std::vector<Item> batch;
+      std::vector<AuditTerms> terms(batchSize);
+      batch.reserve(batchSize);
+      const auto flush=[&] {
+        std::atomic<bool> bad{false};
+        BoundedOpenMP::For(batch.size(),fieldThreads,[&](std::size_t i,int worker) {
+          const auto& item=batch[i];
+          try {
+            terms[i]=GatherMoverFields(owned[item.cell],item.slot,samples[item.sample],
+                &gatherScratch[worker]);
+          } catch(const std::exception&) {
+            bad.store(true,std::memory_order_relaxed);
           }
-          const auto lab=P::Rotate(v,t),gap=P::Rotate(shift,t);
-          Vec rel{};
-          for(int d=0;d<3;++d) rel[d]=lab[d]-gap[d];
-          currentAudit[PerturbationRelative]+=dt*qw*P::Inner(perturbation,rel);
-          currentAudit[LaboratoryWork]+=dt*qw*P::Inner(sample.midpointE,lab);
-          currentAudit[ShiftWork]+=dt*qw*P::Inner(sample.midpointE,gap);
-          for(int d=0;d<3;++d) currentAudit[ShiftX+d]+=qw*gap[d];
-          currentAudit[Charge]+=qw;
+        });
+        Check(!bad.load(std::memory_order_relaxed),"ECSIM_BOUNDED_GATHER_WORKER_FAILED");
+        for(std::size_t i=0;i<batch.size();++i) accumulate(terms[i]);
+        batch.clear();
+      };
+      for(std::size_t i=0;i<owned.size();++i) {
+        const auto& cell=owned[i];
+        auto slot=sampleOffset[i];
+        for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+          Check(slot<sampleOffset[i+1],"ECSIM_BOUNDED_GATHER_PARTICLE_LIST_CHANGED");
+          batch.push_back({i,slot++,p});
+          if(batch.size()==batchSize) flush();
         }
+        Check(slot==sampleOffset[i+1],"ECSIM_BOUNDED_GATHER_PARTICLE_LIST_CHANGED");
       }
+      if(!batch.empty()) flush();
+    } else {
+      for(const auto& cell:owned)
+        for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p))
+          accumulate(GatherMoverFields(cell,p,samples[sampleById.at(p)]));
+    }
+    gatherShapes+=samples.size();
     if(comoving) MPI_Allreduce(MPI_IN_PLACE,currentAudit.data(),Count,MPI_LONG_DOUBLE,MPI_SUM,
                               MPI_GLOBAL_COMMUNICATOR);
+  }
+
+  template<class Action,class Residual>
+  K::KrylovResult SolveElectric(const Action& apply,const Residual& residual,
+                                Values x,int length,int budget,int maxCalls,
+                                double scale,bool owned) {
+    using namespace AMPS::GMRES;
+    const auto start=std::chrono::steady_clock::now();
+    const bool share=gmres.implementation==Implementation::Share;
+    const auto comm=MPI_GLOBAL_COMMUNICATOR;
+    const auto reduce=[&](double* coefficients,int n) {
+      if(owned) MPI_Allreduce(MPI_IN_PLACE,coefficients,n,MPI_DOUBLE,MPI_SUM,comm);
+    };
+    const auto norm=[&](const Values& v) {
+      BoundedOpenMP::Timer timer(BoundedOpenMP::Phase::Dot);
+      double square=C::Dot(v,v);
+      reduce(&square,1);
+      return std::sqrt(square);
+    };
+    const auto identity=[](const Values& in,Values& out) {out=in;};
+
+    // A replicated composite action must execute on the same trial
+    // vector on all ranks. SHARE owns a disjoint interval on each rank
+    // for its dot products. Only its action gathers the full vector.
+    std::vector<int> counts,offsets;
+    Values full;
+    int first=0,local=0;
+    if(share) {
+      Check(x.size()<=INT_MAX,"ECSIM_GMRES_SHARE_VECTOR_TOO_LARGE");
+      local=static_cast<int>(x.size());
+      if(!owned) {
+        counts.resize(PIC::nTotalThreads);
+        offsets.resize(counts.size());
+        const auto n=static_cast<long long>(x.size());
+        for(int rank=0;rank<PIC::nTotalThreads;++rank) {
+          offsets[rank]=n*rank/PIC::nTotalThreads;
+          counts[rank]=n*(rank+1)/PIC::nTotalThreads-offsets[rank];
+        }
+        first=offsets[PIC::ThisThread];
+        local=counts[PIC::ThisThread];
+        full.resize(x.size());
+      }
+      int minimum=local;
+      MPI_Allreduce(MPI_IN_PLACE,&minimum,1,MPI_INT,MPI_MIN,comm);
+      Check(minimum>0,"ECSIM_GMRES_SHARE_EMPTY_PARTITION");
+    }
+    const auto shareApply=[&](const Values& in,Values& out) {
+      if(owned) out=apply(in);
+      else {
+        MPI_Allgatherv(in.data(),local,MPI_DOUBLE,full.data(),counts.data(),offsets.data(),MPI_DOUBLE,comm);
+        const auto result=apply(full);
+        std::copy_n(result.begin()+first,local,out.begin());
+      }
+    };
+    const auto ampsApply=[&](const Values& in,Values& out) {out=apply(in);};
+    const double target=.9*certificate*(scale==0. ? 1. : scale);
+    int columns=0,calls=0,actions=0,workers=1;
+    long long reductions=0,coefficients=0;
+    double initial=0.;
+    while(true) {
+      auto r=residual(x);
+      ++actions;
+      const double beta=norm(r);
+      if(calls==0) initial=beta;
+      const bool converged=beta<=target;
+      if(converged || !std::isfinite(beta) || columns>=budget || calls>=maxCalls) {
+        if(!PIC::ThisThread && (gmres.explicitImplementation || gmres.diagnostics || !converged)) {
+          const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+          std::fprintf(stderr,"ECSIM_GMRES_V1 method=%s backend=%s source=%s orthogonalization=%s dot=%s "
+              "initial_guess=previous_field initial=%.17g scale=%.17g residual=%.17g target=%.17g "
+              "columns=%d restarts=%d actions=%d reductions=%lld coefficients=%lld "
+              "gathers=%d seconds=%.9f workers=%d status=%s\n",
+              owned ? "native-constrained-amr" : "composite-nodal",Name(gmres.implementation),
+              gmres.explicitImplementation ? "input" : "default",
+              share ? "share_mgs" : Name(gmres.arithmetic.orthogonalization),
+              share ? "share" : Name(gmres.arithmetic.dot),
+              initial,scale,beta,target,columns,std::max(0,calls-1),actions+columns,
+              reductions,coefficients,share && !owned ? columns+calls : 0,seconds,workers,
+              converged ? "converged" : "unconverged");
+        }
+        Check(converged,"ECSIM_BOUNDED_GMRES_TRUE_RESIDUAL");
+        return {std::move(x),scale==0. ? beta : beta/scale,columns,std::max(0,calls-1)};
+      }
+      const int cycle=std::min(length,budget-columns);
+      if(share) {
+        Values rhs(r.begin()+first,r.begin()+first+local),correction(local);
+        const double inner=std::max(std::numeric_limits<double>::epsilon(),.5*target/beta);
+        columns+=ShareCycle(shareApply,rhs,correction,cycle,inner,comm);
+        if(owned) for(std::size_t i=0;i<x.size();++i) x[i]+=correction[i];
+        else {
+          MPI_Allgatherv(correction.data(),local,MPI_DOUBLE,full.data(),counts.data(),offsets.data(),MPI_DOUBLE,comm);
+          for(std::size_t i=0;i<x.size();++i) x[i]+=full[i];
+        }
+      } else {
+        if(calls==0) {
+          int available=1;
+          try {gmresWorkspace.Prepare(x.size(),cycle,true);}
+          catch(const std::exception&) {available=0;}
+          MPI_Allreduce(MPI_IN_PLACE,&available,1,MPI_INT,MPI_MIN,comm);
+          Check(available,"ECSIM_AMPS_GMRES_ALLOCATION_FAILED");
+        }
+        const auto result=SolveCycle(r,x,cycle,.5*target,gmres.arithmetic,true,
+            gmresWorkspace,ampsApply,identity,reduce,beta);
+        if(result.columns>0) workers=columns==0 ? result.workers : std::min(workers,result.workers);
+        columns+=result.columns;
+        reductions+=result.reductions;
+        coefficients+=result.coefficients;
+        Check(result.stop!=Stop::NonFinite,"ECSIM_AMPS_GMRES_NONFINITE");
+      }
+      ++calls;
+    }
   }
 
   void Publish(const Values& oldE,const Values& oldB) const {
@@ -603,7 +864,7 @@ public:
       if(BoundedOpenMP::settings.compactShape)
         particleShapes=std::make_unique<BoundedFieldStorage::ParticleShapes>(mesh,leaves.size());
       if(BoundedOpenMP::settings.packedCurl)
-        packedCurl=std::make_unique<BoundedFieldStorage::CurlRows>(mesh,leaves.size());
+        packedCurl=std::make_unique<BoundedFieldStorage::CurlRows>(mesh,leaves.size(),!native && threadOperator);
     }
     std::map<Index,std::size_t> id;
     for(std::size_t l=0;l<leaves.size();++l) id.emplace(leaves[l].lower,l);
@@ -627,6 +888,26 @@ public:
       coverage[leaf]++;
       if(native) ownerPlusOne[leaf]=ThisThread+1;
     });
+    // The symbolic routes below are fixed by the AMR trace and owner
+    // layout. CheckLayout refuses a topology change before using them.
+    sampleOffset.resize(owned.size()+1);
+    if(threadGather)
+      gatherScratch.assign(fieldThreads,std::vector<double>(particleShapes ? particleShapes->ScratchSize() : 0));
+    if(threadDeposit || (!native && threadOperator)) {
+      stagedCorners.resize(owned.size());
+      cornerScatter.Build(mesh.nodes.size(),[&](const auto& emit) {
+        for(std::size_t i=0;i<owned.size();++i) {
+          const auto& trace=mesh.CornerTrace(owned[i].leaf);
+          for(unsigned c=0;c<8;++c)
+            for(const auto& [node,weight]:trace[c]) emit(node,{i,c,weight});
+        }
+      });
+    }
+    if(threadDeposit || threadGather || threadOperator || threadAssembly)
+      std::printf("ECSIM_BOUNDED_FIELD_PLAN rank=%d corner_bytes=%zu packed_curl_bytes=%zu gather_scratch_bytes=%zu\n",
+          ThisThread,cornerScatter.Bytes()+stagedCorners.capacity()*sizeof(CornerVectors),
+          packedCurl ? packedCurl->Bytes() : 0,
+          gatherScratch.empty() ? 0 : gatherScratch.size()*gatherScratch.front().capacity()*sizeof(double));
     Sum(coverage);
     Check(std::all_of(coverage.begin(),coverage.end(),[](double n){return n==1.;}),
           "nodal wind: mesh ownership is incomplete or duplicated");
@@ -651,7 +932,10 @@ public:
       for(const auto& cell:owned) localLeaves.push_back(cell.leaf);
       std::vector<bool> freeMaster(mesh.nodes.size());
       for(auto dof:free) freeMaster[dof/3]=true;
-      rows=std::make_unique<NativeAMR::ElectricRows>(mesh,owners,freeMaster,localLeaves,half);
+      rows=std::make_unique<NativeAMR::ElectricRows>(mesh,owners,freeMaster,localLeaves,half,
+          threadOperator ? fieldThreads : 1,threadAssembly ? fieldThreads : 1);
+      if(threadOperator || threadAssembly)
+        std::printf("ECSIM_FIELD_PLAN rank=%d native_bytes=%zu\n",ThisThread,rows->ThreadPlanBytes());
       long long storage[]{static_cast<long long>(rows->Rows()),static_cast<long long>(rows->Blocks())};
       MPI_Allreduce(MPI_IN_PLACE,storage,2,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
       Check(storage[0]==static_cast<long long>(free.size()),"ECSIM_NATIVE_AMR_LOST_ROWS");
@@ -707,8 +991,10 @@ public:
     // r=A e_m-f the work defect predicted by the algebra is 2 e_m^T r/4π.
     const auto f=V::Axpy(V::Axpy(Mass(e),half,CurlTranspose(b)),-fourPi*half,j0);
     const auto scaledRhs=Restrict(f,true);
-    const auto apply=[&](const Values& u,bool original=false) {
-      return V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(Curl(u,original),original)),fourPi*half,Response(u));
+    const auto apply=[&](const Values& u,bool original=false,bool allowThreads=true) {
+      const bool parallel=allowThreads && !original;
+      return V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(Curl(u,original,parallel),original,parallel)),
+                     fourPi*half,Response(u,parallel));
     };
     const auto factoredAction=[&](const Values& y,bool original){
       BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Apply);
@@ -726,16 +1012,43 @@ public:
       return K::SolveWithDot(action,guess,60,250,250,.9*certificate,K::Norm(scaledRhs),
           [&](const Values& y){return C::Diff(scaledRhs,action(y));},[](Values r){return r;},dot);
     };
+    const Values diagnosticOldStage=gmres.diagnostics ? mid : Values{};
+    if(gmres.diagnostics) {
+      // Evaluate starts with the independent factored operator on the
+      // exact same pre-solve state. Do not publish or modify the guess.
+      // I0 zeros total E on free rows, while I0p leaves the lift intact.
+      Values cold(e.size());
+      for(auto index:free) cold[index]=-settings.electric[index%3];
+      const auto residualNorm=[&](const Values& field) {
+        return K::Norm(Restrict(C::Diff(f,apply(field)),true));
+      };
+      const double current=residualNorm(e);
+      const double zeroTotal=residualNorm(cold);
+      const bool valid=!diagnosticPreviousE.empty();
+      double extrapMid=current,extrapHistory=current,oldStage=current,defect=0.;
+      if(valid) {
+        Values fromMid=e,fromHistory=e;
+        for(auto index:free) {
+          fromMid[index]+=e[index]-mid[index];
+          fromHistory[index]+=.5*(e[index]-diagnosticPreviousE[index]);
+          defect=std::max(defect,std::abs(fromMid[index]-fromHistory[index]));
+        }
+        extrapMid=residualNorm(fromMid);
+        extrapHistory=residualNorm(fromHistory);
+        oldStage=residualNorm(mid);
+      }
+      if(!PIC::ThisThread)
+        std::fprintf(stderr,"ECSIM_GMRES_SCREEN method=%s step=%llu valid=%d scale=%.17g "
+            "previous=%.17g zero_total=%.17g zero_perturbation=%.17g "
+            "extrapolated_midpoint=%.17g extrapolated_history=%.17g previous_stage=%.17g defect=%.17g\n",
+            rows ? "native-constrained-amr" : "composite-nodal",
+            static_cast<unsigned long long>(report.step+1),valid,K::Norm(scaledRhs),
+            current,zeroTotal,K::Norm(scaledRhs),extrapMid,extrapHistory,oldStage,defect);
+    }
     if(rows) {
       Measure(BoundedOpenMP::Phase::Assembly,[&]{rows->Assemble(owned,fourPi*half);});
       // Solve for D^(1/2)(e_mid-e_old). A restart corrects the
       // accumulated increment. The midpoint RHS sets the residual scale.
-      const auto dot=[](const Values& a,const Values& b) {
-        BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Dot);
-        double value=C::Dot(a,b);
-        MPI_Allreduce(MPI_IN_PLACE,&value,1,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
-        return value;
-      };
       const auto previous=rows->Restrict(e,1);
       const auto rhs=Measure(BoundedOpenMP::Phase::NativeInitialAction,[&]{
         return C::Diff(rows->Restrict(f,-1),rows->Multiply(previous));
@@ -749,10 +1062,8 @@ public:
       };
       auto result=[&] {
         BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Krylov);
-        return K::SolveWithDot(nativeAction,
-          Values(rhs.size()),length,budget,restarts+1,.9*certificate,K::Norm(scaledRhs),
-          [&](const Values& z){return C::Diff(rhs,nativeAction(z));},
-          [](Values z){return z;},dot);
+        return SolveElectric(nativeAction,[&](const Values& z){return C::Diff(rhs,nativeAction(z));},
+          Values(rhs.size()),length,budget,restarts+1,K::Norm(scaledRhs),true);
       }();
       mid=rows->ExpandOwned(V::Axpy(previous,1.,result.midpoint));
       Measure(BoundedOpenMP::Phase::MidpointSum,[&]{Sum(mid);});
@@ -768,7 +1079,9 @@ public:
         const auto factored=rows->Restrict(apply(probe,true),-1);
         const auto folded=rows->Multiply(rows->Restrict(probe,1));
         const auto error=C::Diff(factored,folded);
-        shadowMatrixError=std::sqrt(dot(error,error)/dot(factored,factored));
+        double squared[2]{C::Dot(error,error),C::Dot(factored,factored)};
+        MPI_Allreduce(MPI_IN_PLACE,squared,2,MPI_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+        shadowMatrixError=std::sqrt(squared[0]/squared[1]);
         Check(shadowMatrixError<=1.e-12,"ECSIM_NATIVE_AMR_SHADOW_OPERATOR");
         const auto reference=referenceSolve(true);
         const auto other=Expand(reference.midpoint);
@@ -784,12 +1097,17 @@ public:
         shadowFieldNorm=std::sqrt(difference);
       }
     } else {
-      auto solution=referenceSolve(false);
+      const int length=gmres.maxIterPerCall>0 ? std::min(250,gmres.maxIterPerCall) : 60;
+      const int calls=gmres.maxRestarts>=0 ? std::min(gmres.maxRestarts+1,250) : 250;
+      const auto action=[&](const Values& y){return factoredAction(y,false);};
+      BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Krylov);
+      auto solution=SolveElectric(action,[&](const Values& y){return C::Diff(scaledRhs,action(y));},
+                                  std::move(guess),length,250,calls,K::Norm(scaledRhs),false);
       mid=Expand(solution.midpoint);
       solveColumns=solution.iterations;
       solveRestarts=solution.restarts;
     }
-    const auto applied=Measure(BoundedOpenMP::Phase::Residual,[&]{return apply(mid);});
+    const auto applied=Measure(BoundedOpenMP::Phase::Residual,[&]{return apply(mid,false,false);});
     const auto residual=C::Diff(applied,f),sr=Restrict(residual,true);
     const double rhsNorm=K::Norm(scaledRhs);
     relative=rhsNorm>0 ? K::Norm(sr)/rhsNorm : K::Norm(sr);
@@ -818,6 +1136,19 @@ public:
     // Swapping also avoids a full snapshot copy in non-shadow advances.
     e.swap(en);
     b.swap(bn);
+    // Compare full-step and stage changes on the same free degrees of
+    // freedom. Fast sign-alternating fields can have small stage changes.
+    if(gmres.diagnostics && !diagnosticPreviousE.empty() && !PIC::ThisThread) {
+      long double fullEnergy=0.,stageEnergy=0.;
+      for(auto index:free) {
+        const long double full=e[index]-en[index];
+        const long double stage=mid[index]-diagnosticOldStage[index];
+        fullEnergy+=mesh.volume[index]*full*full;
+        stageEnergy+=mesh.volume[index]*stage*stage;
+      }
+      std::fprintf(stderr,"ECSIM_GMRES_PARITY step=%llu full=%.17Lg midpoint=%.17Lg\n",
+                   report.step+1,std::sqrt(fullEnergy),std::sqrt(stageEnergy));
+    }
     maxE=0.; maxB=0.;
     for(double value:e) maxE=std::max(maxE,std::abs(value));
     for(double value:b) maxB=std::max(maxB,std::abs(value));
@@ -828,6 +1159,7 @@ public:
             "relative current: mover samples disagree with the field-visible work");
     }
     Publish(en,bn);
+    if(gmres.diagnostics) diagnosticPreviousE=std::move(en);
   }
 
   void Sample(long slot,const double* x,double* electricOut,double* magneticOut) {
@@ -929,6 +1261,20 @@ void Finish() {state->Finish();}
 void Configure(const Settings& settings,bool native,bool shadow) {
   Check(!state && !LinkedAdvance::step && !LinkedAdvance::afterExchange &&
         !Mover::LinkedParticleFields::sample,"ECSIM_COMPOSITE_NODAL_ADVANCE_ALREADY_SELECTED");
+  const auto& execution=BoundedOpenMP::settings;
+  // Enforce the same capability contract for applications configuring
+  // the linked solver through the typed API and through a runtime deck.
+  Check(native || (!execution.threadedAssembly &&
+                   (!execution.threadedOperator || execution.packedCurl)),
+        "ECSIM_COMPOSITE_NODAL_INVALID_OPENMP_OPERATOR");
+  if(native) {
+    // Step forms a total column budget from the two runtime integers.
+    // Check the product before the first field step and before allocation.
+    const int columns=LinearSolverSettings.MaxIterPerCall;
+    const int restarts=LinearSolverSettings.MaxRestarts;
+    Check(columns>0 && restarts>=0 && restarts<INT_MAX && columns<=INT_MAX/(restarts+1),
+          "ECSIM_NATIVE_AMR_INVALID_GMRES_BUDGET");
+  }
   Check(_PIC_FIELD_SOLVER_MODE_==_PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_ &&
         _PIC_FIELD_SOLVER_INPUT_UNIT_==_PIC_FIELD_SOLVER_INPUT_UNIT_NORM_ &&
         _PIC_FIELD_SOLVER_B_MODE_==_PIC_FIELD_SOLVER_B_CENTER_BASED_ &&

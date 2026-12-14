@@ -1,3 +1,4 @@
+#include "ecsim/solver_config.h"
 /*
  * main.cpp
  *
@@ -516,6 +517,21 @@ int main(int argc,char **argv) {
 
 
   PIC::InitMPI();
+  // Strip exactly one solver-only option before application mode parsing.
+  // This supports the legacy and analytic drivers with the same input.
+  namespace LinearInput=PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig;
+  const char* solverFile=nullptr;
+  int remaining=1;
+  for(int i=1;i<argc;++i) {
+    if(std::strcmp(argv[i],"--linear-solver")==0) {
+      if(solverFile || i+1>=argc)
+        exit(__LINE__,__FILE__,"fast-wave: expected one --linear-solver FILE.in");
+      solverFile=argv[++i];
+    } else argv[remaining++]=argv[i];
+  }
+  argc=remaining;
+  argv[argc]=nullptr;
+  if(solverFile) LinearInput::ConfigureLinearSolverFromFile(solverFile);
   FastWaveOpenMP::Parse(argc,argv);
 #ifdef AMPS_LINKED_COCHAIN_PUSH
   auto fieldMethod=PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native;
@@ -543,6 +559,8 @@ int main(int argc,char **argv) {
     FastWaveAnalytic::Require(!(FastWaveAnalytic::refined && fieldMethod==FastWaveFields::E::FieldMethod::Native),
         "AMR wave: native mixed mesh is not qualified");
   }
+  if(solverFile && fieldMethod!=PIC::FieldSolver::Electromagnetic::ECSIM::FieldMethod::Native)
+    exit(__LINE__,__FILE__,"fast-wave: --linear-solver selects the ordinary native Maxwell solver");
   if (FastWaveAnalytic::active) {
     std::fill_n(xmin,3,0.);
     std::copy(FastWaveAnalytic::periods.begin(),FastWaveAnalytic::periods.end(),xmax);

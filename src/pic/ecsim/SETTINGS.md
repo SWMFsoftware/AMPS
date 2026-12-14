@@ -155,7 +155,7 @@ The quickest start is to copy a reference set-up (section 17) and change it.
 | Which species are GC | driver: `PIC::GYROKINETIC::SetGuidingCenterSpecies` | in a GC build: the electron species |
 | GC polarization term | driver: `PIC::GYROKINETIC::Implicit::PolarizationEnabled` | `true` |
 | θ | driver: `ECSIM::theta` | 0.5 |
-| Native linear solver | `linear_solver: ecsim` sets the iteration and restart limits where the driver reads it. The driver sets tolerance, preconditioner and residual policy through `ECSIM::LinearSolverSettings`. | GMRES, 1e-6, 30, 0, none, report |
+| Native linear solver | `linear_solver: ecsim` selects the GMRES implementation and sets iteration and restart limits where the driver reads it. The driver sets tolerance, preconditioner and residual policy through `ECSIM::LinearSolverSettings`. | GMRES, 1e-6, 30, 0, none, report |
 | div E correction | driver: `ECSIM::DoDivECorrection`. **FLUID coupler only**; it stops any other run | `false` |
 | Permission for GC with ECSIM | driver: `ECSIM::AllowExperimentalGuidingCenterCoupling`, or environment `AMPS_ALLOW_EXPERIMENTAL_GC_ECSIM=1` | not allowed |
 | Spatial filter | driver: `ECSIM::SpatialFilter::Configure`; a run-time file only if the driver reads one | `off` |
@@ -1430,12 +1430,86 @@ For a performance pair, keep the same tolerance and try
 or `BlockJacobiFull`, which extracts the full diagonal block. Keep
 whichever reduces elapsed time with comparable residuals and physical
 outputs. These values belong to the native driver API. The runtime
-`linear_solver: ecsim` parser accepts only the two budget keys. With
+`linear_solver: ecsim` parser also accepts a GMRES implementation and
+its arithmetic controls. With
 the native matched spatial filter active, the code uses the smaller of
 the requested tolerance and `9e-13`. Check the effective preconditioner,
 `Tol`, `RelativeResidual`, `nGmresIterations` and `nRestarts` in the
 native settings receipt and `ECSIM::LinearSolverReport`.
 [Native solver and filter interactions](#711-field-solver-settings)
+
+#### Selecting SHARE or AMPS GMRES
+
+The ordinary host native ECSIM, constrained native AMR, and bounded
+composite-nodal Maxwell solves share the `linear_solver: ecsim` block.
+The default is the Fortran GMRES in the linked SWMF SHARE library.
+Omitting the block or supplying only iteration budgets selects SHARE.
+To request it explicitly and emit a backend receipt, use this block.
+
+```ini
+#begin linear_solver: ecsim
+  gmres_implementation = share
+#end linear_solver
+```
+
+Replace that block with the following one to select the optimized
+C++ GMRES in [`src/utilities/gmres`](../../utilities/gmres/README.md).
+One runtime file may contain one linear solver block. Add the settings
+to an existing block when the deck already sets the iteration budget.
+
+```ini
+#begin linear_solver: ecsim
+  gmres_implementation = amps
+  orthogonalization = cgs2_block4
+  gmres_threads = 1
+  initial_guess = previous_field
+#end linear_solver
+```
+
+| Property | `share` | `amps` |
+|---|---|---|
+| Arnoldi arithmetic | Existing Fortran SHARE GMRES with its historical single-pass Gram–Schmidt and double-precision reductions | Two-pass classical Gram–Schmidt with groups of four dot products, or two-pass modified Gram–Schmidt |
+| Krylov workers per rank | One | One by default. The two classical passes can use a fixed OpenMP team through `gmres_threads`. |
+| Native and constrained native AMR | Owns the rank-local rows and uses the field operator's existing value exchange | Uses the same rank-local rows and exchange. Classical Gram–Schmidt batches the coefficients into one MPI reduction per pass. |
+| Bounded composite nodal | Stores rank-owned Krylov slices and gathers each trial field to every rank for the factored operator | Replicates the Krylov vectors on each rank and computes its dot products locally. The factored particle-response reduction still runs. |
+| Compatibility | Use this setting for the historical ordinary-native Table results | Matching tolerance can produce a different iteration count and rounding-level field differences. Score the true residual and physics checks. |
+
+The selector changes the linear algebra kernel. The application supplies
+the Maxwell operator, field units, preconditioner, timestep and true
+residual test to each backend. Both start from the previous accepted
+electric field, represented as a zero increment when the operator uses
+increment coordinates. A restart updates that estimate by solving for a
+correction to the true residual. See [iteration and restart budgets](#setting-the-gmres-iteration-budget).
+
+| Key | Values and effect |
+|---|---|
+| `gmres_implementation` | `share` (default) or `amps`. |
+| `orthogonalization` | AMPS only. `cgs2_block4` (default) batches classical projections. `mgs2` immediately subtracts each projection and repeats the sweep. |
+| `krylov_dot` | For `mgs2`, `original` uses the original ascending sum. `ordered_chunks` merges fixed 1,024-element partials in order. `interleaved4` advances four of those partials together with the same merge order. |
+| `gmres_threads` | AMPS only. A positive integer, default `1`. Values above one require `cgs2_block4`, a host OpenMP build, a fixed team and rank bindings large enough for that team. |
+| `initial_guess` | `previous_field`, the only admitted runtime policy. |
+| `max_iter_per_call`, `max_restarts` | Optional integer budgets shared by both implementations. Omitted keys inherit the application's settings. Bounded composite nodal also caps the entire solve at 250 Krylov columns. |
+| `gmres_diagnostics` | `off` by default. `on` prints solve receipts and requests the extra first-residual and extrapolation screen on bounded solvers. Use `off` for timing. |
+
+For the bounded wind driver, place the block in the case file passed to
+`./amps --bounded-wind -i FILE.in ...`. Ordinary and analytic native
+fast-wave accept a solver-only file with
+`./amps --linear-solver FILE.in`. SW-1 accepts the block in its
+application runtime input. The specialized periodic composite nodal,
+edge/face and reconstructed whole-edge wave drivers use their own
+solver controls. Other applications can call
+`ECSIM::SolverConfig::ConfigureLinearSolverFromFile(path)` collectively
+after `InitMPI` and before solving. A driver that already owns the input
+document can call `ParseLinearSolverBlock`, `BroadcastLinearSolverInput`
+and `ApplyLinearSolverInput`.
+
+With an explicit implementation, look for `ECSIM_GMRES_V1` and check
+`backend`, `orthogonalization`, `workers`, `columns`, `restarts` and
+`status`. A GMRES team above one also emits `ECSIM_GMRES_OPENMP` on
+each rank at startup. Compare the printed residual to its target or
+use the independent physical residual in the bounded solve record.
+A budget, timing, or thread-count request does not change which
+backend the deck selects.
 
 #### Composite nodal and edge/face fast wave
 
@@ -2625,7 +2699,7 @@ Save this block as `solver.in` for an application that reads ECSIM runtime setti
 
 The SW-1 executable accepts `./amps -i solver.in` alongside its usual `application-screen.params`. The block can also be placed in a named SW-1 case. In the cold G=1 full-box build, the corresponding command is `./amps --fo-loading-refinement taper rest 1 1 4 16 -i solver.in`.
 
-Supply either key or both. The rank-zero parser validates the settings and broadcasts the values to the other ranks. Relative includes and duplicate-key checks follow the generic AMPS input grammar. The iteration cap must be a positive decimal integer and the restart count a nonnegative decimal integer. `max_restarts = 0` allows only the initial GMRES call. Omitted keys inherit their current values. In particular, SW-1 and the cold-refinement driver set a fixture default of three restarts before reading the runtime block, so an iteration-only file retains those three restarts. The integer limits reserve space for the Krylov workspace's two extra columns and for counting the initial call. Available memory and runtime determine the practical budgets.
+Both budget keys are optional. The rank-zero parser validates the settings and broadcasts the values to the other ranks. Relative includes and duplicate-key checks follow the generic AMPS input grammar. The iteration cap must be a positive decimal integer and the restart count a nonnegative decimal integer. `max_restarts = 0` allows only the initial GMRES call. Omitted keys inherit their current values. In particular, SW-1 and the cold-refinement driver set a fixture default of three restarts before reading the runtime block, so an iteration-only file retains those three restarts. The integer limits reserve space for the Krylov workspace's two extra columns and for counting the initial call. Available memory and runtime determine the practical budgets.
 
 Applications that own a standalone solver file can call `ECSIM::SolverConfig::ConfigureLinearSolverFromFile(path)` collectively after MPI initialization. An application that already parses a combined runtime document can call `SolverConfig::ParseLinearSolverBlock`, distribute the resulting `LinearSolverInput`, and call `SolverConfig::ApplyLinearSolverInput` on each rank. Direct callers can set `ECSIM::LinearSolverSettings.MaxIterPerCall` and `MaxRestarts` before the first solve. A later explicit assignment by an application takes precedence.
 
@@ -2760,32 +2834,125 @@ It makes no claim about trapped and escaping populations, long-time numerical
 heating or performance. [Numerical derivation and remaining gates](BOUNDARY_AND_AMR_POLICY_DESIGN.md#6-fixed-hierarchy-particle-sampling-and-owner-exchange)
 ## Bounded AMR OpenMP development controls
 
-The `--bounded-wind -i` fixture accepts an optional `bounded_openmp: ecsim`
-block for the constrained native and composite-nodal methods. Use it with the
-host scalar Lapenta2017 build, a fixed bounded AMR hierarchy, global timestep,
-conservative weight transport and no particle splitting. The hybrid build
-requires thread-unique temporary particle lists, a block-split build, particle
-tracking off and execution-time load balancing disabled. Set
-`OMP_DYNAMIC=false`, `OMP_MAX_ACTIVE_LEVELS=1` and the requested
-`OMP_NUM_THREADS`. Bind the MPI ranks and workers to a known CPU allocation.
+The production ECSIM library provides the bounded execution policy in
+[bounded_openmp.h](bounded_openmp.h) and [bounded_openmp.cpp](bounded_openmp.cpp).
+The `--bounded-wind -i` driver reads it from a `bounded_openmp: ecsim`
+block. It applies to the linked `native-constrained-amr` and
+`composite-nodal` methods. Ordinary native ECSIM can select threaded
+AMPS GMRES through its linear solver input. Its assembly and particle
+deposit use the ordinary native path.
 
-```text
+### Build and launch a hybrid case
+
+Use the host scalar Lapenta2017 build with NORM units, a fixed nonperiodic
+AMR hierarchy, a global timestep, and conservative species-local
+particle weights. The example decks use unsplit particles. The hybrid
+build requires thread-unique temporary particle lists, OpenMP block
+splitting, particle tracking off, and execution-time load balancing off.
+The `--bounded-wind` driver additionally expects 4³ cells per AMR
+block. For the sphere fixture, enable the internal boundary. This
+policy covers the bounded linked advance and its ordered absorber on a
+fixed hierarchy.
+
+In a private AMPS build tree with its ordinary SHARE dependency
+installed, configure the full-orbit test with OpenMP. The bounded
+fixture requires a few changes to the generated compile-time deck.
+Add `InternalBoundary=on`, `define AMPS_LINKED_COCHAIN_PUSH _PIC_MODE_ON_`
+and `define _PIC_DYNAMIC_LOAD_BALANCING_MODE_ _PIC_DYNAMIC_LOAD_BALANCING_PARTICLE_NUMBER_`
+to its `#General` block. Set the following values before building.
+
+```sh
+./Config.pl -application=test/fo-application-screen-norm -openmp=on -amps-test=off \
+  -spice-path=nospice -spice-kernels=nospice
+sed -i -e 's/BlockCells=16,16,8/BlockCells=4,4,4/' \
+  -e 's/MeshType=uniform /MeshType=non_uniform /' \
+  -e 's/ParticleWeightMode=SpeciesGlobalParticleWeight/ParticleWeightMode=SpeciesLocalParticleWeight/' \
+  -e 's/^\( *define _PIC_BC__PERIODIC_MODE_ *\)_PIC_BC__PERIODIC_MODE_ON_/\1_PIC_BC__PERIODIC_MODE_OFF_/' \
+  fo-application-screen-norm.input
+make -j6 amps
+```
+
+The runtime examples enable T1, T2 and four AMPS GMRES workers per rank.
+Choose [constrained native](../../../input/test/ecsim-method/native-constrained-amr-openmp.in)
+or [composite nodal](../../../input/test/ecsim-method/composite-nodal-bounded-openmp.in).
+With absolute paths to the executable and deck in `AMPS_EXE` and
+`CASE_IN`, start from a fresh run directory. This Open MPI example
+reserves eight physical cores and runs two steps of the C16 sphere
+fixture.
+
+```sh
+mkdir -p PT/plots
+export OMP_NUM_THREADS=4 OMP_PLACES=cores OMP_PROC_BIND=close
+export OMP_DYNAMIC=false OMP_MAX_ACTIVE_LEVELS=1
+mpiexec -n 2 --map-by slot:PE=4 --bind-to core --report-bindings \
+  "$AMPS_EXE" --bounded-wind -i "$CASE_IN" mixed-body 16 2 .1 fine 8054
+```
+
+The mover uses `OMP_NUM_THREADS`. Local deposit, gather and operator
+regions use `field_threads`. Arnoldi projections use `gmres_threads`
+in the separate linear solver block. The regions finish before the
+next region or collective, so reserve enough cores per rank for the
+largest requested team. All calls to MPI are made by the initiating
+thread under `MPI_THREAD_FUNNELED` or greater support.
+
+### Select phase policies
+
+The following `bounded_openmp: ecsim` block enables T1 and T2 for
+constrained native AMR. For composite nodal use `assembly = serial`
+and keep `curl = packed` when the operator is threaded.
+
+```ini
 #begin bounded_openmp: ecsim
   mode = hybrid
-  operator = serial
-  deposit = serial
+  deposit = cells
+  gather = samples
+  operator = threaded
+  assembly = threaded
+  field_threads = 4
   mover = cells
+  shape = compact
+  curl = packed
   diagnostics = summary
 #end bounded_openmp
 ```
 
-Use `mover = blocks` to compare the two particle work partitions at the same
-rank and worker counts. Use `mode = reference` with the MPI-only build and
-`mover = blocks`. Without this block the existing bounded configuration
-checks apply. The solver and deposit options currently accept the serial
-implementations in this development path. Requests for the proposed threaded
-operator, cell deposit or fixed-chunk Krylov variant receive an explicit
-configuration error.
+| Key | Selection and effect |
+|---|---|
+| `mode` | `hybrid` enables the qualified bounded OpenMP path. `reference` requires one mover worker, serial field phases and `mover = blocks`. |
+| `deposit` | `cells` enables T1's current and response deposition. Workers own whole cells, then publish the source via a fixed-order scatter to field masters. `serial` executes the reference deposit. |
+| `gather` | `samples` enables T1's midpoint-field gather to disjoint particle samples. The initiating thread accumulates the work terms in particle order. Default `serial`. |
+| `operator` | `threaded` applies T2 to native sparse block rows after the input halo is ready. For composite nodal it uses packed forward curl, its ordered transpose and the factored plasma response. `serial` executes the reference action. |
+| `assembly` | `threaded` assembles constrained native's numerical 3×3 blocks by destination. MPI exchanges use the existing merge order. Default `serial`, required for composite nodal. |
+| `field_threads` | Positive team size per MPI rank. Omission inherits the mover team size. A threaded field phase requires at least two field workers. |
+| `mover` | `blocks` or `cells` selects the mover's OpenMP work partition. `cells` balances by particle count over cells in the local sweep. |
+| `shape`, `curl` | `compact` and `packed` select optimized storage. Each defaults to `ordered-map`. |
+| `particle_order` | `exchange` by default. `sorted` selects deterministic receive order for a bitwise witness. |
+| `diagnostics` | `summary` is useful for elapsed-time comparisons. `trace` adds per-phase times and `witness` adds the detailed numerical records. |
+
+The five keys `mode`, `operator`, `deposit`, `mover` and
+`diagnostics` are required when the block is present. Omission of the
+block uses the driver's reference settings. To isolate T1 or T2, turn
+one phase on at a time and keep the rest serial. Set
+`OMP_NUM_THREADS=1` with `field_threads=4` to hold the mover fixed.
+Set `gmres_threads=1` to hold GMRES vector arithmetic on one worker
+while profiling T1/T2. T1/T2 also work with the SHARE backend. To
+isolate GMRES instead, leave the T1/T2 phases serial and vary only
+`gmres_threads`. For an MPI-only reference build, use `-openmp=off`
+and the `reference` policies.
+
+Check the `BOUNDED_OPENMP` receipt on every rank for the selected
+phases, `field_workers` and mover setting. `ECSIM_GMRES_OPENMP`
+reports the GMRES team check. `ECSIM_GMRES_V1` reports the backend
+and workers observed in the solve. Use the same rank bindings,
+particle loading, solver tolerance and diagnostics level in the
+performance comparison.
+
+An application with its own runtime parser can call
+`BoundedOpenMP::ParseBlock` on rank zero, then
+`BoundedOpenMP::BroadcastSettings` and `BoundedOpenMP::Configure`
+collectively. Call them after MPI startup and before enabling the
+bounded advance. The application supplies its normal field initialization,
+particle source, wall conditions and ordered absorber callbacks.
 
 Hybrid workers read the fixed owner-weight publication and claim each
 particle's prepared fields once. The particle mover retains its normal
@@ -2812,8 +2979,9 @@ The optimized bounded advance has two independent storage options for
 `native-constrained-amr` and `composite-nodal` in the `--bounded-wind -i`
 driver. Each defaults to `ordered-map` when its key is omitted. Enable both
 to reproduce the combined optimization, or select one to measure its cost
-separately. Both run on the initiating thread of each MPI rank. The same
-options can be used with the qualified OpenMP mover in `mode = hybrid`.
+separately. With serial field phases, the initiating MPI thread performs
+both operations. In `mode = hybrid`, the field worker options above use
+the same storage layouts.
 
 | Runtime key | Default | Optimized value | Work affected |
 |---|---|---|---|

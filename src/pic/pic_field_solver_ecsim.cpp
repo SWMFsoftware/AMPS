@@ -30,6 +30,7 @@ The Maple script used for calculating the lookup tables for the previous impleme
 #include "ecsim/comoving_current.h"
 #include "ecsim/magnetic_diffusion.h"
 #include "ecsim/solver_config.h"
+#include "ecsim/linear_solver_input.h"
 #include "ecsim/sphere_material.h"
 #include "ecsim/standalone_restart.h"
 #include "ecsim/bounded_full_orbit_fields.h"
@@ -8495,6 +8496,11 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
 
   if (S.MaxRestarts<0) exit(__LINE__,__FILE__,"Error: ECSIM::LinearSolverSettings.MaxRestarts must be >= 0");
 
+  // Select only the Krylov kernel here. Assembly, the block preconditioner,
+  // acceptance residual and field publication remain owned by ECSIM.
+  const auto& gmres=SolverConfig::LinearSolverSelection();
+  Control.Implementation=gmres.implementation;
+  Control.Arnoldi=gmres.arithmetic;
   Control.Tol=S.EffectiveTol();
   Control.MaxIterPerCall=S.EffectiveMaxIterPerCall();
   Control.MaxRestarts=S.MaxRestarts;
@@ -8559,7 +8565,7 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
 
   R.Tol=Control.Tol,R.MaxIterPerCall=Control.MaxIterPerCall,R.MaxRestarts=Control.MaxRestarts,R.Preconditioner=S.Preconditioner;
   R.nGmresCalls=Result.nGmresCalls;
-  R.nRestarts=Result.nGmresCalls-1;
+  R.nRestarts=std::max(0,Result.nGmresCalls-1);
   R.nGmresIterations=Result.nGmresIterations;
   R.nCallsAtIterationCap=Result.nCallsAtIterationCap;
   R.IterationsPerCall=Result.IterationsPerCall;
@@ -8571,6 +8577,20 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
   R.RelativeResidualFirstCall=(Result.RelativeResidualPerCall.empty()==false) ? Result.RelativeResidualPerCall[0] : Result.RelativeResidual;
   R.nPreconditionerBlocks=Result.nBlockJacobiBlocks;
   R.PreconditionerMinRcond=Result.BlockJacobiMinRcond;
+  // The I1 increment is identically zero, so its true initial residual
+  // equals the frozen increment RHS without a matrix application.
+  if (PIC::ThisThread==0 && (gmres.explicitImplementation || gmres.diagnostics))
+    std::fprintf(stderr,"ECSIM_GMRES_V1 method=native step=%ld backend=%s orthogonalization=%s "
+        "dot=%s initial_guess=previous_field initial=%.17g scale=%.17g columns=%d "
+        "restarts=%d workers=%d target=%.17g residual=%.17g status=%s\n",
+        R.iSolve+1,AMPS::GMRES::Name(gmres.implementation),
+        gmres.implementation==AMPS::GMRES::Implementation::Share ? "share_mgs" :
+          AMPS::GMRES::Name(gmres.arithmetic.orthogonalization),
+        gmres.implementation==AMPS::GMRES::Implementation::Share ? "share" :
+          AMPS::GMRES::Name(gmres.arithmetic.dot),
+        R.RhsNorm,R.RhsNorm,R.nGmresIterations,R.nRestarts,Result.GmresWorkers,R.Tol,R.RelativeResidual,
+        Result.Converged ? "converged" : "unconverged");
+
 
   if (Result.Finite==false) R.Status=LinearSolverStatus::NonFinite;
   else if (Result.Converged==true) R.Status=LinearSolverStatus::Converged;

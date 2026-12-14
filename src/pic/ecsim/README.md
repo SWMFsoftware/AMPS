@@ -435,6 +435,9 @@ Code: `ECSIM::SolveFieldLinearSystem` (`src/pic/pic_field_solver_ecsim.cpp`),
 `cLinearSystemCornerNode::SolveControlled` (`srcInterface/LinearSystemCornerNode.h`);
 declarations in `src/pic/pic.h`. The SWMF library (`share/`) is not modified.
 
+The fixed bounded AMR solvers have their own
+[matrix assembly and solver interface](#matrix-assembly-and-matrixvector-product-for-another-linear-solver).
+
 ### 5.1 The solve
 
 `ECSIM::TimeStep` solves A x = b with
@@ -2243,18 +2246,21 @@ full packet flights. [AMR run commands and evidence](../../../test/srcFastWave/R
 
 ### Experimental native ECSIM assembly on a fixed bounded 2:1 mesh
 
-This policy advances the body-free wind through the normal
+This policy advances the bounded wind through the normal
 `PIC::TimeStep` → `ECSIM::TimeStep` → Lapenta2017 sequence. In the
 electric solve it assembles the coarse–fine operator in distributed rows.
 Composite nodal applies the leaf factors directly inside GMRES. Both
 policies use the same Cartesian mesh, boundary lift, particle response and
 midpoint time discretization. The legacy native stencil has its own
-entry and mixed-level guard. The supported fixture uses scalar host
-MPI, centre B, Gaussian NORM, one global timestep, fixed wall E and
-one or two isotropic levels. For relative current, the patch must be the
-central half-width cube in each axis. Body, coupling, periodic, live mesh
-changes, checkpoint restore and Gauss correction need separate tests and
-interfaces. [Bounded advance and native policy](bounded_composite_nodal.cpp)
+entry and mixed-level guard. The supported fixtures use the host CPU,
+centre B, Gaussian NORM, one global timestep, fixed wall E and one or
+two isotropic levels. For relative current, the patch must be the
+central half-width cube in each axis. The absorbing-sphere fixture keeps
+the body and its charge stencil within the fine patch and advances the
+fields through the sphere. Self-consistent material response, coupling,
+periodic topology, live mesh changes, checkpoint restore and Gauss
+correction have separate requirements.
+[Bounded advance and native policy](bounded_composite_nodal.cpp)
 
 #### Field space and work
 
@@ -2386,6 +2392,353 @@ the factored residual and work checks still communicate full field
 vectors outside Arnoldi. This partial distribution qualifies the
 small fixed-patch comparison. It leaves the fully distributed
 preprocessor, preconditioner selection and application scaling open.
+
+#### Matrix assembly and matrix–vector product for another linear solver
+
+The bounded advance supplies the equations, boundary conditions, particle
+response and field publication. The linear solver acts on the free electric
+unknowns of a single frozen timestep. Two implementations supply that action.
+`NativeAMR::ElectricRows` assembles distributed sparse rows for
+`native-constrained-amr`. `Advance::Step` applies the same equation as a
+product of leaf operators for `composite-nodal`. Their coordinate conventions
+and data ownership are part of the solver interface.
+[Bounded advance](bounded_composite_nodal.cpp) ·
+[Distributed electric rows](native_amr_operator.h)
+
+##### Unknowns, scaling and coefficient convention
+
+Number physical electric master nodes in the mesh catalogue order. Each
+master has a consecutive x, y, z triple. A hanging corner is a trace
+$P_\ell$ of these masters on leaf $\ell$. The wall holds all three
+perturbation components at zero. Let $Q$ insert a vector of free electric
+components in the full master array with zero wall entries. Then $Q^T$
+selects the free rows, $D_f=Q^TDQ$ is the diagonal of their electric
+volumes, and the solver sees
+
+$$
+A_f=Q^TAQ,\qquad
+\widehat A=D_f^{-1/2}A_fD_f^{-1/2},\qquad
+\widehat f=D_f^{-1/2}Q^Tf,\qquad
+y=D_f^{1/2}Q^Te_m.
+$$
+
+Thus the callback maps $y$ to $\widehat A y$ and the midpoint is
+$e_m=QD_f^{-1/2}y$. The units are Gaussian NORM with $c=1$ and
+$s=\Delta t/2$. The operator and RHS are the integrated equations in
+[Sparse assembly and the implicit solve](#sparse-assembly-and-the-implicit-solve).
+The prescribed electric lift enters the particle source before assembly
+and the force after recovery. If a future boundary condition leaves a
+nonzero prescribed perturbation, its known column action must move to the
+RHS before applying the free-row restriction.
+
+For each owned particle, `Advance::Deposit` computes eight CIC weights
+$S_{pa}$ at the stored position and freezes the rotation from old B.
+Write $a_p=sq_p/m_p$ and let $W_p$ be the product of the block particle
+weight and the marker correction. The Cartesian tensor deposited
+between corners $a,b$ of that leaf is
+
+$$
+T_{\ell,ab}=\sum_{p\in\ell} S_{pa}S_{pb}\,q_pW_pa_p R_p,\qquad
+K=\sum_\ell P_\ell^T T_\ell P_\ell.
+$$
+
+In the last equation $P_\ell$ acts on each Cartesian component. Each
+cell caches 36 triangular corner pairs, at
+$\max(a,b)(\max(a,b)+1)/2+\min(a,b)$ for zero-based corners. A cached
+coefficient is read as `response[pair][input_component][output_component]`.
+Both ordered pairs use the same Cartesian tensor because $S_{pa}S_{pb}$
+is symmetric in the corners. $R_p$ rotates the velocity and can make the
+Cartesian tensor nonsymmetric. An assembled row stores output first, so
+the destination scalar offset is `3 * output_component + input_component`.
+The current source has a separate scatter and MPI sum. Relative-current
+selection changes the affine source $j_0$ while retaining the same $K$.
+
+##### Distributed block CSR construction
+
+1. **Assign row ownership.** The owner of a master is the rank of its
+   first physical leaf with a nonzero trace coefficient in canonical
+   leaf order. Each rank lists its owned free masters in increasing
+   catalogue order. The three Cartesian components of one master share
+   the row owner and electric volume.
+2. **Allocate the graph.** For each leaf, form the union of free masters
+   in its eight traces. Add each ordered pair $(i,j)$ in that support
+   to the graph of row owner $i$. Deduplicate and sort the pairs by
+   $(i,j)$. `rowPointers` indexes **blocks**, with one entry per owned
+   master plus an end entry. Each block contains nine row-major values.
+   The graph includes structural slots for all possible particle
+   responses, including those that happen to be zero in the present step.
+3. **Cache the vacuum coefficients.** Start with the three identity
+   entries per diagonal block after volume scaling. For each leaf curl
+   row $r$, add $s^2 V_\ell L_{r,i}L_{r,j}/\sqrt{D_iD_j}$ for every pair
+   of free scalar components in that already-folded row. The row
+   coefficients include the complete hanging-corner trace. A master can
+   appear through more than one corner, so use the folded row before
+   taking the outer product. The row owner can build this part directly
+   from the replicated geometry.
+4. **Plan the particle-coefficient exchange.** Each leaf owner prepares
+   the list of target blocks to which its leaf responses contribute.
+   It accumulates all its leaves' contributions for a target into one
+   partial block. For every remote row owner, both peers construct the
+   sorted list of global master pairs from the geometry. They exchange
+   counts and keys at setup and verify agreement. For every ordered
+   corner pair $(a,b)$, cache the target, triangular particle-pair
+   index and multiplier
+   $(P_\ell)_{ai}(P_\ell)_{bj}/\sqrt{D_iD_j}$. Here $D_i$ is the
+   electric volume on master $i$.
+5. **Refresh the numeric matrix each step.** Zero the partial blocks,
+   fill them from the current leaf response, and copy the cached vacuum
+   blocks into the active matrix. Add the local partial blocks and
+   exchange the nine doubles per remote target. The row owner adds each
+   received block in the agreed order. Both local and remote response
+   contributions enter with the Ampère factor $4\pi s$.
+
+For a free row master $i$ and a free column master $j$, the resulting
+block entry with output component $\alpha$ and input component $\beta$ is
+
+$$
+\widehat A_{i\alpha,j\beta}
+=\delta_{ij}\delta_{\alpha\beta}
+ +\frac{s^2\sum_\ell V_\ell\sum_{r=1}^3
+                (L_\ell)_{r,i\alpha}(L_\ell)_{r,j\beta}
+       +4\pi s\sum_{\ell,a,b}(P_\ell)_{ai}
+                  T_{\ell,ab}^{\alpha\beta}(P_\ell)_{bj}}
+       {\sqrt{D_iD_j}}.
+$$
+
+The numeric refresh consumes the same deposit as the factored callback
+and requires a stable association between `owned` and the corresponding
+leaf plan. The fixed-mesh path rejects changes to its topology, ownership
+or timestep. A later application that allows those changes must
+invalidate its solver data accordingly. A new particle state refreshes
+the source and numbers every step. Changing $s$ also invalidates the
+cached vacuum coefficients. Changing topology, row ownership or the
+boundary mask invalidates the numbering, graph and transfer plans.
+
+##### Matrix–vector multiplication and MPI
+
+The **column-value halo** is a second communication plan. During
+construction each rank requests the distinct off-rank masters its
+rows reference, grouped by owner and sorted by catalogue index.
+The owner converts each request to a local vector offset. The requester
+remaps every CSR column to the combined numbering
+`[owned masters, imported masters]`. The stored `columns` array is
+therefore local to a rank and its halo. An adapter that exports global
+CSR must retain the global pairs at setup or translate both parts of
+this numbering back through their master lists.
+
+For every `ElectricRows::Multiply(x)` the input contains only owned
+triples in the same order as the rows. The rank packs three doubles for
+each requested master, posts receives and sends, and waits before
+reading the halo. It writes one output triple per owned row.
+
+```text
+imported = exchange_column_triples(x)
+out = zeros_like(x)
+for each locally owned master i:
+    for k in [rowPointers[i], rowPointers[i+1]):
+        j = columns[k]
+        v = owned_or_imported_triple(x, imported, j)
+        for row_component in 0..2:
+            for col_component in 0..2:
+                out[3*i + row_component] += block[k][3*row_component + col_component] * v[col_component]
+return out
+```
+
+The nine-double coefficient exchange belongs to numeric assembly. The
+three-double exchange belongs to each action, including initial and
+residual actions. It sends the active Krylov vector, independent of the
+electric field stored on the AMPS mesh. The row accumulation is local.
+The global dot product is a separate scalar sum over owned unknowns,
+using a local long-double accumulation returned as a double for the MPI
+reduction. Halo slots never enter this sum. The current multiply uses
+mutable send and receive scratch. Invoke it collectively in the same
+order on all ranks and keep calls to one instance serialized.
+
+Composite nodal offers a matrix-free implementation of $\widehat A$.
+Expand to the full electric master field, add $Du$ and
+$s^2L^TV_B(Lu)$ using geometry available on every rank, then add
+$4\pi s K u$. For the last term, gather eight electric corner vectors
+on each owned leaf, multiply by the cached corner tensors, scatter
+with $P_\ell^T$, and sum the resulting master array across ranks once.
+The curl transpose already includes $V_B$. Restrict and scale the
+assembled result with $D_f^{-1/2}Q^T$. Composite's vectors are
+replicated, so its dot products are local. Summing these dots across
+ranks would count the same unknowns multiple times. The compact gather
+and packed curl options retain this operator and its communication
+contract. [Bounded advance and factored action](bounded_composite_nodal.cpp)
+
+##### Solver interface, recovery and verification
+
+- **Callbacks and initial guess.** A replacement needs
+  `apply(x)`, a dot product for the chosen ownership model, and a
+  preconditioner action if requested. The native path starts with
+  $y_0=D_f^{1/2}Q^Te^n$ and solves
+  $\widehat A z=\widehat f-\widehat A y_0$ for a zero-initialized
+  increment. Composite solves $\widehat A y=\widehat f$ directly with
+  $y_0$ as its starting iterate. A restart continues from the current
+  correction or midpoint. The bounded wind calls `SolveWithDot` with
+  identity right preconditioning. Its double orthogonalization uses the
+  dot callback, and its residual callback recomputes the residual at
+  cycle boundaries. If adapting a right preconditioner, apply it in the
+  scaled coordinates and multiply the preconditioned vector. The
+  rotation term makes the general system nonsymmetric, so a solver
+  that requires symmetry would need a proof for its restricted case.
+- **Independent residual.** In either unknown convention the
+  denominator is $\|\widehat f\|_2$, the norm of the midpoint RHS.
+  For exactly zero $\widehat f$, use the absolute weighted residual.
+  The bounded wind uses a solver target of $9\times10^{-11}$ and
+  checks a fresh $\|D_f^{-1/2}Q^T(Ae_m-f)\|_2$ against the
+  $10^{-10}$ relative or zero-RHS absolute certificate. That final
+  check uses the leaf-factor action rather than the sparse rows.
+  A residual estimate inside an alternative Krylov method is useful
+  for deciding when to evaluate the true residual. Leave the field
+  unpublished if the true residual is nonfinite or exceeds the gate.
+- **Recover the physical fields.** For native, add $z$ to $y_0$,
+  divide by $\sqrt{D_f}$ and insert zero walls. Each rank writes its
+  owned components into a zeroed full array and the ranks sum the
+  midpoint once outside the solve. Composite expands its replicated
+  solution directly. The existing field step then checks the work
+  ledger, updates E and B, and passes the midpoint to the mover.
+  Keep these operations and the frozen particle state outside the
+  linear-solver adapter.
+- **Check the adapter on the same state.** Compare its action against
+  the factored action before advancing particles, and compare
+  recovered midpoints with both independent residuals and the
+  field-work identity. The native shadow diagnostic applies a
+  deterministic nonzero probe to all free components and checks
+  $10^{-12}$ relative agreement of the scaled actions. For a new
+  adapter include vacuum, anisotropic magnetic response, a
+  coarse–fine contact spanning ranks and a nonzero boundary lift.
+  Keep the operator and its maps fixed through a solve. Compare
+  actual Krylov columns, residual evaluations, exchanges, and
+  time for setup and multiplication separately.
+  [GMRES callback implementation](compatible_field_krylov.h)
+
+##### OpenMP deposition, assembly, and matrix action on fixed AMR
+
+Let $S_p$ be the trilinear eight-corner shape of particle $p$ on its
+owning leaf and $P$ the hanging-node prolongation from electric masters
+to those corners. The electric gather uses $H_p=S_p P$. The scatter
+uses the corresponding transpose. For $a_p=\Delta t q_p/(2m_p)$, the frozen old-B response is
+$R_p=[I-a_p(\cdot\times B_p^n)]^{-1}$. This is the
+velocity response. On a leaf we accumulate 36 unordered corner-pair
+blocks of a leaf response $K_c$. Each block uses the weight product of the two
+corners times the full Cartesian tensor $q_p W_p a_p R_p$. Swapping the
+corner indices leaves this block unchanged, while transposing its
+Cartesian axes changes the magnetic rotation.
+
+**Deposition and force gathering (T1).** A count pass over the frozen
+particle lists sizes disjoint sample intervals. The cell partitions
+balance one unit per cell plus its particle count. Each worker applies
+the usual rotation and accumulates all its cell's particle
+contributions in list order. Only the initiating thread inserts into
+the particle-slot map. The workers stage eight current triples per cell.
+A compressed reverse trace enumerates each master's incident cell and
+corner contributions in the original scatter order. That gives each
+output master one writer. MPI sums the rank-local source only after the
+workers have finished. The compact force gather uses a private shape
+scratch array per worker. It processes batches of up to 16,384 samples
+and records the seven per-marker audit terms. The initiating thread adds
+these terms in the original order before the MPI work reduction. Worker
+scratch is limited to shape support and the shared bounded batch.
+
+**Constrained native operator (T2).** The rank owns a set of electric
+master rows. The numerical assembly combines $D^{-1/2}K D^{-1/2}$
+with the stored vacuum blocks. A compressed list groups local leaf
+contributions by destination block, with the original leaf and trace
+order within each block. Each worker assembles whole 3×3 blocks. The
+same nine-component payload and ordered receiving-rank merge finish
+the assembly. For the product, the initiating thread exchanges the
+off-rank columns before workers read them. Each worker multiplies an
+interval of complete three-component rows, balanced by cumulative
+nonzero blocks, preserving the column and component summation order.
+
+**Composite nodal operator (T2).** For $L=C P$, the local vacuum action
+uses $D+s^2 L^T V_B L$. Forward rows run independently. The transpose
+uses the same packed coefficients through an ordered reverse row list,
+multiplying each by its physical leaf volume and magnetic input.
+The plasma action forms $K e_m=\sum_c P_c^T K_c P_c e_m$ from the stored
+corner blocks and reuses the T1 reverse trace. The initiating thread
+sums the plasma contribution across ranks. The vacuum operator and
+field vectors retain their replicated representation. A separate serial
+action evaluates the final physical residual. The time level, motional
+lift, matrix layout and sphere policy are common to the serial and
+threaded cases.
+
+The options are independent of GMRES threading and the particle
+mover. Input examples and timing controls are in the
+[bounded AMR OpenMP settings](SETTINGS.md#bounded-amr-openmp-development-controls).
+
+##### Runtime GMRES implementations
+
+The ordinary native, constrained native AMR and bounded composite
+Maxwell adapters select SHARE by default. Set
+`gmres_implementation = amps` in `linear_solver: ecsim` for the
+AMPS implementation. Both libraries solve in the coordinates declared
+above. The AMPS path supports two-pass modified Gram–Schmidt and
+two-pass classical Gram–Schmidt. Batching projection coefficients
+reduces the number of distributed reductions. In a host OpenMP
+build, `gmres_threads` can assign one fixed team per rank to the two
+classical Gram–Schmidt passes. Workers share the basis and update
+disjoint vector tiles. The initiating MPI thread publishes the
+reduced coefficients before the updates. A replicated composite
+AMPS solve reduces coefficients locally. Its SHARE adapter uses
+owned slices for the global dot products and reconstructs trial
+fields using an all-rank gather for each factored action. The
+application recomputes the true residual before accepting the
+bounded solution and reuses the accumulated estimate at every
+restart.
+
+The solver arithmetic, workspace, input examples and library API
+are described in the [GMRES README](../../utilities/gmres/README.md).
+The starting field remains the last accepted full-step electric
+field. The bounded diagnostic compares an extrapolation using the
+existing stage with an explicit endpoint history. These diagnostics
+use additional actions and are measured separately.
+
+##### Legacy native corner rows
+
+The default native ECSIM path on an equal-level mesh has a separate row
+format and solve convention. `ECSIM::BuildMatrix` calls the generic
+`cLinearSystemCornerNode::BuildMatrix` with `GetStencil` or its legacy
+wrapper. The new stencil builder emits a scalar row for each corner and
+Cartesian component, with column coordinates, a fixed stencil
+coefficient, and an optional reference to the deposited mass-matrix
+entry. It also emits separate corner and centre support lists for the
+RHS. These are data samples, such as old electric corners and old
+magnetic centres, consumed by `UpdateRhs`. A prescribed row can carry
+its own RHS with empty support lists. The row template resolves each
+column to its physical owner and builds the per-peer lists used to
+import unknown triples, including through a periodic seam. After the
+particle deposit, `UpdateMatrixElement` stores the fixed coefficient
+plus $4\pi\theta\Delta t$ times the deposited support value when the
+sparse mass term is active. `BuildMatrix` also runs when a changed
+grad-div coefficient invalidates the fixed stencil. The solved vector
+is the native increment with the conversion in [The solve](#51-the-solve).
+[Row builder](get_stencil.cpp) · [Native time step](../pic_field_solver_ecsim.cpp)
+
+`MultiplyVector` reads a column by its owner rank, unknown-vector index
+within the owner's local or exchanged array, and component. The
+effective scalar offset in that array is `3 * UnknownVectorIndex + iVar`.
+`ExchangeIntermediateUnknownsData` posts the receives and uses MPI
+indexed datatypes to send the requested triples from the input vector.
+The row traversal sums `MatrixElementValue * input_column` for each
+entry, with a single writer for each output row. The optional compact
+CPU path copies the ordered numerical entries and their input pointers
+for the frozen solve after the exchange buffers have been bound.
+The generic row template serves other systems as well, so the offset
+uses its configured component count in place of three.
+
+The normal ECSIM callback is `matvec(input, output, n)`, while the row
+routine takes `MultiplyVector(output, input, n)`. Use the full callback
+when adapting this path. Implicit magnetic diffusion and the
+guiding-centre spatial filter can append an action beyond the stored
+rows. `SolveControlled` controls preconditioning, true-residual checks,
+correction restarts and publication for this native path. A solver
+interface derived from the bounded volume-scaled rows must keep these
+native conventions separate.
+[Corner linear system](../../../srcInterface/LinearSystemCornerNode.h) ·
+[Native solver control](#5-linear-solver-control-phase-1b-2026-11-28)
 
 #### Wind fixture selection
 
@@ -2524,14 +2877,14 @@ the eight corners of a leaf and $S_p$ contains trilinear CIC weights at the
 marker position, the marker gather is $H_p=S_pP$. The compact plan stores
 the sorted master keys and a corner-to-slot list for each leaf. At each
 evaluation it recomputes all eight values of $S_p$. It accumulates
-$sum_c(S_p)_cP_{ci}$ in the same corner and trace order as the map. It
+$\sum_c(S_p)_cP_{ci}$ in the same corner and trace order as the map. It
 visits the resulting master slots in their original sorted order. The
 plan sizes its scratch from the maximum support in the actual geometry.
 Hanging corners can share a master slot. Wall keys and zero-weight terms
 are included.
 
 The old-position drift moments add $m_pW_pH_{pi}$ and
-$m_pW_pH_{pi}mathbf v_p$ to the same masters as before. Each marker's
+$m_pW_pH_{pi}\mathbf v_p$ to the same masters as before. Each marker's
 represented weight $W_p$ includes its individual weight correction.
 MPI sums the four raw moments before velocity division and smoothing.
 The later midpoint force gather uses the same shape and adds the prescribed
@@ -2550,7 +2903,7 @@ $(L_{ri}V_{B,r})b_r$ to master $i$ in the original order and precision.
 The midpoint Faraday and Ampère terms thus use the same pair in the
 identity $b^TV_BLe=e^TL^TV_Bb$.
 
-In Gaussian NORM with $s=Delta t/2$, the free midpoint electric equation
+In Gaussian NORM with $s=\Delta t/2$, the free midpoint electric equation
 is $(D+s^2L^TV_BL+4\pi sK)e_{1/2}=D e^n+sL^TV_Bb^n-4\pi s j_0$.
 $D$ is the electric volume and $K$ the particle response built from the
 same force gather and transpose scatter. Composite uses the packed curl

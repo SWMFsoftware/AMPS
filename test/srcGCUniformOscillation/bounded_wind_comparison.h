@@ -530,83 +530,11 @@ struct WindPolicy {
   FS::SolverConfig::LinearSolverInput solver;
   FS::SphereMaterial::Settings material;
   Hybrid::Settings execution;
-  bool sortedParticles=false;
 };
-
-AMPS::Input::Status ParseExecution(const AMPS::Input::Block& block,Hybrid::Settings& settings,bool& sortedParticles) {
-  namespace In=AMPS::Input;
-  const auto* mode=block.Find("mode");
-  const auto* field=block.Find("operator");
-  const auto* deposit=block.Find("deposit");
-  const auto* mover=block.Find("mover");
-  const auto* diagnostics=block.Find("diagnostics");
-  const auto* chunks=block.Find("krylov_vectors");
-  const auto* shape=block.Find("shape");
-  const auto* curl=block.Find("curl");
-  const auto* order=block.Find("particle_order");
-  if(!mode || !field || !deposit || !mover || !diagnostics || !block.blocks.empty() ||
-     block.assignments.size()!=std::size_t(5+bool(chunks)+bool(shape)+bool(curl)+bool(order)) ||
-     (mode->value!="reference" && mode->value!="hybrid") ||
-     (field->value!="serial" && field->value!="threaded") ||
-     (deposit->value!="serial" && deposit->value!="cells") ||
-     (mover->value!="blocks" && mover->value!="cells") ||
-     (diagnostics->value!="summary" && diagnostics->value!="trace" && diagnostics->value!="witness") ||
-     (chunks && chunks->value!="serial" && chunks->value!="fixed_chunks") ||
-     (shape && shape->value!="ordered-map" && shape->value!="compact") ||
-     (curl && curl->value!="ordered-map" && curl->value!="packed") ||
-     (order && order->value!="exchange" && order->value!="sorted"))
-    return In::ErrorAt(block.begin,"unsupported bounded_openmp: ecsim settings");
-  settings={mode->value=="hybrid" ? Hybrid::Mode::Hybrid : Hybrid::Mode::Reference,
-      field->value=="threaded",deposit->value=="cells",mover->value=="cells",
-      diagnostics->value=="summary" ? Hybrid::Diagnostics::Summary :
-      diagnostics->value=="trace" ? Hybrid::Diagnostics::Trace : Hybrid::Diagnostics::Witness,
-      chunks && chunks->value=="fixed_chunks",
-      shape && shape->value=="compact",curl && curl->value=="packed"};
-  sortedParticles=order && order->value=="sorted";
-  return {};
-}
-
-void SelectExecution(const Hybrid::Settings& selection) {
-  if(selection.mode==Hybrid::Mode::Absent) return;
-  int provided=0,mainThread=0;
-  MPI_Query_thread(&provided);
-  MPI_Is_thread_main(&mainThread);
-  const int threads=PIC::nTotalThreadsOpenMP;
-  int minimum=threads,maximum=threads;
-  MPI_Allreduce(MPI_IN_PLACE,&minimum,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
-  MPI_Allreduce(MPI_IN_PLACE,&maximum,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  bool valid=minimum==maximum && mainThread && !selection.threadedOperator &&
-      !selection.cellDeposit && !selection.fixedChunks;
-  if(selection.mode==Hybrid::Mode::Reference)
-    valid=valid && threads==1 && !selection.cellMover;
-  else {
-    valid=valid && provided>=MPI_THREAD_FUNNELED &&
-      _COMPILATION_MODE_==_COMPILATION_MODE__HYBRID_ &&
-      _PIC__OPENMP_THREAD_SPLIT_MODE_==_PIC__OPENMP_THREAD_SPLIT_MODE__BLOCKS_ &&
-      _PIC_TEMP_PARTICLE_LIST_MODE_==_PIC_TEMP_PARTICLE_LIST_MODE__UNIQUE_ &&
-      _PIC_DYNAMIC_LOAD_BALANCING_MODE_!=_PIC_DYNAMIC_LOAD_BALANCING_EXECUTION_TIME_ &&
-      _PIC_PARTICLE_TRACKER_MODE_==_PIC_MODE_OFF_;
-#if defined(_OPENMP)
-    valid=valid && !omp_get_dynamic() && omp_get_max_active_levels()==1;
-#endif
-  }
-  int bad=!valid;
-  MPI_Allreduce(MPI_IN_PLACE,&bad,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
-  Check(!bad,"ECSIM_BOUNDED_OPENMP_UNQUALIFIED_CONFIGURATION");
-  Hybrid::settings=selection;
-  char library[MPI_MAX_LIBRARY_VERSION_STRING]{};
-  int length=0;
-  MPI_Get_library_version(library,&length);
-  std::printf("BOUNDED_OPENMP rank=%d world=%d workers=%d mode=%s mover=%s "
-              "operator=serial deposit=serial krylov_vectors=serial shape=%s curl=%s mpi=%.*s\n",
-              PIC::ThisThread,PIC::nTotalThreads,threads,Hybrid::Hybrid() ? "hybrid" : "reference",
-              selection.cellMover ? "cells" : "blocks",selection.compactShape ? "compact" : "ordered-map",
-              selection.packedCurl ? "packed" : "ordered-map",length,library);
-}
 
 WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
-  int wire[17]{};
+  int wire[6]{};
   WindPolicy config;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(!PIC::ThisThread) {
@@ -648,47 +576,38 @@ WindPolicy ReadWindPolicy(const char* path) {
                           config.material.relativePermittivity!=1.))
           status=In::ErrorAt(block.begin,"bounded wind sphere requires absorb with relative_permittivity = 1");
       } else if(block.Label()=="bounded_openmp: ecsim" && config.execution.mode==Hybrid::Mode::Absent)
-        status=ParseExecution(block,config.execution,config.sortedParticles);
+        status=Hybrid::ParseBlock(block,config.execution);
       else status=In::ErrorAt(block.begin,"unknown or duplicate bounded wind block");
       if(!status.ok()) break;
     }
-    if(status.ok() && (!method || (config.constrainedNative ? !source : source || solver) ||
+    if(status.ok() && (!method || (config.constrainedNative ? !source : source) ||
        config.amr.weight!=FS::AMRPolicies::Weight::Conservative ||
        config.amr.population!=FS::AMRPolicies::Population::None))
       status=In::Status::Error("bounded wind: invalid method or controls, require conservative unsplit markers");
+    if(status.ok() && !config.constrainedNative &&
+       (config.execution.threadedAssembly ||
+        (config.execution.threadedOperator && !config.execution.packedCurl)))
+      status=In::Status::Error("bounded wind: composite threaded operator requires packed curl and has no assembly");
     if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
     wire[0]=status.ok();
     wire[1]=config.relative;
     wire[2]=config.shadow;
-    wire[3]=config.solver.maxIterPerCall;
-    wire[4]=config.solver.maxRestarts;
-    wire[5]=config.constrainedNative;
-    wire[6]=config.materialSpecified;
-    wire[7]=static_cast<int>(config.material.particleGeometry);
-    wire[8]=static_cast<int>(config.execution.mode);
-    wire[9]=config.execution.threadedOperator;
-    wire[10]=config.execution.cellDeposit;
-    wire[11]=config.execution.cellMover;
-    wire[12]=static_cast<int>(config.execution.diagnostics);
-    wire[13]=config.execution.fixedChunks;
-    wire[14]=config.execution.compactShape;
-    wire[15]=config.execution.packedCurl;
-    wire[16]=config.sortedParticles;
+    wire[3]=config.constrainedNative;
+    wire[4]=config.materialSpecified;
+    wire[5]=static_cast<int>(config.material.particleGeometry);
   }
-  MPI_Bcast(wire,17,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
-  Check(wire[0],wire[5] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
+  MPI_Bcast(wire,6,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  Check(wire[0],wire[3] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
   FS::AMRPolicies::BroadcastSettings(config.amr);
+  FS::SolverConfig::BroadcastLinearSolverInput(config.solver);
+  Hybrid::BroadcastSettings(config.execution);
   config.relative=wire[1];
   config.shadow=wire[2];
-  config.solver={wire[3],wire[4]};
-  config.constrainedNative=wire[5];
-  config.materialSpecified=wire[6];
+  config.constrainedNative=wire[3];
+  config.materialSpecified=wire[4];
   // Only the geometry can vary after the material validator fixes the
   // absorption policy and permittivity. Send that choice to every rank.
-  config.material.particleGeometry=static_cast<Sphere::GeometryModel>(wire[7]);
-  config.execution={static_cast<Hybrid::Mode>(wire[8]),bool(wire[9]),bool(wire[10]),bool(wire[11]),
-                    static_cast<Hybrid::Diagnostics>(wire[12]),bool(wire[13]),bool(wire[14]),bool(wire[15])};
-  config.sortedParticles=wire[16];
+  config.material.particleGeometry=static_cast<Sphere::GeometryModel>(wire[5]);
   return config;
 }
 
@@ -702,14 +621,7 @@ int Run(int argc,char** argv) {
   WindPolicy policy;
   policy.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(readDeck) policy=ReadWindPolicy(argv[2]);
-  SelectExecution(policy.execution);
-  // A verification pair can use the same production exchange sorter in
-  // both arms to remove message-completion order from the next deposit.
-  // Regular timing uses ordinary exchange and excludes this sorting cost.
-  if(policy.sortedParticles) PIC::Parallel::DeterministicParticleExchangeOrder=true;
-  if(!PIC::ThisThread && policy.execution.mode!=Hybrid::Mode::Absent)
-    std::printf("ECSIM_BOUNDED_PARTICLE_ORDER sorted=%d\n",
-      int(PIC::Parallel::DeterministicParticleExchangeOrder));
+  Hybrid::Configure(policy.execution);
   const bool constrainedNative=readDeck && policy.constrainedNative;
   stepSI=std::stod(argv[5+shift]);
   const std::string selection(argv[6+shift]);
@@ -857,6 +769,7 @@ int Run(int argc,char** argv) {
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
   PIC::Mover::RequireECSIMFullOrbitMover();
   Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
+  if(!constrainedNative) FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
   if(constrainedNative) {
     // Verification settings are local to this driver. The library uses
     // the existing ECSIM settings object and a physical residual.
