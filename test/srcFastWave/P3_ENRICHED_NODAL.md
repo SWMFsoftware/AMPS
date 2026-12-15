@@ -40,3 +40,51 @@ sha256sum "$out"/{export,*.tsv,enriched.json} "$src/oracle/p3_enriched_nodal.py"
 ```
 
 The JSON verdict applies to each named cavity or wind algebra test. A nonzero program exit signals an invalid or unscorable required algebra check. Production contact coupling requires the separate wall, live source coupling, restart, noise and application accuracy gates. The current evidence includes the enclosed charge represented by the declared weak source, a separate old-solver geometric flux replay, and a pure cavity dispersion diagnostic.
+
+## B1 check with a normal electrostatic wall response
+
+The local wind-wall comparison keeps the original transverse basis zero
+on the wall. Its candidate adds the hanging-constrained scalar gradients
+with prescribed scalar wall values. A free scalar column vanishes on the
+wall and has zero tangential gradient there. Its normal derivative is
+allowed to contribute to the field. The all-component control instead
+restricts the free scalar coefficients to the null space of their sampled
+normal trace. Both arms use the same pinned transverse curl operator and
+the same prescribed tangential drive. The dynamic study evolves vacuum
+perturbations around that drive.
+
+The dynamic oracle uses the full electric Gram matrix and checks both
+original Maxwell rows, each quiet step's weak charge, and signed work.
+Three-point quadrature and a direct electric–magnetic block solve supply a
+separate check of the matrix and initial source step. The electrostatic
+oracle assembles exact tensor-product Q1 element matrices. It measures
+force on a fixed unit witness by differencing its interaction energy
+inside the leaf. Refinement keeps the physical paths and probes fixed and
+reports on-path and offset witnesses separately. It also reports the
+integral of the raw normal field separately from the weak boundary
+reaction.
+
+Run the compact export recipe above, saving the old cavity result as
+`pec-baseline.json`. Then invoke the new scores from the AMPS root.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+cp "$out/enriched.json" "$out/pec-baseline.json"
+/usr/bin/python3 -B test/srcFastWave/oracle/p3_b1_wind_boundary.py "$out" \
+  > "$out/wind-all-steps.json"
+mkdir "$out/static"
+for n in 4 8 16; do
+  for geometry in uniform central shifted wall; do
+    "$out/export" "$n" "$out/static/$geometry-$n.tsv" "$geometry" --charge-study
+  done
+done
+"$out/export" 16 "$out/static/fine-16.tsv" fine --charge-study
+/usr/bin/python3 -B test/srcFastWave/oracle/p3_b1_static_refinement.py "$out/static" \
+  > "$out/refinement-final.json"
+```
+
+The compact cases qualify the declared local algebra and prescribed
+impulse response of the candidate. Driven plasma, wave reflection, noise,
+application force accuracy, and retained charge on an absorbing sphere
+have separate prerequisites. AMPS has no wind runtime selection for this
+offline calculation.

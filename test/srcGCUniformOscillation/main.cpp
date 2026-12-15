@@ -140,7 +140,14 @@
 #ifdef AMPS_LINKED_COCHAIN_PUSH
 #include "bounded_wind_comparison.h"
 #endif
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && defined(AMPS_B1_PRESCRIBED_PULSE)
+#include "fo_b1_prescribed_pulse.h"
+#endif
 int main(int argc,char** argv) {
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && defined(AMPS_B1_PRESCRIBED_PULSE)
+  if(argc>1 && !std::strcmp(argv[1],"--fo-b1-pulse"))
+    return FullOrbitB1Pulse::Run(argc-1,argv+1);
+#endif
 #ifdef AMPS_LINKED_COCHAIN_PUSH
   if (argc>1 && !std::strcmp(argv[1],"--bounded-wind"))
     return BoundedWindComparison::Run(argc-1,argv+1);

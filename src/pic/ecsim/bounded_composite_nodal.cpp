@@ -1,5 +1,14 @@
 #include "bounded_composite_nodal.h"
 
+// Include Eigen after the AMPS configuration but before its C-library
+// wrappers. It is a header-only dependency of the opt-in B1 fixture.
+#include "picGlobal.dfn"
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+#include <eigen3/Eigen/Dense>
+#include <eigen3/Eigen/SparseCholesky>
+#include <eigen3/Eigen/SparseLU>
+#include <eigen3/Eigen/SparseQR>
+#endif
 #include "pic.h"
 #include "pic_openmp_partition.h"
 
@@ -172,6 +181,9 @@ struct Geometry {
 };
 
 #include "composite_nodal_drift.h"
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+#include "bounded_b1_pulse.h"
+#endif
 
 class Advance {
   const Settings settings;
@@ -183,6 +195,9 @@ class Advance {
   unsigned long long momentShapes=0, gatherShapes=0;
   unsigned long long curlCalls=0, transposeCalls=0;
   std::vector<Cell> owned;
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+  std::unique_ptr<B1Pulse::Advance> pulse;
+#endif
   std::vector<std::size_t> free;
   std::vector<Particle> samples;
   std::unordered_map<long,std::size_t> sampleById;
@@ -965,6 +980,12 @@ public:
   }
 
   void Prepare() {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+    if(pulse) {
+      CheckPulseLayout();
+      return;
+    }
+#endif
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Prepare);
     CheckLayout();
     Check(!prepared,"ECSIM_NATIVE_AMR_DOUBLE_DEPOSIT");
@@ -973,7 +994,39 @@ public:
     prepared=true;
   }
 
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+  void CheckPulseLayout() const {
+    CheckLayout();
+    int occupied=0;
+    for(const auto& cell:owned)
+      occupied|=cell.block->block->FirstCellParticleTable[cell.bin]!=-1;
+    MPI_Allreduce(MPI_IN_PLACE,&occupied,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    Check(!occupied,"ECSIM_B1_PRESCRIBED_PULSE_REQUIRES_VACUUM");
+  }
+
+  void InstallPulse(const PulseSpecification& spec) {
+    CheckPulseLayout();
+    Check(!pulse && tick*wallTick==32. && (dt==.125 || dt==.0625) &&
+          (spec.sign==1. || spec.sign==-1.) && settings.current==Current::Laboratory &&
+          !settings.fieldThroughAbsorbingSphere && !comoving &&
+          settings.magnetic==Vec{} && !setParticle_BC,
+          "ECSIM_B1_PRESCRIBED_PULSE_REQUIRES_COMPACT_STATIC_CHART");
+    std::vector<std::size_t> localLeaves;
+    for(const auto& cell:owned) localLeaves.push_back(cell.leaf);
+    pulse=std::make_unique<B1Pulse::Advance>(mesh,leaves,std::move(localLeaves),tick,
+        wallTick,origin,settings.electric,dt,bool(rows),spec);
+  }
+#endif
+
   void Step() {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+    if(pulse) {
+      CheckPulseLayout();
+      try {pulse->Step();}
+      catch(const std::exception& error) {Check(false,error.what());}
+      return;
+    }
+#endif
     if(!prepared) Prepare();
     else CheckLayout();
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Advance);
@@ -1408,6 +1461,17 @@ void Configure(const Settings& settings,bool native,bool shadow) {
 }
 
 void Enable(const Settings& settings) {Configure(settings,false,false);}
+
+void EnablePrescribedPulse(const Settings& settings,bool native,const PulseSpecification& spec) {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+  if(native) NativeAMR::Enable(settings);
+  else Enable(settings);
+  try {state->InstallPulse(spec);}
+  catch(const std::exception& error) {Check(false,error.what());}
+#else
+  Check(false,"ECSIM_B1_PRESCRIBED_PULSE_NOT_BUILT");
+#endif
+}
 }
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {
@@ -1424,6 +1488,10 @@ void Finish() {BoundedCompositeNodal::Finish();}
 const BoundedCompositeNodal::StepReport& LastStep() {return BoundedCompositeNodal::LastStep();}
 }
 #else
+void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::EnablePrescribedPulse(
+    const Settings&,bool,const PulseSpecification&) {
+  exit(__LINE__,__FILE__,"ECSIM_B1_PRESCRIBED_PULSE_NOT_BUILT");
+}
 void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::Enable(const Settings&) {
   exit(__LINE__,__FILE__,"ECSIM_COMPOSITE_NODAL_REQUIRES_AMPS_LINKED_COCHAIN_PUSH_3D");
 }

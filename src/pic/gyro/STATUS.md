@@ -97,6 +97,20 @@ resolves the critical iteration factor $-1$ at $\omega_p\Delta t=2$
 and the diverging factor $-14.0625$ at $\omega_p\Delta t=7.5$.
 [Cold-mode prerequisite](../../../test_output/gc_pic/p3-implementation.AfOR5uEq/b4-arithmetic/README.md)
 
+**B1 local wind-wall follow-up.** The dense candidate preserves the pinned
+transverse wall trace and allows a normal response through the
+electrostatic gradient. On four body-free meshes, all 48 signed
+prescribed-current cases retain the weak charge to a relative error of
+`1.66e-14` or less. The equivalent all-component constraint misses the
+full charge rows in all 48 controls. A static refinement series confirms
+the weak wall reaction and measures the raw wall flux separately. In
+the centred patch the latter reaches 1.005 for unit inflow at coarse
+spacing two. There is still a 28.6% difference from the spacing-one
+reference at offset witnesses. This gives B1 a local compatible
+operator candidate. A physically admitted wind boundary, linked wave
+and noise checks, and application force accuracy remain open.
+[Test results and reproduction](../../../test_output/gc_pic/p3-b1-wind-wall.aAfTPIFL/REPORT.md)
+
 **A5 source attribution.** Eight particle histories passed the
 direct-centre and averaged nodal charge balance checks, with maximum
 relative discrepancy $1.28\times10^{-14}$ across the charge, current and

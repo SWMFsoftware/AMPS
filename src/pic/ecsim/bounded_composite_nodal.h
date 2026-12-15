@@ -43,6 +43,16 @@ struct StepReport {
 // exchange. This backend replaces the native Maxwell step and deposit.
 void Enable(const Settings& settings);
 const StepReport& LastStep();
+
+// Manufactured B1 impulse in physical Gaussian NORM coordinates. This
+// entry is present only in the opt-in compact linked research build.
+struct PulseSpecification {
+  std::array<double,3> start,finish;
+  double sign;
+  int coarseCount;
+  const char* fault;
+};
+void EnablePrescribedPulse(const Settings&,bool native,const PulseSpecification&);
 }
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {

@@ -1,5 +1,72 @@
 # Fast-wave optimization implementation and evidence
 
+## P3 fixed-AMR relocation port proposal, 2026-12-15
+
+Revision 2 separates the AMPS scratch arithmetic card (R2a) from
+direct FLEKS AMR parity (R2b). R2b is SKIPPED pending a read-only
+per-level particle, charge, and matrix export from FLEKS. The proposed
+fine-to-coarse preconditioner uses the uniform pilot's shift and
+first-feasible stopping rule. Minimum movement stays an offline
+reference diagnostic. Revision 2 also specifies level-crossing
+rollback, restart fingerprinting and a common paired sampling phase.
+The fresh external inflow and line-tied dipolar-sphere replays passed
+both reference validators and all 260 masked solves. The two fresh
+AMPS centred-patch prescribed-current baseline cases passed with
+relocation OFF. Live particle relocation on AMR still needs the
+mixed-mesh commit implementation and live compatible field coupling.
+[Port proposal](../../src/pic/ecsim/P3_AMR_RELOCATION_PORT_PROPOSAL.md) ·
+[Preflight results](../../test_output/gc_pic/p3-amr-port-preflight.pTlnqevJ/REPORT.md) ·
+[Independent review](../../test_output/gc_pic/p3-amr-relocation-port-proposal-review.20261215T2038Z/REPORT.md) ·
+[Review response checks](../../test_output/gc_pic/p3-amr-port-response.rgHDveqd/REPORT.md)
+
+## P3 linked prescribed-current pulse, 2026-12-15
+
+The opt-in B1 divergence-constrained field advance passed 96/96
+healthy linked histories and 8/8 fault controls through the two bounded
+AMPS dispatches. The sweep used a uniform and centred 2:1 chart at
+coarse width 4, one and four ranks, both signs, both timesteps, and
+face, edge and wall-entry paths. There were 864 scored healthy steps.
+The worst physical field error, held-charge error and work defect were
+`2.18e-12`, `1.43e-12` and `2.42e-13` at the `1e-11` gate.
+
+The first projected CG build failed eight centred edge cases. The
+rebuild used the positive-definite extension on excluded directions
+and refreshed the true residual without changing the field space
+or acceptance limits. All eight reruns passed in the full sweep.
+The paired sparse timing trials passed their numerical checks.
+Every timing group missed the five quiet-pair requirement, so compact
+speed measurements are descriptive. Production timing, live particle
+coupling and charged-sphere qualification remain open.
+[Test contract](P3_B1_LINKED_PULSE.md) ·
+[Campaign evidence](../../test_output/gc_pic/p3-b1-next.ZBiY8hrO/REPORT.md)
+
+## P3 local bounded field-space comparison, 2026-12-15
+
+The revision 2 local B1 campaign uses AMPS production geometry exports
+and independently integrated field equations. All three historical B1
+controls reproduced byte for byte. All 440 new prescribed point-source
+scans passed the discrete force and work checks. The largest relative
+errors were `3.55e-13` for force and `1.95e-14` for work.
+
+The original curl-range space retains 74, 46 and 55 slow modes on the
+refined centred, shifted and wall-touching patches. The divergence
+constraint removes the slow band in each. On the shifted patch its
+worst driven electric refinement factor is 3.87, compared with 1.00
+for the original space. These results apply to the body-free B1 fixtures.
+
+All 51 static accuracy and fault checks passed, as did all 288 prescribed
+current histories. The smallest static refinement factor was 1.617
+against 1.5. Thirty driven comparisons failed for the original space on
+mixed meshes. The divergence-constrained space passed all 72 driven
+comparisons across the four geometries and cleared the local admission
+screen. The multiplier and fixed-projector realizations passed all 16
+sparse equivalence combinations. Their largest midpoint difference
+was `3.84e-13` in the physical energy norm. Projected CG used at most
+67 iterations. Linked production qualification and comparative timing
+remain pending. [Local test contracts and reproduction](P3_B1_LOCAL_TESTS.md) ·
+[Measured results](../../test_output/gc_pic/p3-b1-local.ABFjlqoj/REPORT.md)
+
+
 ## Fixed-AMR retained-charge development, 2026-12-11
 
 The composite-nodal F2 development campaign uses the linked bounded
