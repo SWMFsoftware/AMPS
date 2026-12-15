@@ -1799,6 +1799,11 @@ CME backend admission is claimed. See the [roadmap](INTEGRATION_ROADMAP_STANDALO
 [stage report](validation/STANDALONE_INTEGRATION_STATUS.md) for evidence and limits.
 # Reduced-front particle consumer (roadmap stages 5–6)
 
+The [Bastille moving-shock checks](validation/physics/BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md#moving-shock-geometry-and-remaining-transport-work)
+exercise the shared fast-shock solver and advected-line geometry with an
+analytic conditional background. The native two-way accelerator and
+Parker coupling for that pilot is still in development.
+
 The reduced-core adapter can now supply an explicitly enabled upstream SEP
 consumer. See [the executable example and contract](examples/reduced-shock/README.md)
 and [qualification status](validation/STANDALONE_INTEGRATION_STATUS.md). The
@@ -1812,6 +1817,10 @@ upstream-plasma-frame isotropy owns the parent angular distribution. Focused
 births use outward-normal-flux weighting; Parker consumes the angular marginal
 and uses an isotropic diagnostic projection. Number/energy normalization and
 birth position are unchanged by that equation-specific angular projection.
+
+The [downstream transport proposal](PARTICLE_SCATTERING.md) describes the
+proposed `returning_particles` input, scattering physics, acceptance tests
+and four-rank runs. The field-line input reader does not yet support this key.
 
 `--shock-return-policy delete` is the default. `pass` terminates through the
 native AMPS error handler because downstream transport is not implemented.

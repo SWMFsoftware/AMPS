@@ -9,8 +9,10 @@ using ReducedShock::Position;
 double Dot(const Position& a,const Position& b) {return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 Position Minus(const Position& a,const Position& b) {return {{a[0]-b[0],a[1]-b[1],a[2]-b[2]}};}
 bool Finite(const Position& x){return std::isfinite(x[0])&&std::isfinite(x[1])&&std::isfinite(x[2]);}
-}
-Core::Result<double> NetProtonRate(const ReducedShock::FrontSample& front,
+// Compute the rate with the caller's declared number fraction. Preserve the
+// numerical order of the historical net source while making the unfractioned
+// upstream supply available to the matched accelerator.
+Core::Result<double> FractionalProtonRate(const ReducedShock::FrontSample& front,
     double flux,double fraction) {
   using R=Core::Result<double>;
   if(!std::isfinite(flux)||flux<=0||!std::isfinite(fraction)||fraction<0||fraction>1)
@@ -33,10 +35,21 @@ Core::Result<double> NetProtonRate(const ReducedShock::FrontSample& front,
   // The tube's conserved flux [Wb] divided by |B dot n| [T] gives the
   // intercepted area on the shock [m^2]. Use upstream proton number
   // density and the shock-frame normal inflow so the product has units
-  // protons/s. The configured fraction is an already accelerated yield.
+  // protons/s. Any efficiency is applied exactly once by choosing fraction.
   const double rate=fraction*up.protonNumberDensityM3*front.inflowMPerS*flux/bn;
   if(!std::isfinite(rate))return R::Failure(Core::StatusCode::InvalidState,"net proton source rate is not representable");
   return R::Success(rate);
+}
+}
+Core::Result<double> SweptProtonRate(const ReducedShock::FrontSample& front,double flux) {
+  if (!front.acceptedShock)
+    return Core::Result<double>::Failure(Core::StatusCode::InvalidState,
+        "swept proton rate requires an admitted fast shock");
+  return FractionalProtonRate(front,flux,1.0);
+}
+Core::Result<double> NetProtonRate(const ReducedShock::FrontSample& front,
+    double flux,double fraction) {
+  return FractionalProtonRate(front,flux,fraction);
 }
 Core::Result<std::vector<ReleasePoint>> ReferenceIntersections(
     const ReducedShock::IntervalView& view,const std::vector<Position>& vertices,

@@ -23,6 +23,12 @@ Core::Result<std::vector<ReleasePoint>> ReferenceIntersections(
     verticesAtBirth,double birthEpochS,double normalDistanceM,double toleranceM,
     std::size_t firstIndex=0,std::size_t lineVertexCount=0);
 
+// Upstream protons swept by an admitted fast shock per second. This has
+// no injection or escape efficiency. An unqualified shock is refused;
+// the caller owns the distinction between physical absence and bad data.
+Core::Result<double> SweptProtonRate(const ReducedShock::FrontSample&,
+    double conservedTubeFluxTm2);
+
 // eta is an explicitly prescribed NET first-passage number fraction. Phi is
 // the conserved tube flux [T m^2], so A=Phi/|B| and A/|b.n| is the shock patch
 // intersecting that tube. This returns a rate [physical protons/s], never an

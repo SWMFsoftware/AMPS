@@ -132,7 +132,7 @@ def main():
                  'seed':{'SINT14':4289,'SINT16':5297,'SINT22':773,'SINT23':997}.get(identity),
                  'configuration':{'units':'SI/HCI','event':str(fixture),'alpha_event':str(alpha),
                      'source_sha256':str(output/'source-sha256.json'),'sanitizers':args.sanitizers},
-                 'additional_seeds':[20261122] if identity=='SINT23' else [],
+                 'additional_seeds':[20261122,2072301] if identity=='SINT23' else [],
                  'acceptance':'Frozen analytical/statistical assertions in source/srcSEP/test/test_standalone_core_integration.cpp',
                  'artifacts':[str(log),str(output/'commands.json')]} for identity, status, message in records]
         if code != int(any(r['status'] == 'FAIL' for r in rows)):

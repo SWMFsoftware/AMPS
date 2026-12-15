@@ -1,0 +1,62 @@
+! Proposal sizing input only. This is an idealized moving surface and
+! analytic background. It cannot establish the event's magnetic connection.
+! See BASTILLE_MOVING_SHOCK_PILOT_PROPOSAL.md for the knot construction.
+#begin physics: shock_front
+  schema = shock-front-ambient-v1.3
+  profile = heliocentric-sphere-pfss-parker-pchip-v1
+  run.reference_epoch = 2000-07-14T10:45:48Z
+  run.time_scale = UTC-resolved-to-elapsed-SI-seconds
+  run.coordinate_frame = HCI
+  run.start_s = 0
+  run.end_s = 100272
+  run.background_dt_s = 60
+  ! This block belongs to the front provider. Native SEP transport has
+  ! its own controls and is outside the scope of the sizing calculation.
+  run.particle_mode = disabled
+  domain.solar_radius_m = 695700000
+  domain.first_valid_plasma_radius_m = 695700000
+  domain.coverage_radius_m = 373994676750
+  ambient.source_surface_radius_m = 1739250000
+  ambient.reference_radius_m = 149597870700
+  ambient.electron_density_at_reference_m3 = 3770000
+  ambient.closed_base_electron_density_m3 = 1e14
+  ambient.rotation_rate_rad_per_s = 2.86533e-6
+  ambient.minimum_magnetic_field_t = 1e-15
+  ambient.trace_step_m = 1e6
+  ambient.gradient_relative_step = 1e-5
+  ambient.trace_maximum_steps = 10000
+  ambient.wind_table_points = 2049
+  ambient.open_wind_density_model = isothermal-flux-tube
+  ! Use the local reference speed to select the transonic Parker solution.
+  ! The species temperatures below specify the jump pressure independently.
+  ambient.wind_speed_at_reference_m_s = 582500
+  ambient.magnetic_calibration_position_hci_m = 149597870700,0,0
+  ambient.magnetic_calibration_epoch_s = 0
+  ambient.magnetic_calibration_magnitude_t = 9.8618368708738e-9
+  plasma.gamma_adiabatic = 1.6666666666666667
+  plasma.electron_temperature_k = 200000
+  plasma.proton_temperature_k = 512696
+  plasma.alpha_temperature_k = 512696
+  plasma.alpha_to_proton_number_ratio = 0
+  plasma.include_electron_mass = false
+  geometry.model = heliocentric-sphere
+  geometry.physical_inner_radius_m = 765270000
+  ! Three projected LASCO leading-edge heights with a common assumed
+  ! light time, followed by nominal 1 AU at the terrestrial arrival proxy.
+  ! Interpolation across that long last interval is a model assumption.
+  history.model = data-driven-pchip
+  history.knot_times_s = 0,1439,2926,100272
+  history.knot_radii_m = 3624597000,6136074000,8522325000,149597870700
+  history.validity_policy = report-only
+  diagnostics.criticality_model = none
+  numerics.polar_cells = 12
+  numerics.azimuth_cells = 24
+  numerics.surface_topology = triangular-sphere-v1
+  numerics.weak_mach_tolerance = 1e-6
+  numerics.rh_residual_tolerance = 1e-8
+  endpoint.apex_radius_m = 149597870700
+  endpoint.observer_position_hci_m = 149597870700,0,0
+  endpoint.require_fast_shock_at_observer = false
+  assets.harmonics_file = analytic_quadrupole.csv
+  assets.harmonics_sha256 = 5b9629e26018b0ad6749182be20ae44961b0aab235442f574e6842ee0e5aaa0b
+#end physics

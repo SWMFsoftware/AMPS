@@ -150,3 +150,21 @@ test-tube-isopoly: $(BUILD)/tube_isopoly_wind_tests
 	$(BUILD)/tube_isopoly_wind_tests --all
 
 test: test-tube-isopoly
+
+# The Bastille development gates exercise the shared accelerator and the
+# planar transport library, independent of a PIC installation or archive.
+# Keep the existing 232-case compatibility registry unchanged.
+$(BUILD)/absorbing_shock_accelerator_tests: test/integration/absorbing_shock_accelerator.cpp \
+        $(BUILD)/libsep_coronal_cme.a
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(BUILD)/libsep_coronal_cme.a -o $@
+
+$(BUILD)/matched_shock_transport_tests: test/integration/matched_shock_transport.cpp \
+        $(BUILD)/libsep_coronal_cme.a
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(BUILD)/libsep_coronal_cme.a -o $@
+
+.PHONY: test-absorbing-shock-accelerator test-matched-shock-transport
+test-absorbing-shock-accelerator: $(BUILD)/absorbing_shock_accelerator_tests
+	$(BUILD)/absorbing_shock_accelerator_tests
+
+test-matched-shock-transport: $(BUILD)/matched_shock_transport_tests
+	$(BUILD)/matched_shock_transport_tests --all

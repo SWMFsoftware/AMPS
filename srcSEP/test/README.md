@@ -3942,6 +3942,15 @@ retain bulk convection only in the shared helper outside the srcSEP provider
 contract. Unknown provider values reject. These are production-kernel manufactured tests; the
 native coupled run and restart/coupling regressions remain separate gates.
 
+## Bastille moving-front checks
+
+The long SEP routine checks the regular oblique fast shock, then replays
+the conditional material line through the exact 1 AU passage. On one
+and four ranks the geometry and swept-proton tables must agree byte for
+byte. The event reader checks archive provenance and coverage
+separately. See the [Bastille implementation record](../validation/physics/BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md#moving-shock-geometry-and-remaining-transport-work)
+for the verification commands and their scope.
+
 ## Standalone core integration, stages 0–4
 
 `test-standalone-integration-unit` is a prerequisite of `test` and
@@ -4152,7 +4161,12 @@ configuration, the DSA number Jacobian, actual-epoch offset intersections,
 proton/tube flux, outward pitch support and analytic first-passage laws.
 `make test-standalone-integration-unit` retains strict warning and structured
 failure propagation. SINT23 includes independent stationary and moving-front
-first-passage CDFs. SINT26 checks the exact rotation-axis background shortcut
+first-passage CDFs. It also compares surviving Parker pulse weight in finite
+detector cells with the integral of the exact absorbed Gaussian, for three
+relative drift signs and two launch offsets. The joint Bernstein bounds
+account for 36 comparisons. The endpoint-only control exposes missed
+returns between sampled endpoints. These local constant-coefficient
+checks exercise the existing absorbing mode. SINT26 checks the exact rotation-axis background shortcut
 against off-axis dipole/wind identities while preserving every primitive
 validity check. SINT27 grades the core's exact parallel RH bracket selection
 against independent gas-dynamic identities, including transverse-flow controls

@@ -15,6 +15,22 @@ double SafeScale(double a, double b = 0.0) {
   return std::max({std::abs(a), std::abs(b), 1.0e-300});
 }
 
+double TangentialFluxResidual(Vec3 first, Vec3 second, double operands) {
+  const double difference = Norm(second-first);
+  if (!Finite(difference) || !Finite(operands))
+    return std::numeric_limits<double>::infinity();
+  // Each Cartesian flux evaluation contains a normal projection, a
+  // tangential projection and a difference of two products. Near switch-on
+  // the net transverse flux can be many orders below either downstream
+  // term. Allow the forward roundoff of those transverse flux operands
+  // before dividing by the physical net flux. Exclude unrelated normal
+  // scales so a tiny transverse stress lost during Cartesian projection
+  // remains a failure of representability. Keep the original normalization
+  // and caller tolerance on discrepancies beyond this arithmetic allowance.
+  const double roundoff = 16.0*std::numeric_limits<double>::epsilon()*operands;
+  return std::max(0.0,difference-roundoff)/SafeScale(Norm(first),Norm(second));
+}
+
 Vec3 Tangential(Vec3 value, Vec3 normal) {
   return value - Dot(value, normal) * normal;
 }
@@ -39,12 +55,11 @@ double EnergyFlux(const MhdPrimitiveState& state, Vec3 normal,
 struct Candidate {
   bool valid = false;
   MhdPrimitiveState downstream;
-  double energyResidual = 0.0;
 };
 
 Candidate DownstreamForCompression(
     const MhdPrimitiveState& upstream, Vec3 normal, double shockSpeedMPerS,
-    double gammaAdiabatic, double compression) {
+    long double compression, long double amplification) {
   Candidate result;
   if (!(compression > 1.0)) return result;
   const double mu0 = Constants::kVacuumPermeabilityHPerM;
@@ -55,14 +70,12 @@ Candidate DownstreamForCompression(
   const Vec3 tangentialField1 = Tangential(upstream.magneticFieldT, normal);
   const double massFlux = upstream.massDensityKgM3 * normalVelocity1;
   if (massFlux == 0.0) return result;
-  const double normalVelocity2 = normalVelocity1 / compression;
-  const double magneticTerm = normalField * normalField / (mu0 * massFlux);
-  const double denominator = normalVelocity2 - magneticTerm;
-  const double numerator = normalVelocity1 - magneticTerm;
-  if (std::abs(denominator) <= 1.0e-14 *
-      std::max(std::abs(normalVelocity1), 1.0)) return result;
-  const Vec3 tangentialField2 =
-      (numerator / denominator) * tangentialField1;
+  const long double normalVelocity2 = normalVelocity1 / compression;
+  // Keep the amplification solved by the regular branch. Reconstructing it
+  // from two almost equal normal speeds breaks weakly oblique switch-on
+  // limits, even when the rounded compression itself is very accurate.
+  if (!Finite(static_cast<double>(amplification))) return result;
+  const Vec3 tangentialField2 = static_cast<double>(amplification)*tangentialField1;
   const Vec3 tangentialVelocity2 = tangentialVelocity1 +
       normalField / (mu0 * massFlux) *
       (tangentialField2 - tangentialField1);
@@ -79,10 +92,7 @@ Candidate DownstreamForCompression(
       (normalVelocity2 + shockSpeedMPerS) * normal;
   result.downstream.magneticFieldT = tangentialField2 +
       normalField * normal;
-  result.energyResidual = EnergyFlux(result.downstream, normal,
-      shockSpeedMPerS, gammaAdiabatic) -
-      EnergyFlux(upstream, normal, shockSpeedMPerS, gammaAdiabatic);
-  result.valid = Finite(result.energyResidual);
+  result.valid = true;
   return result;
 }
 
@@ -108,8 +118,9 @@ RankineHugoniotResiduals ComputeResiduals(
       SafeScale(Norm(upstream.magneticFieldT), Norm(downstream.magneticFieldT));
   const Vec3 electric1 = vn1 * bt1 - bn1 * vt1;
   const Vec3 electric2 = vn2 * bt2 - bn2 * vt2;
-  result.tangentialElectric = Norm(electric2 - electric1) /
-      SafeScale(Norm(electric1), Norm(electric2));
+  const double electricOperands = std::abs(vn1)*Norm(bt1) +
+      std::abs(vn2)*Norm(bt2) + std::abs(bn1)*Norm(vt1) + std::abs(bn2)*Norm(vt2);
+  result.tangentialElectric = TangentialFluxResidual(electric1,electric2,electricOperands);
   const double normalMomentum1 = upstream.massDensityKgM3 * vn1 * vn1 +
       upstream.pressurePa + Dot(bt1, bt1) / (2.0 * mu0);
   const double normalMomentum2 = downstream.massDensityKgM3 * vn2 * vn2 +
@@ -120,9 +131,10 @@ RankineHugoniotResiduals ComputeResiduals(
       bn1 / mu0 * bt1;
   const Vec3 tangentialMomentum2 = mass2 * vt2 -
       bn2 / mu0 * bt2;
-  result.tangentialMomentum = Norm(tangentialMomentum2 -
-      tangentialMomentum1) /
-      SafeScale(Norm(tangentialMomentum1), Norm(tangentialMomentum2));
+  const double momentumOperands = std::abs(mass1)*Norm(vt1) +
+      std::abs(mass2)*Norm(vt2) + (std::abs(bn1)*Norm(bt1) + std::abs(bn2)*Norm(bt2))/mu0;
+  result.tangentialMomentum = TangentialFluxResidual(
+      tangentialMomentum1,tangentialMomentum2,momentumOperands);
   const double energy1 = EnergyFlux(upstream, normal,
                                     shockSpeedMPerS, gammaAdiabatic);
   const double energy2 = EnergyFlux(downstream, normal,
@@ -228,124 +240,101 @@ Core::Result<MhdShockSolution> SolveObliqueFastShock(
   }
   const double maximumCompression = (gammaAdiabatic + 1.0) /
       (gammaAdiabatic - 1.0);
-  const double lowerCompression = 1.0 + 1.0e-6;
-  const double upperCompression = maximumCompression * (1.0 - 1.0e-10);
-  const double energyScale = SafeScale(EnergyFlux(
-      upstream, normal, shockNormalSpeedMPerS, gammaAdiabatic));
+  const double mu0 = Constants::kVacuumPermeabilityHPerM;
+  const Vec3 transverseField = Tangential(upstream.magneticFieldT, normal);
+  const double normalField = Dot(upstream.magneticFieldT, normal);
+  const long double dynamicPressure =
+      static_cast<long double>(upstream.massDensityKgM3) * inflow * inflow;
+  const long double gas = upstream.pressurePa / dynamicPressure;
+  const long double normalMagnetic = static_cast<long double>(normalField) *
+      normalField / (mu0 * dynamicPressure);
+  const long double transverseMagnetic = Dot(transverseField, transverseField) /
+      (mu0 * dynamicPressure);
+  const long double enthalpy = gammaAdiabatic / (gammaAdiabatic - 1.0);
+  long double compression = 0.0L;
+  long double amplification = 1.0L;
+  if (transverseField.x == 0.0 && transverseField.y == 0.0 &&
+      transverseField.z == 0.0) {
+    // Exact parallel (including the gas-dynamic field-null limit). A
+    // continuous normal field cancels from the flux jump. The regular
+    // gas-dynamic root still has to pass the normal-Alfven ordering below.
+    // A switch-on shock at the singular ordering requires a separate
+    // prescription for its transverse field and is unsupported here.
+    compression = maximumCompression /
+        (1.0 + 2.0 * gammaAdiabatic * gas / (gammaAdiabatic - 1.0));
+  } else {
+    // Let r=rho2/rho1, a=B_n^2/(mu0*rho1*u1^2), t=B_t^2/(mu0*rho1*u1^2)
+    // and d=1-a*r. All are dimensionless and u1 is the shock-frame inflow.
+    // From the tangential jumps B_t2/B_t1=1+k, k=(r-1)/d.
+    // Solve in k so the inverse map r=1+k*(1-a)/(1+a*k) retains the
+    // correct field even when r is within roundoff of its pole. Divide
+    // the energy jump by r-1 and multiply by d^2. For a=0 this reduces
+    // to the perpendicular jump. No small-angle floor is used.
+    const auto inverse = [&](long double k) {
+      const long double d = (1-normalMagnetic)/(1+normalMagnetic*k);
+      return std::make_pair(1+k*d,d);
+    };
+    const auto energy = [&](long double r,long double d) {
+      return d*d*(2*enthalpy-(r+1)-2*enthalpy*gas*r) +
+          transverseMagnetic*r*((r-enthalpy)*d -
+              (enthalpy-1)*r*(1-normalMagnetic));
+    };
+    const auto physical = [&](long double k,long double r,long double d) {
+      // Normal momentum in units of rho1*u1^2. K^2-1=k*(2+k)
+      // remains well conditioned on both sides of the weak-shock regime.
+      return d > 0 && r < maximumCompression &&
+          gas+k*d/r > 0.5L*transverseMagnetic*k*(2+k);
+    };
 
-  bool bracketed = false;
-  double left = 0.0, right = 0.0, fLeft = 0.0, fRight = 0.0;
-  Candidate previous;
-  double previousCompression = 0.0;
-  constexpr int kScanIntervals = 4096;
-  // Exactly parallel B and exactly normal incident flow have the ordinary
-  // gas-dynamic compressive root: B_n is continuous and its contributions
-  // cancel from the normal momentum and energy jumps. Use that identity only
-  // to FIND a pair of the existing scan-grid candidates. Do not accept the
-  // analytic state directly: DownstreamForCompression, bisection, entropy,
-  // characteristic ordering and every normalized RH residual below remain
-  // authoritative. Moving polar-line boundary queries otherwise repeat this
-  // 4096-point search thousands of times per physical AMPS step.
-  //
-  // Test components individually: a norm can underflow and misclassify a
-  // small nonzero transverse field as exactly parallel. No angular threshold
-  // or field floor is introduced. Leave weak roots near the identity branch
-  // on the original scan, and use that same scan whenever the proposed pair
-  // does not provide two finite physical candidates with a sign change. This
-  // is a search optimization, not a fallback that admits failed physics.
-  const Vec3 transverseField=Tangential(upstream.magneticFieldT,normal);
-  const Vec3 transverseVelocity=Tangential(upstream.velocityMPerS,normal);
-  if (transverseField.x==0&&transverseField.y==0&&transverseField.z==0&&
-      transverseVelocity.x==0&&transverseVelocity.y==0&&transverseVelocity.z==0) {
-    const double inverseSonicMachSquared=gammaAdiabatic*upstream.pressurePa/
-        (upstream.massDensityKgM3*inflow*inflow);
-    const double parallelCompression=(gammaAdiabatic+1)/
-        (gammaAdiabatic-1+2*inverseSonicMachSquared);
-    const double gridWidth=(upperCompression-lowerCompression)/kScanIntervals;
-    if (Finite(parallelCompression)&&parallelCompression>lowerCompression+2*gridWidth&&
-        parallelCompression<upperCompression) {
-      const int index=static_cast<int>(std::ceil((parallelCompression-lowerCompression)/gridWidth));
-      // Retain the original expression for each grid coordinate, including
-      // its rounding order. The analytic root supplies no new bracket width,
-      // residual tolerance, compression cutoff or downstream state.
-      if (index>0&&index<=kScanIntervals) {
-        const double a=lowerCompression+(upperCompression-lowerCompression)*(index-1)/kScanIntervals;
-        const double b=lowerCompression+(upperCompression-lowerCompression)*index/kScanIntervals;
-        const auto low=DownstreamForCompression(upstream,normal,shockNormalSpeedMPerS,gammaAdiabatic,a);
-        const auto high=DownstreamForCompression(upstream,normal,shockNormalSpeedMPerS,gammaAdiabatic,b);
-        if (low.valid&&high.valid&&(low.energyResidual/energyScale)*(high.energyResidual/energyScale)<=0) {
-          left=a;right=b;fLeft=low.energyResidual/energyScale;fRight=high.energyResidual/energyScale;bracketed=true;
+    // The regular fast branch ends at the first pressure zero, the
+    // normal-Alfven pole or the hydrodynamic compression cap. Before the
+    // pole P2 is strictly concave in r and P2(1)>0. Thus invalid pressure
+    // trials bound the connected interval from above. The inverse map
+    // never crosses the pole. Expand k only to the first sign change
+    // or invalid state, then refine to a physical sign-changing bracket.
+    long double left = 0.0L;
+    long double right = 1.0L;
+    bool physicalBracket = false;
+    if (normalMagnetic < 1.0L && energy(1.0L,1.0L-normalMagnetic) > 0.0L) {
+      for (int expansion = 0; expansion < std::numeric_limits<double>::max_exponent;
+           ++expansion) {
+        const auto trial = inverse(right);
+        if (!physical(right,trial.first,trial.second)) break;
+        if (energy(trial.first,trial.second) <= 0.0L) {
+          physicalBracket = true;
+          break;
+        }
+        left = right;
+        right *= 2;
+      }
+      for (int iteration = 0; iteration < 160; ++iteration) {
+        const long double middle = left + (right-left)/2;
+        if (!(left < middle && middle < right)) break;
+        const auto trial = inverse(middle);
+        if (!physical(middle,trial.first,trial.second)) {
+          right = middle;
+        } else if (energy(trial.first,trial.second) <= 0.0L) {
+          physicalBracket = true;
+          right = middle;
+        } else {
+          left = middle;
         }
       }
     }
-  }
-  for (int index = 0; !bracketed&&index <= kScanIntervals; ++index) {
-    const double compression = lowerCompression +
-        (upperCompression - lowerCompression) * index / kScanIntervals;
-    const Candidate candidate = DownstreamForCompression(
-        upstream, normal, shockNormalSpeedMPerS, gammaAdiabatic, compression);
-    if (!candidate.valid) continue;
-    const double normalized = candidate.energyResidual / energyScale;
-    if (previous.valid && normalized * fLeft <= 0.0) {
-      left = previousCompression;
-      right = compression;
-      fRight = normalized;
-      bracketed = true;
-      break;
-    }
-    previous = candidate;
-    previousCompression = compression;
-    fLeft = normalized;
-  }
-  if (!bracketed) {
-    return Core::Result<MhdShockSolution>::Failure(
-        Core::StatusCode::NumericalFailure,
-        "compressive fast-shock energy root is not bracketed");
-  }
-  Candidate root;
-  for (int iteration = 0; iteration < 160; ++iteration) {
-    const double middle = 0.5 * (left + right);
-    root = DownstreamForCompression(upstream, normal, shockNormalSpeedMPerS,
-                                    gammaAdiabatic, middle);
-    if (!root.valid) {
+    if (!physicalBracket) {
       return Core::Result<MhdShockSolution>::Failure(
           Core::StatusCode::NumericalFailure,
-          "fast-shock bracket crossed a singular/nonphysical branch");
+          "fast-shock energy root not isolated within its regular physical interval");
     }
-    const double fMiddle = root.energyResidual / energyScale;
-    /*
-     * Do not terminate the nonlinear solve merely because the energy-flux
-     * residual is small in absolute normalized units.  At M_f -> 1 the
-     * physical compressive root approaches the ever-present identity root
-     * X=1, and the energy residual is correspondingly flat.  An
-     * O(residualTolerance) test can then stop between the two roots: the
-     * flux residual looks acceptable, but entropy and downstream
-     * characteristic ordering correctly reject that intermediate state.
-     *
-     * Bracket width is the independent error estimator for bisection.  Drive
-     * it to a few ulps of X and apply the caller's RH residual tolerance only
-     * to the completed state below.  This changes no physical admission
-     * threshold and does not turn the deliberately unresolved M_f-1=1e-10
-     * case into a shock, because that root remains below lowerCompression.
-     */
-    if (fMiddle == 0.0 || right - left <=
-        32.0 * std::numeric_limits<double>::epsilon() *
-            std::max(1.0, middle)) {
-      left = right = middle;
-      break;
-    }
-    if (fLeft * fMiddle <= 0.0) {
-      right = middle;
-      fRight = fMiddle;
-    } else {
-      left = middle;
-      fLeft = fMiddle;
-    }
+    const long double k = left+(right-left)/2;
+    compression = inverse(k).first;
+    amplification = 1+k;
   }
-  (void)fRight;
-  const double compression = 0.5 * (left + right);
-  root = DownstreamForCompression(upstream, normal, shockNormalSpeedMPerS,
-                                  gammaAdiabatic, compression);
+
+  // Recover lab-frame primitives and check the original (undivided) fluxes.
+  // The physical interval and algebra above supply the candidate only.
+  const Candidate root = DownstreamForCompression(
+      upstream, normal, shockNormalSpeedMPerS, compression, amplification);
   if (!root.valid) {
     return Core::Result<MhdShockSolution>::Failure(
         Core::StatusCode::NumericalFailure,
@@ -360,10 +349,13 @@ Core::Result<MhdShockSolution> SolveObliqueFastShock(
   }
   const double downstreamInflow = shockNormalSpeedMPerS -
       Dot(root.downstream.velocityMPerS, normal);
+  // Resolve the entropy increase above the roundoff of the two logarithms.
+  // Subfast and numerically unresolved weak shocks remain separate statuses.
   const double entropy = std::log(root.downstream.pressurePa /
       upstream.pressurePa) - gammaAdiabatic * std::log(compression);
   if (!(compression > 1.0 && compression < maximumCompression &&
-        entropy > 0.0 && downstreamInflow > 0.0 &&
+        entropy > 8.0 * std::numeric_limits<double>::epsilon() &&
+        downstreamInflow > downstreamCharacteristics.value.normalAlfvenSpeedMPerS &&
         downstreamInflow < downstreamCharacteristics.value.fastSpeedMPerS)) {
     return Core::Result<MhdShockSolution>::Failure(
         Core::StatusCode::InvalidState,

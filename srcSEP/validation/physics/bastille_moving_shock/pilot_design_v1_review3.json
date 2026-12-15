@@ -1,0 +1,114 @@
+{
+  "schema": "bastille-moving-shock-design-v1",
+  "proposal_revision": 3,
+  "previous_design_file": "pilot_design_v1.json",
+  "previous_design_sha256": "1bd598efee0515888ce92982e90f1e0aa91dcdfcb05d9afff8debf2bfd5655ed",
+  "status": "proposed for review before any moving-source particle calculation",
+  "source_deck": {
+    "block": "source: shock",
+    "accelerator": "matched-tube",
+    "returning_particles": "pass",
+    "normalization": "seed-input",
+    "seed_fraction_from": "nominal_shared_with_P3.trial_seed_fraction",
+    "forbidden_keys": ["injection_efficiency", "release_distance_m", "release_distance_shock_radius_fraction"],
+    "cli_physics": "matching assertions only",
+    "canonical_return_policy": {"delete": "absorb", "absorb": "absorb", "pass": "pass"}
+  },
+  "nominal_shared_with_P3": {
+    "initial_event_inventory": 0,
+    "injection": "fraction of upstream protons swept by the connected regular fast shock",
+    "seed_kinetic_MeV": 0.1,
+    "trial_seed_fraction": 1e-6,
+    "yield_calibration": "D2 primary P3 only, one common scale",
+    "layer": "time-dependent matched tube with two-way return",
+    "bohm_factors_upstream_downstream": [1, 1],
+    "accelerator_kappa_perp_over_parallel": 1,
+    "confinement_normal_m": 1e8,
+    "transition_normal_m": 1e8,
+    "transition": "smoothstep in log diffusion",
+    "exterior": "prescribed Parker transport",
+    "lambda_reference_AU": 0.06892,
+    "reference_proton_kinetic_MeV": 0.4834,
+    "lambda_radius_exponent": 1,
+    "lambda_momentum_exponent": "1/3",
+    "smooth_adiabatic_work": true,
+    "wave_feedback": false,
+    "scattering_center_drift": false,
+    "downstream": "jump-tangent radial area and mass continuity, pilot section 4.2, subject to independent qualification"
+  },
+  "pilot_background_only": {
+    "input": "conditional.event",
+    "input_sha256": "b773ad5a1804b0ee67f5eec326353a20eeeed66159ad742e196fa478833b1f31",
+    "vary_one_at_a_time": {
+      "field_multiplier": [0.6, 0.8, 1.2],
+      "electron_and_proton_density_multiplier": [0.8, 1.2],
+      "early_height_angle_from_sky_plane_deg": [30]
+    }
+  },
+  "pilot_transport_controls_one_at_a_time": {
+    "front": "constant speed between endpoints",
+    "smooth_adiabatic_work": false,
+    "trial_seed_fraction": 5e-7,
+    "seed_kinetic_MeV": [0.3, 1],
+    "confinement_normal_m_at_fixed_transition_width": [5e7, 2e8],
+    "transition_normal_m_at_fixed_confinement": [5e7, 2e8],
+    "bohm_factors_upstream_downstream": [3, 3],
+    "accelerator_kappa_perp_over_parallel": 0.1,
+    "lambda_radius_exponent": 0,
+    "downstream": "constant-area continuation"
+  },
+  "pilot_downstream_support": {
+    "scope": "conditional local pilot only, no physical P3 admission",
+    "source": "Lepping et al. 2001, Table I and sections 1 and 4, doi:10.1023/A:1014264327855",
+    "source_sha256": "2b2a306cfdfe1ee97d928668dbb9885122639dab78ff3027faf0174056462857",
+    "wind_shock_utc_minute": "2000-07-15T14:35Z",
+    "wind_mc2_start_utc_hour": "2000-07-15T19:00Z",
+    "early_edge_offset_s": 1800,
+    "proxy_normal_advection_m_s": 600000,
+    "proxy_normal_depth_m_at_1au": 8460000000,
+    "proxy_normal_depth_radius_exponent": 1,
+    "proxy_interpretation": "restricted pilot scale using an upstream speed assumption, not a measured thickness",
+    "cloud_front_scale_for_context_only": {"duration_h": 4.5, "speed_m_s": 1100000, "distance_m": 17820000000},
+    "geometry": {
+      "c": "abs_cos_theta2, nonzero and resolved",
+      "R": "instantaneous shock radius in metres",
+      "relative_radius_error": "(sqrt(R^2 - 2*R*c*X + X^2) - (R - c*X)) / (c*X)",
+      "relative_radius_error_limit": 0.10,
+      "X_geom_m": "2*epsilon*c*R / (1 - (1-epsilon)^2*c^2), epsilon = relative_radius_error_limit",
+      "X_support_m": "proxy_normal_depth_m_at_1au * (R / AU) / c",
+      "maximum_arclength_m": "min(X_support_m, X_geom_m)",
+      "required": "supported radii and geometry, positive volume, resolved outflow relative to moving end"
+    },
+    "trial_fractions_of_maximum": [0.25, 0.5, 1],
+    "end_conditions": ["zero-gradient-outflow", "absorbing"],
+    "baseline": {"fraction": 1, "end": "zero-gradient-outflow"},
+    "required_differences_from_baseline": [
+      {"fraction": 1, "end": "absorbing"},
+      {"fraction": 0.5, "end": "zero-gradient-outflow"}
+    ],
+    "diagnostic_only": "all other length and end differences, including both quarter-length runs and the absorbing length series",
+    "relative_limit": 0.01,
+    "paired_simultaneous_confidence": 0.95,
+    "positive_log_ratio_limit": "ln(1.01)",
+    "scope_of_decision": "each band, epoch and derived contrast, including contributions from earlier times",
+    "additional_requirement": "independent omitted-tail bound per retained claim",
+    "on_excess": "closure-limited, no extension or decline attribution",
+    "on_unresolved_interval": "insufficient precision, no attribution",
+    "event_requirement": "independent connected sheath support throughout the contributing history"
+  },
+  "comparison": {
+    "pilot_controls_and_sensitivities": "model only",
+    "pilot_nominal_overlay": "requires locked P3 input selection and comparison contract",
+    "P3_event_inputs": "separate unique reconstruction under Sun-to-1-AU sections 4 and 6 or SKIP",
+    "D3_deciding_case": "independently admitted primary P3 only",
+    "D3_hours_UTC": ["2000-07-14T16:00:00Z", "2000-07-15T13:00:00Z"],
+    "D3_simultaneous_coordinates": 7,
+    "D3_confidence": 0.95,
+    "D3_log_margin": "ln(2)",
+    "upstream_exposure_stop_utc_inclusive": {
+      "ACE": "2000-07-15T14:16:19Z",
+      "SOHO": "2000-07-15T14:17:36Z",
+      "GOES_8_proxy": "2000-07-15T14:37:00Z"
+    }
+  }
+}

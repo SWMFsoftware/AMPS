@@ -72,6 +72,40 @@ void RH3D04() {
           solution.value.entropyLogIncrement > 0.0 &&
           solution.value.residuals.maximum < 1.0e-9,
           "general oblique reference state failed the full jump system");
+
+  // Two pre-repair states from the Bastille moving-front provider. A
+  // separate solve of the de Hoffmann–Teller energy equation on the
+  // positive-pressure side of the normal-Alfven pole gives the compressions.
+  // The prior scan returned an intermediate shock at 1680 s and lost the
+  // jump at 1980 s. Test both magnetic polarities and a transverse boost.
+  struct WeakState {
+    double densityCm3, pressurePa, inflowKmS, fieldNt, normalFieldNt, compression;
+  };
+  for (const WeakState& fixture : {
+      WeakState{4438.6265374762652, 4.3675331436842051e-8, 1388.5079803826136,
+                4170.5487479035783, 4161.1796752984483, 1.0278698954662053},
+      WeakState{3701.8217363985123, 3.6425297305873129e-8, 1350.4550481979418,
+                3609.9077292837924, 3601.0274079682076, 1.0762493282953665}}) {
+    const double tangentialNt = std::sqrt((fixture.fieldNt-fixture.normalFieldNt) *
+                                          (fixture.fieldNt+fixture.normalFieldNt));
+    for (double polarity : {-1.0, 1.0}) {
+      for (double boostMPerS : {0.0, 550000.0}) {
+        const MhdPrimitiveState state{
+          fixture.densityCm3 * 1.0e6 * Constants::kProtonMassKg,
+          fixture.pressurePa, {0.0, boostMPerS, 0.0},
+          {polarity * fixture.normalFieldNt * 1.0e-9,
+           polarity * tangentialNt * 1.0e-9, 0.0}};
+        auto weak = SolveObliqueFastShock(
+            state, {1.0, 0.0, 0.0}, fixture.inflowKmS * 1000, 5.0 / 3.0);
+        Require(weak.ok(), weak.status.message);
+        Require(std::abs(weak.value.compressionRatio-fixture.compression) < 1.0e-8 &&
+                fixture.inflowKmS * 1000 / weak.value.compressionRatio >
+                  weak.value.downstreamCharacteristics.normalAlfvenSpeedMPerS &&
+                weak.value.residuals.maximum <= 1.0e-8,
+                "weak oblique jump selected the wrong compressive branch");
+      }
+    }
+  }
 }
 
 void RH3D05() {

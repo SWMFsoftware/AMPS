@@ -13,6 +13,24 @@
   },
   "runners": [
     {
+      "id": "sep-bastille-shock-development",
+      "title": "srcSEP Bastille Day planar shock and event preparation",
+      "workspace": "plain",
+      "command": ["{python}", "tools/sep_test_orchestrator.py", "--app", "srcsep",
+                  "--output-dir", "{out}/run", "--only", "bastille-absorbing-accelerator",
+                  "--only", "bastille-matched-plane", "--only", "bastille-regular-front",
+                  "--only", "bastille-moving-tube",
+                  "--only", "bastille-material-line",
+                  "--only", "bastille-event-preparation"],
+      "env": {"MAKEFLAGS": "-j{jobs}"},
+      "jobs": 4,
+      "time_limit_min": 20,
+      "note": "Verifies the shared accelerator, transport library, regular fast shock, conditional material geometry and offline archive preparation. Native particle exchange and observational validation have separate requirements.",
+      "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
+      "families": "sep-long",
+      "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
+    },
+    {
       "id": "sep-event-inputs-long",
       "title": "srcSEP 2013-04-11 event inputs: prepare_event.py check",
       "workspace": "plain",

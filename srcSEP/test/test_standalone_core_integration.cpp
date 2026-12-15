@@ -10,6 +10,7 @@
 #include <sep_coronal_cme/particle_source.h>
 #include <sep_coronal_cme/mhd_jump_solver.h>
 
+#include <array>
 #include <cmath>
 #include <chrono>
 #include <iomanip>
@@ -533,6 +534,14 @@ int main(int argc,char** argv) {
     front.upstream.protonNumberDensityM3=7;front.upstream.electronNumberDensityM3=70;
     const auto rate=SEP::ReducedParticles::NetProtonRate(front,8,0.2);
     Require(rate.ok(),rate.status.message);Near(rate.value,0.2*7*5*8/4);
+    // The accelerator needs the unfractioned upstream input. Its SI
+    // area is 8 Wb / 4 T, independent of the historical net efficiency.
+    const auto swept=SEP::ReducedParticles::SweptProtonRate(front,8);
+    Require(swept.ok(),swept.status.message);Near(swept.value,7*5*8/4);
+    auto missing=front;
+    missing.acceptedShock=false;
+    Require(!SEP::ReducedParticles::SweptProtonRate(missing,8).ok(),
+        "accelerator sweep silently accepted an unqualified front");
     front.upstream.electronNumberDensityM3*=10;
     Near(SEP::ReducedParticles::NetProtonRate(front,8,0.2).value,rate.value);
     Near(SEP::ReducedParticles::NetProtonRate(front,8,0).value,0);
@@ -589,6 +598,81 @@ int main(int argc,char** argv) {
           "moving-boundary first-passage distribution is wrong");
     std::cout<<"METRIC SINT23 moving_front_m_per_s=1 moving_hits="<<movingHits<<" expected_moving="<<n*movingCdf(1)
         <<" moving_early_hits="<<movingEarly<<" expected_moving_early="<<n*movingCdf(0.25)<<'\n';
+
+    // Grade the surviving number inside finite detector cells as well as
+    // the total first-passage fraction. This uses the production Parker
+    // step for the endpoint and the production bridge for hidden hits.
+    // Distances are in m on a fixed arc-length coordinate. The detector
+    // cells below are fixed relative to the front at the sampling epoch.
+    // The rounded constants correspond to a local 0.483 MeV scale, with
+    // frozen coefficients and no cooling or claimed event prediction.
+    constexpr double au=149597870700.,closing=729000.,kappa=0.303*au*closing;
+    constexpr std::size_t pulseCount=262144;
+    constexpr std::uint64_t pulseSeed=2072301;
+    constexpr double familyRisk=1e-6;
+    const double concentration=std::log(2*(2*3*2*3)/familyRisk);
+    const auto phi=[](double z){return 0.5*std::erfc(-z/std::sqrt(2.));};
+    Spatial pulse;pulse.kappa=kappa;
+    std::uint64_t testCase=0;
+    for(double distance:{1e8/0.83467,0.022*au})
+      for(double drift:{-closing+2*kappa/au,0.,closing})
+        for(double seconds:{3600.,21600.}) {
+          ++testCase;
+          // In a frame translating with the front, the relative endpoint
+          // drift is -closing + a_coordinate + kappa*dln(A)/ds. Use an area
+          // gradient only for the inward-drift, expanding-tube example.
+          const bool expanding=drift<0;
+          const T::ParkerBackground wind(expanding?0.:closing+drift,0.,expanding?2/au:0.);
+          const double front=closing*seconds,sigma=std::sqrt(2*kappa*seconds);
+          const double mean=distance+drift*seconds,shadow=std::exp(-drift*distance/kappa);
+          const auto intervalMass=[&](double lo,double hi,bool image) {
+            const double shift=mean-(image?2*distance:0);
+            return (image?shadow:1)*(phi((hi-shift)/sigma)-phi((lo-shift)/sigma));
+          };
+          const double infinity=std::numeric_limits<double>::infinity();
+          const std::array<double,3> lower{{0.,0.011*au,0.033*au}};
+          const std::array<double,3> upper{{infinity,0.033*au,0.12*au}};
+          std::array<std::size_t,3> counts{},endpointOnly{};
+          for(std::size_t i=0;i<pulseCount;++i) {
+            const std::uint64_t particle=(testCase-1)*pulseCount+i+1;
+            T::KeyedRandomStream pulseEndpoint(pulseSeed,particle,111,0);
+            T::KeyedRandomStream pulseBoundary(pulseSeed,particle,112,0);
+            const auto end=T::AdvanceParker({distance,2.},wind,10.,seconds,pulse,pulseEndpoint);
+            Require(end.status.ok(),end.status.message);
+            const double relative=end.state.arcLengthM-front;
+            const auto hit=T::AbsorbingLinearBridge(distance,relative,kappa*seconds,pulseBoundary);
+            Require(hit.status.ok(),hit.status.message);
+            Require(hit.hit||relative>0.,"surviving particle reached the absorbing half-line");
+            for(std::size_t cell=0;cell<lower.size();++cell) {
+              if(relative>lower[cell]&&relative<=upper[cell]) {
+                ++endpointOnly[cell];
+                if(!hit.hit)++counts[cell];
+              }
+            }
+          }
+          for(std::size_t cell=0;cell<lower.size();++cell) {
+            // Reflection-principle killed Gaussian, integrated over the
+            // cell. These are unconditional masses per launched particle,
+            // including zero contribution from deleted paths. A point
+            // density or a survivor-normalized histogram grades a different
+            // quantity and can mask substantial loss at small launch offset.
+            const double probability=intervalMass(lower[cell],upper[cell],false)-
+                intervalMass(lower[cell],upper[cell],true);
+            const double expected=pulseCount*probability;
+            // Bernstein with the exact Bernoulli variance and a union
+            // bound over the 36 planned tests. This remains valid for the
+            // sparse 6 h near-front cells where a normal CI is inaccurate.
+            const double bound=std::sqrt(2*expected*(1-probability)*concentration)+
+                2*concentration/3;
+            std::cout<<"METRIC SINT23 pulse_seed="<<pulseSeed<<" N="<<pulseCount
+                <<" d_m="<<distance<<" drift_m_per_s="<<drift<<" elapsed_s="<<seconds
+                <<" detector="<<cell<<" surviving="<<counts[cell]<<" endpoint_only="<<endpointOnly[cell]
+                <<" expected="<<expected<<" bernstein_bound="<<bound<<'\n';
+            Require(std::abs(counts[cell]-expected)<=bound,"surviving pulse cell disagrees with the absorbed Green function");
+            Require(std::abs(endpointOnly[cell]-expected)>bound,
+                "negative control that missed hidden hits did not leave the acceptance interval");
+          }
+        }
   });
   run("SINT24",[&] {
     Mfp mfp;ZeroRandom random;

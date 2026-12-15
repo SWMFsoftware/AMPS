@@ -1,0 +1,61 @@
+{
+  "schema": "bastille-moving-shock-design-v1",
+  "status": "proposed for review before any moving-source particle calculation",
+  "nominal_shared_with_P3": {
+    "initial_event_inventory": 0,
+    "injection": "fraction of upstream protons swept by the connected regular fast shock",
+    "seed_kinetic_MeV": 0.1,
+    "trial_seed_fraction": 1e-6,
+    "yield_calibration": "D2 primary P3 only, one common scale",
+    "layer": "time-dependent matched tube with two-way return",
+    "bohm_factors_upstream_downstream": [1, 1],
+    "accelerator_kappa_perp_over_parallel": 1,
+    "confinement_normal_m": 1e8,
+    "transition_normal_m": 1e8,
+    "transition": "smoothstep in log diffusion",
+    "exterior": "prescribed Parker transport",
+    "lambda_reference_AU": 0.06892,
+    "reference_proton_kinetic_MeV": 0.4834,
+    "lambda_radius_exponent": 1,
+    "lambda_momentum_exponent": "1/3",
+    "smooth_adiabatic_work": true,
+    "wave_feedback": false,
+    "scattering_center_drift": false,
+    "downstream": "jump-tangent radial area and mass continuity, pilot section 4.2, subject to independent qualification"
+  },
+  "pilot_background_only": {
+    "input": "conditional.event",
+    "input_sha256": "b773ad5a1804b0ee67f5eec326353a20eeeed66159ad742e196fa478833b1f31",
+    "vary_one_at_a_time": {
+      "field_multiplier": [0.6, 0.8, 1.2],
+      "electron_and_proton_density_multiplier": [0.8, 1.2],
+      "early_height_angle_from_sky_plane_deg": [30]
+    }
+  },
+  "pilot_transport_controls_one_at_a_time": {
+    "front": "constant speed between endpoints",
+    "smooth_adiabatic_work": false,
+    "trial_seed_fraction": 5e-7,
+    "seed_kinetic_MeV": [0.3, 1],
+    "confinement_normal_m_at_fixed_transition_width": [5e7, 2e8],
+    "transition_normal_m_at_fixed_confinement": [5e7, 2e8],
+    "bohm_factors_upstream_downstream": [3, 3],
+    "lambda_radius_exponent": 0,
+    "downstream": "constant-area continuation"
+  },
+  "comparison": {
+    "pilot_controls_and_sensitivities": "model only",
+    "pilot_nominal_overlay": "requires locked P3 input selection and comparison contract",
+    "P3_event_inputs": "separate unique reconstruction under Sun-to-1-AU sections 4 and 6 or SKIP",
+    "D3_deciding_case": "independently admitted primary P3 only",
+    "D3_hours_UTC": ["2000-07-14T16:00:00Z", "2000-07-15T13:00:00Z"],
+    "D3_simultaneous_coordinates": 7,
+    "D3_confidence": 0.95,
+    "D3_log_margin": "ln(2)",
+    "upstream_exposure_stop_utc_inclusive": {
+      "ACE": "2000-07-15T14:16:19Z",
+      "SOHO": "2000-07-15T14:17:36Z",
+      "GOES_8_proxy": "2000-07-15T14:37:00Z"
+    }
+  }
+}

@@ -36,6 +36,18 @@ the same HSTOF-calibrated source with GOES-8 EPS and ACE/SIS proton fluxes.
 GOES-8 HEPAD finite bands provide high-energy context. The extrapolated
 source substantially underpredicts the GOES and ACE peaks. [Run and data provenance](BASTILLE_PARKER_PILOT.md#radiation-energy-extension-and-goes-8ace-comparison)
 
+The [Bastille Day moving-shock implementation record](BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md)
+documents the regular fast-shock solver, the advected-line replay and the
+conditional full-domain transport pilot. The pilot compares full-depth
+and shortened downstream domains with outflow and absorbing boundaries.
+Its exploratory GOES-8 and ACE comparisons average the model over
+complete UTC hours and preserve missing instrument data.
+The [revision 3 fixture](bastille_moving_shock/pilot_design_v1_review3.json)
+pins the pilot inputs. The registered long routine exercises the shared
+transport kernels, the regular front, material-line geometry and archive
+preparation. Native particle exchange and event validation still require
+separate qualification.
+
 ## Measured-tube Solar Orbiter foreshock case
 
 The [qualification fixture](solar_orbiter_20220831_qualification_fixture.json)
