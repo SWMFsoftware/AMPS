@@ -6935,7 +6935,7 @@ Run=
 >>>@echo "test_Sphere-drag-two-species_run..." >> test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff
 >>>@echo Test test_Sphere-drag-two-species has started: `date`
 >>>@# The single-species sphere test with two species, N2 and O (input/test/sphere-drag-two-species.conf, masses from
->>>@# input/test/nrlmsis-species.input), for the per-species force record (WP1 changes 1b and 1c of
+>>>@# the NRLMSIS entries in input/species.input), for the per-species force record (WP1 changes 1b and 1c of
 >>>@# studies/spacecraft_drag/CAMPAIGN_PLAN.md). The two cases of input/test/sphere-drag-two-species.in differ only in the
 >>>@# run seed. Each runs in its own directory; amps.log gets its output and run.status its exit status, which the
 >>>@# Check requires to be 0 (a failed case does not stop the other).
@@ -6952,7 +6952,7 @@ Check=
 >>>@# directory) has one line per criterion; any line but PASS/INFO is a failure. There are no regression references:
 >>>@# every criterion is an identity, a bound or a statistical comparison of the two runs.
 >>>-@python3 -B srcOrbiter/test/species_sum_check.py --runs $(TESTSphere-drag-two-speciesDIR) --in input/test/sphere-drag-two-species.in \
->>>--species-file input/test/nrlmsis-species.input $(foreach C,$(TESTSphere-drag-two-speciesOUTFILES),--case $(C)) \
+>>>--species-file input/species.input $(foreach C,$(TESTSphere-drag-two-speciesOUTFILES),--case $(C)) \
 >>>--report $(TESTSphere-drag-two-speciesDIR)/species-sum-check.report > $(TESTSphere-drag-two-speciesDIR)/species-sum-check.log 2>&1; \
 >>>if [ -f $(TESTSphere-drag-two-speciesDIR)/species-sum-check.report ]; then grep -v -e "^PASS" -e "^INFO" $(TESTSphere-drag-two-speciesDIR)/species-sum-check.report; \
 >>>else echo "the force records were not checked: see $(TESTSphere-drag-two-speciesDIR)/species-sum-check.log"; fi > test_Sphere-drag-two-species$(TESTSphere-drag-two-species-REF).diff

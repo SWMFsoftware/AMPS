@@ -12,10 +12,10 @@
   #begin upstream
     velocity_m_s = -3000, 0, 0
     temperature_k = 293
-    #begin species: N2
+    #begin species: N2_NRLMSIS
       number_density_m-3 = 1.0e21
     #end species
-    #begin species: O
+    #begin species: O_NRLMSIS
       number_density_m-3 = 1.0e21
     #end species
   #end upstream

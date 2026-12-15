@@ -313,4 +313,34 @@
   mass=170.6934*_AMU_
   charge=0
 
+! Neutral masses from NRLMSIS 2.1 msis_constants.F90 for runs driven by its species densities.
+! The expressions convert g/mol to kg per particle, retaining the NRLMSIS literals and order.
+#component=N2_NRLMSIS
+  mass=(28.0134)/(1.0E3*6.02214076E23)
+  charge=0
+
+#component=O2_NRLMSIS
+  mass=(31.9988)/(1.0E3*6.02214076E23)
+  charge=0
+
+#component=O_NRLMSIS
+  mass=(31.9988/2.0)/(1.0E3*6.02214076E23)
+  charge=0
+
+#component=HE_NRLMSIS
+  mass=(4.0)/(1.0E3*6.02214076E23)
+  charge=0
+
+#component=H_NRLMSIS
+  mass=(1.0)/(1.0E3*6.02214076E23)
+  charge=0
+
+#component=AR_NRLMSIS
+  mass=(39.948)/(1.0E3*6.02214076E23)
+  charge=0
+
+#component=N_NRLMSIS
+  mass=(28.0134/2.0)/(1.0E3*6.02214076E23)
+  charge=0
+
 #endspecies

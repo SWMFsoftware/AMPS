@@ -5,7 +5,7 @@
 Why a separate test
   The single-species test (input/test/sphere-drag-coefficient.in) has one species, so there the sum over the species
   is a sum of one term. This check reads the runs of the build of input/test/sphere-drag-two-species.conf (N2 and O,
-  masses from input/test/nrlmsis-species.input) and checks bookkeeping only: the drag of each species against an
+  NRLMSIS masses from input/species.input) and checks bookkeeping only: the drag of each species against an
   independent free-molecular reference is V5/V6 of the campaign plan's WP2, not this test.
   It is the nightly form of studies/spacecraft_drag/verification/wp1_species_sum_check.py, whose criteria it keeps;
   what that script hard-coded (species, masses, densities, seeds) is read here from the inputs.
@@ -40,7 +40,7 @@ cannot be read is a FAIL line (never a PASS).
 
 Usage (NumPy is needed by sphere_drag_check.py):
     python3 -B srcOrbiter/test/species_sum_check.py --runs RUNS --in input/test/sphere-drag-two-species.in \\
-        --species-file input/test/nrlmsis-species.input --case diffuse --case diffuse-seed7 --report REPORT
+        --species-file input/species.input --case diffuse --case diffuse-seed7 --report REPORT
 """
 
 import argparse
