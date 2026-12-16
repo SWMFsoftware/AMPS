@@ -20,6 +20,8 @@
                   "--output-dir", "{out}/run", "--only", "bastille-absorbing-accelerator",
                   "--only", "bastille-matched-plane", "--only", "bastille-regular-front",
                   "--only", "bastille-moving-tube",
+                  "--only", "bastille-beyond-1au",
+                  "--only", "bastille-beyond-1au-restart",
                   "--only", "bastille-material-line",
                   "--only", "bastille-event-preparation"],
       "env": {"MAKEFLAGS": "-j{jobs}"},

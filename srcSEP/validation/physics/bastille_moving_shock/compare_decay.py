@@ -212,7 +212,8 @@ def plot(models, rows, out, *, all_spectra=False):
                 plt.close(fig)
 
 
-def plot_spectra(model,spectra,hours,title):
+def plot_spectra(model,spectra,hours,title,*,comparison_models=(),
+                 model_label="1 AU hourly model mean", continuation=False):
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
@@ -230,6 +231,11 @@ def plot_spectra(model,spectra,hours,title):
         intensity = [j if j>0 else math.nan for _,_,j in bins]
         ax.step([bins[0][0]]+[b for _,b,_ in bins], intensity+[intensity[-1]],where="post",
                 color=model_color,lw=1.4)
+        for _,other,color,linestyle in comparison_models:
+            additional=[(a,b,j if j>0 else math.nan) for a,b,j in other[hour] if a<740 and b>.04]
+            ax.step([additional[0][0]]+[b for _,b,_ in additional],
+                    [j for _,_,j in additional]+[additional[-1][-1]],where="post",
+                    color=color,ls=linestyle,lw=1.2)
         if max(j for _,_,j in bins)<1e-10:
             ax.text(.97,.04,"Model below plotting range",ha="right",transform=ax.transAxes,fontsize=9)
         if hour>=CUT:
@@ -258,7 +264,9 @@ def plot_spectra(model,spectra,hours,title):
         ax.grid(alpha=.19)
     for ax in list(axes.flat)[len(hours):]:
         ax.set_visible(False)
-    legend = [Line2D([],[],color=model_color,label="1 AU hourly model mean")]
+    legend = [Line2D([],[],color=model_color,label=model_label)]
+    legend += [Line2D([],[],color=color,ls=linestyle,label=label)
+               for label,_,color,linestyle in comparison_models]
     legend += [Line2D([],[],color=color,marker=marker,ls="none",label=label)
                for key,(marker,color,label) in styles.items() if key in shown]
     fig.suptitle(title,fontsize=16,y=.973)
@@ -266,8 +274,10 @@ def plot_spectra(model,spectra,hours,title):
                ncol=4,frameon=False,fontsize=9)
     fig.text(.53,.08,"Proton kinetic energy [MeV]",ha="center")
     fig.text(.03,.46,"Differential intensity [cm⁻² s⁻¹ sr⁻¹ MeV⁻¹]",va="center",rotation=90)
+    phase = ("Blue marks post-passage hours in the analytic continuation. Tan marks the mixed hour."
+             if continuation else "Blue marks source-off hours and tan marks the transition hour.")
     fig.text(.53,.033,"Bars span energy bands. Hollow markers have <59 min of exposure. Wind 3DP uses native centers and medians.\n"
-                       "Blue marks source-off hours and tan marks the transition hour. The CSV retains lower fluxes.",
+                       +phase+" The CSV retains lower fluxes.",
              ha="center",fontsize=8.5)
     return fig
 

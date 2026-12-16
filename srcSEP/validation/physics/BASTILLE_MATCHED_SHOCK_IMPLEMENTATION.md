@@ -65,8 +65,11 @@ individual case ID or `--all`.
 | BDAY-P07 | Exact logarithmic-bin shift, dilution in a growing material cell and separately counted low-momentum exit | Number and relative smooth-work errors < 10⁻¹⁰ |
 | BDAY-P08 | Spatially varying diffusion resistance | Agreement with the manufactured finite-volume solution |
 | BDAY-P09 | Rezone a fixed volume | Exact constant state and conservative overlap |
-| BDAY-P10 | Fit the terminal absorbing flux for a moving downstream face | Relative terminal-flux error < 10⁻¹² and reject a zero resistance |
+| BDAY-P10 | Fit the terminal absorbing flux for a moving downstream face in both drift directions. Check empty-exterior admission with reverse drift. | Relative terminal-flux error < 10⁻¹², zero incoming SEPs and explicit rejection of a zero resistance |
 | BDAY-P11 | Split the seed energy and mark the first compression-driven crossing of a momentum face | Relative work and crossing errors < 10⁻¹² and no marked-particle contribution above the selected face |
+| BDAY-P12 | Transient shock spectrum after switching on injection, compared to the analytic inverse-Gaussian acceleration-time CDF for constant, equal scaled diffusivities | Refined absolute CDF error < 0.04 and < 80% of the coarse error |
+| BDAY-T03 | Matched cohorts beyond 1 AU compared with a direct combined solve, plus zero-compression propagation with a signed inner-cap drift | Cohort ledger relative error ≤ 10⁻⁸, superposition error ≤ 10⁻¹¹, zero post-passage seeds and shock work in the zero-compression arm |
+| BDAY-T04 | Restore the two accepted populations at a UTC hour boundary and finish the continuation on a separate invocation | Identical crossing state, step histories and observer and shock spectra against the uninterrupted run |
 
 SINT23 also exercises the production Parker increment and absorbing bridge
 on fixed detector cells for three drift signs. It compares against the
@@ -459,3 +462,203 @@ The replayed $>100$ MeV flux increased by about 49% across those hours.
 GOES-8 measured a decrease of about 81%. The corrected P3 comparison stays
 SKIP until the native handoff and independently supported event geometry
 and plasma history become available.
+
+## Active 48-hour continuation past 1 AU
+
+The [continuation proposal](BASTILLE_BEYOND_1AU_SHOCK_INJECTION_PROPOSAL.md)
+and [reviewed design](bastille_moving_shock/beyond_1au_design_v1_review3.json)
+specify the conditional engineering runs. The deterministic grid uses the
+original spherical PCHIP up to the 1 AU crossing, a Hermite bridge to the
+provisional NEAR ramp at 1.76 AU, and then the quadratic-drag bracket.
+Every front state uses the shared regular fast-shock jump. The old
+source-off driver remains a selectable control.
+
+The extended grid is initialized empty before injection begins. It samples
+the 1 AU observer as the shock sweeps across it. The downstream coordinate
+is radial, with tube volume per unit radius proportional to
+$r^2/(R^2 |B_{n,\rm shock}|)$. The local jump determines the near-shock
+direction and normal wind speed. Outside its prescribed supported patch,
+the conditional model transitions to the analytic Parker direction and
+radial wind. The remote scattering law is either Bohm or Parker. The
+absorbing-cap and cap-extension controls measure the dependence on the
+angularly averaged return path. An incoming wind at the inner cap carries
+zero external SEPs. These flows provide an explicitly conditional
+connection through the Wind sheath and cloud clock. Separate plasma,
+wavelength, path and instrument admission is required for event validation.
+
+The deterministic source is linear for prescribed coefficients. After
+crossing, the earlier cohort receives compression work with fresh injection
+disabled. The fresh cohort starts empty and receives the continued shock
+source. Their sum gives the active model. A zero-compression control
+retains the prescribed spatial transport and removes shock work. A direct
+combined solve in the smoke test checks this decomposition through the
+passage. For the engineering comparison the run exports the two cohort
+fluences at 1 AU, differential spectra of fresh particles at the shock,
+threshold time histories and signed reconstructed local fluxes. The
+outward advective and diffusive values in `cohorts.csv` are normal fluxes
+in protons m⁻² s⁻¹. The diffusive current is reconstructed at the nearest
+solver face. The observer itself does not absorb particles.
+
+Run the campaign and independent first-segment controls from the AMPS root.
+The runner builds the strict C++17 executable in an isolated output
+directory. These workers run complete deterministic histories and can
+execute in parallel.
+
+```sh
+pilot=srcSEP/validation/physics/bastille_moving_shock
+outputs=test_output/srcSEP
+archive=/data/vtenishe/sep_validation_data/bastille_day
+run=$(mktemp -d "$outputs/bastille-beyond-1au.XXXXXXXX")
+
+MAKEFLAGS=-j8 python3 -B "$pilot/run_beyond_1au.py" "$run/cases" --jobs 11
+python3 -B "$pilot/run_beyond_1au.py" "$run/first-segment" \
+  --executable "$run/cases/tube-pilot" --suite first-segment --jobs 3 \
+  --case broad-parker-time30 --case broad-parker-time15 --case broad-parker-momentum
+
+PYTHONPATH="/data/vtenishe/sep_validation_data/tools/python${PYTHONPATH:+:$PYTHONPATH}" \
+MPLCONFIGDIR="$run/mpl" /usr/bin/python3 -B "$pilot/compare_beyond_1au.py" \
+  "$run/cases" "$outputs/bastille-48h.dkZytiN0/observations/admitted/SHA256SUMS" \
+  4b7f1a74dffbaa66318b5af675cd53b3533dcdbfcb5203dba3ac96219925d2a3 "$run/comparison" \
+  --first-segment "$run/first-segment" \
+  --archived-prefix "$outputs/bastille-matched-pilot.UUoRYupU/matrix" \
+  --event-context "$archive/SHA256SUMS" \
+    85db7d2848e777bda9d7ea6cbb8efba2e04feb226ed386541485ee73e01a6f10 \
+  --particle-supplement "$outputs/bastille-48h-multi-observer.R3o4hFZo/context/SHA256SUMS" \
+    2bb9e06d19f56f1ae06d9168035d09efd8698ab12519a3100c624d8b9ee56b69 \
+  --additional-supplement "$archive/particle-spectra-wind-sampex-goes10-v1/SHA256SUMS" \
+    0f4c8f3ae6ea4ffb886c9e7403822e5b202945ec303fb6f966dcc7acdc4e96cb
+```
+
+The output contains integral intensities, selected and all-hour spectra,
+fresh-tail panels for the first segment, and paired model values in
+`comparison.csv`. The comparison receipt includes the cutoff-specific
+engineering contrasts, radial boundary and resolution sensitivities, archive
+hashes, and the conditional event status. The model uses the frozen trial
+seed fraction throughout.
+
+For a host with short execution windows, the refined case can run as
+separate invocations with a checkpoint at each complete UTC hour boundary.
+Keep the same executable, event deck and transport settings for all parts.
+The restart contains both populations and exact grid and momentum faces.
+The segment receipt pins the incoming and outgoing state. Each boundary
+falls after the full hourly sampling interval has been written, which
+gives the restored step an empty hourly accumulator.
+
+```sh
+binary="$run/cases/tube-pilot"
+python3 -B "$pilot/run_beyond_segments.py" run "$run/refined-a" \
+  --executable "$binary" --end 2000-07-16T04:00:00Z
+python3 -B "$pilot/run_beyond_segments.py" run "$run/refined-b" \
+  --executable "$binary" --start 2000-07-16T04:00:00Z \
+  --end 2000-07-16T22:00:00Z --previous "$run/refined-a"
+python3 -B "$pilot/run_beyond_segments.py" run "$run/refined-c" \
+  --executable "$binary" --start 2000-07-16T22:00:00Z --previous "$run/refined-b"
+python3 -B "$pilot/run_beyond_segments.py" assemble "$run/refined-complete" \
+  "$run/refined-a" "$run/refined-b" "$run/refined-c"
+```
+
+The assembler verifies matching inputs and checkpoint digests, joins the
+accepted CSV rows, and checks the combined number and energy ledgers.
+
+### Origin of the post-passage intensity rise
+
+The prominent modeled rebound belongs to the prescribed **broad upstream confinement and remote Parker diffusion** case. The plotted diffusion ratio of 1 specifies the local tensor at the accelerator. A second choice widens the upstream Bohm-scattering layer from $10^8$ m at 1 AU to $0.10R$ at 1.10 AU. The shock covers this interval in about 3.2 h, giving a 165-fold increase in confinement width. The nominal front coasts at approximately 1,295 km/s during the rebound. In the refined run, compression decreases from 3.641 at passage to 3.628 at +12 h, and the seed rate falls from $3.39\times10^{14}$ to $3.13\times10^{14}$ protons per second per weber. The wider layer allows more particles to remain close enough for repeated shock acceleration. The gross rate of upward momentum crossings through 10 MeV rises from $1.67\times10^{12}$ to $3.15\times10^{13}$ protons per second per weber at +3.63 h. This counts passages through the energy threshold and can include reaccelerated particles. [Frozen confinement prescription](BASTILLE_BEYOND_1AU_SHOCK_INJECTION_PROPOSAL.md#confinement-and-reachability-beyond-1-au)
+
+The observer stays at 1 AU. Its bin-integrated isotropic intensity is $v n_{\rm bin}/(4\pi)$ per unit area, time and solid angle. On the nominal grid, the broad and fixed-width Parker runs have identical histories for all 1,647 pre-passage steps and identical front and seed rates thereafter. The table compares hourly intensities above 10 MeV in pfu. All times are UTC in July 2000.
+
+| Case | 15 July 15–16 h | 16 July 03–04 h | 17 July 13–14 h |
+|---|---:|---:|---:|
+| Broad upstream, Parker downstream | 1.813 | 21.592 | 5.634 |
+| Fixed upstream width, Parker downstream | 1.600 | 0.482 | 0.041 |
+| Broad upstream, Bohm downstream | 1.409 | 0.784 | 0.019 |
+| Broad upstream, Parker downstream, seeds and shock work off after passage | 1.589 | 0.574 | 0.036 |
+| Broad upstream, Parker downstream, refined grid | 1.545 | 20.839 | 5.254 |
+| GOES-8 EPS | 13,333 | 432.6 | 73.13 |
+
+The refined result first falls from 6.15 pfu at passage to 1.36 pfu at +36 min. At the later hourly peak the solver attributes 13.02 pfu to seeds injected after passage and 7.82 pfu to particles present at passage. Continued compression acts on both populations. The independent hourly recount recovers the plotted spectrum integrals. The after-passage peak depends on both the assumed confinement and the downstream transport to the observer. Its time falls in the nominal Wind cloud interval, where spacecraft connection to the accelerator remains unestablished. The fixed-width control demonstrates sensitivity to that assumption. Choosing an event-specific width requires independent wave and plasma evidence. [Diagnostic figure](../../../test_output/srcSEP/bastille-beyond-1au-campaign/rebound-audit/source-and-observer.png) · [Hourly model controls and observations](../../../test_output/srcSEP/bastille-beyond-1au-campaign/rebound-audit/hourly.csv)
+
+## Post-passage prescribed resonant scattering pilot
+
+The first implementation of the [post-passage revision](BASTILLE_POST_PASSAGE_MODEL_REVISION_PROPOSAL.md)
+runs the conservative full-history tube solver and compares the results
+with archival intensities and differential spectra. The
+[frozen pilot design](bastille_moving_shock/post_passage_pilot_v1.json)
+defines a conditional transfer of the Bamert et al. near-1 AU fit. The
+common pre-passage histories use the historical fixed upstream width
+within each downstream closure. At the 14:37 UTC model passage, the
+resonant cases replace that near-shock law with an energy-dependent
+coefficient. The transfer keeps the analytic front and open tube,
+original seed spectrum and efficiency, and either the Bohm or Parker
+downstream closure. The shock continues to accelerate particles with
+the accepted local jump after passage. [Bamert et al. (2008), Eqs. 3 and 6](https://doi.org/10.1086/529491)
+
+The coefficient uses the inherited ambient mean free path and the
+ratio of the quasi-linear pitch integrals with and without the
+published magnetic-power excess. It restricts that excess to
+(0.5\le k/k_{1\;\mathrm{MeV}}\le2) and assumes the ambient continuation
+outside the band. The pitch integral is evaluated in
+(y=|\mu|^{1/3}) to remove the endpoint singularity of the
+(k^{-5/3}) ambient model. The fit is transferred at fixed normalized
+wave number and local distance along the field. The latter is
+approximated by the normal distance divided by the shock's local
+field-normal cosine. In the Bohm/Parker controls, the original
+coefficient and geometry are used. An independent integration in
+pitch, the no-resonance limit, monotonic approach to ambient and
+out-of-range refusal are checked by `BDAY-T05`. This is a prescribed
+slab estimate with a historical normalization and a conditional
+radial transfer. It represents neither time-dependent wave generation
+nor the frequency response of a specific instrument.
+
+Seven full histories run from 14 July 10:45:48 to 17 July 14:37 UTC.
+The nominal time step is at most 60 s and the momentum grid uses
+64 bins per decade before adding detector thresholds. A separate
+refinement doubles local space and momentum resolution and halves
+the time step through the last sheath hour. Each history uses one
+process. Seven full histories run concurrently. All passed their
+number, energy and cohort checks, with maximum relative total-ledger
+residual (6.7\times10^{-12}). The historical thin/Parker, thin/Bohm
+and broad/Parker outputs reproduce all five archived model files.
+The resonant and fixed-width arms share byte-identical histories
+and crossing particle states within each downstream closure.
+
+| 15 July 18–19 divided by 15–16 UTC | Above 10 MeV | Above 30 MeV | Above 100 MeV |
+|---|---:|---:|---:|
+| GOES-8 EPS | 0.496 | 0.406 | 0.423 |
+| Fixed-width upstream, Parker downstream | 0.696 | 0.717 | 0.578 |
+| Resonant upstream, Parker downstream | 0.646 | 0.626 | 0.430 |
+| Resonant upstream, Parker downstream, refined | 0.626 | 0.611 | 0.403 |
+| Resonant upstream, Bohm downstream | 0.753 | 0.734 | 0.673 |
+| Broad upstream, Parker downstream | 5.391 | 9.765 | 3.775 |
+
+The resonant/Parker pilot declines in all three channels. Its >10 MeV
+first-hour intensity is 1.57 pfu against 13,333 pfu in GOES-8, a factor
+of approximately 8,500. Its log hardness change is −0.031 against
+−0.202 measured. The >100 MeV time ratio looks close for one closure,
+but changing the radial caps moves that log ratio by 0.17 and changing
+downstream scattering changes it further. The 0.1 MeV seed resonates
+above the finite enhancement band in the magnetostatic approximation.
+Consequently this prescribed band gives those new seeds only ambient
+upstream scattering at injection. The new tagged population makes
+no resolved contribution above 10 MeV in the nominal sheath hours.
+The near coincidence of the full curve and the zero-shock-work control
+also diagnoses how much of the early decline can be reproduced by
+the inherited population. These results apply to this specific band,
+seed and transport closure.
+
+The Wind 3 s fields, Wind 3DP ion moments and ACE 272 eV pitch-angle
+files now reach the late comparison windows. The quicklook reports
+finite measurements in each of the 47 hours from 15 July 16:00 to
+17 July 15:00 UTC. Timestamp coverage alone cannot establish the sampled
+plasma regime, directional reliability or a connected Sun-to-shock path.
+The pilot keeps the published Wind boundaries as labels. The native
+handoff, independently reconstructed sheath and magnetic connectivity,
+GOES response uncertainty, independent seed history, and moving
+live/passive Track A and B histories remain required for event admission.
+Formal validation remains **SKIP**.
+
+[Absolute integral intensities and hardness](../../../test_output/srcSEP/bastille-post-passage-pilot-v1/figures/post-passage-intensity.pdf) ·
+[Nominal sheath spectra](../../../test_output/srcSEP/bastille-post-passage-pilot-v1/figures/post-passage-spectra-sheath.pdf) ·
+[All complete hourly spectra](../../../test_output/srcSEP/bastille-post-passage-pilot-v1/figures/post-passage-spectra-all-hours.pdf) ·
+[Shock and cohort diagnostics](../../../test_output/srcSEP/bastille-post-passage-pilot-v1/figures/post-passage-cohorts.pdf) ·
+[Downstream field, plasma and pitch angles](../../../test_output/srcSEP/bastille-post-passage-pilot-v1/downstream-inputs/downstream-context.pdf) ·
+[Run evidence and reproduction commands](../../../test_output/srcSEP/bastille-post-passage-pilot-v1/README.md)

@@ -143,7 +143,7 @@ bool ValidMetric(const ShockTubeMetric& m, std::size_t cells) {
       std::all_of(m.endVolumeM3.begin(),m.endVolumeM3.end(),Positive) &&
       std::all_of(m.faceAreaM2.begin(),m.faceAreaM2.end(),Positive) &&
       std::all_of(m.faceRelativeVelocityMPerS.begin(),m.faceRelativeVelocityMPerS.end(),finite) &&
-      m.faceRelativeVelocityMPerS.back() >= 0 &&
+      (m.faceRelativeVelocityMPerS.back() >= 0 || m.emptyDownstreamInflow) &&
       std::all_of(m.smoothDivergencePerS.begin(),m.smoothDivergencePerS.end(),finite);
 }
 
@@ -330,7 +330,7 @@ Update Advance(const PlanarShockGrid& grid, const PlanarShockStep& step,
     };
     flux[0] = faceFlux(0,step.u1MPerS,resistance(0,x.front(),centers[0],bohmUp));
     flux[nx] = {metric ? static_cast<long double>(metric->faceAreaM2.back())*
-                        metric->faceRelativeVelocityMPerS.back() : step.u2MPerS,0};
+                        std::max(0.,metric->faceRelativeVelocityMPerS.back()) : step.u2MPerS,0};
     if (metric && !metric->absorbingEndResistanceSPerM.empty()) {
       // The exterior density is prescribed zero, so only the fitted
       // outward coefficient enters the last row and the terminal ledger.

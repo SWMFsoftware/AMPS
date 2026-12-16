@@ -6,6 +6,7 @@
 #include "shock_front/provider.h"
 #include "sep_coronal_cme/constants.h"
 #include "sep_coronal_cme/matched_shock_transport.h"
+#include "post_passage_scattering.h"
 
 #include <algorithm>
 #include <array>
@@ -58,12 +59,22 @@ double Energy(double p) {
 }
 double Speed(double p) { return p*light*light/std::hypot(p*light,rest); }
 
+struct Continuation {
+  double crossing=0, anchor=0, anchorRadius=0, gamma=0, wind=0;
+  double outer=0, inner=0, postRatio=1;
+  bool broad=false, parker=false, zeroWork=false, audit=false;
+  bool resonant=false;
+  double segmentStart=0, segmentEnd=0;
+  explicit operator bool() const { return crossing>0; }
+};
+
 struct Options {
   double depthFraction, dt, stop, seedFraction, seedMeV;
   double depthAtAu, radialError, confinement, transition, ratio;
   double xi1, xi2, mfpAu, pivotMeV, passiveSeconds;
   int binsPerDecade, refinement;
   bool absorbing, cooling, firstCrossings;
+  Continuation continuation;
 };
 
 struct Front {
@@ -83,7 +94,27 @@ class Pilot {
  public:
   Pilot(std::shared_ptr<SF::Provider> provider, Options opts)
       : provider_(std::move(provider)), o_(opts) {
-    Check(o_.dt>0 && o_.dt<=60 && o_.stop>0 && o_.stop<=provider_->Event().ambient.support.endS
+    const auto& c=o_.continuation;
+    if (c) {
+      // Extend only the analytic ambient support. The original PCHIP and
+      // its endpoint slope are the authoritative pre-passage trajectory.
+      auto configuration=provider_->Event().ambient;
+      Check(c.crossing==configuration.support.endS &&
+            c.anchor>c.crossing && c.anchorRadius>au && c.gamma>=0 && c.wind>0 &&
+            c.outer>c.anchorRadius && c.inner>0 && c.inner<au &&
+            c.outer<configuration.support.coverageRadiusM && c.postRatio>=0 &&
+            o_.stop>c.crossing && !o_.passiveSeconds && !o_.firstCrossings,
+            "invalid connected continuation settings");
+      const auto utcHour=[](double t){return std::fmod(t-852.,3600.)==0.;};
+      Check((c.segmentStart==0 || (c.segmentStart>c.crossing && utcHour(c.segmentStart))) &&
+            (c.segmentEnd==0 || (c.segmentEnd>std::max(c.crossing,c.segmentStart) &&
+                                c.segmentEnd<o_.stop && utcHour(c.segmentEnd))) &&
+            c.segmentStart<o_.stop,"continuation restart requires complete UTC-hour cuts");
+      configuration.support.endS=o_.stop;
+      ambient_=Checked(SEP::CoronaSwcme::AmbientModel::Create(configuration));
+    }
+    Check(o_.dt>0 && o_.dt<=60 && o_.stop>0 &&
+          (c || o_.stop<=provider_->Event().ambient.support.endS)
           && o_.passiveSeconds>=0 && std::isfinite(o_.stop+o_.passiveSeconds)
           && (o_.depthFraction==.25 || o_.depthFraction==.5 || o_.depthFraction==1)
           && o_.seedFraction>=0 && o_.seedFraction<=1 && o_.seedMeV>0
@@ -105,6 +136,7 @@ class Pilot {
       energy_.push_back(Energy(p));
       speed_.push_back(Speed(p));
     }
+    if (c.resonant) scattering_.Build(Momentum(1.), pc_);
     const double birthEnergy=o_.seedMeV*eMeV;
     const auto upper=std::upper_bound(energy_.begin(),energy_.end(),birthEnergy);
     Check(upper!=energy_.begin() && upper!=energy_.end(),"seed energy outside mesh centres");
@@ -112,7 +144,9 @@ class Pilot {
     seedSplit_=(birthEnergy-energy_[seedBin_])/(energy_[seedBin_+1]-energy_[seedBin_]);
   }
 
-  void Run(std::ostream& history, std::ostream& spectra, std::ostream* hourly) const {
+  void Run(std::ostream& history, std::ostream& spectra, std::ostream* hourly,
+           std::ostream* cohorts, std::ostream* cohortSpectra,std::ostream* crossing,
+           const std::string& directory) const {
     history << std::setprecision(17)
             << "start_s,stop_s,active,R_m,Vn_m_s,u1_m_s,u2_m_s,n1_m3,compression,X_m,"
                "seed_per_s_per_Wb,seeds,upstream_loss,downstream_loss,momentum_loss,seed_J,shock_J,"
@@ -130,15 +164,41 @@ class Pilot {
               << "start_s,stop_s,T_low_MeV,T_high_MeV,j_per_cm2_s_sr_MeV\n";
     std::vector<double> hourlyFluence(pc_.size());
     std::vector<double> state;
+    std::vector<double> earlier, fresh;
+    std::vector<double> earlierFluence(pc_.size()), freshFluence(pc_.size());
+    std::vector<double> shockFluence(pc_.size());
+    if (cohorts) {
+      *cohorts<<std::setprecision(17)
+          <<"start_s,stop_s,earlier_shock_J,fresh_shock_J,fresh_seeds,"
+            "earlier_number_residual,fresh_number_residual,earlier_energy_residual,"
+            "fresh_energy_residual,superposition_relative";
+      for (int threshold : {10,30,100})
+        *cohorts<<",earlier_gt_"<<threshold<<",fresh_gt_"<<threshold
+                <<",fresh_shock_gt_"<<threshold<<",fresh_advective_out_gt_"<<threshold
+                <<",fresh_diffusive_out_gt_"<<threshold;
+      *cohorts<<'\n';
+      *cohortSpectra<<std::setprecision(17)
+          <<"start_s,stop_s,T_low_MeV,T_high_MeV,earlier_j,fresh_j,fresh_shock_j\n";
+    }
     std::array<std::vector<double>,3> unmarked;
     // Locate first physically active slice without a seed or an artificial
     // compressive step on the subfast side. A bisection using the Mach readback
     // excludes any unresolved numerical jump instead of interpolating r.
+    const auto& c=o_.continuation;
+    const double segmentEnd=c.segmentEnd>0?c.segmentEnd:o_.stop;
     double nextSpectrum=852; // 14 July 11:00 UTC, relative to 10:45:48.
-    for (double cut=0; cut<o_.stop; ) {
+    if (c.segmentStart>0) {
+      Restore(directory+"restart-in.txt",c.segmentStart,earlier,fresh);
+      state.resize(earlier.size());
+      for (std::size_t i=0;i<state.size();++i) state[i]=earlier[i]+fresh[i];
+      nextSpectrum=c.segmentStart+3600.;
+    }
+    for (double cut=c.segmentStart; cut<segmentEnd; ) {
       // Momentary spectra on UTC hour edges. For hourly intensities the
       // postprocessor integrates the per-step values over native exposures.
-      const double end=std::min({cut+o_.dt,o_.stop,nextSpectrum});
+      const double join=o_.continuation && cut<o_.continuation.crossing
+          ? o_.continuation.crossing : o_.stop;
+      const double end=std::min({cut+o_.dt,segmentEnd,nextSpectrum,join});
       const bool endOfHour=end==nextSpectrum;
       if (endOfHour) nextSpectrum+=3600.;
       double begin=cut;
@@ -158,7 +218,8 @@ class Pilot {
       }
       if (!(begin<end)) continue;
       const Front f0=At(begin), f1=At(end), f=At((begin+end)/2);
-      Check(f0.active && f1.active && f.active,"occupied domain needs supported shock continuation");
+      Check(o_.continuation || (f0.active && f1.active && f.active),
+            "occupied domain needs supported shock continuation");
       const Shape s0=Grid(f0), s1=Grid(f1), sm=Grid(f);
       const auto nx=sm.volume.size();
       if (!occupied) state.assign(nx*pc_.size(),0.);
@@ -167,14 +228,54 @@ class Pilot {
       step.durationS=end-begin;
       step.u1MPerS=f.u1;
       step.u2MPerS=f.u2;
-      step.precursorM=o_.confinement;
+      step.precursorM=Confinement(f);
       step.transitionM=o_.transition;
-      step.seedProtonsPerS=o_.seedFraction*f.np*f.u1/f.bn;
+      step.seedProtonsPerS=f.active?o_.seedFraction*f.np*f.u1/f.bn:0.;
       step.seedBin=seedBin_;
       step.upperSeedFraction=seedSplit_;
       auto metric=Metric(f0,f,f1,s0,sm,s1,begin,end);
-      const auto accepted=Checked(CME::AdvanceTubeShock(grid,step,metric,state));
-      state=std::move(accepted.numberPerM3);
+      CME::TubeShockUpdate accepted;
+      const bool after=o_.continuation && begin>=o_.continuation.crossing;
+      if (after) {
+        if (earlier.empty()) {
+          earlier=state;
+          fresh.assign(state.size(),0.);
+          WriteCrossing(*crossing,begin,s0,earlier);
+        }
+        // The shared prescribed operator is linear. Starting both cohorts
+        // from the exact accepted crossing state gives the no-new-seed arm
+        // and the added population without subtracting large outputs.
+        auto noSeeds=step;
+        noSeeds.seedProtonsPerS=0.;
+        if (o_.continuation.zeroWork) {
+          step=noSeeds;
+          step.u2MPerS=step.u1MPerS;
+          noSeeds=step;
+        }
+        auto oldUpdate=Checked(CME::AdvanceTubeShock(grid,noSeeds,metric,earlier));
+        auto newUpdate=Checked(CME::AdvanceTubeShock(grid,step,metric,fresh));
+        double superposition=0.;
+        if (o_.continuation.audit) {
+          const auto direct=Checked(CME::AdvanceTubeShock(grid,step,metric,state));
+          long double error=0, scale=0;
+          for (std::size_t i=0;i<state.size();++i) {
+            error+=std::abs(direct.numberPerM3[i]-oldUpdate.numberPerM3[i]-newUpdate.numberPerM3[i]);
+            scale+=direct.numberPerM3[i];
+          }
+          superposition=static_cast<double>(error/scale);
+          Check(superposition<=1.e-11,"cohort superposition disagrees with direct combined solve");
+        }
+        earlier=std::move(oldUpdate.numberPerM3);
+        fresh=std::move(newUpdate.numberPerM3);
+        for (std::size_t i=0;i<state.size();++i) state[i]=earlier[i]+fresh[i];
+        accepted=Combine(oldUpdate,newUpdate);
+        WriteCohorts(*cohorts,begin,end,f1,s1,metric,oldUpdate.balance,newUpdate.balance,
+                     earlier,fresh,superposition,earlierFluence,freshFluence,shockFluence);
+      } else {
+        accepted=Checked(CME::AdvanceTubeShock(grid,step,metric,state));
+        state=std::move(accepted.numberPerM3);
+        if (cohorts) AccumulateEarlier(f1,s1,state,end-begin,earlierFluence);
+      }
       std::array<double,3> first{};
       if (o_.firstCrossings) {
         // Copies each represent particles that have never crossed the
@@ -192,13 +293,196 @@ class Pilot {
         }
       }
       Write(history,spectra,end,begin,f,f1,s1,accepted,state,first,hourlyFluence);
-      if (endOfHour) WriteHour(hourly,end,hourlyFluence);
+      if (endOfHour) {
+        WriteHour(hourly,end,hourlyFluence);
+        if (cohortSpectra) WriteCohortHour(*cohortSpectra,end,earlierFluence,freshFluence,shockFluence);
+      }
     }
+    if (c.segmentEnd>0) SaveRestart(directory+"restart-out.txt",segmentEnd,earlier,fresh);
     if (o_.passiveSeconds>0)
       RunPassive(history,spectra,hourly,nextSpectrum,hourlyFluence,state);
   }
 
  private:
+  void SaveRestart(const std::string& file,double elapsed,const std::vector<double>& earlier,
+                   const std::vector<double>& fresh) const {
+    // Checkpoints occur only after the accepted step and UTC-hour output.
+    // No partial-hour accumulator survives a segment boundary. Store the
+    // two conserved cohort densities separately, with round-trip decimal
+    // precision, along with the exact grid geometry and momentum faces.
+    const auto grid=Grid(At(elapsed));
+    std::ofstream out(file);
+    out<<std::setprecision(17)<<"bastille-continuation-v1 "<<elapsed<<' '
+       <<grid.faces.size()<<' '<<momentum_.size()<<' '<<earlier.size()<<'\n';
+    for (const auto* array : {&grid.faces,&grid.volume,&momentum_,&earlier,&fresh}) {
+      for (double x : *array) out<<x<<' ';
+      out<<'\n';
+    }
+    out.flush();
+    Check(static_cast<bool>(out),"cannot write continuation restart");
+  }
+
+  void Restore(const std::string& file,double elapsed,std::vector<double>& earlier,
+               std::vector<double>& fresh) const {
+    std::ifstream in(file);
+    const auto grid=Grid(At(elapsed));
+    std::string version,trailing;
+    double storedEpoch=0.;
+    std::size_t faces=0,momenta=0,count=0;
+    Check(static_cast<bool>(in>>version>>storedEpoch>>faces>>momenta>>count) &&
+          version=="bastille-continuation-v1" && storedEpoch==elapsed &&
+          faces==grid.faces.size() && momenta==momentum_.size() &&
+          count==grid.volume.size()*pc_.size(),"restart epoch or dimensions disagree with the model");
+    for (const auto* array : {&grid.faces,&grid.volume,&momentum_}) {
+      for (double x : *array) {
+        double value=0.;
+        Check(static_cast<bool>(in>>value) && value==x,"restart geometry or momentum faces changed");
+      }
+    }
+    for (auto* array : {&earlier,&fresh}) {
+      array->resize(count);
+      for (auto& x : *array)
+        Check(static_cast<bool>(in>>x) && std::isfinite(x) && x>=0.,"invalid restart cohort density");
+    }
+    Check(!(in>>trailing),"unexpected restart operands");
+  }
+
+  void WriteCrossing(std::ostream& output,double elapsed,const Shape& grid,
+                     const std::vector<double>& earlier) const {
+    // Save the accepted state before applying a post-passage seed or
+    // compression step. Spatial indices refer to this exact ALE grid;
+    // volume times density reconstructs the number per magnetic weber.
+    // The immutable inputs and cumulative boundary receipts are stored
+    // alongside this file in the run directory.
+    output<<std::setprecision(17)
+          <<"elapsed_s,cell,x_min_m,x_max_m,volume_m3_per_Wb,p_min_kg_m_s,p_max_kg_m_s,"
+            "center_kinetic_J,earlier_per_m3,fresh_per_m3\n";
+    const auto nx=grid.volume.size();
+    for (std::size_t j=0;j<pc_.size();++j)
+      for (std::size_t i=0;i<nx;++i)
+        output<<elapsed<<','<<i<<','<<grid.faces[i]<<','<<grid.faces[i+1]<<','<<grid.volume[i]
+              <<','<<momentum_[j]<<','<<momentum_[j+1]<<','<<energy_[j]<<','<<earlier[j*nx+i]<<",0\n";
+    output.flush();
+    Check(static_cast<bool>(output),"cannot retain the accepted crossing state");
+  }
+
+  static double Blend(double x) {
+    x=std::clamp(x,0.,1.);
+    return x*x*(3-2*x);
+  }
+
+  double Confinement(const Front& f) const {
+    if (!o_.continuation.broad) return o_.confinement;
+    return o_.confinement+(.1*f.radius-o_.confinement)*Blend((f.radius/au-1.)/.1);
+  }
+
+  std::pair<double,double> ContinuationFront(double t) const {
+    const auto& c=o_.continuation;
+    const auto origin=Checked(provider_->Trajectory(c.crossing));
+    const double interval=c.anchor-c.crossing;
+    const double secant=(c.anchorRadius-au)/interval;
+    if (t>=c.anchor) {
+      const auto drag=Checked(SF::EvaluateQuadraticDrag(t,c.anchor,c.anchorRadius,secant,c.wind,c.gamma));
+      return {drag.apexRadiusM,drag.apexSpeedMPerS};
+    }
+    // The Hermite bridge preserves the original terminal speed. Its only
+    // nonlinear term is the difference from the NEAR secant at the join.
+    const double x=(t-c.crossing)/interval, delta=origin.apexSpeedMPerS-secant;
+    return {au+secant*(t-c.crossing)+interval*delta*x*(1-x)*(1-x),
+            secant+delta*(1-x)*(1-3*x)};
+  }
+
+  auto AmbientAt(double radius,double t) const {
+    return Checked((ambient_?*ambient_:provider_->Ambient()).Evaluate({radius,0,0},t));
+  }
+
+  static CME::TubeShockUpdate Combine(const CME::TubeShockUpdate& oldUpdate,
+                                      const CME::TubeShockUpdate& newUpdate) {
+    CME::TubeShockUpdate result;
+    auto& b=result.balance;
+    const auto& old=oldUpdate.balance;
+    const auto& fresh=newUpdate.balance;
+    // Add physical operands. Residuals are diagnostic maxima, not work.
+    for (auto field : {&CME::PlanarShockBalance::seeds,&CME::PlanarShockBalance::upstreamExit,
+         &CME::PlanarShockBalance::downstreamExit,&CME::PlanarShockBalance::momentumExit,
+         &CME::PlanarShockBalance::seedEnergyJ,&CME::PlanarShockBalance::shockWorkJ,
+         &CME::PlanarShockBalance::upstreamEnergyJ,&CME::PlanarShockBalance::downstreamEnergyJ,
+         &CME::PlanarShockBalance::momentumExitEnergyJ,&CME::PlanarShockBalance::smoothWorkJ,
+         &CME::PlanarShockBalance::smoothLowerExit,&CME::PlanarShockBalance::smoothUpperExit,
+         &CME::PlanarShockBalance::smoothExitEnergyJ})
+      b.*field=old.*field+fresh.*field;
+    b.numberBalanceRelative=std::max(old.numberBalanceRelative,fresh.numberBalanceRelative);
+    b.energyBalanceRelative=std::max(old.energyBalanceRelative,fresh.energyBalanceRelative);
+    result.shockUpwardNumber=oldUpdate.shockUpwardNumber;
+    for (std::size_t i=0;i<result.shockUpwardNumber.size();++i)
+      result.shockUpwardNumber[i]+=newUpdate.shockUpwardNumber[i];
+    return result;
+  }
+
+  std::size_t Cell(const Shape& s,double x) const {
+    const auto it=std::upper_bound(s.faces.begin(),s.faces.end(),x);
+    Check(it!=s.faces.begin() && it!=s.faces.end(),"observer outside grid support");
+    return static_cast<std::size_t>(it-s.faces.begin()-1);
+  }
+
+  double BinIntensity(std::size_t j,double density) const {
+    return 1.e-4*speed_[j]*density/(4*K::kPi);
+  }
+
+  void AccumulateEarlier(const Front& f,const Shape& s,const std::vector<double>& state,
+                         double dt,std::vector<double>& fluence) const {
+    const auto index=Cell(s,f.radius-au), nx=s.volume.size();
+    for (std::size_t j=0;j<pc_.size();++j) fluence[j]+=dt*BinIntensity(j,state[j*nx+index]);
+  }
+
+  void WriteCohortHour(std::ostream& output,double end,std::vector<double>& earlier,
+                       std::vector<double>& fresh,std::vector<double>& shock) const {
+    if (end>=4452.) for (std::size_t j=0;j<pc_.size();++j) {
+      const double lo=Energy(momentum_[j])/eMeV, hi=Energy(momentum_[j+1])/eMeV;
+      const double factor=3600.*(hi-lo);
+      output<<end-3600.<<','<<end<<','<<lo<<','<<hi<<','
+            <<earlier[j]/factor<<','<<fresh[j]/factor<<','<<shock[j]/factor<<'\n';
+    }
+    for (auto* group : {&earlier,&fresh,&shock}) std::fill(group->begin(),group->end(),0.);
+  }
+
+  void WriteCohorts(std::ostream& out,double begin,double end,const Front& f,const Shape& s,
+                    const CME::ShockTubeMetric& metric,const CME::PlanarShockBalance& old,
+                    const CME::PlanarShockBalance& added,const std::vector<double>& earlier,
+                    const std::vector<double>& fresh,double superposition,
+                    std::vector<double>& oldFluence,std::vector<double>& newFluence,
+                    std::vector<double>& shockFluence) const {
+    const auto index=Cell(s,f.radius-au), shock=Cell(s,0.), nx=s.volume.size();
+    const auto face=index+1<nx?index+1:index;
+    const auto flow=AmbientAt(au,(begin+end)/2);
+    const double observerWind=Downstream(f,f.radius-au,flow).wind;
+    std::array<std::array<double,5>,3> bands{};
+    const double dt=end-begin;
+    for (std::size_t j=0;j<pc_.size();++j) {
+      const auto base=j*nx;
+      const double a=BinIntensity(j,earlier[base+index]), b=BinIntensity(j,fresh[base+index]);
+      const double q=BinIntensity(j,fresh[base+shock]);
+      oldFluence[j]+=dt*a;
+      newFluence[j]+=dt*b;
+      shockFluence[j]+=dt*q;
+      // Observer-frame radial current reconstructed from the nearest
+      // solved face. A_r = 1/|B_r| converts its diffusive tube current
+      // to a local normal flux (protons m^-2 s^-1, outward positive).
+      const double adv=observerWind*fresh[base+index];
+      const double diff=metric.faceAreaM2[face]*(fresh[base+face]-fresh[base+face-1])
+          /metric.diffusionResistanceSPerM[base+face]*(f.bn*std::pow(f.radius/au,2));
+      for (std::size_t k=0;k<bands.size();++k)
+        if (momentum_[j]>=Momentum(std::array<int,3>{10,30,100}[k])) {
+          bands[k][0]+=a; bands[k][1]+=b; bands[k][2]+=q; bands[k][3]+=adv; bands[k][4]+=diff;
+        }
+    }
+    out<<begin<<','<<end<<','<<old.shockWorkJ<<','<<added.shockWorkJ<<','<<added.seeds<<','
+       <<old.numberBalanceRelative<<','<<added.numberBalanceRelative<<','
+       <<old.energyBalanceRelative<<','<<added.energyBalanceRelative<<','<<superposition;
+    for (const auto& band : bands) for (double x : band) out<<','<<x;
+    out<<'\n';
+  }
+
   void WriteHour(std::ostream* hourly,double end,std::vector<double>& fluence) const {
     // The clock starts inside an incomplete hour. Later hour means integrate
     // bin intensities with the exact accepted step durations, including a
@@ -332,12 +616,38 @@ class Pilot {
   }
 
   Front At(double t) const {
-    const auto ray=Checked(provider_->EvaluateRay({1,0,0},t));
-    const auto jump=Checked(provider_->EvaluateFrontPoint(ray.positionM,t));
+    const bool beyond=o_.continuation && t>o_.continuation.crossing;
+    SF::GeometrySample ray;
+    SF::ShockRecord jump;
+    if (beyond) {
+      const auto [radius,speed]=ContinuationFront(t);
+      ray=Checked(SF::EvaluateHeliocentricSphereRay(radius,speed,{1,0,0}));
+      jump.upstream=AmbientAt(radius,t);
+      const auto& a=jump.upstream;
+      const auto& config=provider_->Event();
+      const auto result=Checked(SF::EvaluateLocalJump(
+          {a.plasma.massDensityKgM3,a.plasma.pressurePa,a.velocityMPerS,a.magneticFieldT},
+          ray.outwardNormal,speed,config.ambient.composition.gammaAdiabatic,
+          config.weakMachTolerance,config.rhResidualTolerance,config.ambient.ambient.minimumMagneticFieldT));
+      jump.status=result.status;
+      jump.inflowMPerS=result.inflowMPerS;
+      jump.fastMach=result.fastMach;
+      jump.downstreamValid=result.downstreamValid;
+      jump.jump=result.jump;
+      jump.reason=result.reason;
+    } else {
+      ray=Checked(provider_->EvaluateRay({1,0,0},t));
+      jump=Checked(provider_->EvaluateFrontPoint(ray.positionM,t));
+    }
     const auto B=jump.upstream.magneticFieldT;
     const double bn=std::abs(B.x);
     const double b1=CME::Norm(B), r=CME::Norm(ray.positionM);
     if (jump.status==SF::FrontStatus::SubfastFront) {
+      // A subfast continuation still transports the existing population
+      // with equal normal speeds. The shared operator supplies zero work.
+      if (beyond)
+        return {r,ray.normalSpeedMPerS,jump.inflowMPerS,jump.inflowMPerS,
+                b1,b1,bn,bn/b1,bn/b1,jump.upstream.plasma.protonNumberDensityM3,jump.fastMach,false};
       return {r,ray.normalSpeedMPerS,jump.inflowMPerS,0,b1,0,bn,bn/b1,0,0,jump.fastMach,false};
     }
     // The provider has a small declared weak-shock tolerance near onset.
@@ -375,15 +685,45 @@ class Pilot {
     return std::pow(1-x/f.radius,2)/f.bn;
   }
 
+  double DownExtent(const Front& f) const {
+    // Start on the extended mesh. The inner cap follows half the shock
+    // radius until it reaches the fixed admitted engineering cap.
+    return f.radius-std::min(.5*f.radius,o_.continuation.inner);
+  }
+
+  double DownMatch(const Front& f) const {
+    // The original tangent support is an arclength. Use its normal
+    // projection for a bounded downstream jump patch in radial x.
+    return std::min(Cap(f)*f.c2,.8*DownExtent(f));
+  }
+
+  struct DownState { double cosine, field, wind, blend; };
+
+  DownState Downstream(const Front& f,double x,
+                       const SEP::CoronaSwcme::AmbientPrimitive& ambient) const {
+    const double patch=DownMatch(f);
+    const double blend=Blend(2*x/patch-1);
+    const double ambientCosine=std::abs(ambient.magneticFieldT.x)/CME::Norm(ambient.magneticFieldT);
+    const double cosine=f.c2+(ambientCosine-f.c2)*blend;
+    // Conditional radial magnetic flux conservation fixes A_perp ds =
+    // dr/|B_r| on both sides. The local jump direction relaxes to the
+    // Parker direction and the radial flow to the analytic wind. This
+    // engineering background carries no cloud or measured sheath claim.
+    const double field=1/(cosine*UpArea(f,x));
+    const double jumpWind=f.speed-f.u2;
+    return {cosine,field,jumpWind+(ambient.velocityMPerS.x-jumpWind)*blend,blend};
+  }
+
   Shape Grid(const Front& f) const {
     constexpr double inner=5.; // m, shock trace lies inside this two-sided cell
-    const double outer=2*au-f.radius;
-    const double far=Cap(f);
-    Check(outer>o_.confinement+o_.transition && far>inner &&
-          f.radius-f.c2*far>provider_->Event().physicalInnerRadiusM,
+    const bool extended=static_cast<bool>(o_.continuation);
+    const double outer=(extended?o_.continuation.outer:2*au)-f.radius;
+    const double far=extended?DownExtent(f):Cap(f);
+    const double cut=Confinement(f)+o_.transition;
+    Check(outer>cut && far>inner &&
+          f.radius-(extended?1.:f.c2)*far>provider_->Event().physicalInnerRadiusM,
           "tube ends outside conditional support");
     const int n=56*o_.refinement;
-    const double cut=o_.confinement+o_.transition;
     Shape s;
     // Resolve the short near-shock diffusion lengths before connecting to
     // a log-spaced exterior. The outer upstream border is stationary in HCI.
@@ -391,12 +731,15 @@ class Pilot {
       s.faces.push_back(-(i==n?outer:cut*std::pow(outer/cut,double(i)/n)));
     for (int i=n;i>=0;--i)
       s.faces.push_back(-inner*std::pow(cut/inner,double(i)/n));
+    const double downstreamCut=extended?DownMatch(f):far;
     for (int i=0;i<=n;++i)
-      s.faces.push_back(inner*std::pow(far/inner,double(i)/n));
+      s.faces.push_back(inner*std::pow(downstreamCut/inner,double(i)/n));
+    if (extended)
+      for (int i=1;i<=n;++i) s.faces.push_back(downstreamCut+(far-downstreamCut)*double(i)/n);
     // Simpson integrates each quadratic area exactly on either side.
     // Split the shock cell at the exact jump before taking its volume.
     auto integral=[&](double a,double b) {
-      auto area=[&](double x){return b<=0?UpArea(f,x):DownArea(f,x);};
+      auto area=[&](double x){return extended || b<=0?UpArea(f,x):DownArea(f,x);};
       return (b-a)*(area(a)+4*area((a+b)/2)+area(b))/6;
     };
     for (std::size_t i=1;i<s.faces.size();++i) {
@@ -412,6 +755,8 @@ class Pilot {
     const auto nx=mid.volume.size();
     const auto& x=mid.faces;
     const auto t=(begin+end)/2, dt=end-begin;
+    const bool extended=static_cast<bool>(o_.continuation);
+    const double ratio=extended && begin>=o_.continuation.crossing?o_.continuation.postRatio:o_.ratio;
     CME::ShockTubeMetric m;
     m.beginVolumeM3=a.volume;
     m.endVolumeM3=b.volume;
@@ -419,8 +764,9 @@ class Pilot {
     m.faceAreaM2.resize(nx+1);
     m.faceRelativeVelocityMPerS.resize(nx+1);
     m.smoothDivergencePerS.resize(nx);
+    m.emptyDownstreamInflow=extended;
     const auto ambient=[&](double xx) {
-      const auto at=Checked(provider_->Ambient().Evaluate({f.radius-xx,0,0},t));
+      const auto at=AmbientAt(f.radius-xx,t);
       Check(at.region==SEP::CoronaSwcme::AmbientRegion::ParkerExterior,
             "upstream mesh leaves the equatorial Parker field");
       return at;
@@ -435,6 +781,11 @@ class Pilot {
         // converts this normal flow into the physical flux along the tube.
         m.faceRelativeVelocityMPerS[i]=
             ((f1.radius-f0.radius-b.faces[i]+a.faces[i])/dt-at.velocityMPerS.x)/c1;
+      } else if (extended) {
+        const auto down=Downstream(f,x[i],ambient(x[i]));
+        m.faceAreaM2[i]=1/down.field;
+        m.faceRelativeVelocityMPerS[i]=
+            ((f1.radius-f0.radius-b.faces[i]+a.faces[i])/dt-down.wind)/down.cosine;
       } else {
         m.faceAreaM2[i]=DownArea(f,x[i]);
         m.faceRelativeVelocityMPerS[i]=f.u2/f.c2-(b.faces[i]-a.faces[i])/dt;
@@ -445,7 +796,23 @@ class Pilot {
       const auto lo=x[i], hi=x[i+1], xm=(lo+hi)/2;
       centers[i]=lo<0 && hi>0?0.:xm;
       if (!o_.cooling) continue;
-      if (hi<=0) {
+      if (extended) {
+        // In a radial flux tube smooth adiabatic work uses r^-2 d(r²U)/dr.
+        // A shock cell integrates each side independently to exclude the
+        // compressive discontinuity already paid by the shared operator.
+        const auto divergence=[&](double left,double right,bool downstream) {
+          const auto at=[&](double xx) {
+            const double r=f.radius-xx;
+            const auto plasma=ambient(xx);
+            const double speed=downstream?Downstream(f,xx,plasma).wind:plasma.velocityMPerS.x;
+            return r*r*speed/(f.bn*f.radius*f.radius);
+          };
+          return at(left)-at(right);
+        };
+        const double integral=lo<0 && hi>0?divergence(lo,0,false)+divergence(0,hi,true)
+            : divergence(lo,hi,lo>=0);
+        m.smoothDivergencePerS[i]=integral/mid.volume[i];
+      } else if (hi<=0) {
         // The provider's stationary radial wind gives div(U)=(r^2 U)'/r^2.
         const double dr=1.e-4*(f.radius-xm);
         const double rm=f.radius-xm-dr, rp=f.radius-xm+dr;
@@ -471,7 +838,10 @@ class Pilot {
     // Upstream resistance is ds/kappa = dr/(c*kappa). For either side the
     // Bohm base is pv/(3eB). The local effective accelerator coefficient
     // preserves the projected normal diffusion variance.
-    struct Node {double weight, bohm, exterior, blend;};
+    struct Node {
+      double weight, bohm, exterior, blend;
+      double precursorIndex=-1.;
+    };
     std::vector<std::array<Node,2>> nodes(nx+1);
     for (std::size_t i=0;i<=nx;++i) {
       const double left=i==0?x[0]:centers[i-1];
@@ -487,9 +857,26 @@ class Pilot {
           const double cc=std::pow(at.magneticFieldT.x/B,2);
           Check(cc>0,"grazing upstream magnetic field");
           node.weight/=std::sqrt(cc);
-          node.bohm=o_.xi1*(cc+o_.ratio*(1-cc))/(cc*3*K::kElementaryChargeC*B);
-          const double w=std::clamp((-xx-o_.confinement)/o_.transition,0.,1.);
+          node.bohm=o_.xi1*(cc+ratio*(1-cc))/(cc*3*K::kElementaryChargeC*B);
+          const double w=std::clamp((-xx-Confinement(f))/o_.transition,0.,1.);
           node.blend=w*w*(3-2*w);
+          node.exterior=o_.mfpAu*(f.radius-xx)/3;
+          if (o_.continuation.resonant && begin>=o_.continuation.crossing) {
+            // The experiment shares the historical state up to passage.
+            // Thereafter transfer the published local profile at fixed
+            // field-line distance. Convert normal distance with the local
+            // shock obliquity. Normalize to the ambient Parker MFP and
+            // retain the same projection of the local diffusion tensor.
+            node.precursorIndex=scattering_.Index(-xx/(f.c1*au));
+            node.exterior*=(cc+ratio*(1-cc))/cc;
+          }
+        } else if (extended) {
+          const auto down=Downstream(f,xx,ambient(xx));
+          const double cc=down.cosine*down.cosine;
+          node.weight/=down.cosine;
+          const double effectiveRatio=ratio+(1-ratio)*down.blend;
+          node.bohm=o_.xi2*(cc+effectiveRatio*(1-cc))/(cc*3*K::kElementaryChargeC*down.field);
+          node.blend=o_.continuation.parker?down.blend:0.;
           node.exterior=o_.mfpAu*(f.radius-xx)/3;
         } else {
           const double B=1/DownArea(f,xx), cc=f.c2*f.c2;
@@ -510,7 +897,8 @@ class Pilot {
           // End values are exact. Logarithmic interpolation uses only
           // positive coefficients within the finite precursor transition.
           double k=kb;
-          if (n.blend==1) k=ke;
+          if (n.precursorIndex>=0.) k=ke*scattering_.Interpolate(j,n.precursorIndex);
+          else if (n.blend==1) k=ke;
           else if (n.blend>0) k=kb*std::pow(ke/kb,n.blend);
           sum+=n.weight/k;
         }
@@ -531,10 +919,8 @@ class Pilot {
     // mesh. At shock contact the trace is continuous in the diffusive law.
     // g is bin-integrated density [m^-3]. v*g/(4pi) is an integral intensity,
     // converted to cm^-2 s^-1 sr^-1. Use exact lower threshold faces.
-    const double observer=f.active ? f.radius-au : au-f.radius;
-    const auto it=std::upper_bound(s.faces.begin(),s.faces.end(),observer);
-    Check(it!=s.faces.begin() && it!=s.faces.end(),"observer outside grid support");
-    const auto index=static_cast<std::size_t>(it-s.faces.begin()-1);
+    const double observer=(o_.continuation || f.active) ? f.radius-au : au-f.radius;
+    const auto index=Cell(s,observer);
     std::array<double,thresholds.size()> integral{}, upward{};
     double n=0,k=0,downstream=0;
     for (std::size_t j=0;j<pc_.size();++j) {
@@ -542,7 +928,7 @@ class Pilot {
         const double weight=s.volume[i]*state[j*nx+i];
         n+=weight;
         k+=weight*energy_[j];
-        if (f.active && s.faces[i]>=0) downstream+=weight;
+        if ((o_.continuation || f.active) && s.faces[i]>=0) downstream+=weight;
       }
       const double jbin=1.e-4*speed_[j]*state[j*nx+index]/(4*K::kPi);
       hourlyFluence[j]+=(t-begin)*jbin;
@@ -558,11 +944,12 @@ class Pilot {
     }
     double workFraction=0.;
     out<<begin<<','<<t<<',';
-    if (f.active) {
+    if (f.active || o_.continuation) {
       const double power=0.5*K::kProtonMassKg*m.np*std::pow(m.u1,3)/m.bn;
-      workFraction=(l.seedEnergyJ+l.shockWorkJ)/(power*(t-begin));
-      out<<1<<','<<f.radius<<','<<f.speed<<','<<m.u1<<','<<m.u2<<','<<m.np<<','
-         <<m.u1/m.u2<<','<<Cap(f)<<','<<o_.seedFraction*m.np*m.u1/m.bn;
+      workFraction=power>0?(l.seedEnergyJ+l.shockWorkJ)/(power*(t-begin)):0.;
+      out<<int(f.active)<<','<<f.radius<<','<<f.speed<<','<<m.u1<<','<<m.u2<<','<<m.np<<','
+         <<m.u1/m.u2<<','<<Cap(f)<<','
+         <<(o_.continuation?l.seeds/(t-begin):o_.seedFraction*m.np*m.u1/m.bn);
     } else {
       // A passive row has no front or downstream inventory. The legacy
       // loss columns are the left (inner) and right (outer) cap ledgers here.
@@ -583,7 +970,9 @@ class Pilot {
   }
 
   std::shared_ptr<SF::Provider> provider_;
+  std::shared_ptr<const SEP::CoronaSwcme::AmbientModel> ambient_;
   Options o_;
+  Bastille::PostPassageScattering scattering_;
   std::vector<double> momentum_,pc_,energy_,speed_;
   std::size_t seedBin_=0;
   double seedSplit_=0;
@@ -593,7 +982,7 @@ class Pilot {
 int main(int argc,char** argv) {
   try {
     Check(argc>=5 && argc<=7,
-          "usage: tube-pilot event-directory parameters.txt history.csv spectra.csv [hourly.csv [passive-seconds]]");
+          "usage: tube-pilot event-directory parameters.txt history.csv spectra.csv [hourly.csv [passive-seconds|--beyond-1au]]");
     const std::string dir=std::string(argv[1])+"/";
     const auto config=Checked(SF::ResolveConfiguration(Read(dir+"conditional.event"),
         [&](const std::string& asset) {
@@ -617,7 +1006,30 @@ int main(int argc,char** argv) {
     o.absorbing=end==1;
     o.cooling=cooling==1;
     o.firstCrossings=first==1;
-    if (argc==7) {
+    if (argc==7 && std::string(argv[6])=="--beyond-1au") {
+      auto& c=o.continuation;
+      std::istringstream extension(Read(dir+"continuation.txt"));
+      int broad=-1, parker=-1, zero=-1, audit=-1;
+      Check(static_cast<bool>(extension>>c.crossing>>c.anchor>>c.anchorRadius>>c.gamma>>c.wind
+            >>c.outer>>c.inner>>c.postRatio>>broad>>parker>>zero>>audit)
+            && (broad==0 || broad==1) && (parker==0 || parker==1)
+            && (zero==0 || zero==1) && (audit==0 || audit==1) && c.crossing>0,
+            "invalid beyond-1-AU parameter record");
+      c.broad=broad==1;
+      c.parker=parker==1;
+      c.zeroWork=zero==1;
+      c.audit=audit==1;
+      extension>>std::ws;
+      if (extension.peek()!=std::char_traits<char>::eof()) {
+        Check(static_cast<bool>(extension>>c.segmentStart>>c.segmentEnd),
+              "invalid continuation segment bounds");
+        if (extension>>trailing) {
+          c.resonant=trailing=="resonant-v1";
+          Check(c.resonant && !c.segmentStart && !c.segmentEnd && !c.broad && c.postRatio==1.
+                && !(extension>>trailing),"invalid or unsupported resonant continuation");
+        }
+      }
+    } else if (argc==7) {
       std::istringstream extension(argv[6]);
       Check(static_cast<bool>(extension>>o.passiveSeconds) && !(extension>>trailing) &&
             o.passiveSeconds>0 && std::isfinite(o.passiveSeconds),"invalid passive extension duration");
@@ -629,10 +1041,24 @@ int main(int argc,char** argv) {
       hourly.open(argv[5]);
       Check(static_cast<bool>(hourly),"cannot create hourly spectrum");
     }
-    Pilot(Checked(SF::Provider::Create(config)),o).Run(history,spectra,argc>=6?&hourly:nullptr);
+    std::ofstream cohorts,cohortSpectra,crossing;
+    if (o.continuation) {
+      cohorts.open(dir+"cohorts.csv");
+      cohortSpectra.open(dir+"cohort-hourly.csv");
+      crossing.open(dir+"crossing.csv");
+      Check(cohorts && cohortSpectra && crossing,"cannot create continuation cohort outputs");
+    }
+    Pilot(Checked(SF::Provider::Create(config)),o).Run(history,spectra,argc>=6?&hourly:nullptr,
+        o.continuation?&cohorts:nullptr,o.continuation?&cohortSpectra:nullptr,
+        o.continuation?&crossing:nullptr,dir);
     history.flush();
     spectra.flush();
-    if (argc==6) hourly.flush();
+    if (argc>=6) hourly.flush();
+    if (o.continuation) {
+      cohorts.flush();
+      cohortSpectra.flush();
+      Check(cohorts && cohortSpectra,"continuation cohort output failed");
+    }
     Check(static_cast<bool>(history) && static_cast<bool>(spectra) &&
           (argc<6 || static_cast<bool>(hourly)),"pilot output failed");
     return 0;

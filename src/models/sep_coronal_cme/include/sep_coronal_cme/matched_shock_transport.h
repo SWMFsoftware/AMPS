@@ -125,6 +125,11 @@ struct ShockTubeMetric {
   // with the supplied centre-to-end resistance per momentum bin [s/m].
   // Both closures account for the end face's displacement in the ALE flux.
   std::vector<double> absorbingEndResistanceSPerM;
+  // A stationary inner cap can have inflow toward the shock. An admitted
+  // empty exterior supplies no SEPs there. With a zero-gradient closure
+  // suppress incoming advection, and with an absorbing closure use the
+  // signed fitted flux against zero exterior density.
+  bool emptyDownstreamInflow = false;
 
   // Optional spatial diffusion resistance [s/m] for the accepted geometry
   // and each representative momentum. Supply integral(ds/kappa_parallel)

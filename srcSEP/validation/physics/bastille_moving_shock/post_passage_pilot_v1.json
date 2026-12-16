@@ -1,0 +1,36 @@
+{
+  "scope": "Conditional prescribed-scattering sensitivity on the historical connected analytic tube",
+  "event_validation": "SKIP",
+  "profile": {
+    "name": "resonant-v1",
+    "reference_doi": "10.1086/529491",
+    "reference_sha256": "1e5e02f86c28cc010929f747d748840c417676eb6c826a12ff56bd71cd905557",
+    "g0": 7.5,
+    "h0_per_AU": 1.65,
+    "b_sh": 4.9,
+    "normalized_excess_band": [0.5, 2],
+    "outside_band": "Inherited Parker spectrum with index -5/3 and inherited mean-free-path normalization",
+    "radial_transfer": "Fixed fit in local normalized wave number and upstream distance along the field. Extrapolation for this conditional run.",
+    "start": "2000-07-15T14:37:00Z",
+    "prehistory": "Matched fixed-width history within each downstream closure"
+  },
+  "downstream_closures": ["historical Parker exterior blend", "historical Bohm"],
+  "geometry": "Historical open analytic tube and provisional NEAR front anchor",
+  "observations": {
+    "integral_goes_ace_manifest_sha256": "4b7f1a74dffbaa66318b5af675cd53b3533dcdbfcb5203dba3ac96219925d2a3",
+    "event_context_manifest_sha256": "85db7d2848e777bda9d7ea6cbb8efba2e04feb226ed386541485ee73e01a6f10",
+    "soho_wind_ape_manifest_sha256": "2bb9e06d19f56f1ae06d9168035d09efd8698ab12519a3100c624d8b9ee56b69",
+    "wind_sampex_manifest_sha256": "0f4c8f3ae6ea4ffb886c9e7403822e5b202945ec303fb6f966dcc7acdc4e96cb",
+    "trend_exposures_start_utc": ["2000-07-15T15:00:00Z", "2000-07-15T18:00:00Z"],
+    "nominal_sheath": ["2000-07-15T15:00:00Z", "2000-07-15T19:00:00Z"],
+    "thresholds_MeV": [10, 30, 100],
+    "score": "Retrospective point estimates. Shock-connection and GOES response uncertainties are unbounded in this pilot."
+  },
+  "qualification": {
+    "max_ledger_residual": 1e-8,
+    "max_seed_plus_work_fraction": 0.01,
+    "max_materiality_numerical_allowance_log": 0.07438118377140325,
+    "native_particle_grid_handoff": "SKIP",
+    "moving_event_live_and_passive_waves": "SKIP"
+  }
+}

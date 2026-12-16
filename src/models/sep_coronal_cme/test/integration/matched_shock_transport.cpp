@@ -491,6 +491,20 @@ double CheckAbsorbingTubeEnd() {
   const double residual=std::abs(absorbed.value.balance.downstreamExit/expected-1);
   Require(residual<1.e-12 && absorbed.value.balance.downstreamExit>
       outflow.value.balance.downstreamExit,"bad fitted absorbing-end flux");
+  // A stationary inner boundary in outward wind sees negative downstream
+  // relative velocity. Only the explicit empty-exterior mode may admit it.
+  m.faceRelativeVelocityMPerS.back()=-u;
+  Require(!CME::AdvanceTubeShock(g,s,m,n).ok(),"implicit downstream inflow accepted");
+  m.emptyDownstreamInflow=true;
+  const auto inward=CME::AdvanceTubeShock(g,s,m,n);
+  Require(inward.ok(),inward.status.message);
+  const double inwardFlux=u*s.durationS*inward.value.numberPerM3.back()/std::expm1(u*resistance);
+  Require(std::abs(inward.value.balance.downstreamExit/inwardFlux-1)<1.e-12,
+          "absorber failed to preserve the signed drift against a vacuum");
+  m.absorbingEndResistanceSPerM.clear();
+  const auto vacuum=CME::AdvanceTubeShock(g,s,m,n);
+  Require(vacuum.ok() && vacuum.value.balance.downstreamExit==0.,
+          "zero-gradient inner cap supplied SEP inflow");
   m.absorbingEndResistanceSPerM={0};
   Require(!CME::AdvanceTubeShock(g,s,m,n).ok(),"invalid end diffusion was accepted");
   return residual;
@@ -562,6 +576,67 @@ double CheckVolumeRemap() {
   return error;
 }
 
+double AccelerationTimeError(int refine) {
+  // For constant kappa_i/u_i² = b/4 on both sides, stationary planar DSA
+  // gives exp[-a(sqrt(1+b*s)-1)] for the Laplace transform of the
+  // normalized acceleration-time density. This is inverse Gaussian with
+  // mean a*b/2 and shape a²*b/2. Compare the step-source shock spectrum
+  // against that CDF, including times below the mean acceleration time.
+  constexpr double dx=.5, u1=4., u2=1.1428571428571429, tau=1.;
+  const std::size_t nx=241*refine-((refine%2)==0), np=96*refine;
+  const auto g=Grid(nx,np,dx/refine);
+  const auto shock=nx/2, seed=np/8, sample=5*np/8;
+  const auto momentum=[&](std::size_t j) { return std::sqrt(g.momentumFacesSI[j]*g.momentumFacesSI[j+1]); };
+  auto s=Step();
+  s.durationS=.25/refine;
+  s.u1MPerS=u1;
+  s.u2MPerS=u2;
+  s.precursorM=1.;
+  s.transitionM=1.;
+  s.seedProtonsPerS=1.;
+  s.seedBin=seed;
+  CME::ShockTubeMetric m;
+  m.beginVolumeM3.assign(nx,dx/refine);
+  m.endVolumeM3=m.beginVolumeM3;
+  m.faceAreaM2.assign(nx+1,1.);
+  m.faceRelativeVelocityMPerS.assign(nx+1,u1);
+  std::fill(m.faceRelativeVelocityMPerS.begin()+shock+1,m.faceRelativeVelocityMPerS.end(),u2);
+  m.smoothDivergencePerS.assign(nx,0.);
+  m.shockNormalAreaM2=1.;
+  for (std::size_t j=0;j<np;++j)
+    for (std::size_t i=0;i<nx;++i) {
+      const double u=i<=shock?u1:u2;
+      m.diffusionResistanceSPerM.push_back(dx/refine/(tau*u*u)*(i==0?.5:1.));
+    }
+  const double b=4*tau, logSpan=std::log(momentum(sample)/momentum(seed));
+  const double a=1.5*(u1+u2)*logSpan/(u1-u2), mu=a*b/2, lambda=a*a*b/2;
+  const auto cdf=[&](double t) {
+    const double z=std::sqrt(lambda/t), scale=std::sqrt(2.);
+    return .5*std::erfc(-z*(t/mu-1)/scale)+std::exp(2*lambda/mu)*.5*std::erfc(z*(t/mu+1)/scale);
+  };
+  std::vector<double> state(nx*np,0.);
+  double samples[3]{};
+  for (int step=1;step<=128*refine;++step) {
+    auto result=CME::AdvanceTubeShock(g,s,m,state);
+    Require(result.ok(),result.status.message);
+    state=std::move(result.value.numberPerM3);
+    if (step==12*refine) samples[0]=state[sample*nx+shock];
+    if (step==24*refine) samples[1]=state[sample*nx+shock];
+    if (step==48*refine) samples[2]=state[sample*nx+shock];
+  }
+  double error=0.;
+  for (int i=0;i<3;++i)
+    error=std::max(error,std::abs(samples[i]/state[sample*nx+shock]-cdf(3.*(1<<i))/cdf(32.)));
+  return error;
+}
+
+double CheckAccelerationTimeTail() {
+  const double coarse=AccelerationTimeError(1), fine=AccelerationTimeError(2);
+  std::cout<<" coarse_cdf_error="<<coarse<<" refined_cdf_error="<<fine;
+  Require(fine<.04 && fine<.8*coarse,"step-source acceleration tail missed the analytic CDF or failed to converge");
+  return fine;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -571,7 +646,7 @@ int main(int argc, char** argv) {
                         {"BDAY-P05",CheckProfile},{"BDAY-P06",CheckRadialPulse},
                         {"BDAY-P07",CheckSmoothWork},{"BDAY-P08",CheckSpatialDiffusion},
                         {"BDAY-P09",CheckVolumeRemap},{"BDAY-P10",CheckAbsorbingTubeEnd},
-                        {"BDAY-P11",CheckSeedAndShockCurrent}};
+                        {"BDAY-P11",CheckSeedAndShockCurrent},{"BDAY-P12",CheckAccelerationTimeTail}};
   if (argc != 2) return 2;
   bool selected = false;
   bool failed = false;
