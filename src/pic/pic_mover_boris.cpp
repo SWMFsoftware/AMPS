@@ -1254,6 +1254,10 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
   xFinal_v=_mm256_fmadd_pd(_mm256_set1_pd(dtTotal),vFinal_v,xInit_v);
 #endif //_AVX_INSTRUCTIONS_USAGE_MODE_
 
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && !defined(__CUDA_ARCH__)
+  if (auto observer=LinkedParticleFields::observeVelocity) observer(ptr,vFinal);
+#endif
+
 #if _CUDA_MODE_ == _OFF_ && _PIC_GYROKINETIC_MODEL_MODE_ == _PIC_MODE_ON_
   namespace BoundaryDiagnostics=PIC::FieldSolver::Electromagnetic::ECSIM::BoundaryDiagnostics;
   // Sample the completed midpoint rotation with the fields actually gathered

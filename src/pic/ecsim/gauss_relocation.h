@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
-// Small, fixed, uniform 3-D mesh full-orbit correction. A numerical displacement
+// Fixed 3-D mesh full-orbit relocation transaction. A numerical displacement
 // changes X alone. It must preserve q_s W_p, v, physical particle identity and
 // the physical impact count. Stage all moves before relinking a single list.
 // PRECONDITION: the physical push, physical transfers and outer-boundary
@@ -71,12 +71,14 @@ inline bool Inside(const Vec& x,const double* lo,const double* hi) {
 // final owner. The independent ledger must use W_new=w_base,new*w_ind,new.
 // Replicating block weights is suitable for these small verification meshes.
 struct Layout {
+  enum class Scope { Uniform, FixedBoundedTwoLevels };
   Vec origin{},upper{},spacing{};
   std::vector<Block*> blocks;
   std::unordered_map<Block*,size_t> index;
   std::unordered_map<Block*,Block*> imageToReal;
   std::vector<double> base;
   int meshGeneration=-1,nSpecies=0;
+  bool mixed=false;
 
   void AddLeaves(Block* b) {
     if (b->lastBranchFlag()!=_BOTTOM_BRANCH_TREE_) {
@@ -87,7 +89,7 @@ struct Layout {
     index.emplace(b,blocks.size()); blocks.push_back(b);
   }
 
-  void Initialize(int speciesCount) {
+  void Initialize(int speciesCount,Scope scope=Scope::Uniform) {
     if (speciesCount!=PIC::nTotalSpecies || speciesCount<=0)
       exit(__LINE__,__FILE__,"Gauss relocation: invalid species count");
     *this=Layout{};
@@ -107,10 +109,23 @@ struct Layout {
     base.assign(blocks.size()*speciesCount,0.);
     const int cells[]={_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
     for (int d=0;d<3;++d) spacing[d]=(blocks[0]->xmax[d]-blocks[0]->xmin[d])/cells[d];
+    int coarsest=blocks[0]->RefinmentLevel,finest=coarsest;
+    for (auto* b:blocks) {
+      coarsest=std::min(coarsest,int(b->RefinmentLevel));
+      finest=std::max(finest,int(b->RefinmentLevel));
+    }
+    mixed=coarsest!=finest;
+    if (mixed && scope==Scope::Uniform)
+      exit(__LINE__,__FILE__,"Gauss relocation: uniform resolution required");
+    if (mixed && (periodic || finest-coarsest!=1))
+      exit(__LINE__,__FILE__,"Gauss relocation: unsupported fixed hierarchy");
     for (size_t i=0;i<blocks.size();++i) {
       auto* b=blocks[i];
-      if (b->RefinmentLevel!=blocks[0]->RefinmentLevel)
-        exit(__LINE__,__FILE__,"Gauss relocation: uniform resolution required");
+      if (mixed) for(int d=0;d<3;++d) {
+        const double expected=std::ldexp(spacing[d],blocks[0]->RefinmentLevel-b->RefinmentLevel);
+        if ((b->xmax[d]-b->xmin[d])/cells[d]!=expected)
+          exit(__LINE__,__FILE__,"Gauss relocation: nonconforming fixed hierarchy");
+      }
       if (b->Thread!=ThisThread) continue;
       if (!b->block) exit(__LINE__,__FILE__,"Gauss relocation: missing physical owner block");
       for (int s=0;s<nSpecies;++s) base[i*nSpecies+s]=b->block->GetLocalParticleWeight(s);
@@ -199,8 +214,14 @@ inline Status PrepareRoute(const Layout& layout,const Request& request,const Sph
   if (!Inside(physical,real->xmin,real->xmax) ||
       Mesh::mesh->FindCellIndex(physical.data(),i,j,k,real,false)<0 ||
       i+_BLOCK_CELLS_X_*(j+_BLOCK_CELLS_Y_*k)!=bin) return Status::Unroutable;
-  if (sphere && protectSupport && start!=end && (layout.ProtectedMarker(start,*sphere) || layout.ProtectedMarker(physical,*sphere)))
-    return Status::ProtectedSupport;
+  if (sphere && protectSupport && start!=end) {
+    // The uniform centre-CIC mask depends on one global width. A caller
+    // offering compatible mixed-mesh charge must apply its own scalar
+    // support mask before routing. The chord veto above remains active.
+    if (layout.mixed) return Status::Invalid;
+    if (layout.ProtectedMarker(start,*sphere) || layout.ProtectedMarker(physical,*sphere))
+      return Status::ProtectedSupport;
+  }
   const int s=PB::GetI(data);
   if (s<0 || s>=layout.nSpecies) return Status::Invalid;
   const double sourceBase=layout.base[layout.index.at(from)*layout.nSpecies+s];

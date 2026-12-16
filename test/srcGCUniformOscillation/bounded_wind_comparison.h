@@ -12,6 +12,7 @@
 #include "ecsim/comoving_current.h"
 #include "ecsim/insulating_body_charge.h"
 #include "ecsim/sphere_material_input.h"
+#include "p3_wind_null.h"
 #if defined(_OPENMP)
 #include <omp.h>
 #endif
@@ -45,6 +46,21 @@ unsigned long long seed=8054;
 int baseCells=32;
 int signedCharge=0;
 long long inserted[2]{},rimExits[2]{};
+enum class S0Mode { Absent, Off, Launch, Continual };
+inline S0Mode s0Mode=S0Mode::Absent;
+inline constexpr std::uint64_t cohortBit=std::uint64_t{1}<<62;
+inline std::ofstream s0Tuples;
+inline unsigned binsWithPerturbation=0;
+
+const char* S0ModeName() {
+  switch(s0Mode) {
+    case S0Mode::Absent: return "absent";
+    case S0Mode::Off: return "off";
+    case S0Mode::Launch: return "launch";
+    case S0Mode::Continual: return "continual";
+  }
+  return "invalid";
+}
 std::array<long double,2> collectedCharge{};
 
 // The shape is evaluated after the join, but at the exact contact and
@@ -247,7 +263,14 @@ double Uniform(std::mt19937_64& rng) {
   return std::ldexp(static_cast<double>(rng()>>11)+.25,-53);
 }
 
-void Put(int s,Vec x,Vec v,double weight,bool inlet=false) {
+// Keep the physical birth location, arrival age and final destination
+// together through the source-side owner exchange. These records are
+// diagnostics for the enriched field's two-half-step charge clock.
+struct Entry { Vec x,v,face; double weight,age; int species,owner; };
+inline long enrichedIdOffset=-1;
+inline std::uint64_t nextEnrichedId=0;
+
+void Put(int s,Vec x,Vec v,double weight,bool inlet=false,const Entry* event=nullptr) {
   auto* node=PIC::Mesh::mesh->findTreeNode(x.data());
   Check(node && node->Thread==PIC::ThisThread,"wind fixture: incorrect marker owner");
   const double blockWeight=node->block->GetLocalParticleWeight(species[s]);
@@ -261,7 +284,38 @@ void Put(int s,Vec x,Vec v,double weight,bool inlet=false) {
   PB::GetX(actualX.data(),slot);
   PB::GetV(actualV.data(),slot);
   Check(PB::GetI(slot)==sp && actualX==x && actualV==v,"wind fixture: incorrect inserted tuple");
+  if(enrichedIdOffset>=0) {
+    // The enriched marker ID migrates unchanged with the particle. Reserve
+    // one high bit for the launch/injected cohort in S0 diagnostics only.
+    const std::uint64_t id=((static_cast<std::uint64_t>(PIC::ThisThread)<<48)+ ++nextEnrichedId) |
+        ((inlet && s0Mode!=S0Mode::Absent) ? cohortBit : 0);
+    std::memcpy(PB::GetParticleDataPointer(slot)+enrichedIdOffset,&id,sizeof id);
+    if(event) FS::BoundedCompositeNodal::RecordLoadedArrival(
+        true,id,(s==0 ? -1. : 1.)*weight,event->face,x,v,event->age);
+  }
   CountTuple(inlet ? delivered : placed,s,actualX,actualV,weight);
+}
+
+using LaunchGroups=std::array<std::array<P3WindNulls::LaunchDraw,8>,2>;
+
+void PublishS0Launch(const LaunchGroups& raw,const Vec& lower,double width) {
+  LaunchGroups applied=raw;
+  // Validate complete equal-weight groups in every active S0 mode. The
+  // untouched run retains original tuple order and floating-point values.
+  for (auto& speciesGroup:applied) P3WindNulls::PermuteLaunch(speciesGroup);
+  if (s0Mode==S0Mode::Off) applied=raw;
+  for (int octant=0;octant<8;++octant) for (int s=0;s<2;++s) {
+    const auto& before=raw[s][octant];
+    const auto& after=applied[s][octant];
+    s0Tuples<<"LAUNCH "<<s<<' '<<octant<<' '<<before.weight;
+    for (double x:lower) s0Tuples<<' '<<x;
+    s0Tuples<<' '<<width;
+    for (double x:before.position) s0Tuples<<' '<<x;
+    for (double v:before.velocity) s0Tuples<<' '<<v;
+    for (double v:after.velocity) s0Tuples<<' '<<v;
+    s0Tuples<<'\n';
+    Put(s,after.position,after.velocity,after.weight);
+  }
 }
 
 void Load() {
@@ -275,6 +329,7 @@ void Load() {
       for(int k=0;k<n;++k) for(int j=0;j<n;++j) for(int i=0;i<n;++i) {
         const Index fine{int(lower[0]/hf)+i,int(lower[1]/hf)+j,int(lower[2]/hf)+k};
         const auto cell=uint64_t(fine[0])+fineN*(fine[1]+fineN*fine[2]);
+        LaunchGroups group{};
         for(int o=0;o<8;++o) {
           std::mt19937_64 position(Key(1,cell,o));
           Vec x{};
@@ -288,8 +343,14 @@ void Load() {
               for(int d=0;d<3;++d) v[d]+=sigma[s]*normal(velocity);
             }
             const bool witness=s==1 && fine==Index{fineN/2,fineN/2,fineN/2};
-            Put(s,x,v,FineWeight()*(1.+(witness ? signedCharge/32. : 0.)));
+            const double weight=FineWeight()*(1.+(witness ? signedCharge/32. : 0.));
+            if (s0Mode!=S0Mode::Absent) group[s][o]={o,s,x,v,weight};
+            else Put(s,x,v,weight);
           }
+        }
+        if (s0Mode!=S0Mode::Absent) {
+          const Vec tileLower{hf*fine[0],hf*fine[1],hf*fine[2]};
+          PublishS0Launch(group,tileLower,hf);
         }
       }
       return;
@@ -304,6 +365,8 @@ void Load() {
     // Stratify one site per cell octant. Co-locate species to cancel the
     // initial charge. A paired initial seed across body/no-body runs keeps
     // every unmasked cell's particle draw identical.
+    static_assert(ppc==8);
+    LaunchGroups group{};
     for (int o=0;o<ppc;++o) {
       Vec x{};
       for(int d=0;d<3;++d) x[d]=lower[d]+size*.5*((o>>d&1)+Uniform(rng));
@@ -314,10 +377,14 @@ void Load() {
         // Both species still have identical cold velocities and shapes.
         const bool witness=s==1 && (mixed ? lower==Vec{2.,2.,2.} :
           c==Index{cells[0]/2,cells[1]/2,cells[2]/2});
-        if(!ExcludeLaunch(x,centre))
-          Put(s,x,v,n0*size*size*size/ppc*((witness && signedCharge) ? 1.+signedCharge/32. : 1.));
+        if(!ExcludeLaunch(x,centre)) {
+          const double weight=n0*size*size*size/ppc*((witness && signedCharge) ? 1.+signedCharge/32. : 1.);
+          if (s0Mode!=S0Mode::Absent) group[s][o]={o,s,x,v,weight};
+          else Put(s,x,v,weight);
+        }
       }
     }
+    if (s0Mode!=S0Mode::Absent) PublishS0Launch(group,lower,size);
   });
   PrintCounts("launch",GlobalCounts(placed));
 }
@@ -329,7 +396,6 @@ double Cdf(double z) {return .5*std::erfc(-z/std::sqrt(2.));}
 // ordinary particle buffer insert at the destination after tagged exchange.
 // A launch has far fewer source records than live particles, and no field or
 // whole particle state is communicated by this adapter.
-struct Entry { Vec x,v; double weight; int species,owner; };
 std::vector<Entry> pending;
 void Deliver() {
   static_assert(std::is_trivially_copyable_v<Entry>);
@@ -347,7 +413,7 @@ void Deliver() {
   const auto count=std::count_if(entries.begin(),entries.end(),
       [](const auto& e){return e.owner==PIC::ThisThread;});
   Check(count<=PB::GetMaxNPart()-PB::GetAllPartNum(),"wind fixture: inlet capacity exceeded");
-  for(const auto& e:entries) if(e.owner==PIC::ThisThread) Put(e.species,e.x,e.v,e.weight,true);
+  for(const auto& e:entries) if(e.owner==PIC::ThisThread) Put(e.species,e.x,e.v,e.weight,true,&e);
   Check(GlobalCounts(delivered)==expected,"wind fixture: lost or duplicate inlet tuple");
   PrintCounts("inlet",expected);
   pending.clear();
@@ -363,6 +429,23 @@ long Inflow() {
   // Lapenta push supplies the first self-consistent acceleration.
   // This reservoir model is a measured comparison limitation.
   long total=0;
+  std::vector<P3WindNulls::InletDraw> draws;
+  auto bookArrival=[&](const P3WindNulls::InletDraw& draw,const Vec& x,int owner) {
+    const int s=draw.species;
+    if(owner<0) {
+      ++rimExits[s];
+      if(enrichedIdOffset>=0) {
+        // Rim draws live in a separate ID range and never become particles.
+        const std::uint64_t id=(std::uint64_t{1}<<63)+
+            (static_cast<std::uint64_t>(PIC::ThisThread)<<48)+ ++nextEnrichedId;
+        FS::BoundedCompositeNodal::RecordLoadedArrival(
+            false,id,(s==0 ? -1. : 1.)*draw.weight,draw.position,x,draw.velocity,draw.age);
+      }
+      return;
+    }
+    pending.push_back({x,draw.velocity,draw.position,draw.weight,draw.age,s,owner});
+    ++inserted[s];++total;
+  };
   ForOwnedCells([&](Block*,int,int,int,const Index& c) {
     if(c[0]!=cells[0]-1)return;
     const bool fine=finePopulation;
@@ -390,19 +473,115 @@ long Inflow() {
         }
         Vec v{-.5*(lower+upper),sd*normal(rng),sd*normal(rng)};
         const double age=dt*Uniform(rng);
-        Vec x{4.+age*v[0],side*(tileY+Uniform(rng))+age*v[1],side*(tileZ+Uniform(rng))+age*v[2]};
-        if(x[1]<0 || x[1]>=cells[1]*h || x[2]<0 || x[2]>=cells[2]*h) {++rimExits[s];continue;}
+        const Vec face{4.,side*(tileY+Uniform(rng)),side*(tileZ+Uniform(rng))};
+        P3WindNulls::InletDraw draw{physicalTile,static_cast<std::uint64_t>(sample),
+                                   s,face,v,age,weight};
+        if (s0Mode!=S0Mode::Absent) {
+          draws.push_back(draw);
+          continue;
+        }
+        // Preserve the ordinary bounded wind calculation and source ordering
+        // when no S0 diagnostics are selected.
+        Vec x{face[0]+age*v[0],face[1]+age*v[1],face[2]+age*v[2]};
+        if(x[1]<0 || x[1]>=cells[1]*h || x[2]<0 || x[2]>=cells[2]*h) {
+          bookArrival(draw,x,-1);
+          continue;
+        }
         auto* node=PIC::Mesh::mesh->findTreeNode(x.data());
-        // Only the source-face owner samples arrivals. Route tangential
-        // cross-block arrivals to the final owner before the next deposit.
         Check(node,"wind fixture: failed finding arrival destination");
-        pending.push_back({x,v,weight,s,node->Thread});
-        ++inserted[s];++total;
+        bookArrival(draw,x,node->Thread);
       }
     }
   });
+  if (s0Mode!=S0Mode::Absent) {
+    const auto raw=draws;
+    const bool continual=s0Mode==S0Mode::Continual;
+    const std::size_t paired=continual ? P3WindNulls::PermuteInlet(MPI_GLOBAL_COMMUNICATOR,draws) : 0;
+    unsigned changed=0;
+    for (std::size_t i=0;i<draws.size();++i) {
+      const auto& draw=draws[i];
+      const auto arrival=P3WindNulls::InletFlight(draw,Vec{0.,0.,0.},
+          Vec{4.,cells[1]*h,cells[2]*h},[](Vec endpoint){
+            auto* node=PIC::Mesh::mesh->findTreeNode(endpoint.data());
+            return node ? node->Thread : -1;
+          });
+      Check(arrival.disposition!=P3WindNulls::Disposition::Invalid,
+            "S0a: invalid endpoint after inlet pairing");
+      changed+=draw.velocity!=raw[i].velocity;
+      s0Tuples<<"INLET "<<cycle<<' '<<draw.species<<' '<<draw.tile<<' '<<draw.sample
+              <<' '<<draw.weight<<' '<<draw.age;
+      for (double x:draw.position) s0Tuples<<' '<<x;
+      for (double v:raw[i].velocity) s0Tuples<<' '<<v;
+      for (double v:draw.velocity) s0Tuples<<' '<<v;
+      for (double x:arrival.endpoint) s0Tuples<<' '<<x;
+      s0Tuples<<' '<<arrival.owner<<'\n';
+      bookArrival(draw,arrival.endpoint,arrival.owner);
+    }
+    MPI_Allreduce(MPI_IN_PLACE,&changed,1,MPI_UNSIGNED,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+    binsWithPerturbation+=changed>0;
+    if (continual && cycle%10==0) {
+      if(!PIC::ThisThread) std::printf("S0A_PERTURBED_CYCLES %d %u\n",cycle,binsWithPerturbation);
+      binsWithPerturbation=0; // Ten physical pushes are one second.
+    }
+    if(!PIC::ThisThread) std::printf("S0A_DRAW_PAIRS %d %zu %u\n",cycle,paired,changed);
+  }
   Deliver();
   return total;
+}
+
+// Preserve each cohort's raw moment sums through the MPI reduction. The
+// independent S0 scorer reads these sums in NORM, removes the mean kinetic
+// energy of the same regional population, and converts to SI. Combined and
+// cohort series share the physical region volume. A cohort without markers
+// has no defined velocity or temperature. Include absolute momentum sums so
+// an independent arithmetic bound does not underestimate cancellation.
+void ObserveS0() {
+  if (s0Mode==S0Mode::Absent) return;
+  constexpr int regions=3, cohorts=2, ns=2, columns=9;
+  std::array<long double,regions> volume{};
+  std::array<long double,regions*cohorts*ns*columns> moment{};
+  ForOwnedCells([&](Block* block,int i,int j,int k,const Index&) {
+    const double width=Width(block);
+    const Vec center{block->xmin[0]+(i+.5)*width-2.,
+                     block->xmin[1]+(j+.5)*width-2.,
+                     block->xmin[2]+(k+.5)*width-2.};
+    const double radius=std::max({std::abs(center[0]),std::abs(center[1]),std::abs(center[2])});
+    const bool collar=radius>=.75 && radius<1. && center[0]==radius;
+    const bool core=radius<.75;
+    const std::array<bool,regions> membership{true,collar,core};
+    for (int r=0;r<regions;++r)
+      if (membership[r]) volume[r]+=static_cast<long double>(width)*width*width;
+    const int bin=i+blockCells[0]*(j+blockCells[1]*k);
+    for (long p=block->block->FirstCellParticleTable[bin];p!=-1;p=PB::GetNext(p)) {
+      const int s=PB::GetI(p)==species[1];
+      const long double weight=static_cast<long double>(block->block->GetLocalParticleWeight(species[s]))*
+          PB::GetIndividualStatWeightCorrection(p);
+      const auto* v=PB::GetV(p);
+      std::uint64_t id{};
+      std::memcpy(&id,PB::GetParticleDataPointer(p)+enrichedIdOffset,sizeof(id));
+      const int cohort=(id & cohortBit) ? 1 : 0;
+      for (int r=0;r<regions;++r) if (membership[r]) {
+        long double* values=moment.data()+((r*cohorts+cohort)*ns+s)*columns;
+        values[0]+=1.L;
+        values[1]+=weight;
+        for (int d=0;d<3;++d) {
+          const long double x=v[d];
+          values[2+d]+=weight*x;
+          values[5]+=weight*x*x;
+          values[6+d]+=std::abs(weight*x);
+        }
+      }
+    }
+  });
+  MPI_Allreduce(MPI_IN_PLACE,volume.data(),regions,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(MPI_IN_PLACE,moment.data(),moment.size(),MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if (!PIC::ThisThread)
+    for(int r=0;r<regions;++r) for(int cohort=0;cohort<cohorts;++cohort) for(int s=0;s<ns;++s) {
+      std::printf("S0A_MOMENTS %d %d %d %d %.21Lg",cycle,r,cohort,s,volume[r]);
+      const long double* values=moment.data()+((r*cohorts+cohort)*ns+s)*columns;
+      for (int j=0;j<columns;++j) std::printf(" %.21Lg",values[j]);
+      std::puts("");
+    }
 }
 
 void Observe(bool snapshot) {
@@ -459,14 +638,20 @@ void Observe(bool snapshot) {
       }
     }
     const auto* centre=Centre(b,i,j,k);
-    Vec e{};
-    for(int a=0;a<8;++a) {
-      const auto* corner=Corner(b,i+(a&1),j+(a>>1&1),k+(a>>2&1))+FS::CurrentEOffset/sizeof(double);
-      for(int d=0;d<3;++d) e[d]+=corner[d]/8;
+    Vec e{},magnetic{};
+    if(enrichedIdOffset>=0) {
+      const Vec lower{b->xmin[0]+i*size,b->xmin[1]+j*size,b->xmin[2]+k*size};
+      FS::BoundedCompositeNodal::LoadedCellMean(lower,e,magnetic);
+    } else {
+      for(int a=0;a<8;++a) {
+        const auto* corner=Corner(b,i+(a&1),j+(a>>1&1),k+(a>>2&1))+FS::CurrentEOffset/sizeof(double);
+        for(int d=0;d<3;++d) e[d]+=corner[d]/8;
+      }
+      std::copy_n(centre+FS::CurrentBOffset/sizeof(double),3,magnetic.begin());
     }
     for(double x:cellCentre) cellsFile << x-2. << ' ';
     for(const auto& row:moments) for(double value:row) cellsFile << value << ' ';
-    for(int d=0;d<3;++d)cellsFile << centre[FS::CurrentBOffset/sizeof(double)+d] << ' ';
+    for(double value:magnetic) cellsFile << value << ' ';
     for(double value:e) cellsFile << value << ' ';
     cellsFile << size << '\n';
     if(witnessFile.is_open()) {
@@ -526,6 +711,8 @@ namespace BoundedWindComparison {
 struct WindPolicy {
   bool relative=false,shadow=false;
   bool constrainedNative=true,materialSpecified=false;
+  enum class Enriched { Absent, Relative, Laboratory, Split } enriched=Enriched::Absent;
+  S0Mode s0=S0Mode::Absent;
   FS::AMRPolicies::Settings amr;
   FS::SolverConfig::LinearSolverInput solver;
   FS::SphereMaterial::Settings material;
@@ -534,13 +721,13 @@ struct WindPolicy {
 
 WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
-  int wire[6]{};
+  int wire[8]{};
   WindPolicy config;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(!PIC::ThisThread) {
     In::Document document;
     auto status=In::ParseFile(path,&document);
-    bool method=false,source=false,amr=false,solver=false;
+    bool method=false,source=false,amr=false,solver=false,relocation=false;
     if(status.ok() && !document.root.assignments.empty())
       status=In::Status::Error("bounded wind: unexpected root assignment");
     if(status.ok()) for(const auto& block:document.root.blocks) {
@@ -569,6 +756,34 @@ WindPolicy ReadWindPolicy(const char* path) {
       } else if(block.Label()=="linear_solver: ecsim" && !solver) {
         solver=true;
         status=FS::SolverConfig::ParseLinearSolverBlock(block,config.solver);
+      } else if(block.Label()=="gauss_relocation: ecsim" && !relocation) {
+        // The stock wind is a correction-OFF control. Accept the explicit
+        // declaration without changing dispatch, the charge clock or any
+        // particle list. Active correction needs the enriched provider
+        // and its separately verified post-exchange transaction.
+        relocation=true;
+        const auto* field=block.Find("method");
+        if(!field || field->value!="off" || block.assignments.size()!=1 || !block.blocks.empty())
+          status=In::ErrorAt(block.begin,"stock bounded wind requires gauss_relocation method = off");
+      } else if(block.Label()=="bounded_field_space: ecsim" && config.enriched==WindPolicy::Enriched::Absent) {
+        const auto* field=block.Find("representation");
+        const auto* wall=block.Find("wall");
+        const auto* law=block.Find("source");
+        if(!field || field->value!="enriched-divergence" || !wall || wall->value!="scalar-lift" ||
+           !law || block.assignments.size()!=3 || !block.blocks.empty())
+          status=In::ErrorAt(block.begin,"enriched field needs the divergence space, scalar lift and source");
+        else if(law->value=="bounded-relative") config.enriched=WindPolicy::Enriched::Relative;
+        else if(law->value=="laboratory") config.enriched=WindPolicy::Enriched::Laboratory;
+        else if(law->value=="split") config.enriched=WindPolicy::Enriched::Split;
+        else status=In::ErrorAt(block.begin,"invalid enriched body-free source");
+      } else if(block.Label()=="p3_s0a: ecsim" && config.s0==S0Mode::Absent) {
+        const auto* mode=block.Find("mode");
+        if(!mode || block.assignments.size()!=1 || !block.blocks.empty())
+          status=In::ErrorAt(block.begin,"p3_s0a requires exactly one mode");
+        else if(mode->value=="off") config.s0=S0Mode::Off;
+        else if(mode->value=="launch") config.s0=S0Mode::Launch;
+        else if(mode->value=="continual") config.s0=S0Mode::Continual;
+        else status=In::ErrorAt(block.begin,"p3_s0a mode must be off, launch, or continual");
       } else if(block.Label()=="material: sphere" && !config.materialSpecified) {
         config.materialSpecified=true;
         status=FS::SphereMaterial::ParseBlock(block,config.material);
@@ -588,6 +803,15 @@ WindPolicy ReadWindPolicy(const char* path) {
        (config.execution.threadedAssembly ||
         (config.execution.threadedOperator && !config.execution.packedCurl)))
       status=In::Status::Error("bounded wind: composite threaded operator requires packed curl and has no assembly");
+    if(status.ok() && config.enriched!=WindPolicy::Enriched::Absent &&
+       (config.shadow || config.execution.diagnostics==Hybrid::Diagnostics::Witness ||
+        (config.constrainedNative &&
+                          config.relative!=(config.enriched!=WindPolicy::Enriched::Laboratory))))
+      status=In::Status::Error("bounded wind: conflicting source or reference in enriched comparison");
+    if(status.ok() && config.s0!=S0Mode::Absent &&
+       (config.enriched==WindPolicy::Enriched::Absent || config.enriched==WindPolicy::Enriched::Laboratory ||
+        (config.enriched==WindPolicy::Enriched::Split && config.s0!=S0Mode::Off)))
+      status=In::Status::Error("p3_s0a requires enriched relative wind, with off only for split source");
     if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
     wire[0]=status.ok();
     wire[1]=config.relative;
@@ -595,8 +819,10 @@ WindPolicy ReadWindPolicy(const char* path) {
     wire[3]=config.constrainedNative;
     wire[4]=config.materialSpecified;
     wire[5]=static_cast<int>(config.material.particleGeometry);
+    wire[6]=static_cast<int>(config.enriched);
+    wire[7]=static_cast<int>(config.s0);
   }
-  MPI_Bcast(wire,6,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,8,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   Check(wire[0],wire[3] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
   FS::AMRPolicies::BroadcastSettings(config.amr);
   FS::SolverConfig::BroadcastLinearSolverInput(config.solver);
@@ -608,6 +834,8 @@ WindPolicy ReadWindPolicy(const char* path) {
   // Only the geometry can vary after the material validator fixes the
   // absorption policy and permittivity. Send that choice to every rank.
   config.material.particleGeometry=static_cast<Sphere::GeometryModel>(wire[5]);
+  config.enriched=static_cast<WindPolicy::Enriched>(wire[6]);
+  config.s0=static_cast<S0Mode>(wire[7]);
   return config;
 }
 
@@ -621,6 +849,7 @@ int Run(int argc,char** argv) {
   WindPolicy policy;
   policy.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(readDeck) policy=ReadWindPolicy(argv[2]);
+  s0Mode=policy.s0;
   Hybrid::Configure(policy.execution);
   const bool constrainedNative=readDeck && policy.constrainedNative;
   stepSI=std::stod(argv[5+shift]);
@@ -635,8 +864,20 @@ int Run(int argc,char** argv) {
   mixed=requested.rfind("mixed-",0)==0;
   const std::string which=mixed ? requested.substr(6) : requested;
   body=which=="body";
+  const bool enriched=policy.enriched!=WindPolicy::Enriched::Absent;
+  Check(!enriched || (!body && which=="wind" && !Hybrid::Hybrid()),
+        "enriched wind supports body-free MPI verification only");
+  if(enriched) PB::RequestDataStorage(enrichedIdOffset,sizeof(std::uint64_t),alignof(std::uint64_t));
   Check(!policy.materialSpecified || body,"wind fixture: material: sphere requires the body scenario");
   const int n=std::stoi(argv[3+shift]), steps=std::stoi(argv[4+shift]);
+  Check(s0Mode==S0Mode::Absent || (stepSI==.1 && PIC::nTotalThreads<16384),
+        "p3_s0a requires 0.1 second pushes and a valid cohort ID range");
+  if (s0Mode!=S0Mode::Absent) {
+    s0Tuples.open("s0a-tuples-r"+std::to_string(PIC::ThisThread)+".tsv");
+    Check(bool(s0Tuples),"S0a: opening tuple witness failed");
+    s0Tuples<<std::setprecision(std::numeric_limits<double>::max_digits10);
+    if (!PIC::ThisThread) std::printf("S0A_OPTIONS mode=%s wind_seed=%llu\n",S0ModeName(),seed);
+  }
   signedCharge=which=="charge-plus" ? 1 : which=="charge-minus" ? -1 : 0;
   cold=which=="cold" || signedCharge!=0;
   const bool nativeRelative=method=="native";
@@ -770,7 +1011,18 @@ int Run(int argc,char** argv) {
   PIC::Mover::RequireECSIMFullOrbitMover();
   Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
   if(!constrainedNative) FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
-  if(constrainedNative) {
+  if(enriched) {
+    using Current=FS::BoundedCompositeNodal::Current;
+    const bool lab=policy.enriched==WindPolicy::Enriched::Laboratory;
+    FS::LinearSolverSettings.MaxIterPerCall=60;
+    FS::LinearSolverSettings.MaxRestarts=4;
+    FS::LinearSolverSettings.Preconditioner=FS::LinearSolverPreconditioner::None;
+    const char* law=lab ? "laboratory" :
+        (policy.enriched==WindPolicy::Enriched::Split ? "split" : "relative");
+    FS::BoundedCompositeNodal::EnableLoadedField(
+        {electric,Vec{0.,guide,0.},flow,lab ? Current::Laboratory : Current::Comoving,false},
+        constrainedNative,{n,law,"none",enrichedIdOffset});
+  } else if(constrainedNative) {
     // Verification settings are local to this driver. The library uses
     // the existing ECSIM settings object and a physical residual.
     FS::LinearSolverSettings.MaxIterPerCall=60;
@@ -804,6 +1056,7 @@ int Run(int argc,char** argv) {
     std::printf("WIND_CONFIGURATION %s seed=%llu weight_f=%.17g\n",
                 selection.c_str(),seed,FineWeight());
   Load();
+  ObserveS0();
   Observe(true);
   if(body) ObserveSphere();
   for(cycle=1;cycle<=steps;++cycle) {
@@ -829,12 +1082,17 @@ int Run(int argc,char** argv) {
         }
       }
     }
+    ObserveS0();
     Observe(cycle==steps || Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness);
   }
   if(Hybrid::settings.diagnostics!=Hybrid::Diagnostics::Summary)
     for(std::size_t i=0;i<Hybrid::totals.size();++i)
       std::printf("BOUNDED_OPENMP_PHASE rank=%d phase=%s calls=%llu seconds=%.9f\n",
                   PIC::ThisThread,Hybrid::phaseNames[i],Hybrid::totals[i].calls,Hybrid::totals[i].seconds);
+  if (s0Mode!=S0Mode::Absent) {
+    s0Tuples.close();
+    Check(bool(s0Tuples),"S0a: tuple witness write failed");
+  }
   MPI_Finalize();
   return 0;
 }

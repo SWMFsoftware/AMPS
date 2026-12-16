@@ -9,6 +9,9 @@
 namespace PIC::Mover::LinkedParticleFields {
 using Sampler = void (*)(long, const double*, double*, double*);
 inline Sampler sample = nullptr;
+// Verification may record the actual velocity proposed by Lapenta
+// before boundary handling or particle exchange can change the record.
+inline void (*observeVelocity)(long,const double*) = nullptr;
 }
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::LinkedAdvance {

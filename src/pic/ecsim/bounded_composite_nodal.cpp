@@ -45,6 +45,8 @@ const StepReport& LastStep() {return report;}
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -197,6 +199,9 @@ class Advance {
   std::vector<Cell> owned;
 #ifdef AMPS_B1_PRESCRIBED_PULSE
   std::unique_ptr<B1Pulse::Advance> pulse;
+  std::unique_ptr<B1Pulse::Advance> loaded;
+  bool splitSource=false;
+  long loadedIdOffset=-1;
 #endif
   std::vector<std::size_t> free;
   std::vector<Particle> samples;
@@ -981,6 +986,10 @@ public:
 
   void Prepare() {
 #ifdef AMPS_B1_PRESCRIBED_PULSE
+    if(loaded) {
+      CheckLayout();
+      return;
+    }
     if(pulse) {
       CheckPulseLayout();
       return;
@@ -1016,10 +1025,114 @@ public:
     pulse=std::make_unique<B1Pulse::Advance>(mesh,leaves,std::move(localLeaves),tick,
         wallTick,origin,settings.electric,dt,bool(rows),spec);
   }
+
+  void InstallLoaded(const LoadedSpecification& spec) {
+    const bool compact=spec.coarseCount==8 && tick*wallTick==32. && (dt==.125 || dt==.0625);
+    const bool wind=spec.coarseCount>=16 && tick*wallTick==4. && spec.particleIdOffset>=0;
+    Check(!pulse && !loaded && (compact || wind) &&
+          !settings.fieldThroughAbsorbingSphere && !BoundedOpenMP::Hybrid() &&
+          (!setParticle_BC || spec.particleIdOffset>=0),
+          "ECSIM_B1_LOADED_REQUIRES_BODY_FREE_FIXED_CHART");
+    const std::string_view source=spec.source;
+    Check(source=="laboratory" || (comoving && (source=="relative" || source=="split")),
+          "ECSIM_B1_LOADED_SOURCE_MISMATCH");
+    splitSource=source=="split";
+    loadedIdOffset=spec.particleIdOffset;
+    std::vector<std::size_t> localLeaves;
+    for(const auto& cell:owned) localLeaves.push_back(cell.leaf);
+    loaded=std::make_unique<B1Pulse::Advance>(mesh,leaves,std::move(localLeaves),tick,
+        wallTick,origin,settings.electric,settings.magnetic,dt,bool(rows),spec);
+  }
+
+  void StepLoaded() {
+    CheckLayout();
+    // The drift passes and old-B volume projection are shared with the
+    // stock bounded mover. The current feeds the enriched test functions
+    // while the physical force uses the unshifted velocity.
+    auto nodalB=mesh.MagneticNodes(loaded->CenteredMagnetic());
+    for(std::size_t i=0;i<nodalB.size();++i) nodalB[i]+=settings.magnetic[i%3];
+    if(comoving) PrepareDrift(nodalB);
+    std::vector<B1Pulse::Marker> markers;
+    for(const auto& cell:owned)
+      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+        Vec x{},velocity{},field{},u{},motional{};
+        PB::GetX(x.data(),p);
+        PB::GetV(velocity.data(),p);
+        const int species=PB::GetI(p);
+        const auto units=Units::ParticleChargeMass(species);
+        const auto weight=cell.block->block->GetLocalParticleWeight(species)*
+                          PB::GetIndividualStatWeightCorrection(p);
+        VisitShape(cell.leaf,LocalPosition(x),[&](std::size_t node,double w) {
+          for(int d=0;d<3;++d) {
+            field[d]+=w*nodalB[3*node+d];
+            if(comoving) {
+              u[d]+=w*comoving->velocity[3*node+d];
+              motional[d]+=w*comoving->motional[3*node+d];
+            }
+          }
+        });
+        Vec t=field;
+        const double a=half*units.qGaussian/units.mGaussian;
+        for(int d=0;d<3;++d) {
+          t[d]*=a;
+          u[d]+=a*motional[d];
+        }
+        B1Pulse::Marker record{p,cell.leaf,units.qGaussian,units.mGaussian,
+                              units.qGaussian*weight,x,velocity,field,P::Rotate(u,t)};
+        if(loadedIdOffset>=0)
+          std::memcpy(&record.id,PB::GetParticleDataPointer(p)+loadedIdOffset,sizeof(record.id));
+        markers.push_back(record);
+      }
+    loaded->StepLoaded(std::move(markers),splitSource);
+  }
+
+  void ObserveLoaded(long slot,const double* velocity) {
+    loaded->ObserveLoaded(slot,velocity);
+  }
+
+  void RecordArrival(bool delivered,std::uint64_t id,double q,const Vec& face,const Vec& endpoint,
+                     const Vec& velocity,double age) {
+    loaded->RecordArrival(delivered,id,q,face,endpoint,velocity,age);
+  }
+
+  void LoadedMean(const Vec& lower,Vec& electric,Vec& magnetic) const {
+    Index key{};
+    for(int d=0;d<3;++d) key[d]=std::lround((lower[d]-origin[d])/tick);
+    const auto order=[](const Index& x) {return std::tie(x[2],x[1],x[0]);};
+    const auto leaf=std::lower_bound(leaves.begin(),leaves.end(),key,[&](const auto& a,const Index& b) {
+      return order(a.lower)<order(b);
+    });
+    Check(loaded && leaf!=leaves.end() && leaf->lower==key,"B1 invalid cell-mean request");
+    loaded->CellMean(leaf-leaves.begin(),electric,magnetic);
+  }
+
+  void FinishLoaded() const {
+    loaded->FinishLoaded();
+    if(loadedIdOffset<0) return;
+    std::vector<B1Pulse::ChargeSample> samples;
+    for(const auto& cell:owned)
+      for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
+        B1Pulse::ChargeSample q{};
+        q.leaf=cell.leaf;
+        const int species=PB::GetI(p);
+        q.charge=Units::ParticleChargeMass(species).qGaussian*
+                 cell.block->block->GetLocalParticleWeight(species)*
+                 PB::GetIndividualStatWeightCorrection(p);
+        PB::GetX(q.position.data(),p);
+        std::memcpy(&q.id,PB::GetParticleDataPointer(p)+loadedIdOffset,sizeof(q.id));
+        samples.push_back(q);
+      }
+    loaded->FinishCharge(samples);
+  }
 #endif
 
   void Step() {
 #ifdef AMPS_B1_PRESCRIBED_PULSE
+    if(loaded) {
+      try {StepLoaded();}
+      catch(const std::exception& error) {Check(false,error.what());}
+      return;
+    }
     if(pulse) {
       CheckPulseLayout();
       try {pulse->Step();}
@@ -1216,6 +1329,13 @@ public:
   }
 
   void Sample(long slot,const double* x,double* electricOut,double* magneticOut) {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+    if(loaded) {
+      try {loaded->GatherLoaded(slot,x,electricOut,magneticOut);}
+      catch(const std::exception& error) {Check(false,error.what());}
+      return;
+    }
+#endif
     if(BoundedOpenMP::Hybrid()) {
       // The slot map and field samples are immutable from publication to
       // the join. Only the individual claim byte is writable. No shared
@@ -1259,6 +1379,17 @@ public:
   }
 
   void Finish() const {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+    if(loaded) {
+      try {FinishLoaded();}
+      catch(const std::exception& error) {Check(false,error.what());}
+      ++report.step;
+      report.pushed=loaded->Pushed();
+      report.iterations=loaded->Columns();
+      report.relativeResidual=loaded->TrueResidual();
+      return;
+    }
+#endif
     Check(BoundedOpenMP::Hybrid() || dispatched==static_cast<long long>(samples.size()),
           "ECSIM_COMPOSITE_NODAL_MOVER_COUNT_MISMATCH");
     long long count=BoundedOpenMP::Hybrid() ? static_cast<long long>(samples.size()) : dispatched;
@@ -1309,6 +1440,13 @@ void Step() {
 }
 
 void Finish() {state->Finish();}
+
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+void ObserveLoaded(long slot,const double* velocity) {
+  try {state->ObserveLoaded(slot,velocity);}
+  catch(const std::exception& error) {Check(false,error.what());}
+}
+#endif
 }
 
 void Configure(const Settings& settings,bool native,bool shadow) {
@@ -1472,6 +1610,38 @@ void EnablePrescribedPulse(const Settings& settings,bool native,const PulseSpeci
   Check(false,"ECSIM_B1_PRESCRIBED_PULSE_NOT_BUILT");
 #endif
 }
+
+void EnableLoadedField(const Settings& settings,bool native,const LoadedSpecification& spec) {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+  if(native) NativeAMR::Enable(settings);
+  else Enable(settings);
+  try {state->InstallLoaded(spec);}
+  catch(const std::exception& error) {Check(false,error.what());}
+  Mover::LinkedParticleFields::observeVelocity=ObserveLoaded;
+#else
+  Check(false,"ECSIM_B1_LOADED_NOT_BUILT");
+#endif
+}
+
+void RecordLoadedArrival(bool delivered,std::uint64_t id,double q,
+                         const std::array<double,3>& face,const std::array<double,3>& endpoint,
+                         const std::array<double,3>& velocity,double age) {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+  try {state->RecordArrival(delivered,id,q,face,endpoint,velocity,age);}
+  catch(const std::exception& error) {Check(false,error.what());}
+#else
+  Check(false,"ECSIM_B1_LOADED_NOT_BUILT");
+#endif
+}
+
+void LoadedCellMean(const std::array<double,3>& lower,std::array<double,3>& electric,
+                    std::array<double,3>& magnetic) {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+  state->LoadedMean(lower,electric,magnetic);
+#else
+  Check(false,"ECSIM_B1_LOADED_NOT_BUILT");
+#endif
+}
 }
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {
@@ -1488,6 +1658,19 @@ void Finish() {BoundedCompositeNodal::Finish();}
 const BoundedCompositeNodal::StepReport& LastStep() {return BoundedCompositeNodal::LastStep();}
 }
 #else
+void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::LoadedCellMean(
+    const std::array<double,3>&,std::array<double,3>&,std::array<double,3>&) {
+  exit(__LINE__,__FILE__,"ECSIM_B1_LOADED_NOT_BUILT");
+}
+void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::RecordLoadedArrival(
+    bool,std::uint64_t,double,const std::array<double,3>&,const std::array<double,3>&,
+    const std::array<double,3>&,double) {
+  exit(__LINE__,__FILE__,"ECSIM_B1_LOADED_NOT_BUILT");
+}
+void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::EnableLoadedField(
+    const Settings&,bool,const LoadedSpecification&) {
+  exit(__LINE__,__FILE__,"ECSIM_B1_LOADED_NOT_BUILT");
+}
 void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::EnablePrescribedPulse(
     const Settings&,bool,const PulseSpecification&) {
   exit(__LINE__,__FILE__,"ECSIM_B1_PRESCRIBED_PULSE_NOT_BUILT");

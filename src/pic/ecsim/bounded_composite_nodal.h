@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal {
 
@@ -53,6 +54,22 @@ struct PulseSpecification {
   const char* fault;
 };
 void EnablePrescribedPulse(const Settings&,bool native,const PulseSpecification&);
+
+// Compact loaded B1 verification owns the coefficients of the enriched
+// field on the fixed bounded mesh. The source law is frozen at launch.
+struct LoadedSpecification {
+  int coarseCount;
+  const char* source;
+  const char* fault;
+  // Optional immutable ID carried with the marker through MPI exchange.
+  long particleIdOffset=-1;
+};
+void EnableLoadedField(const Settings&,bool native,const LoadedSpecification&);
+void RecordLoadedArrival(bool delivered,std::uint64_t id,double signedCharge,
+                         const std::array<double,3>& face,const std::array<double,3>& endpoint,
+                         const std::array<double,3>& velocity,double age);
+void LoadedCellMean(const std::array<double,3>& lower,std::array<double,3>& electric,
+                    std::array<double,3>& magnetic);
 }
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {

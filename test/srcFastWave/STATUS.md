@@ -1,10 +1,65 @@
 # Fast-wave optimization implementation and evidence
 
+## P3 body-free AMR wind, Phases 0–3
+
+The compact loaded field implementation runs through constrained native
+ECSIM and composite nodal with the ordinary Lapenta mover. Its independent
+checker passed 102 healthy nine-push runs and four planted field faults.
+The source and charge-clock extension passed 32 linked compact cases with
+known inflow, rim loss, escape and unchanged inventory. The existing
+relocation transaction passed 192 routes per layout on one and four ranks.
+
+The native, composite nodal and AMR composite nodal analytic fast-wave
+Table targets passed before and after the development. Single-rank stock
+wind runs with omitted or explicitly OFF correction gave bitwise-equal
+outputs. Four-rank runs had
+identical draw inventories and missed the strict bitwise check by at most
+`1.26e-14` in solver units. A same-binary repeat confirms last-bit variation
+under MPI.
+
+The independent W3a audit passed all 50 pushes for both AMPS field
+paths on the four-rank, original-population, seed-8054 wind.
+For each path, the ideal move increased the forecast raw residual
+on 45 of 50 full-domain requests and 46 of 50 inlet-collar requests.
+Both decisions are STOP. Wind-scale shadow and correction ON are
+SKIPPED for this comparison. Other seeds, populations and pilot
+windows retain separate W3a decisions. The two-push S0a null replays
+and local WK wall checks passed. S0a needs the 200-push statistical
+controls before a split-source decision, and WK needs the linked
+propagation and domain-size controls before physical wind admission.
+
+[Proposal](../../src/pic/ecsim/P3_BODY_FREE_AMR_WIND_PROPOSAL.md) ·
+[Execution evidence](../../test_output/gc_pic/p3-phase0-3.rbyTyQyz/REPORT.md)
+
+## P3 fixed-AMR relocation development, 2026-12-15
+
+Direct comparison of audited reference snapshots with the AMPS
+scratch replay passed 30 level solves across the inflow and
+dipolar-body controls. The largest relative arithmetic discrepancy
+was below 7e-14 at the 1e-11 gate. Each pair's particle and field
+checkpoint was bitwise identical between clean and audited builds.
+Deletion and re-injection coverage remain open.
+
+The AMPS compatible-charge fit passed 12 manufactured snapshot
+combinations. The linked relocation transaction preserved signed
+charge, velocity and destination ownership for 192 crossings on one
+and four ranks. The four-rank case included 22 remote crossings.
+Both layouts passed the sphere chord veto and rollback. The B1
+bounded vacuum histories reproduced byte for byte through both
+dispatches. The uniform four-rank relocation regression passed.
+
+The bounded Maxwell paths still require live compatible field gathers,
+consumed current and charge-history publication before the fit can run
+against evolving plasma. The restart and charged-sphere response
+cards remain SKIPPED.
+[Test contract](p3_amr_reference/README.md) ·
+[Results and reproduction](../../test_output/gc_pic/p3-amr-port.qeO8Uetp/REPORT.md)
+
 ## P3 fixed-AMR relocation port proposal, 2026-12-15
 
 Revision 2 separates the AMPS scratch arithmetic card (R2a) from
-direct FLEKS AMR parity (R2b). R2b is SKIPPED pending a read-only
-per-level particle, charge, and matrix export from FLEKS. The proposed
+direct FLEKS AMR parity (R2b). The development entry above gives
+the current audit coverage. The proposed
 fine-to-coarse preconditioner uses the uniform pilot's shift and
 first-feasible stopping rule. Minimum movement stays an offline
 reference diagnostic. Revision 2 also specifies level-crossing

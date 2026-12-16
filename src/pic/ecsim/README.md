@@ -1280,6 +1280,62 @@ stride and first suppressed push. The paired scorer checks the requested
 cutoff and the actual trajectory as separate requirements.
 [Cloud driver](../../../test/srcGCUniformOscillation/fo_charge_cloud.h)
 
+#### Fixed-AMR relocation development
+
+The fixed-AMR development code distinguishes the centre-charge replay
+from the fit in the compatible scalar space. The replay takes an
+immutable snapshot of an AMR correction. A marker of represented charge
+$Q_p$ contributes $Q_p S_i(x_p)/V_i$ to receiving centre $i$. Record each
+charge contribution separately by source level. Own-level sums use
+periodic identification, while adjacent-level contributions use the
+physical overlap and include only source cells flagged near refinement.
+Eligible home markers give response
+$H_{ij}=\sum_p |Q_p|\nabla S_i(x_p)\cdot\nabla S_j(x_p)/V_i$.
+The replay applies $(4\pi)^2H$ to the saved potential and independently
+computes $4\pi\,\mathrm{sign}(Q_p)\nabla\lambda(x_p)$. It also checks
+the quarter-cell interface freeze, wall stencil, displacement limiter
+and the physical chart representative after redistribution. The replay
+does not use the fields or mover of an evolving AMPS run.
+
+The compact AMPS fit uses the production constrained Q1 corner trace
+to construct $J_{ipd}=Q_p\,\partial_d w_i(x_p)$ on the free scalar
+rows. A marker at a knot uses the derivative of its owning leaf.
+In the scaled coordinates $x=W_p^{1/2}d$ the residual has Euclidean norm
+$\|V_q^{-1/2}b-Ax\|_2$ with $A=V_q^{-1/2}JW_p^{-1/2}$. Here $W_p$
+repeats the absolute represented charge and $V_q$ is the integrated
+node-hat volume before deletion of prescribed wall rows. Physical
+displacement limits become component limits on $x$. A shifted dual
+solve with $AA^T+\mu I$ supplies each least-squares update, where
+$\mu=10^{-3}\max_i(AA^T)_{ii}$. The code projects the relaxed update
+into the original box. It checks the unshifted physical residual and
+returns the first certified feasible iterate. The early target is
+70% of the full admission target. At the outer cap the full target
+applies. A separating lower bound can establish that no vector in the
+supplied box meets the target. Inner failure and exhausted outer
+iterations have their own outcomes.
+
+The compact implementation can use a direct factor or the AMPS GMRES
+with identity, diagonal or multiplicative fine-to-coarse preconditioning.
+The last option solves a fine Galerkin block, refreshes the dual residual
+and solves a coarse Galerkin block with the adjoint restriction. Each
+inner residual is reapplied and bounded before the update. Its worst
+relaxed displacement error is $1.6\|e_k\|/(2\sqrt{\mu})$. The tolerance
+decreases with the outer progress and is capped by a summable $k^{-2}$
+sequence. The fit and independent exact endpoint redeposit run on
+compact manufactured snapshots.
+
+The AMR route fixture uses the existing collective preflight and normal
+particle exchange. A destination weight conversion preserves
+$W_{\rm base}a_p$ and remains tentative until every rank accepts.
+A refused segment leaves the original position, weight and owning list
+in place. The solid-sphere chord veto applies during preflight, before
+any particle mutation. The uniform centre-CIC protected-support mask
+cannot be reused on the mixed mesh. A mixed-mesh caller must supply the
+compatible scalar mask. The opt-in development fixtures exercise these
+parts independently. The live bounded solvers still require a compatible
+charge-history provider and field gather before enabling AMR relocation.
+[Development test contract](../../../test/srcFastWave/p3_amr_reference/README.md)
+
 #### Comparing adjacent cutoffs
 
 Let $T_m$ be the trajectory that allows opportunities through $m$, and
@@ -1741,6 +1797,14 @@ applying data to the corners. A constrained mixed-level native advance
 requires its own field and moment assembly.
 
 #### Standalone bounded composite-nodal advance
+
+The [compact P3 loaded field fixture](../../../test/srcFastWave/P3_B1_LOADED.md)
+exercises a separate divergence-constrained vector and scalar-gradient
+space through both bounded dispatches. Its midpoint electric gather and
+transpose current use the same one-sided leaf derivatives, including
+hanging-node weights. The test contract documents the assembled and
+projected linear systems, the physical mover interface and independent
+field and particle work checks.
 
 The bounded full-orbit library takes ownership of the field advance when
 the application calls `BoundedCompositeNodal::Enable`. Enable it

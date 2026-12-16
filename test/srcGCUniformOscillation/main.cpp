@@ -145,8 +145,12 @@
 #endif
 int main(int argc,char** argv) {
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && defined(AMPS_B1_PRESCRIBED_PULSE)
+  if(argc==2 && !std::strcmp(argv[1],"--fo-b1-relocation-routes"))
+    return FullOrbitB1Pulse::RunRelocationRoutes();
   if(argc>1 && !std::strcmp(argv[1],"--fo-b1-pulse"))
     return FullOrbitB1Pulse::Run(argc-1,argv+1);
+  if(argc>1 && !std::strcmp(argv[1],"--fo-b1-loaded"))
+    return FullOrbitB1Pulse::RunLoaded(argc-1,argv+1);
 #endif
 #ifdef AMPS_LINKED_COCHAIN_PUSH
   if (argc>1 && !std::strcmp(argv[1],"--bounded-wind"))
