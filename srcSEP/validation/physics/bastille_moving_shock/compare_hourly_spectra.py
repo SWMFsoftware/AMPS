@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 
 from run_tube_pilot import ARCHIVE, CLOCK, END_S, digest, load_history, prepare, utc
+from prepare_event import verify_manifest
+from supplemental_spectra import observation_row, sampex_pet, soho_and_ape, wind_3dp
 
 HOUR = timedelta(hours=1)
 FIVE_MIN = timedelta(minutes=5)
@@ -19,6 +21,8 @@ SHOCK = {"GOES-8":utc("2000-07-15T14:37:00Z"),"ACE":utc("2000-07-15T14:16:19Z")}
 PANEL_TIMES = tuple(map(utc, ("2000-07-14T11:00:00Z","2000-07-14T16:00:00Z",
                               "2000-07-15T00:00:00Z","2000-07-15T13:00:00Z")))
 ONSET_BANDS = ((10,30),(30,60),(60,100),(100,300))
+EPS_BANDS = [(f"p{i}_flux_c", a, b) for i, (a, b) in enumerate(
+    ((.6, 4), (4, 9), (9, 15), (15, 44), (40, 80), (80, 165), (165, 500)), 1)]
 
 
 def utc_stamp(value):
@@ -40,7 +44,7 @@ def fold(bins, lower, upper=None):
     return integrated if upper is None else integrated/(stop-lower)
 
 
-def model_hours(path):
+def model_hours(path, end_s=END_S):
     series=defaultdict(list)
     with path.open(newline="") as f:
         for r in csv.DictReader(f):
@@ -52,16 +56,16 @@ def model_hours(path):
                 raise ValueError("missing or noncontiguous model energy bins")
             series[start].append((a,b,j))
     first=CLOCK.replace(minute=0,second=0)+HOUR
-    final=CLOCK+timedelta(seconds=END_S)
+    final=CLOCK+timedelta(seconds=end_s)
     wanted=[first+i*HOUR for i in range((final-first)//HOUR)]
     if list(series)!=wanted or len({len(b) for b in series.values()})!=1:
         raise ValueError("model hour or energy coverage is incomplete")
     return series
 
 
-def read_goes(path, bands):
+def read_goes(path, bands, satellite="GOES-08"):
     meta,tab=path.read_text().split("\ndata: \n",1)
-    if ':satellite_id = "GOES-08"' not in meta or ':sample-time = "5"' not in meta:
+    if f':satellite_id = "{satellite}"' not in meta or ':sample-time = "5"' not in meta:
         raise ValueError("unrecognized GOES satellite or accumulation")
     for key,lo,hi in bands:
         # Use the corrected EPS description limits. For P3 the archive
@@ -121,8 +125,7 @@ def load_epam(root):
 
 
 def join(model,root,preflight):
-    eps=[(f"p{i}_flux_c",a,b) for i,(a,b) in enumerate(
-         ((.6,4),(4,9),(9,15),(15,44),(40,80),(80,165),(165,500)),1)]
+    eps=EPS_BANDS
     hepad=[(f"p{i}_flux",a,b) for i,(a,b) in enumerate(((350,420),(420,510),(510,700)),8)]
     folder=root/"radiation-pilot-v1/observations"
     g=read_goes(folder/"g08_eps_5m_20000701_20000731.csv",eps)
@@ -170,6 +173,30 @@ def join(model,root,preflight):
             val=math.fsum(native)/12 if count==12 else None
             add("ACE","EPAM",key,a,b,val,count,"ion context by time tags")
     return rows
+
+
+def checked_archive(manifest, sha):
+    # Check a supplied trust pin and every archive member before opening
+    # any additional observations. Pass only manifest-listed paths onward.
+    files = verify_manifest(manifest, sha)
+    return {relative: manifest.parent / relative for relative in files}
+
+
+def additional_observations(paths, model):
+    table = read_goes(paths["raw/goes10-eps.csv"], EPS_BANDS, "GOES-10")
+    # The original EPS model fold already covers these exact nominal
+    # bands. The second spacecraft supplies geometric/response context
+    # in native UTC and receives no fitted normalization or model residual.
+    for hour in model:
+        for key, lo, hi in EPS_BANDS:
+            value, count = mean_of_native_hour(table, hour, key)
+            yield observation_row(hour, "GOES-10", "EPS-10", key, lo, hi, value,
+                                  count, "nominal differential; context",
+                                  duration=3600 if value is not None else None)
+    wind = [p for key, p in sorted(paths.items()) if key.startswith("raw/wi_sosp_3dp_")]
+    sampex = [p for key, p in sorted(paths.items()) if key.startswith("raw/sampex_pet_")]
+    yield from wind_3dp(wind, model, utc)
+    yield from sampex_pet(sampex, paths["raw/sampex-polar-2000-07.asc"], model, utc)
 
 
 def rise_diagnostic(rows,output):
@@ -226,16 +253,30 @@ def plots(model,rows,output):
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    obs_colors={"EPS":"#21609a","SIS":"#008171","HEPAD":"#82858e","EPAM":"#9a562c"}
+    obs_colors={"EPS":"#21609a","SIS":"#008171","HEPAD":"#82858e","EPAM":"#9a562c",
+                "EPS-10":"#7a4faa","EPHIN":"#007f76","ERNE LED":"#c65b15","ERNE HED":"#b52e4a",
+                "APE-B":"#596b26","3DP SST":"#237697","PET":"#8d3e73"}
+    extra = (("EPS-10", "*", "GOES-10 EPS"), ("EPHIN", "^", "SOHO EPHIN"),
+             ("ERNE LED", "v", "SOHO ERNE LED"), ("ERNE HED", "s", "SOHO ERNE HED"),
+             ("3DP SST", "x", "Wind 3DP"), ("APE-B", "P", "Wind APE-B"),
+             ("PET", "h", "SAMPEX PET polar cap"))
+    markers = {"EPS":"o", "HEPAD":"s", "EPAM":"D", **{i:m for i,m,_ in extra}}
+    available = {r["instrument"] for r in rows if r["observed"] is not None}
+    extra = tuple(item for item in extra if item[0] in available)
     def proxies(include):
         return [Line2D([],[],color=obs_colors[i],ls="none",marker=m,label=name)
                 for i,m,name in include]
     for kind in ("differential","integral"):
-        fig,axes=plt.subplots(2,2,figsize=(11.4,8.1),sharex=True,sharey=True)
-        fig.subplots_adjust(left=.11,right=.975,bottom=.13,top=.83,wspace=.10,hspace=.24)
-        fig.suptitle(("Differential proton spectra and ACE ion context" if kind=="differential"
-                      else "Integral proton intensity versus energy threshold"),fontsize=17,y=.972)
-        fig.text(.51,.922,"Bastille Day · 60-minute UTC means · conditional 1 AU replay",ha="center")
+        expanded = kind == "differential" and bool(extra)
+        fig,axes=plt.subplots(2,2,figsize=(12.4,8.6) if expanded else (11.4,8.1),sharex=True,sharey=True)
+        fig.subplots_adjust(left=.11,right=.975,bottom=.13,top=.78 if expanded else .83,wspace=.10,hspace=.24)
+        title = "Integral proton intensity versus energy threshold"
+        if kind == "differential":
+            title = "Proton spectra across near-Earth spacecraft" if expanded else "Differential proton spectra and ACE ion context"
+        fig.suptitle(title,fontsize=17,y=.972)
+        subtitle = ("Bastille Day · nominal 1 AU model hour means and archive samples in the same UTC hour"
+                    if expanded else "Bastille Day · 60-minute UTC means · conditional 1 AU replay")
+        fig.text(.51,.922,subtitle,ha="center")
         for t,ax in zip(PANEL_TIMES,axes.flat):
             selected=[r for r in rows if r["start_utc"]==utc_stamp(t)]
             if kind=="differential":
@@ -245,19 +286,26 @@ def plots(model,rows,output):
                     a,b=zip(*curve)
                     ax.plot(a,b,color="#202735",lw=1.2)
                 for r in selected:
-                    if r["upper_MeV"] is None or r["scope"]=="alternate metadata bounds":
+                    center=r.get("archive_center_MeV")
+                    if (r["upper_MeV"] is None and center is None) or r["scope"]=="alternate metadata bounds":
                         continue
                     a,b=r["lower_MeV"],r["upper_MeV"]
-                    c=math.sqrt(a*b)
+                    c=center if center is not None else math.sqrt(a*b)
+                    xerr=[[c-a],[b-c]] if center is None else None
                     inst=r["instrument"]
                     for key in ("observed","model"):
                         v=r[key]
                         if v is None or v<=0:
                             continue
-                        marker={"EPS":"o","HEPAD":"s","EPAM":"D"}[inst]
+                        marker=markers[inst]
                         shade=obs_colors[inst] if key=="observed" else "#202735"
-                        ax.errorbar(c,v,xerr=[[c-a],[b-c]],fmt=marker if key=="observed" else "o",
-                                    ms=4,mfc=shade if key=="observed" else "white",
+                        # Hollow colored markers denote exposure averages with
+                        # fewer than 59 observed minutes. They remain usable
+                        # as context without imputing unobserved flux.
+                        seconds=r.get("observed_seconds")
+                        partial=seconds is not None and seconds<3540
+                        ax.errorbar(c,v,xerr=xerr,fmt=marker if key=="observed" else "o",
+                                    ms=4,mfc=shade if key=="observed" and not partial else "white",
                                     color=shade,ecolor=shade,lw=.75,alpha=.85)
                 ax.set(xlim=(.04,740),ylim=(1e-10,4e6),xscale="log",yscale="log")
                 if max((j for _,j in curve),default=0.)<1e-10:
@@ -283,13 +331,17 @@ def plots(model,rows,output):
                    ("EPS","o","GOES-8 EPS"),("SIS","D","ACE/SIS"))
         handles=[Line2D([],[],color="#202735",label="Pilot model"),*proxies(picks)]
         if kind=="differential":
+            handles.extend(proxies(extra))
             handles.append(Line2D([],[],color="#202735",marker="o",mfc="white",ls="none",label="Model band mean"))
-        fig.legend(handles=handles,loc="upper center",bbox_to_anchor=(.51,.899),ncol=len(handles),frameon=False,fontsize=9)
+        fig.legend(handles=handles,loc="upper center",bbox_to_anchor=(.51,.899),
+                   ncol=5 if expanded else len(handles),frameon=False,fontsize=9)
         fig.text(.51,.073,"Energy (MeV)" if kind=="differential" else "Threshold energy (MeV)",ha="center")
         fig.text(.026,.48,"Differential intensity (pfu/MeV)" if kind=="differential" else "Integral intensity (pfu)",
                  rotation=90,va="center")
         note=("Horizontal bars show channel bounds" if kind=="differential" else
               "Native missing hours are preserved")
+        if expanded:
+            note = "Bars show nominal channel bounds · Hollow colored markers have <59 min exposure · Wind 3DP uses native centers"
         fig.text(.51,.033,note+" · trial yield · exploratory comparison · no P3 score",
                  ha="center",fontsize=9,color="#4b505a")
         for ext in ("png","pdf"):
@@ -302,6 +354,11 @@ def main():
     parser.add_argument("replay",type=Path)
     parser.add_argument("nominal",type=Path,help="frozen matrix directory holding results.json")
     parser.add_argument("--archive",type=Path,default=ARCHIVE)
+    parser.add_argument("--output", type=Path, help="write figures and receipts outside the frozen replay")
+    parser.add_argument("--particle-supplement", nargs=2, metavar=("MANIFEST", "SHA256"),
+                        help="pinned SOHO/Wind archive supplement for the observational overlay")
+    parser.add_argument("--additional-supplement", nargs=2, metavar=("MANIFEST", "SHA256"),
+                        help="pinned GOES-10, Wind 3DP and SAMPEX PET archive supplement")
     a=parser.parse_args()
     design=json.loads((a.nominal/"results.json").read_text())
     match=design["cases"]["nominal-1-outflow-r2"]["history_sha256"]
@@ -328,18 +385,31 @@ def main():
         raise ValueError("incorrect nominal band operator")
     prep=prepare(a.archive)
     rows=join(model,a.archive,prep)
-    with (a.replay/"comparison.csv").open("w",newline="") as f:
-        writer=csv.DictWriter(f,fieldnames=list(rows[0]))
+    supplemental = {}
+    for option, reader in ((a.particle_supplement, lambda paths: soho_and_ape(paths, model, utc)),
+                           (a.additional_supplement, lambda paths: additional_observations(paths, model))):
+        if option:
+            manifest, sha = Path(option[0]), option[1]
+            paths = checked_archive(manifest, sha)
+            rows.extend(reader(paths))
+            supplemental[str(manifest)] = {"sha256": sha, "files_verified": len(paths)}
+    output = a.output or a.replay
+    output.mkdir(parents=True, exist_ok=True)
+    fields = list(dict.fromkeys(field for row in rows for field in row))
+    with (output/"comparison.csv").open("w",newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
-    plots(model,rows,a.replay)
+    plots(model,rows,output)
     receipt=dict(scope="exploratory comparison of frozen nominal isotropic 1 AU model; no response fold or refit",
                  observational_status="SKIP",hours=len(model),verified_archive_files=prep["manifest_files_verified"],
                  model_sha256={p:digest(a.replay/p) for p in ("history.csv","hourly.csv","parameters.txt")},
                  design_sha256=design["design_sha256"],max_hour_threshold_relative_difference=error,
                  first_passage_interpretation="fractions of each modeled curve's maximum, not observed onsets",
-                 onsets=rise_diagnostic(history,a.replay))
-    (a.replay/"comparison.json").write_text(json.dumps(receipt,indent=2,allow_nan=False)+"\n")
+                 onsets=rise_diagnostic(history,output))
+    if supplemental:
+        receipt["supplemental_manifests"] = supplemental
+    (output/"comparison.json").write_text(json.dumps(receipt,indent=2,allow_nan=False)+"\n")
     print(f"{len(model)} complete model hours; {len(rows)} channel-hours; max consistency residual {error:.3g}")
 
 

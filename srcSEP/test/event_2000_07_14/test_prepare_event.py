@@ -17,9 +17,50 @@ from plot_bastille_goes_trends import CADENCE, CHANNELS, HOUR_STARTS, summarize
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "validation" /
                        "physics" / "bastille_moving_shock"))
 from compare_hourly_spectra import fold, mean_of_native_hour
+from supplemental_spectra import exposure_means, finite_value, soho_and_ape
 
 
 class BastillePreparation(unittest.TestCase):
+    def test_supplemental_spectrum_exposures(self):
+        # Two disjoint observations contribute 300 and 900 seconds. The
+        # true zero is retained, so the exact weighted intensity is 6.
+        # A crossing interval and a fill cannot supply missing exposure.
+        t = utc("2000-07-14T16:00:00Z")
+        minute = timedelta(minutes=1)
+        data = [(t, t+5*minute, 0., 4., 2.),
+                (t+10*minute, t+25*minute, 8., 4., 4.),
+                (t+30*minute, t+40*minute, finite_value("-1e31"), None, None),
+                (t+50*minute, t+61*minute, 1000., 1., 1.)]
+        result, = exposure_means(data, [t], t+60*minute)
+        self.assertEqual(result[:2], (t, 6.))
+        self.assertAlmostEqual(result[2], 10**.5)
+        self.assertEqual(result[3:], (3.5, 2, 1200.))
+        self.assertEqual(list(exposure_means(data, [t], t+20*minute))[0][1], 0.)
+        data.append((t+minute, t+2*minute, 5., None, None))
+        with self.assertRaisesRegex(ValueError, "overlapping archive exposures"):
+            list(exposure_means(data, [t], t+60*minute))
+
+        # The extension admits complete post-passage hours through the same
+        # instrument screens. The ramp-spanning hour cannot mix the two sides.
+        # The original upstream operator still keeps the fully upstream minute.
+        hours = [utc(f"2000-07-15T{h}:00:00Z") for h in (13,14,15)]
+        header = ("epoch_start_utc,channel,energy_low_mev,energy_high_mev,"
+                  "instrument_or_fill_screen,accumulation_seconds,"
+                  "intensity_cm2_s_sr_mev_inverse,statistical_uncertainty,systematic_uncertainty\n")
+        body = "".join(f"{hour.isoformat()}Z,1,4,8,1,60,2,0.1,0.2\n" for hour in hours)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)/"samples.csv"
+            source.write_text(header+body)
+            paths = {f"derived/{name}-protons.csv":source for name in
+                     ("soho-ephin","soho-erne-led","soho-erne-hed","wind-ape-b")}
+            legacy = list(soho_and_ape(paths,hours,utc))
+            extended = list(soho_and_ape(paths,hours,utc,include_downstream=True))
+        self.assertEqual({r["start_utc"] for r in legacy if r["instrument"]=="EPHIN"},
+                         {f"{h.isoformat()}Z" for h in hours[:2]})
+        self.assertEqual(len(extended), 8)
+        self.assertEqual({r["start_utc"] for r in extended},
+                         {f"{h.isoformat()}Z" for h in (hours[0],hours[2])})
+
     def test_hourly_spectrum_operator(self):
         # Two exact constant intensity cells in MeV. A filter spanning
         # half the first cell and two thirds of the second has the

@@ -115,11 +115,29 @@ For an accepted link, form the candidate at fixed `p′` and propose `−wγ_A v
 
 ## 6. Tolerances, sizing and execution
 
-On 8 December 2026 the owner removed the B9 wall-clock qualification
-cap and directed the campaign to run through completion. Size the
-replicas from the scientific tolerances and power. Run the powered
-matrix in persistent storage and use the weekly job to read its
-receipts. Measure runtime for resource planning.
+**Execution decision record.** On 8 December 2026 the B9 owner removed the driver timeout for an approved matrix. On 9 December 2026 the same owner rejected the projected multiweek campaign. The 47–76 day resolved design and the associated combined campaign are withdrawn. Release a replacement only after pricing its full native, reference, replay, build and scoring workload on the eight-slot host. The weekly job reads persistent receipts. Preserve the signed scientific tolerances and power.
+
+| Decision | Approver and date | Disposition |
+| --- | --- | --- |
+| Withdraw multiweek campaign | B9 owner, 9 December 2026 | Accepted. |
+| Total runtime ceiling for a replacement | B9 owner, 9 December 2026 | Approved at 12 total wall-hours on eight slots, including reference calculations, build, replay, native cases, controls, I/O and scoring. |
+| Replace sampled innovation with deterministic replay and a native-key mean bound | B9 owner, 9 December 2026 | Approved after independent verification. Verify the bound under the native keyed law for every covered preparation, charge it to the work allowance, and verify that the fault controls still detect material discrepancies before replacing the sampled gate. |
+
+**Four-marker campaign amendment accepted by the B9 owner, 9 December 2026.** Passing evidence on the stationary, single-active-branch fixture qualifies B9 for the reduced scope. The original shell and unrestricted-key claims retain their own open gates. Build identity, numerical radii, key inventory and witnesses still require verification before scoring. [Accepted campaign and acceptance criteria](B9_TWELVE_HOUR_CAMPAIGN_PROPOSAL.md)
+
+| Signed row or decision | Accepted treatment for the reduced scope | Evidence required |
+| --- | --- | --- |
+| Sampled per-arm native work agreement | Compare the enclosed ideal mean from production coefficients/payments with the independent mean at 1,200 and 2,400 s. Require path identity and a verified native-minus-replay mean bound for the finite key population. | Publish both comparisons and the finite-key-to-ideal gap. |
+| Sampled native live-minus-frozen direction and power | Use both enclosed ideal-generator contrasts excluding zero in the predicted direction. Require a later native mark and payment difference for every preparation. | Publish both enclosed contrasts, the native witness and the raw native contrast. |
+| Sampled innovation | Apply the replacement on the declared key population once the jump-law and mean-error proofs pass. | Derivation, replay tests, individual link/mark comparisons and verified mean-error bound. |
+| Full-window refusal | Retain the 1% per-window ceiling and campaign-risk ceiling. Cover all 64 equiprobable keys per direction in both arms. | Zero refusals, certified numerical guards, complete census and selection accounting. |
+| Work margins and equal-wave first batch | Retain quarter-signal per-arm ceilings, both scored cuts and the first-batch check. | Freeze independent reference values and numerical radii. Require each link and each keyed trajectory to pass. |
+| Native exchange, controls, layouts and predecessors | Retain both storage modes, both directions, growth and damping, live/frozen arms, signed payments, atomic publication/refusal, gap and inactive-branch controls, strict/sanitizer and linked regressions, and one-/two-rank checks. | Run the required cases within 12 wall-hours on eight slots and apply the hour-two launch gate. |
+| B9 disposition and B10/B11 handoff | Close B9 for the four-marker stationary scope once both representations qualify and their results receive final review. | Separate integrated and resolved closure receipts. Original-shell and broader production-seed claims require independent evidence. |
+
+**Wall witness decision, 10 December 2026.** The B9 owner approved eight mandatory, unscored native two-wall probes before inspection of the scoring keys. Require natural starting-wall coverage in each preparation and verify every far-wall departure predicted for a census key. The exact 9 December review text is archived with SHA-256 `8ee178d995f066dfcf26848d874cfa14462a79a6238f0ac486266497384320d5`. [Review snapshot](B9_TWELVE_HOUR_CAMPAIGN_REVIEWED_20261209.md) · [Amendment and development-key evidence](B9_TWELVE_HOUR_CAMPAIGN_PROPOSAL.md#approved-wall-coverage-amendment-10-december-2026)
+
+[Execution proposal and innovation cost](B9_CLOSURE_EXECUTION_PROPOSAL.md#12-integrated-storage)
 
 - Define the feedback sizing ratio `ε_fb=K_acc/(2E_B)`, where `K_acc>0` is the total represented kinetic-energy budget for the accessible pitch relaxation and `E_B` is the initial magnetic seed. The B6 smooth-shell receipt at `B=5 nT`, `n=4.792267349250855×10⁶ m⁻³`, `V=10¹⁵ m³`, `ρ=n m_p` and `E_B=1 J` gives `K_acc=9.63183645×10⁻⁴ J`, `ε_fb=4.8159×10⁻⁴` and initial growing `g_int=5.50296281×10⁻⁸ s⁻¹`. For the integrated fixed-shape branch this limits the relative coefficient change from full relaxation to about `4.82×10⁻⁴`. For resolved storage the whole-spectrum ratio supplies a total energy scale. Compute the actual feedback contrast and exhaustion margin per bin because its fractional change can differ from the total. `K_acc/(2E_B |g_int|)=8.7515×10³ s` is a sizing scale. Use the independent time-dependent solution to choose the scored time and measure its effect. [Smooth-shell receipt](b6_legacy_closure_candidate.json)
 - **Proposed coupled feedback deck, pending approval.** Target `ε_fb≈0.1–0.3` by scaling `n_SEP` at fixed pitch anisotropy, initial spectrum, background and volume. The shell budget and initial growth rate scale with `n_SEP` in this linear sizing calculation. The ratio to initial power and the initial frozen-wave diffusion rates are unchanged. For the B6 numbers this is about `208–623×`, giving `|g_int|≈1.14×10⁻⁵–3.43×10⁻⁵ s⁻¹` and `n_SEP/n≈4.33×10⁻⁵–1.30×10⁻⁴`. These are candidate values for preflight. Recheck the dilute and weak-growth assumptions, equal-harmonic error, realized feedback contrast, and wave exhaustion and refusal probability in each damping bin. A paired-stream design with the B6 parameters is also admissible for review if preflight demonstrates enough variance reduction and power. Keep the 1 J B6 deck for the transaction/first-slope tests and the B8 externally maintained history for its operator test. [B8 frozen histories](b8_legacy_rates_reference.json)

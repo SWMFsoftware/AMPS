@@ -3,12 +3,18 @@
 **Draft for independent review, 8 December 2026.** Base AMPS revision
 `53dfd46a6e2e80f3482b9993909b8d5cdcd3caf7`.
 
-**Owner execution decision, 8 December 2026.** Run B9 sizing and powered
-qualification through the declared key matrix without a wall-clock
-cap. The weekly job reads the persistent qualification receipts.
-Runtime forecasts guide resource planning. The signed physics,
-statistical precision, reference bias and refusal criteria control
-the verdict.
+**Owner execution decisions, 8–9 December 2026.** An approved key
+matrix runs to completion without the earlier driver timeout. On
+9 December the owner rejected the projected multiweek campaign and
+approved a 12 wall-hour total on eight slots. The owner also approved
+replacing sampled innovation after independently verifying the replay
+and the native-key mean-error bound within the work allowance.
+Price a replacement against the full allocation before a scored launch.
+The weekly job reads persistent qualification receipts. The signed
+physics, precision, reference bias and refusal criteria control the verdict.
+
+The [closure execution proposal](B9_CLOSURE_EXECUTION_PROPOSAL.md) gives the
+run order, decision points and evidence needed to finish these gates.
 
 ## 1. Deliverable and scope
 
@@ -37,9 +43,9 @@ target as an explicit allowance when the claim requires it.
 
 | Gate | Approved planning input | Implementation consequence |
 |---|---|---|
-| Absolute work agreement | Each live and frozen arm at each nonzero scored cut uses `abs(δ_ref)/4` J, with `δ_ref` the independent contrast for that preparation and cut. | Keep both raw means, their covariance and their individual bounds. For integrated growth/damping at 2,400 s the planning margins are 0.158/0.156 mJ. The resolved halved-pitch target gives 3.975/3.493 mJ. Freeze exact values and the reference version per cut. |
-| Resource refusal | At most 1% per complete live window, with 99% simultaneous confidence across the eight preparations. | Prefer a mathematical certificate. An empirical fallback with equal Bonferroni allocation and zero refusals needs 666 independent full windows per preparation. Report the finite-campaign probability of any refusal with a union bound. |
-| Execution cost | Measure wall time and memory for planning the uncapped campaign. | Include the build, reference, native arms, controls, I/O and scoring. Measure rank layout, slot utilization and RAM. |
+| Absolute work agreement | Each live and frozen arm at each nonzero scored cut uses `abs(δ_ref)/4` J, with `δ_ref` the independent contrast for that preparation and cut. | Keep both raw means, their covariance and their individual bounds. The B11 weekly continuum calculation gives integrated growth/damping planning margins of 0.158/0.156 mJ at 2,400 s. The B11 continuous-feedback halved-pitch calculation gives resolved margins of 3.975/3.493 mJ. The B9 matched-batch references give their own margins. [Reference comparison](B9_CLOSURE_EXECUTION_PROPOSAL.md#11-reconcile-the-archive-before-requesting-new-native-work) |
+| Resource refusal | At most 1% per complete live window, with 99% simultaneous confidence across the eight preparations. | Develop a mathematical certificate for the native keyed law at the tighter campaign allocation. Include selection bias in the work budget. The empirical route would require hundreds of thousands of live windows per preparation at representative campaign sizes. [Refusal sizing and estimand](B9_CLOSURE_EXECUTION_PROPOSAL.md#2-certify-native-full-window-refusal-risk) |
+| Execution cost | 12 total wall-hours on eight slots. | Price the build, reference, replay, native arms, controls, I/O and scoring. Measure rank layout, slot utilization and RAM. |
 | Scope freeze | Signed acceptance of the existing implementation and approval to evaluate a shared-key design are on record. | Freeze the final sampling plan, estimator, reference target, bias allowances, cuts and thresholds before scoring fresh keys. |
 
 [Recorded planning decisions and margins](B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md#21-start-with-the-measured-limiting-cases)
@@ -169,8 +175,9 @@ affected representation until a focused correction passes.
    even and odd coordinates and reconstruct the per-arm errors. A
    statistically precise odd component supports a conclusion about that
    component. The even live reference can be nonzero and still needs a
-   bound. Estimate variance at the actual representative count. Use a
-   second count in a separate development cohort if its precision is needed. Price each preparation
+   bound. Use the archived representative count and size the mandatory
+   innovation coordinate alongside arm agreement. Defer the second
+   integrated marker cohort. Price each preparation
    against a simultaneous upper variance estimate, fixed bias
    allowances, measured slot utilization and full campaign overhead.
 4. Implement an explicit sizing result with limiting coordinate,
@@ -183,10 +190,13 @@ affected representation until a focused correction passes.
    independently, and retain unadjusted arm and innovation checks
    sensitive to native-law errors.
 
-**D2 exit.** A complete development cohort supplies the full-family
-cost and a conservative sample size for the raw and directional scores.
-Exercise the frozen-coefficient replay and raw/adjusted reduction on
-existing traces first, then run the declared fresh keys to completion.
+**D2 exit.** Compare the raw and proposed per-arm shadow estimators on
+the same archived keys, with point and upper variance costings. Submit
+the endpoint choice, independent shadow-mean proof, live and frozen keyed
+replay, native conditional-mean bound, fault sensitivity and full-family
+price for approval. The sampled innovation alone projects to about 537 days
+on the archived endpoint sizing assumptions.
+[Integrated estimator decision](B9_CLOSURE_EXECUTION_PROPOSAL.md#12-integrated-storage)
 [Historical integrated precision study](B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md#23-measure-two-ways-to-reduce-cost)
 
 ## 5. D3 — Resolved finite-population reference and bias
@@ -233,8 +243,10 @@ Diagnose the gap in this order.
 cut with a bounded reference and a costed recommendation. Use separate
 resolved planning. The archived 25 s run used about 78% of eight slots
 and peaked at 7.66 GiB per process. A new 32-pair run at that setting
-was estimated at roughly 2.1 h per preparation. Start with independent
-reference computation and selective native diagnostics.
+was estimated at roughly 2.1 h per preparation. Start bounded native
+480-marker admission alongside the independent 2,400 s bias measurement.
+The execution proposal specifies the four preparation bounds, fixed
+sample and precision gate. [Resolved decision run](B9_CLOSURE_EXECUTION_PROPOSAL.md#13-resolved-storage)
 [Resolved refinement and cost](B11_POWERED_FEEDBACK_AND_CASCADE_CLOSURE_PROPOSAL.md#24-bound-bias-and-refusal-independently-of-sampling-error)
 
 ## 6. D4 — Full-window refusal bounds
@@ -253,6 +265,12 @@ the assumptions needed to carry the ideal independent-clock result to
 the native keyed generator. Record any numerical guard or coupling
 allowance explicitly. A proof under only the ideal law remains
 preflight evidence until the native bridge is accepted.
+
+Because the scorer requires complete work histories, the freeze also
+needs a campaign completion allocation. For each preparation with `N_i`
+scored live windows and allocated campaign risk `r_i`, require the native
+upper bound `p_i ≤ min(0.01, r_i/N_i)`. The allocation and work key count
+must be reviewed together. [Execution proposal](B9_CLOSURE_EXECUTION_PROPOSAL.md#2-certify-native-full-window-refusal-risk)
 
 ### 6.1 Integrated certificate
 
@@ -302,8 +320,8 @@ the maximum conditional finite-lattice probabilities over episodes and
 host cuts, plus the clock-episode count tail, bounds the IID clock guard. This
 does not transfer directly to the keyed law. The joint support of even
 two independent lattice draws has about 2¹⁰⁶ points, compared with at most
-2⁶⁴ native outputs across all keys. An event-specific keyed bound or a
-native empirical campaign remains necessary for that probability term.
+2⁶⁴ native outputs across all keys. The scoped campaign therefore
+requires an event-specific mathematical bound for the native keyed law.
 [Clock preflight and focused checks](../../test/README.md#b9-finite-legacy-exchange-and-feedback-pilot)
 
 ### 6.2 Resolved certificate
@@ -344,8 +362,9 @@ per-bin rate coefficients and roundoff. Apply the bound to the
 centered bin or count observable and its square to enclose moments.
 Preserve correlation between bins and occupancies through the exact
 bin-potential identities before inflating again. This gives a tested
-first bound even if it is loose. A planning split is 0.008 for batch
-exits and 0.002 for any remaining bridge or numerical refusal terms.
+first bound even if it is loose. A provisional split assigns 80% of
+the preparation's effective bound `min(0.01, r_i/N_i)` to batch exits
+and 20% to any remaining bridge or numerical refusal terms.
 Require a proved contribution for each term and review the split
 before freezing.
 
@@ -400,8 +419,9 @@ Source and linked implementation locations for review.
 Freeze the family of coordinates before sizing. Use independent campaign
 keys as sampling units and apply a simultaneous interval procedure to
 their raw and paired work vector, preserving dependence across signs,
-arms and cuts. A 1% familywise error rate and 90% power are the
-published starting design for review. Where `|δ_ref| > b`, the initial
+arms and cuts. A 1% work-family error rate includes any sampled
+reference bias used in the decision. The proposed split is 0.5% for
+reference bias and 0.5% for native work with 90% planning power. Where `|δ_ref| > b`, the initial
 normal-approximation count for a directional score is
 `ceil([(z_(1−α_i/2)+z_(1−β)) s_upper/(|δ_ref|−b)]²)`.
 Check simulated coverage and power against reference and material-fault
@@ -465,6 +485,17 @@ registered entry reads the persistent qualification output. The scored
 launcher requires the reviewed signed design. Reproduction commands are in the
 test README. [B9 tests](../../test/README.md#b9-finite-legacy-exchange-and-feedback-pilot) ·
 [Development anchor](b9_feedback_development_anchor.json)
+
+The weekly reader ingests hash-verified archived scores by representation.
+Scored preflight enforces the joint key design, split work-confidence
+budget, campaign refusal allocation and selection-bias allowances. The
+independent keyed replay passed 64 integrated and 16 resolved compact
+archive arms. The reduced occupancy oracle verifies small finite
+states under independent exponential clocks. Remaining development
+includes the native-key mean and refusal proofs, qualified first-batch
+rate exports, adjusted scoring and native admission for a smaller deck.
+Use the same scored coordinate list in final sizing.
+[Required implementation and tests](B9_CLOSURE_EXECUTION_PROPOSAL.md#implementation-required-before-freezing)
 
 | Remaining qualification item | Development result |
 |---|---|

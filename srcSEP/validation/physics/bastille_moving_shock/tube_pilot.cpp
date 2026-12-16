@@ -61,7 +61,7 @@ double Speed(double p) { return p*light*light/std::hypot(p*light,rest); }
 struct Options {
   double depthFraction, dt, stop, seedFraction, seedMeV;
   double depthAtAu, radialError, confinement, transition, ratio;
-  double xi1, xi2, mfpAu, pivotMeV;
+  double xi1, xi2, mfpAu, pivotMeV, passiveSeconds;
   int binsPerDecade, refinement;
   bool absorbing, cooling, firstCrossings;
 };
@@ -84,6 +84,7 @@ class Pilot {
   Pilot(std::shared_ptr<SF::Provider> provider, Options opts)
       : provider_(std::move(provider)), o_(opts) {
     Check(o_.dt>0 && o_.dt<=60 && o_.stop>0 && o_.stop<=provider_->Event().ambient.support.endS
+          && o_.passiveSeconds>=0 && std::isfinite(o_.stop+o_.passiveSeconds)
           && (o_.depthFraction==.25 || o_.depthFraction==.5 || o_.depthFraction==1)
           && o_.seedFraction>=0 && o_.seedFraction<=1 && o_.seedMeV>0
           && o_.depthAtAu>0 && o_.radialError>0 && o_.radialError<1
@@ -191,23 +192,145 @@ class Pilot {
         }
       }
       Write(history,spectra,end,begin,f,f1,s1,accepted,state,first,hourlyFluence);
-      if (endOfHour) {
-        // Report only complete UTC hours. The model has exactly zero event
-        // particles before the first seed. Each later step contributes
-        // its bin-integrated endpoint intensity times its duration.
-        if (hourly && end>=4452.) {
-          for (std::size_t j=0;j<pc_.size();++j) {
-            const double left=Energy(momentum_[j])/eMeV, right=Energy(momentum_[j+1])/eMeV;
-            *hourly<<end-3600.<<','<<end<<','<<left<<','<<right<<','
-                   <<hourlyFluence[j]/(3600.*(right-left))<<'\n';
-          }
-        }
-        std::fill(hourlyFluence.begin(),hourlyFluence.end(),0.);
-      }
+      if (endOfHour) WriteHour(hourly,end,hourlyFluence);
     }
+    if (o_.passiveSeconds>0)
+      RunPassive(history,spectra,hourly,nextSpectrum,hourlyFluence,state);
   }
 
  private:
+  void WriteHour(std::ostream* hourly,double end,std::vector<double>& fluence) const {
+    // The clock starts inside an incomplete hour. Later hour means integrate
+    // bin intensities with the exact accepted step durations, including a
+    // possible source-off transition inside an hour.
+    if (hourly && end>=4452.) {
+      for (std::size_t j=0;j<pc_.size();++j) {
+        const double left=Energy(momentum_[j])/eMeV, right=Energy(momentum_[j+1])/eMeV;
+        *hourly<<end-3600.<<','<<end<<','<<left<<','<<right<<','
+               <<fluence[j]/(3600.*(right-left))<<'\n';
+      }
+    }
+    std::fill(fluence.begin(),fluence.end(),0.);
+  }
+
+  void RunPassive(std::ostream& history,std::ostream& spectra,std::ostream* hourly,
+                  double nextHour,std::vector<double>& fluence,
+                  std::vector<double>& state) const {
+    const Front front=At(o_.stop);
+    Check(front.active && !state.empty(),"passive control requires an accepted shock inventory");
+    const Shape old=Grid(front);
+    Shape fixed;
+    // Shut the accelerator off at the original stop. On a fixed equatorial
+    // Parker tube use x=r-R_stop increasing outward. The old upstream x is
+    // negative radial distance, while positive downstream x is arclength.
+    // Project only that already simulated tangent segment to radius. Retain
+    // its particles without fabricating an inventory in the inner extension.
+    const double oldInner=-front.c2*old.faces.back();
+    const double inner=-0.5*front.radius;
+    Check(inner<oldInner,"passive inner boundary must contain the old tube");
+    const std::size_t extra=56*o_.refinement;
+    for (std::size_t i=0;i<extra;++i)
+      fixed.faces.push_back(inner+(oldInner-inner)*double(i)/extra);
+    for (auto it=old.faces.rbegin();it!=old.faces.rend();++it)
+      fixed.faces.push_back(*it>0 ? -front.c2*(*it) : -*it);
+
+    // Freeze the stationary equatorial analytic wind at the last supported
+    // provider epoch. There is no extrapolated CME or fabricated sheath.
+    // With A_perp=1/|B| per weber, A_perp ds=dr/|B_r|. The deck's radial flux
+    // |B_r|r^2 is constant along this equatorial tube, so Simpson is exact.
+    const double radialFlux=front.bn*front.radius*front.radius;
+    const auto volumeMeasure=[&](double x) {
+      const double r=front.radius+x;
+      return r*r/radialFlux;
+    };
+    const auto nx=fixed.faces.size()-1;
+    const auto oldNx=old.volume.size();
+    std::vector<double> centers(nx);
+    for (std::size_t i=0;i<nx;++i) {
+      const double left=fixed.faces[i],right=fixed.faces[i+1],mid=(left+right)/2;
+      fixed.volume.push_back((right-left)*(volumeMeasure(left)+4*volumeMeasure(mid)
+                                                          +volumeMeasure(right))/6);
+      centers[i]=left<0 && right>0 ? 0. : mid;
+    }
+    std::vector<double> mapped(nx*pc_.size());
+    for (std::size_t j=0;j<pc_.size();++j) {
+      for (std::size_t i=0;i<oldNx;++i) {
+        const auto target=extra+oldNx-1-i;
+        // Transfer the number in each spatial and momentum cell. The local
+        // density adjusts to the new area; no work is applied at the switch.
+        mapped[j*nx+target]=state[j*oldNx+i]*old.volume[i]/fixed.volume[target];
+      }
+    }
+    state=std::move(mapped);
+
+    const auto ambient=[&](double x) {
+      auto a=Checked(provider_->Ambient().Evaluate({front.radius+x,0,0},o_.stop));
+      Check(a.region==SEP::CoronaSwcme::AmbientRegion::ParkerExterior &&
+            a.velocityMPerS.x>0 && std::abs(a.magneticFieldT.x)>0,
+            "passive grid leaves supported outward Parker wind");
+      return a;
+    };
+    CME::ShockTubeMetric metric;
+    metric.beginVolumeM3=metric.endVolumeM3=fixed.volume;
+    metric.shockNormalAreaM2=1/front.bn;
+    for (double x : fixed.faces) {
+      const auto a=ambient(x);
+      const double field=CME::Norm(a.magneticFieldT);
+      metric.faceAreaM2.push_back(1/field);
+      metric.faceRelativeVelocityMPerS.push_back(a.velocityMPerS.x*field/std::abs(a.magneticFieldT.x));
+    }
+    for (double x : centers) {
+      const auto a=Checked(provider_->QueryAmbient({front.radius+x,0,0},o_.stop,1));
+      Check(a.derivativesValid,"passive Parker divergence unavailable");
+      metric.smoothDivergencePerS.push_back(a.gradientU[0]+a.gradientU[4]+a.gradientU[8]);
+    }
+    // Face diffusion resistance is integral ds/kappa. Factor out the
+    // momentum-dependent v*(p/p_ref)^(1/3), leaving a two-point quadrature
+    // of 3/(lambda_AU*(r/AU)*|b_r|) between radial cell centers.
+    std::vector<double> spatialResistance(nx);
+    for (std::size_t i=0;i<nx;++i) {
+      const double lo=i==0 ? fixed.faces.front() : centers[i-1];
+      const double hi=centers[i];
+      for (double q : {-0.5773502691896258,0.5773502691896258}) {
+        const double x=(lo+hi)/2+q*(hi-lo)/2;
+        const auto a=ambient(x);
+        spatialResistance[i]+=(hi-lo)/2*3*au*CME::Norm(a.magneticFieldT)
+                              /(o_.mfpAu*(front.radius+x)*std::abs(a.magneticFieldT.x)*au);
+      }
+    }
+    const double pRef=Momentum(o_.pivotMeV);
+    for (std::size_t j=0;j<pc_.size();++j) {
+      const double factor=speed_[j]*std::cbrt(pc_[j]/pRef);
+      for (double resistance : spatialResistance)
+        metric.diffusionResistanceSPerM.push_back(resistance/factor);
+    }
+
+    // Equal normal speeds in the shared conservative operator remove the
+    // jump exactly. All advection and smooth momentum work use the metric.
+    // The inner cap has zero exterior SEP density and the outer cap allows
+    // advective outflow with zero diffusive gradient.
+    CME::PlanarShockStep step;
+    step.u1MPerS=step.u2MPerS=ambient(0).velocityMPerS.x;
+    step.precursorM=o_.confinement;
+    step.transitionM=o_.transition;
+    CME::PlanarShockGrid grid{fixed.faces,momentum_};
+    Front passive{};
+    passive.radius=front.radius;
+    const double stop=o_.stop+o_.passiveSeconds;
+    for (double begin=o_.stop;begin<stop;) {
+      const double end=std::min({begin+o_.dt,stop,nextHour});
+      step.durationS=end-begin;
+      auto update=Checked(CME::AdvanceTubeShock(grid,step,metric,state));
+      Write(history,spectra,end,begin,passive,passive,fixed,update,update.numberPerM3,{},fluence);
+      state=std::move(update.numberPerM3);
+      if (end==nextHour) {
+        WriteHour(hourly,end,fluence);
+        nextHour+=3600.;
+      }
+      begin=end;
+    }
+  }
+
   Front At(double t) const {
     const auto ray=Checked(provider_->EvaluateRay({1,0,0},t));
     const auto jump=Checked(provider_->EvaluateFrontPoint(ray.positionM,t));
@@ -408,7 +531,8 @@ class Pilot {
     // mesh. At shock contact the trace is continuous in the diffusive law.
     // g is bin-integrated density [m^-3]. v*g/(4pi) is an integral intensity,
     // converted to cm^-2 s^-1 sr^-1. Use exact lower threshold faces.
-    const auto it=std::upper_bound(s.faces.begin(),s.faces.end(),f.radius-au);
+    const double observer=f.active ? f.radius-au : au-f.radius;
+    const auto it=std::upper_bound(s.faces.begin(),s.faces.end(),observer);
     Check(it!=s.faces.begin() && it!=s.faces.end(),"observer outside grid support");
     const auto index=static_cast<std::size_t>(it-s.faces.begin()-1);
     std::array<double,thresholds.size()> integral{}, upward{};
@@ -418,7 +542,7 @@ class Pilot {
         const double weight=s.volume[i]*state[j*nx+i];
         n+=weight;
         k+=weight*energy_[j];
-        if (s.faces[i]>=0) downstream+=weight;
+        if (f.active && s.faces[i]>=0) downstream+=weight;
       }
       const double jbin=1.e-4*speed_[j]*state[j*nx+index]/(4*K::kPi);
       hourlyFluence[j]+=(t-begin)*jbin;
@@ -427,21 +551,30 @@ class Pilot {
         if (momentum_[j]>=p) integral[i]+=jbin;
         if (momentum_[j+1]==p) upward[i]=u.shockUpwardNumber[j];
       }
-      if (std::fmod(t-852.,3600.)==0 || t==o_.stop) {
+      if (std::fmod(t-852.,3600.)==0 || t==o_.stop || t==o_.stop+o_.passiveSeconds) {
         const double tl=Energy(momentum_[j])/eMeV, tr=Energy(momentum_[j+1])/eMeV;
         spectra<<t<<','<<tl<<','<<energy_[j]/eMeV<<','<<tr<<','<<jbin/(tr-tl)<<'\n';
       }
     }
-    const double power=0.5*K::kProtonMassKg*m.np*std::pow(m.u1,3)/m.bn;
-    out<<begin<<','<<t<<','<<1<<','<<f.radius<<','<<f.speed<<','<<m.u1<<','<<m.u2<<','
-       <<m.np<<','<<m.u1/m.u2<<','<<Cap(f)<<','<<o_.seedFraction*m.np*m.u1/m.bn
-       <<','<<l.seeds<<','<<l.upstreamExit<<','<<l.downstreamExit<<','
+    double workFraction=0.;
+    out<<begin<<','<<t<<',';
+    if (f.active) {
+      const double power=0.5*K::kProtonMassKg*m.np*std::pow(m.u1,3)/m.bn;
+      workFraction=(l.seedEnergyJ+l.shockWorkJ)/(power*(t-begin));
+      out<<1<<','<<f.radius<<','<<f.speed<<','<<m.u1<<','<<m.u2<<','<<m.np<<','
+         <<m.u1/m.u2<<','<<Cap(f)<<','<<o_.seedFraction*m.np*m.u1/m.bn;
+    } else {
+      // A passive row has no front or downstream inventory. The legacy
+      // loss columns are the left (inner) and right (outer) cap ledgers here.
+      out<<"0,0,0,0,0,0,0,0,0";
+    }
+    out<<','<<l.seeds<<','<<l.upstreamExit<<','<<l.downstreamExit<<','
        <<l.momentumExit+l.smoothLowerExit+l.smoothUpperExit
        <<','<<l.seedEnergyJ<<','<<l.shockWorkJ<<','<<l.smoothWorkJ<<','
        <<l.upstreamEnergyJ<<','<<l.downstreamEnergyJ<<','
        <<l.momentumExitEnergyJ+l.smoothExitEnergyJ<<','<<l.numberBalanceRelative<<','
        <<l.energyBalanceRelative<<','<<n<<','<<k<<','<<downstream<<','
-       <<(l.seedEnergyJ+l.shockWorkJ)/(power*(t-begin));
+       <<workFraction;
     for (auto value : integral) out<<','<<value;
     for (auto value : upward) out<<','<<value;
     if (o_.firstCrossings)
@@ -459,8 +592,8 @@ class Pilot {
 
 int main(int argc,char** argv) {
   try {
-    Check(argc==5 || argc==6,
-          "usage: tube-pilot event-directory parameters.txt history.csv spectra.csv [hourly.csv]");
+    Check(argc>=5 && argc<=7,
+          "usage: tube-pilot event-directory parameters.txt history.csv spectra.csv [hourly.csv [passive-seconds]]");
     const std::string dir=std::string(argv[1])+"/";
     const auto config=Checked(SF::ResolveConfiguration(Read(dir+"conditional.event"),
         [&](const std::string& asset) {
@@ -484,19 +617,24 @@ int main(int argc,char** argv) {
     o.absorbing=end==1;
     o.cooling=cooling==1;
     o.firstCrossings=first==1;
+    if (argc==7) {
+      std::istringstream extension(argv[6]);
+      Check(static_cast<bool>(extension>>o.passiveSeconds) && !(extension>>trailing) &&
+            o.passiveSeconds>0 && std::isfinite(o.passiveSeconds),"invalid passive extension duration");
+    }
     std::ofstream history(argv[3]), spectra(argv[4]);
     Check(static_cast<bool>(history) && static_cast<bool>(spectra),"cannot create pilot output");
     std::ofstream hourly;
-    if (argc==6) {
+    if (argc>=6) {
       hourly.open(argv[5]);
       Check(static_cast<bool>(hourly),"cannot create hourly spectrum");
     }
-    Pilot(Checked(SF::Provider::Create(config)),o).Run(history,spectra,argc==6?&hourly:nullptr);
+    Pilot(Checked(SF::Provider::Create(config)),o).Run(history,spectra,argc>=6?&hourly:nullptr);
     history.flush();
     spectra.flush();
     if (argc==6) hourly.flush();
     Check(static_cast<bool>(history) && static_cast<bool>(spectra) &&
-          (argc==5 || static_cast<bool>(hourly)),"pilot output failed");
+          (argc<6 || static_cast<bool>(hourly)),"pilot output failed");
     return 0;
   } catch(const std::exception& e) {
     std::cerr<<"tube pilot stopped: "<<e.what()<<'\n';

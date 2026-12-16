@@ -1538,8 +1538,13 @@ control.
 ## Building and testing
 
 The enclosing AMPS checkout supplies `Makefile.conf`, PIC/field-line headers,
-MPI, and the final linked executable.  From `srcSEP`, the default expected path
-is `../amps`; override it when necessary:
+MPI, and the final linked executable. From `srcSEP`, the default executable
+path is `../amps`.
+
+The CPU application and native SEP fixtures compile their sources with the
+configured MPI C++ compiler and use `LINK.f90` for the final link. The AMPS
+archive can reference the Fortran SHARE solver, so configure the MPI C++
+and Fortran wrappers from the same MPI installation.
 
 ```sh
 make test-cli-unit

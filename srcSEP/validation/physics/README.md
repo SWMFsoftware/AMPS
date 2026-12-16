@@ -36,17 +36,61 @@ the same HSTOF-calibrated source with GOES-8 EPS and ACE/SIS proton fluxes.
 GOES-8 HEPAD finite bands provide high-energy context. The extrapolated
 source substantially underpredicts the GOES and ACE peaks. [Run and data provenance](BASTILLE_PARKER_PILOT.md#radiation-energy-extension-and-goes-8ace-comparison)
 
-The [Bastille Day moving-shock implementation record](BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md)
-documents the regular fast-shock solver, the advected-line replay and the
-conditional full-domain transport pilot. The pilot compares full-depth
-and shortened downstream domains with outflow and absorbing boundaries.
-Its exploratory GOES-8 and ACE comparisons average the model over
-complete UTC hours and preserve missing instrument data.
-The [revision 3 fixture](bastille_moving_shock/pilot_design_v1_review3.json)
-pins the pilot inputs. The registered long routine exercises the shared
-transport kernels, the regular front, material-line geometry and archive
-preparation. Native particle exchange and event validation still require
-separate qualification.
+The [evolving shock source proposal](BASTILLE_TIME_DEPENDENT_SHOCK_PROPOSAL.md)
+describes how to use the AMPS moving front, finite acceleration time, escape
+and adiabatic transport before comparing the two turbulence models again.
+The [local sizing calculation](bastille_shock_source_sizing.cpp) evaluates
+the existing shock jump, source slope and diffusion kernels at fixed upstream
+conditions. The [escape calculation](bastille_escape_sizing.py) compares the
+upstream flux with the earlier release spectrum at a common age limit and
+checks the particle and energy budgets by independent quadrature. The
+[return calculation](bastille_return_sizing.py) separates pulse survival
+from density at an observer under first-return deletion. The proposed
+event run requires two-way transport across the shock layer and a check
+that changing the numerical interface preserves the calibration signals.
+Section 10 gives the reproduction commands. The pilot observations and
+source audit are archived in
+`/data/vtenishe/sep_validation_data/bastille_day/radiation-pilot-v1/`.
+The [implementation record](BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md)
+describes the verified planar transport, event admission and remaining
+work for the native moving-shock calculation.
+The [Sun-to-1 AU Parker proposal](BASTILLE_SUN_TO_1AU_PARKER_PROPOSAL.md)
+sets out the native coupling, event inputs, observer operators and
+particle-comparison criteria for external review.
+
+The [four-rank moving-shock pilot proposal](BASTILLE_MOVING_SHOCK_PILOT_PROPOSAL.md)
+specifies a conditional spherical front, the remaining native development,
+the controls and the figures needed to distinguish high-energy production
+from arrival at 1 AU. Its [front sizing inputs](bastille_moving_shock/conditional.event)
+exposed missing and misclassified weak fast jumps before the solver repair.
+The [implementation record](BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md#moving-shock-geometry-and-remaining-transport-work)
+reports the repaired front and the one- and four-rank material replay.
+The [revision 3 design record](bastille_moving_shock/pilot_design_v1_review3.json) specifies
+nominal P3 transport and the field, density and height variants. Reproduce
+the seven front histories with [§9](BASTILLE_MOVING_SHOCK_PILOT_PROPOSAL.md#9-reproduce-the-proposal-sizing-today).
+Keep sensitivity reports model-only and require independent P3 selection
+before any nominal overlay. This diagnostic has no particle history or event verdict.
+
+The [particle scattering and return proposal](../../PARTICLE_SCATTERING.md)
+specifies the proposed input switch and downstream transport. It includes
+reproducible estimates of return from trial boundaries and a run sequence
+to test how much downstream volume each energy channel requires.
+Its [boundary tests](../../PARTICLE_SCATTERING.md#domain-decision-before-the-native-campaign)
+separate the two deciding comparisons from the short-domain diagnostics.
+The [original design](bastille_moving_shock/pilot_design_v1_review1.json) and
+[revision 2](bastille_moving_shock/pilot_design_v1.json) remain at their previous paths.
+
+The conditional [full-domain tube pilot](BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md#moving-tube-grid-pilot)
+advances acceleration, upstream Parker diffusion, downstream storage and
+smooth-flow work using the frozen front. The registered `bastille-moving-tube`
+check exercises both terminal closures. The pilot compares shock timing
+with archived ACE and SOHO ramps. Particle-flux validation requires the
+supported event geometry and coupled transport described above.
+
+The [proposal for continued injection beyond 1 AU](BASTILLE_BEYOND_1AU_SHOCK_INJECTION_PROPOSAL.md)
+uses ACE, Wind and NEAR to constrain the extended front. It pairs continued
+injection with a no-new-seed run on the same extended shock and sheath to
+measure the 1 AU contribution of protons born after passage.
 
 ## Measured-tube Solar Orbiter foreshock case
 

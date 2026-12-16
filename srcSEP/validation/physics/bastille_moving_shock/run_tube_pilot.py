@@ -101,8 +101,41 @@ def load_history(path, stop):
     return rows
 
 
-def run_case(executable, path, stop):
+def passive_balance(rows, switch):
+    """Check source-off transfer and transport in protons and joules.
+
+    The first passive row starts with the final active inventory, so this
+    independent recount detects missing or duplicated remap weight too.
+    """
+    split = next(i for i, row in enumerate(rows) if row["start_s"] >= switch)
+    before, tail = rows[split-1], rows[split:]
+    if not (split and before["active"] == 1 and before["stop_s"] == switch
+            and tail[0]["start_s"] == switch and before["inventory"] > 0):
+        raise ValueError("passive phase has no conserved handoff at the shock stop")
+    number_keys = ("upstream_loss", "downstream_loss", "momentum_loss")
+    energy_keys = ("upstream_loss_J", "downstream_loss_J", "momentum_loss_J")
+    source_keys = ("active", "seed_per_s_per_Wb", "seeds", "seed_J", "shock_J")
+    if any(row[key] != 0 for row in tail for key in source_keys):
+        raise ValueError("seed source or shock work found in passive history")
+    errors = []
+    for previous, row in zip([before, *tail], tail):
+        number = row["inventory"] + math.fsum(row[k] for k in number_keys)
+        energy = row["inventory_J"] + math.fsum(row[k] for k in energy_keys)
+        work = row["smooth_J"]
+        errors.append(max(abs(number-previous["inventory"])/previous["inventory"],
+                          abs(energy-previous["inventory_J"]-work)
+                          /(previous["inventory_J"]+abs(work))))
+    return {"start_s":switch, "steps":len(tail), "max_relative_balance_error":max(errors),
+            "initial_number_per_Wb":before["inventory"],
+            "final_number_per_Wb":tail[-1]["inventory"],
+            "inner_exit_per_Wb":math.fsum(row["upstream_loss"] for row in tail),
+            "outer_exit_per_Wb":math.fsum(row["downstream_loss"] for row in tail)}
+
+
+def run_case(executable, path, stop, passive_seconds=0):
     cmd=[executable,path,path/"parameters.txt",path/"history.csv",path/"spectra.csv"]
+    if passive_seconds:
+        cmd.extend((path/"hourly.csv", str(passive_seconds)))
     start=time.monotonic()
     with (path/"process.log").open("w") as log:
         log.write(json.dumps(list(map(str,cmd)))+"\n")
@@ -111,7 +144,7 @@ def run_case(executable, path, stop):
     if result.returncode:
         return {"status":"ERROR","wall_s":time.monotonic()-start,
                 "exit":result.returncode,"log":str(path/"process.log")}
-    rows=load_history(path/"history.csv",stop)
+    rows=load_history(path/"history.csv",stop+passive_seconds)
     # Recount the terminal balances independently from exported cumulative
     # histories. Mesh initialization has zero event inventory by contract.
     total=lambda key:math.fsum(r[key] for r in rows)
@@ -125,11 +158,16 @@ def run_case(executable, path, stop):
     energy_error=abs(represented_e/energy-1)
     power=max(r["seed_plus_work_fraction"] for r in rows)
     ledger=max(max(r["number_residual"],r["energy_residual"]) for r in rows)
-    return {"status":"PASS" if max(number_error,energy_error,ledger)<=1e-8 else "FAIL",
+    passive=passive_balance(rows,stop) if passive_seconds else {}
+    result={"status":"PASS" if max(number_error,energy_error,ledger,
+                         passive.get("max_relative_balance_error",0))<=1e-8 else "FAIL",
             "wall_s":time.monotonic()-start,"start_s":rows[0]["start_s"],"steps":len(rows),
             "max_interval_ledger_error":ledger,"number_error":number_error,"energy_error":energy_error,
             "max_seed_plus_work_fraction":power,"test_particle_screen":"PASS" if power<=.01 else "FAIL",
             "history_sha256":digest(path/"history.csv"),"spectra_sha256":digest(path/"spectra.csv")}
+    if passive_seconds:
+        result.update(passive=passive,hourly_sha256=digest(path/"hourly.csv"))
+    return result
 
 
 def average(rows, key, start, stop):
@@ -229,7 +267,9 @@ def prepare_data(out, archive):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out",type=Path)
-    parser.add_argument("--suite",choices=("smoke","matrix","production"),default="smoke")
+    parser.add_argument("--suite",choices=("smoke","matrix","production","decay"),default="smoke")
+    parser.add_argument("--passive-hours",type=float,default=0,
+                        help="append prescribed Parker transport with the shock source off")
     parser.add_argument("--jobs",type=int,default=4)
     parser.add_argument("--production-refinement", type=int, choices=(1,2), default=1,
                         help="mesh and time refinement for the separate first-crossing campaign")
@@ -239,6 +279,11 @@ def main():
     out=args.out.resolve()
     if args.jobs<1:
         parser.error("jobs must be positive")
+    passive_seconds=args.passive_hours*3600
+    if (not math.isfinite(passive_seconds) or passive_seconds<0
+            or (args.suite=="decay" and not passive_seconds)
+            or (passive_seconds and args.suite not in ("smoke","decay"))):
+        parser.error("passive hours must be positive for decay and are optional for smoke")
     out.mkdir(parents=True)
     if (digest(DESIGN)!=DESIGN_SHA or digest(HERE/"analytic_quadrupole.csv")!=FIELD_SHA):
         raise ValueError("modified pilot design or field")
@@ -262,6 +307,11 @@ def main():
     if args.suite=="production":
         specs=[(case,args.production_refinement)
                for case in (("nominal",1,False),("nominal",1,True),("nominal",.5,False))]
+    if args.suite=="decay":
+        # Carry all three deciding upstream histories into the same ambient
+        # decay control, and retain a coarser nominal run to size grid error.
+        specs=[(("nominal",1,False),1),(("nominal",1,False),2),
+               (("nominal",1,True),2),(("nominal",.5,False),2)]
     receipt={"suite":args.suite,"scope":"conditional deterministic full-domain grid",
              "source_revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
              "design_sha256":digest(DESIGN),"executable_sha256":digest(executable),
@@ -270,24 +320,28 @@ def main():
                  ROOT/"src/models/sep_coronal_cme/src/matched_shock_transport.cpp",
                  ROOT/"src/models/sep_coronal_cme/include/sep_coronal_cme/matched_shock_transport.h")},
              "jobs":args.jobs,"cases":{}}
+    if passive_seconds:
+        receipt["passive_control"]={"start_s":stop,"stop_s":stop+passive_seconds,
+            "model":"fixed equatorial Parker wind with zero source and no compression jump",
+            "radius_AU_at_1au_switch":[0.5,2.0],"physics_qualification":"SKIP"}
     work=[]
     for case, refinement in specs:
         family,f,absorbing=case
         name=f"{family}-{f:g}-{'absorbing' if absorbing else 'outflow'}-r{refinement}"
         path=out/name
         receipt["cases"][name]={"input_hashes":
-            seal(path,case,stop,refinement,64,design,args.suite!="matrix")}
+            seal(path,case,stop,refinement,64,design,args.suite not in ("matrix","decay"))}
         work.append((case,refinement,name,path))
     (out/"sealed.json").write_text(json.dumps(receipt,indent=2,allow_nan=False)+"\n")
     values={1:{},2:{}}
     started=time.monotonic()
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures=[pool.submit(run_case,executable,path,stop) for _,_,_,path in work]
+        futures=[pool.submit(run_case,executable,path,stop,passive_seconds) for _,_,_,path in work]
         for (case,refinement,name,path),future in zip(work,futures):
             summary=future.result()
             receipt["cases"][name].update(summary)
             if args.suite!="smoke" and summary["status"]=="PASS":
-                values[refinement][case]=hours(load_history(path/"history.csv",stop))
+                values[refinement][case]=hours(load_history(path/"history.csv",stop+passive_seconds))
                 receipt["cases"][name]["model_only_hours"]=values[refinement][case]
             # A terminated campaign retains substantiated completed cases.
             # Rename only after serializing a complete JSON progress record.
@@ -307,8 +361,8 @@ def main():
     else:
         # A separate gate catches an ignored absorbing flag. It also prevents
         # the test from passing solely by propagating an empty population.
-        a=load_history(work[0][3]/"history.csv",stop)
-        b=load_history(work[1][3]/"history.csv",stop)
+        a,b=([r for r in load_history(path/"history.csv",stop+passive_seconds) if r["active"]]
+             for _,_,_,path in work)
         # At the short remote end even a very small occupation is enough to
         # produce a larger absorbing flux than the zero-gradient flux.
         delta=math.fsum(r["downstream_loss"] for r in b)-math.fsum(r["downstream_loss"] for r in a)
@@ -324,8 +378,11 @@ def main():
                 boundary_ok &= (math.fsum(first)>0 and
                                 all(0<=f<=g*(1+1e-12) for f,g in zip(first,gross)))
         receipt["smoke_absorbing_loss_difference"]=delta
-        print(f"[BDAY-T01] {'PASS' if passed and boundary_ok else 'FAIL'} "
+        print(f"[BDAY-T01] {'PASS' if boundary_ok else 'FAIL'} "
               f"moving-grid closed ledgers and distinct absorbing loss {delta:.6g}")
+        if passive_seconds:
+            print(f"[BDAY-T02] {'PASS' if passed else 'FAIL'} "
+                  "conservative handoff and zero seed or shock work during passive transport")
         passed=passed and boundary_ok
     (out/"results.json").write_text(json.dumps(receipt,indent=2,allow_nan=False)+"\n")
     return 0 if passed else 1

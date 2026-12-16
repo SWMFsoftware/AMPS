@@ -1,7 +1,8 @@
 # Bastille Day matched shock development
 
-The implementation provides absorbing shock benchmarks, isotropic
-finite-volume transport and an algebraic partition of the transport grid.
+The implementation covers the absorbing benchmarks in §§5.3–5.4 and the
+isotropic finite-volume transport and algebraic partition in §5.5 of the
+[time-dependent shock proposal](BASTILLE_TIME_DEPENDENT_SHOCK_PROPOSAL.md).
 The shared solver also accepts a tube metric with beginning and ending
 cell volumes, face areas and relative velocities, and smooth plasma
 divergence. An offline admission tool checks the measurements and records
@@ -295,6 +296,68 @@ also retain their inputs, parameters, source hashes, logs, numerical
 outputs and plot products under the local campaign directory. Keep the
 conditional pilot and P3 calibration and scoring decisions distinct.
 
+### Forty-eight-hour source-off continuation
+
+The `decay` suite appends 48 hours to the pinned 100,272 s moving-shock
+history. The original front accelerates particles until its 1 AU arrival
+proxy at 14:37 UTC on 15 July. The continuation ends at 14:37 UTC on
+17 July. The model then has a fixed equatorial Parker tube spanning
+0.5 to 2 AU in radius, with a 1 AU observer. The full-length outflow case,
+the full-length absorbing case and the half-length outflow case supply
+three different particle inventories at the switch. The coarse full-length
+outflow history provides a numerical sensitivity.
+
+The transfer reverses the radial mesh indexing and projects the retained
+downstream tangent onto radius. Each spatial and momentum cell carries
+its number and kinetic energy into the new tube. The added inner cells
+start empty. No energy change is applied during the transfer. During
+the continuation, the equatorial Parker field and wind are evaluated at
+their final supported epoch. The conservative tube operator advances
+with zero injection and zero shock compression. The prescribed diffusivity
+is $\kappa_\parallel=v\lambda_\parallel/3$, and the smooth momentum equation
+is $d\ln p/dt=-\nabla\cdot\mathbf U/3$. The inner boundary has zero imposed
+external SEP density. The outer boundary allows outward wind advection
+with zero diffusive gradient. A proton can cross 1 AU repeatedly while
+it remains in the domain. The new tail isolates the decay of the existing
+population under these assumptions. A physical account of continued shock
+injection, sheath and ejecta transport, and self-excited waves still requires
+the supported event and native coupling work packages.
+
+The registered `BDAY-T02` test checks the source-off handoff on both short
+boundary-control histories. The campaign recounts the number and energy
+ledger across every passive step, starting from the last active inventory.
+The comparison verifies that the nominal pre-switch history matches the
+archived history byte for byte. It independently reconstructs the hourly
+threshold intensities from the per-step ledger and verifies each archive
+input before comparison. NOAA's monthly GOES-8 and GOES-10 EPS and HEPAD
+files provide the extended samples. The CSV distinguishes the active-shock
+hours, the transition hour, and the complete source-off hours. All model
+intensities use the original trial seed yield. The band operator uses
+nominal bounds, with no detector response calculation or background fit.
+The HEPAD channels are uncorrected context and ACE data, when available,
+retain their native gaps. Formal validation remains **SKIP**.
+
+```sh
+pilot=srcSEP/validation/physics/bastille_moving_shock
+out=$(mktemp -d "$PWD/test_output/srcSEP/bastille-48h.XXXXXXXX")
+MAKEFLAGS=-j6 /usr/bin/python3 -B "$pilot/run_tube_pilot.py" "$out/matrix" \
+  --suite decay --passive-hours 48 --jobs 4
+```
+
+Then run `compare_decay.py` with the matrix directory, the original grid
+pilot's `results.json`, the observation manifest and its SHA-256 digest,
+and a separate output directory. Optional pinned `--event-context`,
+`--particle-supplement` and `--additional-supplement` manifests add ACE
+EPAM, SOHO EPHIN and ERNE, Wind APE-B and 3DP, and SAMPEX PET spectra.
+The extended comparison preserves the archive exposure lengths and the
+instrument-specific ramp cuts. The hourly model curve and partial-exposure
+observations share an hour label and retain their respective averaging
+windows. The EPHIN annual product can be decoded through 17 July by
+extending the date selector with the original status and energy screens.
+The comparison writes four pre-passage and four source-off spectrum panels,
+plus a CSV for all complete UTC hours. Use `--all-spectra` for a multipage
+PDF with a spectrum panel for each complete UTC hour.
+
 ### Hourly GOES-8 and ACE comparison
 
 The exploratory overlay replays the frozen 30 s nominal grid case and
@@ -331,6 +394,44 @@ energy-resolved measurements for this event. The event comparison in
 also shows Wind proton channels. Inspect ERNE status and EPHIN onset
 coverage before using their time series. [ERNE export documentation](https://export.srl.utu.fi/export_data_description.txt)
 The exploratory overlay reads the pinned GOES and ACE bundle.
+
+### Additional near-Earth particle spectra
+
+The comparison script accepts two optional manifest and SHA-256 pairs.
+The first supplement adds SOHO/EPHIN, SOHO/ERNE LED and HED, and Wind
+APE-B to the differential plot. The second adds GOES-10 EPS, Wind 3DP
+SST Open, and the SAMPEX/PET six-second proton product within the
+archived polar-cap intervals. Their energy labels and fluxes retain the
+archive definitions. Wind 3DP is plotted at the native energy centers
+using the median of valid samples in the UTC hour. Its downloaded
+omnidirectional product supplies no band widths or exposure durations.
+The other added instruments use exposure means where available. EPHIN
+records with accumulation times longer than one minute are retained in
+the source archive and excluded from the hour aggregate because they
+overlap neighboring measurements. SAMPEX uses channel-group flag zero
+and includes only complete six-second exposures within both the hour
+and the polar-cap pass. Hollow colored points identify less than 59
+minutes of exposure. The data table records the number of native samples,
+exposure seconds, and available statistical and systematic uncertainties.
+
+The comparison is diagnostic. Wind and SAMPEX supply geometry-dependent
+context at their native UTC times. The additional bands receive no
+instrument-response residual or yield refit. The observed gaps and
+the frozen model's hourly intensities remain explicit. The IMP-8 browser
+export and Caltech event-integrated fluence remain archive context until
+their zeros and time windows can be interpreted for a matching operator.
+
+With the frozen replay, matrix directory, and two manifests available,
+run the following command. The new output path keeps the original
+spectra and plots available for reproduction. NumPy and cdflib are
+required for the optional Wind and SAMPEX products.
+
+```bash
+python3 -B srcSEP/validation/physics/bastille_moving_shock/compare_hourly_spectra.py \
+  "$replay" "$matrix" --output "$comparison" \
+  --particle-supplement "$soho_manifest" "$soho_manifest_sha256" \
+  --additional-supplement "$wind_sampex_goes_manifest" "$wind_sampex_goes_manifest_sha256"
+```
 
 ## Four-rank fixed-source comparison
 
