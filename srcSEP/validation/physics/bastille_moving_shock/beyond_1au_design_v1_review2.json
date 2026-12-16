@@ -1,0 +1,162 @@
+{
+  "design": "bastille-beyond-1au-v1-review2",
+  "status": "proposed pre-run design, pending approval and campaign input admission",
+  "date": "2026-12-16",
+  "review_update": "Adds the reproducible finite-age reachability screen, the broad-layer/Parker local diffusion-tensor sensitivity, the 15:00 NEAR candidate, and the single primary sheath threshold.",
+  "proposal": "../BASTILLE_BEYOND_1AU_SHOCK_INJECTION_PROPOSAL.md",
+  "inherited_pilot": {
+    "path": "pilot_design_v1_review3.json",
+    "sha256": "7896f4e29fdd405625246c9ca6560b81f6dd85f1bd584adbfff702e7640667f7"
+  },
+  "front": {
+    "units": {"radius": "AU", "speed": "km/s", "drag": "1/km"},
+    "model_1au_crossing_utc": "2000-07-15T14:37:00Z",
+    "wind_s2_utc_minute": "2000-07-15T14:35:00Z",
+    "end_utc": "2000-07-17T14:37:00Z",
+    "engineering_join": "Preserve the existing PCHIP through its 1 AU endpoint, then use a monotone cubic Hermite bridge to the provisional NEAR anchor. Match the PCHIP terminal slope at 1 AU and the bridge secant at NEAR. Start each drag law at that secant.",
+    "archived_model_terminal_radial_speed_approx": 1296,
+    "reference_radial_wind": 582.5,
+    "near_anchor_radius_approx": 1.76,
+    "near_anchor_provisional_utc": "2000-07-16T15:00:00Z",
+    "post_near_drag": [0, 2e-8, 1e-7],
+    "post_near_end_radius_sizing": [2.496, 2.356, 2.222],
+    "measured_wind_shock_alternative": {
+      "relative_normal_speed": 550,
+      "relative_normal_speed_variants": [500, 550, 600],
+      "upstream_normal_wind": 650,
+      "upstream_normal_wind_reported_half_range": 50,
+      "relative_speed_use": "Jump and acceleration sizing. A modeled transport arm must independently fit a consistent front normal, speed, wind and timing.",
+      "source": "Lepping et al. 2001 sections 4 and 6",
+      "doi": "10.1023/A:1014264327855",
+      "retained_pdf_sha256": "2b2a306cfdfe1ee97d928668dbb9885122639dab78ff3027faf0174056462857"
+    },
+    "admission": "Pin vectors and SPICE, identify the shock ramp and its timing interval independently of the particle comparison, fit an admissible geometry and distinct connected shock patch, then carry front shape and extrapolation uncertainty."
+  },
+  "near_magnitude_check": {
+    "scope": "provisional magnitude check only",
+    "archive_url": "https://sbnarchive.psi.edu/pds4/near/near_mag/data_calibrated/eros_orbit/2000_190/",
+    "sha256": {
+      "nso00197.tab": "77833d498d1f9d22ada556e7bde2b6723c8d73d90ba1094df760e2474f3ad38b",
+      "nso00197.xml": "4b489c2fb093faa53fc4837405fcf5f3ec4a2850c189c366687090352cc68f56",
+      "nso00198.tab": "dd9d64a43b6f35f6caddd3648e92f6a4fa6e0a9bb8704e034ab06410e2d9d320",
+      "nso00198.xml": "2e0bd980bb225503377776e0ce33cb8ae0c08ade46cf8a5dc5325d08e10682c4",
+      "nso00199.tab": "10cd12f913f3de0157707274ec98eb956c12d7bfe17a5034188db750f19c4b4e",
+      "nso00199.xml": "3273d8406da7f916ac330c1354dd7b3c3a549fb6da81d8374ba85782507b9d92"
+    },
+    "estimator": "Read TIME (UTC, field 1) and B_TOT (nT, field 10) from nso00198.tab using its PDS label. Exclude B_TOT = 9.99 nT from the median. Count valid samples in the two half-open bins.",
+    "five_minute_bin_edges_utc": ["2000-07-16T14:55:00Z", "2000-07-16T15:00:00Z", "2000-07-16T15:05:00Z"],
+    "valid_samples": [31, 31],
+    "median_nT_rounded": [4.89, 12.99],
+    "local_rise_samples_utc": ["2000-07-16T15:00:02.55Z", "2000-07-16T15:00:12.55Z"],
+    "local_rise_samples_nT": [4.75, 11.38],
+    "historical_30_minute_sizing_split_utc": "2000-07-16T15:13:00Z",
+    "requires_formal_ramp_admission": true
+  },
+  "seed": {
+    "accelerator": "matched-tube",
+    "trial_seed_fraction": 1e-6,
+    "kinetic_MeV": 0.1,
+    "seed_energy_sensitivity_MeV": [0.3, 1],
+    "incident_kinetic_flux_fraction_ceiling": 0.01,
+    "birth_gate": "Post-crossing seeds require a unique supported intersection, connected field line, resolved non-grazing geometry and an admitted fast shock.",
+    "pre_birth_reacceleration": "Post-crossing compression work on the earlier cohort plus fluence difference from a zero-post-crossing-compression control with the rest of the operator held fixed."
+  },
+  "scattering": {
+    "near_shock_bohm_factors_upstream_downstream": [1, 1],
+    "near_shock_kappa_perp_over_parallel": 1,
+    "outside_accelerator_cross_field_transport": false,
+    "upstream_options": {
+      "thin_control": {"pure_bohm_normal_width_m": 100000000, "log_blend_width_m": 100000000},
+      "broad_engineering": {
+        "log_blend_width_m": 100000000,
+        "width_law": "Lc = (1-H)*1e8 m + H*0.10*R; x = clamp((R/AU-1)/0.10,0,1); H = x*x*(3-2*x).",
+        "basis": "Finite fixed fraction of radius used for reachability sizing."
+      },
+      "turbulence_constrained": {
+        "status": "requires admitted non-SEP inputs",
+        "rule": "Use an independently resolved, contiguous enhancement of resonant magnetic power, with a declared ambient comparator and uncertainty. Infer distance with the relative flow and a wave propagation uncertainty. Require independently supported radial and longitudinal transfer."
+      }
+    },
+    "remote_options": {
+      "bohm_control": {"mean_free_path": "p/(e*abs(B))"},
+      "parker_control": {"reference_AU": 0.06892, "reference_proton_kinetic_MeV": 0.4834, "radius_exponent": 1, "momentum_exponent": "1/3"},
+      "turbulence_constrained": {
+        "status": "requires admitted non-SEP inputs",
+        "rule": "Compute lambda_parallel from the pitch-angle transport integral of D_mumu using regime-specific magnetic spectra, geometrical conversion and a bounded near-90-degree contribution."
+      }
+    },
+    "near_to_remote_engineering_match": "Let X be the inherited supported downstream jump-patch arclength limit. Keep local Bohm through X/2. Use a smoothstep log-diffusion blend from X/2 to X to the selected remote law. Keep physical match and geometry common across arms.",
+    "engineering_matrix": {
+      "upstream": ["thin_control", "broad_engineering"],
+      "remote": ["bohm_control", "parker_control"],
+      "initial_post_near_drag": 0,
+      "base_local_ratio": 1,
+      "remaining_drag_sensitivity": {"upstream": "broad_engineering", "remote": "parker_control", "post_near_drag": [2e-8, 1e-7]},
+      "local_ratio_sensitivity": {"upstream": "broad_engineering", "remote": "parker_control", "post_near_drag": 0, "kappa_perp_over_parallel": 0.1},
+      "each_case": ["matched-no-new-seed", "matched-continued-injection"]
+    },
+    "pre_run_screen": "For each pair, threshold and regime record local energy penetration, time-integrated acceleration including age and escape, finite-time source-to-observer return including cooling, and expected nonnegative fresh fluence for a linked prescribed model. Thin cases may predict a small pilot contribution. A band with unavailable reachability or connection remains qualified only as a conditional bound.",
+    "event_scattering_gate": "Freeze the admitted width, region-specific remote lambda, overlap, supported radii and uncertainty from non-SEP evidence before event calculations."
+  },
+  "reachability_sizing": {
+    "scope": "Optimistic mean DSA gain at the shock with unlimited Bohm confinement, zero escape and zero losses, and the simple compressed Parker field. Bounds the available acceleration time under the assumed gain law. Repeat with the admitted model and separately check finite-time delivery before scoring.",
+    "seed_birth_utc": "2000-07-15T14:37:00Z",
+    "seed_energy_MeV": 0.1,
+    "sheath_end_utc": "2000-07-15T19:00:00Z",
+    "stop_after_hours": 48,
+    "field_and_front": {
+      "AU_m": 149597870700,
+      "sun_frame_radial_shock_speed_m_s": 1284000,
+      "radial_wind_speed_m_s": 582500,
+      "rotation_rate_rad_s": 2.86533e-6,
+      "upstream_field_norm_at_1au_nT": 9.8618368708738,
+      "compression": 3.5,
+      "upstream_tangential_to_radial_field_magnitude": "Omega*R/U",
+      "downstream_field": "Normal component unchanged, tangential component multiplied by compression."
+    },
+    "integrator": "Midpoint rule with linear in-step threshold crossings, 10 s step",
+    "thresholds_MeV": [10, 30, 100],
+    "cases": [
+      {"kappa_perp_over_parallel": 1, "u1n_km_s": 713.5, "energy_at_sheath_end_MeV": 20.31, "first_reaches_hours": [2.06, 6.76, 31.16]},
+      {"kappa_perp_over_parallel": 1, "u1n_km_s": 550, "energy_at_sheath_end_MeV": 12.11, "first_reaches_hours": [3.56, 12.45, null], "energy_at_48h_MeV": 78.31},
+      {"kappa_perp_over_parallel": 0.1, "u1n_km_s": 713.5, "energy_at_sheath_end_MeV": 52.66, "first_reaches_hours": [0.79, 2.44, 8.67]},
+      {"kappa_perp_over_parallel": 0.1, "u1n_km_s": 550, "energy_at_sheath_end_MeV": 31.33, "first_reaches_hours": [1.35, 4.19, 15.36]}
+    ],
+    "baseline_delayed_birth_hours": [1, 3],
+    "baseline_delayed_birth_energy_at_sheath_end_MeV": [15.39, 6.12],
+    "baseline_latest_shock_birth_reaching_10_MeV_by_sheath_end_hours_approx": 2.14
+  },
+  "regimes": {
+    "wind_sheath_complete_hours_utc_half_open": ["2000-07-15T15:00:00Z", "2000-07-15T19:00:00Z"],
+    "wind_mc2_utc_half_open": ["2000-07-15T19:00:00Z", "2000-07-16T09:00:00Z"],
+    "wind_following_ejecta_start_utc": "2000-07-16T09:00:00Z",
+    "wind_following_ejecta_end_utc": null,
+    "nominal_ace_near_sheath_thickness_AU": [0.14, 0.23],
+    "nominal_ace_near_rope_radius_AU": [0.25, 0.43],
+    "geometry_doi": "10.1029/2001GL013293",
+    "connectivity_admission": "Freeze a UTC hour mask per instrument from local timing, plasma, field and quality-screened suprathermal electron PADs with a supported field trace to the shock. Mark open, disconnected, unknown or mixed. Closed, unknown and mixed hours supply no primary direct-source score. Exclude cloud hours from that metric unless an open path is independently supported. An event-space cross-field contribution requires separate qualification."
+  },
+  "contrast": {
+    "primary_regime": "admitted complete connected sheath hours on the GOES-8 comparison clock",
+    "primary_energy_thresholds_MeV": [10],
+    "baseline_sheath_unreachable_thresholds_MeV": [30, 100],
+    "sheath_status_rule": "For the baseline accelerator >30 and >100 MeV are unreachable by the nominal cutoff in the sizing law. Exclude both from the decision family. Give the 0.1 accelerator's >30 MeV reachability only as a sheath diagnostic. Require supported finite-time arrival at >10 MeV before scoring.",
+    "additional_cloud_or_ejecta_scope": "A separately frozen comparison is required for any future admitted event hours.",
+    "all_hours_engineering": {
+      "geometry": "declared analytic connection, conditional through cloud and ejecta",
+      "fluence_window_utc_half_open": ["2000-07-15T15:00:00Z", "2000-07-17T14:00:00Z"],
+      "energy_thresholds_MeV": [10, 30, 100],
+      "decay_endpoint_windows_utc_half_open": [
+        ["2000-07-15T15:00:00Z", "2000-07-15T16:00:00Z"],
+        ["2000-07-17T13:00:00Z", "2000-07-17T14:00:00Z"]
+      ],
+      "native_fluence_family": {"coordinates": 3, "two_sided_simultaneous_confidence": 0.95, "bonferroni_if_marginal_intervals": true},
+      "decay_scope": "diagnostic estimates at the fixed endpoints, conditional on sufficient baseline fluence"
+    },
+    "effect": "ln(fluence_with_continued_seeds / fluence_with_no_new_seeds) at fixed prescribed transport",
+    "proposed_material_threshold": "ln(1.25)",
+    "future_sampled_primary_family": {"coordinates": 1, "two_sided_confidence": 0.95},
+    "requirements_before_launch": ["admitted or explicitly conditional field path", "case-specific confinement and remote scattering values", "per-instrument regime and connection mask", "absolute sensitivity for weak signals", "source and return preflight", "source, build and archive identities"],
+    "event_status": "SKIP pending independent input, solver and observation qualification. Existing GOES data are retrospective context."
+  }
+}
