@@ -12,7 +12,7 @@ OPENMP=off
 EXTRACOMPILEROPTIONS= 
 
 #extra linker options specific for fortran and c++ linker
-EXTRALINKEROPTIONS_F=-lmpi++
+EXTRALINKEROPTIONS_F= 
 EXTRALINKEROPTIONS_CPP= 
 
 #Compiling with the CCMC's Kameleon
@@ -111,21 +111,18 @@ SEARCH_F=
 
 # These definitions are inherited from Makefile.def and Makefile.conf
 CC=${COMPILE.mpicxx}
-AMPSLINKER=${CC}
-
-#set linker when nvcc is used to compile the code
-ifeq ($(COMPILE.mpicxx),nvcc)
-	AMPSLINKER=mpicxx
-endif
+# Host programs can pull the SHARE Fortran solver into the link through a
+# C++ object. Use the configured MPI Fortran driver for the final link so
+# both Fortran runtimes are supplied without hard-coding their library names.
+AMPSLINKER=${LINK.f90}
 
 CWD=${MYDIR}
 
 AMPSLINKLIB= 
 
-EXTRALINKEROPTIONS=./share/lib/libSHARE.a
+EXTRALINKEROPTIONS=
 
 ifeq ($(LINK_SWMF_SHARED_LIB),on)
-	AMPSLINKER=${LINK.f90}
 	AMPSLINKLIB+=./share/lib/libSHARE.a
 endif
 
@@ -167,7 +164,6 @@ endif
 ifneq ($(BATL),nobatl)	
 	AMPSLINKLIB+=${BATL}/lib/libREADAMR.a
 	AMPSLINKLIB+=${BATL}/lib/libSHARE.a
-	AMPSLINKER=${LINK.f90}
 
 ifeq ($(COMPILE.f90),gfortran)  
 	SEARCH_F+= -J${BATL}/share/include 
@@ -182,11 +178,6 @@ else ifeq  ($(COMPILE.f90),nagfor)
 endif
 
 endif
-
-# include interface with external FORTRAN subroutines
-ifeq ($(INTERFACE),on)
-	AMPSLINKER=${LINK.f90}
-endif 
 
 #when OpenMP is used add the appropriate compiler flag and library
 ifeq ($(OPENMP),on)
@@ -213,31 +204,12 @@ endif
 endif
 
 
-# when linking mixed C/C++ and FORTRAN code mpif90 is used for linking
-# certain compilers (Intel, PGI) require an additional flag
-# if main() subroutine is written in C/C++
-
-ifeq (${AMPSLINKER},${LINK.f90})
-
-ifeq ($(COMPILE.f90),${LINK.f90})
-	AMPSLINKER=mpif90  
+# The entry point is C++. Honor the configured Fortran driver's C-main
+# flag and retain the extra link options accepted by standalone builds.
+ifeq ($(AMPSLINKER),$(LINK.f90))
+	AMPSLINKLIB+=${NOMAINFLAG} ${EXTRALINKEROPTIONS_F}
 endif
-
-ifeq ($(COMPILE.f90),pgf90)
-	AMPSLINKLIB+= -Mnomain 
-else ifeq  ($(COMPILE.f90),ifort)
-	AMPSLINKLIB+= -nofor-main  
-else ifeq  ($(COMPILE.f90),gfortran)
-	AMPSLINKLIB+= 
-endif
-endif
-
-#add liker options that are apecific cor c++ cortran linkers 
-ifeq (${AMPSLINKER},mpif90) 
-  AMPSLINKLIB+=${EXTRALINKEROPTIONS_F} 
-else 
-  AMPSLINKLIB+=${EXTRALINKEROPTIONS_CPP} 
-endif 
+AMPSLINKLIB+=${EXTRALINKEROPTIONS_CPP}
 
 
 #add KAMELEON to the list of the linked libraries
@@ -249,6 +221,13 @@ endif
 ifneq ($(SPICE),nospice)
 	AMPSLINKLIB+=${SPICE}/lib/cspice.a
 endif
+
+#add the SWMF SHARE library (built by "make share_lib"). The generic particle
+#movers reach the ECSIM field solver through the sphere particle boundary, and
+#that solver calls the Fortran SHARE linear solver (linear_solver_wrapper), so
+#every AMPS executable needs it. It is kept here rather than in
+#EXTRALINKEROPTIONS because "./Config.pl -link-option=..." rewrites that line.
+AMPSLINKLIB+=./share/lib/libSHARE.a
 
 #set the nightly test flag
 ifeq ($(TESTMODE),on)  
