@@ -6960,6 +6960,59 @@ Check=
 >>>@echo Test test_Sphere-drag-two-species has finished: `date`
 <#
 
+/------------------------------------------------------------------------------
+#>
+Name=test/GOCE-flight-epoch-042@@(0+passion)
+Family=mesh-geometry
+Time=12
+
+Keys=-openmp=off -model-data-path=.
+
+Outs=epoch-042
+
+Compile=
+>>>@echo "test_GOCE-flight-epoch-042_compile..." > test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+>>>@# input/goce-flight.conf: the GOCE mesh goce.bdf and seven NRLMSIS species. -model-data-path=. (Keys): amps reads
+>>>@# goce.bdf from the directory it runs in. LINK_SWMF_SHARED_LIB=on: the Fortran linker is needed for libSHARE.a.
+>>>./Config.pl -application=goce-flight -spice-path=nospice -spice-kernels=nospice -amps-test=on $(TESTGOCE-flight-epoch-042KEYS)
+>>>rm -rf srcTemp
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps LINK_SWMF_SHARED_LIB=on)
+>>>@echo "test_GOCE-flight-epoch-042_compile... done" >> test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+
+Rundir=
+>>>@echo "test_GOCE-flight-epoch-042_rundir..." >> test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+>>>rm -rf   $(TESTGOCE-flight-epoch-042DIR)
+>>>mkdir -p $(TESTGOCE-flight-epoch-042DIR)/epoch-042
+>>>mv amps  $(TESTGOCE-flight-epoch-042DIR)
+>>>cp input/goce-flight/flight.in $(TESTGOCE-flight-epoch-042DIR)
+>>>cp input/goce-flight/goce.bdf   $(TESTGOCE-flight-epoch-042DIR)/epoch-042
+>>>@echo "test_GOCE-flight-epoch-042_rundir... done" >> test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+
+Run=
+>>>@echo "test_GOCE-flight-epoch-042_run..." >> test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+>>>@echo Test test_GOCE-flight-epoch-042 has started: `date`
+>>>@# GOCE flight case epoch-042 (2013-10-28 19:55:12 UTC) of input/goce-flight/flight.in. There are references for 4 and
+>>>@# 8 MPI ranks (MPIRUN "mpirun -np 4" or "mpirun -np 8").
+>>>-cd $(TESTGOCE-flight-epoch-042DIR)/epoch-042; ${MPIRUN} ../amps -i ../flight.in -case epoch-042 > amps.log 2>&1
+>>>@echo "test_GOCE-flight-epoch-042_run... done" >> test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+
+Check=
+>>>@echo "test_GOCE-flight-epoch-042_check..." >> test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+>>>@# The outputs are compared with the references output/test_GOCE/<file>.ref_np<N>, where N is the number of MPI ranks
+>>>@# (the number of the PT/thread=*.log files): the drag coefficient and the input echo, the momentum transfer rate, the
+>>>@# mean particle velocities and the surface fluxes of the final sample. The run is reproducible at a fixed seed and
+>>>@# number of ranks. A missing output (failed run) or DiffNum.pl error also goes to the result file (empty: passed).
+>>>-@(D=$(TESTGOCE-flight-epoch-042DIR)/epoch-042/PT/plots; R=output/test_GOCE;                                            \
+>>>NP=`ls $(TESTGOCE-flight-epoch-042DIR)/epoch-042/PT/thread* | wc -l | tr -d ' '`;                                       \
+>>>${SCRIPTDIR}/DiffNum.pl $$D/drag-coefficient-test.dat                $$R/drag-coefficient-test.dat.ref_np$$NP;                \
+>>>${SCRIPTDIR}/DiffNum.pl $$D/test_Orbiter_Drag_Coefficient.dat        $$R/test_Orbiter_Drag_Coefficient.dat.ref_np$$NP;        \
+>>>${SCRIPTDIR}/DiffNum.pl $$D/test_Orbiter.dat                         $$R/test_Orbiter.dat.ref_np$$NP;                         \
+>>>${SCRIPTDIR}/DiffNum.pl $$D/amps.cut-cell.surface-data.out=6.dat     $$R/amps.cut-cell.surface-data.out=6.dat.ref_np$$NP.gz)  \
+>>>> test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff 2>&1
+>>>@ls -l test_GOCE-flight-epoch-042$(TESTGOCE-flight-epoch-042-REF).diff
+>>>@echo Test test_GOCE-flight-epoch-042 has finished: `date`
+<#
+
 -------------------------------------------------------------------------------
 #>
 Name=test/CG-BATSRUS-dust-coupling@@(0+) 
