@@ -24,6 +24,7 @@ const StepReport& LastStep() {return report;}
 
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _MESH_DIMENSION_ == 3
 #include "composite_nodal.h"
+#include "bounded_magnetic.h"
 #include "bounded_openmp.h"
 #include "bounded_field_storage.h"
 #include "bounded_full_orbit_fields.h"
@@ -216,6 +217,7 @@ class Advance {
   const Vec origin;
   Catalogue leaves;
   N::Operator mesh;
+  BoundedMagnetic::Plan magneticGather;
   std::unique_ptr<BoundedFieldStorage::ParticleShapes> particleShapes;
   std::unique_ptr<BoundedFieldStorage::CurlRows> packedCurl;
   unsigned long long momentShapes=0, gatherShapes=0;
@@ -431,6 +433,23 @@ class Advance {
       vertexDrift[c]=N::Operator::Gather(corners[c],comoving->velocity);
       vertexMotional[c]=N::Operator::Gather(corners[c],comoving->motional);
     }
+    // A fine and a coarse cell can share a geometric vertex but sample
+    // different old B there. Use the value for THIS leaf both in the
+    // particle rotation and in E_u = -U x B (Gaussian NORM, c = 1).
+    // Form the cross product before interpolating to the particle.
+    // H(U x B) generally differs from (H U) x (H B). Using the old
+    // master motional field here would mix two magnetic reconstructions
+    // in the same relative-current source. In laboratory mode only B
+    // changes. The mover reuses sample.b after solving for midpoint E.
+    if(magneticGather.InterfaceCount()) for(unsigned c=0;c<8;++c) {
+      if(const auto* field=magneticGather.InterfaceField(cell.leaf,c)) {
+        vertexB[c]=*field;
+        if(comoving) {
+          const auto cross=P::Cross(vertexDrift[c],*field);
+          for(int d=0;d<3;++d) vertexMotional[c][d]=-cross[d];
+        }
+      }
+    }
     for(long p=cell.block->block->FirstCellParticleTable[cell.bin];p!=-1;p=PB::GetNext(p)) {
       auto* slot=sampleAt(p);
       if(!slot) return false;
@@ -499,8 +518,11 @@ class Advance {
   }
 
   void Deposit(Values& current) {
-    auto nodalB=Measure(BoundedOpenMP::Phase::MagneticProjection,[&]{return mesh.MagneticNodes(b);});
-    for(std::size_t i=0;i<nodalB.size();++i) nodalB[i]+=settings.magnetic[i%3];
+    // Refresh once per old field, before deriving the comoving background
+    // or starting worker threads. The cell-centred b remains unmodified.
+    auto nodalB=Measure(BoundedOpenMP::Phase::MagneticProjection,[&]{
+      return magneticGather.Prepare(mesh,b,settings.magnetic);
+    });
     if(comoving) PrepareDrift(nodalB);
     {
       BoundedOpenMP::Timer deposition(BoundedOpenMP::Phase::ParticleDeposit);
@@ -902,9 +924,15 @@ class Advance {
 public:
   Advance(const Settings& config,Geometry geometry,bool native=false,bool shadow=false)
       :settings(config),origin(geometry.origin),leaves(std::move(geometry.leaves)),
-       mesh(leaves,geometry.tick,geometry.coarseWidth,geometry.FieldKeys()),e(mesh.volume.size()),
+       mesh(leaves,geometry.tick,geometry.coarseWidth,geometry.FieldKeys()),
+       magneticGather(settings.magneticGather,mesh,leaves,geometry.wallTick),e(mesh.volume.size()),
        b(3*leaves.size()),mid(e.size()),compareReference(shadow),wallTick(geometry.wallTick),tick(geometry.tick),
        periodic(geometry.periodic) {
+    if(!ThisThread && !periodic)
+      std::printf("ECSIM_BOUNDED_MAGNETIC_V1 prescribed_mask=%u wall_nodes=%zu reconstruction=%s interface_samples=%zu\n",
+          settings.magneticGather.prescribedFaces,magneticGather.PinnedCount(),
+          settings.magneticGather.reconstruction==BoundedMagnetic::Reconstruction::LevelLocal ?
+              "level-local" : "constrained",magneticGather.InterfaceCount());
     {
       BoundedOpenMP::Timer storage(BoundedOpenMP::Phase::StorageSetup);
       if(BoundedOpenMP::settings.compactShape)
@@ -1578,10 +1606,11 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
   }
   // Settings values and physical geometry are fixed for the lifetime of
   // this advance. Check all ranks choose the same field and inflow lifts.
-  std::array<double,13> selection{settings.electric[0],settings.electric[1],settings.electric[2],
+  std::array<double,15> selection{settings.electric[0],settings.electric[1],settings.electric[2],
       settings.magnetic[0],settings.magnetic[1],settings.magnetic[2],settings.exteriorDrift[0],
       settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current),double(native),double(shadow),
-      double(settings.fieldThroughAbsorbingSphere)};
+      double(settings.fieldThroughAbsorbingSphere),double(settings.magneticGather.prescribedFaces),
+      double(settings.magneticGather.reconstruction)};
   auto master=selection;
   MPI_Bcast(master.data(),master.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&
@@ -1637,7 +1666,11 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
     Check(agreed==local && length>0 && restarts>=0 && restarts<INT_MAX &&
           length<=INT_MAX/(restarts+1),"ECSIM_NATIVE_AMR_INVALID_GMRES_BUDGET");
   }
-  state=std::make_unique<Advance>(settings,std::move(geometry),native,shadow);
+  try {
+    state=std::make_unique<Advance>(settings,std::move(geometry),native,shadow);
+  } catch(const std::invalid_argument& error) {
+    Check(false,error.what());
+  }
   if(!native) {
     LinkedAdvance::step=Step;
     LinkedAdvance::afterExchange=Finish;
@@ -1648,6 +1681,7 @@ void Enable(const Settings& settings) {Configure(settings,false,false);}
 
 void EnablePrescribedPulse(const Settings& settings,bool native,const PulseSpecification& spec) {
 #ifdef AMPS_B1_PRESCRIBED_PULSE
+  Check(settings.magneticGather.IsDefault(),"ECSIM_B1_REQUIRES_DEFAULT_MAGNETIC_GATHER");
   if(native) NativeAMR::Enable(settings);
   else Enable(settings);
   try {state->InstallPulse(spec);}
@@ -1659,6 +1693,9 @@ void EnablePrescribedPulse(const Settings& settings,bool native,const PulseSpeci
 
 void EnableLoadedField(const Settings& settings,bool native,const LoadedSpecification& spec) {
 #ifdef AMPS_B1_PRESCRIBED_PULSE
+  // This research provider has its own gather and source space. Do not
+  // acknowledge a magnetic policy that its loaded step cannot apply.
+  Check(settings.magneticGather.IsDefault(),"ECSIM_B1_REQUIRES_DEFAULT_MAGNETIC_GATHER");
   if(native) NativeAMR::Enable(settings);
   else Enable(settings);
   try {state->InstallLoaded(spec);}
@@ -1671,6 +1708,7 @@ void EnableLoadedField(const Settings& settings,bool native,const LoadedSpecific
 
 void EnablePeriodicLoadedField(const Settings& settings,const LoadedSpecification& spec) {
 #ifdef AMPS_B1_PRESCRIBED_PULSE
+  Check(settings.magneticGather.IsDefault(),"ECSIM_B1_REQUIRES_DEFAULT_MAGNETIC_GATHER");
   // The linked mover reads midpoint samples directly from the torus
   // cochains. AMPS still owns the periodic list exchanges and particle
   // routing. Production field-selection paths retain their own layouts.

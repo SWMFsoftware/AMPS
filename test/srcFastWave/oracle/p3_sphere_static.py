@@ -100,7 +100,7 @@ def shell_rule(spacing, order):
 class PoissonOracle:
     """Independent conforming Q1 solve with projected analytic wall potential."""
 
-    def __init__(self, mesh):
+    def __init__(self, mesh, *, factor_ordering="COLAMD"):
         self.mesh = mesh
         self.tick = min(mesh.h)
         n = round(2*HALF/self.tick)
@@ -129,7 +129,7 @@ class PoissonOracle:
         # larger SPD scalar problems use Jacobi CG and reapply the original
         # rows before accepting a reference. No iterative output is reused
         # as the left-hand side in the residual check.
-        self.factor = splu(self.aa) if len(self.free)<=65536 else None
+        self.factor = splu(self.aa, permc_spec=factor_ordering) if len(self.free)<=65536 else None
         self.separable = None
         if self.factor is None:
             n = round(2*HALF/self.tick)-1

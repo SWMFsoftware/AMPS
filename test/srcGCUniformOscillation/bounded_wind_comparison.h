@@ -7,6 +7,7 @@
 #include "ecsim/linear_solver_input.h"
 #include <random>
 #include "ecsim/bounded_composite_nodal.h"
+#include "ecsim/bounded_magnetic_input.h"
 #include "ecsim/bounded_openmp.h"
 #include "ecsim/bounded_full_orbit_fields.h"
 #include "ecsim/comoving_current.h"
@@ -41,7 +42,12 @@ bool finePopulation=false;
 bool body=false;
 // Lunar volumetric mean radius and the benchmark's fixed length unit.
 constexpr double lunarRadiusSI=1737400.;
-constexpr Vec patchLower{1.,1.,1.},patchUpper{3.,3.,3.};
+Vec patchLower{1.,1.,1.},patchUpper{3.,3.,3.};
+// The optional WK comparison doubles the outer box at unchanged cell
+// widths. Keep the patch and sample coordinates fixed relative to the
+// centre, and keep the random inputs in the common volume paired.
+int boxScale=1;
+bool boundaryComparison=false;
 unsigned long long seed=8054;
 int baseCells=32;
 int signedCharge=0;
@@ -109,8 +115,17 @@ void ReplayHits() {
 using Counts=std::array<unsigned long long,3>;
 Counts placed{}, received{}, delivered{};
 
-double FineWidth() {return 2./baseCells;}
+double FineWidth() {return 2.*boxScale/baseCells;}
 double FineWeight() {return n0*std::pow(FineWidth(),3)/ppc;}
+
+uint64_t CentredCellKey(const Vec& lower) {
+  // The finest supported origin is on the h/2 lattice. Use signed
+  // coordinates about the common box centre, even on coarse leaves.
+  uint64_t key=0;
+  for(int d=0;d<3;++d)
+    key=key*257+static_cast<uint64_t>(128+std::llround((lower[d]-2.*boxScale)/(h/2.)));
+  return key;
+}
 
 // A tuple checksum independent of MPI ownership and list order. Combine a
 // count, sum and xor of 64-bit tuple hashes. Keep launch and accepted inlet
@@ -246,8 +261,9 @@ void ObserveSphere() {
 }
 
 void RefineCentralPatch() {
-  // AMPS uses [0,4]^3. Refine the blocks whose cell volumes tile
-  // the physical cube [1,3]^3 before allocating fields and particles.
+  // Refine the central physical cube before allocating fields and
+  // particles. Varying the exterior clearance translates the patch
+  // in mesh coordinates while preserving its physical size.
   const double width=h*blockCells[0];
   const int perSide=static_cast<int>((patchUpper[0]-patchLower[0])/width);
   for(int k=0;k<perSide;++k) for(int j=0;j<perSide;++j) for(int i=0;i<perSide;++i) {
@@ -360,7 +376,9 @@ void Load() {
     // the stock patch changes MPI ownership.
     const std::uint64_t fineKey=std::uint64_t(2*lower[0]/h)
       +2*cells[0]*(std::uint64_t(2*lower[1]/h)+2*cells[1]*std::uint64_t(2*lower[2]/h));
-    std::mt19937_64 rng(seed+(size==h ? CellID(c) : CellCount()+fineKey));
+    const uint64_t ordinaryKey=size==h ? CellID(c) : CellCount()+fineKey;
+    std::mt19937_64 rng(boundaryComparison ?
+        Key(7,CentredCellKey(lower)) : seed+ordinaryKey);
     std::normal_distribution<double> normal;
     // Stratify one site per cell octant. Co-locate species to cancel the
     // initial charge. A paired initial seed across body/no-body runs keeps
@@ -451,13 +469,16 @@ long Inflow() {
     const bool fine=finePopulation;
     const double side=fine ? FineWidth() : h;
     const int subdivisions=int(h/side);
-    const int tiles=int(4./side);
+    const int tiles=int(4.*boxScale/side);
     const double weight=n0*side*side*side/ppc;
     for(int j=0;j<subdivisions;++j) for(int k=0;k<subdivisions;++k) for(int s=0;s<2;++s) {
       const int tileY=subdivisions*c[1]+j,tileZ=subdivisions*c[2]+k;
       const uint64_t physicalTile=uint64_t(tileY)+tiles*tileZ;
       const uint64_t original=0x83f653a9UL+(seed-8054)+2*(CellID(c)+CellCount()*static_cast<std::uint64_t>(cycle))+s;
-      std::mt19937_64 rng(fine ? Key(4,physicalTile,cycle,s) : original);
+      const std::uint64_t centredTile=boundaryComparison ?
+          CentredCellKey({2.*boxScale,tileY*side,tileZ*side}) : 0;
+      std::mt19937_64 rng(boundaryComparison ? Key(8,centredTile,cycle,s) :
+          fine ? Key(4,physicalTile,cycle,s) : original);
       std::normal_distribution<double> normal;
       const double sd=sigma[s], z0=-wind/sd;
       const double incoming=wind*Cdf(-z0)+sd*Pdf(z0);
@@ -473,7 +494,7 @@ long Inflow() {
         }
         Vec v{-.5*(lower+upper),sd*normal(rng),sd*normal(rng)};
         const double age=dt*Uniform(rng);
-        const Vec face{4.,side*(tileY+Uniform(rng)),side*(tileZ+Uniform(rng))};
+        const Vec face{4.*boxScale,side*(tileY+Uniform(rng)),side*(tileZ+Uniform(rng))};
         P3WindNulls::InletDraw draw{physicalTile,static_cast<std::uint64_t>(sample),
                                    s,face,v,age,weight};
         if (s0Mode!=S0Mode::Absent) {
@@ -649,7 +670,7 @@ void Observe(bool snapshot) {
       }
       std::copy_n(centre+FS::CurrentBOffset/sizeof(double),3,magnetic.begin());
     }
-    for(double x:cellCentre) cellsFile << x-2. << ' ';
+    for(double x:cellCentre) cellsFile << x-2.*boxScale << ' ';
     for(const auto& row:moments) for(double value:row) cellsFile << value << ' ';
     for(double value:magnetic) cellsFile << value << ' ';
     for(double value:e) cellsFile << value << ' ';
@@ -716,18 +737,19 @@ struct WindPolicy {
   FS::AMRPolicies::Settings amr;
   FS::SolverConfig::LinearSolverInput solver;
   FS::SphereMaterial::Settings material;
+  FS::BoundedMagnetic::Settings magnetic;
   Hybrid::Settings execution;
 };
 
 WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
-  int wire[8]{};
+  int wire[10]{};
   WindPolicy config;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(!PIC::ThisThread) {
     In::Document document;
     auto status=In::ParseFile(path,&document);
-    bool method=false,source=false,amr=false,solver=false,relocation=false;
+    bool method=false,source=false,amr=false,solver=false,relocation=false,magnetic=false;
     if(status.ok() && !document.root.assignments.empty())
       status=In::Status::Error("bounded wind: unexpected root assignment");
     if(status.ok()) for(const auto& block:document.root.blocks) {
@@ -753,6 +775,9 @@ WindPolicy ReadWindPolicy(const char* path) {
       } else if(block.Label()=="amr: ecsim" && !amr) {
         amr=true;
         status=FS::AMRPolicies::ParseBlock(block,config.amr);
+      } else if(block.Label()=="bounded_magnetic: ecsim" && !magnetic) {
+        magnetic=true;
+        status=FS::BoundedMagnetic::ParseBlock(block,config.magnetic);
       } else if(block.Label()=="linear_solver: ecsim" && !solver) {
         solver=true;
         status=FS::SolverConfig::ParseLinearSolverBlock(block,config.solver);
@@ -803,6 +828,8 @@ WindPolicy ReadWindPolicy(const char* path) {
        (config.execution.threadedAssembly ||
         (config.execution.threadedOperator && !config.execution.packedCurl)))
       status=In::Status::Error("bounded wind: composite threaded operator requires packed curl and has no assembly");
+    if(status.ok() && magnetic && config.enriched!=WindPolicy::Enriched::Absent)
+      status=In::Status::Error("bounded_magnetic requires the ordinary bounded nodal field space");
     if(status.ok() && config.enriched!=WindPolicy::Enriched::Absent &&
        (config.shadow || config.execution.diagnostics==Hybrid::Diagnostics::Witness ||
         (config.constrainedNative &&
@@ -821,8 +848,13 @@ WindPolicy ReadWindPolicy(const char* path) {
     wire[5]=static_cast<int>(config.material.particleGeometry);
     wire[6]=static_cast<int>(config.enriched);
     wire[7]=static_cast<int>(config.s0);
+    // Send resolved face bits and interpolation policy, never a string
+    // or compiler-specific struct layout. Both field backends recheck
+    // these values collectively for callers using the typed API too.
+    wire[8]=static_cast<int>(config.magnetic.prescribedFaces);
+    wire[9]=static_cast<int>(config.magnetic.reconstruction);
   }
-  MPI_Bcast(wire,8,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,10,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   Check(wire[0],wire[3] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
   FS::AMRPolicies::BroadcastSettings(config.amr);
   FS::SolverConfig::BroadcastLinearSolverInput(config.solver);
@@ -836,15 +868,17 @@ WindPolicy ReadWindPolicy(const char* path) {
   config.material.particleGeometry=static_cast<Sphere::GeometryModel>(wire[5]);
   config.enriched=static_cast<WindPolicy::Enriched>(wire[6]);
   config.s0=static_cast<S0Mode>(wire[7]);
+  config.magnetic.prescribedFaces=static_cast<unsigned>(wire[8]);
+  config.magnetic.reconstruction=static_cast<FS::BoundedMagnetic::Reconstruction>(wire[9]);
   return config;
 }
 
 int Run(int argc,char** argv) {
   PIC::InitMPI();
-  const bool readDeck=argc==9 && std::string(argv[1])=="-i";
+  const bool readDeck=(argc==9 || argc==10) && std::string(argv[1])=="-i";
   Check(argc==8 || readDeck,"usage: --bounded-wind -i FILE|native|native-lab|composite-nodal|composite-nodal-lab "
         "[mixed-]wind|body|cold|charge-plus|charge-minus|bad-route|bad-peer|bad-id "
-        "cells steps timestep_s original|fine seed");
+        "cells steps timestep_s original|fine seed [box-scale]");
   const int shift=readDeck ? 1 : 0;
   WindPolicy policy;
   policy.amr.weight=FS::AMRPolicies::Weight::Conservative;
@@ -870,6 +904,20 @@ int Run(int argc,char** argv) {
   if(enriched) PB::RequestDataStorage(enrichedIdOffset,sizeof(std::uint64_t),alignof(std::uint64_t));
   Check(!policy.materialSpecified || body,"wind fixture: material: sphere requires the body scenario");
   const int n=std::stoi(argv[3+shift]), steps=std::stoi(argv[4+shift]);
+  boundaryComparison=argc==10;
+  if(boundaryComparison) {
+    const std::string scale=argv[9];
+    Check((scale=="1" || scale=="2") && which=="wind" && mixed &&
+          !finePopulation && !enriched && s0Mode==S0Mode::Absent &&
+          !Hybrid::Hybrid() && (n==(scale=="1" ? 16 : 32)),
+          "WK box-scale requires a matched MPI-only original-population mixed wind");
+    boxScale=scale=="1" ? 1 : 2;
+    patchLower.fill(2.*boxScale-1.);
+    patchUpper.fill(2.*boxScale+1.);
+    if(!PIC::ThisThread)
+      std::printf("WIND_BOX_SCALE %d width_norm=%.17g fixed_patch_width_norm=2\n",
+                  boxScale,4.*boxScale);
+  }
   Check(s0Mode==S0Mode::Absent || (stepSI==.1 && PIC::nTotalThreads<16384),
         "p3_s0a requires 0.1 second pushes and a valid cohort ID range");
   if (s0Mode!=S0Mode::Absent) {
@@ -922,10 +970,11 @@ int Run(int argc,char** argv) {
     sphereCenter={2.,2.,2.};
     sphereRadius=lunarRadiusSI/lengthSI;
   }
-  FullOrbitSparse::Initialize("rest",{n,n,n},4./n,stepSI*speedSI/lengthSI,
+  const double spacing=4.*boxScale/n;
+  FullOrbitSparse::Initialize("rest",{n,n,n},spacing,stepSI*speedSI/lengthSI,
       body ? Domain::PinnedFaceAndSphere : Domain::PinnedFace,
       +[](){axis={0,1,0};b0=guide;flow={-wind,0,0};electric={0,0,wind*guide};SetFields();},
-      n0*std::pow(4./n,3)/ppc,0,partition);
+      n0*std::pow(spacing,3)/ppc,0,partition);
   const auto& factors=PIC::Units::Factors;
   for(int s=0;s<2;++s) {
     PIC::MolecularData::SetMass((s==0 ? .0625 : 1.)/factors.Si2NoM,species[s]);
@@ -1031,14 +1080,14 @@ int Run(int argc,char** argv) {
     FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
     using Source=FS::BoundedCompositeNodal::Current;
     FS::NativeAMR::Enable({electric,Vec{0.,guide,0.},flow,
-        policy.relative ? Source::Comoving : Source::Laboratory,body},policy.shadow);
+        policy.relative ? Source::Comoving : Source::Laboratory,body,policy.magnetic},policy.shadow);
   } else if(!native) {
     // The lab source isolates the current law within the nodal advance
     // and allows comparisons with the native laboratory arm on equal
     // spacing. Both use the same injected tuples when loaded identically.
     using Source=FS::BoundedCompositeNodal::Current;
     FS::BoundedCompositeNodal::Enable({
-        electric,Vec{0.,guide,0.},flow,nodalLab ? Source::Laboratory : Source::Comoving,body});
+        electric,Vec{0.,guide,0.},flow,nodalLab ? Source::Laboratory : Source::Comoving,body,policy.magnetic});
   }
   if(!PIC::ThisThread)
     std::printf("LUNAR_SETUP mesh=%d h=%.17g dt_norm=%.17g dt_s=%.17g c_si=%.17g n0=%.17g q=1 mass_e=.0625 bx=0 by=%.17g ez=%.17g ppc=%d ranks=%d body=%s method=%s\n",
@@ -1083,7 +1132,8 @@ int Run(int argc,char** argv) {
       }
     }
     ObserveS0();
-    Observe(cycle==steps || Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness);
+    Observe(cycle==steps || (boundaryComparison && cycle%10==0) ||
+            Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness);
   }
   if(Hybrid::settings.diagnostics!=Hybrid::Diagnostics::Summary)
     for(std::size_t i=0;i<Hybrid::totals.size();++i)

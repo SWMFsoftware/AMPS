@@ -1,0 +1,12 @@
+#begin ecsim_method: full_orbit
+method = composite-nodal
+#end ecsim_method
+#begin material: sphere
+particle_boundary = absorb
+particle_geometry = endpoint
+relative_permittivity = 1
+#end material
+#begin bounded_magnetic: ecsim
+boundary = prescribed
+reconstruction = level-local
+#end bounded_magnetic

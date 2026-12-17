@@ -1930,6 +1930,123 @@ Endpoint mode uses the signed impact tally. These fixed-patch runs
 qualify absorption and charge accounting with the surface inside
 the fine region. The collected charge is diagnostic in both modes.
 
+### Bounded magnetic sampling
+
+Use this optional block in the runtime `.in` read by `--bounded-wind -i`.
+It applies to `native-constrained-amr` and `composite-nodal`, with or
+without an absorbing sphere. The two settings are independent. Omit
+the entire block for the historical behavior, or select it explicitly.
+
+```text
+#begin bounded_magnetic: ecsim
+  boundary = interior-average
+  reconstruction = constrained
+#end bounded_magnetic
+```
+
+| Key | Value | Where it acts and what changes |
+|---|---|---|
+| `boundary` | `interior-average` (default) | At the physical box wall, estimate old B from the incident interior cells. Perturbations can reach the wall even though the wall electric field is fixed. |
+| `boundary` | `prescribed` | Use the application's uniform background vector at all exterior wall nodes. This keeps the sampled magnetic and imposed electric fields consistent with the reference drift when the application supplies a force-balanced pair. |
+| `boundary` | A space-separated selection of `x-min`, `x-max`, `y-min`, `y-max`, `z-min`, `z-max` | Prescribe B on only those faces. An edge or corner shared by several faces is prescribed if any one is selected. Faces refer to Cartesian coordinates regardless of the direction of flow. |
+| `reconstruction` | `constrained` (default) | Project the cell perturbations onto the independent electric nodes by volume. Recover hanging corners from the common coarse trace. |
+| `reconstruction` | `level-local` | On a fixed 2:1 interface, average on the particle's own grid level. Covered parent values are means of eight child values. Missing fine neighbours come from trilinear interpolation of coarse centres. There is no change on a uniform mesh. |
+
+Use one block with one or both keys. A missing key takes its own default.
+An empty block, an unrecognized key, a duplicate face or a mixture such
+as `prescribed x-max` stops initialization. Separate face names by
+spaces. For example, `boundary = x-min x-max` changes both ends of
+the x axis. The benchmark solar wind travels toward decreasing x.
+To isolate the **outlet alone**, use the following block.
+
+```text
+#begin bounded_magnetic: ecsim
+  boundary = x-min
+#end bounded_magnetic
+```
+
+For the combined magnetic wall and interface experiment, replace that
+block with the following one.
+
+```text
+#begin bounded_magnetic: ecsim
+  boundary = prescribed
+  reconstruction = level-local
+#end bounded_magnetic
+```
+
+The [constrained native deck](../../../input/test/ecsim-method/native-constrained-amr-bounded-magnetic.in)
+and [composite nodal deck](../../../input/test/ecsim-method/composite-nodal-bounded-magnetic.in)
+both select this combination, comoving current, and endpoint absorption.
+The `material: sphere` block independently selects `trajectory` if an
+analytic first contact and local charge tally are needed. Remove the
+material block entirely for `mixed-wind` or `mixed-cold`. Gauss particle
+relocation remains off.
+
+From the repository root, with an absolute path in `AMPS_EXE` to the
+bounded host executable described above, run each solver in a fresh
+working directory.
+
+```sh
+root=$PWD
+mkdir -p "$root/test_output"
+for method in native-constrained-amr composite-nodal; do
+  deck="$root/input/test/ecsim-method/$method-bounded-magnetic.in"
+  run=$(mktemp -d "$root/test_output/magnetic-$method.XXXXXXXX")
+  mkdir -p "$run/PT/plots"
+  (cd "$run" && OMP_NUM_THREADS=1 mpiexec -n 4 "$AMPS_EXE" \
+    --bounded-wind -i "$deck" mixed-body 16 100 .1 fine 8054 >run.log 2>&1) || exit 1
+  grep ECSIM_BOUNDED_MAGNETIC_V1 "$run/run.log"
+done
+```
+
+The 16-cell base case prints the following line once on rank zero.
+
+```text
+ECSIM_BOUNDED_MAGNETIC_V1 prescribed_mask=63 wall_nodes=1538 reconstruction=level-local interface_samples=1924
+```
+
+Face bits in the order listed above have values 1, 2, 4, 8, 16 and
+32. The wall count is the union of prescribed nodes. The interface
+count includes both levels at coincident corners. Here the fine
+patch contributes 1,538 samples and its coarse boundary adds 386.
+The outlet-only example reports mask 1, 289 wall nodes and zero
+interface samples. The two defaults report zeros for all three counts.
+
+**Scope and interpretation.** The solver constructs the magnetic
+sample once per old field before current deposition and reuses it in
+the mover. The comoving source forms the motional field with the same
+magnetic sample at each changed corner. Only the magnetic interpolation
+changes directly. Cell-centred B still evolves, electric constraints
+remain active, and the particle trajectories and subsequent fields can
+respond. A prescribed wall does not clamp the first layer of cell
+centres. This option supplies neither an absorbing wave condition nor
+a surface charging model. Use the fixed 2:1 patch with at least one
+coarse cell between patch and walls. The comoving velocity filter still
+requires its centred cube. The enriched field provider, periodic runs
+and ordinary native ECSIM use separate paths.
+
+**Regression checks.** The [numerical scheme](README.md#magnetic-sampling-on-the-bounded-mesh)
+is checked against a dense tensor interpolation on uniform, centred
+and shifted geometries. The two-rank regression requires a new output
+directory and Python 3 with NumPy. It tests both solver choices, the
+defaults, face selection, patch selection, their combination, two cold
+equilibria and invalid input. Include `--baseline "$OLD_AMPS_EXE"`
+to compare the original executable built with identical settings.
+For the two-rank comparison the cell snapshots and injection and
+absorption records must agree byte for byte. With several remote
+senders the order of particle arrivals can change accumulation
+roundoff. To rescore saved records without launching MPI, repeat the
+same command with `--replay`.
+
+```sh
+g++ -O2 -std=c++17 -Isrc/pic test/srcGCUniformOscillation/bounded_magnetic_check.cpp \
+  -o /tmp/amps-bounded-magnetic-check
+/tmp/amps-bounded-magnetic-check
+python3 test/srcGCUniformOscillation/run_bounded_magnetic.py \
+  "$AMPS_EXE" test_output/bounded-magnetic-check
+```
+
 ### Bounded relative current
 
 On a standalone uniform 3-D nonperiodic full-orbit build, select the bounded

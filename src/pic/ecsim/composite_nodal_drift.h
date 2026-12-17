@@ -24,8 +24,36 @@ struct MixedVelocity {
   std::vector<Output> masterOutput;
   const Vec exterior;
 
+  struct Patch { int first, cells; };
+
+  static Patch FindPatch(const Catalogue& geometry,int end) {
+    // Recover the single centred cube from the physical leaves. The
+    // width may stay fixed as the outer box grows. Both its faces must
+    // land on coarse nodes so the coarse trace is shared by the charts.
+    Point lower{end,end,end},upper{};
+    for(const auto& leaf:geometry) {
+      if(leaf.width!=1) continue;
+      for(int d=0;d<3;++d) {
+        lower[d]=std::min(lower[d],leaf.lower[d]);
+        upper[d]=std::max(upper[d],leaf.lower[d]+1);
+      }
+    }
+    const int start=lower[0],stop=upper[0];
+    // Two fine ticks clear every ghost tap at the outer wall. The
+    // constructor checks all leaves against this cube, so a bounding
+    // box spanning multiple patches or a hole is still refused.
+    Check(start>=2 && stop<=end-2 && stop>start && start%2==0 &&
+          stop%2==0 && start+stop==end &&
+          lower==Point{start,start,start} && upper==Point{stop,stop,stop},
+          "ECSIM_COMPOSITE_NODAL_DRIFT_REQUIRES_CENTRAL_2_TO_1_PATCH");
+    return {start,stop-start};
+  }
+
   MixedVelocity(const N::Operator& mesh,const Catalogue& geometry,int end,const Vec& flow)
-      :coarse(0,2,end/2),fine(end/4,1,end/2),fineTrace(fine.value.size()),
+      :MixedVelocity(mesh,geometry,end,flow,FindPatch(geometry,end)) {}
+
+  MixedVelocity(const N::Operator& mesh,const Catalogue& geometry,int end,const Vec& flow,Patch patch)
+      :coarse(0,2,end/2),fine(patch.first,1,patch.cells),fineTrace(fine.value.size()),
        coarseMaster(coarse.value.size(),mesh.nodes.size()),masterOutput(mesh.nodes.size()),exterior(flow) {
     Check(end%4==0 && end>=8,"ECSIM_COMPOSITE_NODAL_DRIFT_PATCH_ALIGNMENT");
     // The filter uses two dense charts and a two-fine-node ghost reach.

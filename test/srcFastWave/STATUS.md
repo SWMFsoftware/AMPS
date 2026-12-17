@@ -1,12 +1,98 @@
 # Fast-wave optimization implementation and evidence
 
+## Bounded magnetic sampling on fixed AMR, 2026-12-17
+
+The isolated outlet test identified the wall magnetic sample as the
+main contributor to the late slowdown in this reduced wind case.
+Prescribing the outlet alone recovered 272.9 km/s downstream ion speed
+at 100 s. Changing only the coarse–fine reconstruction gave 36.7 km/s.
+Both settings are independently selectable. The defaults remain
+`interior-average` and `constrained`.
+
+With the integrated options on all six faces and both levels, the
+constrained native solver reached 266.88 km/s at 100 s against 40.84 km/s
+with the same executable and default settings. Mean GMRES columns fell
+from 70.45 to 53.19 per push. The two plasma histories differ, so these
+counts do not establish a solver speedup. The combined case had only
+52 ion markers in the wake measurement region.
+
+Both bounded solvers completed the paired 10 s tests. With both options
+enabled they agreed on every cell's particle counts and differed by at
+most 3.96e-14 in normalized field components. The two-rank regression
+passed all 20 checks and the four-rank campaign passed 32 cases. Only
+constrained native ran the integrated options to 100 s. Long-duration
+composite results and observational validation remain open.
+[Settings](../../src/pic/ecsim/SETTINGS.md#bounded-magnetic-sampling) ·
+[Isolated comparisons](../../test_output/gc_pic/lunar-wake-attribution.HfdSRLa6/REPORT.md) ·
+[Integrated tests](../../test_output/gc_pic/bounded-magnetic.YapvSGaq/REPORT.md)
+
+## Matched 100 s lunar absorber comparison, 2026-12-17
+
+Both AMPS endpoint cases and both external sphere and wind controls
+completed 1,000 steps and passed their numerical checks. The AMPS
+native and composite endpoint cases collected 65,379 and 65,413
+markers, within 0.3% of the external count of 65,236. Wake magnetic
+perturbation RMS reached 11.54 and 11.99 nT in AMPS against 3.84 nT
+in the external reference. Subtracting the paired empty-box fields
+gave 11.49, 11.92 and 4.09 nT, respectively.
+
+At the outlet, the AMPS sphere arms had 1.85–1.88 times the incoming
+density and 38–42 km/s flow along the wind. The external sphere case
+had 0.85–0.90 times the incoming density and 266–270 km/s flow.
+The two AMPS first-contact arms also showed a strong late wake.
+The matched controls use reduced physical parameters, a fixed 2:1
+patch and diagnostic-only charge collection. The magnetic sampling
+tests above follow up on the late downstream discrepancy.
+[Comparison report](../../test_output/gc_pic/lunar-fleks-100s.tVsjaRXe/REPORT.md)
+
+## Lunar wind development, 2026-12-17
+
+The translating-mesh electrostatic experiment advances live electrons
+and ions and checks the endpoint charge against the integrated current.
+There were 13 PASS and 5 FAIL results in the expanded sweep. The mixed
+mesh passed at `ωₚΔt = 0.35`, including 80 face crossings and the omitted
+current detector. At `ωₚΔt = 1` the paired frame difference narrowly missed
+its limit. At `2, 3.75, 7.5` the mixed mesh did not converge to the orbit
+equations. The uniform oscillator passed through `7.5`.
+
+The electrostatic particle feedback experiment passed six healthy runs
+and detected both stale deposition faults on the exported AMPS charts.
+The narrower exterior fit reduced the dipole force error on common
+probes from 8.35% to 4.60% on the centred chart and 12.98% to 5.65% on
+the shifted chart. The wider fit raised the centred error to 14.82%.
+These are local force measurements with an imposed shell and a live
+witness, including the electric response to its own deposited charge.
+
+The one-dimensional wave screen resolved the reflection from fixed
+electric walls. Doubling the box delayed the reflected packet past the
+65-unit test window. In the linked wind, the original two-chart velocity
+filter rejected the enlarged box with a fixed-size central patch. The
+updated geometry detector passes the local controls for both boxes and
+still refuses shifted and incomplete patches. All four patched 20-step
+body-free runs passed the linked checks. Both solvers matched all 7,680
+common startup cell records exactly when doubling the box. After 2 s,
+the largest change in magnetic perturbation RMS across the common
+regions was 0.00206 nT. This covers the short box-size comparison.
+
+Both bounded solvers passed the 100 s absorber and empty-box numerical
+checks with trajectory absorption, independent fine-weight loading and
+the original comoving source. The retained charge is diagnostic. The
+native and composite sphere runs collected 61,000 and 61,006 markers.
+They reached 10.03 and 11.16 nT magnetic perturbation RMS in the common
+wake region, compared with 2.05 nT in both empty boxes. The larger
+late wake signal and solver spread warrant checks of timestep, particle
+loading and boundary sensitivity over the full duration.
+[Test cards](P3_LUNAR_DEVELOPMENT.md) ·
+[Four-stream campaign](../../test_output/gc_pic/lunar-next-four.qyKvyQ3r/REPORT.md)
+
 ## P3 scalar preservation, restart, and current prototypes, 2026-12-17
 
 The opt-in scalar constraint experiment passed the two short linked
 controls. The largest weak-charge error was `7.89e-15` of gross
 incident charge. The native 4,096-step centred and 8,192-step shifted
 holds both passed, with peak weak-charge errors of `9.44e-15` and
-`7.77e-15`. The two composite long holds are still in progress. The prescribed
+`7.77e-15`. Both composite holds also passed, with peak errors of
+`9.21e-15` and `7.99e-15`. The prescribed
 restart stores the constrained field coefficients and contact epoch.
 All 16 prescribed resumes passed across the two field routes and one-
 and four-rank layouts, including eight trajectories with a retained hit.

@@ -3,6 +3,24 @@
 #include <array>
 #include <cstdint>
 
+namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedMagnetic {
+
+// These control the particle-facing old B only. They do not prescribe
+// the flux through a cell or add a boundary equation to the E solve.
+// Bit 2*d denotes the low face of Cartesian axis d, bit 2*d+1 the high
+// face. A corner belongs to the union of its incident selected faces.
+constexpr unsigned AllFaces=0x3fu;
+enum class Reconstruction { Constrained, LevelLocal };
+struct Settings {
+  unsigned prescribedFaces=0;
+  Reconstruction reconstruction=Reconstruction::Constrained;
+
+  bool IsDefault() const {
+    return !prescribedFaces && reconstruction==Reconstruction::Constrained;
+  }
+};
+}
+
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal {
 
 enum class Current { Laboratory, Comoving };
@@ -20,6 +38,9 @@ struct Settings {
   // Endpoint mode supplies only a collection tally. Neither mode adds a
   // retained-charge source or dielectric jump condition to the field step.
   bool fieldThroughAbsorbingSphere=false;
+  // Trailing defaults preserve the original bounded deposit and mover
+  // for applications that supply only the background and material data.
+  BoundedMagnetic::Settings magneticGather{};
 };
 
 struct StepReport {

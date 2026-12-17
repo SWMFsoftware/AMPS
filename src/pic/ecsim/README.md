@@ -1904,8 +1904,10 @@ Let $e=E-E_0$ and $b=B-B_0$, with $B_0$ the constant magnetic
 background. $D$ is the diagonal electric volume above and $V_B$
 contains the physical leaf volumes for B. For particle $p$, $H_p=S_pP$
 is trilinear CIC on the particle's leaf composed with the master trace.
-It is evaluated at the stored half-step position. The older B is
-volume-averaged from centres to masters and gathered with $H_p$.
+It is evaluated at the stored half-step position. By default the older B is
+volume-averaged from centres to masters and gathered with $H_p$. The
+[magnetic sampling options](#magnetic-sampling-on-the-bounded-mesh)
+below supply an alternative $B_p^n$ in the same equations.
 For represented number $W_p$, signed species charge $q_p$,
 mass $m_p$, and $s=\Delta t/2$, define
 
@@ -1937,7 +1939,7 @@ domain. The mixed estimator reconstructs raw fine values with the
 master trace before smoothing. It filters the coarse chart first,
 extends its values trilinearly into fine stencil ghosts, and retains
 the filtered fine result only at strictly interior fine masters.
-Finally $E_{\rm mot}=-U\times B_g^n$ at the masters, with $B_g^n$
+By default $E_{\rm mot}=-U\times B_g^n$ at the masters, with $B_g^n$
 the volume-projected old B. The comoving choice changes the Maxwell
 source while the mover still uses the total laboratory fields.
 The signed work of the omitted current is recorded separately.
@@ -1974,6 +1976,95 @@ authoritative master fields and B levels stay in the backend. It also
 publishes Cartesian field values to the AMPS observer buffers.
 [Field advance](bounded_composite_nodal.cpp) ·
 [Timestep dispatch](../pic_time_step.cpp)
+
+#### Magnetic sampling on the bounded mesh
+
+The two bounded full-orbit solvers share the same magnetic sampling
+[plan](bounded_magnetic.h) and [particle source](bounded_composite_nodal.cpp).
+The choices below affect the rotation matrix $R_p$, hence the deposited
+current, the electric response matrix and the force in the mover. They
+operate on the old field **before** the electric solve. The cell-centred
+magnetic field remains a Maxwell unknown advanced by Faraday's law.
+A field dump of a boundary cell can therefore differ from the vector
+used by a particle exactly on its outer face.
+
+**Default projection.** Let $\ell$ index active physical leaves of volume
+$V_\ell$, $a$ one of their eight corners and $i$ an independent electric
+node. The scalar row $P_{\ell a,i}$ is the hanging-node trace applied
+component by component. With $b_\ell=B_\ell^n-B_0$, the magnetic
+perturbation at a master is
+
+$$
+d_i=\sum_{\ell,a}\frac{V_\ell}{8}P_{\ell a,i},\qquad
+\bar b_i=\frac{1}{d_i}\sum_{\ell,a}\frac{V_\ell}{8}P_{\ell a,i} b_\ell .
+$$
+
+This reduces to the eight-centre mean in a uniform interior. At a wall
+only interior donors contribute. The default corner value is
+$B_{\ell a}=B_0+\sum_i P_{\ell a,i}\bar b_i$. Both sides of a hanging
+interface then use the same constrained trace. This is useful as a
+continuous reference.
+
+**Prescribed magnetic samples at the box boundary.** The selected
+faces replace $\bar b_i$ by zero before gathering. All three components
+of the resulting wall sample equal the prescribed background $B_0$.
+If the imposed electric field is $E_0=-U_0\times B_0$ in normalized
+units, a particle moving with $U_0$ sees zero Lorentz force there.
+An interior-only magnetic average at the same fixed electric wall
+instead leaves a force $q_p U_0\times\bar b_i$. This can feed back
+through the particle current, especially at the outflow. In the last
+cell the change is weighted by the particle's corner shape. The operation
+adds no magnetic damping, changes no particle loss rule and imposes no
+condition on the sphere. A prescribed sample alone does not establish
+a transparent wave boundary.
+
+**Level-local magnetic samples at a fixed 2:1 interface.** Build a
+temporary coarse representation by keeping physical coarse values and
+volume averaging the eight children for a covered parent,
+$b_C=\sum_{f\subset C} b_f/8$. Keep physical fine values. For each
+missing fine centre required by the eight-point average, interpolate
+the temporary coarse field at that centre. With coarse spacing $H$ and
+coarse centres $X_C$, this is
+
+$$
+b_f^{\rm ghost}(x)=\sum_C b_C
+\prod_{d=1}^3\max\left(0,1-\frac{|x_d-X_{C,d}|}{H}\right).
+$$
+
+The eight nonzero tensor weights use $3/4$ on the nearer side and $1/4$
+on the farther side of each axis. The corner sample is $B_0$ plus
+the mean of the eight surrounding centres **on the particle's level**.
+The operation preserves constants and affine fields at faces, edges
+and corners of the patch. Curved data can give distinct fine and coarse
+values at the same point. Interior corners retain their original
+stencil. The patch needs a collar at least one coarse cell wide,
+so all interpolation donors are internal to the physical box.
+
+**Interaction with the comoving source.** Write $S_{pa}$ for the
+eight particle CIC weights and $U_{\ell a}=\sum_i P_{\ell a,i} U_i$
+for the already filtered velocity. At each level-local interface corner
+form the cross product with that side's magnetic sample. In NORM units
+($c=1$) the particle receives
+
+$$
+B_p^n=\sum_a S_{pa} B_{\ell a},\qquad
+E_{{\rm mot},p}=-\sum_a S_{pa}(U_{\ell a}\times B_{\ell a}).
+$$
+
+The latter replaces $H_p E_{\rm mot}$ on these corners. Taking the
+cross product after averaging would introduce cross terms between
+different corners. Elsewhere the original master product and trace
+apply. The velocity filter, electric interpolation $H_p$, scatter
+$H_p^T$ and curl $L$ stay fixed. The mover uses the saved $B_p^n$ and
+the total midpoint electric field. Only the comoving current source
+uses the motional subtraction.
+
+The plan constructs its donor indices once from the physical leaf
+catalogue, ignoring MPI images. Each deposit refreshes the restricted
+parents before the fine ghosts and finishes both before workers read
+the samples. No interpolation scratch is advanced in time. The
+fixed-mesh assumption is essential to reusing those indices.
+See the [runtime settings and test commands](SETTINGS.md#bounded-magnetic-sampling).
 
 #### Empty refined wind comparison
 
@@ -3296,7 +3387,7 @@ The executable's driver chooses which `.in` blocks to read. Choose the reader fi
 
 | Reader | Blocks read and file placement |
 |---|---|
-| Bounded wind, `--bounded-wind -i FILE.in` | Requires `ecsim_method: full_orbit`. Constrained native also requires `native_source: ecsim`. The file can contain `amr: ecsim`, `material: sphere` for a body case, `linear_solver: ecsim`, and `bounded_openmp: ecsim`. |
+| Bounded wind, `--bounded-wind -i FILE.in` | Requires `ecsim_method: full_orbit`. Constrained native also requires `native_source: ecsim`. The file can contain `amr: ecsim`, `bounded_magnetic: ecsim`, `material: sphere` for a body case, `linear_solver: ecsim`, and `bounded_openmp: ecsim`. |
 | Native fast wave, `--linear-solver FILE.in` | The solver file contains only `linear_solver: ecsim`. The cold-edge refinement driver also accepts a solver-only file through `-i`. |
 | Periodic method and analytic fast-wave drivers | A method file contains one `ecsim_method: full_orbit` block. The analytic driver also reads the method-specific settings documented below. |
 | Centre-halo coupled crossing, `-i FILE.in` | Reads `ecsim_method: full_orbit`, `amr_crossing: fixture`, and `amr: ecsim` at the root. The AMR weight and population fixtures also have an AMR-only file reader. |
@@ -3355,6 +3446,34 @@ This block is required for `native-constrained-amr` in bounded wind. It sets the
 #### `compare_reference`
 
 **Default `off`.** Controls a same-state check of the constrained native electric matrix. `on` applies an independent factored operator to a probe and runs a shadow solve on the same frozen field and particles. Before publishing the native result it checks matrix action, residual, and recovered midpoint agreement. `off` runs the selected solver alone. Use `on` for checking matrix assembly and `off` for timing.
+
+### `bounded_magnetic: ecsim`
+
+Optional in the bounded wind reader for `native-constrained-amr` and
+`composite-nodal`. Supply at least one key. The [shared parser](bounded_magnetic_input.h)
+rejects unknown keys, repeated settings, repeated faces and nested blocks.
+The enriched field provider has a separate representation and refuses
+this block. Omission preserves both original choices.
+
+#### `boundary`
+
+**Default `interior-average`.** Selects how the old particle magnetic
+field is sampled at the six physical box faces. `interior-average` keeps
+the volume-weighted interior estimate everywhere. `prescribed` sets
+the wall samples to the application's background vector on all faces.
+A space-separated list drawn from `x-min x-max y-min y-max z-min z-max`
+prescribes just those faces. One selected face suffices at an edge or
+corner. The background comes from the application in solver units.
+This key takes no field strength or units.
+
+#### `reconstruction`
+
+**Default `constrained`.** Uses one trace on both sides of a hanging
+interface. `level-local` uses restricted parents for coarse samples
+and interpolated coarse data for missing fine centres. It leaves a
+uniform grid unchanged. Both choices feed the current response and
+the particle rotation. See [equations](#magnetic-sampling-on-the-bounded-mesh)
+and [complete input examples](SETTINGS.md#bounded-magnetic-sampling).
 
 ### `linear_solver: ecsim`
 

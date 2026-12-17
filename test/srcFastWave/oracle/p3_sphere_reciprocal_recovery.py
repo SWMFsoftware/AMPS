@@ -122,6 +122,7 @@ def experiment(archive,support):
         and result['finite_difference_error']<1e-8 and result['dropped_row_error']>1e-4) else 'FAIL'
     return result
 
-results=[experiment(Path(file),support) for file in sys.argv[1:] for support in (2.,3.)]
-print(json.dumps(results,indent=2))
-raise SystemExit(any(r["status"]!="PASS" for r in results))
+if __name__ == "__main__":
+    results=[experiment(Path(file),support) for file in sys.argv[1:] for support in (2.,3.)]
+    print(json.dumps(results,indent=2))
+    raise SystemExit(any(r["status"]!="PASS" for r in results))
