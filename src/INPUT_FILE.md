@@ -443,11 +443,51 @@ both are reported before the mesh is built.  Other Orbiter builds reject `-i`.
 The block `physics: gas_surface_interaction` is owned by the library
 `src/models/surface` (`Surface::RuntimeInput::Apply`, vocabulary and model
 equations in `src/models/surface/Surface.h`): `model` (diffuse, specular,
-maxwell, cll, quasi_specular_cll, nocilla, schamberg, dria, adsorption),
+maxwell, cll, quasi_specular_cll, nocilla, schamberg, dria, adsorption,
+cll_partial_sparta, cll_partial_folded, vget),
 `wall_temperature_k`, and the parameters of the selected model per species in
 `#begin species: NAME` (or `species.NAME.KEY`).  Every parameter of the
 selected model is required for every species, a parameter of another model is
 an error, and nothing is installed unless the whole block is valid.
+
+For `cll_partial_folded` and `cll_partial_sparta`, specify
+`translational_energy_accommodation` in [0,1] and `eccentricity` in [0,1)
+for every species. Both models sample translational speed from equal-energy
+CLL and recover cosine scattering at zero eccentricity. The wall temperature
+is required. The two coefficients are dimensionless.
+
+`cll_partial_folded` uses the full auxiliary sphere of
+[Lord (1995), Section II, Eqs. 7–9](https://doi.org/10.1063/1.868557).
+AMPS maps both hemispheres to the outgoing gas by taking
+`cos²(theta) = abs(cos(psi))` at unchanged azimuth. This reciprocal inverse
+is an explicit interpretation of the paper. The paper leaves the negative
+half of the inverse map unspecified. For a single-species numerical control
+with the O plate build, use
+
+```text
+#begin physics: gas_surface_interaction
+  model = cll_partial_folded
+  wall_temperature_k = 400
+  #begin species: O_NRLMSIS
+    translational_energy_accommodation = 0.76
+    eccentricity = 0.5
+  #end species
+#end physics
+```
+
+`cll_partial_sparta` conditions the auxiliary direction on the upper
+hemisphere. At positive eccentricity the resulting angular distribution
+changes a cosine equilibrium flux. Use this model for numerical comparisons
+with the pinned SPARTA CPU kernel. Both plate settings are sensitivity
+controls. GOCE surface coefficients still require independent evidence.
+[SPARTA CPU implementation at d45cd118](https://github.com/sparta/sparta/blob/d45cd118e48c77190e32be8163a63e692d91a3e0/src/surf_collide_cll.cpp#L244-L284).
+
+For `vget`, give `thermal_fraction_intercept`, `thermal_fraction_slope_per_deg`,
+`mass_ratio` (gas to surface particle), `internal_energy_fraction`,
+`incidence_min_deg` and `incidence_max_deg`. Angles are measured from the
+outward surface normal to the reversed incident velocity in the wall frame.
+The solver rejects hits outside the configured incidence interval. The
+published fit describes hyperthermal Ar scattering from Astro Quartz.
 
 ### 2.3 General selection rules
 

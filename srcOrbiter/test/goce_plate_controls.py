@@ -50,17 +50,19 @@ def name_for(symbol):
     return "goce-plate-" + symbol.split("_")[0].lower()
 
 
-def all_cases(symbol, samples):
+def all_cases(symbol, samples, models=MODELS, first_seed=121_000):
     """Allocate distinct seed ranges to all species, models, angles and ranks."""
-    start = 121_000 + tuple(SPECIES).index(symbol)*10_000
-    for i, model in enumerate(MODELS):
+    # A separate experiment may give several settings of the same runtime law
+    # distinct case labels. Keep the original M1 labels and seed ranges by default.
+    start = first_seed + tuple(SPECIES).index(symbol)*10_000
+    for i, model in enumerate(models):
         for angle in ANGLES:
             name = f"{model}-{angle:02}"
             yield dict(name=name, directory=name, model=model, angle_deg=angle,
                        samples=samples, seed=start+1000*i+10*angle)
 
 
-def prepare(root, samples):
+def prepare(root, samples, models=MODELS, first_seed=121_000, runtime_law=None):
     """Create two compile inputs and two complete runtime decks from one template."""
     root.mkdir(parents=True, exist_ok=False)
     template = (REPO / "input/test/flat-plate-scattering.input").read_text()
@@ -85,15 +87,18 @@ def prepare(root, samples):
             "  #begin physics: gas_surface_interaction", f"    wall_temperature_k = {WALL_K}",
             "  #end physics",
         ]
-        for case in all_cases(symbol, samples):
+        for case in all_cases(symbol, samples, models, first_seed):
             model = case["model"]
+            # P1 uses one law with different eccentricities. Its case name is
+            # an experiment label, whereas 'model' must name an AMPS kernel.
+            law = runtime_law or model
             lines += ["", f"  #begin case: {case['name']}", "    #begin run",
                       f"      wall_angle_deg = {case['angle_deg']}",
                       f"      wall_seed = {case['seed']}", "    #end run",
-                      "    #begin physics: gas_surface_interaction", f"      model = {model}"]
-            if MODELS[model]:
+                      "    #begin physics: gas_surface_interaction", f"      model = {law}"]
+            if models[model]:
                 lines += [f"      #begin species: {symbol}"]
-                lines += [f"        {key} = {value!r}" for key, value in MODELS[model].items()]
+                lines += [f"        {key} = {value!r}" for key, value in models[model].items()]
                 lines += ["      #end species"]
             lines += ["    #end physics", "  #end case"]
         (root / f"{stem}.in").write_text("\n".join(lines+["#end application", ""]))

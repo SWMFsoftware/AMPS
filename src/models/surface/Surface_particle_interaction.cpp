@@ -9,16 +9,24 @@
  * The gas-surface interaction models; their equations and sources are given in Surface.h.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 #include "Surface.h"
+#include "SurfaceVGET.h"
 
 //the parameter tables; NaN means "not set" (CheckParameters() stops the run when a selected model has an unset
 //parameter). Set them at run time (not in static initializers of other files: they are initialized here).
 double Surface::MaxwellReflection::AccommodationCoefficient[PIC::nTotalSpecies];
 double Surface::CLL::TangentialMomentumAccommodationCoefficient[PIC::nTotalSpecies];
 double Surface::CLL::NormalPartKineticEnergyAccommodationCoefficient[PIC::nTotalSpecies];
+double Surface::CLLPartialSPARTA::TranslationalEnergyAccommodation[PIC::nTotalSpecies];
+double Surface::CLLPartialSPARTA::Eccentricity[PIC::nTotalSpecies];
+double Surface::CLLPartialFolded::TranslationalEnergyAccommodation[PIC::nTotalSpecies];
+double Surface::CLLPartialFolded::Eccentricity[PIC::nTotalSpecies];
+SurfaceVGET::Parameters Surface::VGET::Coefficients[PIC::nTotalSpecies];
 double Surface::QuasiSpecularReflection::CLL::TangentialMomentumAccommodationCoefficient[PIC::nTotalSpecies];
 double Surface::QuasiSpecularReflection::CLL::NormalPartKineticEnergyAccommodationCoefficient[PIC::nTotalSpecies];
 double Surface::QuasiSpecularReflection::Nocilla::DriftSpeed[PIC::nTotalSpecies];
@@ -42,6 +50,11 @@ namespace {
         Surface::MaxwellReflection::AccommodationCoefficient[s]=NAN;
         Surface::CLL::TangentialMomentumAccommodationCoefficient[s]=NAN;
         Surface::CLL::NormalPartKineticEnergyAccommodationCoefficient[s]=NAN;
+        Surface::CLLPartialSPARTA::TranslationalEnergyAccommodation[s]=NAN;
+        Surface::CLLPartialSPARTA::Eccentricity[s]=NAN;
+        Surface::CLLPartialFolded::TranslationalEnergyAccommodation[s]=NAN;
+        Surface::CLLPartialFolded::Eccentricity[s]=NAN;
+        Surface::VGET::Coefficients[s]={NAN,NAN,NAN,NAN,NAN,NAN};
         Surface::QuasiSpecularReflection::CLL::TangentialMomentumAccommodationCoefficient[s]=NAN;
         Surface::QuasiSpecularReflection::CLL::NormalPartKineticEnergyAccommodationCoefficient[s]=NAN;
         Surface::QuasiSpecularReflection::Nocilla::DriftSpeed[s]=NAN;
@@ -239,6 +252,143 @@ int Surface::CLL::Processor(long int ptr,double* xInit,double* vInit,CutCell::cT
   if (!((alpha_n>=0.0)&&(alpha_n<=1.0)&&(sigma_t>=0.0)&&(sigma_t<=2.0))) RequireValidParameters(spec,Model::CLL);
 
   Reflect(vInit,alpha_n,sigma_t,Surface::GetSurfaceTemperature(TriangleCutFace,startNode),spec,TriangleCutFace);
+  return _PARTICLE_REJECTED_ON_THE_FACE_;
+}
+
+// The speed from equal-energy CLL is the norm of four independent Gaussian components whose mean
+// vector has norm sqrt(1-a)*|v_i|. Two components come from the Rice normal component and two from
+// the tangents. Rotating the mean into the first axis makes the speed draw independent of incidence.
+// This is the CLL energy convention E_out = (1-a) E_in + a*2*k*T_wall in conditional expectation.
+static double SampleEqualAccommodationCLLSpeed(double incidentSpeed,double a,double thermalSpeed) {
+  if (a==0.0) return incidentSpeed;
+
+  const double r0=thermalSpeed*sqrt(-a*log(RndOpen()));
+  const double phi0=PiTimes2*rnd();
+  const double r1=thermalSpeed*sqrt(-a*log(RndOpen()));
+  return hypot(hypot(sqrt(1.0-a)*incidentSpeed+r0*cos(phi0),r0*sin(phi0)),r1);
+}
+
+// Both laws use the same parameter bounds. Only write the tables of the
+// requested model, including on rollback after an invalid coefficient.
+static bool SetPartialCLL(int spec,int model,double *energy,double *ecc,double a,double e,std::string *error) {
+  return SetForSpecies(spec,model,error,[&](int s,double *backup,bool restore) {
+    if (restore) {
+      energy[s]=backup[0];
+      ecc[s]=backup[1];
+    }
+    else {
+      backup[0]=energy[s];
+      backup[1]=ecc[s];
+      energy[s]=a;
+      ecc[s]=e;
+    }
+  });
+}
+
+bool Surface::CLLPartialSPARTA::SetCoefficients(int spec,double a,double e,std::string *error) {
+  return SetPartialCLL(spec,Model::CLLPartialSPARTA,TranslationalEnergyAccommodation,Eccentricity,a,e,error);
+}
+
+bool Surface::CLLPartialFolded::SetCoefficients(int spec,double a,double e,std::string *error) {
+  return SetPartialCLL(spec,Model::CLLPartialFolded,TranslationalEnergyAccommodation,Eccentricity,a,e,error);
+}
+
+// Sample the reflected velocity [m/s] in the stationary wall frame. The two
+// entry points share the CLL speed and full-sphere proposal. They differ in
+// the treatment of directions below the equator of the auxiliary sphere.
+static int ScatterPartialCLL(int spec,int model,double a,double e,double *v,CutCell::cTriangleFace *face,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
+  if (!(a>=0.0&&a<=1.0&&e>=0.0&&e<1.0)) RequireValidParameters(spec,model);
+
+  const double *n=face->ExternalNormal,*e0=face->e0Orthogonal,*e1=face->e1Orthogonal;
+  const double vn=Dot(v,n),vt0=Dot(v,e0),vt1=Dot(v,e1);
+  const double tangentSpeed=hypot(vt0,vt1);
+  const double incidentSpeed=hypot(vn,tangentSpeed);
+  const double Tw=Surface::GetSurfaceTemperature(face,startNode);
+  const double thermalSpeed=sqrt(2.0*Kbol*Tw/PIC::MolecularData::GetMass(spec));
+  const double speed=SampleEqualAccommodationCLLSpeed(incidentSpeed,a,thermalSpeed);
+  if (!(vn<=0.0&&incidentSpeed>0.0&&speed>0.0&&std::isfinite(speed))) {
+    exit(__LINE__,__FILE__,"Error: partial CLL requires finite incident and reflected speeds and inward incidence");
+  }
+
+  // Use the incidence plane as the azimuthal reference. At normal incidence the density is
+  // axisymmetric, so the reference may follow the first triangle tangent.
+  const double sinPlane=tangentSpeed>0.0 ? vt1/tangentSpeed : 0.0;
+  const double cosPlane=tangentSpeed>0.0 ? vt0/tangentSpeed : 1.0;
+  const double normalCos=vn/incidentSpeed;
+  const double muIn=normalCos*normalCos;
+  const double sinPsiIn=sqrt((1.0-muIn)*(1.0+muIn));
+  double x=0.0,y=0.0,muOut=0.0;
+  bool accepted=false;
+
+  // Lord (1995), Eqs. 8–9. On the full sphere the density per mapped solid
+  // angle is e/[4*pi*atanh(e)*(1-e*c)], c=m_i dot m_r, isotropic at e=0.
+  // The factor (1-e) in Eq. 8 cancels on normalization. Invert the CDF of
+  // c directly, rotating around m_i with uniform azimuth. log1p and expm1
+  // avoid cancellation at small eccentricity. At e below machine precision
+  // the isotropic limit also avoids division by subnormal eccentricities.
+  const double logRatio=log1p(e)-log1p(-e);
+  const int maxDraws=128;
+  for (int draw=0;draw<maxDraws;++draw) {
+    const double u=rnd();
+    const double c=std::max(-1.0,e<std::numeric_limits<double>::epsilon() ? 1.0-2.0*u : 1.0-(1.0-e)*(expm1(u*logRatio)/e));
+    const double phi=PiTimes2*rnd();
+    const double sine=sqrt((1.0-c)*(1.0+c));
+    const double inPlane=sine*cos(phi);
+    muOut=c*muIn-inPlane*sinPsiIn;
+    // The folded interpretation retains both images at the same azimuth.
+    // With R reflecting the mapped normal, its density on mu>0 is the sum
+    // f(m_i dot m_r)+f(m_i dot R m_r). Since R is symmetric and orthogonal,
+    // exchanging the directions preserves this sum and every row integrates
+    // to one. Thus uniform dmu dphi (physical cosine flux) is stationary.
+    // SPARTA instead repeats the draw below the equator. That conditional
+    // density has an incidence-dependent normalizer. Exact grazing draws
+    // have zero measure and are redrawn to ensure strictly outward motion.
+    if (model==Surface::Model::CLLPartialFolded) muOut=fabs(muOut);
+    if (muOut<=0.0) continue;
+
+    x=c*sinPsiIn+inPlane*muIn;
+    y=sine*sin(phi);
+    accepted=true;
+    break;
+  }
+  if (!accepted) exit(__LINE__,__FILE__,"Error: partial CLL could not sample an outward direction");
+
+  // Invert the angular map. hypot(x,y) after rotation is the sine of the auxiliary angle.
+  // Divide by sqrt(1+muOut) to recover the two tangents without losing near-normal accuracy.
+  const double divisor=sqrt(1.0+muOut);
+  const double v0=speed*(x*cosPlane-y*sinPlane)/divisor;
+  const double v1=speed*(x*sinPlane+y*cosPlane)/divisor;
+  const double reflectedNormal=speed*sqrt(std::min(1.0,muOut));
+  for (int i=0;i<3;++i) v[i]=v0*e0[i]+v1*e1[i]+reflectedNormal*n[i];
+  return _PARTICLE_REJECTED_ON_THE_FACE_;
+}
+
+int Surface::CLLPartialSPARTA::Processor(long int ptr,double*,double *v,CutCell::cTriangleFace *face,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
+  const int spec=PIC::ParticleBuffer::GetI(ptr);
+  return ScatterPartialCLL(spec,Model::CLLPartialSPARTA,TranslationalEnergyAccommodation[spec],Eccentricity[spec],v,face,startNode);
+}
+
+int Surface::CLLPartialFolded::Processor(long int ptr,double*,double *v,CutCell::cTriangleFace *face,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
+  const int spec=PIC::ParticleBuffer::GetI(ptr);
+  return ScatterPartialCLL(spec,Model::CLLPartialFolded,TranslationalEnergyAccommodation[spec],Eccentricity[spec],v,face,startNode);
+}
+
+int Surface::VGET::Processor(long int ptr,double*,double *v,CutCell::cTriangleFace *face,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
+  const int spec=PIC::ParticleBuffer::GetI(ptr);
+  const double Tw=Surface::GetSurfaceTemperature(face,startNode);
+  const double thermalSpeed=sqrt(2.0*Kbol*Tw/PIC::MolecularData::GetMass(spec));
+  if (!SurfaceVGET::Sample(v,face->ExternalNormal,Coefficients[spec],thermalSpeed,[] {return rnd();})) {
+    RequireValidParameters(spec,Model::VGET);
+    char message[300];
+    snprintf(message,sizeof(message),
+        "Error: vget incident state or sample outside its valid domain for species %s (incidence range %.9g to %.9g deg)",
+        PIC::MolecularData::GetChemSymbol(spec),Coefficients[spec].incidenceMinDeg,Coefficients[spec].incidenceMaxDeg);
+    exit(__LINE__,__FILE__,message);
+  }
   return _PARTICLE_REJECTED_ON_THE_FACE_;
 }
 

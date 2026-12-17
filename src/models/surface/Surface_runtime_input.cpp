@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Surface.h"
+#include "SurfaceVGET.h"
 #include "src/general/input/amps_input.h"
 
 namespace {
@@ -33,6 +34,10 @@ namespace {
         {"normal_momentum_accommodation","tangential_momentum_accommodation","energy_accommodation"}};
     case Surface::Model::QuasiSpecularSchamberg: return {{"energy_accommodation","nu","beam_half_angle_deg"}};
     case Surface::Model::DRIA: return {{"energy_accommodation"}};
+    case Surface::Model::CLLPartialSPARTA: case Surface::Model::CLLPartialFolded:
+      return {{"translational_energy_accommodation","eccentricity"}};
+    case Surface::Model::VGET: return {{"thermal_fraction_intercept","thermal_fraction_slope_per_deg",
+        "mass_ratio","internal_energy_fraction","incidence_min_deg","incidence_max_deg"}};
     }
 
     return {{}};
@@ -49,6 +54,7 @@ namespace {
     switch (model) {
     case Surface::Model::Diffuse: case Surface::Model::Maxwell: case Surface::Model::CLL: case Surface::Model::QuasiSpecularCLL:
     case Surface::Model::QuasiSpecularSchamberg: case Surface::Model::DRIA:
+    case Surface::Model::CLLPartialSPARTA: case Surface::Model::CLLPartialFolded: case Surface::Model::VGET:
       return true;
     }
 
@@ -97,10 +103,12 @@ namespace {
   //the parameter tables of all models, saved and restored as one state (Apply() installs all or nothing)
   struct cState {
     int Selected[PIC::nTotalSpecies],NocillaMode[PIC::nTotalSpecies];
-    double Temp,p[15][PIC::nTotalSpecies];
+    static const int nTables=19;
+    double Temp,p[nTables][PIC::nTotalSpecies];
+    SurfaceVGET::Parameters vget[PIC::nTotalSpecies];
 
     static double* Table(int i) {
-      static double *t[15]={Surface::MaxwellReflection::AccommodationCoefficient,
+      static double *t[nTables]={Surface::MaxwellReflection::AccommodationCoefficient,
         Surface::CLL::NormalPartKineticEnergyAccommodationCoefficient,Surface::CLL::TangentialMomentumAccommodationCoefficient,
         Surface::QuasiSpecularReflection::CLL::NormalPartKineticEnergyAccommodationCoefficient,
         Surface::QuasiSpecularReflection::CLL::TangentialMomentumAccommodationCoefficient,
@@ -111,14 +119,17 @@ namespace {
         Surface::QuasiSpecularReflection::Nocilla::NormalMomentumAccommodation,
         Surface::QuasiSpecularReflection::Nocilla::TangentialMomentumAccommodation,
         Surface::QuasiSpecularReflection::Nocilla::EnergyAccommodation,
-        Surface::DRIA::EnergyAccommodationCoefficient};
+        Surface::DRIA::EnergyAccommodationCoefficient,
+        Surface::CLLPartialSPARTA::TranslationalEnergyAccommodation,Surface::CLLPartialSPARTA::Eccentricity,
+        Surface::CLLPartialFolded::TranslationalEnergyAccommodation,Surface::CLLPartialFolded::Eccentricity};
       return t[i];
     }
 
     void Save() {
       for (int s=0;s<PIC::nTotalSpecies;s++) {
         Selected[s]=Surface::Model::Selected[s],NocillaMode[s]=Surface::QuasiSpecularReflection::Nocilla::Mode[s];
-        for (int i=0;i<15;i++) p[i][s]=Table(i)[s];
+        for (int i=0;i<nTables;i++) p[i][s]=Table(i)[s];
+        vget[s]=Surface::VGET::Coefficients[s];
       }
 
       Temp=Surface::Temperature::Isothremal::Temp;
@@ -127,7 +138,8 @@ namespace {
     void Restore() const {
       for (int s=0;s<PIC::nTotalSpecies;s++) {
         Surface::Model::Selected[s]=Selected[s],Surface::QuasiSpecularReflection::Nocilla::Mode[s]=NocillaMode[s];
-        for (int i=0;i<15;i++) Table(i)[s]=p[i][s];
+        for (int i=0;i<nTables;i++) Table(i)[s]=p[i][s];
+        Surface::VGET::Coefficients[s]=vget[s];
       }
 
       Surface::Temperature::Isothremal::Temp=Temp;
@@ -303,6 +315,18 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
     case Model::DRIA:
       DRIA::EnergyAccommodationCoefficient[s]=v["energy_accommodation"];
       break;
+    case Model::CLLPartialSPARTA:
+      CLLPartialSPARTA::TranslationalEnergyAccommodation[s]=v["translational_energy_accommodation"];
+      CLLPartialSPARTA::Eccentricity[s]=v["eccentricity"];
+      break;
+    case Model::CLLPartialFolded:
+      CLLPartialFolded::TranslationalEnergyAccommodation[s]=v["translational_energy_accommodation"];
+      CLLPartialFolded::Eccentricity[s]=v["eccentricity"];
+      break;
+    case Model::VGET:
+      VGET::Coefficients[s]={v["thermal_fraction_intercept"],v["thermal_fraction_slope_per_deg"],
+          v["mass_ratio"],v["internal_energy_fraction"],v["incidence_min_deg"],v["incidence_max_deg"]};
+      break;
     }
 
     std::string reason;
@@ -360,6 +384,22 @@ std::string Surface::RuntimeInput::Describe() {
     case Model::DRIA:
       snprintf(buf,sizeof(buf),", alpha_E=%.9g (convention: 3/2 k T_r = (1-alpha_E) m v^2/2 + alpha_E 3/2 k Tw)",DRIA::EnergyAccommodationCoefficient[s]);
       break;
+    case Model::CLLPartialSPARTA:
+      snprintf(buf,sizeof(buf),", a=%.9g, eccentricity=%.9g (SPARTA translational partial CLL)",
+          CLLPartialSPARTA::TranslationalEnergyAccommodation[s],CLLPartialSPARTA::Eccentricity[s]);
+      break;
+    case Model::CLLPartialFolded:
+      snprintf(buf,sizeof(buf),", a=%.9g, eccentricity=%.9g (folded translational partial CLL)",
+          CLLPartialFolded::TranslationalEnergyAccommodation[s],CLLPartialFolded::Eccentricity[s]);
+      break;
+    case Model::VGET: {
+      const auto &v=VGET::Coefficients[s];
+      snprintf(buf,sizeof(buf),", thermal fraction intercept=%.9g, slope=%.9g per deg, mass ratio=%.9g, "
+          "internal energy fraction=%.9g, incidence range=[%.9g, %.9g] deg",
+          v.thermalFractionIntercept,v.thermalFractionSlopePerDeg,v.massRatio,v.internalEnergyFraction,
+          v.incidenceMinDeg,v.incidenceMaxDeg);
+      break;
+    }
     default:
       buf[0]='\0';
     }
@@ -412,6 +452,22 @@ std::string Surface::RuntimeInput::ParameterLines() {
     case Model::DRIA:
       p={{"energy_accommodation",DRIA::EnergyAccommodationCoefficient[s]}};
       break;
+    case Model::CLLPartialSPARTA:
+      p={{"translational_energy_accommodation",CLLPartialSPARTA::TranslationalEnergyAccommodation[s]},
+         {"eccentricity",CLLPartialSPARTA::Eccentricity[s]}};
+      break;
+    case Model::CLLPartialFolded:
+      p={{"translational_energy_accommodation",CLLPartialFolded::TranslationalEnergyAccommodation[s]},
+         {"eccentricity",CLLPartialFolded::Eccentricity[s]}};
+      break;
+    case Model::VGET: {
+      const auto &v=VGET::Coefficients[s];
+      p={{"thermal_fraction_intercept",v.thermalFractionIntercept},
+         {"thermal_fraction_slope_per_deg",v.thermalFractionSlopePerDeg},
+         {"mass_ratio",v.massRatio},{"internal_energy_fraction",v.internalEnergyFraction},
+         {"incidence_min_deg",v.incidenceMinDeg},{"incidence_max_deg",v.incidenceMaxDeg}};
+      break;
+    }
     }
 
     for (auto &x : p) {

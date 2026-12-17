@@ -985,6 +985,308 @@ int main(int argc,char **argv) {
     }
   }
 
+  // Verify the production SPARTA-style partial CLL dispatch against an independent quadrature
+  // over the auxiliary upper hemisphere. Uniform sampling in mu=cos(theta)^2 is the cosine
+  // law in physical solid angle. The reference quadrature uses the angular density directly.
+  {
+    namespace Partial=Surface::CLLPartialSPARTA;
+    const int spec=0;
+    const double wallSpeed=aw[spec],impactSpeed=6.0*wallSpeed,accommodation=0.76;
+    const long samples=200000;
+    const double azimuth=0.53;
+    Surface::Temperature::Isothremal::Temp=Tw;
+    Surface::Model::Set(spec,Surface::Model::CLLPartialSPARTA);
+    rnd_seed(3881);
+
+    for (double incidence : {0.0,42.0,89.5}) for (double eccentricity : {0.0,0.5,0.95}) {
+      const double theta=incidence*Pi/180.0;
+      const double incomingMu=cos(theta)*cos(theta);
+      const double incomingSine=sqrt(1.0-incomingMu*incomingMu);
+      const int nGrid=512;
+      double integral=0.0,muIntegral=0.0,tanIntegral=0.0;
+      for (int m=0;m<nGrid;++m) {
+        const double mu=(m+0.5)/nGrid;
+        for (int p=0;p<nGrid;++p) {
+          const double cosPhi=cos(PiTimes2*(p+0.5)/nGrid);
+          const double dot=incomingMu*mu+incomingSine*sqrt(1.0-mu*mu)*cosPhi;
+          const double weight=1.0/(1.0-eccentricity*dot);
+          integral+=weight;
+          muIntegral+=weight*mu;
+          tanIntegral+=weight*sqrt(1.0-mu)*cosPhi;
+        }
+      }
+
+      std::string error;
+      char name[125];
+      snprintf(name,sizeof(name),"cll-partial-sparta[i=%.1f,e=%.2f]",incidence,eccentricity);
+      Check(Partial::SetCoefficients(spec,accommodation,eccentricity,&error),name,"controls accepted");
+      cStat squaredSpeed,muOut,along,across,energyAngleCovariance;
+      bool valid=true;
+      const double targetEnergy=(1.0-accommodation)*36.0+2.0*accommodation;
+      for (long i=0;i<samples;++i) {
+        double v[3];
+        FromFrame(v,impactSpeed*sin(theta)*cos(azimuth),impactSpeed*sin(theta)*sin(azimuth),-impactSpeed*cos(theta));
+        const int action=Interact(spec,v);
+        const double norm=sqrt(Dot(v,v)),normal=Dot(v,n)/norm;
+        const double tangent0=Dot(v,e0)/norm,tangent1=Dot(v,e1)/norm;
+        const double energy=Dot(v,v)/(wallSpeed*wallSpeed);
+        valid=valid&&action==_PARTICLE_REJECTED_ON_THE_FACE_&&normal>0.0&&std::isfinite(energy);
+        muOut.Add(normal*normal);
+        squaredSpeed.Add(energy);
+        along.Add(tangent0*cos(azimuth)+tangent1*sin(azimuth));
+        across.Add(tangent1*cos(azimuth)-tangent0*sin(azimuth));
+        energyAngleCovariance.Add((energy-targetEnergy)*(normal*normal-muIntegral/integral));
+      }
+      Check(valid,name,"all draws finite and outward");
+      CheckMean(name,"normalized squared speed",squaredSpeed,targetEnergy,targetEnergy);
+      CheckMean(name,"squared normal direction cosine",muOut,muIntegral/integral,1.0);
+      CheckMean(name,"direction along incident tangent",along,tanIntegral/integral,1.0);
+      CheckMean(name,"direction across incident tangent",across,0.0,1.0);
+      CheckMean(name,"energy and angle covariance",energyAngleCovariance,0.0,1.0);
+    }
+
+    // The fully accommodating isotropic case recovers the flux Maxwellian. At zero
+    // accommodation the scattering direction can vary while every impact preserves speed.
+    Partial::SetCoefficients(spec,1.0,0.0);
+    CheckDiffuseMoments("cll-partial-sparta-full-accommodation",Sample(spec,vin[spec],samples),wallSpeed);
+    const double almostOne=std::nextafter(1.0,0.0);
+    Partial::SetCoefficients(spec,0.0,almostOne);
+    bool elastic=true;
+    for (int i=0;i<2000;++i) {
+      double v[3];
+      std::copy(vin[spec],vin[spec]+3,v);
+      Interact(spec,v);
+      elastic=elastic&&Dot(v,n)>0.0&&fabs(Dot(v,v)/Dot(vin[spec],vin[spec])-1.0)<2.0e-14;
+    }
+    Check(elastic,"cll-partial-sparta-elastic","finite outward draws at the maximum supported eccentricity preserve particle speed");
+
+    // Integrate the conditional law with an incident cosine flux. Integrate over relative
+    // azimuth analytically, then use separate midpoint quadratures for incidence and exit.
+    // The predicted outgoing mean mu differs from 1/2. The regression makes this model
+    // limitation explicit and checks that the sampler reproduces the stated conditional law.
+    const double equilibriumEccentricity=0.5;
+    const int nGrid=768;
+    double equilibriumReference=0.0;
+    for (int i=0;i<nGrid;++i) {
+      const double muIn=(i+0.5)/nGrid;
+      double denominator=0.0,numerator=0.0;
+      for (int j=0;j<nGrid;++j) {
+        const double mu=(j+0.5)/nGrid;
+        const double A=1.0-equilibriumEccentricity*muIn*mu;
+        const double B2=equilibriumEccentricity*equilibriumEccentricity*(1.0-muIn*muIn)*(1.0-mu*mu);
+        const double azimuthAverage=1.0/sqrt(A*A-B2);
+        numerator+=mu*azimuthAverage;
+        denominator+=azimuthAverage;
+      }
+      equilibriumReference+=numerator/denominator/nGrid;
+    }
+    Partial::SetCoefficients(spec,1.0,equilibriumEccentricity);
+    cStat equilibriumMu;
+    for (long i=0;i<samples;++i) {
+      double v[3];
+      // Incident angle of a cosine flux is independent of speed. A fixed speed suffices
+      // for this angular marginal and avoids invoking the wall's diffuse sampler.
+      const double mu=rnd();
+      FromFrame(v,impactSpeed*sqrt(1.0-mu),0.0,-impactSpeed*sqrt(mu));
+      Interact(spec,v);
+      const double nSpeed=Dot(v,n);
+      equilibriumMu.Add(nSpeed*nSpeed/Dot(v,v));
+    }
+    CheckMean("cll-partial-sparta-equilibrium","squared normal direction cosine",equilibriumMu,equilibriumReference,1.0);
+    Check(fabs(equilibriumMu.Mean()-0.5)>5.0*equilibriumMu.Error(),"cll-partial-sparta-equilibrium",
+        "oblique-lobe variant differs from equilibrium cosine mean of 0.5 as predicted (sample %.8f)",equilibriumMu.Mean());
+
+    // Require every species to supply both coefficients and roll back an invalid block
+    // even when the error occurs after earlier species have received their new values.
+    const auto deck=[](double e) {
+      std::string text="#begin physics: gas_surface_interaction\n  model = cll_partial_sparta\n  wall_temperature_k = 300\n";
+      for (int s=0;s<PIC::nTotalSpecies;++s) {
+        text+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),"      translational_energy_accommodation = 0.8\n"
+            "      eccentricity = "+std::to_string(s==PIC::nTotalSpecies-1 ? e : 0.37*e)+"\n");
+      }
+      return text+"#end physics\n";
+    };
+    std::string inputError;
+    const bool installed=ApplyBlock(deck(0.6),&inputError);
+    const std::string before=Surface::RuntimeInput::ParameterLines();
+    Check(installed&&before.find("eccentricity=")!=std::string::npos,"cll-partial-sparta-input",
+        "valid runtime block installs coefficients and reports them");
+    inputError.clear();
+    Check(!ApplyBlock(deck(1.0),&inputError)&&inputError.find("eccentricity")!=std::string::npos&&
+        before==Surface::RuntimeInput::ParameterLines(),"cll-partial-sparta-input",
+        "runtime eccentricity 1 is rejected and the active coefficients are restored");
+  }
+
+  // Lord (1995), Sec. II. Test AMPS's explicit folded inverse separately
+  // from the SPARTA-conditioned law. The two sets of coefficients must stay
+  // independent under a model switch and on a late parser error.
+  {
+    namespace Folded=Surface::CLLPartialFolded;
+    const int spec=0;
+    const auto deck=[](double lastE) {
+      std::string text="#begin physics: gas_surface_interaction\n  model = cll_partial_folded\n  wall_temperature_k = 300\n";
+      for (int s=0;s<PIC::nTotalSpecies;s++)
+        text+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),
+            "      translational_energy_accommodation = 0.76\n      eccentricity = "+
+            std::to_string(s==PIC::nTotalSpecies-1 ? lastE : 0.5)+"\n");
+      return text+"#end physics\n";
+    };
+    std::string error;
+    const double savedE=Surface::CLLPartialSPARTA::Eccentricity[spec];
+    const bool installed=ApplyBlock(deck(0.75),&error);
+    Check(installed&&Surface::Model::Selected[spec]==Surface::Model::CLLPartialFolded&&
+          Folded::Eccentricity[spec]==0.5&&Folded::Eccentricity[PIC::nTotalSpecies-1]==0.75&&
+          Surface::CLLPartialSPARTA::Eccentricity[spec]==savedE,"cll-folded-input",
+          "separate folded model and per-species coefficients installed");
+    const std::string before=Surface::RuntimeInput::ParameterLines();
+    Check(!ApplyBlock(deck(1.0),&error)&&error.find("eccentricity")!=std::string::npos&&
+          before==Surface::RuntimeInput::ParameterLines()&&!Folded::SetCoefficients(spec,-0.1,0.9,&error)&&
+          before==Surface::RuntimeInput::ParameterLines(),"cll-folded-input","invalid e or energy restores the previous parameters");
+
+    // Draw the incident wall flux independently: speed squared / a_wall^2
+    // is Gamma(2,1), mu=cos^2(theta) is uniform and phi is uniform. Test
+    // transitions between joint states (energy, polar band, tangent sign).
+    // Time reversal exchanges the states and reverses both tangents, so
+    // binning -u against v should give a symmetric transition table.
+    rnd_seed(3982);
+    const double thermal=aw[spec];
+    const auto state=[&](const double *v,double sign) {
+      const double v2=Dot(v,v),mu=pow(Dot(v,n),2)/v2;
+      const int polar=std::min(3,static_cast<int>(4*mu));
+      return 4*((v2>2*thermal*thermal ? 2 : 0)+(sign*Dot(v,e0)>0 ? 1 : 0))+polar;
+    };
+    long counts[16][16]={};
+    cStat meanMu,meanEnergy;
+    bool ok=true;
+    for (long i=0;i<N;i++) {
+      double v[3],u0,u1,mu;
+      do { u0=rnd(); u1=rnd(); mu=rnd(); } while (u0==0 || u1==0 || mu==0);
+      const double speed=thermal*sqrt(-log(u0*u1)),phi=PiTimes2*rnd();
+      FromFrame(v,speed*sqrt(1-mu)*cos(phi),speed*sqrt(1-mu)*sin(phi),-speed*sqrt(mu));
+      const int initial=state(v,1);
+      const int action=Interact(spec,v);
+      if (action!=_PARTICLE_REJECTED_ON_THE_FACE_||!(Dot(v,n)>0)||!std::isfinite(Dot(v,v))) {
+        ok=false;
+        break;
+      }
+      ++counts[initial][state(v,-1)];
+      meanMu.Add(pow(Dot(v,n),2)/Dot(v,v));
+      meanEnergy.Add(Dot(v,v)/(thermal*thermal));
+    }
+    Check(ok,"cll-folded-equilibrium","all incident flux samples re-emitted into the gas");
+    CheckMean("cll-folded-equilibrium","mean squared normal cosine",meanMu,0.5,1.0);
+    CheckMean("cll-folded-equilibrium","mean E/(kT)",meanEnergy,2.0,1.0);
+    double chi2=0.0;
+    for (int i=0;i<16;i++) for (int j=i+1;j<16;j++) {
+      const double x=counts[i][j],y=counts[j][i];
+      if (x+y<=20) ok=false;
+      else chi2+=(x-y)*(x-y)/(x+y);
+    }
+    const int dof=16*15/2;
+    Check(ok&&chi2<dof+Z*sqrt(2.0*dof),"cll-folded-reciprocity",
+          "joint flux transition matrix symmetric under velocity reversal, chi2 %.3f for %d dof",chi2,dof);
+    Folded::SetCoefficients(spec,1.0,0.0);
+    CheckDiffuseMoments("cll-folded-thermal-limit",Sample(spec,vin[spec],N),thermal);
+
+    // Lord Figs. 1–2: ten million independent trajectories at theta_i=60
+    // degrees, phi_i=0, e=0.75. Angular transport is independent of energy,
+    // so use a=0 to test speed conservation as well. After each reflection
+    // return the velocity to the same plate by reversing only its normal.
+    // On the auxiliary sphere, harmonics even under equatorial reflection
+    // retain the full-sphere eigenvalues of the rotational kernel. Integrate
+    // P_l(c)/(1-e*c) analytically by the Legendre recurrence: the integral
+    // of P_l(c) over [-1,1] vanishes for l>0. This avoids Monte Carlo or
+    // the production inverse CDF in the reference.
+    constexpr double e=0.75,mi=0.25;
+    constexpr long histories=10000000;
+    const auto p2=[](double z) {return (3*z*z-1)/2;};
+    const auto p4=[](double z) {return (35*z*z*z*z-30*z*z+3)/8;};
+    double lambda[5]={1.0,1/e-1/atanh(e)};
+    for (int l=1;l<4;l++) lambda[l+1]=((2*l+1)*lambda[l]/e-l*lambda[l-1])/(l+1);
+    cStat dipole[3],quadrupole[3],fourth[3];
+    Folded::SetCoefficients(spec,0.0,e);
+    rnd_seed(3983);
+    bool elastic=true;
+    for (long i=0;i<histories;i++) {
+      double v[3];
+      FromFrame(v,thermal*sqrt(1-mi),0,-thermal*sqrt(mi));
+      for (int j=0;j<3;j++) {
+        const int action=Interact(spec,v);
+        const double vn=Dot(v,n),v2=Dot(v,v),mu=vn*vn/v2;
+        elastic=elastic&&action==_PARTICLE_REJECTED_ON_THE_FACE_&&vn>0&&fabs(v2/(thermal*thermal)-1)<1e-12;
+        // The mapped x component is sin(psi)*cos(phi). Use the physical
+        // tangent to avoid a division by zero for exact normal reflection.
+        dipole[j].Add(Dot(v,e0)*sqrt((1+mu)/v2));
+        quadrupole[j].Add(p2(mu));
+        fourth[j].Add(p4(mu));
+        for (int k=0;k<3;k++) v[k]-=2*vn*n[k];
+      }
+    }
+    Check(elastic,"cll-folded-lord","%ld three-collision histories preserve speed and leave the surface",histories);
+    for (int j=0;j<3;j++) {
+      char name[80];
+      snprintf(name,sizeof(name),"cll-folded-lord[collision=%d]",j+1);
+      CheckMean(name,"mapped tangent dipole",dipole[j],sqrt(1-mi*mi)*pow(lambda[1],j+1),1.0);
+      CheckMean(name,"mapped P2",quadrupole[j],p2(mi)*pow(lambda[2],j+1),1.0);
+      CheckMean(name,"mapped P4",fourth[j],p4(mi)*pow(lambda[4],j+1),1.0);
+    }
+  }
+
+  // Exercise VGET's runtime parameter installation, production dispatch and rollback.
+  // Use the published Ar/QT fit numerically on the test buffer's first species as a
+  // dispatch fixture. The test does not attach these coefficients to that gas in flight.
+  {
+    const auto deck=[](double lastMassRatio) {
+      std::string text="#begin physics: gas_surface_interaction\n  model = vget\n  wall_temperature_k = 300\n";
+      for (int s=0;s<PIC::nTotalSpecies;++s) {
+        const double ratio=s==PIC::nTotalSpecies-1 ? lastMassRatio : 0.44;
+        text+=SpeciesBlock(PIC::MolecularData::GetChemSymbol(s),
+            "      thermal_fraction_intercept = 0.3195\n"
+            "      thermal_fraction_slope_per_deg = -0.0026\n"
+            "      mass_ratio = "+std::to_string(ratio)+"\n"
+            "      internal_energy_fraction = 0.2\n"
+            "      incidence_min_deg = 0\n"
+            "      incidence_max_deg = 60\n");
+      }
+      return text+"#end physics\n";
+    };
+    std::string error;
+    const bool installed=ApplyBlock(deck(0.44),&error);
+    Check(installed,"vget-linked-input","published angular fit and branch parameters are accepted%s",error.c_str());
+    if (installed) {
+      const double wallSpeed=aw[0],speed=8.0*wallSpeed,theta=30.0*Pi/180.0;
+      const double tangential=speed*sin(theta),inward=speed*cos(theta);
+      cStat thermalIndicator,thermalEnergy;
+      bool valid=true;
+      rnd_seed(4818);
+      for (int i=0;i<100000;++i) {
+        double v[3];
+        FromFrame(v,tangential,0.0,-inward);
+        const int action=Interact(0,v);
+        const double nOut=Dot(v,n),tOut=Dot(v,e0);
+        const double q=nOut/inward;
+        const bool impulsive=fabs(tOut-q*tangential)<1.0e-12*speed&&fabs(Dot(v,e1))<1.0e-12*speed;
+        valid=valid&&action==_PARTICLE_REJECTED_ON_THE_FACE_&&nOut>0.0;
+        thermalIndicator.Add(impulsive ? 0.0 : 1.0);
+        if (impulsive) {
+          // Recoil speed follows from vector momentum conservation. Test total energy
+          // using the direct vector differences, independently of the sampler's root.
+          const double recoilRatio2=(pow((nOut+inward)/speed,2)+pow((tOut-tangential)/speed,2));
+          valid=valid&&fabs(Dot(v,v)/(speed*speed)+0.44*recoilRatio2+0.2-1.0)<1.0e-12;
+        }
+        else thermalEnergy.Add(Dot(v,v)/(wallSpeed*wallSpeed));
+      }
+      Check(valid,"vget-linked-dispatch","the runtime-selected model returns outward particles and conserves impulsive branch energy");
+      CheckMean("vget-linked-dispatch","thermal desorption fraction",thermalIndicator,0.3195-30.0*0.0026,1.0);
+      CheckMean("vget-linked-dispatch","thermal branch normalized squared speed",thermalEnergy,2.0,2.0);
+    }
+    const std::string before=Surface::RuntimeInput::ParameterLines();
+    error.clear();
+    Check(!ApplyBlock(deck(4.0),&error)&&error.find("impulsive speed root")!=std::string::npos&&
+        before==Surface::RuntimeInput::ParameterLines(),"vget-linked-input",
+        "nonphysical impulsive root is rejected and the previous runtime coefficients are restored");
+  }
+
   fprintf(Report,"INFO %d checks passed, %d failed\n",nPassed,nFailed);
   printf("INFO %d checks passed, %d failed\n",nPassed,nFailed);
   fclose(Report);

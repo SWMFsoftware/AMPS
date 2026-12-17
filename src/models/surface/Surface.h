@@ -48,6 +48,17 @@
  *                both tangential components and their signs are kept, in any tangent frame).  Moments:
  *                  <w^2> = (1-alpha_n) w'^2 + alpha_n,  <u_t> = (1-sigma_t) v_t,  <|u_t|^2> = (1-sigma_t)^2 |v_t|^2 + alpha_t.
  *                alpha_n = sigma_t = 0 is specular reflection, alpha_n = sigma_t = 1 is diffuse reflection.
+ *  cll_partial_sparta
+ *                SPARTA CPU's translational 'cll partial' prescription. Draw the CLL speed with equal normal and
+ *                tangential energy accommodation, then draw a direction independently at fixed incident velocity.
+ *                Conditioning the mapped direction to the upper hemisphere breaks reciprocity for e>0.
+ *  cll_partial_folded
+ *                Reciprocal implementation of the full-sphere law in Lord (1995), Phys. Fluids 7, 1159–1161,
+ *                Sec. II, Eqs. (7)–(9). AMPS explicitly folds the lower image across the auxiliary equator.
+ *                This inverse-map convention is an interpretation. The paper does not state it explicitly.
+ *                Uses the same equal-energy CLL speed law with independent species parameter storage.
+ *  vget          Incidence-dependent thermal desorption and soft-sphere impulsive scattering in the wall frame.
+ *                Parameters and the valid incident-angle range are required for each species. See SurfaceVGET.h.
  *  quasi_specular_cll   the CLL kernel with its own (small) coefficients, QuasiSpecularReflection::CLL, sigma_t <= 1.
  *  nocilla       Nocilla (1963), "The surface re-emission law in free molecule flow", Rarefied Gas Dynamics 3, ed.
  *                J. A. Laurmann, Academic Press, vol. 1, 327; Hurlbut & Sherman (1968), Phys. Fluids 11, 486.  The
@@ -138,6 +149,7 @@
 #include "pic.h"
 
 namespace AMPS { namespace Input { struct Block; } }
+namespace SurfaceVGET { struct Parameters; }
 
 //the model of the gas-surface interaction
 namespace Surface {
@@ -170,12 +182,15 @@ namespace Surface {
      const int QuasiSpecularNocilla=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__QUASI_SPECULAR_NOCILLA_;
      const int QuasiSpecularSchamberg=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__QUASI_SPECULAR_SCHAMBERG_;
      const int DRIA=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__DRIA_;
-     const int nTotalModels=9;
+     const int CLLPartialSPARTA=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__CLL_PARTIAL_SPARTA_;
+     const int VGET=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__VGET_;
+     const int CLLPartialFolded=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__CLL_PARTIAL_FOLDED_;
+     const int nTotalModels=12;
 
      extern int Selected[PIC::nTotalSpecies];
 
      //names used in the runtime input: diffuse, specular, cll, maxwell, quasi_specular_cll, adsorption, nocilla, schamberg,
-     //dria
+     //dria, cll_partial_sparta, vget, cll_partial_folded
      const char* Name(int model);
      int Code(const std::string& name);   //-1: unknown name
 
@@ -219,6 +234,29 @@ namespace Surface {
 
      //the CLL kernel with the given coefficients and wall temperature
      void Reflect(double *v,double alpha_n,double sigma_t,double Temp,int spec,CutCell::cTriangleFace *TriangleCutFace);
+
+     int Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
+   }
+
+   namespace CLLPartialSPARTA {
+     extern double TranslationalEnergyAccommodation[PIC::nTotalSpecies]; // a in [0,1]
+     extern double Eccentricity[PIC::nTotalSpecies]; // e in [0,1)
+
+     bool SetCoefficients(int spec,double a,double eccentricity,std::string *error=NULL);
+     int Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
+   }
+
+   namespace CLLPartialFolded {
+     // Separate arrays prevent a SPARTA control run from implicitly setting a
+     // coefficient for the reciprocal law when the caller changes models.
+     extern double TranslationalEnergyAccommodation[PIC::nTotalSpecies]; // a in [0,1]
+     extern double Eccentricity[PIC::nTotalSpecies]; // e in [0,1)
+     bool SetCoefficients(int spec,double a,double eccentricity,std::string *error=NULL);
+     int Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
+   }
+
+   namespace VGET {
+     extern SurfaceVGET::Parameters Coefficients[PIC::nTotalSpecies];
 
      int Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
    }

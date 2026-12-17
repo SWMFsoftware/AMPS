@@ -11,6 +11,7 @@
 #include <cstdio>
 
 #include "Surface.h"
+#include "SurfaceVGET.h"
 
 //the model of each species: initially the compile-time choice of Surface.dfn
 namespace {
@@ -35,6 +36,9 @@ const char* Surface::Model::Name(int model) {
   case QuasiSpecularNocilla: return "nocilla";
   case QuasiSpecularSchamberg: return "schamberg";
   case DRIA: return "dria";
+  case CLLPartialSPARTA: return "cll_partial_sparta";
+  case CLLPartialFolded: return "cll_partial_folded";
+  case VGET: return "vget";
   }
 
   return "unknown";
@@ -62,7 +66,7 @@ bool Surface::Model::Set(int spec,int model,std::string *error) {
 
 bool Surface::Model::UsesWallTemperature(int spec) {
   switch (Selected[spec]) {
-  case Diffuse: case CLL: case QuasiSpecularCLL:
+  case Diffuse: case CLL: case QuasiSpecularCLL: case CLLPartialSPARTA: case CLLPartialFolded: case VGET:
     return true;
   case Maxwell:
     return MaxwellReflection::AccommodationCoefficient[spec]>0.0;
@@ -107,6 +111,22 @@ bool Surface::CheckParameters(int spec,int model,std::string *error) {
     if (!InRange(CLL::NormalPartKineticEnergyAccommodationCoefficient[spec],0.0,1.0)) return bad("the normal energy accommodation coefficient alpha_n",CLL::NormalPartKineticEnergyAccommodationCoefficient[spec],"0..1");
     if (!InRange(CLL::TangentialMomentumAccommodationCoefficient[spec],0.0,2.0)) return bad("the tangential momentum accommodation coefficient sigma_t",CLL::TangentialMomentumAccommodationCoefficient[spec],"0..2");
     break;
+
+  case Model::CLLPartialSPARTA: case Model::CLLPartialFolded: {
+    const bool fold=model==Model::CLLPartialFolded;
+    const double a=fold ? CLLPartialFolded::TranslationalEnergyAccommodation[spec] : CLLPartialSPARTA::TranslationalEnergyAccommodation[spec];
+    const double e=fold ? CLLPartialFolded::Eccentricity[spec] : CLLPartialSPARTA::Eccentricity[spec];
+    if (!InRange(a,0.0,1.0)) return bad("translational_energy_accommodation",a,"0..1");
+    if (!(e>=0.0&&e<1.0)) return bad("eccentricity",e,"0 <= e < 1");
+    break;
+  }
+
+  case Model::VGET: {
+    std::string reason;
+    if (!SurfaceVGET::Check(VGET::Coefficients[spec],&reason))
+      return Fail(error,std::string("model 'vget', species ")+PIC::MolecularData::GetChemSymbol(spec)+": "+reason);
+    break;
+  }
 
   case Model::QuasiSpecularCLL:
     if (!InRange(QuasiSpecularReflection::CLL::NormalPartKineticEnergyAccommodationCoefficient[spec],0.0,1.0)) return bad("the normal energy accommodation coefficient alpha_n",QuasiSpecularReflection::CLL::NormalPartKineticEnergyAccommodationCoefficient[spec],"0..1");
@@ -160,6 +180,15 @@ int Surface::ParticleInteractionProcessor(long int ptr,double* xInit,double* vIn
     break;
   case Model::CLL:
     res=CLL::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
+    break;
+  case Model::CLLPartialSPARTA:
+    res=CLLPartialSPARTA::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
+    break;
+  case Model::CLLPartialFolded:
+    res=CLLPartialFolded::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
+    break;
+  case Model::VGET:
+    res=VGET::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
     break;
   case Model::Maxwell:
     res=MaxwellReflection::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
