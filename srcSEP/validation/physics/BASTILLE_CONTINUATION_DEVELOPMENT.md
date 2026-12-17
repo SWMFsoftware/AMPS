@@ -101,3 +101,72 @@ standalone and sanitizer results.
 [MPI replay with current observer](../../../test_output/srcSEP/bastille-branch-moving-20261217/current-header-mpi/receipt.json) ·
 [Current branch and detector regression](../../../test_output/srcSEP/bastille-branch-moving-20261217/final-registered/run_all_test.json) ·
 [Current curved branch sanitizer receipt](../../../test_output/srcSEP/bastille-branch-moving-20261217/final-sanitized/receipt.json)
+
+## Compression identification and conditional coupling
+
+The next four streams ran together on source base `56cb4cd` with
+local implementation changes.
+
+| Stream | Result |
+|---|---|
+| A, compression identification | Track each viscous region and retain splits and mergers explicitly. Of 1,927 candidate regions in the four campaign sets, 99 pass the conditional radial jump screen. The lower 2,560-cell leading region passes at five of 60 tracked epochs. The nominal upper final region fails the joint screen at every resolution. [Compression analysis](BASTILLE_COMPRESSION_TRACKS.md) |
+| B, earlier sheath history | Across 12 pairs, retain the pre-join plasma and vary only the first post-join knot speed by ±25% while preserving the heights. At 2,560 cells the lower leading radius remains 32.081 solar radii while the inner radius shifts by 0.156 solar radii. For the upper contact the leading radius shifts by 0.686 solar radii and the region count changes. [Piston histories](BASTILLE_PISTON_PREHISTORY.md) |
+| C, independent constraints | Cassini covers the modeled reception window in both relevant frequency ranges. The CCMC byte-range read documents the EPREM archive prefix. The test of the piston profiles embedded in a cap leaves residuals close to the full observed LASCO brightness in both contact cases. [Archive and brightness assessment](../../test/event_2000_07_14/BASTILLE_EXTERNAL_CONSTRAINTS.md) |
+| D, coupled SEP controls | Evolve R0, R1 and R2 on both 2,560-cell piston histories through 12:38:04 solar UTC. The maximum relative closure and cohort-addition residual is below \(8\times10^{-16}\). The coarser upper case stops before a one-sided fit is obscured by the adjacent region. [Parker coupling and sensitivity](BASTILLE_PISTON_SEP.md) |
+
+Physical event admission remains **SKIP**. The shock identification
+screen passes intermittently and the radial cap brightness has little
+power to associate either contact independently. The conditional
+transport runs show how the modeled shock and fresh seed choices
+affect inventories on the chosen radial column.
+
+~~~sh
+/usr/bin/python3 -B tools/sep_test_orchestrator.py --app srcsep \
+  --output-dir test_output/srcSEP/bastille-physical-followup-replay \
+  --only bastille-compression-tracks --only bastille-piston-acceleration \
+  --only bastille-piston-sep --only bastille-piston-prehistory \
+  --only bastille-piston-shock-readback --only bastille-particle-branches \
+  --only bastille-curved-particle-branches --only bastille-radio-density \
+  --only bastille-independent-reconstruction --only bastille-lasco-thomson \
+  --only bastille-external-constraints
+~~~
+
+[Combined registered regression](../../../test_output/srcSEP/bastille-physical-followup-combined/run_all_test.json)
+
+## Conservative shock, angular sheath and particle controls
+
+These four developments share the source base `56cb4cd`. The MHD and
+Parker fixtures are deterministic stand-alone builds. The angular
+calculation and radio replay record the retained inputs and their
+checksums.
+
+| Stream | Development result | Limit for the event |
+|---|---|---|
+| A | The conservative planar ideal-MHD solver propagates independent oblique and perpendicular fast shocks and a material contact. Coarse-to-fine errors decrease and the boundary ledger closes. [Solver and references](BASTILLE_PLANAR_MHD.md) | The fixed downstream plateau criterion fails for both shocks even on the finest exploratory mesh. The radial event model still needs a resolved jump and contact. |
+| B | Thirty-two carried/reset pairs span two contact hypotheses, two radial resolutions and both angular quadratures. At 1,280 radial cells, the five-ring integrals give 18–19% less mass and 41–43% less thermal energy than the uniform apex control. [Angular sheath calculation](BASTILLE_PISTON_CAP_COLUMNS.md) | The candidate contact comes from the optical geometry. The radial columns have no lateral MHD stresses or transfer between rings. |
+| C | Wind and Cassini jointly cover 965 one-minute channel cells at 15 common frequency centers during the continuation. A source within 35 solar radii permits a differential vacuum delay from about 22 to 27 minutes. [Radio and archive analysis](../../test/event_2000_07_14/BASTILLE_DUAL_RADIO_GEOMETRY.md) | Common receiver support leaves the radio feature association, emission patch and Earth connection unresolved. The parent MHD volume has yet to be recovered. |
+| D | With identical scattering, continued shock work adds 1.64–2.00% to the final stored energy in the two conditional tubes. A 100-fold reduction in shock half-cell width has little effect at fixed side resolution, although the lower-contact absolute energy remains spatially sensitive. [Paired Parker controls](BASTILLE_PISTON_SEP.md#shock-work-and-spatial-controls) | The controlled inventory reflects a prescribed acceleration region. It supplies no observational admission or absolute spacecraft intensity. |
+
+Event admission remains **SKIP**. The four controls quantify distinct
+effects within the trial model and the available receiver geometry.
+
+~~~sh
+/usr/bin/python3 -B tools/sep_test_orchestrator.py --app srcsep \
+  --output-dir test_output/srcSEP/bastille-shock-sheath-controls-replay \
+  --only bastille-planar-mhd --only bastille-piston-cap-columns \
+  --only bastille-dual-radio-geometry --only bastille-shock-resolvent \
+  --only bastille-compression-tracks --only bastille-piston-acceleration \
+  --only bastille-piston-sep --only bastille-piston-prehistory \
+  --only bastille-piston-shock-readback --only bastille-particle-branches \
+  --only bastille-curved-particle-branches --only bastille-radio-density \
+  --only bastille-independent-reconstruction --only bastille-lasco-thomson \
+  --only bastille-external-constraints
+~~~
+
+The combined regression returned 41 PASS rows. The deeper MHD pointwise
+probe has its own scored receipt and records both precision failures.
+The radio and angular quadrature steps use the system Python with NumPy.
+
+[Registered regression](../../../test_output/srcSEP/bastille-shock-sheath-controls-20261217/run_all_test.json) ·
+[Angular runner publication replay](../../../test_output/srcSEP/bastille-piston-cap-final-registered/run_all_test.json) ·
+[MHD pointwise probe](../../../test_output/srcSEP/bastille-planar-mhd-plateau-20261217/receipt.json)

@@ -65,7 +65,7 @@ def load_design(verify):
     return design, extension
 
 
-def contact_knots(archive, extension, path):
+def contact_knots(archive, extension, path, late_speed_scale=1.0):
     # The fit supplies three earlier apex positions. Their use as contacts
     # is a hypothesis. Require the later history to share its final knot
     # exactly so there is no velocity/position jump from replacing surfaces.
@@ -82,6 +82,12 @@ def contact_knots(archive, extension, path):
     # at interior knots, including the join. These are conditional speeds.
     rates = [wind] + [2 * a * b / (a + b) for a, b in
                       zip(slopes, slopes[1:])] + [slopes[-1]]
+    if not math.isfinite(late_speed_scale) or late_speed_scale <= 0:
+        raise ValueError("the post-join knot speed multiplier must be finite and positive")
+    # Change only the derivative at the first optical knot after the
+    # join (m/s, on the radial ray). This changes the acceleration between
+    # measured positions while preserving the exact prefix and join speed.
+    rates[3] *= late_speed_scale
     for i, slope in enumerate(slopes):
         if slope <= 0:
             raise ValueError("nonmonotone contact positions")
@@ -159,18 +165,65 @@ def analyze(history, profiles, knots, cells, rho, field, numerical):
     }
 
 
-def run(output, verify):
+def verify_diagnostics(history, cells, zones, count):
+    """Check the complete cell and compression inventory against the timeline."""
+    with history.open(newline="") as stream:
+        timeline = {(r["arm"], r["epoch_s"]): r for r in csv.DictReader(stream)}
+    by_epoch = {}
+    with zones.open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            key = row["arm"], row["epoch_s"]
+            by_epoch.setdefault(key, []).append(row)
+    require(set(by_epoch) <= set(timeline), "compression export contains a foreign epoch")
+    for key, row in timeline.items():
+        groups = by_epoch.get(key, [])
+        require(len(groups) == int(row["zone_count"]),
+                "compression export omitted a region")
+        require(not groups or groups[-1]["radius_m"] == row["detected_shock_m"],
+                "outer compression export disagrees with timeline")
+        preceding = -2
+        for index, group in enumerate(groups):
+            first, last = int(group["first_cell"]), int(group["last_cell"])
+            require(preceding + 1 < first <= last < count and int(group["zone"]) == index,
+                    "compression zones overlap or are not radially ordered")
+            preceding = last
+
+    # Independently reconstruct all active cell runs from the serialized
+    # primitive states at each time, even at epochs with no compression.
+    # This verifies exact coverage without admitting any region as a shock.
+    import itertools
+    seen = set()
+    with cells.open(newline="") as stream:
+        for key, records in itertools.groupby(csv.DictReader(stream),
+                                               lambda r: (r["arm"], r["epoch_s"])):
+            rows = list(records)
+            require(key not in seen and key in timeline and len(rows) == count,
+                    "cell export missing a complete unique material snapshot")
+            seen.add(key)
+            require(all(int(r["cell"]) == i for i, r in enumerate(rows)) and
+                    all(a["right_m"] == b["left_m"] for a, b in zip(rows, rows[1:])),
+                    "cell export has nonconforming bounds or indices")
+            active = [i for i, r in enumerate(rows)
+                      if float(r["artificial_pressure_pa"]) / float(r["total_pressure_pa"]) > 0.02]
+            expected = [i for g in by_epoch.get(key, [])
+                        for i in range(int(g["first_cell"]), int(g["last_cell"]) + 1)]
+            require(active == expected, "compression zones do not match active cells")
+    require(seen == set(timeline), "cell export missed timeline cuts")
+    return {"epochs": len(seen), "zones": sum(map(len, by_epoch.values()))}
+
+
+def run(output, verify, cell_overrides=None, late_speed_scale=1.0, diagnostics=False):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     receipt = {"schema": "bastille-piston-prehistory-receipt-v1", "status": "ERROR",
                "event_admission": "SKIP", "commands": [], "cases": [], "sha256": {}}
 
-    def invoke(argv, name):
+    def invoke(argv, name, timeout=120):
         started = time.monotonic()
         args = list(map(str, argv))
         with (output / name).open("w") as log:
             process = subprocess.run(args, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                                     check=False, timeout=120)
+                                     check=False, timeout=timeout)
         receipt["commands"].append({"argv": args, "wall_s": time.monotonic() - started,
                                     "returncode": process.returncode, "log": str(name)})
         process.check_returncode()
@@ -214,9 +267,12 @@ def run(output, verify):
         pressure = KB_J_K * (electrons * a["electron_temperature_k"] +
                              np * (a["proton_temperature_k"] + ratio * a["alpha_temperature_k"]))
         numerical = design["numerics"]
-        cells = numerical["verification_cells" if verify else "campaign_cells"]
+        cells = cell_overrides or numerical["verification_cells" if verify else "campaign_cells"]
+        receipt["requested_runs"] = {"cells": cells, "late_speed_scale": late_speed_scale,
+                                     "full_cell_and_zone_diagnostics": diagnostics}
         for label, path in extension["hypotheses"].items():
-            knots = contact_knots(design["archived_optical_prefix"], extension, path)
+            knots = contact_knots(design["archived_optical_prefix"], extension, path,
+                                  late_speed_scale)
             for count in cells:
                 case = output / f"{label}-n{count}"
                 case.mkdir()
@@ -232,12 +288,23 @@ def run(output, verify):
                                           for row in rows))
                 history = case / "timeline.csv"
                 profiles = case / "profiles.csv"
-                invoke([exe, inputs, history, profiles], case.relative_to(output) / "run.log")
+                # The optional full profiles leave original timeline and
+                # knot-profile formats intact. Use temporary paths for the
+                # new diagnostic pair until both files pass cross-checks.
+                final_diagnostics = [case / name for name in ("cells.csv", "zones.csv")]
+                diagnostic_temp = [p.with_suffix(".csv.tmp") for p in final_diagnostics]
+                artifacts = [inputs, history, profiles]
+                invoke([exe, inputs, history, profiles, *(diagnostic_temp if diagnostics else [])],
+                       case.relative_to(output) / "run.log", timeout=900)
                 summary = analyze(history, profiles, knots, count, rho, a["radial_field_ref_t"],
                                   numerical)
+                if diagnostics:
+                    summary["diagnostics"] = verify_diagnostics(history, *diagnostic_temp, count)
+                    for temp, dest in zip(diagnostic_temp, final_diagnostics):
+                        temp.replace(dest)
+                    artifacts.extend(final_diagnostics)
                 receipt["cases"].append({"label": case.name, "cells": count, "metrics": summary,
-                                         "sha256": {f.name: sha(f) for f in
-                                                    (inputs, history, profiles)}})
+                                         "sha256": {f.name: sha(f) for f in artifacts}})
         for path, digest in receipt["sha256"].items():
             pin(ROOT / path, digest)
         receipt["status"] = "PASS"
@@ -256,5 +323,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--cells", type=int, nargs="+", choices=(320, 640, 1280, 2560),
+                        help="replace the declared cell-count list")
+    parser.add_argument("--late-speed-scale", type=float, default=1.,
+                        help="scale the contact speed at the first post-join knot only")
+    parser.add_argument("--diagnostics", action="store_true",
+                        help="export all material cells and compression regions at every output cut")
     args = parser.parse_args()
-    run(args.output, args.verify)
+    if args.cells and len(set(args.cells)) != len(args.cells):
+        parser.error("--cells contains a duplicate resolution")
+    run(args.output, args.verify, args.cells, args.late_speed_scale, args.diagnostics)

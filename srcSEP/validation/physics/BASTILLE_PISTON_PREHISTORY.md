@@ -47,3 +47,90 @@ bday_dir=srcSEP/validation/physics/bastille_moving_shock
 ~~~
 
 [Campaign receipt](../../../test_output/srcSEP/bastille-piston-prehistory.izlrBG36/final/receipt.json) · [Trajectory and inventory figure](../../../test_output/srcSEP/bastille-piston-prehistory.izlrBG36/final/prehistory.png) · [Registered verification, one PASS](../../../test_output/srcSEP/bastille-piston-prehistory-checks.BOq6IMw1/registered/run_all_test.json)
+
+## Refinement and contact acceleration sensitivity
+
+Repeat the paired histories at 1,280 and 2,560 radial cells. Change only
+the contact speed at the first optical knot after the join, at
+12:09:21.759 solar UTC. Use the nominal harmonic-mean derivative and
+multipliers of 0.75 and 1.25. In the lower path these give 1,034.0,
+1,378.7 and 1,723.4 km/s. In the upper path they give 1,992.5,
+2,656.7 and 3,320.9 km/s. All positions, times, earlier derivatives,
+outer-boundary motion, initial wind and thermal model remain fixed
+within each comparison. The analytic minimum of the velocity polynomial
+must be positive on every segment. These multipliers probe sensitivity
+of the forcing between observations and carry no observational
+probability weights.
+
+The optional diagnostics publish `cells.csv` and `zones.csv` at every
+stored epoch for both arms, using SI quantities on the trial's Sun-centred
+radial ray. Each cell row gives its inclusive zero-based index
+`cell`, radial faces, centre, density, radial velocity, thermal
+pressure, radial magnetic field, artificial pressure and total physical
+pressure. A zone is a contiguous run with artificial pressure divided
+by total pressure strictly greater than 0.02. Zone rows contain the
+zero-based radial order `zone`, inclusive index interval, pressure-weighted
+centroid `radius_m` and the maximum pressure ratio. Epochs use the
+elapsed-second clock in the candidate-piston deck. Epoch group identity
+is the pair `(arm, epoch_s)`. A timeline cut with zero detections has no
+zone rows. Index intervals describe one snapshot and carry no tracking
+identity between snapshots. The zone count and outermost centroid agree
+with the existing solver detector, and the runner independently checks
+the contiguous runs against the serialized cells. The historical
+timeline and knot profiles retain their format.
+
+~~~sh
+bday_dir=srcSEP/validation/physics/bastille_moving_shock
+bday_followup=$(mktemp -d test_output/srcSEP/bastille-piston-followup.XXXXXXXX)
+/usr/bin/python3 -B "$bday_dir/test_piston_acceleration_sensitivity.py" -v
+/usr/bin/python3 -B "$bday_dir/run_piston_prehistory.py" "$bday_followup/diagnostics" \
+  --verify --diagnostics --cells 320 640
+/usr/bin/python3 -B "$bday_dir/run_piston_prehistory.py" "$bday_followup/nominal" \
+  --diagnostics --cells 1280 2560
+/usr/bin/python3 -B "$bday_dir/run_piston_prehistory.py" "$bday_followup/lower-knot-speed" \
+  --diagnostics --cells 1280 2560 --late-speed-scale .75
+/usr/bin/python3 -B "$bday_dir/run_piston_prehistory.py" "$bday_followup/higher-knot-speed" \
+  --diagnostics --cells 1280 2560 --late-speed-scale 1.25
+~~~
+
+At 12:38:04 solar UTC, the 2,560-cell runs give the following radial
+compression centroids in solar radii. Where an arm has two centroids,
+both are listed in radial order.
+
+| Contact path | Post-join knot speed multiplier | Carried plasma | Ambient reset |
+|---|---:|---:|---:|
+| Lower | 0.75 | 24.706, 32.081 | 24.826 |
+| Lower | 1.00 | 24.724, 32.081 | 24.854 |
+| Lower | 1.25 | 24.863, 32.081 | 24.907 |
+| Upper | 0.75 | 31.854, 34.027 | 32.205, 33.757 |
+| Upper | 1.00 | 33.355 | 33.386 |
+| Upper | 1.25 | 34.041 | 34.385 |
+
+At the final cut the lower carried path retains two regions under all
+three forcing histories. Its outer radius differs by less than
+0.000001 solar radii among the three fine controls, while the inner
+radius spans 0.156 solar radii. The onset time of multiple detections
+also changes. The upper carried path with reduced knot speed retains
+two regions to the end. In the upper nominal and increased-speed runs
+the detector returns to a single region before the endpoint. Both
+resolutions give the same final counts and ordered terminal radii
+that differ by at most 0.009 solar radii in each matched comparison.
+The retained-to-reset mass ratio at the join is 3.096 on the fine grid.
+The largest fine-grid relative energy residual is $4.7122\times10^{-5}$.
+
+Terminal position agreement across resolutions supports the comparison
+of these prescribed histories. The terminal zone structure of the upper
+case depends on unconstrained acceleration between observations, and
+the detector alone leaves the individual fast-shock jumps unresolved.
+The 2,560-cell study leaves physical event admission **SKIP**.
+
+The expanded verification with full diagnostics preserved all eight
+320- and 640-cell timeline and knot-profile CSVs byte for byte against
+the archived study. The two added acceleration tests check fixed
+positions, fixed pre-join derivatives, the analytically expected
+midpoint displacement and rejection of invalid or reversing forcing.
+Both 320-cell pairs exported profiles under ASan and UBSan. The leak
+detector was disabled after it reported an incompatibility with the
+traced sandbox.
+
+[Nominal refinement receipt](../../../test_output/srcSEP/bastille-piston-stream-b-refined-20261217/receipt.json) · [Reduced knot speed receipt](../../../test_output/srcSEP/bastille-piston-stream-b-slow-20261217/receipt.json) · [Increased knot speed receipt](../../../test_output/srcSEP/bastille-piston-stream-b-fast-20261217/receipt.json) · [Full diagnostic export verification](../../../test_output/srcSEP/bastille-piston-stream-b-diagnostics-20261217/receipt.json) · [Registered regression, five PASS](../../../test_output/srcSEP/bastille-piston-stream-b-registry-20261217/run_all_test.json) · [ASan and UBSan receipt](../../../test_output/srcSEP/bastille-piston-stream-b-asan-ubsan-20261217/receipt.json)

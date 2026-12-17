@@ -137,6 +137,23 @@ last fitted C3 position.
 The [independent reconstruction assessment](../../test/event_2000_07_14/INDEPENDENT_RECONSTRUCTION.md)
 documents the public MHD visualization coverage, the parent simulation
 identifier and the constraints available from native Wind/WAVES spectra.
+The [compression tracks](BASTILLE_COMPRESSION_TRACKS.md) follow each
+viscous region through the earlier-start piston matrix and check the
+local fast branch with independent centroid speeds and jump residuals.
+The [external constraints](../../test/event_2000_07_14/BASTILLE_EXTERNAL_CONSTRAINTS.md)
+document Cassini receive-time support, the bounded CCMC archive inventory
+and a direct brightness comparison for the trial piston profiles.
+The [coupled Parker runs](BASTILLE_PISTON_SEP.md) use the evolving piston
+profiles to distinguish passive transport, continued work and fresh
+injection under the prescribed outer-accelerator hypothesis.
+The [planar MHD verification](BASTILLE_PLANAR_MHD.md) tests conservation
+and shock convergence against independent traveling states. The
+[angular sheath calculation](BASTILLE_PISTON_CAP_COLUMNS.md) integrates
+the carried plasma and flow over a candidate surface. The
+[shock transport controls](BASTILLE_PISTON_SEP.md#shock-work-and-spatial-controls)
+separate compression work from the change in scattering. Use the
+[four-stream replay](BASTILLE_CONTINUATION_DEVELOPMENT.md#conservative-shock-angular-sheath-and-particle-controls)
+to select the paired radio and numerical tests.
 
 | Stage | Implementation and evidence |
 |---|---|

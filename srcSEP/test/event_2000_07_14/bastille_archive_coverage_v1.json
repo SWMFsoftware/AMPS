@@ -1,0 +1,113 @@
+{
+  "schema": "bastille-instrument-coverage-input-v1",
+  "midnight_utc": "2000-07-14T00:00:00+00:00",
+  "radius_envelope_rsun": 35.0,
+  "source_windows_utc": {
+    "early_optical_prefix": [
+      "2000-07-14T10:44:52.545+00:00",
+      "2000-07-14T11:33:43.337+00:00"
+    ],
+    "continuation": [
+      "2000-07-14T11:33:43.337+00:00",
+      "2000-07-14T12:38:04.302+00:00"
+    ]
+  },
+  "hfr_products": [
+    1,
+    2,
+    4,
+    5,
+    17
+  ],
+  "inputs": {
+    "v5-prefix.bytes": {
+      "url": "https://ccmc.gsfc.nasa.gov/RoR_WWW/isep/stat_runs/cme20000714_v5.tgz",
+      "sha256": "3be328cf3001cbf9b06422f5c77922f858aceb1dc13caf2419873b2d90bb41cf",
+      "bytes": 2000000,
+      "request_headers": {
+        "Range": "bytes=0-1999999"
+      },
+      "response_content_range": "bytes 0-1999999/1195749378"
+    },
+    "v5-readme.bytes": {
+      "url": "https://ccmc.gsfc.nasa.gov/RoR_WWW/isep/stat_runs/cme20000714_v5/README",
+      "sha256": "9a45aaf6231fb2fb68802c616eb10c8fece25a5a18a7b0583d322033a421c92a",
+      "bytes": 882
+    },
+    "kronos-mode.bytes": {
+      "url": "https://lesia.obspm.fr/kronos/data/2000_181_270/lis/2000196.lis",
+      "sha256": "eb8c24815c0c9970d20a5855f3b5f458c3067e6acb42ef3e1858ba89c1ddc95a",
+      "bytes": 13363
+    },
+    "LRFC_DATA_QUALITY.FMT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/LABEL/LRFC_DATA_QUALITY.FMT",
+      "sha256": "e58260bafa8b7eca917f45690807d42099a33affb3f8007383470c3d1961bf1c",
+      "bytes": 6240
+    },
+    "RPWS_SCLK_SCET.FMT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/LABEL/RPWS_SCLK_SCET.FMT",
+      "sha256": "1f601f3e9403417977742b4907deca874e1a3d1a4bf62aeec88a9dfc3659a716",
+      "bytes": 4443
+    },
+    "LRFULL_TABLE.FMT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/LABEL/LRFULL_TABLE.FMT",
+      "sha256": "90ddc3fa42dea6d0c785e2585e4993145c4d257afb4ec74c675f2fdc29f8eea7",
+      "bytes": 5360
+    },
+    "cassini-horizons.txt": {
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27-82%27&EPHEM_TYPE=VECTORS&CENTER=%27500%4010%27&START_TIME=%272000-07-14+11%3A00%27&STOP_TIME=%272000-07-14+17%3A00%27&STEP_SIZE=%271+m%27&VEC_TABLE=1&OUT_UNITS=KM-S&REF_PLANE=ECLIPTIC&REF_SYSTEM=ICRF&VEC_CORR=NONE&TIME_TYPE=UT&CSV_FORMAT=YES&VEC_LABELS=YES",
+      "sha256": "ae3b1f7b2b76beb8f330a6dc80883e02ab5974041b8a3ee0d9641f0b86740490",
+      "bytes": 81658
+    },
+    "T2000196_HFR1.DAT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR1.DAT",
+      "sha256": "7222ab4a03703a794d44550edfbc724109b27a10aad27dacad4a0da8a019ebcc",
+      "bytes": 481304
+    },
+    "T2000196_HFR1.LBL": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR1.LBL",
+      "sha256": "f7530181c8fe2768117bd9b410442c649a28aa7906736ec73fb297c604a5c5cf",
+      "bytes": 12240
+    },
+    "T2000196_HFR2.DAT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR2.DAT",
+      "sha256": "04cfdaecb59c206f70d698139542dcd1e69b59a9bbdbbbb00804338ec412b397",
+      "bytes": 538384
+    },
+    "T2000196_HFR2.LBL": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR2.LBL",
+      "sha256": "3c15a5cd10f8a32c593f74ec847b0fefa5a9da97340a6dcdc2abb2d7f23692af",
+      "bytes": 12240
+    },
+    "T2000196_HFR4.DAT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR4.DAT",
+      "sha256": "6c34f943d5c3798b6ec09c0e696e373287d6ff08aeec9a9c63557a9e66b4834c",
+      "bytes": 2022080
+    },
+    "T2000196_HFR4.LBL": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR4.LBL",
+      "sha256": "c4404f2e67b11f569d2c2560194858d605f873b490f3a3f69dc79de2fb00be7c",
+      "bytes": 12240
+    },
+    "T2000196_HFR5.DAT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR5.DAT",
+      "sha256": "7d5b48821c9110b61528245b14c5373d86b1f082ade85f7ee39f944157ca74d1",
+      "bytes": 1642940
+    },
+    "T2000196_HFR5.LBL": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR5.LBL",
+      "sha256": "7d7a349e1f48bf68e73d38c82b73e4458cd6917f134a173ce378ef1d88d0ac1b",
+      "bytes": 12240
+    },
+    "T2000196_HFR17.DAT": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR17.DAT",
+      "sha256": "d41fa5e98e21bab6bc8de7e0db48a7af1907381315c3eee025f34e79165a49b0",
+      "bytes": 427056
+    },
+    "T2000196_HFR17.LBL": {
+      "url": "https://pds-ppi.igpp.ucla.edu/data/CO-V_E_J_S_SS-RPWS-3-RDR-LRFULL-V1.0/DATA/RPWS_LOW_RATE_FULL/T20001XX/T2000196/T2000196_HFR17.LBL",
+      "sha256": "7d8e2d2111741718061f617e0022757dfb78cb258478c6cbed0e5de5ce77d60f",
+      "bytes": 12240
+    }
+  }
+}

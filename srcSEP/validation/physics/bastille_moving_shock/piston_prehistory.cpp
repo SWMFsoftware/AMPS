@@ -15,6 +15,9 @@ namespace {
 namespace C=SEP::CoronaSwcme;
 namespace G=SEP::CoronalCME;
 namespace K=SEP::CoronalCME::Constants;
+// Dimensionless ratio of artificial pressure to total physical pressure.
+// Use the same threshold for the production diagnostic and the export.
+constexpr double kZoneThreshold=0.02;
 
 void Require(bool valid,const char* message) {
   if(!valid)throw std::runtime_error(message);
@@ -60,7 +63,7 @@ std::unique_ptr<C::PlanarPistonSolver> Begin(const Input& x,double start) {
   p.cfl=x.cfl;
   p.quadraticViscosity=2;
   p.linearViscosityActivation=1e-3;
-  p.shockThreshold=0.02;
+  p.shockThreshold=kZoneThreshold;
 
   C::PistonInitialState initial;
   initial.nodeVelocityMPerS.assign(x.cells+1,x.wind);
@@ -142,6 +145,42 @@ void InspectUnchanged(const C::PlanarPistonSolver& model,const Section& before) 
           "out-of-support target changed the material step");
 }
 
+void WriteDiagnostics(const char* arm,double epoch,const Section& s,
+                      std::ostream& profile,std::ostream& zones) {
+  // Preserve every Lagrangian cell on the radial HCI ray at this epoch.
+  // Face positions and centres are in metres, and cell primitives are SI.
+  // The region enumeration mirrors DetectShock's strict threshold while
+  // keeping each contiguous group and its inclusive zero-based bounds.
+  std::size_t count=0,first=0;
+  double weightedRadius=0,weight=0,maximumRatio=0,lastRadius=0;
+  const auto publish=[&](std::size_t end) {
+    lastRadius=weightedRadius/weight;
+    zones<<arm<<','<<epoch<<','<<count++<<','<<first<<','<<end-1<<','
+         <<lastRadius<<','<<maximumRatio<<'\n';
+    weightedRadius=weight=maximumRatio=0;
+  };
+  for(std::size_t i=0;i<s.cells.size();++i) {
+    const auto& q=s.cells[i];
+    profile<<arm<<','<<epoch<<','<<i<<','<<s.faces[i]<<','<<s.faces[i+1]
+           <<','<<q.centerM<<','<<q.densityKgM3<<','<<q.velocityMPerS<<','
+           <<q.pressurePa<<','<<q.radialMagneticFieldT<<','<<q.artificialPressurePa
+           <<','<<q.totalPressurePa<<'\n';
+    const double ratio=q.artificialPressurePa/q.totalPressurePa;
+    if(ratio>kZoneThreshold) {
+      // Store a pressure-weighted diagnostic centroid in the same radial
+      // coordinate as the outermost production compression position.
+      if(!weight)first=i;
+      weightedRadius+=q.artificialPressurePa*q.centerM;
+      weight+=q.artificialPressurePa;
+      maximumRatio=std::max(maximumRatio,ratio);
+    } else if(weight)publish(i);
+  }
+  if(weight)publish(s.cells.size());
+  Require(count==static_cast<std::size_t>(s.shock.shockZoneCount)&&
+          (!count||lastRadius==s.shock.radiusM),
+          "compression export disagrees with production detector");
+}
+
 void WriteHistory(const Input& x,const char* arm,double epoch,double cut,const Section& s,
                   std::ostream& timeline,std::ostream& profiles,bool saveProfile) {
   const long double flux=x.solidAngle*x.fieldRef*x.radiusRef*x.radiusRef;
@@ -192,7 +231,8 @@ void WriteHistory(const Input& x,const char* arm,double epoch,double cut,const S
   }
 }
 
-void Run(const char* settingsPath,const char* timelinePath,const char* profilesPath) {
+void Run(const char* settingsPath,const char* timelinePath,const char* profilesPath,
+         const char* cellsPath,const char* zonesPath) {
   std::ifstream settings(settingsPath);
   Input x;
   settings>>x.cells>>x.cadence>>x.outerAtJoin>>x.solidAngle>>x.cfl;
@@ -217,6 +257,17 @@ void Run(const char* settingsPath,const char* timelinePath,const char* profilesP
   profiles<<std::setprecision(17)
           <<"arm,epoch_s,left_m,right_m,mass_kg,rho_kg_m3,u_m_s,pressure_pa,"
           <<"radial_b_t,specific_internal_energy_j_kg\n";
+  std::ofstream cells,zones;
+  if(cellsPath) {
+    cells.open(cellsPath);
+    zones.open(zonesPath);
+    Require(bool(cells)&&bool(zones),"cannot create compression diagnostics");
+    cells<<std::setprecision(17)
+         <<"arm,epoch_s,cell,left_m,right_m,center_m,rho_kg_m3,u_m_s,pressure_pa,"
+         <<"radial_b_t,artificial_pressure_pa,total_pressure_pa\n";
+    zones<<std::setprecision(17)
+         <<"arm,epoch_s,zone,first_cell,last_cell,radius_m,q_over_p_max\n";
+  }
   std::vector<double> epochs;
   for(const auto& row:x.contact)epochs.push_back(row.timeS);
   for(double t=x.contact.front().timeS+x.cadence;t<x.contact.back().timeS;t+=x.cadence)
@@ -235,6 +286,7 @@ void Run(const char* settingsPath,const char* timelinePath,const char* profilesP
     const bool knot=std::any_of(x.contact.begin(),x.contact.end(),
                                [t](const auto& k) {return k.timeS==t;});
     WriteHistory(x,"carried",t,cut,state,timeline,profiles,knot);
+    if(cellsPath)WriteDiagnostics("carried",t,state,cells,zones);
 
     // The reset is one deliberate counterfactual. The production solver
     // object for the main arm carries all node and energy state through the
@@ -250,6 +302,7 @@ void Run(const char* settingsPath,const char* timelinePath,const char* profilesP
               reset->NodeVelocitiesMPerS().front()==carried->NodeVelocitiesMPerS().front(),
               "boundary forcing differs between arms");
       WriteHistory(x,"reset",t,cut,restarted,timeline,profiles,knot);
+      if(cellsPath)WriteDiagnostics("reset",t,restarted,cells,zones);
     }
   }
   for(auto* model:{carried.get(),reset.get()}) {
@@ -261,13 +314,19 @@ void Run(const char* settingsPath,const char* timelinePath,const char* profilesP
   timeline.flush();
   profiles.flush();
   Require(bool(timeline)&&bool(profiles),"prehistory output write failed");
+  if(cellsPath) {
+    cells.flush();
+    zones.flush();
+    Require(bool(cells)&&bool(zones),"compression diagnostic output write failed");
+  }
 }
 }
 
 int main(int argc,char** argv) {
   try {
-    Require(argc==4,"usage: piston-prehistory SETTINGS TIMELINE PROFILES");
-    Run(argv[1],argv[2],argv[3]);
+    Require(argc==4||argc==6,
+            "usage: piston-prehistory SETTINGS TIMELINE PROFILES [CELLS ZONES]");
+    Run(argv[1],argv[2],argv[3],argc==6?argv[4]:nullptr,argc==6?argv[5]:nullptr);
     return 0;
   } catch(const std::exception& error) {
     std::cerr<<"piston prehistory failed: "<<error.what()<<'\n';

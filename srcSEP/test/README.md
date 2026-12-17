@@ -3994,6 +3994,20 @@ reconstruction and local jump residuals with an analytic gas shock and
 profiles from the linked spherical piston solver.
 `bastille-piston-prehistory` compares continuously evolved material at the
 join with an ambient initialization control at the same boundary.
+`bastille-piston-acceleration` checks that the acceleration sensitivities
+preserve the fitted heights and pre-join piston trajectory.
+`bastille-compression-tracks` tests independent region association and
+jump diagnostics, including ambiguous or missing support.
+`bastille-piston-sep` checks injection quadrature and Parker transport
+on prescribed moving plasma profiles at two resolutions. Its paired test
+requires the active arms to reproduce exactly when only the passive arm's
+scattering changes.
+`bastille-shock-resolvent` compares the shared tube solver with the
+constant-coefficient shock resolvent and detects an under-resolved shock
+cell even when its number and energy ledgers close.
+`bastille-planar-mhd` checks conservative planar fast shocks and a moving
+material contact. `bastille-piston-cap-columns` checks cap geometry and
+integrates independent angular piston histories.
 `bastille-particle-branches` verifies a shared checkpoint, partial exposures,
 closed number and energy ledgers, and cohort superposition at 30- and
 15-second steps in a controlled tube.
@@ -4005,6 +4019,10 @@ Nagoya scintillation fill values on offline reader fixtures.
 conversion, frequency coverage and separate treatment of the second burst.
 `bastille-independent-reconstruction` checks offline catalogue pairing,
 archive extent and clock accounting, and native radio time and density bounds.
+`bastille-external-constraints` checks Cassini per-channel receive time,
+bounded archive reads, and the piston-density brightness projection.
+`bastille-dual-radio-geometry` tests the differential vacuum light-time
+bounds and shared receiver coverage while preserving gaps.
 `bastille-finite-age-return` scores constant-coefficient first-hit probabilities
 against the finite-time analytic law. The observer comparison step checks
 energy coverage and count folding over energy, pitch and live time.

@@ -1,0 +1,13 @@
+{
+  "schema": "bastille-dual-radio-geometry-input-v1",
+  "display_bin_s": 60,
+  "input_sha256": {
+    "earth": "ed2caec011efb92a52474013dec5ce233bfc0de0fd4285f04ef03d4db7651f7a",
+    "cassini": "ae3b1f7b2b76beb8f330a6dc80883e02ab5974041b8a3ee0d9641f0b86740490",
+    "pgse": "5ecd5e6d48b26eeb72bc12d9b4dcf0c3113d5ca85f0dad6004ae73fb271143c2",
+    "pgse_metadata": "b8ff4a6a7923ea070e0de129c3b002e1a65f9fc72ec8ccf306105e4e22b2fd6b",
+    "rad1": "75cf13495635bf9e33495de9adae4583df4c490652f2cccb7ddd6684d75f6ce3",
+    "rad2": "a4aeb1655a70d5576a80236c61275c14a0a18bf8f723a78c14a62fd5547af59d",
+    "cassini_samples": "e0e198e3b0fd06492afc7474f24c9fea84c0500f543910aada2adb64976e359b"
+  }
+}
