@@ -122,14 +122,15 @@ selects `representation = enriched-divergence`, `wall = scalar-lift`
 and `source = bounded-relative`. Keep the conservative AMR weight
 transport and use `method = off` in `gauss_relocation: ecsim`.
 
-For sizing, native assembles the multiplier system on rank zero. GMRES
-uses the electric diagonal $D_A$ and the Schur
-complement $S=HD_A^{-1}H^T$ of the approximate saddle system. For a
-residual $(r_z,r_H)$, first form $a=D_A^{-1}r_z$, solve
-$S\lambda=Ha-r_H$, and return $(a-D_A^{-1}H^T\lambda,\lambda)$.
-The numeric Schur factor is rebuilt with the particle response on
-each push. The physical residual is checked against the original
-assembled system at the same 300-column limit.
+The wind-scale native path assembles the electric block $A$ and its
+constraint rows. With $P=I-H^T(HH^T)^{-1}H$, GMRES uses
+$(PAP+I-P)y=Pf$ and the inverse of the electric diagonal projected on
+both sides. The electric diagonal includes the current push's particle
+response, and the constraint factor is reused on the fixed mesh.
+Recover $z_m=Py$ and $\lambda=(HH^T)^{-1}H(f-Az_m)$ after the solve.
+Check both original assembled saddle rows and the independent
+field and particle ledger at the same 300-column limit. The compact
+native reference uses the direct saddle factorization.
 
 Composite retains its projected response and collective owner
 contributions. The setup first tries the full unshifted constraint
@@ -144,3 +145,135 @@ any rows removed from the linear system.
 Report setup time, solve columns, independently checked residuals and
 evidence volume before scheduling longer trajectories. The rank-zero
 assembly and replicated vectors are development paths.
+
+## Grounded cold-plasma cavity
+
+The compact WK fixture uses the same full-orbit PIC time step, enriched
+field solver and Lapenta mover on a uniform or centred 2:1 mesh. Use
+the two-cell-block build from the loaded response test. In a fresh
+working directory with `PT/plots`, run for example
+
+```sh
+mpiexec -n 4 /absolute/build/amps --fo-b1-cavity native central 2 none
+```
+
+Repeat with `native` and `composite`, `uniform` and `central`, one
+and four ranks and all four values of the amplitude index
+`-2`, `-1`, `1`, `2`. The amplitude is the signed index times half
+the carrier of $3.125\times10^{-6}$ Gaussian NORM. The `gradient`
+control changes the reciprocal gradient coupling and should fail the
+independent physical gather or current gate.
+
+The physical chart is a cube of side 32. The vector part has all three
+components pinned on the walls, and the scalar part has a grounded
+Dirichlet trace. The gradient may therefore have a nonzero wall-normal
+electric component. This is the constrained comparison space for B1.
+The launch samples the curl of a polynomial vector potential with
+vanishing trace and first derivative, then projects the normalized
+vector coefficients into the kernel of the interior mean-divergence
+rows. The scalar coefficient is initially zero. The launch has zero
+magnetic perturbation on a guide field $B_z=1/8$. The weak scalar Gauss
+diagnostic and the vector divergence restriction are distinct.
+
+Each leaf has two Gauss sites per coordinate, with a cold electron and
+ion at each site. Co-location and equal represented particle number
+make the initial deposited charge zero. Two-point quadrature integrates
+the local products of vector shapes and scalar shape derivatives in the
+linear plasma response. The linked run treats the physical particle
+position and the old magnetic field as dynamic. It advances four steps
+with $\Delta t=1/8$, laboratory current and relocation disabled.
+
+The independent reference freezes the equilibrium positions and
+uses the constant guide for the linear magnetic rotation. It rebuilds
+the hanging traces, electric Gram, curl and independent divergence rows
+from the exported mesh and advances its own fields and particle
+velocities with a sparse saddle solve. Compare the odd parts of both
+signed-amplitude pairs and use their difference to bound finite-amplitude
+effects. At each linked step independently rebuild the particle gathers,
+current and Maxwell rows using the recorded moving positions. The
+kinetic-work ledger and the field-work residual use the perturbation
+energy scale. The normal wall samples, wall tangent and adjacent AMR
+face, edge and corner samples are checked separately.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B \
+    test/srcFastWave/oracle/score_p3_wk_cavity.py /absolute/campaign
+```
+
+The scorer expects one directory under `campaign/runs` per run, named
+`METHOD-GEOMETRY-RANKS-AMPLITUDE-FAULT`, with the raw AMPS reports and a
+`status` file containing the exit code. The characteristic detector
+control in `oracle/p3_wk_characteristics.py` plants known incoming and
+outgoing vacuum signals on all six face orientations, including overlap.
+The detector control uses vacuum characteristics. An actual plasma
+return measurement needs the appropriate dispersive impedance and
+linked probe records.
+
+## Linked periodic pilot
+
+Configure `test/fo-b1-periodic` in a private tree and build with
+`make amps`. The deck inherits the ordinary periodic full-orbit
+configuration and enables the B1 research fixture. Its physical
+4³ torus has unit leaf width and two cells per block. For example,
+launch inside a directory containing `PT/plots` with
+
+```sh
+mpiexec -n 4 /absolute/build/amps --fo-b1-periodic oblique 2
+```
+
+The available modes are `axial` and `oblique`. Run the amplitude indices
+`-2`, `-1`, `1`, `2` on one and four MPI ranks. These select both signs
+at full and half amplitude of a $10^{-6}$ normalized electric carrier.
+Each fixture advances four pushes at $\Delta t=1/8$. The species start
+cold on the two-point tensor Gauss sites. The selected Fourier field
+and a constant electric vector share the launch. The fitted mean E
+history therefore tests all three harmonic vector components.
+
+The production periodic octree supplies physical owner leaves to the
+composite nodal trace. Its image blocks still support ordinary AMPS
+particle exchanges. The enriched field advance identifies masters
+across each periodic seam and imposes the volume-averaged vector
+divergence on every physical leaf. The scalar potential satisfies
+$\sum_i V_i\phi_i=0$, where $V_i$ is the integrated nodal hat weight.
+That gauge removes the constant scalar direction while retaining the
+three constant electric vectors. The geometry and fields use the
+periodic cochains and the mover receives their old magnetic and
+midpoint electric gathers through the linked dispatch.
+
+The independent scorer integrates the periodic Q1 field and response
+functions in one leaf and advances the Fourier and uniform blocks
+separately. It certifies the actual leaf chart, physical fields, marker
+motion, charge-current scatter and Maxwell work. Use
+`oracle/score_p3_wk_periodic.py CAMPAIGN` with one BLAS thread and raw
+directories named `runs/MODE-RANKS-AMPLITUDE` under the campaign.
+This compact check precedes periodic AMR scattering and physical wall
+return tests.
+
+## Linked mixed periodic pilot
+
+Use `test/fo-b1-periodic-mixed` for the companion mixed grid.
+The physical torus has side 8, with width-2 cells outside the
+`[0,4)^3` patch and width-1 cells inside it. The startup mesh hook
+splits each of the seven periodic copies of the patch before AMPS
+allocates blocks or forms the owner lists. AMPS verifies that every
+image is congruent with its physical partner. The physical torus
+has 120 leaf cells, 90 canonical nodal masters and 1,920 cold markers.
+The deck uses a species-global base weight and a per-marker multiplier
+proportional to physical leaf volume.
+
+```sh
+mpiexec -n 4 /absolute/build/amps --fo-b1-periodic mixed 2
+```
+
+Use the same signed/half-amplitude indices as the uniform pilot.
+The oblique carrier has mode `(2,1,1)`. The candidate projects its
+nodal vector seed in square-root nodal-volume coordinates to enforce
+every periodic leaf-average divergence row. The independent scorer
+reconstructs the wrapped coarse-cell restrictions and applies its own
+volume-weighted projection. It advances the resulting mixed linear
+response in the 251-dimensional constrained space and checks the
+runtime trajectory and particle record. Score with
+`oracle/score_p3_wk_periodic_mixed.py CAMPAIGN` using one BLAS thread
+and case directories `runs/mixed-RANKS-AMPLITUDE`. Four early pushes
+test the common field and particle path near the seams. Long-distance
+transmission and reflection require resolved-packet measurements.

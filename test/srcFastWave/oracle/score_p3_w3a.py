@@ -186,12 +186,16 @@ def evaluate(npz,audit,requires_wind,windows):
         need(meta['raw_hashes']==audit.get('raw_hashes') and meta['correction']=='OFF'
              and meta['current']=='relative' and meta['gamma']==1/2,
              'source clock, scope or file identity mismatch')
+        need(meta.get('raw_prefix_bytes')==audit.get('raw_prefix_bytes'),
+             'independent ledger prefix span mismatch')
         if requires_wind:
             if (audit.get('coverage')!='signed-linked-wind-per-push'
                     or meta.get('numerical_scope')!='fixed-amr-wind'):
                 raise MissingPrerequisite('wind needs independently rebuilt field and signed source ledger')
             need(meta.get('population') in ('original','fine') and
                  meta.get('solver') in ('native','composite'),'wrong wind configuration')
+            need(meta.get('source_variant','absent') in ('absent','off'),
+                 'launch or inlet null used as a W3a reference trajectory')
             planned=[]
             for win in windows:
                 labels,minimum=WIND_WINDOWS[win]

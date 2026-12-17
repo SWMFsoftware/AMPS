@@ -142,6 +142,7 @@
 #endif
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && defined(AMPS_B1_PRESCRIBED_PULSE)
 #include "fo_b1_prescribed_pulse.h"
+#include "fo_b1_periodic_wave.h"
 #endif
 int main(int argc,char** argv) {
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && defined(AMPS_B1_PRESCRIBED_PULSE)
@@ -149,8 +150,14 @@ int main(int argc,char** argv) {
     return FullOrbitB1Pulse::RunRelocationRoutes();
   if(argc>1 && !std::strcmp(argv[1],"--fo-b1-pulse"))
     return FullOrbitB1Pulse::Run(argc-1,argv+1);
+  if(argc>1 && !std::strcmp(argv[1],"--fo-b1-sphere"))
+    return FullOrbitB1Pulse::RunSphere(argc-1,argv+1);
   if(argc>1 && !std::strcmp(argv[1],"--fo-b1-loaded"))
     return FullOrbitB1Pulse::RunLoaded(argc-1,argv+1);
+  if(argc>1 && !std::strcmp(argv[1],"--fo-b1-cavity"))
+    return FullOrbitB1Pulse::RunCavity(argc-1,argv+1);
+  if(argc>1 && !std::strcmp(argv[1],"--fo-b1-periodic"))
+    return FullOrbitB1Pulse::PeriodicWave::Run(argc-1,argv+1);
 #endif
 #ifdef AMPS_LINKED_COCHAIN_PUSH
   if (argc>1 && !std::strcmp(argv[1],"--bounded-wind"))

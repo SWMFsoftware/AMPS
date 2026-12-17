@@ -1,0 +1,9 @@
+! Compact full-orbit enriched torus verification. Two physical blocks
+! per axis give 64 physical cells. Periodic image blocks are extra.
+#include input/test/fo-application-screen-norm.input
+#General
+  BlockCells=2,2,2
+  RequestedParticleBufferLength=65536
+  define AMPS_LINKED_COCHAIN_PUSH _PIC_MODE_ON_
+  define AMPS_B1_PRESCRIBED_PULSE _PIC_MODE_ON_
+#endGeneral

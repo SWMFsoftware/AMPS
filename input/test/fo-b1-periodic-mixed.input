@@ -1,0 +1,7 @@
+! Same full-orbit torus fixture with one startup refinement level.
+! Keep species-global base weights. The quiet loading carries each
+! leaf volume through the ordinary individual marker multiplier.
+#include input/test/fo-b1-periodic.input
+#General
+  MeshType=non_uniform
+#endGeneral

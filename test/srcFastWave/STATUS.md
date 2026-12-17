@@ -1,5 +1,140 @@
 # Fast-wave optimization implementation and evidence
 
+## P3 scalar preservation, restart, and current prototypes, 2026-12-17
+
+The opt-in scalar constraint experiment passed the two short linked
+controls. The largest weak-charge error was `7.89e-15` of gross
+incident charge. The native 4,096-step centred and 8,192-step shifted
+holds both passed, with peak weak-charge errors of `9.44e-15` and
+`7.77e-15`. The two composite long holds are still in progress. The prescribed
+restart stores the constrained field coefficients and contact epoch.
+All 16 prescribed resumes passed across the two field routes and one-
+and four-rank layouts, including eight trajectories with a retained hit.
+Six checkpoint rejection controls passed. This verifies the prescribed
+fixture checkpoint. Production plasma restart remains open.
+
+The reciprocal surface fit passed its four offline charge and work
+checks. The narrower support reduced dipole RMS from 19.70% to 2.73%
+on the centred patch and from 24.18% to 6.97% on the shifted patch
+on common probes. Its shifted probe coverage was 99.80%. The wider
+support covered all sampled points. The moving-coordinate periodic
+prototype passed prescribed continuity, Gauss, wave phase and energy
+checks. The self-consistent particle coupling and AMR transport for
+these prototypes remain open. Gauss particle relocation stays OFF and
+the production comoving selection is unchanged.
+[Four-workstream report](../../test_output/gc_pic/p3-sphere-four-streams.cIoA5gCg/REPORT.md)
+
+## P3 sphere follow-up, 2026-12-17
+
+The S-D driver now supports 512 normalized time units of quiet evolution
+after a prescribed impact. The independent scorer passed two archived
+controls and both checks on the rebuilt executable. Four long histories
+started for the constrained native and composite nodal routes on centred
+and shifted patches. The enriched field and retained-source checkpoint
+round trips remain open.
+
+The centred native run completed the 4,096-step hold and failed the
+weak-charge limit. The error reached `2.17e-11` of gross incident
+charge against `2e-12`. The transient energy bound held and the
+absorbed charge tally stayed fixed. An independent endpoint comparison
+traced the drift to the scalar part of the field state. The other three
+holds were still running when this entry was recorded.
+
+Exterior-side quadratic recovery reduced the parent centred-patch
+dipole RMS error from 19.18% to 2.56% in the fixed exterior band.
+On the refined shifted patch it reduced the error from 16.69% to 2.30%.
+The offline fit uses the existing Poisson potential and changes only
+its sampled gradient. A fit on the final impact interval cannot recover
+drift transport omitted on earlier steps. A paired reference-path source
+closed the field change due to absorption but inherited the absolute
+charge error of the comoving control. The constant-velocity coordinate
+identities passed the continuum Fourier checks. Discrete implementation
+and bounded wind stability remain open. Gauss relocation stays OFF and
+the production comoving selection is unchanged.
+[Campaign evidence](../../test_output/gc_pic/p3-sphere-followup.zWPv15el/REPORT.md)
+
+## P3 prescribed insulating sphere, 2026-12-17
+
+S-A passed 60 compact shell comparisons and detected all three planted
+charge faults. The largest step-zero field error against the independent
+Poisson reference was `1.88e-12` in the electric energy norm. The separate
+far-region factor-of-two refinement gate passed 5 of 20 checks. The
+centred chart missed it on both sides. The shifted chart passed on the
+coarse side and missed it on the fine side. The smooth-region factor-of-1.5
+screen passed on both meshes.
+
+S-B passed 217 prescribed laboratory or split histories and six planted
+faults. Laboratory and split delivery retained charge on the compatible
+field rows to within `4.56e-13` of gross test charge. All 25 all-relative
+controls produced the predicted signed loss with the correct contact tally.
+The uniform-fine comparison shows that exact charge delivery still allows
+substantial local field error when a contact is near a coarse–fine face.
+Four existing B1 pulse controls also passed. These results verify the
+prescribed fixture. Live feedback, production surface storage and restart,
+and physical lunar field accuracy remain open.
+[Test card](P3_SPHERE_PRESCRIBED.md) ·
+[Campaign evidence](../../test_output/gc_pic/p3-sphere-ab.hao4XZHA/REPORT.md)
+
+## P3 S0a split-source decision, 2026-12-16
+
+Both constrained native and composite nodal reject the global split
+source in the original-population staggered wind. All four 200-push
+trajectories passed the independent field, source, work, supply and
+owner certificates. Over pushes 151–200 the box ion mean fell from
+about 299 km/s to 103–105 km/s and the electron temperature rose from
+about 56,000 K to 1.60 MK. Both seeds on each solver exceed the
+predeclared joint drag and heating thresholds. The actual split
+scalar-gradient omission is zero. The two source faults triggered
+the independent consumed-current detector.
+
+Fine-population split cases, S0b, and the dependent wind contact and
+sphere tests remain SKIPPED for this source. The comparison used the
+body-free wind fixture with relocation OFF.
+[Decision and reproducible evidence](../../test_output/gc_pic/p3-s0a-split.KvAhU7SJ/REPORT.md)
+
+## P3 longer wind and boundary follow-up, 2026-12-16
+
+The shared W5 and S0a controls run with correction OFF and the two
+mapped labels 4101 and 4103. Both field paths begin with the original
+mixed population. All four sealed 128-push W3a histories passed their
+independent field and source audits and reached STOP. The full-domain
+and inlet-collar conflict counts are 121/128 and 93/128 on label 4101,
+and 122/128 and 92/128 on label 4103, for both field routes. The mixed
+original-population shadow and live relocation arms remain skipped.
+
+The original native solve reached its 300-column cap before push five
+on label 4101. The revised native path applies exact constraint
+elimination to the assembled electric rows and checks the original
+saddle equations after recovering the multiplier. It passed the
+previously blocked push within 156 columns. Both native labels use
+the new binary for the paired long histories.
+
+The independent S0a reducer passed the linked two-push OFF, launch
+and continuing-inlet controls. Both seed-4101 and both seed-4103 OFF
+trajectories completed 200 pushes and passed their independent
+certification. The native 4101 retry reproduced the original W3a
+classifications at every push in both regions. The calibration labels
+203 and 307 passed on both solvers. Each solver froze all four OFF
+histories before starting its full-length nulls. Both solvers passed
+the paired S0a preflight with all four 200-push nulls per route. The
+largest null change was 23.73% of its engineering size on both routes.
+The controls cover the original population on the staggered clock.
+Split-source trajectories and fine-population controls are separate.
+The WK loaded-cavity matrix passed all eight signed amplitude
+comparisons across both solvers, both mesh layouts and both MPI
+layouts. Both planted faults were detected. The standalone periodic
+preflight verified the odd and even curl nullities and the scalar
+gauge on a seam-touching mixed chart. The linked uniform periodic
+pilot passed four signed amplitude comparisons and preserved the three
+constant electric harmonics. The mixed pilot passed eight launches
+and detected an unrefined periodic image. The return detector passed
+its manufactured controls. Resolved packet scattering, plasma wall
+return and enlarged-box wind controls remain open.
+The native, uniform composite and AMR composite analytic fast-wave
+Table targets passed on the updated tree.
+
+[Follow-up evidence](../../test_output/gc_pic/p3-wind-next.4DskBWTc/REPORT.md)
+
 ## P3 body-free AMR wind, Phases 0–3
 
 The compact loaded field implementation runs through constrained native

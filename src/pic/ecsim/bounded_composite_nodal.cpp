@@ -11,6 +11,7 @@
 #endif
 #include "pic.h"
 #include "pic_openmp_partition.h"
+#include "pic_sphere_contact.h"
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal {
 
@@ -124,6 +125,27 @@ struct Geometry {
   Catalogue leaves;
   double tick=std::numeric_limits<double>::infinity();
   int wallTick=0,coarseWidth=0;
+  const bool periodic;
+
+  bool Physical(const Block* b) const {
+    if(!b->IsUsedInCalculationFlag || b->IsGhostNodeFlag) return false;
+    if(periodic) {
+      namespace Periodic=PIC::BC::ExternalBoundary::Periodic;
+      for(int d=0;d<3;++d)
+        if(b->xmin[d]<Periodic::xminOriginal[d] || b->xmax[d]>Periodic::xmaxOriginal[d])
+          return false;
+    }
+    return true;
+  }
+
+  PeriodicFieldKeys FieldKeys() const {
+    // All cell keys have already been translated to the physical
+    // origin. The operator identifies only the trace masters across
+    // each seam. Image blocks never acquire field rows or volume.
+    PeriodicFieldKeys keys;
+    if(periodic) keys.period.fill(wallTick);
+    return keys;
+  }
 
   int Tick(double x) const {
     const double q=x/tick;
@@ -141,23 +163,25 @@ struct Geometry {
     return key;
   }
 
-  Geometry() {
+  explicit Geometry(bool periodicFixture=false):periodic(periodicFixture) {
+    namespace Periodic=PIC::BC::ExternalBoundary::Periodic;
     const auto* root=Mesh::mesh->rootTree;
-    std::copy_n(root->xmin,3,origin.begin());
-    const auto physical=[](const Block* b){return b->IsUsedInCalculationFlag && !b->IsGhostNodeFlag;};
+    const double* lower=periodic ? Periodic::xminOriginal : root->xmin;
+    const double* upper=periodic ? Periodic::xmaxOriginal : root->xmax;
+    std::copy_n(lower,3,origin.begin());
     for(auto* b=Mesh::mesh->BranchBottomNodeList;b;b=b->nextBranchBottomNode) {
-      if(!physical(b)) continue;
+      if(!Physical(b)) continue;
       const double width=(b->xmax[0]-b->xmin[0])/cells[0];
       Check(std::isfinite(width) && width>0.,"ECSIM_COMPOSITE_NODAL_INVALID_LEAF");
       tick=std::min(tick,width);
     }
     Check(std::isfinite(tick),"ECSIM_COMPOSITE_NODAL_EMPTY_MESH");
-    wallTick=Tick(root->xmax[0]-origin[0]);
+    wallTick=Tick(upper[0]-origin[0]);
     for(int d=1;d<3;++d)
-      Check(Tick(root->xmax[d]-origin[d])==wallTick,"ECSIM_COMPOSITE_NODAL_REQUIRES_CUBE");
+      Check(Tick(upper[d]-origin[d])==wallTick,"ECSIM_COMPOSITE_NODAL_REQUIRES_CUBE");
     long double volume=0.;
     for(auto* b=Mesh::mesh->BranchBottomNodeList;b;b=b->nextBranchBottomNode) {
-      if(!physical(b)) continue;
+      if(!Physical(b)) continue;
       const double width=(b->xmax[0]-b->xmin[0])/cells[0];
       const int size=Tick(width);
       coarseWidth=std::max(coarseWidth,size);
@@ -239,6 +263,7 @@ class Advance {
   const double half=.5*dt;
   const int wallTick;
   const double tick;
+  const bool periodic;
   std::unique_ptr<BoundedComoving> comoving;
   // Step-integrated works and signed charge witness. WorkScalar uses
   // laboratory velocities and the total electric field supplied to the mover.
@@ -877,8 +902,9 @@ class Advance {
 public:
   Advance(const Settings& config,Geometry geometry,bool native=false,bool shadow=false)
       :settings(config),origin(geometry.origin),leaves(std::move(geometry.leaves)),
-       mesh(leaves,geometry.tick,geometry.coarseWidth),e(mesh.volume.size()),
-       b(3*leaves.size()),mid(e.size()),compareReference(shadow),wallTick(geometry.wallTick),tick(geometry.tick) {
+       mesh(leaves,geometry.tick,geometry.coarseWidth,geometry.FieldKeys()),e(mesh.volume.size()),
+       b(3*leaves.size()),mid(e.size()),compareReference(shadow),wallTick(geometry.wallTick),tick(geometry.tick),
+       periodic(geometry.periodic) {
     {
       BoundedOpenMP::Timer storage(BoundedOpenMP::Phase::StorageSetup);
       if(BoundedOpenMP::settings.compactShape)
@@ -891,6 +917,7 @@ public:
     Values coverage(leaves.size());
     Values ownerPlusOne(native ? leaves.size() : 0);
     EachCell([&](Block* block,int i,int j,int k,const Index&) {
+      if(periodic && !geometry.Physical(block)) return;
       const double size=(block->xmax[0]-block->xmin[0])/cells[0];
       const auto p=geometry.Key(block,{i,j,k},size);
       const auto leaf=id.at(p);
@@ -938,7 +965,7 @@ public:
       // Freeze all three electric components, matching the intended
       // fixed background outer E of the stock uniform companion.
       const auto& at=mesh.nodes[n];
-      if(std::any_of(at.begin(),at.end(),[&](int x){return x==0 || x==wallTick;})) continue;
+      if(!periodic && std::any_of(at.begin(),at.end(),[&](int x){return x==0 || x==wallTick;})) continue;
       for(int d=0;d<3;++d) {
         free.push_back(3*n+d);
         rootVolume.push_back(std::sqrt(mesh.volume[3*n+d]));
@@ -1027,9 +1054,11 @@ public:
   }
 
   void InstallLoaded(const LoadedSpecification& spec) {
-    const bool compact=spec.coarseCount==8 && tick*wallTick==32. && (dt==.125 || dt==.0625);
-    const bool wind=spec.coarseCount>=16 && tick*wallTick==4. && spec.particleIdOffset>=0;
-    Check(!pulse && !loaded && (compact || wind) &&
+    const bool compact=!periodic && spec.coarseCount==8 && tick*wallTick==32. && (dt==.125 || dt==.0625);
+    const bool wind=!periodic && spec.coarseCount>=16 && tick*wallTick==4. && spec.particleIdOffset>=0;
+    const bool torus=periodic && spec.coarseCount==4 && (wallTick==4 || wallTick==8) &&
+                     tick==1. && dt==.125 && spec.particleIdOffset>=0 && spec.initialElectric;
+    Check(!pulse && !loaded && (compact || wind || torus) &&
           !settings.fieldThroughAbsorbingSphere && !BoundedOpenMP::Hybrid() &&
           (!setParticle_BC || spec.particleIdOffset>=0),
           "ECSIM_B1_LOADED_REQUIRES_BODY_FREE_FIXED_CHART");
@@ -1041,7 +1070,7 @@ public:
     std::vector<std::size_t> localLeaves;
     for(const auto& cell:owned) localLeaves.push_back(cell.leaf);
     loaded=std::make_unique<B1Pulse::Advance>(mesh,leaves,std::move(localLeaves),tick,
-        wallTick,origin,settings.electric,settings.magnetic,dt,bool(rows),spec);
+        wallTick,origin,settings.electric,settings.magnetic,dt,bool(rows),spec,periodic);
   }
 
   void StepLoaded() {
@@ -1449,7 +1478,7 @@ void ObserveLoaded(long slot,const double* velocity) {
 #endif
 }
 
-void Configure(const Settings& settings,bool native,bool shadow) {
+void Configure(const Settings& settings,bool native,bool shadow,bool periodicFixture=false) {
   Check(!state && !LinkedAdvance::step && !LinkedAdvance::afterExchange &&
         !Mover::LinkedParticleFields::sample,"ECSIM_COMPOSITE_NODAL_ADVANCE_ALREADY_SELECTED");
   const auto& execution=BoundedOpenMP::settings;
@@ -1473,8 +1502,15 @@ void Configure(const Settings& settings,bool native,bool shadow) {
         _PIC_PARTICLE_MOVER__RELATIVITY_MODE_==_PIC_MODE_OFF_ &&
         _CUDA_MODE_==_OFF_ && (nTotalThreadsOpenMP==1 || BoundedOpenMP::Hybrid()) &&
         _SIMULATION_TIME_STEP_MODE_==_SINGLE_GLOBAL_TIME_STEP_ &&
-        _PIC_BC__PERIODIC_MODE_==_PIC_BC__PERIODIC_MODE_OFF_,
-        "ECSIM_COMPOSITE_NODAL_REQUIRES_BOUNDED_SCALAR_NORM_FULL_ORBIT");
+        _PIC_BC__PERIODIC_MODE_==(periodicFixture ? _PIC_BC__PERIODIC_MODE_ON_ :
+                                                    _PIC_BC__PERIODIC_MODE_OFF_),
+        periodicFixture ? "ECSIM_B1_TORUS_REQUIRES_PERIODIC_SCALAR_NORM_FULL_ORBIT" :
+                          "ECSIM_COMPOSITE_NODAL_REQUIRES_BOUNDED_SCALAR_NORM_FULL_ORBIT");
+  if(periodicFixture)
+    Check(!native && !shadow && !BoundedOpenMP::Hybrid() && !settings.fieldThroughAbsorbingSphere &&
+          settings.current==Current::Laboratory && settings.electric==Vec{} &&
+          settings.exteriorDrift==Vec{} && !setParticle_BC,
+          "ECSIM_B1_TORUS_REQUIRES_CLOSED_LABORATORY_FIXTURE");
   Check(theta==.5 && LightSpeed==1. && E_conv==1. && B_conv==1. && length_conv==1. &&
         std::isfinite(dtTotal) && dtTotal>0.,
         "ECSIM_COMPOSITE_NODAL_REQUIRES_NORM_MIDPOINT");
@@ -1552,7 +1588,11 @@ void Configure(const Settings& settings,bool native,bool shadow) {
         (settings.current==Current::Laboratory || settings.current==Current::Comoving),
         "ECSIM_COMPOSITE_NODAL_INVALID_OR_INCONSISTENT_SETTINGS");
   BoundedOpenMP::Timer setup(BoundedOpenMP::Phase::Setup);
-  Geometry geometry;
+  Geometry geometry(periodicFixture);
+  if(periodicFixture)
+    Check((geometry.coarseWidth==1 && geometry.wallTick==4) ||
+          (geometry.coarseWidth==2 && geometry.wallTick==8),
+          "ECSIM_B1_TORUS_REQUIRES_COMPACT_PERIODIC_CHART");
   if(settings.fieldThroughAbsorbingSphere && geometry.coarseWidth>1) {
     // The sphere, all endpoint cells touching it and the centre-CIC
     // support of every trajectory impact must lie inside the fine
@@ -1577,7 +1617,13 @@ void Configure(const Settings& settings,bool native,bool shadow) {
               InsulatingBodyCharge::regionUpper[d]>sphere->OriginPosition[d]+extent,
               "ECSIM_COMPOSITE_NODAL_CONTACT_STORE_MUST_COVER_FINE_STENCIL");
   }
-  if(geometry.coarseWidth>1)
+  // The periodic research deck has one global base per species. The
+  // individual multiplier therefore carries the same physical marker
+  // number on either level. The bounded production policy continues to
+  // require owner-weight conversion on its two-level meshes.
+  const bool periodicGlobalWeights=periodicFixture &&
+      _SIMULATION_PARTICLE_WEIGHT_MODE_==_SPECIES_DEPENDENT_GLOBAL_PARTICLE_WEIGHT_;
+  if(geometry.coarseWidth>1 && !periodicGlobalWeights)
     Check(ParticleWeightTransport::Enabled(),"ECSIM_COMPOSITE_NODAL_REQUIRES_CONSERVATIVE_WEIGHTS");
   if(native) {
     Check(!BoundedFullOrbitFields::enabled && !ComovingCurrent::Enabled() &&
@@ -1620,6 +1666,20 @@ void EnableLoadedField(const Settings& settings,bool native,const LoadedSpecific
   Mover::LinkedParticleFields::observeVelocity=ObserveLoaded;
 #else
   Check(false,"ECSIM_B1_LOADED_NOT_BUILT");
+#endif
+}
+
+void EnablePeriodicLoadedField(const Settings& settings,const LoadedSpecification& spec) {
+#ifdef AMPS_B1_PRESCRIBED_PULSE
+  // The linked mover reads midpoint samples directly from the torus
+  // cochains. AMPS still owns the periodic list exchanges and particle
+  // routing. Production field-selection paths retain their own layouts.
+  Configure(settings,false,false,true);
+  try {state->InstallLoaded(spec);}
+  catch(const std::exception& error) {Check(false,error.what());}
+  Mover::LinkedParticleFields::observeVelocity=ObserveLoaded;
+#else
+  Check(false,"ECSIM_B1_TORUS_NOT_BUILT");
 #endif
 }
 
@@ -1670,6 +1730,10 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::RecordLoad
 void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::EnableLoadedField(
     const Settings&,bool,const LoadedSpecification&) {
   exit(__LINE__,__FILE__,"ECSIM_B1_LOADED_NOT_BUILT");
+}
+void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::EnablePeriodicLoadedField(
+    const Settings&,const LoadedSpecification&) {
+  exit(__LINE__,__FILE__,"ECSIM_B1_TORUS_NOT_BUILT");
 }
 void PIC::FieldSolver::Electromagnetic::ECSIM::BoundedCompositeNodal::EnablePrescribedPulse(
     const Settings&,bool,const PulseSpecification&) {

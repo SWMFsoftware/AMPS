@@ -39,7 +39,8 @@ def fixture(directory, continual):
     (directory/"s0a-tuples-r0.tsv").write_text("".join(launch+raw_inlet))
     (directory/"b1-sources-0.tsv").write_text("".join(source))
     (directory/"run.log").write_text("".join(line("S0A_DRAW_PAIRS",step,
-        2 if continual else 0,2 if continual else 0) for step in range(1,11)))
+        2 if continual else 0,2 if continual else 0) for step in range(1,11))+
+        (line("S0A_PERTURBED_CYCLES",10,10) if continual else ""))
 
 
 def moment_case(directory):

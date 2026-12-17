@@ -143,8 +143,23 @@ def audit_null(off_path,null_path,mode):
         for start in range(1,push_count-8,10):
             demand(sum(changed[k] for k in range(start,start+10))>0,
                    f"no continuing null change in complete bin beginning at push {start}")
+    # A full run also reports how many cycles actually changed in each
+    # ten-push bin. Match that receipt to the law replay. Retain the mean
+    # arrival age separately from the represented charge and flight test.
+    if mode=="C":
+        receipted_bins={}
+        for line in (null_path/"run.log").read_text().splitlines():
+            if line.startswith("S0A_PERTURBED_CYCLES "):
+                end, count = map(int,line.split()[1:])
+                demand(end not in receipted_bins,"duplicate continuing-null bin receipt")
+                receipted_bins[end]=count
+        expected_bins={end:sum(changed[k]>0 for k in range(end-9,end+1))
+                       for end in range(10,push_count+1,10)}
+        demand(receipted_bins==expected_bins,"continuing null cycle counts differ from raw replay")
+    ages=np.array([row[1] for row in inlet.values()])
     return dict(null_law="PASS",null_active="PASS",mode=mode,launch_pairs_altered=altered,
-                linked_inlet_draws=len(inlet), paired_by_push=dict(pairs),inlet_altered_by_push=dict(changed))
+                linked_inlet_draws=len(inlet), paired_by_push=dict(pairs),inlet_altered_by_push=dict(changed),
+                normal_arrival_age=[float(ages.min()),float(ages.mean()),float(ages.max())] if len(ages) else None)
 
 
 def moments(log):

@@ -1032,6 +1032,23 @@ operator remains the selected ECSIM backend. The endpoint option is a
 particle boundary comparison and supplies no surface impact time.
 [Selectable body and AMR policies](BOUNDARY_AND_AMR_POLICY_DESIGN.md)
 
+The opt-in P3 prescribed sphere fixture verifies the longitudinal field in
+the B1 divergence-constrained space on a fixed bounded AMR mesh. Its static
+shell solve uses an imposed scalar wall potential and the signed charge
+projected onto constrained nodal hats. Its contact test integrates the
+current up to the first inward sphere intersection and transfers the marker
+charge to stationary hats at that point. The midpoint Maxwell advance then
+carries the delivered charge through quiet steps. The fixture prescribes the
+marker velocity and keeps the retained source in memory for the run.
+The optional endurance run holds the grounded cavity for 512 normalized
+time units after prescribed motion stops. Its independent scorer subtracts
+the electrostatic field of the retained charge before computing transient
+energy. The sum of transient electric and magnetic energy bounds later
+electric excursions. The scorer also checks the weak charge and attributes
+drift to residual work and rounding. This is an unforced calculation with
+Gauss relocation disabled.
+[Equations, configurations and verification gates](../../../test/srcFastWave/P3_SPHERE_PRESCRIBED.md)
+
 #### From incoming marker to boundary flux
 
 In the body frame the host Lapenta2017 mover first advances the velocity in

@@ -52,6 +52,15 @@ struct PulseSpecification {
   double sign;
   int coarseCount;
   const char* fault;
+  // Optional prescribed insulating sphere fixture. Paths and quadrature
+  // data are read from this file by the compact verification build.
+  const char* sphereInput=nullptr;
+  // Number of unforced steps after the prescribed source stops. Only
+  // the verification fixture can request the 512-unit endurance window.
+  unsigned sphereQuietSteps=8;
+  bool spherePreserveScalar=false;
+  const char* sphereCheckpoint=nullptr;
+  unsigned sphereSaveStep=0,sphereResumeStep=0;
 };
 void EnablePrescribedPulse(const Settings&,bool native,const PulseSpecification&);
 
@@ -63,8 +72,15 @@ struct LoadedSpecification {
   const char* fault;
   // Optional immutable ID carried with the marker through MPI exchange.
   long particleIdOffset=-1;
+  // Optional compact cavity seed sampled at centred physical masters in
+  // Gaussian NORM. This seeds the vector part with zero scalar potential.
+  // The solver projects it onto the original interior divergence rows.
+  std::array<double,3> (*initialElectric)(const std::array<double,3>&)=nullptr;
 };
 void EnableLoadedField(const Settings&,bool native,const LoadedSpecification&);
+// Research-only torus fixture. Its loaded field lives on the identified
+// periodic masters; the ordinary periodic and bounded selections are separate.
+void EnablePeriodicLoadedField(const Settings&,const LoadedSpecification&);
 void RecordLoadedArrival(bool delivered,std::uint64_t id,double signedCharge,
                          const std::array<double,3>& face,const std::array<double,3>& endpoint,
                          const std::array<double,3>& velocity,double age);

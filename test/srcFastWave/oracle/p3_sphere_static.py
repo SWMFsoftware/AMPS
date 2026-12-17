@@ -13,7 +13,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy import sparse
-from scipy.sparse.linalg import splu
+from scipy.fft import dstn
+from scipy.sparse.linalg import LinearOperator, cg, splu
 
 from p3_b1_forms import CORNERS, HALF, PATCH, ScalarChart, fold, hats, rule
 
@@ -123,7 +124,33 @@ class PoissonOracle:
         self.wall = np.flatnonzero(~mesh.free_s)
         self.aa = self.stiffness[self.free][:, self.free].tocsc()
         self.ab = self.stiffness[self.free][:, self.wall].tocsr()
-        self.factor = splu(self.aa)
+        # Direct sparse factors provide the compact oracle. On the parent
+        # refinement grids, 3-D factor fill can dominate memory. For these
+        # larger SPD scalar problems use Jacobi CG and reapply the original
+        # rows before accepting a reference. No iterative output is reused
+        # as the left-hand side in the residual check.
+        self.factor = splu(self.aa) if len(self.free)<=65536 else None
+        self.separable = None
+        if self.factor is None:
+            n = round(2*HALF/self.tick)-1
+            if np.ptp(mesh.h)==0 and len(self.free)==n**3:
+                # Dirichlet line stiffness and mass have the same sine
+                # eigenvectors. Their tensor products give the exact
+                # uniform finite-element inverse without sparse fill.
+                ijk = np.rint((mesh.xyz[self.free]+HALF)/self.tick).astype(int)-1
+                rows = np.ravel_multi_index(ijk.T,(n,n,n))
+                if len(np.unique(rows))!=n**3:
+                    raise ValueError("uniform sine solve chart is incomplete")
+                angle = np.pi*np.arange(1,n+1)/(n+1)
+                k = 2-2*np.cos(angle)
+                m = 2/3+np.cos(angle)/3
+                eig = self.tick*(k[:,None,None]*m[None,:,None]*m[None,None,:]
+                                +m[:,None,None]*k[None,:,None]*m[None,None,:]
+                                +m[:,None,None]*m[None,:,None]*k[None,None,:])
+                self.separable = rows,eig
+            else:
+                diagonal = self.aa.diagonal()
+                self.preconditioner = LinearOperator(self.aa.shape, matvec=lambda v: v/diagonal)
         self.prepare_wall()
 
     def locate(self, points):
@@ -185,7 +212,26 @@ class PoissonOracle:
     def solve(self, q, wall):
         phi = np.zeros(self.mesh.ns)
         phi[self.wall] = wall
-        phi[self.free] = self.factor.solve(FOUR_PI*q[self.free]-self.ab@wall)
+        rhs = FOUR_PI*q[self.free]-self.ab@wall
+        if self.factor is not None:
+            phi[self.free] = self.factor.solve(rhs)
+        elif self.separable is not None:
+            rows,eig = self.separable
+            grid = np.empty(len(rows))
+            grid[rows] = rhs
+            value = dstn(dstn(grid.reshape(eig.shape),type=1,norm="ortho")/eig,
+                        type=1,norm="ortho").ravel()[rows]
+            if np.linalg.norm(self.aa@value-rhs)>TOL*np.linalg.norm(rhs):
+                raise ValueError("independent uniform sine solve residual")
+            phi[self.free] = value
+        else:
+            try:
+                value,info = cg(self.aa,rhs,M=self.preconditioner,rtol=2e-13,atol=0.,maxiter=4000)
+            except TypeError:  # SciPy prior to 1.12 spells the relative tolerance tol.
+                value,info = cg(self.aa,rhs,M=self.preconditioner,tol=2e-13,atol=0.,maxiter=4000)
+            if info or np.linalg.norm(self.aa@value-rhs)>TOL*np.linalg.norm(rhs):
+                raise ValueError("independent shell Poisson residual or iteration cap")
+            phi[self.free] = value
         return phi
 
     def sample(self, phi, points):
@@ -215,6 +261,15 @@ def probes(geometry, first_band):
         extended = np.all((x > low-first_band)&(x < high+first_band), axis=1)
         for name, side in (("coarse",~inside),("fine",inside)):
             groups["interface_"+name] = extended&side&(proximity < first_band)
+        # Distance to the box surface is the nearest face inside the
+        # patch and the Euclidean distance to the box outside it. Both
+        # resolution pairs use this fixed two-unit clearance from the
+        # coarse interface and avoid the outer wall. The smooth fine
+        # region and smooth coarse exterior have independent rate gates.
+        distance_outside = np.linalg.norm(np.maximum(0.,np.maximum(low-x,x-high)),axis=1)
+        smooth = (radius < .5*RADIUS)|((radius > 1.25*RADIUS)&(radius < 1.75*RADIUS))
+        groups["far_fine"] = inside&(proximity>=2)&smooth
+        groups["far_coarse"] = ~inside&(distance_outside>=2)&(radius>1.25*RADIUS)
     selected = np.logical_or.reduce(list(groups.values()))
     return x[selected], {key: mask[selected] for key, mask in groups.items()}
 
@@ -328,8 +383,11 @@ def describe(path, count, geometry, width, reference=None):
         tangent_squared = np.maximum(0.,np.sum(error*error,axis=1)-normal**2)
         for key, mask in masks.items():
             count_mask = int(mask.sum())
-            if count_mask < 8:
+            if count_mask < 8 and not key.startswith("far_"):
                 raise ValueError(f"insufficient probes in {key}")
+            if count_mask < 8 or any(len(np.unique(x[mask,i]))<2 for i in range(3)):
+                fields[key] = dict(count=count_mask,status="SKIPPED")
+                continue
             fields[key] = dict(count=count_mask,
                                vector=float(np.linalg.norm(error[mask])/(np.sqrt(count_mask)*field_scale)),
                                radial=float(np.linalg.norm(normal[mask])/(np.sqrt(count_mask)*field_scale)),
@@ -367,6 +425,49 @@ def describe(path, count, geometry, width, reference=None):
                 export_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                 wall_fault=dict(compatible=gradient_circulation,sampled_vector=sampled_circulation),
                 shells=report)
+
+
+def far_rates(geometry, coarse_chart, fine_chart):
+    """Evaluate two fixed smooth regions using the same physical probes."""
+    probes_xyz, regions = probes(geometry,2.)
+    estimates = []
+    for chart,count in ((coarse_chart,32),(fine_chart,64)):
+        oracle = PoissonOracle(ScalarChart(chart,count))
+        low, high = oracle.shell_loads(12),oracle.shell_loads(16)
+        values = {}
+        for shell,spec in SHELLS.items():
+            key = "positive" if shell=="negative" else shell
+            sign = -1. if shell=="negative" else 1.
+            wall = oracle.project_wall(spec)
+            theory = shell_fields(probes_xyz,*spec)[1]
+            field = oracle.sample(oracle.solve(sign*high[key],wall),probes_xyz)
+            uncertainty = field-oracle.sample(oracle.solve(sign*low[key],wall),probes_xyz)
+            values[shell] = {}
+            for label in ("far_fine","far_coarse"):
+                mask = regions[label]
+                count_probes = int(mask.sum())
+                if count_probes<8 or any(len(np.unique(probes_xyz[mask,i]))<2 for i in range(3)):
+                    values[shell][label] = dict(count=count_probes,status="SKIPPED")
+                    continue
+                rms = lambda v: float(np.linalg.norm(v[mask])/np.sqrt(count_probes))
+                values[shell][label] = dict(count=count_probes,error=rms(field-theory),
+                                             quadrature_delta=rms(uncertainty))
+        estimates.append(values)
+    rows = {}
+    for shell in SHELLS:
+        rows[shell] = {}
+        for region in ("far_fine","far_coarse"):
+            first,last = (data[shell][region] for data in estimates)
+            result = dict(parent=first,refined=last)
+            if "error" not in first or "error" not in last:
+                result["status"] = "SKIPPED"
+            else:
+                factor = first["error"]/last["error"]
+                resolved = max(first["quadrature_delta"],last["quadrature_delta"]) < .1*abs(
+                    first["error"]-last["error"])
+                result.update(factor=factor,status=("PASS" if factor>=2 else "FAIL") if resolved else "SKIPPED")
+            rows[shell][region] = result
+    return rows
 
 
 def main():

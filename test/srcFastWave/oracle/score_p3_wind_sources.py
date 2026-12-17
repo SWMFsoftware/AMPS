@@ -10,9 +10,11 @@ requires a separately certified projection/true solve and precision
 enclosures as well as the complete supplied history.
 """
 import argparse
+import hashlib
 from itertools import chain, product
 import json
 import math
+import mmap
 from pathlib import Path
 import shlex
 import sys
@@ -25,6 +27,7 @@ from scipy.sparse.linalg import lsmr, splu
 from p3_bounded_drift import smooth
 from p3_b1_forms import fold, tensor_blocks
 from p3_enriched_nodal import CORNERS, Mesh
+from p3_s0a_score import SEEDS
 from score_p3_b1_loaded import (CONVERSION_ALLOWANCE, FOUR_PI, file_hash,
                                load_receipt, rebuild_trace, require)
 from score_p3_b1_sources import EVENT_KEYS, INVENTORY_KEYS, read_rank
@@ -57,6 +60,7 @@ class SparseMesh:
     """Read only geometry, then rebuild all scalar traces and sparse forms."""
     def __init__(self,path,count,half=HALF):
         self.half=half
+        self.coarse_count=count
         master,leaves,trace,curl=[],[],[],[]
         for line in path.read_text().splitlines():
             tag,*vals=line.split()
@@ -303,6 +307,45 @@ def audit_sources(source, particles, dt, q0, q1, mesh, record):
     return scale,after
 
 
+class WindMoments:
+    """Recompute the regional moment receipt from the completed owner ledger."""
+
+    def __init__(self, mesh):
+        center=mesh.lower+mesh.h[:,None]/2
+        extent=np.max(abs(center),axis=1)
+        self.membership=(np.ones(mesh.nc,dtype=bool),
+                         (extent>=.75)&(extent<1.)&(center[:,0]==extent),
+                         extent<.75)
+        self.volume=[np.sum(mesh.v[mask],dtype=np.longdouble) for mask in self.membership]
+
+    def complete(self, mesh, owners, velocities):
+        # Species follows signed represented charge. The persistent inlet
+        # bit belongs to the owner ID and survives both MPI and AMR exchange.
+        ids=list(owners)
+        endpoints=np.array([owners[i]['x'] for i in ids]).reshape(-1,3)
+        leaf,_,_=mesh.shape(endpoints)
+        q=np.array([owners[i]['q'] for i in ids],dtype=np.longdouble)
+        velocity=np.array([velocities[i] for i in ids],dtype=np.longdouble).reshape(-1,3)
+        cohort=(np.asarray(ids,dtype=np.uint64)&np.uint64(1<<62))!=0
+        charge_weight=abs(q)
+        weighted=charge_weight[:,None]*velocity
+        speed_square=charge_weight*np.sum(velocity**2,axis=1,dtype=np.longdouble)
+        result=[]
+        for region,mask in enumerate(self.membership):
+            local=mask[leaf]
+            for c in (0,1):
+                for s in (0,1):
+                    chosen=local&(cohort==c)&((q>0)==s)
+                    momentum=np.sum(weighted[chosen],axis=0,dtype=np.longdouble)
+                    absolute=np.sum(abs(weighted[chosen]),axis=0,dtype=np.longdouble)
+                    result.append([self.volume[region],chosen.sum(),
+                                   np.sum(charge_weight[chosen],dtype=np.longdouble),*momentum,
+                                   np.sum(speed_square[chosen],dtype=np.longdouble),*absolute])
+        # Use decimal strings to preserve the long-double arithmetic
+        # evidence across a JSON read/write on the same host.
+        return [[str(value) for value in row] for row in result]
+
+
 SOURCE_OWNER=np.dtype([('step','i4'),('id','u8'),('leaf','i4'),('q','f8'),('x','f8',(3,))])
 LOADED_MARKER=np.dtype([('id','u8'),('leaf','i8'),('data','f8',(21,))])
 
@@ -419,10 +462,12 @@ def complete_lines(path,status=None):
             require(time.monotonic()<until,'time limit while waiting for wind receipt')
             time.sleep(.25)
     with path.open('rb') as stream:
+        idle_deadline=None
         while True:
             offset=stream.tell() if status is not None else 0
             line=stream.readline()
             if line.endswith(b'\n'):
+                idle_deadline=None
                 yield line.decode('ascii')
                 continue
             if status is None:
@@ -435,12 +480,14 @@ def complete_lines(path,status=None):
                     require(stats=='0',f'linked wind executable returned {stats}')
                     require(not line,'truncated linked record')
                     break
-            require(time.monotonic()<until,'time limit while waiting for closed wind prefix')
+            if idle_deadline is None:
+                idle_deadline=time.monotonic()+300.
+            require(time.monotonic()<idle_deadline,'stalled wind receipt without a terminal status')
             stream.seek(offset)
             time.sleep(.25)
 
 
-def field_stream(path,expected,status=None):
+def field_stream(path,expected,status=None,closed_prefix=False):
     """Yield one fully framed physical launch/mover snapshot at a time."""
     header=[]
     part=[]
@@ -450,6 +497,8 @@ def field_stream(path,expected,status=None):
             if part:
                 k+=1
                 yield field_frame(path,header,part,k)
+                if closed_prefix and k==expected:
+                    return
             part=[line]
         elif part:
             part.append(line)
@@ -491,19 +540,43 @@ def ledger_stream(path,ranks,dt,side,count,status=None):
         yield k,frame
 
 
-def read_wind_card(run,count,steps,head):
+def read_wind_card(run,count,steps,head,closed_prefix=False):
     """Require the frozen wind deck, population and remapped seeds."""
     cmd=shlex.split((run/'command.txt').read_text())
     n,declared,seconds,population,driver=cmd[-5:]
-    require(int(n)==count and int(declared)==steps and float(seconds)==.1
+    require(int(n)==count and (int(declared)>steps if closed_prefix else int(declared)==steps)
+            and float(seconds)==.1
             and population in ('original','fine') and '--bounded-wind' in cmd,
             'wind card command mismatch')
     seed=int(driver)
-    choices={8054:8054,3298534887429:4101,4398046515207:4103}
-    require(seed in choices,'undeclared W3a seed')
+    choices={8054:8054,**{value:label for label,value in SEEDS.items()}}
+    require(seed in choices,'undeclared wind seed')
     require(head['mode']=='relative' and head['ranks']==4,'wrong W3a wind current or layout')
+    variant='absent'
+    with (run/'run.log').open() as log:
+        for line in log:
+            if line.startswith('S0A_OPTIONS '):
+                options=dict(word.split('=',1) for word in line.split()[1:])
+                variant=options['mode']
+                require(int(options['wind_seed'])==seed,'wind seed readback mismatch')
+                break
+            if line.startswith('WIND_CONFIGURATION '):
+                break
     return dict(seed_label=choices[seed],driver_seed=seed,population=population,
-                configuration_command=cmd,solver=head['method'])
+                configuration_command=cmd,solver=head['method'],source_variant=variant)
+
+
+def prefix_identity(path, markers):
+    """Hash exactly the closed frames, even if the producer keeps appending."""
+    with path.open('rb') as stream, mmap.mmap(stream.fileno(),0,access=mmap.ACCESS_READ) as contents:
+        boundaries=[index+1 for marker in markers if (index:=contents.find(marker))>=0]
+        require(bool(boundaries),f'no later frame seals the prefix of {path.name}')
+        end=min(boundaries)
+        view=memoryview(contents)
+        try:
+            return hashlib.sha256(view[:end]).hexdigest(),end
+        finally:
+            view.release()
 
 
 def physical_supply(records,dt):
@@ -525,16 +598,18 @@ def physical_supply(records,dt):
     return supplied
 
 
-def score(run,count,steps,project=False,side=SIDE,enclosure=None,follow=False):
+def score(run,count,steps,project=False,side=SIDE,enclosure=None,follow=False,moments=False,
+          closed_prefix=False,checkpoint=None):
     chart,loaded,ledger=(run/name for name in ('b1-chart.tsv','b1-loaded.tsv','b1-ledger.tsv'))
     status=(run/'status') if follow else None
-    all_pushes=field_stream(loaded,steps,status)
+    all_pushes=field_stream(loaded,steps,status,closed_prefix)
     head,first=next(all_pushes)
     paths=sorted(run.glob('b1-sources-*.tsv'))
     dt,ranks,mode=(head[k] for k in ('dt','ranks','mode'))
     sources=Sources(paths,ranks,dt,status)
     ledgers=ledger_stream(ledger,ranks,dt,side,count,status)
     mesh=SparseMesh(chart,count,side/2)
+    moment_audit=WindMoments(mesh) if moments else None
     require(mesh.nv==head['nv'],'wind free-vector census differs')
     guide,lift=head['GUIDE'],head['LIFT']
     wind=np.cross(lift,guide)/float(guide@guide)
@@ -549,7 +624,7 @@ def score(run,count,steps,project=False,side=SIDE,enclosure=None,follow=False):
     records=[]
     if enclosure is not None:
         require(side==SIDE and project,'wind row enclosure needs the projected source-audited wind')
-        config=read_wind_card(run,count,steps,head)
+        config=read_wind_card(run,count,steps,head,closed_prefix)
         enclosures={k:[] for k in ('R','T','O','R_abserr','O_abserr')}
         previous_q_scale=mesh.charge(first_sources['START'],absolute=True)
         omission_bound=np.zeros_like(total_omission)
@@ -564,6 +639,8 @@ def score(run,count,steps,project=False,side=SIDE,enclosure=None,follow=False):
         q_start=mesh.charge(src['START'])
         q_finish=mesh.charge(src['END'])
         scale,new_velocity=audit_sources(src,p,dt,q_start,q_finish,mesh,rec)
+        if moment_audit is not None:
+            rec['completed_owner_moments']=moment_audit.complete(mesh,src['END'],new_velocity)
         check(rec,'independent_source_epoch',q_start,all_q,scale,SOURCE_TOL)
         if old_velocity is not None:
             require(old_velocity.keys()==src['START'].keys(),'owner IDs after source changed before next deposit')
@@ -641,6 +718,27 @@ def score(run,count,steps,project=False,side=SIDE,enclosure=None,follow=False):
         work_residual=float(zm@ampere+(b1+old_m)@faraday/2)/FOUR_PI
         check(rec,'field_work',work_change+work_current,work_residual,
               abs(work_change)+abs(work_current)+abs(work_residual),WIND_TOL)
+        # Difference of squares uses the actual mover's endpoints. The
+        # physical electric field includes the lift and never removes the
+        # comoving shift. Thus field work, lift work and omitted current
+        # work must add up to the kinetic change of the launched markers.
+        observed=record_array(p,'v1')
+        midpoint_velocity=(observed+velocities)/2
+        represented_mass=mass*pq/q
+        kinetic_terms=represented_mass*np.einsum('ij,ij->i',observed-velocities,midpoint_velocity)
+        lift_work=dt*float(np.sum(pq*(midpoint_velocity@lift)))
+        shift_work=dt*float(zm@(physical-used))
+        delta_kinetic=float(np.sum(kinetic_terms,dtype=np.longdouble))
+        gross_work=dt*float(np.sum(abs(pq)*np.einsum('ij,ij->i',abs(midpoint_velocity),abs(e))))
+        kinetic_rounding=128*(EPS/2)*float(np.sum(
+            represented_mass*np.einsum('ij,ij->i',observed,observed)
+            +represented_mass*np.einsum('ij,ij->i',velocities,velocities)))
+        work_scale=abs(delta_kinetic)+abs(work_current)+abs(lift_work)+abs(shift_work)+gross_work
+        defect_kinetic=abs(delta_kinetic-work_current-lift_work-shift_work)
+        rec.update(particle_work=defect_kinetic,particle_work_scale=work_scale,
+                   particle_work_storage_enclosure=kinetic_rounding)
+        if defect_kinetic>WIND_TOL*work_scale+kinetic_rounding:
+            rec.setdefault('failed',[]).append('particle_work')
         if project:
             # Independently rebuild the reduced predictor and its RHS
             # using the same launch data as the reported midpoint. The
@@ -699,17 +797,53 @@ def score(run,count,steps,project=False,side=SIDE,enclosure=None,follow=False):
         records.append(rec)
         if follow:
             print(f'Independent wind audit closed push {k}/{steps}',file=sys.stderr,flush=True)
-    require(not any(sources.get_next),'extra source pushes beyond field history')
-    require(next(ledgers,None) is None,'extra root-ledger steps beyond field history')
+        if checkpoint is not None and k==checkpoint[0]:
+            path=checkpoint[1]
+            report=wind_packet(records,mesh,side,(chart,loaded,ledger,*paths),
+                               (path.with_suffix('.npz'),enclosures,config,dt,ranks),True)
+            with path.with_suffix('.json').open('x') as receipt:
+                json.dump(report,receipt,indent=2,allow_nan=False)
+    require(len(records)==steps,'incomplete field window')
+    if not closed_prefix:
+        require(not any(sources.get_next),'extra source pushes beyond field history')
+        require(next(ledgers,None) is None,'extra root-ledger steps beyond field history')
+    certificate=(enclosure,enclosures,config,dt,ranks) if enclosure is not None else None
+    return wind_packet(records,mesh,side,(chart,loaded,ledger,*paths),certificate,closed_prefix)
+
+
+def wind_packet(records,mesh,side,files,certificate,closed_prefix):
+    """Write an enclosure for only the frames covered by this audit."""
+    chart,loaded,ledger,*paths=files
     state='FAIL' if any(r.get('failed') for r in records) else 'PASS'
+    raw_hashes={chart.name:file_hash(chart)}
+    byte_counts={}
+    if closed_prefix:
+        # Source tags precede the step number. A later START normally
+        # seals the rank frame, but an empty rank may first write an
+        # arrival or END. Find the earliest actual next frame boundary.
+        following=str(len(records)+1).encode('ascii')
+        boundaries=[(loaded,(b'\nSTEP '+following+b' ',)),
+                    (ledger,(b'\nSTEP '+following+b'\n',))]
+        tags=[tag.encode('ascii') for tag in (*INVENTORY_KEYS,*EVENT_KEYS)]
+        boundaries.extend((path,tuple(b'\n'+tag+b' '+following+b' ' for tag in tags))
+                          for path in paths)
+        for path,markers in boundaries:
+            raw_hashes[path.name],byte_counts[path.name]=prefix_identity(path,markers)
+    else:
+        raw_hashes.update({p.name:file_hash(p) for p in (loaded,ledger,*paths)})
     report=dict(status=state,scope='wind prefix independent row and source audit',
                 physical_side=side,qualification='SKIPPED',missing='full supplied decision window',
                 curl_export_check=mesh.curl_error,free_rows=int(mesh.free.sum()),steps=records,
-                raw_hashes={p.name:file_hash(p) for p in (chart,loaded,ledger,*paths)})
-    if enclosure is not None and state=='PASS':
+                raw_hashes=raw_hashes)
+    if closed_prefix:
+        report['raw_prefix_bytes']=byte_counts
+    if certificate is not None and state=='PASS':
+        enclosure,enclosures,config,dt,ranks=certificate
         provenance=dict(config,physical_side=side,numerical_scope='fixed-amr-wind',correction='OFF',
-                        current=mode,gamma=.5,coarse_count=count,ranks=ranks,dt=dt,
-                        verifier_sha256=file_hash(Path(__file__)),raw_hashes=report['raw_hashes'])
+                        current='relative',gamma=.5,coarse_count=mesh.coarse_count,ranks=ranks,dt=dt,
+                        verifier_sha256=file_hash(Path(__file__)),raw_hashes=raw_hashes)
+        if closed_prefix:
+            provenance['raw_prefix_bytes']=byte_counts
         arrays=dict(enclosures,xyz=mesh.xyz[mesh.free],volume=mesh.lump[mesh.free],
                     push=np.arange(1,len(records)+1,dtype=int),provenance=np.array(json.dumps(provenance)),
                     supplied=physical_supply(records,dt),scheduled=np.ones(len(records),bool))
@@ -717,7 +851,7 @@ def score(run,count,steps,project=False,side=SIDE,enclosure=None,follow=False):
             np.savez_compressed(out,**arrays)
         report.update(enclosure=str(enclosure),enclosure_sha256=file_hash(enclosure),
                       coverage='signed-linked-wind-per-push')
-    elif not project:
+    elif certificate is None:
         report['missing']='certified projected true residual and full supplied window'
     return report
 
@@ -730,12 +864,23 @@ def main():
     parser.add_argument('--side',type=int,default=4)
     parser.add_argument('--project',action='store_true')
     parser.add_argument('--write-enclosure',type=Path)
+    parser.add_argument('--owner-moments',action='store_true',
+                        help='reduce completed physical owners and their independently checked velocities')
+    parser.add_argument('--closed-prefix',action='store_true',
+                        help='certify a prefix sealed by later frames from the same declared run')
+    parser.add_argument('--checkpoint',nargs=2,metavar=('PUSH','PATH'),
+                        help='write an additional sealed JSON and NPZ window')
     parser.add_argument('--follow',action='store_true',
                         help='stream already closed pushes while the named launch runs')
     args=parser.parse_args()
     try:
+        checkpoint=(int(args.checkpoint[0]),Path(args.checkpoint[1])) if args.checkpoint else None
+        if checkpoint is not None:
+            require(args.follow and args.write_enclosure is not None and 0<checkpoint[0]<args.steps,
+                    'checkpoint needs a longer numbered trajectory in follow mode')
         result=score(args.run,args.coarse_count,args.steps,args.project or args.write_enclosure is not None,
-                     args.side,args.write_enclosure,args.follow)
+                     args.side,args.write_enclosure,args.follow,args.owner_moments,args.closed_prefix,
+                     checkpoint)
     except OSError as error:
         result=dict(status='SKIPPED',reason=str(error))
     except (ValueError,KeyError,ArithmeticError,np.linalg.LinAlgError) as error:
