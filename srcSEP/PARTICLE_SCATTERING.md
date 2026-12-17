@@ -106,6 +106,27 @@ Here `downstream_tangent_error_limit` sets $\epsilon$ in the §5 geometric limit
 
 ### Parser and compatibility work
 
+The schema-6 field-line reader now parses explicit legacy and matched source
+records. A matched record retains the seed fraction, kinetic energy and input
+locations in its own typed record. Its SWCME assignment layer contains the
+background only. A command-line accelerator choice can confirm an explicit
+file choice. Explicit return and normalization assertions must agree with the
+file after canonicalization. Native startup returns an unsupported-capability
+error for matched-tube pending the downstream volume and two-way particle
+transfer. The historical deck and net-release defaults remain executable.
+
+The shared reduced source now evaluates a monoenergetic seed window from a
+single admitted midpoint state. It requires the caller's predeclared minimum
+obliquity cosine and refuses unresolved overlap or support edges. A separate
+candidate update tests deposited seed energy against the physical seed count,
+accounts for positive shock work and applies the 1% incident-energy screen to
+the interval and cumulative totals. The caller owns the quadrature,
+activation cuts, per-tube identity, resolved-grid deposition and checkpoint
+publication. Those runtime bindings and a physical reservoir remain open.
+
+The following items describe the complete intended path, including the
+remaining runtime changes.
+
 1. Extend the [shared schema-6 key](../src/models/sep_common/sep_input_layout.h#L417) from `kSrcSep3d` to `kBoth`. Retain the [3D reader's own restrictions](../srcSEP3D/runtime/configuration_io.cpp#L757). Keep `transparent` unsupported in `srcSEP` and reject `pass` in `srcSEP3D`. A transparent front would omit the jump. Add no second spelling in `physics: swcme`.
 2. Add an optional typed field and presence flag to [initialization](util/sep_initialization.h#L123), [assignment](util/sep_initialization.cpp#L374), [required-key validation](util/sep_initialization.cpp#L859) and canonical input serialization. Record the originating file and line. Reject repeated keys in a resolved block and unknown tokens. Existing inputs without the key retain their fingerprints and defaults.
 3. Accept `absorb` and `delete` as synonyms in the field-line file and [CLI](util/sep_cli.cpp#L669). Map both to `ReturnPolicy::Delete` and record the canonical spelling `absorb`. Use `pass` for `ReturnPolicy::Pass`. Preserve case-insensitive CLI values, both argument forms and the existing duplicate-CLI rule. Compare final explicit CLI values after canonicalization. On decks with explicit source settings, `--shock-accelerator`, `--shock-source-normalization` and `--shock-return-policy` may only repeat the file choice or its derived normalization. Reject disagreement before allocation. A command alone cannot activate a matched source. Preserve legacy no-key invocations and their defaults in [`main.cpp`](main.cpp#L747). A legacy CLI request for unsupported `pass` remains an error.

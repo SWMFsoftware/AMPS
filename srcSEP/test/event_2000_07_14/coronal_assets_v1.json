@@ -1,0 +1,84 @@
+{
+  "schema": "bastille-day-coronal-assets-v1",
+  "retrieved_utc_date": "2026-12-17",
+  "files": {
+    "height.yht": {
+      "url": "https://cdaw.gsfc.nasa.gov/CME_list/UNIVERSAL/2000_07/yht/20000714.105407.w360h.v1674.p273s.yht",
+      "bytes": 957,
+      "sha256": "434804a053d6ee0ec2a181e51dab9a489ed6e6d2f9cb888063c4897a12df318b",
+      "purpose": "LASCO sky-plane leading-edge measurements, reception UTC, solar radii and degrees."
+    },
+    "wso-harmonic.txt": {
+      "url": "http://wso.stanford.edu/Harmonic.rad/CR1965",
+      "bytes": 998,
+      "sha256": "831f7eb4b9bd9f36c8415b906c88995784ca012da380de577145b970ae7ebd71",
+      "purpose": "WSO CR1965 radial-boundary PFSS model, native coefficient values."
+    },
+    "wso-note.pdf": {
+      "url": "http://wso.stanford.edu/words/pfss.pdf",
+      "bytes": 245761,
+      "sha256": "f54f86e3bc56bab8cb8f47029a4a9b63ad23c738503a4ff950db254cddfec3b3",
+      "purpose": "WSO basis and normalization documentation."
+    },
+    "wso.pdf": {
+      "url": "https://www.ngdc.noaa.gov/stp/space-weather/solar-data/solar-imagery/composites/synoptic-maps/wilcox/photospheric-magnetic-field/wsox_magn3_sm_20000710_125638_cr1965.pdf",
+      "bytes": 42605,
+      "sha256": "3f781d7bf12ddcaf1e48aa382f97f06d907a83cf357362b09460f108246ac702",
+      "purpose": "WSO photospheric chart, CR1965, published contour scale in microtesla."
+    },
+    "gop.pdf": {
+      "url": "https://cdaw.gsfc.nasa.gov/publications/gopal/gopal2012SSRv_GLE.pdf",
+      "bytes": 770970,
+      "sha256": "97846164cb6b42c61f147315e84a16533161dd1c3aae1031f1a5d59bfd9cdfeb",
+      "purpose": "Gopalswamy et al. 2012 accepted manuscript, pp. 5–7 and Table 1."
+    },
+    "iz20000714.gif": {
+      "url": "https://www.izmiran.ru/stp/lars/MoreSp/000714/big.gif",
+      "bytes": 692820,
+      "sha256": "89b2f482f38def00ff1547a07eb3b793e34c8ad59b9e33dde66c6250118cdec3",
+      "purpose": "IZMIRAN metric radio dynamic spectrum graphic for 14 July. Calibration and lane uncertainty pending."
+    },
+    "windcat.html": {
+      "url": "https://cdaw.gsfc.nasa.gov/CME_list/radio/waves_type2.html",
+      "bytes": 435879,
+      "sha256": "0900d79c97886fddacb9213fa3f3910951b034e10470c13d6138da575422d415",
+      "purpose": "CDAW Wind/WAVES DH type II catalog. Extract the 2000/07/14 event row."
+    },
+    "soho-bastille.html": {
+      "url": "https://soho.nascom.nasa.gov/hotshots/2000_07_14/",
+      "bytes": 17958,
+      "sha256": "6a94912f17d6b80fdfe86375ac7f0ecd17b28243cd800a89bf66ce6ec65ea03a",
+      "purpose": "SOHO event image and movie provenance."
+    },
+    "eit171.fts": {
+      "url": "https://soho.nascom.nasa.gov/data/summary/eit/2000/07/seit_00171_fd_20000714_0700.fts",
+      "bytes": 2108160,
+      "sha256": "2c7da0f386b152d412b6131c04313e622aa690723f7777ebd1aac9484b538779",
+      "purpose": "SOHO/EIT 171 angstrom summary image, pre-event, native detector counts per pixel."
+    },
+    "eit195.jpg": {
+      "url": "https://soho.nascom.nasa.gov/hotshots/2000_07_14/1024_eit_195_l.jpg",
+      "bytes": 122497,
+      "sha256": "2356922d1fa226c82c6255114f6fee18f5b82b797411b9d56ccd2f0d32e20e40",
+      "purpose": "SOHO/EIT 195 angstrom publishable context frame."
+    },
+    "eit195.mpg": {
+      "url": "https://soho.nascom.nasa.gov/hotshots/2000_07_14/eit_l.mpg",
+      "bytes": 390684,
+      "sha256": "0ee3eced47ea003571982c51503a256b374b5d4226ae489e8b2cc0cc2cbf8511",
+      "purpose": "SOHO/EIT eruption movie for visual context."
+    },
+    "lasco-c2.jpg": {
+      "url": "https://soho.nascom.nasa.gov/hotshots/2000_07_14/1054_c2_l.jpg",
+      "bytes": 213634,
+      "sha256": "dccc2ae8632956856b91cedc89f1e5ff3e0bfd3a0fbf7dce95852d71c69afc01",
+      "purpose": "SOHO/LASCO C2 event context frame."
+    },
+    "lasco-c3.jpg": {
+      "url": "https://soho.nascom.nasa.gov/hotshots/2000_07_14/1142_c3_l.jpg",
+      "bytes": 561479,
+      "sha256": "31421b65849bd37a88fe84e6f60268069328f11b53b98228334bc60a1d676c65",
+      "purpose": "SOHO/LASCO C3 event context frame."
+    }
+  }
+}

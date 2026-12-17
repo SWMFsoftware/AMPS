@@ -1,0 +1,575 @@
+{
+  "scope": "pinned conditional LASCO snapshots, Wind receive spectra and geometry",
+  "files": {
+    "fitted_hci_basis": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/fits.json",
+      "sha256": "a0df13a7a4a4183ee37a909852fb6f3664ec3af598a3b3814510e586629e32e3"
+    },
+    "wind_radio_receipt": {
+      "path": "test_output/srcSEP/bastille-radio-mhd-20261217/final-shared-scale/receipt.json",
+      "sha256": "219fca9a630b9885eca4b997e268d3e5ef8b96d850c61ff936b944f134795bcb"
+    },
+    "wind_spectra": {
+      "path": "test_output/srcSEP/bastille-radio-mhd-20261217/final-shared-scale/wind-waves-coverage.npz",
+      "sha256": "74a409167008eb0e2cc4911eadc3463b9f23ccdeb142ae42990b31f909361d6c"
+    },
+    "earth_ephemeris_vector": {
+      "path": "test_output/srcSEP/bastille-abcd-first-20261217/earth-horizons-geometric.txt",
+      "sha256": "ed2caec011efb92a52474013dec5ce233bfc0de0fd4285f04ef03d4db7651f7a"
+    },
+    "wind_ephemeris_geocentric": {
+      "path": "/data/vtenishe/sep_validation_data/bastille_day/raw/wind-position-context.csv",
+      "sha256": "5ecd5e6d48b26eeb72bc12d9b4dcf0c3113d5ca85f0dad6004ae73fb271143c2"
+    },
+    "wind_ephemeris_metadata": {
+      "path": "/data/vtenishe/sep_validation_data/bastille_day/metadata/WI_H0_MFI@0.json",
+      "sha256": "b8ff4a6a7923ea070e0de129c3b002e1a65f9fc72ec8ccf306105e4e22b2fd6b"
+    },
+    "catalog-t20-w25-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-mdi/surface-2992.545193.csv",
+      "sha256": "602101a264acc38e9c051d6529081824e53d49fd13cbb910c860db367e6dca7f"
+    },
+    "catalog-t20-w25-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-mdi/surface-4438.808429.csv",
+      "sha256": "5ac240386e0a5277c4265f178b3970c6ed7bc7540fe356514f015d117d26d97a"
+    },
+    "catalog-t20-w25-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-mdi/surface-5923.336671.csv",
+      "sha256": "7d328a3eaf3740c82c79b55bd455d101a16a681eba2f65d4384fd695907dad37"
+    },
+    "catalog-t20-w25-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-mdi/trial.event",
+      "sha256": "0b77e25537f688f8dde0bb13eca4a2fc119496c60cac5b2881d97cf735a48217"
+    },
+    "catalog-t20-w25-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-wso/surface-2992.545193.csv",
+      "sha256": "f1171d4794f8f6d55e118be8b4c484106f8199aca332a261465577c045165684"
+    },
+    "catalog-t20-w25-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-wso/surface-4438.808429.csv",
+      "sha256": "677040284df9eecdf5cab122b269c8d2fa993bb75a2d42d15d21a89510b3fff0"
+    },
+    "catalog-t20-w25-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-wso/surface-5923.336671.csv",
+      "sha256": "d6e4114cfbc0e27e4e01507d5a4a4891a492f777ef05ca71a069674d7d084cdc"
+    },
+    "catalog-t20-w25-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w25-wso/trial.event",
+      "sha256": "0338abb84093cce43be715f1ea7dacab726957717a603100b0be0b46702e37c4"
+    },
+    "catalog-t20-w45-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-mdi/surface-2992.545193.csv",
+      "sha256": "ce6da00106cbb0bbbe71921aa63f1ebe6681de1171e31a51291d1a765b9390f3"
+    },
+    "catalog-t20-w45-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-mdi/surface-4438.808429.csv",
+      "sha256": "3cdf8e6c42c9e7b3721e79cf154a38913b75c6d15650e1c1686d668b8ef784a4"
+    },
+    "catalog-t20-w45-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-mdi/surface-5923.336671.csv",
+      "sha256": "4f90e2d7cfb0fd1c92dbbe6db8d50b33607070ed7d48d688c4e944835fb0c53b"
+    },
+    "catalog-t20-w45-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-mdi/trial.event",
+      "sha256": "8f0559b46020873cef18f21375d50c62b2522c5252d5ad993cabfae863101f4a"
+    },
+    "catalog-t20-w45-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-wso/surface-2992.545193.csv",
+      "sha256": "41f6d8784143ab9e3d775bf445a2e6a2b1284125b427920c8263e83d4825f7c0"
+    },
+    "catalog-t20-w45-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-wso/surface-4438.808429.csv",
+      "sha256": "c20fb2356b8b102e0c8858206dfad9ee25636a1f4e999eaf5d463c95f82bdb06"
+    },
+    "catalog-t20-w45-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-wso/surface-5923.336671.csv",
+      "sha256": "7548bf269532d9c881b757356883d73fa3ebbc6d41ebf0ca93551d97faed2ae4"
+    },
+    "catalog-t20-w45-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t20-w45-wso/trial.event",
+      "sha256": "62a8953c227021256f6c58422efbcd26e88895b102f6952bc50e83b94ddb2043"
+    },
+    "catalog-t35-w25-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-mdi/surface-2992.545193.csv",
+      "sha256": "779a8c0c32d01d2347baaff4b5e341e3e014877455e97ac311958334208e34c2"
+    },
+    "catalog-t35-w25-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-mdi/surface-4438.808429.csv",
+      "sha256": "4f7d7739e72de5f17aef50a7578e21e4aff25d5385c728c19f26ab21e1f71309"
+    },
+    "catalog-t35-w25-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-mdi/surface-5923.336671.csv",
+      "sha256": "0f323a5e378d1fbedc82e2b526f224c0aba96e3790b7645f0b7a26f5219069b1"
+    },
+    "catalog-t35-w25-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-mdi/trial.event",
+      "sha256": "ab5c6d43769dd184e56f317cbf47aa09edf3d8c76cc39f1517bc1bc1ea7cd0c4"
+    },
+    "catalog-t35-w25-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-wso/surface-2992.545193.csv",
+      "sha256": "2a705a5040a6d31b2807004139a43709847ec81ad4d6cfe68b5f2d8fc92d37db"
+    },
+    "catalog-t35-w25-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-wso/surface-4438.808429.csv",
+      "sha256": "61977c06206b0d3dc5da06fc0f9cd165ce7f64f67ecf5b026434716762306c26"
+    },
+    "catalog-t35-w25-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-wso/surface-5923.336671.csv",
+      "sha256": "38e0eb6bb23f97eee6fecf1c1be6581cd4683033396ae28714bbde85042e6621"
+    },
+    "catalog-t35-w25-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w25-wso/trial.event",
+      "sha256": "552927800f347a24af49f269e1134e72f13740cfcc327ae15f46266783fa8d19"
+    },
+    "catalog-t35-w45-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-mdi/surface-2992.545193.csv",
+      "sha256": "81d3cda80a89097e8a05af6f55d30df5830aecf1c5fb31bb819b8934bd1f6cb5"
+    },
+    "catalog-t35-w45-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-mdi/surface-4438.808429.csv",
+      "sha256": "06c0ee6a4e75f0a300dca35425b3b0a16fd4901aa755810ab3e68ee45ed6ed8c"
+    },
+    "catalog-t35-w45-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-mdi/surface-5923.336671.csv",
+      "sha256": "c758d4aaa023a1b24ca81f456d5561797c5de863cf4a1443a7d61dc69d3c4d60"
+    },
+    "catalog-t35-w45-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-mdi/trial.event",
+      "sha256": "4b778132b4cb394da2a6c938c15b7604fca79518cc4db8caf94db0d4b5889100"
+    },
+    "catalog-t35-w45-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-wso/surface-2992.545193.csv",
+      "sha256": "44fb117be25bb57c45b53070e10d77587697880ecd163eb45fef2827855357b2"
+    },
+    "catalog-t35-w45-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-wso/surface-4438.808429.csv",
+      "sha256": "de8e38c6ac0f68a0014890d2a017659a19061019261a6071cce0566e7f6330d5"
+    },
+    "catalog-t35-w45-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-wso/surface-5923.336671.csv",
+      "sha256": "293d620f983d0e92880d38f8426cf96271bbc858153859b3688e7b4dbd455eb8"
+    },
+    "catalog-t35-w45-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/catalog-t35-w45-wso/trial.event",
+      "sha256": "ed7dcfea5940fbcbcc54891b018f45df848fee59e608372235ac46f8ece73e7b"
+    },
+    "ridge-p4-w25-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-mdi/surface-2992.545193.csv",
+      "sha256": "69a603cddee7fff363ac0499437265da5e8e268a06c7ba84f15d868b000370db"
+    },
+    "ridge-p4-w25-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-mdi/surface-4438.808429.csv",
+      "sha256": "477d2ecf6daae12f5ea864daeafafeccfb2fbb0270612f44171aaf850fa47c17"
+    },
+    "ridge-p4-w25-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-mdi/surface-5923.336671.csv",
+      "sha256": "f06bc691b38f8f7de7a62455106e9e2f973ecbe9f4019e94725cfee6c51c646b"
+    },
+    "ridge-p4-w25-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-mdi/trial.event",
+      "sha256": "cfa00e4079b0628a87318d507d537a0252ae2f84d26612d69981716f30f81c90"
+    },
+    "ridge-p4-w25-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-wso/surface-2992.545193.csv",
+      "sha256": "a71cd9d3a640a81dd6cf08fb59cc0ea5c92e60213347387db310e2980ad00229"
+    },
+    "ridge-p4-w25-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-wso/surface-4438.808429.csv",
+      "sha256": "087e5d7e081739e61d49f0b665c637f01dfae74f2df55622aa4498562b54db67"
+    },
+    "ridge-p4-w25-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-wso/surface-5923.336671.csv",
+      "sha256": "43ff6e00203672b09856bb2f248e9bab45b7534f94b7151c2f5b8ccfe3a7367a"
+    },
+    "ridge-p4-w25-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w25-wso/trial.event",
+      "sha256": "8ff6b21edb488dcbff70d22a9eaf291e17854d961b9d15c91e310db9fa63e52d"
+    },
+    "ridge-p4-w45-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-mdi/surface-2992.545193.csv",
+      "sha256": "9193f62b98212ba69a778e6b52d08ee8c526249d9b1d44a6afb700fd9fb778f0"
+    },
+    "ridge-p4-w45-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-mdi/surface-4438.808429.csv",
+      "sha256": "bbe2c0d248571116a94dda56a8e6cdd2c223642d5790c1e0e3781952f070a650"
+    },
+    "ridge-p4-w45-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-mdi/surface-5923.336671.csv",
+      "sha256": "8a4ab085d1713d6fff55a3f06c47f940bfc4d0d221ff048291d1b38fb64be381"
+    },
+    "ridge-p4-w45-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-mdi/trial.event",
+      "sha256": "1ccecf5e26fe9e7dcd8226147c76572b27271343773f1fd33ebf42e17691769a"
+    },
+    "ridge-p4-w45-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-wso/surface-2992.545193.csv",
+      "sha256": "7444c059a7f72328e9863c0d102b5703eba31a77b878aef185c845d095d685b9"
+    },
+    "ridge-p4-w45-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-wso/surface-4438.808429.csv",
+      "sha256": "b88f8591651f93c5474d87554d56113713e15f4b9050a2db22f7c3e927838811"
+    },
+    "ridge-p4-w45-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-wso/surface-5923.336671.csv",
+      "sha256": "e534df06d62fe6894c586247d7d4615224d72b79d465b2a130c5faf78610fa92"
+    },
+    "ridge-p4-w45-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p4-w45-wso/trial.event",
+      "sha256": "b080f893e69b8c56c16dd0867213e7c0e46fcb38d8225229a08febb1c69501fe"
+    },
+    "ridge-p8-w25-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-mdi/surface-2992.545193.csv",
+      "sha256": "103452c8c8478df292a814872ada7d468ebdf82b5ea9868bc1e625475c54c8bd"
+    },
+    "ridge-p8-w25-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-mdi/surface-4438.808429.csv",
+      "sha256": "b2640b066bb5e7e9f960d8bf4bd4819aff7d0ba8f6d82cc1b4ec75b71813f7c9"
+    },
+    "ridge-p8-w25-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-mdi/surface-5923.336671.csv",
+      "sha256": "2525a4fc8cebe12f4830900eb63a741cf8da3168691f9f4151956a104ddeaa6d"
+    },
+    "ridge-p8-w25-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-mdi/trial.event",
+      "sha256": "1b9a0dcb33a4dfac83c43a5719a58b6b9bc9821567d63531be59cf5bf9d530c8"
+    },
+    "ridge-p8-w25-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-wso/surface-2992.545193.csv",
+      "sha256": "cacd9351d8a99b320b325bc9ed4ed8e350d6ab25a5a4e2bee1ed37ac0a1bb2a8"
+    },
+    "ridge-p8-w25-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-wso/surface-4438.808429.csv",
+      "sha256": "39c91817de0a7fb8d6970213a3fd08ea43ca12d9f3f96af3d412afd722f7e428"
+    },
+    "ridge-p8-w25-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-wso/surface-5923.336671.csv",
+      "sha256": "1e85ef70e59eb641321c2b2dee63a9e3b39e19efbf2a56d5fce298dd2f8419c9"
+    },
+    "ridge-p8-w25-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w25-wso/trial.event",
+      "sha256": "395948460ff30d0d519ac6b0915b6c8d7c61f6150b5e82b30d6672d8f3b45d10"
+    },
+    "ridge-p8-w45-mdi-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-mdi/surface-2992.545193.csv",
+      "sha256": "b536419fc9eb4a7516045ef1460d50443869cd5a8e962711ebefb876667e7d60"
+    },
+    "ridge-p8-w45-mdi-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-mdi/surface-4438.808429.csv",
+      "sha256": "67918628a44662dd9997824e6cbd654d9c53e0f9655b74d89449fde6277b39c4"
+    },
+    "ridge-p8-w45-mdi-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-mdi/surface-5923.336671.csv",
+      "sha256": "f6cf45efac8e508e39cf6ce9f8a7daaf3430f7aad191396b8ff21be95be1fc35"
+    },
+    "ridge-p8-w45-mdi-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-mdi/trial.event",
+      "sha256": "8d747e1669b7e57a0f738a8621eae78a74e7f89bf852bf9a157acbb8bb56f20b"
+    },
+    "ridge-p8-w45-wso-snapshot-0": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-wso/surface-2992.545193.csv",
+      "sha256": "62aed09eece184e038414f88120bd945ffd247842aed86ea529e84ed29a6ca86"
+    },
+    "ridge-p8-w45-wso-snapshot-1": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-wso/surface-4438.808429.csv",
+      "sha256": "b5016209fc3bbf1a744bd70631a8cd28153973582f92b2b8b55254fc34a056ab"
+    },
+    "ridge-p8-w45-wso-snapshot-2": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-wso/surface-5923.336671.csv",
+      "sha256": "b013ec9fe34eb7f89c7a0d845c16b4cf3c32ba3134b66f9868f574813ffb8985"
+    },
+    "ridge-p8-w45-wso-deck": {
+      "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/ridge-p8-w45-wso/trial.event",
+      "sha256": "d665278ac8644a5faf02e783b6b4c036dfd3ab9e1ebc2a764fd2ebce6d9ed4bb"
+    }
+  },
+  "archived_surfaces": [
+    {
+      "case": "catalog-t20-w25-mdi",
+      "deck": "catalog-t20-w25-mdi-deck",
+      "samples": [
+        {
+          "source": "catalog-t20-w25-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t20-w25-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t20-w25-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "catalog-t20-w25-wso",
+      "deck": "catalog-t20-w25-wso-deck",
+      "samples": [
+        {
+          "source": "catalog-t20-w25-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t20-w25-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t20-w25-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "catalog-t20-w45-mdi",
+      "deck": "catalog-t20-w45-mdi-deck",
+      "samples": [
+        {
+          "source": "catalog-t20-w45-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t20-w45-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t20-w45-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "catalog-t20-w45-wso",
+      "deck": "catalog-t20-w45-wso-deck",
+      "samples": [
+        {
+          "source": "catalog-t20-w45-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t20-w45-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t20-w45-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "catalog-t35-w25-mdi",
+      "deck": "catalog-t35-w25-mdi-deck",
+      "samples": [
+        {
+          "source": "catalog-t35-w25-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t35-w25-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t35-w25-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "catalog-t35-w25-wso",
+      "deck": "catalog-t35-w25-wso-deck",
+      "samples": [
+        {
+          "source": "catalog-t35-w25-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t35-w25-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t35-w25-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "catalog-t35-w45-mdi",
+      "deck": "catalog-t35-w45-mdi-deck",
+      "samples": [
+        {
+          "source": "catalog-t35-w45-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t35-w45-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t35-w45-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "catalog-t35-w45-wso",
+      "deck": "catalog-t35-w45-wso-deck",
+      "samples": [
+        {
+          "source": "catalog-t35-w45-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "catalog-t35-w45-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "catalog-t35-w45-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p4-w25-mdi",
+      "deck": "ridge-p4-w25-mdi-deck",
+      "samples": [
+        {
+          "source": "ridge-p4-w25-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p4-w25-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p4-w25-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p4-w25-wso",
+      "deck": "ridge-p4-w25-wso-deck",
+      "samples": [
+        {
+          "source": "ridge-p4-w25-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p4-w25-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p4-w25-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p4-w45-mdi",
+      "deck": "ridge-p4-w45-mdi-deck",
+      "samples": [
+        {
+          "source": "ridge-p4-w45-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p4-w45-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p4-w45-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p4-w45-wso",
+      "deck": "ridge-p4-w45-wso-deck",
+      "samples": [
+        {
+          "source": "ridge-p4-w45-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p4-w45-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p4-w45-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p8-w25-mdi",
+      "deck": "ridge-p8-w25-mdi-deck",
+      "samples": [
+        {
+          "source": "ridge-p8-w25-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p8-w25-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p8-w25-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p8-w25-wso",
+      "deck": "ridge-p8-w25-wso-deck",
+      "samples": [
+        {
+          "source": "ridge-p8-w25-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p8-w25-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p8-w25-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p8-w45-mdi",
+      "deck": "ridge-p8-w45-mdi-deck",
+      "samples": [
+        {
+          "source": "ridge-p8-w45-mdi-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p8-w45-mdi-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p8-w45-mdi-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    },
+    {
+      "case": "ridge-p8-w45-wso",
+      "deck": "ridge-p8-w45-wso-deck",
+      "samples": [
+        {
+          "source": "ridge-p8-w45-wso-snapshot-0",
+          "epoch_s_from_0955": 2992.545193
+        },
+        {
+          "source": "ridge-p8-w45-wso-snapshot-1",
+          "epoch_s_from_0955": 4438.808429
+        },
+        {
+          "source": "ridge-p8-w45-wso-snapshot-2",
+          "epoch_s_from_0955": 5923.336671
+        }
+      ]
+    }
+  ]
+}

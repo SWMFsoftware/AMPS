@@ -92,6 +92,191 @@ uses ACE, Wind and NEAR to constrain the extended front. It pairs continued
 injection with a no-new-seed run on the same extended shock and sheath to
 measure the 1 AU contribution of protons born after passage.
 
+The [low-corona onset proposal](BASTILLE_CORONAL_ONSET_PROPOSAL.md)
+compares five-minute GOES-8 and GOES-10 measurements with the original
+shock activation and particle histories. It proposes a 09:00 UTC start
+on 14 July, a front reconstructed from coronal data, and focused transport
+for the prompt arrivals. The [diagnostic](bastille_moving_shock/inspect_coronal_onset.py)
+replays both front histories and checks the trial plasma at the early and
+late radio onset times. It flags changes of sampling cell at a rise, a peak
+or the start of a near-peak plateau. It uses archived particle histories
+and injects no particles. Section 8 explains how to extract the diagnostic
+and its results from the review PDF.
+
+## Bastille Day coronal development
+
+The [LASCO reconstruction working paper](BASTILLE_LASCO_RECONSTRUCTION_WORKING_PAPER.md)
+documents the image clocks, front inversion, magnetic backgrounds, particle
+experiment and observed spectra for 14 July 2000. The fitted interval begins
+after the measured high-energy rise. The [continuous shock campaign
+proposal](BASTILLE_CONTINUOUS_SHOCK_CAMPAIGN_PROPOSAL.md) separates the
+early source, continued shock work, new injection, transport and wave feedback
+in prospective controls. Neither document establishes event validation.
+
+The [implementation proposal for streams A–D](BASTILLE_ABCD_IMPLEMENTATION_PROPOSAL_v1.md)
+specifies the shared interfaces, numerical checks and sequence of releases.
+Its [review worksheet](BASTILLE_ABCD_REVIEW_WORKSHEET_v1.csv) separates the
+decision to develop each component from the decision to run a campaign.
+Both are review drafts. The proposed matched-source input is not runnable yet.
+The [development record for streams A–D](BASTILLE_ABCD_DEVELOPMENT.md)
+links the implementation checks, earlier history replays, later C3 rim
+candidates and the limits of the local sheath and matched accelerator.
+The [front and sheath recommendation](BASTILLE_FRONT_AND_SHEATH_RECOMMENDATION.md)
+checks where the late front could still be visible and proposes a joint
+test of the shock trajectory and the plasma carrying the earlier protons.
+The [first front and sheath results](BASTILLE_FRONT_AND_SHEATH_DEVELOPMENT.md)
+compare two optical edge methods and verify the downstream mass inventory
+against analytic and evolved piston solutions.
+The [controlled continuation results](BASTILLE_CONTINUATION_DEVELOPMENT.md)
+verify a common restart for the passive and two active particle histories.
+The [piston shock readback](BASTILLE_CANDIDATE_PISTON.md#shock-state-readback-at-a-common-radius)
+quantifies the sensitivity of the shock states to spatial stencils and
+the time-step bound. The [earlier sheath comparison](BASTILLE_PISTON_PREHISTORY.md)
+measures the consequences of retaining already swept plasma across the
+last fitted C3 position.
+The [independent reconstruction assessment](../../test/event_2000_07_14/INDEPENDENT_RECONSTRUCTION.md)
+documents the public MHD visualization coverage, the parent simulation
+identifier and the constraints available from native Wind/WAVES spectra.
+
+| Stage | Implementation and evidence |
+|---|---|
+| C1 observational inputs | The versioned coronal supplement retains original source bytes, timing conventions, and input coverage. Its preparation receipt distinguishes source assets from quantities that still require calibration or reconstruction. [Event preparation](../../test/event_2000_07_14/README.md) |
+| C2 coronal background | The native probe checks the WSO–Wind PFSS candidate and an analytic control for fast-shock and plasma-frequency support. The imaging packet pins calibrated LASCO total brightness and pre-eruption polarimetry. Physical admission still requires an independent coronal density inversion and radio-source localization. [C2 replay](../../test/event_2000_07_14/README.md#c2-conditional-coronal-background) |
+| C3 finite front | The provider accepts a prescribed HCI finite cap with tabulated apex motion over the PFSS–Parker background. Tests use the production normal-speed, plasma-frame jump and material-line intersection paths. The LASCO projection screen records the geometric ambiguity of the three catalog edge picks. [Projection replay](../../test/event_2000_07_14/README.md#c3-lasco-projection-screen) |
+| C4 field-line transport | The smooth Parker operator uses the same immutable material background for tracing, face motion, diffusion, and tube volume. It crosses the PFSS–Parker join and records escape, precipitation, and momentum work at material or fixed-radius ends. Tests use a conditional open tube and manufactured conservation cases. |
+| C7 spacecraft sampling | The radial Bastille pilot integrates reconstructed intensity over five-minute windows. It splits quadrature at moving faces and shock passage, and records the covered time and fluence on each side. Exterior mesh counts 56, 113, and 227 change the faces traversed by the observer. The historical one-cell sampler remains available for comparison. |
+
+The C4 adapter consumes a qualified smooth interval and positive parallel
+diffusion coefficients. Fixed-radius histories can specify a
+`FixedCoronalRezone` reference mesh and a bound on chord-volume changes.
+The adapter remaps each momentum bin before a material face can reach
+a cap. The repeated-remap test covers 180 seconds and replays a checkpoint
+in a fresh four-rank process. This checks the accepted mesh and densities
+through restart. The event's moving shock and sheath require the
+reconstructed background and the active shock stages.
+
+Run the registered checks from the AMPS root.
+
+```sh
+out=$(mktemp -d "$PWD/test_output/srcSEP/bastille-coronal.XXXXXXXX")
+MAKEFLAGS=-j4 /usr/bin/python3 -B tools/sep_test_orchestrator.py --app srcsep \
+    --output-dir "$out" --only bastille-coronal-inputs --only bastille-coronal-transport \
+    --only bastille-coronal-background --only bastille-spacecraft-observer \
+    --only bastille-observer-comparison --only bastille-finite-cap \
+    --only bastille-front-projection --only bastille-lasco-continuation \
+    --only bastille-finite-age-return
+```
+
+The C7 solver reads `observer.txt` from the pilot event directory. Put
+`c7-v1 113` on its single line to select the 113-cell exterior grid. Use the
+historical radial pre-passage deck with a stop strictly before the 1 AU jump.
+Use `c7-v2 56` in the historical radial continuation to record passage.
+The v2 sampler reconstructs one-sided profiles with a shared diffusive trace
+at the shock and preserves the number represented by the central cell.
+The solver writes `observer-exposures.csv` with elapsed endpoints relative to
+14 July 2000 10:45:48 UTC, covered seconds, and differential intensity per MeV
+averaged over the covered part of each exposure. Supported empty intervals
+contribute zero event excess. Coverage before the front input begins is absent.
+V2 writes two additional durations and two fluences per energy bin. The
+durations sum to the covered seconds. The fluences sum to the integrated
+model intensity per cm² sr MeV.
+
+The comparison command folds the covered model spectra into nominal EPS
+differential bands and integral thresholds and reads the original GOES-8 and
+GOES-10 tags separately. Supply the model hash and the pin for the admitted
+NOAA manifest. The default reports the observed tags and model exposure means
+in separate CSVs. Pairing requires complete identical intervals. The ideal
+energy-band fold and virtual observer support descriptive comparisons.
+Spacecraft directional response and coronal event validation remain open.
+
+For the pinned GOES-8 and GOES-10 July 2000 products, the native five-minute
+tag marks the start of the nominal exposure. The audit compares uncorrected
+P3 and P7 against five successive one-minute averages at offsets from −5
+to +5 minutes. It checks the eruption rise and the following day's passage
+window separately. In all eight checks, zero offset had the smallest median
+absolute log ratio. The next smallest was at least five times larger.
+A shared nominal window still leaves sub-exposure weights and instrument
+response unresolved. [NOAA averaging guide](https://prod-01-alb-www-swpc.woc.noaa.gov/sites/default/files/images/u2/Usr_guide.pdf#page=12)
+
+```sh
+d=srcSEP/validation/physics/bastille_moving_shock
+run=$(mktemp -d "$PWD/test_output/srcSEP/bastille-c7.XXXXXXXX")
+MAKEFLAGS=-j4 /usr/bin/python3 -B "$d/check_observer.py" "$run/pilot" --early
+spectrum="$run/pilot/exterior-227/observer-exposures.csv"
+spectrum_sha256=$(/usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["observer_exposures_sha256"])' \
+    "$run/pilot/exterior-227/observer-receipt.json")
+manifest="$PWD/test_output/srcSEP/bastille-48h.dkZytiN0/observations/admitted/SHA256SUMS"
+manifest_sha256=4b7f1a74dffbaa66318b5af675cd53b3533dcdbfcb5203dba3ac96219925d2a3
+/usr/bin/python3 -B "$d/compare_observer_exposures.py" "$spectrum" "$run/goes" \
+    --spectrum-sha256 "$spectrum_sha256" --observations "$manifest" "$manifest_sha256"
+```
+
+To pair these July 2000 products, supply `--timing-assets "$timing"` to
+the comparison command. The comparison reruns the audit on the exact archive
+bytes before using the start convention. Create the timing asset directory
+with the following bounded downloads.
+
+```sh
+timing=$(mktemp -d "$PWD/test_output/srcSEP/goes-timing.XXXXXXXX")
+noaa=https://www.ncei.noaa.gov/data/goes-space-environment-monitor/access/avg/2000/07
+for sat in 08 10; do
+    url="$noaa/goes$sat/csv/g${sat}_eps_1m_20000701_20000731.csv"
+    curl -fsSL --range 0-65535 --max-filesize 150000 "$url" -o "$timing/first-$sat.csv"
+    curl -fsSL --range 2350000-2799999 --max-filesize 500000 "$url" -o "$timing/event-$sat.csv"
+done
+/usr/bin/python3 -B "$d/audit_goes_eps_timing.py" "$timing" "$manifest" "$manifest_sha256" \
+    > "$timing/timing-receipt.json"
+```
+
+### Bastille Day curved detector and archive exposure inventory
+
+The read-only curved observer accepts corresponding material faces and a
+spacecraft trajectory in HCI metres over one prescribed interval. It uses
+the outward radial intersection of the spacecraft radius with the traced
+polyline and bounds its separation from the instrument over each panel.
+Two crossings of the same face inside a step are possible. The observer
+solves the quadratic crossing condition, splits the time integration
+at both roots and keeps the fluence and covered duration on each side
+of a physical barrier. Missing support produces partial coverage.
+
+The sampler also supports the midpoint trace of a diffusive shock cell.
+The [moving curved-tube continuation](BASTILLE_CURVED_CONTINUATION.md)
+tests that trace with an analytic passage, shared solver checkpoints,
+and a controlled count response.
+
+The reconstruction preserves the mean per cell using constant area within
+each chord. The faces and instrument move affinely over a supplied interval.
+A caller supplies independently admitted geometry and splits at ephemeris,
+ownership, rezone and instrument changes. Interpolation of the curve, metric
+and time-dependent spectral state still needs convergence tests on the
+event history. The existing radial pilot and its output schema are retained.
+
+The exposure inventory uses only the archive and timing inputs. It records
+the corrected GOES EPS channels, the native HEPAD tags and the hourly
+ACE SIS integral channels. The optional pinned NOAA ranges admit nominal
+EPS start times. HEPAD exposure edges remain unresolved and the ACE 15 July
+17:00–18:00 UTC fill remains explicit. SOHO HSTOF and Wind 3DP are listed
+with the source and the response or exposure dependencies. Every row
+requiring an absolute detector prediction remains SKIP pending live time,
+response and modeled spacecraft connectivity. The variable-response
+reference integrates only declared live intervals and requires simultaneous
+coverage of the directional intensity and effective area.
+
+```sh
+d=srcSEP/validation/physics/bastille_moving_shock
+work=$(mktemp -d "$PWD/test_output/srcSEP/bastille-observer-inventory.XXXXXXXX")
+/usr/bin/python3 -B "$d/observation_inventory.py" "$work/inventory" --timing-assets "$timing"
+/usr/bin/python3 -B tools/sep_test_orchestrator.py --app srcsep \
+    --output-dir "$work/verification" --only bastille-observer-comparison \
+    --only bastille-spacecraft-observer
+```
+
+The inventory is also usable without the NOAA ranges. In that mode EPS
+times are retained as tags without derived exposure endpoints. The
+registered fixtures exercise a translating bent line on non-nested meshes,
+two crossings of one barrier inside a step, off-tube refusal, real zero
+intensity, inventory gaps and changes of acceptance inside a live exposure.
+
 ## Measured-tube Solar Orbiter foreshock case
 
 The [qualification fixture](solar_orbiter_20220831_qualification_fixture.json)

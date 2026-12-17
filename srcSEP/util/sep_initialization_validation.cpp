@@ -337,8 +337,83 @@ SEP::Testing::Result RunINIT01() {
   missingSwcme.erase(missingSwcme.find(swcmeRequired), swcmeRequired.size());
   if (SEP::Initialization::ParseText(missingSwcme, &configuration).ok())
     return Fail("parser accepted an incomplete SWCME model setting");
+
+  // The matched source consumes physical seeds and has no legacy spectrum.
+  // A complete deck must resolve this record without inventing or forwarding
+  // an injection efficiency to the legacy SWCME source.
+  const std::string matched = base.substr(0, base.find("#begin source: shock")) +
+      "#begin source: shock\n"
+      "  enabled = true\n"
+      "  samples_per_step = 1024\n"
+      "  accelerator = Matched-Tube\n"
+      "  seed_fraction = 1e-6\n"
+      "  seed_kinetic_energy_j = 1.602176634e-14\n"
+      "  returning_particles = pass\n" +
+      base.substr(base.find("#end source"));
+  SEP::Initialization::Configuration matchedConfiguration;
+  const auto matchedStatus = SEP::Initialization::ParseText(matched, &matchedConfiguration);
+  if (!matchedStatus.ok())
+    return Fail("typed matched seed record did not parse: " + matchedStatus.message);
+  for (const auto& assignment : matchedConfiguration.swcmeAssignments)
+    if (assignment.key.find("source.") == 0)
+      return Fail("matched seed input leaked into the legacy source layer");
+  using namespace SEP::ReducedParticles;
+  const auto& source = matchedConfiguration.shockSource;
+  if (source.accelerator != Accelerator::MatchedTube ||
+      source.returnPolicy != ReturnPolicy::Pass ||
+      source.seedFraction != 1e-6 || source.seedKineticEnergyJ != 1.602176634e-14 ||
+      !source.seedFractionOrigin.Specified() || source.seedFractionOrigin.file.empty() ||
+      matchedConfiguration.sourceNetFraction != 0)
+    return Fail("matched seed input lost value, units, or source location");
+  const auto admission = SEP::Initialization::RequireNativeShockSource(source);
+  if (admission.code != SEP::Transport::StatusCode::UnsupportedConfiguration)
+    return Fail("parsed matched-tube contract was treated as qualified native transport");
+  SEP::Initialization::Configuration another;
+  if (!SEP::Initialization::ParseText(
+          Edited(matched, "seed_fraction = 1e-6", "seed_fraction = 2e-6"), &another).ok() ||
+      SEP::Initialization::Fingerprint(another) ==
+          SEP::Initialization::Fingerprint(matchedConfiguration))
+    return Fail("two different seed inputs shared the same startup fingerprint");
+  const std::string explicitLegacy = Edited(base, "#begin source: shock",
+      "#begin source: shock\n  accelerator = legacy-net\n  returning_particles = delete");
+  SEP::Initialization::Configuration absorbing;
+  if (!SEP::Initialization::ParseText(explicitLegacy, &absorbing).ok() ||
+      !SEP::Initialization::ParseText(
+          Edited(explicitLegacy, "returning_particles = delete",
+              "returning_particles = Absorb"), &another).ok() ||
+      SEP::Initialization::Fingerprint(absorbing) !=
+          SEP::Initialization::Fingerprint(another) ||
+      absorbing.sourceNetFraction != 3.4e-4)
+    return Fail("legacy absorb/delete alias changed the source normalization");
+
+  // These controls protect against silent compatibility fallbacks. A number
+  // of zero is still an explicit setting and cannot cross the source boundary.
+  for (const auto& rejected : {
+       Edited(matched, "  seed_fraction = 1e-6\n", ""),
+       Edited(matched, "seed_fraction = 1e-6", "seed_fraction = 1.1"),
+       Edited(matched, "returning_particles = pass", "returning_particles = absorb"),
+       Edited(matched, "#end source", "  injection_efficiency = 0\n#end source"),
+       Edited(matched, "#end source", "  release_distance_m = 0\n#end source"),
+       Edited(matched, "#end source", "  seed_fraction = 0\n#end source"),
+       Edited(base, "#end source", "  seed_fraction = 0\n#end source"),
+       Edited(base, "#end source", "  returning_particles = transparent\n#end source")}) {
+    if (rejected.empty() || SEP::Initialization::ParseText(rejected, &another).ok())
+      return Fail("inconsistent matched/legacy source ownership was accepted");
+  }
+  SourceAssertions cli;
+  cli.hasAccelerator = cli.hasReturnPolicy = cli.hasNormalization = true;
+  cli.accelerator = Accelerator::MatchedTube;
+  cli.returnPolicy = ReturnPolicy::Pass;
+  cli.normalization = Normalization::SeedInput;
+  if (!SEP::Initialization::ConfirmShockSource(source, cli).ok() ||
+      SEP::Initialization::ConfirmShockSource(absorbing.shockSource, cli).ok() ||
+      SEP::Initialization::ConfirmShockSource({}, cli).ok())
+    return Fail("command line either failed to confirm or overrode deck source ownership");
+  cli.returnPolicy = ReturnPolicy::Delete;
+  if (SEP::Initialization::ConfirmShockSource(source, cli).ok())
+    return Fail("command line overrode the matched return policy");
   return Pass("complete schema-6 input parses; retired, unsupported, "
-              "duplicated, missing and unknown settings fail closed");
+              "duplicated, missing and unknown settings fail closed; seed ownership remains separate");
 }
 
 SEP::Testing::Result RunINIT02() {

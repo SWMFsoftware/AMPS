@@ -180,6 +180,7 @@ MAINLIBOBJ += util/sep_background_derivative_validation.o
 MAINLIBOBJ += util/sep_analytic_radial_native_validation.o
 MAINLIBOBJ += util/sep_analytic_radial_background.o util/sep_analytic_radial_validation.o
 MAINLIBOBJ += reduced_shock_geometry.o util/sep_reduced_geometry.o
+MAINLIBOBJ += util/sep_coronal_transport.o util/sep_material_sheath.o
 MAINLIBOBJ += reduced_shock_particles.o util/sep_reduced_source.o util/sep_absorbing_bridge.o
 MAINLIBOBJ += reduced_shock_boundary.o
 MAINLIBOBJ += util/sep_host_step_native_validation.o
@@ -362,6 +363,12 @@ util/sep_stage13_validation.o: util/sep_stage13_validation.cpp
 # Link the same production front and upstream headers used by the reduced
 # provider. The test itself uses no MPI/PIC types or compiled model clock.
 util/sep_cme_shock_evolution.o: util/sep_cme_shock_evolution.cpp
+	$(CXX) $(SWCME_CONSUMER_CXXFLAGS) -c -o $@ $<
+
+util/sep_coronal_transport.o: util/sep_coronal_transport.cpp
+	$(CXX) $(SWCME_CONSUMER_CXXFLAGS) -c -o $@ $<
+
+util/sep_material_sheath.o: util/sep_material_sheath.cpp
 	$(CXX) $(SWCME_CONSUMER_CXXFLAGS) -c -o $@ $<
 
 # The linked bridge test owns no MPI/PIC state. Compile with the same private

@@ -1562,6 +1562,11 @@ geometry key; a 3-D SWCME rotation rate different from SWCME1D; the retired
 `particle_mover` key (`unknown configuration key`); and an incomplete
 turbulence block (missing `spectral_bins`). The SWCME1D rotation rate
 written as the 3-D key must be accepted with an identical fingerprint, and
+the matched-tube source controls verify that explicit seed settings stay out
+of the legacy source layer. They also check alias identity, CLI confirmation
+and native admission refusal. The native CLI wrapper's PCLISC01–03 cases
+execute the refusal and configuration conflict through the AMPS executable.
+Additional tests require that
 missing fields, unknown blocks, the retired INI syntax, and an incomplete
 SWCME model setting are rejected.  `INIT02` checks requested Parker point
 count, configured arc length, the surface resolution identity, and the tube
@@ -3951,6 +3956,66 @@ byte. The event reader checks archive provenance and coverage
 separately. See the [Bastille implementation record](../validation/physics/BASTILLE_MATCHED_SHOCK_IMPLEMENTATION.md#moving-shock-geometry-and-remaining-transport-work)
 for the verification commands and their scope.
 
+The Bastille long routine checks input integrity and timing with
+`bastille-coronal-inputs` and `bastille-coronal-background`.
+`bastille-coronal-pb-profile` checks the finite-disk Thomson response and
+the recovery of a radial density profile from calibrated pB. The
+`bastille-finite-cap` and `bastille-front-projection` steps verify prescribed
+cap motion, local jump and tube intersections, and the LASCO projection
+operator. The `bastille-coronal-transport`, `bastille-spacecraft-observer`,
+and `bastille-observer-comparison` steps cover smooth coronal transport,
+moving-face and shock-passage exposure integration, and the GOES timing
+audit. Each reader requires the complete case inventory. The coronal
+shock and SEP event qualification require separate evidence.
+[Bastille development commands](../validation/physics/README.md#bastille-day-coronal-development)
+
+`bastille-finite-cap` also verifies a prefix-preserving Hermite continuation
+with a closed-form suffix. `bastille-lasco-continuation` checks the pinned
+C3 sequence, native calibration, clock, roll and common coverage offline.
+The LASCO reduction and pB fixtures use system Python with NumPy and SciPy.
+`bastille-lasco-rim-screen` checks finite-distance projection, reference
+sensitivity and chronological ordering. The coronal transport suite also
+checks anisotropic sheath deformation, a passive checkpoint rejection and
+retry on multiple ranks, and the curved observer on the accepted material
+mesh. `bastille-source-deck` requires INIT01–INIT03 for the shared input
+contract. The linked production CLI sweep also requires PCLISC01–PCLISC03
+for the matched accelerator guard and deck ownership.
+`bastille-lasco-full-circle` checks periodic angular coverage and shifted
+projections. `bastille-c3-independent-edges` checks the separate Gaussian
+derivative method, including an analytic double rim and missing coverage.
+`bastille-lasco-thomson` checks finite-disk brightness against the uniform
+disk solution, a cap shell integral and the fit on training sectors.
+`bastille-sheath-inventory` scores the differential mass ledger on an
+oblique analytic tube and an evolved planar piston.
+`bastille-candidate-piston` runs the reduced radial solver on both contact
+assumptions and preserves unsupported compression samples in its ledger.
+`bastille-piston-shock-readback` tests same-radius one-sided state
+reconstruction and local jump residuals with an analytic gas shock and
+profiles from the linked spherical piston solver.
+`bastille-piston-prehistory` compares continuously evolved material at the
+join with an ambient initialization control at the same boundary.
+`bastille-particle-branches` verifies a shared checkpoint, partial exposures,
+closed number and energy ledgers, and cohort superposition at 30- and
+15-second steps in a controlled tube.
+`bastille-curved-particle-branches` exercises the branch protocol with
+curved moving volumes and spacecraft sampling through a shock passage.
+`bastille-radio-ips` verifies repeated Wind/WAVES sample handling and native
+Nagoya scintillation fill values on offline reader fixtures.
+`bastille-radio-density` checks the plasma-frequency formula, receiver clock
+conversion, frequency coverage and separate treatment of the second burst.
+`bastille-independent-reconstruction` checks offline catalogue pairing,
+archive extent and clock accounting, and native radio time and density bounds.
+`bastille-finite-age-return` scores constant-coefficient first-hit probabilities
+against the finite-time analytic law. The observer comparison step checks
+energy coverage and count folding over energy, pitch and live time.
+[Stream A–D commands and scope](../validation/physics/BASTILLE_ABCD_DEVELOPMENT.md)
+
+The observer tests include a translating bent tube, non-nested faces and
+a spacecraft radius that crosses the same physical barrier twice inside
+a step. The comparison fixtures also check unqualified time tags, archive
+fills and response changes during a live exposure.
+[Bastille detector test commands](../validation/physics/README.md#bastille-day-curved-detector-and-archive-exposure-inventory)
+
 ## Standalone core integration, stages 0–4
 
 `test-standalone-integration-unit` is a prerequisite of `test` and
@@ -3987,6 +4052,13 @@ registry names are `CORE-SEP-STANDALONE-INTEGRATION-001` and
 `standalone-core-integration` and `standalone-core-native`, with readers that
 require the complete stable ID list. A missing/partial child report cannot
 become PASS. Optional capability SKIPs are never native qualification.
+
+SINT20 checks the original net proton rate and the matched supply kernel
+against a constant upstream shock patch with an independent relativistic
+speed reference. It also checks the incident-energy screen, interval
+ownership and rollback by evaluating accepted and rejected candidates from
+the same immutable ledger. The reference patch is manufactured for software
+verification.
 
 The bounded evidence and known full-volume prerequisite timeout are recorded
 in [STANDALONE_INTEGRATION_STATUS.md](../validation/STANDALONE_INTEGRATION_STATUS.md).

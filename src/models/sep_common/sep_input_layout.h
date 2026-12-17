@@ -381,6 +381,11 @@ constexpr KeyRule kKeys[] = {
     {"source.shock", "minimum_energy_j", kBoth},
     {"source.shock", "maximum_energy_j", kBoth},
     {"source.shock", "injection_efficiency", kBoth},
+    // The field-line accelerator consumes swept-proton seeds. Keep these
+    // operands distinct from the legacy release fraction in both applications.
+    {"source.shock", "accelerator", kSrcSep},
+    {"source.shock", "seed_fraction", kSrcSep},
+    {"source.shock", "seed_kinetic_energy_j", kSrcSep},
     {"source.shock", "spectrum_reference_energy_j", kBoth},
     {"source.shock", "spectrum_particle_mass_kg", kBoth},
     {"source.shock", "spectrum_charge_number", kBoth},
@@ -414,7 +419,9 @@ constexpr KeyRule kKeys[] = {
     //                        absorb (a particle crossing into the downstream
     //                        side of an accepted front is removed).
     {"source.shock", "placement", kSrcSep3d},
-    {"source.shock", "returning_particles", kSrcSep3d},
+    // Field-line mode canonicalizes delete to absorb; each application's
+    // parser still validates which policy is applicable to its selected model.
+    {"source.shock", "returning_particles", kBoth},
     {"source.shock", "maximum_events_per_species_per_step", kSrcSep3d},
     // Explicit particle-source model (srcSEP3D): reduced-shock-front is the
     // only model; swcme is rejected as not ready (user decision 2026-10-12).

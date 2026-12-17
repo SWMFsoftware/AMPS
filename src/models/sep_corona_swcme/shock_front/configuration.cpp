@@ -206,7 +206,12 @@ const char* Name(GeometryModel value) noexcept {
       "finite-sse-fixed-width";
 }
 const char* Name(Phase value) noexcept {
-  return value==Phase::CoronalHistory?"coronal-history":"swcme-outer";
+  switch(value) {
+    case Phase::CoronalHistory:return "coronal-history";
+    case Phase::SwcmeOuter:return "swcme-outer";
+    case Phase::BeforeFirstSurface:return "before-first-surface";
+  }
+  return "unknown-phase";
 }
 const char* Name(FrontStatus value) noexcept {
   switch(value) {
@@ -235,14 +240,73 @@ const char* Name(HtDiagnosticStatus value) noexcept {
 
 namespace {
 
+// Build a second Hermite table from explicitly supplied later knots. Times
+// use the prefix clock, radii are heliocentric SI metres, and its first
+// derivative [m/s] belongs to the prefix. Never recompute the prefix PCHIP.
+Core::Status ResolveContinuation(const std::map<std::string,std::string>& v,
+    Configuration& out) {
+  constexpr const char* timeKey="history.continuation_times_s";
+  constexpr const char* radiusKey="history.continuation_radii_m";
+  const auto fail=[](const char* message) {
+    return Core::Status::Failure(Core::StatusCode::InvalidConfiguration,message);
+  };
+  if(!v.count(timeKey)&&!v.count(radiusKey))return Core::Status::Success();
+  if(!v.count(timeKey)||!v.count(radiusKey))
+    return fail("v1.4 requires paired continuation time and radius lists");
+  const auto times=List(v,timeKey),radii=List(v,radiusKey);
+  if(!times.ok())return times.status;
+  if(!radii.ok())return radii.status;
+  if(times.value.size()!=radii.value.size())
+    return fail("v1.4 requires equally sized continuation time and radius lists");
+  auto& t=out.continuationTimesS;
+  auto& r=out.continuationRadiiM;
+  t={out.knotTimesS.back()};
+  r={out.knotRadiiM.back()};
+  const double endS=out.ambient.support.endS;
+  if(!(t.front()<endS)||times.value.back()<endS)
+    return fail("v1.4 continuation must start at the prefix join and bracket run.end_s");
+  for(std::size_t i=0;i<times.value.size();++i) {
+    if(!(times.value[i]>t.back())||!(radii.value[i]>r.back()))
+      return fail("v1.4 continuation requires strictly later times and increasing apex radii");
+    if(!(radii.value[i]<=out.ambient.support.coverageRadiusM))
+      return fail("v1.4 continuation apex exceeds the ambient domain");
+    t.push_back(times.value[i]);
+    r.push_back(radii.value[i]);
+  }
+  auto& slope=out.continuationSlopesMPerS;
+  slope=swcme::kinematics::pchip_slopes(t,r);
+  slope.front()=out.knotSlopesMPerS.back();
+  for(std::size_t i=0;i+1<t.size();++i) {
+    // The derivative of a Hermite radius is a quadratic Bezier speed
+    // with controls (a,b,c) in m/s. Audit the entire segment: positive
+    // endpoint speeds do not preclude a retreat after a steep join.
+    const double dt=t[i+1]-t[i];
+    const double a=slope[i], c=slope[i+1], b=3*((r[i+1]-r[i])/dt)-a-c;
+    const double curvature=(a-b)+(c-b);
+    if(!std::isfinite(a)||!std::isfinite(b)||!std::isfinite(c)||
+        !std::isfinite(dt)||!std::isfinite(curvature)||
+        !std::isfinite(2*(b-a)/dt)||!std::isfinite(2*(c-b)/dt)||a<0||c<0)
+      return fail("v1.4 continuation has invalid endpoint kinematics");
+    if(b<a&&b<c) {
+      const double z=(a-b)/curvature;
+      const double w=1-z;
+      const double minimum=w*(w*a+z*b)+z*(w*b+z*c);
+      if(!std::isfinite(minimum)||minimum<0)
+        return fail("v1.4 continuation has negative interior speed; refit the common history");
+    }
+  }
+  return Core::Status::Success();
+}
+
 // Schema v1.3: a closed Sun-centred front through observed height-time knots
 // over the canonical PFSS/Parker ambient whose wind is the isothermal Parker
 // transonic solution fitted to U(r_ref) and whose magnetogram amplitude is
 // fixed by one |B| measurement.  The key set is closed exactly as in v1.1/v1.2.
-Core::Result<std::shared_ptr<const Configuration>> ResolveHeliocentricSphere(
-    const std::map<std::string,std::string>& v,const AssetReader& reader) {
+Core::Result<std::shared_ptr<const Configuration>> ResolveTabulatedFront(
+    const std::map<std::string,std::string>& v,const AssetReader& reader,
+    bool finiteCap) {
   using Return=Core::Result<std::shared_ptr<const Configuration>>;
-  const std::set<std::string> required={
+  std::set<std::string> required={
     "schema","profile","run.reference_epoch","run.time_scale",
     "run.coordinate_frame","run.start_s","run.end_s","run.background_dt_s",
     "run.particle_mode","domain.solar_radius_m",
@@ -269,7 +333,13 @@ Core::Result<std::shared_ptr<const Configuration>> ResolveHeliocentricSphere(
     "endpoint.apex_radius_m","endpoint.observer_position_hci_m",
     "endpoint.require_fast_shock_at_observer",
     "assets.harmonics_file","assets.harmonics_sha256"};
-  for(const auto& item:v)if(!required.count(item.first))return Return::Failure(
+  if(finiteCap) {
+    required.insert("geometry.direction_hci");
+    required.insert("geometry.half_width_rad");
+  }
+  for(const auto& item:v)if(!required.count(item.first)&&
+      !(finiteCap&&(item.first=="history.continuation_times_s"||
+                    item.first=="history.continuation_radii_m")))return Return::Failure(
       Core::StatusCode::InvalidConfiguration,
       "unknown shock-front event key '"+item.first+"'");
   for(const auto& key:required)if(!v.count(key))return Return::Failure(
@@ -321,6 +391,12 @@ Core::Result<std::shared_ptr<const Configuration>> ResolveHeliocentricSphere(
   SF_NUMBER("plasma.alpha_to_proton_number_ratio",out->ambient.composition.alphaToProtonNumberRatio);
   {const auto x=Boolean(v,"plasma.include_electron_mass");if(!x.ok())return Return::Failure(x.status.code,x.status.message);out->ambient.composition.includeElectronMass=x.value;}
   SF_NUMBER("geometry.physical_inner_radius_m",out->physicalInnerRadiusM);
+  if(finiteCap) {
+    const auto direction=Vector(v,"geometry.direction_hci");
+    if(!direction.ok())return Return::Failure(direction.status.code,direction.status.message);
+    out->direction=direction.value;
+    SF_NUMBER("geometry.half_width_rad",out->halfWidthRad);
+  }
   {const auto x=List(v,"history.knot_times_s");if(!x.ok())return Return::Failure(x.status.code,x.status.message);out->knotTimesS=x.value;}
   {const auto x=List(v,"history.knot_radii_m");if(!x.ok())return Return::Failure(x.status.code,x.status.message);out->knotRadiiM=x.value;}
   SF_INTEGER("numerics.polar_cells",out->polarCells);
@@ -339,11 +415,11 @@ Core::Result<std::shared_ptr<const Configuration>> ResolveHeliocentricSphere(
   const auto geometry=Text(v,"geometry.model");const auto history=Text(v,"history.model");
   const auto criticality=Text(v,"diagnostics.criticality_model");
   const auto policy=Text(v,"history.validity_policy");
-  if(!geometry.ok()||geometry.value!="heliocentric-sphere"||!history.ok()||
+  if(!geometry.ok()||geometry.value!=(finiteCap?"finite-sse-fixed-width":"heliocentric-sphere")||!history.ok()||
       history.value!="data-driven-pchip"||!criticality.ok()||criticality.value!="none")
     return Return::Failure(Core::StatusCode::UnsupportedCapability,
-        "v1.3 requires heliocentric-sphere, data-driven-pchip and criticality_model=none");
-  out->geometryModel=GeometryModel::HeliocentricSphere;
+        out->schema+" requires its declared geometry, data-driven-pchip and criticality_model=none");
+  out->geometryModel=finiteCap?GeometryModel::FiniteSseFixedWidth:GeometryModel::HeliocentricSphere;
   out->historyModel=HistoryModel::DataDrivenPchip;
   if(!policy.ok()||(policy.value!="report-only"&&
       policy.value!="require-declared-shock-coverage"))return Return::Failure(
@@ -351,25 +427,37 @@ Core::Result<std::shared_ptr<const Configuration>> ResolveHeliocentricSphere(
   out->validityPolicy=policy.value=="report-only"?TrajectoryValidityPolicy::ReportOnly:
       TrajectoryValidityPolicy::RequireDeclaredShockCoverage;
 
-  // Observed height-time knots: strictly increasing in both time and radius
-  // (an outward front), covering the whole declared run without extrapolation.
+  // A tabulated front advances over the saved SI knots. The v1.4 cap permits
+  // ambient queries before the first surface; it has no pre-activation front.
   const auto& t=out->knotTimesS;const auto& r=out->knotRadiiM;
   bool knots=t.size()>=2&&t.size()==r.size();
   for(std::size_t i=1;knots&&i<t.size();++i)knots=t[i]>t[i-1]&&r[i]>r[i-1];
-  if(!knots||t.front()!=out->ambient.support.startS||
-      t.back()<out->ambient.support.endS||!(r.front()>0))
+  const bool hasContinuation=finiteCap&&(v.count("history.continuation_times_s")||
+                                        v.count("history.continuation_radii_m"));
+  if(!knots||t.front()<out->ambient.support.startS||
+      (!finiteCap&&t.front()!=out->ambient.support.startS)||
+      t.front()>=out->ambient.support.endS||
+      (!hasContinuation&&t.back()<out->ambient.support.endS)||!(r.front()>0))
     return Return::Failure(Core::StatusCode::InvalidConfiguration,
-        "v1.3 knots must be strictly increasing, start at run.start_s and cover run.end_s");
+        out->schema+" knots must be strictly increasing and bracket the active interval ending at run.end_s");
   out->knotSlopesMPerS=swcme::kinematics::pchip_slopes(t,r);
   for(double slope:out->knotSlopesMPerS)if(!std::isfinite(slope)||slope<0)
     return Return::Failure(Core::StatusCode::InvalidConfiguration,
-        "v1.3 knots produce a non-monotone PCHIP front");
+        out->schema+" knots produce a non-monotone PCHIP front");
+
+  if(hasContinuation) {
+    const auto status=ResolveContinuation(v,*out);
+    if(!status.ok())return Return::Failure(status.code,status.message);
+  }
 
   const double observerNorm=CoronalCME::Norm(out->observerPositionM);
   if(!std::isfinite(observerNorm)||!(observerNorm>0))return Return::Failure(
-      Core::StatusCode::InvalidConfiguration,"v1.3 observer position must be finite and nonzero");
-  out->direction=out->observerPositionM/observerNorm;
-  out->halfWidthRad=3.14159265358979323846;
+      Core::StatusCode::InvalidConfiguration,out->schema+" observer position must be finite and nonzero");
+  constexpr double pi=3.14159265358979323846;
+  if(!finiteCap) {
+    out->direction=out->observerPositionM/observerNorm;
+    out->halfWidthRad=pi;
+  }
   out->initialApexRadiusM=r.front();out->initialApexSpeedMPerS=out->knotSlopesMPerS.front();
   out->finalPulseSpeedMPerS=out->knotSlopesMPerS.back();out->handoffApexRadiusM=r.back();
 
@@ -384,19 +472,25 @@ Core::Result<std::shared_ptr<const Configuration>> ResolveHeliocentricSphere(
   a.harmonics=harmonics.value;
   out->ambient.coordinateFrame=out->coordinateFrame;
 
-  const bool valid=out->profile=="heliocentric-sphere-pfss-parker-pchip-v1"&&
+  const bool valid=out->profile==(finiteCap?"finite-sse-pfss-parker-pchip-v1":
+      "heliocentric-sphere-pfss-parker-pchip-v1")&&
       StrictUtcEpoch(out->referenceEpoch)&&
       out->timeScale=="UTC-resolved-to-elapsed-SI-seconds"&&
       out->coordinateFrame=="HCI"&&out->particleMode=="disabled"&&
+      (!finiteCap||(std::abs(CoronalCME::Norm(out->direction)-1.0)<=1e-12&&
+          out->halfWidthRad>0&&out->halfWidthRad<0.5*pi&&
+          observerNorm>=out->physicalInnerRadiusM&&
+          observerNorm<=out->ambient.support.coverageRadiusM&&
+          r.back()<=out->ambient.support.coverageRadiusM))&&
       out->physicalInnerRadiusM>=out->ambient.support.firstValidPlasmaRadiusM&&
       r.front()>=out->physicalInnerRadiusM&&
       out->backgroundDtS>0&&out->polarCells>=2&&out->azimuthCells>=4&&
-      out->surfaceTopology=="triangular-sphere-v1"&&
+      out->surfaceTopology==(finiteCap?"triangular-sse-cap-v1":"triangular-sphere-v1")&&
       out->weakMachTolerance>0&&out->rhResidualTolerance>0&&
       out->endpointRadiusM>0&&
       out->endpointRadiusM<=out->ambient.support.coverageRadiusM;
   if(!valid)return Return::Failure(Core::StatusCode::InvalidConfiguration,
-      "shock-front event violates the frozen v1.3 heliocentric-sphere domain");
+      "shock-front event violates the "+out->schema+" geometry, clock or ambient domain");
 
   std::ostringstream manifest;manifest<<std::setprecision(17);
   for(const auto& item:v)manifest<<item.first<<'='<<item.second<<'\n';
@@ -421,7 +515,9 @@ Core::Result<std::shared_ptr<const Configuration>> ResolveConfiguration(
   {
     const auto schema=Text(v,"schema");
     if(schema.ok()&&schema.value=="shock-front-ambient-v1.3")
-      return ResolveHeliocentricSphere(v,reader);
+      return ResolveTabulatedFront(v,reader,false);
+    if(schema.ok()&&schema.value=="shock-front-ambient-v1.4")
+      return ResolveTabulatedFront(v,reader,true);
   }
   // Freeze the complete first-profile schema.  In particular, silently
   // ignoring a misspelled physical key is more dangerous than rejecting a

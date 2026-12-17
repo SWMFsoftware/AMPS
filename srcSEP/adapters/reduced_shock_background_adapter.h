@@ -88,6 +88,9 @@ class IntervalView {
   double ArrivalS() const {return arrivalS_;}
   std::uint64_t Generation() const {return generation_;}
   const std::string& EventIdentity() const {return identity_;}
+  // Radius at which the captured coronal prescription joins its Parker
+  // exterior [m]. Used to split material-tube spatial quadrature.
+  Core::Result<double> SourceSurfaceRadiusM() const;
   Core::Result<AmbientSample> AmbientAt(const Position&,double epochS) const;
   // Trajectory and B tracing need primitives but no derivative stencil.
   // Avoid evaluating unrelated off-line stencil points during these queries.
@@ -97,6 +100,9 @@ class IntervalView {
   // Conservative bound on the core plasma speed [m/s] over the whole support
   // (AmbientModel::SpeedBoundMPerS); used only to exclude geometry.
   double SpeedBoundMPerS() const;
+  // A valid pre-activation interval has ambient data and no front. Query
+  // failure instead indicates missing temporal support for this event.
+  Core::Result<bool> HasSurfaceAt(double epochS) const;
   Core::Result<Position> LeadingPointOnRay(const Position&,double epochS) const;
   Core::Result<FrontSample> FrontAt(const Position&,double epochS) const;
   // Stage-11 neutral export from this exact captured core owner. These APIs
@@ -201,6 +207,7 @@ FrontSummary CurrentFrontSummary();
 // True when the bound event selects the closed heliocentric-sphere geometry
 // (schema v1.3) rather than the finite SSE cap. False when no event is bound.
 bool HeliocentricSphereFront();
+Core::Status RequireNativeParticleFront();
 // Write the active fitted apex at a completed physical epoch. Analytical
 // configuration and cached-cadence metadata remain immutable.
 Core::Status ReportFittedFront(double epochS,std::ostream* writer);

@@ -121,6 +121,15 @@ bool EnsurePreparedForEpoch(double epoch,std::string* error) {
   return Prepare(tick,error);
 }
 double EventEndS() {return gState.provider?gState.provider->Event().ambient.support.endS:0;}
+Core::Result<double> IntervalView::SourceSurfaceRadiusM() const {
+  using Return=Core::Result<double>;
+  const auto valid=ValidateEpoch(departureS_);
+  if(!valid.ok())return Return::Failure(valid.code,valid.message);
+  const auto radius=provider_->Event().ambient.ambient.sourceSurfaceRadiusM;
+  if(!std::isfinite(radius)||radius<=0)
+    return Return::Failure(Core::StatusCode::UnsupportedCapability,"captured background has no source surface");
+  return Return::Success(radius);
+}
 Core::Result<AmbientSample> IntervalView::PrimitiveAt(const Position& x,double epoch) const {
   using Return=Core::Result<AmbientSample>;
   const auto valid=ValidateEpoch(epoch);if(!valid.ok())return Return::Failure(valid.code,valid.message);
@@ -155,6 +164,11 @@ Core::Status IntervalView::RequirePhysicalDownstream() const {
 }
 double IntervalView::SpeedBoundMPerS() const {
   return provider_?provider_->Ambient().SpeedBoundMPerS():std::numeric_limits<double>::infinity();
+}
+Core::Result<bool> IntervalView::HasSurfaceAt(double epoch) const {
+  const auto valid=ValidateEpoch(epoch);
+  if(!valid.ok())return Core::Result<bool>::Failure(valid.code,valid.message);
+  return provider_->HasSurfaceAt(epoch);
 }
 Core::Result<SurfaceSphere> IntervalView::SphereAt(double epoch) const {
   using Return=Core::Result<SurfaceSphere>;
@@ -441,6 +455,19 @@ FrontSummary CurrentFrontSummary(){
 bool HeliocentricSphereFront() {
   return gState.provider&&gState.provider->Event().geometryModel==
       CoronaSwcme::ShockFront::GeometryModel::HeliocentricSphere;
+}
+
+Core::Status RequireNativeParticleFront() {
+  // The legacy particle dispatch assumes an active surface throughout the
+  // event, including at attachment of the very first ambient snapshot.
+  // A tabulated cap is admitted for front/material diagnostics. Waiting for
+  // its activation, handling connection births/losses, and supplying each
+  // mover with the right downstream state need a qualified source/boundary
+  // integration before native particles can be admitted.
+  if(Enabled()&&gState.provider->Event().schema=="shock-front-ambient-v1.4")
+    return Core::Status::Failure(Core::StatusCode::UnsupportedCapability,
+        "the tabulated cap is available for front diagnostics; native particle source and boundary are unqualified");
+  return Core::Status::Success();
 }
 
 Core::Status ReportFittedFront(double epochS,std::ostream* writer) {

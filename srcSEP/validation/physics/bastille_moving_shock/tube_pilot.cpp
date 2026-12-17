@@ -7,14 +7,17 @@
 #include "sep_coronal_cme/constants.h"
 #include "sep_coronal_cme/matched_shock_transport.h"
 #include "post_passage_scattering.h"
+#include "spacecraft_observer.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
@@ -74,6 +77,8 @@ struct Options {
   double xi1, xi2, mfpAu, pivotMeV, passiveSeconds;
   int binsPerDecade, refinement;
   bool absorbing, cooling, firstCrossings;
+  int observerCells=0;  // zero preserves the historical exterior mesh and outputs
+  bool observerCrossing=false;
   Continuation continuation;
 };
 
@@ -88,6 +93,113 @@ struct Shape {
   // factors convert both storage and convection to the same physical tube.
   std::vector<double> faces;
   std::vector<double> volume;
+};
+
+// Sidecar product on the five-minute UTC lattice of the historical deck
+// (epoch 10:45:48 UTC). It has its own exposure cuts and never adjusts
+// the particle time step. Bin fluence is in protons cm^-2 sr^-1 and is
+// divided by covered time and bin width before publication.
+class ObserverExposures {
+ public:
+  ObserverExposures(std::ostream& stream,const std::vector<double>& momentum,
+                    const std::vector<double>& speed,bool crossing)
+      : out_(stream), momentum_(momentum), speed_(speed),
+        fluence_(speed.size()), contribution_(speed.size()),
+        upstream_(crossing?speed.size():0), downstream_(crossing?speed.size():0),
+        crossing_(crossing) {
+    out_<<std::setprecision(17)
+        <<"start_s,stop_s,covered_s,T_low_MeV,T_high_MeV,j_per_cm2_s_sr_MeV";
+    if (crossing_) out_<<",upstream_covered_s,downstream_covered_s,"
+                          "upstream_fluence_per_cm2_sr_MeV,downstream_fluence_per_cm2_sr_MeV";
+    out_<<'\n';
+  }
+
+  void Empty(double begin,double end,double x0=-1.,double x1=-1.) {
+    Record(begin,end,nullptr,nullptr,nullptr,x0,x1);
+  }
+  void Evolved(double begin,double end,const Front& f0,const Front& f1,
+               const Shape& s0,const Shape& s1,const std::vector<double>& density0,
+               const std::vector<double>& density1) {
+    // Negative x is upstream. Only the extended deck uses radial x and
+    // the same r² volume measure on both sides. Its observer reconstructs
+    // independent profiles in the two halves of the 10 m shock cell
+    // with the common trace required by the diffusive model. The original
+    // tangent downstream deck retains the historical upstream sampler.
+    const auto shockLeft=static_cast<std::size_t>(
+        std::lower_bound(s0.faces.begin(),s0.faces.end(),0.)-s0.faces.begin()-1);
+    if (!crossing_)
+      Check(f0.radius-au<s0.faces[shockLeft] && f1.radius-au<s1.faces[shockLeft],
+            "observer enters the unresolved two-sided shock cell");
+    Bastille::SpacecraftStep step(s0.faces,s1.faces,f0.radius,f1.radius,-1.,
+                                 f0.radius-au,f1.radius-au,crossing_?0:shockLeft,
+                                 crossing_?shockLeft:0);
+    Record(begin,end,&step,&density0,&density1,f0.radius-au,f1.radius-au);
+  }
+
+  void Finish() {
+    if (covered_>0.) Flush();
+  }
+
+ private:
+  void Record(double begin,double end,const Bastille::SpacecraftStep* step,
+              const std::vector<double>* density0=nullptr,
+              const std::vector<double>* density1=nullptr,
+              double x0=-1.,double x1=-1.) {
+    Check(begin==cursor_ && end>=begin,"noncontiguous observer state history");
+    // Use the same linearly moving shock as the step sampler. Record the
+    // time and spectral fluence on each side even in a cut exposure.
+    // A detector stationary on the shock is not a one-sided sample.
+    Check(!crossing_ || x0!=0. || x1!=0.,"observer dwells on the shock");
+    const bool split=crossing_ && ((x0<0. && x1>0.) || (x0>0. && x1<0.));
+    const double cut=split?begin+(end-begin)*(x0/(x0-x1)):end;
+    for (double from=begin; from<end;) {
+      const double to=std::min({end,next_,cut>from?cut:end});
+      const double center=((from-begin)+(to-from)/2)/(end-begin);
+      const bool downstream=crossing_ && x0+(x1-x0)*center>0.;
+      if (step) {
+        std::fill(contribution_.begin(),contribution_.end(),0.);
+        step->Integrate((from-begin)/(end-begin),(to-begin)/(end-begin),
+                        *density0,*density1,contribution_);
+        for (std::size_t j=0; j<fluence_.size(); ++j) {
+          // The density is integrated in momentum and sampled with
+          // v/(4*pi), appropriate to this isotropic proton deck only.
+          const double value=(end-begin)*1.e-4*speed_[j]*contribution_[j]/(4*K::kPi);
+          fluence_[j]+=value;
+          if (crossing_) (downstream?downstream_:upstream_)[j]+=value;
+        }
+      }
+      covered_+=to-from;
+      if (crossing_) (downstream?after_:before_)+=to-from;
+      from=to;
+      if (to==next_) {
+        Flush();
+        next_+=300.;
+      }
+    }
+    cursor_=end;
+  }
+
+  void Flush() {
+    for (std::size_t j=0; j<fluence_.size(); ++j) {
+      const double lo=Energy(momentum_[j])/eMeV, hi=Energy(momentum_[j+1])/eMeV;
+      out_<<next_-300.<<','<<next_<<','<<covered_<<','<<lo<<','<<hi<<','
+          <<fluence_[j]/(covered_*(hi-lo));
+      if (crossing_)
+        out_<<','<<before_<<','<<after_<<','<<upstream_[j]/(hi-lo)<<','<<downstream_[j]/(hi-lo);
+      out_<<'\n';
+    }
+    std::fill(fluence_.begin(),fluence_.end(),0.);
+    std::fill(upstream_.begin(),upstream_.end(),0.);
+    std::fill(downstream_.begin(),downstream_.end(),0.);
+    covered_=before_=after_=0.;
+  }
+
+  std::ostream& out_;
+  const std::vector<double> &momentum_,&speed_;
+  std::vector<double> fluence_,contribution_;
+  std::vector<double> upstream_,downstream_;
+  bool crossing_;
+  double next_=252.,covered_=0.,cursor_=0.,before_=0.,after_=0.;
 };
 
 class Pilot {
@@ -123,6 +235,14 @@ class Pilot {
           && o_.xi2>0 && o_.mfpAu>0 && o_.pivotMeV>0
           && o_.binsPerDecade>=16 && o_.binsPerDecade<=256
           && o_.refinement>=1 && o_.refinement<=4, "invalid pilot settings");
+    if (o_.observerCells) {
+      if (o_.observerCrossing)
+        Check(c && !c.segmentStart && !c.segmentEnd,
+              "C7 crossing observer needs a complete radial continuation from the deck epoch");
+      else
+        Check(!c && !o_.passiveSeconds && At(o_.stop).radius<au,
+              "C7 v1 observer needs the radial pre-passage pilot");
+    }
     // Exact threshold faces for integral observer bands. Include a guard
     // above the displayed spectrum to measure unresolved outgoing flux.
     const double lo=Momentum(.01), hi=Momentum(12000);
@@ -146,7 +266,7 @@ class Pilot {
 
   void Run(std::ostream& history, std::ostream& spectra, std::ostream* hourly,
            std::ostream* cohorts, std::ostream* cohortSpectra,std::ostream* crossing,
-           const std::string& directory) const {
+           const std::string& directory,std::ostream* observerOutput=nullptr) const {
     history << std::setprecision(17)
             << "start_s,stop_s,active,R_m,Vn_m_s,u1_m_s,u2_m_s,n1_m3,compression,X_m,"
                "seed_per_s_per_Wb,seeds,upstream_loss,downstream_loss,momentum_loss,seed_J,shock_J,"
@@ -181,6 +301,15 @@ class Pilot {
           <<"start_s,stop_s,T_low_MeV,T_high_MeV,earlier_j,fresh_j,fresh_shock_j\n";
     }
     std::array<std::vector<double>,3> unmarked;
+    std::unique_ptr<ObserverExposures> observer;
+    if (observerOutput) observer=std::make_unique<ObserverExposures>(
+        *observerOutput,momentum_,speed_,o_.observerCrossing);
+    const auto emptyExposure=[&](double a,double b) {
+      if (observer && o_.observerCrossing)
+        observer->Empty(a,b,At(a).radius-au,At(b).radius-au);
+      else if (observer)
+        observer->Empty(a,b);
+    };
     // Locate first physically active slice without a seed or an artificial
     // compressive step on the subfast side. A bisection using the Mach readback
     // excludes any unresolved numerical jump instead of interpolating r.
@@ -205,7 +334,12 @@ class Pilot {
       cut=end;
       bool occupied=!state.empty();
       if (!occupied) {
-        if (!At(end).active) continue;
+        if (!At(end).active) {
+          // This sealed deck begins with empty event inventory. Its
+          // supported pre-injection intervals carry exactly zero excess.
+          emptyExposure(begin,end);
+          continue;
+        }
         if (!At(begin).active) {
           double left=begin,right=end;
           for (int i=0;i<24;++i) {
@@ -213,6 +347,7 @@ class Pilot {
             if (At(mid).active) right=mid;
             else left=mid;
           }
+          emptyExposure(begin,right);
           begin=right;
         }
       }
@@ -223,6 +358,7 @@ class Pilot {
       const Shape s0=Grid(f0), s1=Grid(f1), sm=Grid(f);
       const auto nx=sm.volume.size();
       if (!occupied) state.assign(nx*pc_.size(),0.);
+      const std::vector<double> observerBegin=observer?state:std::vector<double>{};
       CME::PlanarShockGrid grid{sm.faces,momentum_};
       CME::PlanarShockStep step;
       step.durationS=end-begin;
@@ -293,12 +429,14 @@ class Pilot {
         }
       }
       Write(history,spectra,end,begin,f,f1,s1,accepted,state,first,hourlyFluence);
+      if (observer) observer->Evolved(begin,end,f0,f1,s0,s1,observerBegin,state);
       if (endOfHour) {
         WriteHour(hourly,end,hourlyFluence);
         if (cohortSpectra) WriteCohortHour(*cohortSpectra,end,earlierFluence,freshFluence,shockFluence);
       }
     }
     if (c.segmentEnd>0) SaveRestart(directory+"restart-out.txt",segmentEnd,earlier,fresh);
+    if (observer) observer->Finish();
     if (o_.passiveSeconds>0)
       RunPassive(history,spectra,hourly,nextSpectrum,hourlyFluence,state);
   }
@@ -724,11 +862,12 @@ class Pilot {
           f.radius-(extended?1.:f.c2)*far>provider_->Event().physicalInnerRadiusM,
           "tube ends outside conditional support");
     const int n=56*o_.refinement;
+    const int exterior=o_.observerCells?o_.observerCells:n;
     Shape s;
     // Resolve the short near-shock diffusion lengths before connecting to
     // a log-spaced exterior. The outer upstream border is stationary in HCI.
-    for (int i=n;i>0;--i)
-      s.faces.push_back(-(i==n?outer:cut*std::pow(outer/cut,double(i)/n)));
+    for (int i=exterior;i>0;--i)
+      s.faces.push_back(-(i==exterior?outer:cut*std::pow(outer/cut,double(i)/exterior)));
     for (int i=n;i>=0;--i)
       s.faces.push_back(-inner*std::pow(cut/inner,double(i)/n));
     const double downstreamCut=extended?DownMatch(f):far;
@@ -1034,6 +1173,27 @@ int main(int argc,char** argv) {
       Check(static_cast<bool>(extension>>o.passiveSeconds) && !(extension>>trailing) &&
             o.passiveSeconds>0 && std::isfinite(o.passiveSeconds),"invalid passive extension duration");
     }
+    // Observer diagnostics are opt-in via a separate sealed operand; old
+    // parameter records and executable invocations keep their exact schema.
+    namespace fs=std::filesystem;
+    if (fs::exists(dir+"observer.txt")) {
+      std::istringstream observer(Read(dir+"observer.txt"));
+      std::string version;
+      Check(static_cast<bool>(observer>>version>>o.observerCells) &&
+            (version=="c7-v1" || version=="c7-v2") &&
+            (o.observerCells==56 || o.observerCells==113 || o.observerCells==227) &&
+            !(observer>>trailing),"invalid C7 observer record");
+      o.observerCrossing=version=="c7-v2";
+    }
+    const auto observerPath=dir+"observer-exposures.csv";
+    const auto observerTemporary=observerPath+".part";
+    std::ofstream observerOutput;
+    if (o.observerCells) {
+      Check(!fs::exists(observerPath) && !fs::exists(observerTemporary),
+            "observer output already exists");
+      observerOutput.open(observerTemporary);
+      Check(static_cast<bool>(observerOutput),"cannot create observer exposure file");
+    }
     std::ofstream history(argv[3]), spectra(argv[4]);
     Check(static_cast<bool>(history) && static_cast<bool>(spectra),"cannot create pilot output");
     std::ofstream hourly;
@@ -1050,7 +1210,7 @@ int main(int argc,char** argv) {
     }
     Pilot(Checked(SF::Provider::Create(config)),o).Run(history,spectra,argc>=6?&hourly:nullptr,
         o.continuation?&cohorts:nullptr,o.continuation?&cohortSpectra:nullptr,
-        o.continuation?&crossing:nullptr,dir);
+        o.continuation?&crossing:nullptr,dir,o.observerCells?&observerOutput:nullptr);
     history.flush();
     spectra.flush();
     if (argc>=6) hourly.flush();
@@ -1061,6 +1221,11 @@ int main(int argc,char** argv) {
     }
     Check(static_cast<bool>(history) && static_cast<bool>(spectra) &&
           (argc<6 || static_cast<bool>(hourly)),"pilot output failed");
+    if (o.observerCells) {
+      observerOutput.close();
+      Check(static_cast<bool>(observerOutput),"observer exposure write failed");
+      fs::rename(observerTemporary,observerPath);
+    }
     return 0;
   } catch(const std::exception& e) {
     std::cerr<<"tube pilot stopped: "<<e.what()<<'\n';

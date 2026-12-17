@@ -339,6 +339,17 @@ Core::Result<std::shared_ptr<Provider>> Provider::Create(
   if(endpoint.value>provider->configuration_->ambient.support.endS)
     return Return::Failure(Core::StatusCode::OutOfDomain,
         "resolved endpoint lies after declared event coverage");
+  const auto& c=provider->Event();
+  const bool finiteTabulated=c.historyModel==HistoryModel::DataDrivenPchip&&
+      c.geometryModel==GeometryModel::FiniteSseFixedWidth;
+  if(finiteTabulated&&c.validityPolicy==TrajectoryValidityPolicy::RequireDeclaredShockCoverage&&
+      c.requireFastShockAtObserver) {
+    const auto passage=provider->FixedObserverPassage();
+    if(!passage.ok())return Return::Failure(passage.status.code,passage.status.message);
+    if(passage.value.status!=FixedObserverInterceptStatus::Intercepted)
+      return Return::Failure(Core::StatusCode::OutOfDomain,
+          "required HCI observer does not intercept the prescribed leading cap");
+  }
   return Return::Success(std::move(provider));
 }
 
@@ -349,8 +360,8 @@ Core::Result<double> Provider::HandoffTimeS() const {
   // owns the handoff in the fitted profile.
   if(c.historyModel==HistoryModel::FittedQuadratic)
     return Return::Success(c.fittedEndS);
-  // The data-driven front has no outer model; its "handoff" is the final
-  // observed knot, which lies at or after the end of declared coverage.
+  // The data-driven front has no outer drag model. The final prefix knot
+  // owns the join, including when a separate Hermite suffix is prescribed.
   if(c.historyModel==HistoryModel::DataDrivenPchip)
     return Return::Success(c.knotTimesS.back());
   const auto radius=[&](double t) {
@@ -380,10 +391,31 @@ Core::Result<double> Provider::HandoffTimeS() const {
 Core::Result<HandoffReceipt> Provider::Handoff() const {
   using Return=Core::Result<HandoffReceipt>;
   if(configuration_->historyModel==HistoryModel::DataDrivenPchip) {
-    // No matched continuation exists: report the final observed knot only.
+    // Without a suffix this receipt identifies only the final supplied knot.
     HandoffReceipt receipt;receipt.timeS=configuration_->knotTimesS.back();
     receipt.apexRadiusM=configuration_->knotRadiiM.back();
     receipt.apexSpeedMPerS=configuration_->knotSlopesMPerS.back();
+    const auto& c=*configuration_;
+    if(!c.continuationTimesS.empty()) {
+      const auto left=EvaluatePchipApex(c.knotTimesS,c.knotRadiiM,c.knotSlopesMPerS,
+                                      receipt.timeS);
+      const auto right=EvaluatePchipApex(c.continuationTimesS,c.continuationRadiiM,
+                                       c.continuationSlopesMPerS,receipt.timeS);
+      if(!left.ok())return Return::Failure(left.status.code,left.status.message);
+      if(!right.ok())return Return::Failure(right.status.code,right.status.message);
+      // A fixed axis and half-width mean equal apex radius and speed give
+      // equal position and normal speed at every supported surface point.
+      receipt.maximumSurfacePositionMismatchM=
+          std::abs(left.value.apexRadiusM-right.value.apexRadiusM);
+      receipt.maximumNormalSpeedMismatchMPerS=
+          std::abs(left.value.apexSpeedMPerS-right.value.apexSpeedMPerS);
+      receipt.coronalAccelerationMPerS2=left.value.apexAccelerationMPerS2;
+      receipt.outerAccelerationMPerS2=right.value.apexAccelerationMPerS2;
+      receipt.c1Matched=receipt.maximumSurfacePositionMismatchM==0.0&&
+          receipt.maximumNormalSpeedMismatchMPerS==0.0;
+      receipt.c2Matched=receipt.c1Matched&&std::abs(receipt.coronalAccelerationMPerS2-
+          receipt.outerAccelerationMPerS2)<=1e-9;
+    }
     return Return::Success(receipt);
   }
   const auto root=HandoffTimeS();if(!root.ok())return Return::Failure(
@@ -432,14 +464,36 @@ TrajectoryState EvaluateFittedApex(double epochS,double radiusM,
       speedMPerS+epochS*accelerationMPerS2,accelerationMPerS2};
 }
 
-Core::Result<TrajectoryState> Provider::Trajectory(double t) const {
-  using Return=Core::Result<TrajectoryState>;
+double Provider::SurfaceStartS() const {
+  const auto& c=*configuration_;
+  return c.historyModel==HistoryModel::DataDrivenPchip?
+      c.knotTimesS.front():c.ambient.support.startS;
+}
+
+Core::Result<bool> Provider::HasSurfaceAt(double t) const {
+  using Return=Core::Result<bool>;
   const auto& c=*configuration_;
   if(!std::isfinite(t)||t<c.ambient.support.startS||t>c.ambient.support.endS)
     return Return::Failure(Core::StatusCode::OutOfDomain,
-        "front epoch is outside declared event coverage");
-  if(c.historyModel==HistoryModel::DataDrivenPchip)
+        "surface availability queried outside declared event coverage");
+  return Return::Success(t>=SurfaceStartS());
+}
+
+Core::Result<TrajectoryState> Provider::Trajectory(double t) const {
+  using Return=Core::Result<TrajectoryState>;
+  const auto& c=*configuration_;
+  const auto available=HasSurfaceAt(t);
+  if(!available.ok())return Return::Failure(available.status.code,available.status.message);
+  if(!available.value)return Return::Failure(Core::StatusCode::OutOfDomain,
+      "no surface before the first prescribed front knot");
+  if(c.historyModel==HistoryModel::DataDrivenPchip) {
+    // At the join, evaluate the ending prefix interval, including its
+    // one-sided acceleration. The first suffix step has the same R and V.
+    if(!c.continuationTimesS.empty()&&t>c.knotTimesS.back())
+      return EvaluatePchipApex(c.continuationTimesS,c.continuationRadiiM,
+                             c.continuationSlopesMPerS,t);
     return EvaluatePchipApex(c.knotTimesS,c.knotRadiiM,c.knotSlopesMPerS,t);
+  }
   const auto handoff=HandoffTimeS();
   if(!handoff.ok())return Return::Failure(handoff.status.code,handoff.status.message);
   TrajectoryState out;out.timeS=t;
@@ -479,7 +533,8 @@ Core::Result<TrajectoryState> Provider::Trajectory(double t) const {
 Core::Result<double> Provider::EndpointTimeS() const {
   using Return=Core::Result<double>;
   const auto& c=*configuration_;
-  double low=c.ambient.support.startS,high=c.ambient.support.endS;
+  double low=SurfaceStartS();
+  double high=c.ambient.support.endS;
   const auto lower=Trajectory(low);const auto upper=Trajectory(high);
   if(!lower.ok()||!upper.ok()||lower.value.apexRadiusM>c.endpointRadiusM||
       upper.value.apexRadiusM<c.endpointRadiusM)return Return::Failure(
@@ -491,6 +546,48 @@ Core::Result<double> Provider::EndpointTimeS() const {
     if(state.value.apexRadiusM<c.endpointRadiusM)low=mid;else high=mid;
   }
   return Return::Success(0.5*(low+high));
+}
+
+Core::Result<FixedObserverIntercept> Provider::FixedObserverPassage() const {
+  using Return=Core::Result<FixedObserverIntercept>;
+  const auto& c=*configuration_;
+  const double observerRadius=CoronalCME::Norm(c.observerPositionM);
+  const auto ray=c.observerPositionM;
+  double low=SurfaceStartS();
+  double high=c.ambient.support.endS;
+  const auto first=EvaluateRay(ray,low);
+  if(!first.ok()) {
+    if(first.status.code==Core::StatusCode::OutOfDomain)
+      return Return::Success({FixedObserverInterceptStatus::OutsideCap,0.0,{}});
+    return Return::Failure(first.status.code,first.status.message);
+  }
+  const auto last=EvaluateRay(ray,high);
+  if(!last.ok())return Return::Failure(last.status.code,last.status.message);
+  // Axis and width are fixed in all admitted profiles. On a supported ray,
+  // its leading radius is a positive constant times the monotone apex
+  // history. The bracket therefore contains at most one passage time.
+  const auto radialResidual=[&](const GeometrySample& g) {
+    return CoronalCME::Norm(g.positionM)-observerRadius;
+  };
+  const double tolerance=64*std::numeric_limits<double>::epsilon()*observerRadius;
+  if(std::abs(radialResidual(first.value))<=tolerance)
+    return Return::Success({FixedObserverInterceptStatus::Intercepted,low,first.value});
+  if(std::abs(radialResidual(last.value))<=tolerance)
+    return Return::Success({FixedObserverInterceptStatus::Intercepted,high,last.value});
+  if(radialResidual(first.value)>0||radialResidual(last.value)<0)
+    return Return::Success({FixedObserverInterceptStatus::OutsideActiveInterval,0.0,{}});
+  for(int i=0;i<120;++i) {
+    const double mid=low+0.5*(high-low);
+    const auto geometry=EvaluateRay(ray,mid);
+    if(!geometry.ok())return Return::Failure(geometry.status.code,geometry.status.message);
+    const double residual=radialResidual(geometry.value);
+    if(std::abs(residual)<=tolerance)
+      return Return::Success({FixedObserverInterceptStatus::Intercepted,mid,geometry.value});
+    if(mid==low||mid==high)break;
+    if(residual<0)low=mid;else high=mid;
+  }
+  return Return::Failure(Core::StatusCode::NumericalFailure,
+      "fixed observer passage did not resolve within the binary64 position tolerance");
 }
 
 Core::Result<GeometrySample> Provider::EvaluateRay(CoronalCME::Vec3 ray,
@@ -577,14 +674,24 @@ Core::Result<std::shared_ptr<const Epoch>> Provider::EvaluateEpoch(
   using Return=Core::Result<std::shared_ptr<const Epoch>>;
   if(generation==0)return Return::Failure(Core::StatusCode::InvalidState,
       "shock-front generation zero is reserved");
-  const auto trajectory=Trajectory(epoch);
-  if(!trajectory.ok())return Return::Failure(trajectory.status.code,trajectory.status.message);
-  std::shared_ptr<Epoch> candidate(new Epoch);candidate->trajectory=trajectory.value;
+  const auto available=HasSurfaceAt(epoch);
+  if(!available.ok())return Return::Failure(available.status.code,available.status.message);
+  std::shared_ptr<Epoch> candidate(new Epoch);
   candidate->generation=generation;candidate->ambientGeneration=generation;
   candidate->eventIdentity=configuration_->physicsFingerprint;
   const auto handoff=Handoff();if(!handoff.ok())return Return::Failure(
       handoff.status.code,handoff.status.message);
   candidate->handoff=handoff.value;
+  // Smooth ambient ownership and its generation are valid throughout the
+  // event. An inactive surface publishes no facets, jumps, or endpoint.
+  if(!available.value) {
+    candidate->trajectory.timeS=epoch;
+    candidate->trajectory.phase=Phase::BeforeFirstSurface;
+    return Return::Success(std::move(candidate));
+  }
+  const auto trajectory=Trajectory(epoch);
+  if(!trajectory.ok())return Return::Failure(trajectory.status.code,trajectory.status.message);
+  candidate->trajectory=trajectory.value;
 
   // The closed heliocentric sphere is the generating sphere itself: centre
   // zero, radius R, chart mu=n.d over the complete interval [-1,1], radial
@@ -788,13 +895,8 @@ Core::Result<std::shared_ptr<const Epoch>> Provider::EvaluateEpoch(
     return Return::Failure(Core::StatusCode::NumericalFailure,
         "triangular SSE curved areas do not close to the analytical cap area");
 
-  /*
-   * Do not classify apex acceptance from the nearest finite-area patch.  The
-   * endpoint observer is located at the exact apex in the selected profile,
-   * and a patch-centroid decision can change under angular refinement.  This
-   * zero-area query supplies only the exact point decision; it is deliberately
-   * excluded from all surface-area ledgers.
-   */
+  // The exact apex diagnostic carries zero area. Its decision is independent
+  // of the angular resolution or the nearest finite-area patch.
   const auto apexRecord=EvaluateFrontPoint(apexVertex.positionM,epoch,UINT64_MAX);
   // An exact point can coincide with a declared magnetic null even when every
   // finite-area patch is evaluable (the equatorial smoke fixture is such a
@@ -805,12 +907,28 @@ Core::Result<std::shared_ptr<const Epoch>> Provider::EvaluateEpoch(
       apexRecord.value.status==FrontStatus::SolvedFastShock;
   const auto endpoint=EndpointTimeS();
   candidate->geometricEndpointReached=endpoint.ok()&&epoch>=endpoint.value-1e-7;
-  if(configuration_->validityPolicy==TrajectoryValidityPolicy::RequireDeclaredShockCoverage&&
-      (candidate->area.numericalFailureM2>0||
-       (configuration_->requireFastShockAtObserver&&
-        candidate->geometricEndpointReached&&!candidate->apexShockAccepted)))
-    return Return::Failure(Core::StatusCode::InvalidState,
-        "candidate violates declared numerical/shock coverage; committed epoch retained");
+  if(configuration_->validityPolicy==TrajectoryValidityPolicy::RequireDeclaredShockCoverage) {
+    bool observerCoverage=true;
+    if(configuration_->requireFastShockAtObserver) {
+      if(!closed&&configuration_->historyModel==HistoryModel::DataDrivenPchip) {
+        // An off-axis observer can intercept the cap well after the apex
+        // reaches its radius. Grade the jump at the actual HCI interception
+        // and time once it falls inside the published history.
+        const auto passage=FixedObserverPassage();
+        if(!passage.ok())return Return::Failure(passage.status.code,passage.status.message);
+        observerCoverage=passage.value.status==FixedObserverInterceptStatus::Intercepted;
+        if(observerCoverage&&epoch>=passage.value.timeS) {
+          const auto record=EvaluateFrontPoint(passage.value.geometry.positionM,passage.value.timeS);
+          observerCoverage=record.ok()&&record.value.status==FrontStatus::SolvedFastShock;
+        }
+      }else {
+        observerCoverage=!candidate->geometricEndpointReached||candidate->apexShockAccepted;
+      }
+    }
+    if(candidate->area.numericalFailureM2>0||!observerCoverage)
+      return Return::Failure(Core::StatusCode::InvalidState,
+          "candidate violates declared numerical/shock coverage; committed epoch retained");
+  }
   return Return::Success(std::move(candidate));
 }
 

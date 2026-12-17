@@ -162,6 +162,17 @@ Core::Result<TubeShockUpdate> AdvanceTubeShock(
     const PlanarShockGrid& grid, const PlanarShockStep& step,
     const ShockTubeMetric& metric, const std::vector<double>& numberPerM3);
 
+// Source-free Parker transport on an ALE tube without a discontinuity.
+// Coordinates are any ordered arclengths, with no distinguished x=0 cell.
+// The metric must supply the complete diffusion resistance table. Shock
+// area is unused. Both ends have an empty exterior and the lower end is
+// absorbing. At the upper end an optional resistance selects an absorber
+// in place of the default zero-gradient outflow. Ledger upstream/downstream
+// entries refer to the lower/upper coordinate ends in this mode.
+Core::Result<TubeShockUpdate> AdvanceSmoothTube(
+    const PlanarShockGrid& grid, double durationS,
+    const ShockTubeMetric& metric, const std::vector<double>& numberPerM3);
+
 // Rezone an accepted tube without changing its physical domain or epoch.
 // Supply cumulative volume edges [m^3], increasing from zero to the same
 // total volume, from the same field and flux. Each old cell is piecewise

@@ -310,14 +310,28 @@ int main(int argc,char **argv) {
       materialCheckpointRequest.inputPath:birthNativeRequest.selected?birthNativeRequest.inputPath:
       nativeStartupInput?cli_options.testInputPath:cli_options.inputPath;
 
-  // Unsupported return/normalization choices must take the AMPS host trap at
-  // startup, even if the first physical shock encounter would occur much
-  // later. Pure parsers retain the user's choice; they never substitute a
-  // different boundary. Fill required physical source inputs only after the
-  // explicit runtime deck has been read below.
-  auto policyOnly=cli_options.reducedParticles;policyOnly.enabled=false;
-  const auto sourcePolicy=SEP::ReducedParticles::Validate(policyOnly);
-  if(!sourcePolicy.ok())exit(__LINE__,__FILE__,sourcePolicy.message.c_str());
+  // Before allocation, decide whether the command line confirms the deck.
+  // Check the deck-derived accelerator before using the legacy source validator,
+  // which only knows the absorbing, net-release consumer.
+  const auto checkShockSource=[&](const SEP::Initialization::ShockSourceInput& source) {
+    const auto confirmation=SEP::Initialization::ConfirmShockSource(
+        source,cli_options.shockSourceAssertions);
+    if(!confirmation.ok())return confirmation;
+    const auto admission=SEP::Initialization::RequireNativeShockSource(source);
+    if(!admission.ok())return admission;
+    if(source.returnOrigin.Specified() && !cli_options.reducedParticles.enabled)
+      return SEP::Transport::Status::Error(SEP::Transport::StatusCode::UnsupportedConfiguration,
+          "explicit source.shock.returning_particles requires --reduced-shock-particles on");
+    // Energy bounds and L_ref are bound below, once explicit inputs have
+    // resolved. At this point validate policy alone.
+    auto policyOnly=cli_options.reducedParticles;
+    policyOnly.enabled=false;
+    return SEP::ReducedParticles::Validate(policyOnly);
+  };
+  if(effectiveInitializationPath.empty()) {
+    const auto status=checkShockSource({});
+    if(!status.ok())exit(__LINE__,__FILE__,status.message.c_str());
+  }
 
   // Parse and freeze the optional mesh/field-line initialization contract
   // before the historical post-compile parser, SWCME setup, MPI, or AMPS mesh
@@ -357,6 +371,11 @@ int main(int argc,char **argv) {
         return 1;
       }
       cli_options = layered;
+    }
+    const auto sourceStatus=checkShockSource(initialization.shockSource);
+    if(!sourceStatus.ok()) {
+      if(PIC::ThisThread==0)std::cerr<<"ERROR: shock source: "<<sourceStatus.message<<'\n';
+      return 1;
     }
     // run.maximum_time_steps is the file layer of --total-iterations.
     if (initialization.maximumTimeStepsSpecified &&
@@ -506,6 +525,11 @@ int main(int argc,char **argv) {
     if(!SEP::ReducedShock::Configure(cli_options.reducedShockEventPath,
                                     &reducedError)) {
       if(PIC::ThisThread==0)std::cerr<<"ERROR: "<<reducedError<<'\n';
+      return 1;
+    }
+    const auto nativeFront=SEP::ReducedShock::RequireNativeParticleFront();
+    if(!nativeFront.ok()) {
+      if(PIC::ThisThread==0)std::cerr<<"ERROR: "<<nativeFront.message<<'\n';
       return 1;
     }
     if(PIC::ThisThread==0)

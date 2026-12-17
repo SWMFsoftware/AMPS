@@ -52,6 +52,7 @@ struct Options {
   // functions while this separate contract owns the particle source and
   // absorbing boundary. The background-only default remains unchanged.
   ReducedParticles::Configuration reducedParticles;
+  ReducedParticles::SourceAssertions shockSourceAssertions;
   // Build the actual AMPS mesh and complete application initialization, write
   // the declared mesh/field-line Tecplot products, and exit collectively
   // before the first particle step.  This mode requires a versioned --input

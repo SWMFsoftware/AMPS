@@ -1,0 +1,132 @@
+{
+  "schema": "bastille-radio-ips-v1",
+  "date_of_retrieval_UTC": "2026-12-17",
+  "files": [
+    {
+      "file": "wi_h1_wav_20000714_v01.cdf",
+      "mode": "H1",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/wav_h1/2000/wi_h1_wav_20000714_v01.cdf",
+      "bytes": 3584902,
+      "sha256": "072e895c3043363ee70dae475161c717136386b14258b01700f8698bc0c9cc0c"
+    },
+    {
+      "file": "wi_h1_wav_20000715_v01.cdf",
+      "mode": "H1",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/wav_h1/2000/wi_h1_wav_20000715_v01.cdf",
+      "bytes": 3584902,
+      "sha256": "908af05598c8977fd7213d7204c069c7c9d3b0f58ae77ade868d5ad21effd7d7"
+    },
+    {
+      "file": "wi_l2_wav_rad1_20000714_v01.cdf",
+      "mode": "RAD1",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/rad1_l2/2000/wi_l2_wav_rad1_20000714_v01.cdf",
+      "bytes": 540304,
+      "sha256": "75cf13495635bf9e33495de9adae4583df4c490652f2cccb7ddd6684d75f6ce3"
+    },
+    {
+      "file": "wi_l2_wav_rad1_20000715_v01.cdf",
+      "mode": "RAD1",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/rad1_l2/2000/wi_l2_wav_rad1_20000715_v01.cdf",
+      "bytes": 536701,
+      "sha256": "355ebe1538a2f9cfad299730bdac52330bf67df0903b1f45a1674ee7c0243c1d"
+    },
+    {
+      "file": "wi_l2_wav_rad2_20000714_v01.cdf",
+      "mode": "RAD2",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/rad2_l2/2000/wi_l2_wav_rad2_20000714_v01.cdf",
+      "bytes": 10864373,
+      "sha256": "a4aeb1655a70d5576a80236c61275c14a0a18bf8f723a78c14a62fd5547af59d"
+    },
+    {
+      "file": "wi_l2_wav_rad2_20000715_v01.cdf",
+      "mode": "RAD2",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/rad2_l2/2000/wi_l2_wav_rad2_20000715_v01.cdf",
+      "bytes": 10986713,
+      "sha256": "f24190c7bbe1fb53209518fea32e649a3bb94fbe29f74c6a967d72d5bca87f31"
+    },
+    {
+      "file": "wi_l2_wav_tnr_20000714_v02.cdf",
+      "mode": "TNR",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/tnr_l2/2000/wi_l2_wav_tnr_20000714_v02.cdf",
+      "bytes": 7876565,
+      "sha256": "271563aa0f0d5a97aa48ba631602a0dbe1764064c45ed2d044f05d67d47d5f5b"
+    },
+    {
+      "file": "wi_l2_wav_tnr_20000715_v01.cdf",
+      "mode": "TNR",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/tnr_l2/2000/wi_l2_wav_tnr_20000715_v01.cdf",
+      "bytes": 9847637,
+      "sha256": "7da36007700b2ddaa0eff0b4a2763c00e42d6179ab5ae0fa13bbaf9c5846284c"
+    },
+    {
+      "file": "nagoya-gvalue00.txt",
+      "mode": "reference",
+      "url": "https://stsw1.isee.nagoya-u.ac.jp/vlist/g/gvalue00",
+      "bytes": 462494,
+      "sha256": "b8c68620ae46b572c2ad65186e0bf418feaa3d7655f73d0b326214994b94a3d2"
+    },
+    {
+      "file": "wind-waves-readme.txt",
+      "mode": "reference",
+      "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/00readme.txt",
+      "bytes": 5874,
+      "sha256": "d9ad7f25df15a26f6429cac2844c7420912a39e4923524b35de931e71aa3d43c"
+    },
+    {
+      "file": "istp-event.html",
+      "mode": "reference",
+      "url": "https://pwg.gsfc.nasa.gov/istp/events/2000july14/",
+      "bytes": 23994,
+      "sha256": "6dab39c2c94ed975aea640282d83187a299a704eb728e7f33201568acf1b7b5b"
+    },
+    {
+      "file": "young-zenodo.html",
+      "mode": "reference",
+      "url": "https://zenodo.org/records/4321563",
+      "bytes": 128731,
+      "sha256": "10f21b064a29b913dc56ced6ba1f8363f77df5fe19bd75aa8608b1e11aa9ddd6"
+    },
+    {
+      "file": "torok2018.pdf",
+      "mode": "reference",
+      "url": "https://arxiv.org/pdf/1801.05903",
+      "bytes": 11353442,
+      "sha256": "bfb6a85597e8de412e0a054f2f48846c70c3e8bdea50d71ad32d2dab34b18d68"
+    },
+    {
+      "file": "ccmc-workshop-mas.pdf",
+      "mode": "reference",
+      "url": "https://ccmc.gsfc.nasa.gov/publicData/workshops/2018/02_Tuesday_PM/6_Linker_CCMC2018_STAT_dist.opt.pdf",
+      "bytes": 3707904,
+      "sha256": "6fca005fb43fd0349f4d9f070e1c7c40696d95c9d121f0d386136c1b62e6aa6d"
+    },
+    {
+      "file": "mas-api.html",
+      "mode": "reference",
+      "url": "https://predsci.com/mhdweb2/api",
+      "bytes": 1727,
+      "sha256": "589bed831e72063870f7c7f8f33b13f253ae8f9315386d087839a0fc68f7b9cb"
+    },
+    {
+      "file": "mas-data-access.html",
+      "mode": "reference",
+      "url": "https://www.predsci.com/mhdweb/data_access.php",
+      "bytes": 29148,
+      "sha256": "9a4233b48c7a9940f38ff3c9ebbc58c1c26ecf6c7103d145f0e9f802d99b51d6"
+    },
+    {
+      "file": "nagoya-ips.html",
+      "mode": "reference",
+      "url": "https://stsw1.isee.nagoya-u.ac.jp/ips_data-e.html",
+      "bytes": 3466,
+      "sha256": "195cab83e6648b56b6457eca53cc2b2056a1d7d765f344915ef8f18119375865"
+    },
+    {
+      "file": "openspace-bastille.html",
+      "mode": "reference",
+      "url": "https://docs.openspaceproject.com/releases-v0.20/getting-started/profiles/bastilleday2000.html",
+      "bytes": 80359,
+      "sha256": "0c23f20c26ba2066a96328d6c342e9c298d836724826231bd3df5d459cf86e41"
+    }
+  ]
+}

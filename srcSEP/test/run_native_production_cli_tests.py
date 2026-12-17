@@ -98,6 +98,50 @@ def main():
         require(sorted(item.name for item in hostile.iterdir()) == ["amps.in"],
                 "unknown option must not initialize default input")
 
+        # Drive the actual startup path so a pure deck parse cannot be
+        # mistaken for native matched transport. The same spectrum-free deck
+        # must report either a CLI conflict or the missing transport owner,
+        # before creating any initialization products.
+        source = args.source_root.resolve(strict=True)
+        fixture = root / "shock-source"
+        fixture.mkdir(exist_ok=True)
+        original = (source / "examples" / "sep_parker_mesh.in").read_text()
+        legacy = fixture / "legacy.in"
+        legacy.write_text(original)
+        matched = fixture / "matched.in"
+        replacement = (
+            "#begin source: shock\n"
+            "  enabled = true\n"
+            "  samples_per_step = 1024\n"
+            "  accelerator = matched-tube\n"
+            "  seed_fraction = 1e-6\n"
+            "  seed_kinetic_energy_j = 1.602176634e-14\n"
+            "  returning_particles = pass\n"
+            "#end source"
+        )
+        matched_text, replaced = re.subn(r"#begin source: shock\b.*?#end source\b",
+                                         replacement, original, flags=re.S)
+        if replaced != 1:
+            raise ValueError("CLI fixture lost its unique source: shock block")
+        matched.write_text(matched_text)
+        controls = (
+            ("PCLISC01", legacy, ["--shock-accelerator=matched-tube"],
+             "may only confirm the explicit"),
+            ("PCLISC02", matched, ["--shock-return-policy", "ABSORB"],
+             "disagrees with the source: shock deck"),
+            ("PCLISC03", matched, ["--shock-accelerator", "MATCHED-TUBE",
+                                  "--shock-return-policy=delete", "--shock-return-policy", "PASS",
+                                  "--shock-source-normalization", "seed-input"],
+             "native transport requires a supported downstream volume"),
+        )
+        for identifier, deck, flags, expected in controls:
+            child = process(identifier, [str(executable), "--input", str(deck)] + flags,
+                            fixture, 1, "physical source choice is bound to the deck before allocation")
+            require(expected in child.stdout, "startup must report " + expected)
+            require(sorted(item.name for item in fixture.iterdir()) == ["legacy.in", "matched.in"],
+                    "source refusal must happen before model output")
+            active["artifacts"] = [str(deck)]
+
         # This is a limited source callsite audit, explicitly separate from an
         # actual coupled SWMF execution. Remove comments/literals so prose is
         # not counted as an invocation. It does not substitute for a C++ AST.
@@ -105,7 +149,6 @@ def main():
             text = path.read_text()
             return re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "", text, flags=re.S)
 
-        source = args.source_root.resolve(strict=True)
         main_source, coupled_source = code(source / "main.cpp"), code(source / "main_lib.cpp")
         record("PCLIS01", "source callsites preserve input-before-CLI application order")
         legacy = main_source.index("SEP::Parser::ReadFile(PIC::PostCompileInputFileName)")

@@ -134,16 +134,16 @@ bool Increasing(const std::vector<double>& values) {
                              [](double a, double b){return a >= b;}) == values.end();
 }
 
-bool ValidMetric(const ShockTubeMetric& m, std::size_t cells) {
+bool ValidMetric(const ShockTubeMetric& m, std::size_t cells, bool smoothOnly) {
   const auto finite = [](double v){return std::isfinite(v);};
   return m.beginVolumeM3.size() == cells && m.endVolumeM3.size() == cells &&
       m.faceAreaM2.size() == cells+1 && m.faceRelativeVelocityMPerS.size() == cells+1 &&
-      m.smoothDivergencePerS.size() == cells && Positive(m.shockNormalAreaM2) &&
+      m.smoothDivergencePerS.size() == cells && (smoothOnly || Positive(m.shockNormalAreaM2)) &&
       std::all_of(m.beginVolumeM3.begin(),m.beginVolumeM3.end(),Positive) &&
       std::all_of(m.endVolumeM3.begin(),m.endVolumeM3.end(),Positive) &&
       std::all_of(m.faceAreaM2.begin(),m.faceAreaM2.end(),Positive) &&
       std::all_of(m.faceRelativeVelocityMPerS.begin(),m.faceRelativeVelocityMPerS.end(),finite) &&
-      (m.faceRelativeVelocityMPerS.back() >= 0 || m.emptyDownstreamInflow) &&
+      (smoothOnly || m.faceRelativeVelocityMPerS.back() >= 0 || m.emptyDownstreamInflow) &&
       std::all_of(m.smoothDivergencePerS.begin(),m.smoothDivergencePerS.end(),finite);
 }
 
@@ -220,14 +220,17 @@ namespace {
 
 Update Advance(const PlanarShockGrid& grid, const PlanarShockStep& step,
                const ShockTubeMetric* metric, const std::vector<double>& initial,
-               std::vector<double>* shockUpwardNumber=nullptr) {
+               std::vector<double>* shockUpwardNumber=nullptr, bool smoothOnly=false) {
   const auto& x = grid.positionFacesM;
   const auto& p = grid.momentumFacesSI;
   const bool tabulatedDiffusion = metric && !metric->diffusionResistanceSPerM.empty();
-  if (x.size()<4 || p.size()<2 || !Increasing(x) || !Increasing(p) ||
-      !Positive(p.front()) || x.front() >= 0 || x.back() <= 0 ||
+  if (x.size()<(smoothOnly?2:4) || p.size()<2 || !Increasing(x) || !Increasing(p) ||
+      !Positive(p.front()) || !Positive(step.durationS) ||
+      (smoothOnly && !tabulatedDiffusion))
+    return Update::Failure(StatusCode::InvalidConfiguration, "invalid transport grid or step");
+  if (!smoothOnly && (x.front() >= 0 || x.back() <= 0 ||
       std::binary_search(x.begin(), x.end(), 0.0) ||
-      !Positive(step.durationS) || !Positive(step.u2MPerS) ||
+      !Positive(step.u2MPerS) ||
       !Positive(step.u1MPerS) || step.u1MPerS < step.u2MPerS ||
       (step.u1MPerS == step.u2MPerS && step.seedProtonsPerS != 0) ||
       !Positive(step.precursorM) || !Positive(step.transitionM) ||
@@ -235,19 +238,20 @@ Update Advance(const PlanarShockGrid& grid, const PlanarShockStep& step,
        (!Positive(step.bohmUpstreamPerJ) || !Positive(step.bohmDownstreamPerJ) ||
         !Positive(step.exteriorKappaAtPivotM2PerS) || !Positive(step.exteriorPivotMomentumSI))) ||
       !Nonnegative(step.seedProtonsPerS) ||
-      !Nonnegative(step.upperSeedFraction) || step.upperSeedFraction > 1)
+      !Nonnegative(step.upperSeedFraction) || step.upperSeedFraction > 1))
     return Update::Failure(StatusCode::InvalidConfiguration, "invalid planar shock grid or step");
   const auto nx = x.size()-1;
   const auto np = p.size()-1;
-  const auto shock = static_cast<std::size_t>(std::upper_bound(x.begin(), x.end(),0.0)-x.begin()-1);
+  const auto shock = smoothOnly ? 0 :
+      static_cast<std::size_t>(std::upper_bound(x.begin(), x.end(),0.0)-x.begin()-1);
   const long double transitionEnd = -static_cast<long double>(step.precursorM)-step.transitionM;
-  if (shock == 0 || shock+1 == nx || x.front() >= transitionEnd ||
+  if ((!smoothOnly && (shock == 0 || shock+1 == nx || x.front() >= transitionEnd)) ||
       step.seedBin >= np || (step.upperSeedFraction > 0 && step.seedBin >= np-1) ||
       step.splitFace >= nx || step.markedShockMomentumFace >= np ||
       (step.splitFace != 0 && x[step.splitFace+1] > transitionEnd) ||
       np > std::numeric_limits<std::size_t>::max()/nx || initial.size() != nx*np ||
       !std::all_of(initial.begin(), initial.end(), Nonnegative) ||
-      (metric != nullptr && !ValidMetric(*metric,nx)))
+      (metric != nullptr && !ValidMetric(*metric,nx,smoothOnly)))
     return Update::Failure(StatusCode::InvalidConfiguration, "unsupported shock domain or state shape");
   if (tabulatedDiffusion &&
       (metric->diffusionResistanceSPerM.size() != nx*np ||
@@ -266,7 +270,7 @@ Update Advance(const PlanarShockGrid& grid, const PlanarShockStep& step,
   };
 
   const long double dt = step.durationS;
-  const long double compression = (step.u1MPerS-step.u2MPerS)/3.L*
+  const long double compression = smoothOnly ? 0 : (step.u1MPerS-step.u2MPerS)/3.L*
       (metric ? metric->shockNormalAreaM2 : 1.L);
   const auto pivotV = tabulatedDiffusion ? 0.L : Relativistic(step.exteriorPivotMomentumSI).speed;
   std::vector<long double> centers(nx), beginVolume(nx), endVolume(nx), momentum(np), energy(np+1);
@@ -278,7 +282,7 @@ Update Advance(const PlanarShockGrid& grid, const PlanarShockStep& step,
   }
   // The shock-cell flux unknown approximates the continuous trace at x=0.
   // Its cell-integrated storage is retained, including the two half-cells.
-  centers[shock] = 0;
+  if (!smoothOnly) centers[shock] = 0;
   for (std::size_t j=0; j<np; ++j) {
     momentum[j] = std::sqrt(static_cast<long double>(p[j])*p[j+1]);
     energy[j] = Relativistic(momentum[j]).energy;
@@ -350,10 +354,12 @@ Update Advance(const PlanarShockGrid& grid, const PlanarShockStep& step,
     // jump and use its normal area and an upwind logarithmic momentum face.
     // Gains into j come from j-1 at the same accepted time level.
     const auto momentumRate = compression/logWidth;
-    rows[shock].pivot += momentumRate;
-    rows[shock].rhs += fromLowerBin;
-    if (j == step.seedBin) rows[shock].rhs += (1-fraction)*step.seedProtonsPerS;
-    if (j == step.seedBin+1) rows[shock].rhs += fraction*step.seedProtonsPerS;
+    if (!smoothOnly) {
+      rows[shock].pivot += momentumRate;
+      rows[shock].rhs += fromLowerBin;
+      if (j == step.seedBin) rows[shock].rhs += (1-fraction)*step.seedProtonsPerS;
+      if (j == step.seedBin+1) rows[shock].rhs += fraction*step.seedProtonsPerS;
+    }
     if (!Solve(rows, step.splitFace, update.numberPerM, base)) return failed();
     fromLowerBin = momentumRate*update.numberPerM[base+shock];
     if (shockUpwardNumber)
@@ -445,6 +451,19 @@ Core::Result<TubeShockUpdate> AdvanceTubeShock(
   // geometry its storage is volume, so the unknown has density units.
   return Result::Success({std::move(wrapped.value.numberPerM),wrapped.value.balance,
                           std::move(wrapped.value.interfaceByMomentum),std::move(upward)});
+}
+
+Core::Result<TubeShockUpdate> AdvanceSmoothTube(
+    const PlanarShockGrid& grid, double durationS,
+    const ShockTubeMetric& metric, const std::vector<double>& initial) {
+  using Result = Core::Result<TubeShockUpdate>;
+  PlanarShockStep step;
+  step.durationS = durationS;
+  // Share the conservative volume and momentum operators. This mode has
+  // regular arclength centres and no compression jump, seeds or shock work.
+  auto candidate = Advance(grid,step,&metric,initial,nullptr,true);
+  if (!candidate.ok()) return Result::Failure(candidate.status.code,candidate.status.message);
+  return Result::Success({std::move(candidate.value.numberPerM),candidate.value.balance,{},{}});
 }
 
 Core::Result<std::vector<double>> RemapShockTubeVolumes(

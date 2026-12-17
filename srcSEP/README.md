@@ -541,7 +541,7 @@ still pending.
 |---|---|---|
 | `run` | `time_step_s`; optional `maximum_time_steps` | The positive SI step is installed globally and on every allocated block for every species in the compiled AMPS `SpeciesList`. `maximum_time_steps` in `[1, 2147483647]` is the file layer of `--total-iterations`; absent, the historical driver default is kept. srcSEP3D-only `run` keys (`time_step_mode`, `campaign_seed`, ...) and `run` / `restart` are typed not-supported errors. |
 | `application: sep` | `schema_version`, `transport`, nested `turbulence` | `schema_version = 6`. `transport` is `parker`, `focused-diffusion`, or `focused-scattering`; `--particle-mover` overrides it. The `turbulence` block holds the 28 keys listed [above](#the-turbulence-block). |
-| `source: shock` | `enabled`, `samples_per_step`, `minimum_energy_j`, `maximum_energy_j`, `injection_efficiency`, `spectrum_reference_energy_j`, `spectrum_particle_mass_kg`, `spectrum_charge_number`, `spectrum_normalization`, `spectrum_reference_intensity_per_m2_s_sr_j` | `enabled` must be `true` (srcSEP's SWCME shock source is always active). `samples_per_step` is a positive integer no larger than `INT_MAX`; exactly this many computational particles are created per compiled species at every active source event unless `--injection-particles-per-iteration` is supplied. The other keys are the source energy range [J], injection efficiency, and reference spectrum (energy [J], particle mass [kg], charge number, normalization, reference intensity [m⁻² s⁻¹ sr⁻¹ J⁻¹]); they are synthesized into the SWCME `source.*` assignments. srcSEP implements only `spectrum_normalization = relative-only` (its swept-volume source); `reference-differential-intensity` is a typed "not supported by srcSEP" error at parse time. |
+| `source: shock` | `enabled`, `samples_per_step`, optional `accelerator` and `returning_particles`, plus the selected source's operands | `enabled` must be `true`. `samples_per_step` is a positive integer through `INT_MAX` with the existing CLI override. The default `legacy-net` uses `minimum_energy_j`, `maximum_energy_j`, `injection_efficiency`, and the `spectrum_*` settings for the relative SWCME spectrum. With the reduced net source an explicit return policy accepts `absorb` or its alias `delete`. The `matched-tube` deck contract uses only `seed_fraction` (dimensionless), `seed_kinetic_energy_j`, and `returning_particles = pass` as its physical source settings. It is available for configuration preflight. Native startup refuses it until the downstream transport and transfer are qualified. |
 | `species` | `macroparticle_weight` | Positive finite common base AMPS statistical weight installed for every compiled species. Species count, type, mass, charge, and index remain build-time AMPS data and are not redefined here. |
 | `observer: ID` | `kind`, `heliocentric_radius_m`, `minimum_energy_j`, `maximum_energy_j`, `energy_bins`, `energy_spacing`, `pitch_angle_bins` | Repeatable named 1-D observer; at least one is required. `kind = field-line-radius` (the srcSEP3D spatial kinds are not supported). Radius is inside the field-line domain; energy bounds are positive and ordered; counts are positive. Spacing is `logarithmic` or `linear`. IDs contain letters, digits, `_`, or `-` and are at most 48 characters. |
 | `output` | `initialization_mesh_tecplot_file`, `initialization_field_line_tecplot_file`, `initialization_data_tecplot_file` | Nonempty paths for the geometry tree, finite field line, and native initialized AMPS data. A write failure aborts initialization. |
@@ -1886,3 +1886,50 @@ MBC01–20 run automatically under `make -C srcSEP test` and
 shared extended suite `CORE-SEP-MATERIAL-BACKGROUND-001`. Focused strict and
 sanitizer commands and the current qualification limits are in the
 [stage 11 contract](validation/STAGE11_MATERIAL_BACKGROUND_CONTRACT.md).
+
+## Bastille Day coronal development
+
+The C2 preparation verifies calibrated LASCO brightness and pre-eruption
+polarimetry inputs. The C3 diagnostic profile prescribes a finite HCI cap
+with tabulated motion and evaluates the local fast shock and material-line
+intersections over the PFSS–Parker background. The event front, emitting
+density and Earth-connected path still require independent reconstruction.
+The native particle driver keeps this cap profile disabled until the
+accelerator source and shock boundary are qualified.
+
+The finite-cap provider can now extend a fitted trajectory with explicit
+later knots while retaining the original radius and speed history through
+the join. It reports the two one-sided accelerations and refuses a
+continuation that reverses or exceeds the declared domain. The Bastille
+development record links the LASCO C3 coverage, finite-age Parker return
+checks and reference detector count integration.
+[Stream A–D development record](validation/physics/BASTILLE_ABCD_DEVELOPMENT.md)
+
+The prescribed-front sheath evaluator evolves shock-born material parcels
+with explicit HCI deformation rates and separately supplied contact
+support. The passive branch stages a detached finite-volume candidate from
+its saved tube state. These components support verification and preserve
+the native admission guard while the event downstream volume and active
+branch are being developed.
+
+The Bastille Day coronal development uses the reduced material geometry and
+the shared conservative transport solver for source-free Parker transport
+across the PFSS–Parker join. The C4 path requires an open, outward-traceable
+tube and explicit parallel diffusion coefficients. Fixed-radius cases can
+rezone conservatively from a declared reference mesh. The C7 observer
+supports shock passage in the isotropic radial pilot and records
+five-minute exposure spectra and coverage on each side of the shock.
+[Inputs, tests, and comparison commands](validation/physics/README.md#bastille-day-coronal-development)
+
+The Bastille comparison tools also verify curved-tube spacecraft exposure
+integration and prepare an archive-only table before a simulation.
+Quantitative event comparisons require admitted spacecraft trajectories,
+connectivity, live time and instrument response.
+[Curved detector and exposure inventory](validation/physics/README.md#bastille-day-curved-detector-and-archive-exposure-inventory)
+
+The 64-minute continuation work checks one-sided shock readback, compares
+inherited and ambient-initialized sheath histories, screens independent
+archive products, and verifies branch continuation on a controlled moving
+tube. The Bastille Day run requires a supported front and downstream
+history across the join.
+[Continuation results and replay](validation/physics/BASTILLE_CONTINUATION_DEVELOPMENT.md)

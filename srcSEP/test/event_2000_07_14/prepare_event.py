@@ -152,20 +152,21 @@ def timing(root):
     }
 
 
-def exposure_mask(start, stop, valid, ramp):
+def exposure_mask(start, stop, valid, ramp, reporting_clock=CLOCK_UTC,
+                  reporting_end=END_UTC):
     """Use complete UTC exposures and keep missing archived values explicit."""
     if start >= stop:
         raise ValueError("native exposure must have positive duration")
     if not valid:
         return "archive_fill"
-    if start < utc(CLOCK_UTC) or stop > utc(END_UTC):
+    if start < utc(reporting_clock) or stop > utc(reporting_end):
         return "outside_reporting_interval"
     if stop > ramp:
         return "crosses_or_follows_observed_ramp"
     return "nominal_time_overlap_only"
 
 
-def radiation_windows(path):
+def radiation_windows(path, reporting_clock=CLOCK_UTC, reporting_end=END_UTC):
     """Use the pinned archive-derived table and ignore its prior model values.
 
     The pilot script documented the original variable names, fill values and
@@ -192,7 +193,8 @@ def radiation_windows(path):
             observed = float(row["observation"]) if row["observation"] else None
             if observed is not None and (not math.isfinite(observed) or observed < 0):
                 raise ValueError(f"invalid archived radiation value: {key}")
-            mask = exposure_mask(start, stop, observed is not None, utc(ramp))
+            mask = exposure_mask(start, stop, observed is not None, utc(ramp),
+                                 reporting_clock, reporting_end)
             windows.append({"platform": instrument[0], "instrument": instrument[1],
                             "channel": row["channel"], "start_utc": row["start_UTC"],
                             "stop_utc": row["stop_UTC"], "observed_archive_value": observed,

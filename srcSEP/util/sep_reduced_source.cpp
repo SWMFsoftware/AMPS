@@ -1,4 +1,11 @@
 #include "sep_reduced_source.h"
+// The generated AMPS tree's generic native recipe includes the repository
+// root. Standalone adapter builds include the coronal library directly.
+#if __has_include(<src/models/sep_coronal_cme/include/sep_coronal_cme/constants.h>)
+#include <src/models/sep_coronal_cme/include/sep_coronal_cme/constants.h>
+#else
+#include <sep_coronal_cme/constants.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -47,6 +54,105 @@ Core::Result<double> SweptProtonRate(const ReducedShock::FrontSample& front,doub
         "swept proton rate requires an admitted fast shock");
   return FractionalProtonRate(front,flux,1.0);
 }
+Core::Result<MonoenergeticSeedWindow> EvaluateMonoenergeticSeedWindow(
+    const ReducedShock::FrontSample& front,double begin,double end,double flux,
+    double fraction,double kineticEnergy,double minimumCosine) {
+  using R=Core::Result<MonoenergeticSeedWindow>;
+  const double duration=end-begin;
+  if(!std::isfinite(begin)||!std::isfinite(end)||!std::isfinite(duration)||duration<=0||
+      !(fraction>=0&&fraction<=1)||!(std::isfinite(kineticEnergy)&&kineticEnergy>0)||
+      !(minimumCosine>0&&minimumCosine<=1))
+    return R::Failure(Core::StatusCode::InvalidConfiguration,
+        "seed window requires a positive duration, fraction in [0,1], kinetic energy [J] and a declared transverse cosine limit in (0,1]");
+  if(front.epochS!=begin+duration/2)
+    return R::Failure(Core::StatusCode::InvalidState,
+        "seed state epoch differs from source quadrature midpoint [s]");
+  const auto rate=SweptProtonRate(front,flux);
+  if(!rate.ok())return R::Failure(rate.status.code,rate.status.message);
+  const auto& magneticField=front.upstream.magneticFieldT;
+  const double normalField=std::abs(Dot(magneticField,front.outwardNormal));
+  const double cosine=normalField/std::sqrt(Dot(magneticField,magneticField));
+  if(front.supportEdge||!(cosine>=minimumCosine))
+    return R::Failure(Core::StatusCode::UnsupportedCapability,
+        "matched source needs a finite overlap calculation at grazing incidence or a front support edge");
+  const double massDensity=front.upstream.massDensityKgM3;
+  if(!(std::isfinite(massDensity)&&massDensity>0))
+    return R::Failure(Core::StatusCode::InvalidState,
+        "matched source needs positive upstream bulk mass density [kg/m^3]");
+
+  // The shock-normal projected area is Φ/|B.n|. The incident energy uses
+  // the provider's full mass density in the shock frame. Only the physical
+  // seed count uses the swept proton density.
+  MonoenergeticSeedWindow result;
+  result.beginS=begin;
+  result.endS=end;
+  result.areaM2=flux/normalField;
+  result.sweptProtons=rate.value*duration;
+  result.seedProtons=fraction*result.sweptProtons;
+  result.expectedSeedEnergyJ=kineticEnergy*result.seedProtons;
+  const double u=front.inflowMPerS;
+  result.incidentEnergyJ=0.5*massDensity*u*u*u*result.areaM2*duration;
+  // Relativistic beta² = (1-1/gamma)(1+1/gamma). Evaluate the small first
+  // factor as (T/mc²)/(1+T/mc²) to avoid subtractive cancellation at the
+  // cold limit. This diagnostic alone does not qualify diffusion here.
+  namespace K=SEP::CoronalCME::Constants;
+  const double c=K::kSpeedOfLightMPerS;
+  const double scaledEnergy=kineticEnergy/(K::kProtonMassKg*c*c);
+  const double gamma=1+scaledEnergy;
+  const double speed=c*std::sqrt((scaledEnergy/gamma)*(1+1/gamma));
+  result.firstHarmonicScale=3*u/(speed*cosine);
+  if(!(std::isfinite(result.areaM2)&&result.areaM2>0&&
+       std::isfinite(result.sweptProtons)&&result.sweptProtons>0&&
+       std::isfinite(result.expectedSeedEnergyJ)&&
+       std::isfinite(result.incidentEnergyJ)&&result.incidentEnergyJ>0&&
+       std::isfinite(result.firstHarmonicScale)&&result.firstHarmonicScale>0))
+    return R::Failure(Core::StatusCode::InvalidState,
+        "matched seed count, kinetic energy, incident energy or anisotropy diagnostic is not representable");
+  return R::Success(result);
+}
+
+Core::Result<SeedEnergyBudget> AdvanceSeedEnergyBudget(
+    const SeedEnergyBudget& committed,const MonoenergeticSeedWindow& window,
+    double deposited,double positiveWork) {
+  using R=Core::Result<SeedEnergyBudget>;
+  // A pure candidate update is safe to discard if another operator or rank
+  // rejects the step. An initialized ledger consumes only the next half-open
+  // window. It may never be rewound to charge the same swept material twice.
+  if(!(std::isfinite(window.beginS)&&std::isfinite(window.endS)&&window.endS>window.beginS)||
+      (committed.started&&window.beginS!=committed.endS))
+    return R::Failure(Core::StatusCode::InvalidState,
+        "seed budget window is empty, duplicated or leaves an unaccounted interval");
+  for(const double term : {window.incidentEnergyJ,window.expectedSeedEnergyJ,deposited,positiveWork,
+                           committed.incidentEnergyJ,committed.depositedSeedEnergyJ,
+                           committed.positiveShockWorkJ})
+    if(!std::isfinite(term)||term<0)
+      return R::Failure(Core::StatusCode::InvalidState,
+          "seed budget inputs must be finite, nonnegative energies [J]");
+  // Meter the actual deposited energy rather than crediting planned seeds.
+  // Match the release plan's native conservation tolerance, with no numerical
+  // floor at a zero source where the actual deposit must also be exact zero.
+  constexpr double relativeLedgerTolerance=1e-10;
+  if(std::abs(deposited-window.expectedSeedEnergyJ)>
+       relativeLedgerTolerance*window.expectedSeedEnergyJ)
+    return R::Failure(Core::StatusCode::InvalidState,
+        "deposited monoenergetic seed energy does not match the declared source");
+  constexpr double testParticleFraction=0.01;
+  if(committed.depositedSeedEnergyJ+committed.positiveShockWorkJ>
+       testParticleFraction*committed.incidentEnergyJ||
+      deposited+positiveWork>testParticleFraction*window.incidentEnergyJ)
+    return R::Failure(Core::StatusCode::UnsupportedCapability,
+        "seed and shock work exceed 1% of the available incident kinetic energy");
+  const SeedEnergyBudget candidate{true,window.endS,
+      committed.incidentEnergyJ+window.incidentEnergyJ,
+      committed.depositedSeedEnergyJ+deposited,committed.positiveShockWorkJ+positiveWork};
+  if(!std::isfinite(candidate.incidentEnergyJ)||
+     candidate.depositedSeedEnergyJ+candidate.positiveShockWorkJ>
+       testParticleFraction*candidate.incidentEnergyJ)
+    return R::Failure(Core::StatusCode::UnsupportedCapability,
+        "cumulative seed and shock energy screen exceeded or not representable");
+  return R::Success(candidate);
+}
+
 Core::Result<double> NetProtonRate(const ReducedShock::FrontSample& front,
     double flux,double fraction) {
   return FractionalProtonRate(front,flux,fraction);

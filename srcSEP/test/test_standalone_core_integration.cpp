@@ -545,6 +545,70 @@ int main(int argc,char** argv) {
     front.upstream.electronNumberDensityM3*=10;
     Near(SEP::ReducedParticles::NetProtonRate(front,8,0.2).value,rate.value);
     Near(SEP::ReducedParticles::NetProtonRate(front,8,0).value,0);
+    // Independent constant-coefficient fixture. The artificial SI state
+    // gives 2 m^2 intercepted area, 350 swept protons in 5 s, and 625 J of
+    // incident kinetic energy including the full declared mass density.
+    // The old source remains an escaping rate and does not use these seed
+    // operands or the accelerator ledger.
+    front.epochS=front.upstream.epochS=2.5;
+    front.upstream.massDensityKgM3=1;
+    namespace RP=SEP::ReducedParticles;
+    const double fraction=0.2;
+    const auto supply=RP::EvaluateMonoenergeticSeedWindow(front,0,5,8,fraction,1.6e-14,0.75);
+    Require(supply.ok(),supply.status.message);
+    Near(supply.value.areaM2,2);
+    Near(supply.value.sweptProtons,350);
+    Near(supply.value.seedProtons,70);
+    Near(supply.value.expectedSeedEnergyJ / 1e-14,112);
+    Near(supply.value.incidentEnergyJ,625);
+    double preceding=0;
+    for (const double energy : {1.602176634e-14,4.806529902e-14,1.602176634e-13}) {
+      const auto varied=RP::EvaluateMonoenergeticSeedWindow(front,0,5,8,fraction,energy,0.75);
+      Require(varied.ok(),varied.status.message);
+      Near(varied.value.seedProtons,70);
+      // Independent momentum-speed reference using extended precision at
+      // 0.1 MeV, where gamma is close to one. Reuse the suite's relative
+      // floating-point tolerance so the subtraction in the oracle is resolved.
+      const long double restEnergy=1.67262192369e-27L*299792458.0L*299792458.0L;
+      const long double momentumTimesC=std::sqrt(energy*(energy+2*restEnergy));
+      const long double speed=299792458.0L*momentumTimesC/(energy+restEnergy);
+      Near(varied.value.firstHarmonicScale,static_cast<double>(15/(0.8L*speed)));
+      Require(!preceding || varied.value.firstHarmonicScale<preceding,
+          "larger seed energy increased first-harmonic diagnostic");
+      preceding=varied.value.firstHarmonicScale;
+    }
+    Require(!RP::EvaluateMonoenergeticSeedWindow(front,0,5,8,fraction,1.6e-14,0.81).ok(),
+        "unresolved grazing patch was treated as a finite-area source");
+    Require(!RP::EvaluateMonoenergeticSeedWindow(front,0,6,8,fraction,1.6e-14,0.75).ok(),
+        "stale source midpoint was accepted");
+    RP::SeedEnergyBudget ledger;
+    const auto deposited=supply.value.expectedSeedEnergyJ;
+    const auto allowed=RP::AdvanceSeedEnergyBudget(ledger,supply.value,deposited,6.0);
+    Require(allowed.ok(),allowed.status.message);
+    Near(allowed.value.positiveShockWorkJ,6.0);
+    Require(!ledger.started,"source budget mutated a committed candidate operand");
+    Require(!RP::AdvanceSeedEnergyBudget(allowed.value,supply.value,deposited,6.0).ok(),
+        "source interval could be charged twice");
+    Require(!RP::AdvanceSeedEnergyBudget(ledger,supply.value,deposited,6.25).ok(),
+        "seed and acceleration energy exceeding 1% passed the incident energy screen");
+    // A corrupted restart ledger cannot be made valid by accumulating a
+    // new high-supply window over its spent energy.
+    ledger={true,0,1250,0,13};
+    Require(!RP::AdvanceSeedEnergyBudget(ledger,supply.value,deposited,0).ok(),
+        "an already overspent cumulative ledger was admitted");
+    Require(!RP::AdvanceSeedEnergyBudget({},supply.value,deposited,-1).ok(),
+        "negative work canceled positive energy in an applicability screen");
+    Require(!RP::AdvanceSeedEnergyBudget({},supply.value,2*deposited,0).ok(),
+        "duplicate deposited seed energy passed the physical ledger");
+    RP::MonoenergeticSeedWindow inactive;
+    inactive.beginS=5;
+    inactive.endS=7;
+    const auto noSource=RP::AdvanceSeedEnergyBudget(allowed.value,inactive,0,0);
+    Require(noSource.ok(),noSource.status.message);
+    Near(noSource.value.incidentEnergyJ,625);
+    Near(noSource.value.endS,7);
+    Require(!RP::AdvanceSeedEnergyBudget(allowed.value,inactive,1e-300,0).ok(),
+        "a nonzero deposit was allowed in an inactive source window");
     front.upstream.magneticFieldT={{1,0,0}};
     Require(!SEP::ReducedParticles::NetProtonRate(front,8,0.2).ok(),"tangency silently floored");
   });

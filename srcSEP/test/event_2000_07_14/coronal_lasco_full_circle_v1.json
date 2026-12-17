@@ -1,0 +1,36 @@
+{
+  "schema": "bastille-c3-full-circle-packet-v1",
+  "west_result_sha256": "399b8ed9681e1fb4e7687297d8394d8b9fb45e0f61dfac54b139c498c08d07bd",
+  "lookback": [
+    "35055395.fts",
+    "35055396.fts"
+  ],
+  "quiet_four_exposure": [
+    "35055390.fts",
+    "35055391.fts",
+    "35055392.fts",
+    "35055393.fts"
+  ],
+  "additional_files": {
+    "35055390.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c3/35055390.fts",
+      "bytes": 940135,
+      "sha256": "fa3c6feb6c54b5bae74da0513ca0f9987a801163842c662852ce2fb8d0e6a517"
+    },
+    "35055391.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c3/35055391.fts",
+      "bytes": 935961,
+      "sha256": "e27d887b54731c42a0ea2601ffb5499f98e5002c6deb38c3fed560d2dee5e815"
+    },
+    "35055395.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c3/35055395.fts",
+      "bytes": 942724,
+      "sha256": "de50fd7bbb22b6e820e6ae645623c947bfe21124be990dd391b109c0291c45a5"
+    },
+    "35055396.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c3/35055396.fts",
+      "bytes": 952917,
+      "sha256": "5b7909a7d307f6840bf6c23f9eb36dc3499ef05be04251d72f7578799f61782e"
+    }
+  }
+}

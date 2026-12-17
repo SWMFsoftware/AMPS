@@ -4,6 +4,7 @@
 #include "sep_common_header_path.h"
 #include SRCSEP_SEP_COMMON_HEADER(sep_transport_common.h)
 #include "sep_production_mover.h"
+#include "sep_reduced_particle_options.h"
 #include "sep_turbulence_core.h"
 
 #include <cstddef>
@@ -50,6 +51,22 @@ enum class RefinementProfile { Linear, PowerLaw, Smoothstep };
 enum class TubeRadiusMode { PhysicalConstant, ConstantAngularWidth };
 enum class EnergyChannelSpacing { Logarithmic, Linear };
 
+// A key's presence and origin survive include expansion and normalization.
+// Fractions are dimensionless and the matched proton seed has kinetic energy
+// in joules in the upstream plasma frame.
+struct InputOrigin {
+  std::string file;
+  std::size_t line = 0;
+  bool Specified() const { return line != 0; }
+};
+struct ShockSourceInput {
+  ReducedParticles::Accelerator accelerator = ReducedParticles::Accelerator::LegacyNet;
+  ReducedParticles::ReturnPolicy returnPolicy = ReducedParticles::ReturnPolicy::Delete;
+  double seedFraction = 0.0;
+  double seedKineticEnergyJ = 0.0;
+  InputOrigin acceleratorOrigin, returnOrigin, seedFractionOrigin, seedEnergyOrigin;
+};
+
 // A one-dimensional observer is identified by its radius along the embedded
 // field line (shared observer kind field-line-radius, decision D5 of
 // src/models/sep_common/sep_input_layout.h).  Each repeatable
@@ -81,6 +98,7 @@ struct Configuration {
   // SWCME compatibility assignments. The reduced consumer uses its own core
   // front's density/compression; these values do not select SWCME plasma.
   double sourceMinimumEnergyJ=0,sourceMaximumEnergyJ=0,sourceNetFraction=0;
+  ShockSourceInput shockSource;
   // run.maximum_time_steps (optional): the main-loop step budget.  Absent
   // means the historical driver default; --total-iterations overrides it.
   bool maximumTimeStepsSpecified = false;
@@ -202,6 +220,9 @@ struct Configuration {
 Transport::Status ParseText(const std::string& text, Configuration* result);
 Transport::Status LoadFile(const std::string& path, Configuration* result);
 Transport::Status Validate(const Configuration& configuration);
+Transport::Status ConfirmShockSource(const ShockSourceInput& input,
+    const ReducedParticles::SourceAssertions& assertions);
+Transport::Status RequireNativeShockSource(const ShockSourceInput& input);
 
 // Validate only inputs consumed by the Parker curve generator: explicit SI
 // origin/initial point, positive length/speed/source radius, finite rotation,

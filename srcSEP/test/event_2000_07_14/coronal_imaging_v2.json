@@ -1,0 +1,104 @@
+{
+  "schema": "bastille-day-coronal-imaging-v2",
+  "scope": "Calibrated total brightness products and original adjacent-day polarizer sequence. Density inversion remains unqualified.",
+  "calibration": "https://lasco-www.nrl.navy.mil/content/level_1/lascocal_index.html",
+  "polarimetry": "https://doi.org/10.1007/s11207-020-01650-y",
+  "files": {
+    "c2-level1-20000714.txt": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c2/img_hdr.txt",
+      "bytes": 6050,
+      "sha256": "c05594825e4cb4468dc833fa4976f07ca8b9d5180172dff58bc412c064229c48"
+    },
+    "c3-level1-20000714.txt": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c3/img_hdr.txt",
+      "bytes": 4477,
+      "sha256": "6c7eeb56641829cb130b7217b175089429c9483f0edba0a393aac9b5707a2b51"
+    },
+    "c2-level1-20000713.txt": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000713/c2/img_hdr.txt",
+      "bytes": 7865,
+      "sha256": "3de1b283a01fb94bf1cec957acfa6c6e750d5457b6ce4bfa5ff49c2312a8a60f"
+    },
+    "c2-level05-20000713.txt": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000713/c2/img_hdr.txt",
+      "bytes": 8349,
+      "sha256": "047f4df90754b3f25ce01612ff01610fd3dc81a4ee306ce4da44dd4ef9fb6cbf"
+    },
+    "25072503.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c2/25072503.fts",
+      "bytes": 3538502,
+      "sha256": "df13d639a8f20878cf3a639d76a26f3f74638f852c72e00797914e7d57e1c5bc",
+      "detector": "C2",
+      "product": "level1-total-brightness",
+      "index": "c2-level1-20000714.txt"
+    },
+    "25072505.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c2/25072505.fts",
+      "bytes": 3538701,
+      "sha256": "ede6bb578699a4934c3f4e0e6d5d6c4469e5a07e5993aaa0f9336c6c5cc154c1",
+      "detector": "C2",
+      "product": "level1-total-brightness",
+      "index": "c2-level1-20000714.txt"
+    },
+    "25072506.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c2/25072506.fts",
+      "bytes": 3549843,
+      "sha256": "09355ba27275326586f241e01bcb64880f6d64963800f886d36d9d3dc3ab96b1",
+      "detector": "C2",
+      "product": "level1-total-brightness",
+      "index": "c2-level1-20000714.txt"
+    },
+    "35055395.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c3/35055395.fts",
+      "bytes": 942724,
+      "sha256": "de50fd7bbb22b6e820e6ae645623c947bfe21124be990dd391b109c0291c45a5",
+      "detector": "C3",
+      "product": "level1-total-brightness",
+      "index": "c3-level1-20000714.txt"
+    },
+    "35055396.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_1/000714/c3/35055396.fts",
+      "bytes": 952917,
+      "sha256": "5b7909a7d307f6840bf6c23f9eb36dc3499ef05be04251d72f7578799f61782e",
+      "detector": "C3",
+      "product": "level1-total-brightness",
+      "index": "c3-level1-20000714.txt"
+    },
+    "22072465.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000713/c2/22072465.fts",
+      "bytes": 1059840,
+      "sha256": "00e7c0fc62cb4acfc4c8d85e56c6f85e67c3b34790e11abc96ddbbf7523ff2cf",
+      "detector": "C2",
+      "product": "level05-polarizer",
+      "polarizer": "Clear",
+      "index": "c2-level05-20000713.txt"
+    },
+    "22072466.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000713/c2/22072466.fts",
+      "bytes": 1059840,
+      "sha256": "027ad209782b06d26d7578ea0432a0139ad0aadba6ef77b10238680dd8289f8f",
+      "detector": "C2",
+      "product": "level05-polarizer",
+      "polarizer": "+60 Deg",
+      "index": "c2-level05-20000713.txt"
+    },
+    "22072467.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000713/c2/22072467.fts",
+      "bytes": 1059840,
+      "sha256": "0135879afaad77e3e43ca00f05fc62bf5606e409a5c65b4124e5687a2e09c550",
+      "detector": "C2",
+      "product": "level05-polarizer",
+      "polarizer": "0 Deg",
+      "index": "c2-level05-20000713.txt"
+    },
+    "22072468.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000713/c2/22072468.fts",
+      "bytes": 1059840,
+      "sha256": "247eabed7f95792ab8405c68a017a36fc050ce3198a0c13dc11477befe58c709",
+      "detector": "C2",
+      "product": "level05-polarizer",
+      "polarizer": "-60 Deg",
+      "index": "c2-level05-20000713.txt"
+    }
+  }
+}

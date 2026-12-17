@@ -1,0 +1,42 @@
+{
+  "schema": "bastille-c35-piston-input-v1",
+  "clock_origin_utc": "2000-07-14T09:55:00Z",
+  "clock_convention": "Approximate solar emission clock. Preserve historical fit anchor with its finer digits. No continuation beyond final supplied exposure.",
+  "reception_utc": ["2000-07-14T11:42:06.228Z", "2000-07-14T12:17:44.650Z", "2000-07-14T12:46:27.193Z"],
+  "time_s": [5923.336671, 8061.759022172013, 9784.302306385824],
+  "solar_radius_m": 695700000,
+  "direction_hci": [0.812272038792905, 0.575952028797297, 0.0921596197881361],
+  "hypotheses": {
+    "lower-contact": [15.777254685443529, 19.125, 23.775],
+    "upper-contact": [15.777254685443529, 23.7125, 30.4875]
+  },
+  "source_sha256": {
+    "common-optical-candidates.json": "b16b3e1ec14daec44c890a6121c2b9f3092dfefbe87c443c01fc2fa60e165f47",
+    "full-circle.json": "1898aa67872d24fcd893271487b264d3dd57b97903665063128ab3aadf58810c",
+    "trial.event": "ed7dcfea5940fbcbcc54891b018f45df848fee59e608372235ac46f8ece73e7b"
+  },
+  "source_paths": {
+    "common-optical-candidates.json": "test_output/srcSEP/bastille-front-sheath.tEQPaTvR/common-optical-candidates.json",
+    "full-circle.json": "test_output/srcSEP/bastille-lasco-full-circle-20261217/primary/full-circle.json",
+    "trial.event": "test_output/srcSEP/bastille-abcd-first-20261217/archive-replay/catalog-t35-w45-wso/trial.event"
+  },
+  "ambient": {
+    "reference_radius_m": 152060533068.26462,
+    "electron_density_ref_m3": 2592000,
+    "radial_field_ref_t": 4.3028457913098615e-09,
+    "outward_speed_m_s": 600000,
+    "electron_temperature_k": 200000,
+    "proton_temperature_k": 512696,
+    "alpha_temperature_k": 512696,
+    "alpha_to_proton_number_ratio": 0.06405382274629134,
+    "gamma": 1.6666666666666667,
+    "density_scales": [1, 2]
+  },
+  "numerics": {
+    "cells": [320, 640],
+    "cadence_s": 120,
+    "outer_radius_rsun": 60,
+    "cfl": 0.25,
+    "solid_angle_sr": 0.0001
+  }
+}

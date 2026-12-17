@@ -17,11 +17,11 @@ using AssetReader = std::function<Core::Result<std::string>(const std::string&)>
 
 enum class HistoryModel { ConstantSpeed, QuinticPulseThenConstant, FittedQuadratic,
                           DataDrivenPchip };
-// FiniteSseFixedWidth is the v1.1/v1.2 self-similar expanding cap.  The v1.3
+// FiniteSseFixedWidth is the self-similar expanding cap (v1.1/v1.2/v1.4). The v1.3
 // HeliocentricSphere is the closed Sun-centred front |x|=R(t): its outward
 // normal is radial and its normal speed is dR/dt at every point.
 enum class GeometryModel { FiniteSseFixedWidth, HeliocentricSphere };
-enum class Phase { CoronalHistory, SwcmeOuter };
+enum class Phase { CoronalHistory, SwcmeOuter, BeforeFirstSurface };
 enum class TrajectoryValidityPolicy { ReportOnly, RequireDeclaredShockCoverage };
 
 // These statuses distinguish a physical absence of a fast shock from a
@@ -126,6 +126,13 @@ struct Configuration {
   std::vector<double> knotTimesS;
   std::vector<double> knotRadiiM;
   std::vector<double> knotSlopesMPerS;
+  // Optional v1.4 continuation in elapsed SI seconds, metres and m/s.
+  // The first node is a copy of the final prefix node, including its old
+  // derivative. Keep the suffix separate so the prefix's Hermite polynomials
+  // and the left-hand acceleration reported at the join are preserved.
+  std::vector<double> continuationTimesS;
+  std::vector<double> continuationRadiiM;
+  std::vector<double> continuationSlopesMPerS;
   double handoffApexRadiusM = 0.0;
   double dragGammaPerM = 0.0;
   double effectiveTrajectoryWindMPerS = 0.0;
@@ -193,6 +200,17 @@ struct GeometrySample {
 // consumers.  Plasma and shock classifications intentionally do not live at
 // vertices: those fields can be discontinuous where a super-fast portion of
 // the prescribed front meets a sub-fast or non-forward portion.
+// The fixed-position HCI interception is separate from an apex-radius
+// endpoint and from magnetic connection to an observer. A valid front can
+// miss the position in angle, or pass its radial distance outside the time
+// interval with prescribed surface support.
+enum class FixedObserverInterceptStatus { Intercepted, OutsideCap, OutsideActiveInterval };
+struct FixedObserverIntercept {
+  FixedObserverInterceptStatus status=FixedObserverInterceptStatus::OutsideActiveInterval;
+  double timeS=0.0;
+  GeometrySample geometry;  // Defined only for Intercepted.
+};
+
 struct SurfaceVertex {
   std::uint64_t stableId = 0;
   CoronalCME::Vec3 positionM;
@@ -332,10 +350,13 @@ class Provider final {
       std::shared_ptr<const Configuration> configuration);
 
   Core::Result<TrajectoryState> Trajectory(double epochS) const;
+  double SurfaceStartS() const;
+  Core::Result<bool> HasSurfaceAt(double epochS) const;
   Core::Result<GeneratingSphere> Sphere(double epochS) const;
   Core::Result<double> HandoffTimeS() const;
   Core::Result<HandoffReceipt> Handoff() const;
   Core::Result<double> EndpointTimeS() const;
+  Core::Result<FixedObserverIntercept> FixedObserverPassage() const;
   Core::Result<GeometrySample> EvaluateRay(
       CoronalCME::Vec3 rayDirection,double epochS,std::uint64_t stableId=0) const;
   // Reconstruct and classify an arbitrary point that is asserted to lie on

@@ -245,6 +245,12 @@ Core::Result<std::vector<Connection>> ConnectLine(const IntervalView& view,
   using Return=Core::Result<std::vector<Connection>>;
   if(points.size()<2||!std::isfinite(tolerance)||tolerance<=0)
     return Return::Failure(Core::StatusCode::InvalidConfiguration,"invalid reduced line intersection inputs");
+  // Supported ambient can precede the first surface. An empty set is a
+  // resolved outcome in that interval, while an out-of-coverage time keeps
+  // its error and cannot masquerade as a disconnected line.
+  const auto active=view.HasSurfaceAt(epoch);
+  if(!active.ok())return Return::Failure(active.status.code,active.status.message);
+  if(!active.value)return Return::Success({});
   const auto sphere=view.SphereAt(epoch);if(!sphere.ok())return Return::Failure(sphere.status.code,sphere.status.message);
   std::vector<Connection> result;double arc=0;
   const double eps=std::numeric_limits<double>::epsilon();
@@ -309,6 +315,9 @@ Core::Result<std::vector<Connection>> ConnectMaterialLine(const IntervalView& vi
   using Return=Core::Result<std::vector<Connection>>;
   if(departure.size()<2||!std::isfinite(tolerance)||tolerance<=0)
     return Return::Failure(Core::StatusCode::InvalidConfiguration,"invalid reduced line intersection inputs");
+  const auto active=view.HasSurfaceAt(epoch);
+  if(!active.ok())return Return::Failure(active.status.code,active.status.message);
+  if(!active.value)return Return::Success({});
   const auto sphere=view.SphereAt(epoch);if(!sphere.ok())return Return::Failure(sphere.status.code,sphere.status.message);
   // Every vertex moves at most (speed bound)*|elapsed| plus the trajectory's
   // own position tolerance; the intersection tolerance widens the band too.

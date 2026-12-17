@@ -1,0 +1,19 @@
+{
+  "schema": "bastille-piston-prehistory-input-v1",
+  "scope": "conditional radial piston prehistory versus ambient reset on the same post-join contact and outer boundary",
+  "archived_optical_prefix": {
+    "path": "test_output/srcSEP/bastille-lasco-c23.b1B7QwSk/fits.json",
+    "sha256": "a0df13a7a4a4183ee37a909852fb6f3664ec3af598a3b3814510e586629e32e3",
+    "case": "catalog-t35-w45",
+    "source_elapsed_s": [2992.545193, 4438.808429, 5923.336671],
+    "apex_rsun": [6.843458416191255, 11.461549402195173, 15.777254685443529]
+  },
+  "extension_design_sha256": "fcf2d4fda2832c1770e74b06039b53bc62c0d9721e40837035303b03b139a58a",
+  "numerics": {
+    "campaign_cells": [320, 640, 1280],
+    "verification_cells": [320],
+    "maximum_energy_residual_over_absolute_ledger": 0.001,
+    "boundary_roundoff_relative": 1e-12
+  },
+  "admission": "SKIP. Optical apex treated as a trial contact. Startup at the earliest image uses ambient plasma and leaves earlier swept mass unknown."
+}

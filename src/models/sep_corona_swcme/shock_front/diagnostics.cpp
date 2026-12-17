@@ -97,6 +97,9 @@ Core::Result<std::vector<FrontIntersection>> IntersectPolylineWithFront(
       tolerance<=0||!std::all_of(points.begin(),points.end(),Finite))
     return Return::Failure(Core::StatusCode::InvalidConfiguration,
         "front intersection requires a finite polyline and positive distance tolerance");
+  const auto available=provider.HasSurfaceAt(epoch);
+  if(!available.ok())return Return::Failure(available.status.code,available.status.message);
+  if(!available.value)return Return::Success({});
   const auto sphere=Sphere(provider,epoch);
   if(!sphere.ok())return Return::Failure(sphere.status.code,sphere.status.message);
   std::vector<FrontIntersection> out;double prefix=0;
@@ -169,10 +172,20 @@ Core::Result<std::vector<ObserverPassage>> FindObserverPassages(
       timeTolerance<=0||!std::isfinite(distanceTolerance)||distanceTolerance<=0)
     return Return::Failure(Core::StatusCode::InvalidConfiguration,
         "observer search requires finite ordered times and positive tolerances");
+  const auto first=provider.HasSurfaceAt(begin);
+  const auto last=provider.HasSurfaceAt(end);
+  if(!first.ok())return Return::Failure(first.status.code,first.status.message);
+  if(!last.ok())return Return::Failure(last.status.code,last.status.message);
+  if(!last.value)return Return::Success({});
+  begin=std::max(begin,provider.SurfaceStartS());
   auto value=[&](double time){return SignedDistance(provider,
       ObserverPosition(reference,velocity,referenceTime,time),time);};
   std::vector<double> times;std::vector<double> values;
-  const int intervals=std::max(1,static_cast<int>(std::ceil((end-begin)/scanStep)));
+  const double requestedIntervals=std::ceil((end-begin)/scanStep);
+  if(requestedIntervals>=std::numeric_limits<int>::max())
+    return Return::Failure(Core::StatusCode::InvalidConfiguration,
+        "observer scan step requests an unrepresentable number of intervals");
+  const int intervals=std::max(1,static_cast<int>(requestedIntervals));
   for(int i=0;i<=intervals;++i) {
     const double time=begin+(end-begin)*i/intervals;
     const double g=value(time);if(!std::isfinite(g))return Return::Failure(
@@ -186,11 +199,15 @@ Core::Result<std::vector<ObserverPassage>> FindObserverPassages(
       double left=times[i],right=times[i+1];double fleft=values[i];
       while(right-left>timeTolerance) {
         const double middle=0.5*(left+right);const double fm=value(middle);
+        if(middle==left||middle==right)break;
         if(fleft*fm<=0)right=middle;else {left=middle;fleft=fm;}
       }
       roots.push_back({0.5*(left+right),false});
     }
   }
+  if(std::abs(values.back())<=64*std::numeric_limits<double>::epsilon()*
+      CoronalCME::Norm(ObserverPosition(reference,velocity,referenceTime,end)))
+    roots.push_back({end,false});
   // Minimize |g| around every sampled local minimum.  This catches a double
   // root without weakening the signed crossing logic or inventing a hit from
   // a merely close miss: the final dimensional distance tolerance still gates.
@@ -227,7 +244,7 @@ Core::Result<IncidentParticleFlux> EvaluateIncidentParticleFluxAtApexRadius(
         "incident-flux normalization radius must be finite and positive");
 
   const auto& event=provider.Event();
-  double left=event.ambient.support.startS;
+  double left=provider.SurfaceStartS();
   double right=event.ambient.support.endS;
   const auto first=provider.Trajectory(left);
   const auto last=provider.Trajectory(right);

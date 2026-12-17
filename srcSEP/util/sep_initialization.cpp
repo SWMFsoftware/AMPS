@@ -300,6 +300,24 @@ Transport::Status Apply(const std::string& section, const std::string& key,
           "'source.shock.enabled = false'", SEP::InputLayout::kSrcSep));
   } else if (field == "source.shock.samples_per_step") {
     return count(&c->macroparticlesPerStep);
+  } else if (field == "source.shock.accelerator") {
+    const std::string mode = Lower(value);
+    if (mode == "legacy-net")
+      c->shockSource.accelerator = ReducedParticles::Accelerator::LegacyNet;
+    else if (mode == "matched-tube")
+      c->shockSource.accelerator = ReducedParticles::Accelerator::MatchedTube;
+    else return invalid();
+  } else if (field == "source.shock.returning_particles") {
+    const std::string policy = Lower(value);
+    if (policy == "absorb" || policy == "delete")
+      c->shockSource.returnPolicy = ReducedParticles::ReturnPolicy::Delete;
+    else if (policy == "pass")
+      c->shockSource.returnPolicy = ReducedParticles::ReturnPolicy::Pass;
+    else return invalid();
+  } else if (field == "source.shock.seed_fraction") {
+    return real(&c->shockSource.seedFraction);
+  } else if (field == "source.shock.seed_kinetic_energy_j") {
+    return real(&c->shockSource.seedKineticEnergyJ);
   } else if (field == "source.shock.minimum_energy_j") {
     return real(&state->spectrum.minimumEnergyJ);
   } else if (field == "source.shock.maximum_energy_j") {
@@ -590,6 +608,22 @@ Transport::Status ValidateParkerLine(const Configuration& c) {
 }
 
 Transport::Status Validate(const Configuration& c) {
+  const ShockSourceInput& source = c.shockSource;
+  if (source.accelerator == ReducedParticles::Accelerator::MatchedTube) {
+    if (!source.acceleratorOrigin.Specified() || !source.returnOrigin.Specified() ||
+        source.returnPolicy != ReducedParticles::ReturnPolicy::Pass)
+      return Error("matched-tube requires explicit returning_particles = pass");
+    if (!source.seedFractionOrigin.Specified() ||
+        !(source.seedFraction >= 0.0 && source.seedFraction <= 1.0))
+      return Error("matched-tube requires seed_fraction in [0,1]");
+    if (!source.seedEnergyOrigin.Specified() ||
+        !(std::isfinite(source.seedKineticEnergyJ) && source.seedKineticEnergyJ > 0.0))
+      return Error("matched-tube requires positive seed_kinetic_energy_j [J]");
+  } else if (source.accelerator != ReducedParticles::Accelerator::LegacyNet ||
+             source.returnPolicy != ReducedParticles::ReturnPolicy::Delete ||
+             source.seedFractionOrigin.Specified() || source.seedEnergyOrigin.Specified()) {
+    return Error("legacy-net requires absorb and does not accept seed_fraction or seed_kinetic_energy_j");
+  }
   const auto geometry=ValidateParkerLine(c);
   if(!geometry.ok())return geometry;
   const double values[] = {
@@ -804,7 +838,9 @@ Transport::Status WalkBlocks(const AMPS::Input::Block& parent,
         return Error(AMPS::Input::ErrorAt(item.where,
             Layout::NotSupportedMessage("'" + qualified + "'",
                                         Layout::kSrcSep), item.text).message);
-      state->assigned.insert(qualified);
+      if (!state->assigned.insert(qualified).second && path == "source.shock")
+        return Error(AMPS::Input::ErrorAt(item.where,
+            "duplicate source key '" + qualified + "'", item.text).message);
       state->keyLines[qualified] = item.where.line;
       const Transport::Status status = Apply(path, item.key, item.value,
           state->configuration, &state->apply);
@@ -813,6 +849,15 @@ Transport::Status WalkBlocks(const AMPS::Input::Block& parent,
                                           item.text).message);
       if (qualified == "application.sep.transport")
         state->configuration->particleMoverLine = item.where.line;
+      if (path == "source.shock") {
+        ShockSourceInput& source = state->configuration->shockSource;
+        InputOrigin* origin = nullptr;
+        if (item.key == "accelerator") origin = &source.acceleratorOrigin;
+        if (item.key == "returning_particles") origin = &source.returnOrigin;
+        if (item.key == "seed_fraction") origin = &source.seedFractionOrigin;
+        if (item.key == "seed_kinetic_energy_j") origin = &source.seedEnergyOrigin;
+        if (origin) *origin = {item.where.file, item.where.line};
+      }
     }
     const Transport::Status nested = WalkBlocks(block, path, state);
     if (!nested.ok()) return nested;
@@ -841,6 +886,32 @@ static Transport::Status ParseDocument(const AMPS::Input::Document& document,
     return Error("missing required key application.sep.schema_version "
                  "(write schema_version = 6 in '#begin application: sep')");
 
+  // A seed and an escaping proton have different denominators. One and only
+  // one recipe may own these operands, even if the inactive value is zero.
+  struct SourceLine { const char* swcme; const char* sourceKey; };
+  const SourceLine legacySourceLines[] = {
+      {"source.particle_mass", "spectrum_particle_mass_kg"},
+      {"source.charge_number", "spectrum_charge_number"},
+      {"source.energy_min", "minimum_energy_j"},
+      {"source.energy_max", "maximum_energy_j"},
+      {"source.reference_energy", "spectrum_reference_energy_j"},
+      {"source.injection_efficiency", "injection_efficiency"},
+      {"source.normalization", "spectrum_normalization"},
+      {"source.reference_intensity_si",
+       "spectrum_reference_intensity_per_m2_s_sr_j"}};
+  const bool matched = candidate.shockSource.accelerator ==
+                       ReducedParticles::Accelerator::MatchedTube;
+  std::set<std::string> legacySourceKeys;
+  for (const auto& line : legacySourceLines)
+    legacySourceKeys.insert(std::string("source.shock.") + line.sourceKey);
+  if (matched) {
+    legacySourceKeys.insert("source.shock.release_distance_m");
+    legacySourceKeys.insert("source.shock.release_distance_shock_radius_fraction");
+    for (const auto& key : legacySourceKeys)
+      if (assigned.count(key))
+        return Error("'" + key + "' is incompatible with accelerator = matched-tube");
+  }
+
   // ---- Schema-6 completeness ----------------------------------------------
   //
   // Every block srcSEP implements is required, and every srcSEP key of those
@@ -866,8 +937,13 @@ static Transport::Status ParseDocument(const AMPS::Input::Document& document,
         qualified == "mesh.field_line.anchor_x_m" ||
         qualified == "mesh.field_line.anchor_y_m" ||
         qualified == "mesh.field_line.anchor_z_m" ||
+        qualified == "source.shock.accelerator" ||
+        qualified == "source.shock.returning_particles" ||
+        qualified == "source.shock.seed_fraction" ||
+        qualified == "source.shock.seed_kinetic_energy_j" ||
         qualified == "source.shock.release_distance_m" ||
-        qualified == "source.shock.release_distance_shock_radius_fraction") continue;
+        qualified == "source.shock.release_distance_shock_radius_fraction" ||
+        (matched && legacySourceKeys.count(qualified))) continue;
     if (assigned.count("mesh.field_line.anchor_x_m") &&
         (qualified == "mesh.field_line.initial_x_m" ||
          qualified == "mesh.field_line.initial_y_m" ||
@@ -887,34 +963,25 @@ static Transport::Status ParseDocument(const AMPS::Input::Document& document,
     }
 
   // ---- Decision D4: synthesize the SWCME source from source: shock --------
-  candidate.sourceMinimumEnergyJ=walk.apply.spectrum.minimumEnergyJ;
-  candidate.sourceMaximumEnergyJ=walk.apply.spectrum.maximumEnergyJ;
-  candidate.sourceNetFraction=walk.apply.spectrum.injectionEfficiency;
   //
   // The SWCME source.* assignments are generated from the SI source: shock
   // values and carry the line of the key that supplies each of them, so the
   // canonical resolver's diagnostics point at an editable line.
-  struct SourceLine { const char* swcme; const char* sourceKey; };
-  const SourceLine sourceLines[] = {
-      {"source.particle_mass", "spectrum_particle_mass_kg"},
-      {"source.charge_number", "spectrum_charge_number"},
-      {"source.energy_min", "minimum_energy_j"},
-      {"source.energy_max", "maximum_energy_j"},
-      {"source.reference_energy", "spectrum_reference_energy_j"},
-      {"source.injection_efficiency", "injection_efficiency"},
-      {"source.normalization", "spectrum_normalization"},
-      {"source.reference_intensity_si",
-       "spectrum_reference_intensity_per_m2_s_sr_j"}};
-  for (const Layout::SynthesizedAssignment& synthesized :
-       Layout::SynthesizeSwcmeSource(walk.apply.spectrum)) {
-    SwcmeAssignment assignment;
-    assignment.key = synthesized.key;
-    assignment.value = synthesized.value;
-    for (const SourceLine& line : sourceLines)
-      if (synthesized.key == line.swcme)
-        assignment.line =
-            walk.keyLines[std::string("source.shock.") + line.sourceKey];
-    candidate.swcmeAssignments.push_back(assignment);
+  if (!matched) {
+    candidate.sourceMinimumEnergyJ=walk.apply.spectrum.minimumEnergyJ;
+    candidate.sourceMaximumEnergyJ=walk.apply.spectrum.maximumEnergyJ;
+    candidate.sourceNetFraction=walk.apply.spectrum.injectionEfficiency;
+    for (const Layout::SynthesizedAssignment& synthesized :
+         Layout::SynthesizeSwcmeSource(walk.apply.spectrum)) {
+      SwcmeAssignment assignment;
+      assignment.key = synthesized.key;
+      assignment.value = synthesized.value;
+      for (const SourceLine& line : legacySourceLines)
+        if (synthesized.key == line.swcme)
+          assignment.line =
+              walk.keyLines[std::string("source.shock.") + line.sourceKey];
+      candidate.swcmeAssignments.push_back(assignment);
+    }
   }
 
   // The complete SWCME1D key set: every physically effective key is
@@ -932,7 +999,7 @@ static Transport::Status ParseDocument(const AMPS::Input::Document& document,
                    ": unknown SWCME configuration key '" + assignment.key + "'");
   }
   for (const std::string& required : RequiredSwcmeKeys())
-    if (swcmeKeys.count(required) == 0)
+    if (swcmeKeys.count(required) == 0 && !(matched && required.find("source.") == 0))
       return Error("missing required SWCME key '" + required + "'");
   const bool hasDataTimes = swcmeKeys.count("cme.data_times") != 0;
   const bool hasDataRadii = swcmeKeys.count("cme.data_radii") != 0;
@@ -965,6 +1032,10 @@ static Transport::Status ParseDocument(const AMPS::Input::Document& document,
       assignment.line = raw.line;
       layer.assignments.push_back(assignment);
     }
+    // In matched-mode preflight, use only the resolved model/environment
+    // fields. The resolver's internal spectrum defaults never enter this
+    // record or a source callback. RequireNativeShockSource keeps the normal
+    // legacy adapter from consuming this background-only input.
     const swcme::input1d::ResolveResult resolved =
         swcme::input1d::Resolve(swcme::input1d::Preset::Fast, {layer});
     if (!resolved.ok()) {
@@ -1071,12 +1142,41 @@ Transport::Status Install(const Configuration& configuration) {
   if (gActive.get() != NULL) return Error("initialization configuration is already installed");
   const Transport::Status valid = Validate(configuration);
   if (!valid.ok()) return valid;
+  const auto source = RequireNativeShockSource(configuration.shockSource);
+  if (!source.ok()) return source;
   gActive.reset(new Configuration(configuration));
   return Transport::Status::Ok();
 }
 
 bool HasActive() { return gActive.get() != NULL; }
 const Configuration& Active() { return *gActive; }
+
+Transport::Status ConfirmShockSource(const ShockSourceInput& input,
+    const ReducedParticles::SourceAssertions& assertions) {
+  using namespace ReducedParticles;
+  const bool matched = input.accelerator == Accelerator::MatchedTube;
+  const bool explicitContract = input.acceleratorOrigin.Specified() ||
+                                input.returnOrigin.Specified();
+  if (assertions.hasAccelerator &&
+      (!input.acceleratorOrigin.Specified() || input.accelerator != assertions.accelerator))
+    return Error("--shock-accelerator may only confirm the explicit source.shock.accelerator");
+  if (explicitContract && assertions.hasReturnPolicy &&
+      input.returnPolicy != assertions.returnPolicy)
+    return Error("--shock-return-policy disagrees with the source: shock deck");
+  const auto normalization = matched ? Normalization::SeedInput : Normalization::NetUpstreamEscape;
+  if (assertions.hasNormalization &&
+      ((explicitContract && assertions.normalization != normalization) ||
+       (assertions.normalization == Normalization::SeedInput && !matched)))
+    return Error("--shock-source-normalization disagrees with the source: shock deck");
+  return Transport::Status::Ok();
+}
+
+Transport::Status RequireNativeShockSource(const ShockSourceInput& input) {
+  if (input.accelerator == ReducedParticles::Accelerator::MatchedTube)
+    return Transport::Status::Error(Transport::StatusCode::UnsupportedConfiguration,
+        "matched-tube source resolved, but native transport requires a supported downstream volume and two-way particle transfer");
+  return Transport::Status::Ok();
+}
 
 std::string Fingerprint(const Configuration& c) {
   // Canonical text of every startup value of the schema-6 record, hashed with
@@ -1148,6 +1248,14 @@ std::string Fingerprint(const Configuration& c) {
     // effective mover (after any --particle-mover override) is recorded
     // separately in the WP30 run-configuration fingerprint.
     canonical << ";particle_mover=" << Mover::Describe(c.particleMover).canonicalName;
+  }
+  const ShockSourceInput& shock = c.shockSource;
+  if (shock.acceleratorOrigin.Specified() || shock.returnOrigin.Specified()) {
+    canonical << ";shock_accelerator=" << ReducedParticles::Name(shock.accelerator)
+              << ";shock_return_policy=" << ReducedParticles::CanonicalReturnName(shock.returnPolicy);
+    if (shock.accelerator == ReducedParticles::Accelerator::MatchedTube)
+      canonical << ";shock_seed_fraction=" << shock.seedFraction
+                << ";shock_seed_kinetic_energy_j=" << shock.seedKineticEnergyJ;
   }
   if (c.turbulenceSpecified) {
     // File turbulence values (before command-line overrides; the effective

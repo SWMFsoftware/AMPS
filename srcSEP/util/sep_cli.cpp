@@ -284,9 +284,11 @@ void PrintHelp(const char* program_name, std::ostream& out) {
       << "  --reduced-shock-particles <on|off> Enable the net first-passage source.\n"
       << "  --shock-release-distance-m <m> Required positive physical normal\n"
       << "                               distance when particles are enabled; no default.\n"
-      << "  --shock-return-policy <delete|pass> Default delete; pass is unimplemented\n"
-      << "                               and terminates at native startup.\n"
-      << "  --shock-source-normalization <net-upstream-escape|gross-emission>\n"
+      << "  --shock-accelerator <legacy-net|matched-tube> Confirm the source: shock deck.\n"
+      << "                               Native matched-tube transport is unavailable.\n"
+      << "  --shock-return-policy <absorb|delete|pass> Absorb and delete are aliases.\n"
+      << "                               Confirm an explicit deck policy; pass requires matched transport.\n"
+      << "  --shock-source-normalization <net-upstream-escape|gross-emission|seed-input>\n"
       << "                               Default net-upstream-escape; gross is unimplemented.\n"
       << "  --shock-boundary-tolerance-m <m> Numerical surface-linearization tolerance.\n"
       << "  --shock-boundary-root-table on|off Verified piecewise-linear shock-root table per step\n"
@@ -666,18 +668,33 @@ bool ParseCommandLine(int argc, char** argv, Options& options,
       options.shockEnergySamplingProvided=true;
       continue;
     }
-    if(option_name=="--shock-return-policy"||option_name=="--shock-source-normalization") {
+    if(option_name=="--shock-accelerator"||option_name=="--shock-return-policy"||
+       option_name=="--shock-source-normalization") {
       std::string value;
       if(!GetOptionValue(argc,argv,i,option_name,value_from_equals,value,err))return false;
       value=ToLower(value);
-      if(option_name=="--shock-return-policy") {
-        if(value=="delete")options.reducedParticles.returnPolicy=ReducedParticles::ReturnPolicy::Delete;
+      // The native startup checks the final explicit values against the
+      // deck before any model exists. Keep the legacy options populated too
+      // for invocations whose net source predates an explicit deck contract.
+      auto& configured=options.shockSourceAssertions;
+      if(option_name=="--shock-accelerator") {
+        if(value=="legacy-net")configured.accelerator=ReducedParticles::Accelerator::LegacyNet;
+        else if(value=="matched-tube")configured.accelerator=ReducedParticles::Accelerator::MatchedTube;
+        else {err<<"ERROR: --shock-accelerator requires legacy-net or matched-tube.\n";return false;}
+        configured.hasAccelerator=true;
+      } else if(option_name=="--shock-return-policy") {
+        if(value=="delete"||value=="absorb")options.reducedParticles.returnPolicy=ReducedParticles::ReturnPolicy::Delete;
         else if(value=="pass")options.reducedParticles.returnPolicy=ReducedParticles::ReturnPolicy::Pass;
-        else {err<<"ERROR: --shock-return-policy requires delete or pass.\n";return false;}
+        else {err<<"ERROR: --shock-return-policy requires absorb, delete or pass.\n";return false;}
+        configured.hasReturnPolicy=true;
+        configured.returnPolicy=options.reducedParticles.returnPolicy;
       } else {
         if(value=="net-upstream-escape")options.reducedParticles.normalization=ReducedParticles::Normalization::NetUpstreamEscape;
         else if(value=="gross-emission")options.reducedParticles.normalization=ReducedParticles::Normalization::GrossEmission;
-        else {err<<"ERROR: --shock-source-normalization requires net-upstream-escape or gross-emission.\n";return false;}
+        else if(value=="seed-input")options.reducedParticles.normalization=ReducedParticles::Normalization::SeedInput;
+        else {err<<"ERROR: --shock-source-normalization requires net-upstream-escape, gross-emission or seed-input.\n";return false;}
+        configured.hasNormalization=true;
+        configured.normalization=options.reducedParticles.normalization;
       }
       continue;
     }

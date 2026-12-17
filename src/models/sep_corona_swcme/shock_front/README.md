@@ -526,3 +526,56 @@ downstream volume remain unqualified.
 - HSP11: recurrence against per-term PFSS evaluation.
 - HSP12: the radius-parametrized foot against the general trace (`K` agrees to
   6.5e-9 with 2e7 m steps).
+
+## Schema v1.4 for a tabulated finite cap
+
+`schema = shock-front-ambient-v1.4` selects `profile = finite-sse-pfss-parker-pchip-v1`.
+The ambient uses the v1.3 isothermal open-tube PFSS/Parker prescription.
+Use `geometry.model = finite-sse-fixed-width`,
+`geometry.direction_hci` as a Cartesian unit vector, `geometry.half_width_rad`
+strictly between zero and \(\pi/2\), and `numerics.surface_topology = triangular-sse-cap-v1`.
+The direction and width are fixed in HCI. Supply apex radii in metres and
+strictly increasing elapsed-SI time knots that cover the active interval.
+The finite-cap schema accepts only `run.particle_mode = disabled`.
+
+An optional continuation uses the paired lists `history.continuation_times_s`
+and `history.continuation_radii_m`. Use the same elapsed-SI clock and apex
+radius units as the prefix. List only points after the last prefix knot.
+All continuation times and radii must increase, and the final point must
+cover `run.end_s` without exceeding the ambient radial domain.
+
+The provider computes prefix PCHIP slopes from the original table alone.
+It constructs a separate Hermite suffix from the common join and the
+supplied later points. The join takes the prefix derivative. Subsequent
+derivatives come from PCHIP on the suffix table. The resolver checks the
+minimum of the quadratic speed over every segment and rejects a reversal.
+At the join itself the query returns the prefix acceleration. The handoff
+receipt reports both acceleration limits and the radius and speed match.
+No curve extrapolation or refit of earlier knots takes place. The suffix
+describes kinematics, so its use for an event requires independent support
+for all added observations and the front association.
+
+The ambient may start before the first knot. `HasSurfaceAt` distinguishes a
+covered epoch before front activation from a query beyond the declared time
+coverage. The inactive epoch has phase `before-first-surface` and an empty
+surface ledger. The cap activates exactly at its first knot. The provider
+evaluates the leading ray and its normal speed with the maintained SSE
+geometry, then evaluates the upstream fast characteristic and jump using the
+same open-tube plasma and normal-frame inflow. The finite surface has no
+prescribed downstream volume. Geometrical and shock status remain separate.
+
+`endpoint.apex_radius_m` identifies an apex clock. A fixed
+`endpoint.observer_position_hci_m` has its own leading-cap interception, which
+can lie outside the cap or the active interval. The moving-observer search
+accepts a separately supplied constant-velocity HCI segment and excludes the
+generating sphere's rear crossings. Under `require-declared-shock-coverage`,
+`endpoint.require_fast_shock_at_observer` checks the local jump at the
+intercepted HCI position and time.
+
+The SEP regression `bastille-finite-cap` uses a manufactured cap to verify
+pre-activation coverage, off-axis passage, curved area and shock-frame fluxes,
+and intersections on a moving material line. Its BDAY-ABCD-A101 case checks
+unchanged prefix states and geometry, the analytic suffix midpoint, the
+join and refusals for incomplete, reversing or out-of-domain inputs.
+The native particle driver
+requires source and boundary qualification before admitting v1.4.

@@ -15,7 +15,24 @@ namespace SEP { namespace ReducedParticles {
 // background. It does not change the core event's equations or manufacture a
 // downstream volume. Keep return and source-population semantics independent.
 enum class ReturnPolicy { Delete, Pass };
-enum class Normalization { NetUpstreamEscape, GrossEmission };
+enum class Normalization { NetUpstreamEscape, GrossEmission, SeedInput };
+enum class Accelerator { LegacyNet, MatchedTube };
+inline const char* Name(Accelerator accelerator) {
+  return accelerator==Accelerator::LegacyNet?"legacy-net":
+      accelerator==Accelerator::MatchedTube?"matched-tube":"invalid";
+}
+inline const char* CanonicalReturnName(ReturnPolicy policy) {
+  return policy==ReturnPolicy::Delete?"absorb":
+      policy==ReturnPolicy::Pass?"pass":"invalid";
+}
+// Only the deck chooses the accelerator. These flags hold explicit CLI
+// confirmations, separately from the historical net-source defaults.
+struct SourceAssertions {
+  bool hasAccelerator=false,hasReturnPolicy=false,hasNormalization=false;
+  Accelerator accelerator=Accelerator::LegacyNet;
+  ReturnPolicy returnPolicy=ReturnPolicy::Delete;
+  Normalization normalization=Normalization::NetUpstreamEscape;
+};
 struct Configuration {
   bool enabled=false;
   ReturnPolicy returnPolicy=ReturnPolicy::Delete;
@@ -56,12 +73,15 @@ struct Configuration {
   bool boundaryRootTable=false;
 };
 inline const char* Name(ReturnPolicy p){return p==ReturnPolicy::Delete?"delete":p==ReturnPolicy::Pass?"pass":"invalid";}
-inline const char* Name(Normalization n){return n==Normalization::NetUpstreamEscape?"net-upstream-escape":n==Normalization::GrossEmission?"gross-emission":"invalid";}
+inline const char* Name(Normalization n){return n==Normalization::NetUpstreamEscape?"net-upstream-escape":n==Normalization::GrossEmission?"gross-emission":n==Normalization::SeedInput?"seed-input":"invalid";}
 inline Transport::Status Validate(const Configuration& c) {
   using namespace Transport;
   if((c.returnPolicy!=ReturnPolicy::Delete&&c.returnPolicy!=ReturnPolicy::Pass)||
-      (c.normalization!=Normalization::NetUpstreamEscape&&c.normalization!=Normalization::GrossEmission))
+      (c.normalization!=Normalization::NetUpstreamEscape&&c.normalization!=Normalization::GrossEmission&&
+       c.normalization!=Normalization::SeedInput))
     return Status::Error(StatusCode::InvalidArgument,"unknown reduced particle source/return policy");
+  if(c.normalization==Normalization::SeedInput)return Status::Error(StatusCode::UnsupportedConfiguration,
+      "seed-input requires accelerator = matched-tube and a native matched transport owner");
   if(c.returnPolicy==ReturnPolicy::Pass)return Status::Error(StatusCode::UnsupportedConfiguration,
       "Shock return policy 'pass' is not implemented yet for reduced SSE/Parker transport: no downstream transport volume is available. Select 'delete'.");
   if(c.normalization==Normalization::GrossEmission)return Status::Error(StatusCode::UnsupportedConfiguration,

@@ -1,0 +1,66 @@
+{
+  "schema": "bastille-day-coronal-images-v1",
+  "source": "https://lasco-www.nrl.navy.mil/index.php?p=get_data",
+  "scope": "Bounded original NRL Level 0.5 FITS context and image headers. No calibrated radiance, feature measurements, or density inversion.",
+  "files": {
+    "c2-index.txt": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c2/img_hdr.txt",
+      "bytes": 6171,
+      "sha256": "faa6e252bb416082a4dcd3f349af286a0d2fa64b6da2da996e5b9c06ff7ae3d9"
+    },
+    "22072504.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c2/22072504.fts",
+      "bytes": 2108160,
+      "sha256": "16d585738a287d1b63dac44a1da188b44913aef501f4dd265360743be6638bed",
+      "detector": "C2",
+      "index": "c2-index.txt"
+    },
+    "22072505.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c2/22072505.fts",
+      "bytes": 2108160,
+      "sha256": "6d3d08eaa55e6063062123b6a1f97e7b042eb1de43c3ccf76bb0fd72290788e4",
+      "detector": "C2",
+      "index": "c2-index.txt"
+    },
+    "c3-index.txt": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c3/img_hdr.txt",
+      "bytes": 4598,
+      "sha256": "4f866e7b10f4ca34497d9769125952760556c1db9b55cce69d45723553c8a89b"
+    },
+    "32055395.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c3/32055395.fts",
+      "bytes": 2108160,
+      "sha256": "e5b45137f42457ec41938765b4c0aef0fd3d2c374ce29cb319d1370d603e01f4",
+      "detector": "C3",
+      "index": "c3-index.txt"
+    },
+    "32055396.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c3/32055396.fts",
+      "bytes": 2108160,
+      "sha256": "4f0e58375b705ecdeed09d0ac08c5f1a6d8ccb634b4feca5b84693da71a77823",
+      "detector": "C3",
+      "index": "c3-index.txt"
+    },
+    "c4-index.txt": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c4/img_hdr.txt",
+      "bytes": 12221,
+      "sha256": "2e188d31355b618da44cc00adee275348c957da5e464490e360eb4210f5a3a7e"
+    },
+    "42165871.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c4/42165871.fts",
+      "bytes": 2105280,
+      "sha256": "368a01e457c7569f6599a0dc02a48d549ca0abd07fe72743211ebb03790cc483",
+      "detector": "EIT",
+      "index": "c4-index.txt",
+      "wavelength_angstrom": 195
+    },
+    "42165872.fts": {
+      "url": "https://lasco-www.nrl.navy.mil/lz/level_05/000714/c4/42165872.fts",
+      "bytes": 2105280,
+      "sha256": "b656145b5400939fe5750d6d81a53d8c06036009ead6c5993ccaefe6fe562252",
+      "detector": "EIT",
+      "index": "c4-index.txt",
+      "wavelength_angstrom": 195
+    }
+  }
+}

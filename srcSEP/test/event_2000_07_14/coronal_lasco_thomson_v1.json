@@ -1,0 +1,16 @@
+{
+  "schema": "bastille-lasco-C35-45-thomson-design-v1",
+  "full_circle_sha256": "1898aa67872d24fcd893271487b264d3dd57b97903665063128ab3aadf58810c",
+  "geometry": "catalog-t35-w45",
+  "event_frames": ["35055397.fts", "35055398.fts", "35055399.fts", "35055400.fts"],
+  "quiet_frames": ["35055390.fts", "35055391.fts", "35055392.fts", "35055393.fts"],
+  "slow_later_apex_Rsun": [19.125, 23.775],
+  "fast_later_apex_Rsun": [23.7125, 30.4875],
+  "fractional_layer_thickness": [0.05, 0.25],
+  "hypotheses": ["slow_thin", "fast_thin", "fast_broad", "paired_anchor_outer", "paired_anchor_inner", "filled_anchor_outer", "filled_anchor_inner"],
+  "displaced_apex_Rsun": [-2.0, 2.0],
+  "limb_darkening": 0.6,
+  "rays_per_sector": 9,
+  "radial_stride_native_pixels": 5,
+  "los_order": 12
+}

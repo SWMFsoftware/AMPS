@@ -1,0 +1,64 @@
+{
+  "schema": "bastille-independent-reconstruction-v1",
+  "files": {
+    "bday-density_volume.asset": {
+      "url": "https://raw.githubusercontent.com/OpenSpace/OpenSpace/83070fac09ba669ecaf944252302f316c84f0e0e/data/assets/scene/solarsystem/heliosphere/bastille_day/density_volume.asset",
+      "sha256": "e824613ac6e391acafb4142cef42c97962fd155b570c000fb8abd0dc7fd08458"
+    },
+    "bday-fieldlines.asset": {
+      "url": "https://raw.githubusercontent.com/OpenSpace/OpenSpace/83070fac09ba669ecaf944252302f316c84f0e0e/data/assets/scene/solarsystem/heliosphere/bastille_day/fieldlines.asset",
+      "sha256": "7a4a207c02f5c3062ad6bb3a3b0b8085d6d8678688e554d44a69463aae174cca"
+    },
+    "bastille_day_mas_density.txt": {
+      "url": "https://data.openspaceproject.com/request?identifier=bastille_day_mas_density&file_version=1&application_version=1",
+      "sha256": "05a2e063cf53bb388e76ce1917eed0a49dc1fbac3f343f0a55f1dada038b398d"
+    },
+    "bastille_day_mas_fieldlines.txt": {
+      "url": "https://data.openspaceproject.com/request?identifier=bastille_day_mas_fieldlines&file_version=1&application_version=1",
+      "sha256": "d248bcf4aabe46fdd1c9bcfff454e9e4c53550a626520e132e28d75a99a6e42e"
+    },
+    "bday-volume-1.dictionary": {
+      "url": "https://liu-se.cdn.openspaceproject.com/files/solarsystem/sun/bastille_day_event/bastille_day_mas_density/1/mas_merged_step_1.dictionary",
+      "sha256": "9b695c2ba7020f1ca71b4f24fb65e605781d900969410279ccd48d8536ab792e"
+    },
+    "bday-volume-109.dictionary": {
+      "url": "https://liu-se.cdn.openspaceproject.com/files/solarsystem/sun/bastille_day_event/bastille_day_mas_density/1/mas_merged_step_109.dictionary",
+      "sha256": "f6e27aff8aeea920968fe8eb5b0010aee85358f59855b699e460c6871a4ab324"
+    },
+    "bday-volume-117.dictionary": {
+      "url": "https://liu-se.cdn.openspaceproject.com/files/solarsystem/sun/bastille_day_event/bastille_day_mas_density/1/mas_merged_step_117.dictionary",
+      "sha256": "6ad1b8877193b1a248f8131b9fb74a57e6d65120b77f66c0c9ab6f3beb1987bd"
+    },
+    "bday-cme20000714_v5-params.js": {
+      "url": "https://ccmc.gsfc.nasa.gov/RoR_WWW/isep/stat_runs/cme20000714_v5/results/eprem_params_info.js",
+      "sha256": "f42ffd166506a531898785250ee79ce026c9e6421beae9028d84e2e9850fe5a0"
+    },
+    "bday-cme20000714_v173_report-params.js": {
+      "url": "https://ccmc.gsfc.nasa.gov/RoR_WWW/isep/stat_runs/cme20000714_v173_report/results/eprem_params_info.js",
+      "sha256": "d66f9d20503f988a4320e7b8abae5241f7694b39d53ffed22b872d80a34bdd9f"
+    }
+  },
+  "pre_join_descriptor_step": 109,
+  "pilot_join_solar_utc": "2000-07-14T11:33:43.337+00:00",
+  "pilot_end_solar_utc": "2000-07-14T12:38:04.302+00:00",
+  "pilot_join_apex_Rsun": 15.77725,
+  "rad2": {
+    "file": "wi_l2_wav_rad2_20000714_v01.cdf",
+    "mode": "RAD2",
+    "url": "https://spdf.gsfc.nasa.gov/pub/data/wind/waves/rad2_l2/2000/wi_l2_wav_rad2_20000714_v01.cdf",
+    "bytes": 10864373,
+    "sha256": "a4aeb1655a70d5576a80236c61275c14a0a18bf8f723a78c14a62fd5547af59d",
+    "product": "wi_l2_wav_rad2_20000714_v01.cdf",
+    "start_s_since_14_jul": 49800,
+    "piece_s": 600,
+    "reported_frequency_Hz": [
+      2000000,
+      6000000
+    ],
+    "time_bin_s": [
+      30,
+      60,
+      120
+    ]
+  }
+}
