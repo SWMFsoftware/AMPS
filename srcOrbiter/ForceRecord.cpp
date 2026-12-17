@@ -188,3 +188,44 @@ void Orbiter::Sampling::DragCoefficient::ForceRecord::Write(const cSample &r) {
   if ((fputs(json.c_str(),f)<0)|(fclose(f)!=0)) exit(__LINE__,__FILE__,("Error: cannot write the force history "+history).c_str());
   first=false;
 }
+
+void Orbiter::Sampling::DragCoefficient::ForceRecord::WriteComponents(int outputNumber,long int sampleLength,
+    const double *componentSums) {
+  const double length=static_cast<double>(sampleLength);
+  // Both vector components point in the mesh frame and are forces exerted by the gas on the body.
+  // Absolute sums allow downstream checks to distinguish floating point summation error from a mismatch.
+  const auto fields=[length](const double *sum) {
+    const auto meanVector=[sum,length](int field) {
+      const double mean[3]={sum[field]/length,sum[field+1]/length,sum[field+2]/length};
+      return Vector(mean);
+    };
+    return "\"normal_force_N\":"+meanVector(D::NormalSum)+
+        ",\"tangential_force_N\":"+meanVector(D::TangentialSum)+
+        ",\"abs_normal_force_N\":"+meanVector(D::AbsNormalSum)+
+        ",\"abs_tangential_force_N\":"+meanVector(D::AbsTangentialSum)+
+        ",\"gas_translational_power_W\":"+Number(sum[D::GasPowerSum]/length)+
+        ",\"wall_translational_power_W\":"+Number(-sum[D::GasPowerSum]/length);
+  };
+
+  std::string json="{\"schema\":\"amps-orbiter-force-components/1\",\"output_number\":"+Integer(outputNumber)+
+      ",\"sample_length_iterations\":"+Integer(sampleLength)+",\"species\":[";
+  double total[D::nComponentSumFields]={};
+
+  for (int species=0;species<PIC::nTotalSpecies;species++) {
+    const double *sum=componentSums+species*D::nComponentSumFields;
+    for (int field=0;field<D::nComponentSumFields;field++) total[field]+=sum[field];
+    if (species!=0) json+=",";
+    json+="{\"name\":"+Text(PIC::MolecularData::GetChemSymbol(species))+","+fields(sum)+"}";
+  }
+
+  json+="],\"total\":{"+fields(total)+"}}\n";
+  const std::string path=std::string(PIC::OutputDataFileDirectory)+"/force-components.jsonl";
+  // Match the lifetime of force-history.jsonl. A new process truncates an old file before writing its first
+  // sample. Treat a write failure as a fatal output error so the launcher cannot mark an incomplete case done.
+  static bool first=true;
+  FILE *file=fopen(path.c_str(),first ? "w" : "a");
+  if (file==nullptr) exit(__LINE__,__FILE__,("Error: cannot open "+path).c_str());
+  const bool written=fputs(json.c_str(),file)>=0;
+  if (fclose(file)!=0 || !written) exit(__LINE__,__FILE__,("Error: cannot write "+path).c_str());
+  first=false;
+}

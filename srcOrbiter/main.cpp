@@ -274,6 +274,28 @@ int SurfaceBoundaryCondition(long int ptr,double* xInit,double* vInit,CutCell::c
       vInitUnchanged[0]*vInitUnchanged[0]-vInitUnchanged[1]*vInitUnchanged[1]-vInitUnchanged[2]*vInitUnchanged[2])*RateFactor/2.0;
   AddToFaceData(TriangleCutFace->UserData.EnergyTransferRate+spec,de/TriangleCutFace->SurfaceArea);
 
+  // Keep the local orientation for each hit. A projection of the final body force along one global normal
+  // cannot separate the normal traction from the shear on a triangulated body. ExternalNormal is a unit vector
+  // directed into the gas. Reversing its sign leaves the normal-force vector unchanged.
+  namespace Drag=Orbiter::Sampling::DragCoefficient;
+  const double *normal=TriangleCutFace->ExternalNormal;
+  const double normalRate=dp[0]*normal[0]+dp[1]*normal[1]+dp[2]*normal[2];
+  double *components=Drag::ComponentSums+(thread*PIC::nTotalSpecies+spec)*Drag::nComponentSumFields;
+
+  for (int axis=0;axis<3;axis++) {
+    const double normalForce=normalRate*normal[axis];
+    const double tangentialForce=dp[axis]-normalForce;
+    components[Drag::NormalSum+axis]+=normalForce;
+    components[Drag::TangentialSum+axis]+=tangentialForce;
+    components[Drag::AbsNormalSum+axis]+=fabs(normalForce);
+    components[Drag::AbsTangentialSum+axis]+=fabs(tangentialForce);
+  }
+
+  // Integrate the translational kinetic energy gained by the gas before dividing the per-face
+  // result by area for visualization. The stationary wall gains the opposite power from this channel.
+  // With adsorption the outgoing translational velocity was set to zero above.
+  components[Drag::GasPowerSum]+=de;
+
   return code;
 }
 

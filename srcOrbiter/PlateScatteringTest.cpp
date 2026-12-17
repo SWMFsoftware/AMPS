@@ -5,6 +5,7 @@
 
 #include "../models/surface/Surface.h"
 #include "OrbiterRuntimeInput.h"
+#include "ForceRecord.h"
 #include <array>
 #include <cerrno>
 #include <climits>
@@ -230,8 +231,13 @@ void Run(WallCallback productionWall) {
 
   const double localRates[]={Drag::dpX[0],Drag::dpY[0],Drag::dpZ[0],Drag::Flux[0]};
   double rates[4],planeError;
+  double componentRates[Drag::nComponentSumFields]={};
   unsigned long long absorbed;
   MPI_Reduce(localRates,rates,4,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
+  // Every simulated beam impact already carries its share of the full exposure. The production wall
+  // accumulates normal and tangential impulse rates and power during each hit. This test drives that
+  // callback without a time-stepping loop, so the whole beam experiment is one sampling iteration.
+  MPI_Reduce(Drag::ComponentSums,componentRates,Drag::nComponentSumFields,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Reduce(&counts.Absorbed,&absorbed,1,MPI_UNSIGNED_LONG_LONG,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Reduce(&maxHitError,&planeError,1,MPI_DOUBLE,MPI_MAX,0,MPI_GLOBAL_COMMUNICATOR);
   if (rank!=0) return;
@@ -258,6 +264,9 @@ void Run(WallCallback productionWall) {
   out << "\n}\n";
   out.close();
   Require(!out.fail(),"plate scattering: failed to write run summary");
+  // Use the flight writer and keep the existing wall-summary.json contract. The verifier can compare the
+  // component record to the recorded beam velocities and the analytical traction of a single flat wall.
+  Drag::ForceRecord::WriteComponents(0,1,componentRates);
   std::printf("PASS plate scattering: %d impacts, %llu absorbed, angle %.6g deg\n",
       samples,absorbed,angle);
 }

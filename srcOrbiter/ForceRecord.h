@@ -7,6 +7,9 @@
 //   PT/plots/force.json            the last sample (replaced at every output; written to force.json.tmp and renamed, so a
 //                                  reader never sees a partial file)
 //   PT/plots/force-history.jsonl   every sample of the run, one JSON object per line (emptied at the first output of a run)
+//   PT/plots/force-components.jsonl
+//                                  matching output numbers, local-normal and tangential force vectors in the mesh
+//                                  frame [N], with the signed translational kinetic power gained by gas and wall [W]
 //
 //What a record holds (schema "amps-orbiter-force-record/1"; all values SI; numbers with 17 significant digits, a value that
 //is not finite is written as null):
@@ -34,6 +37,9 @@
 //The total is taken from the existing accumulators (DragCoefficient::dpX... in Orbiter.h), so it equals the text outputs;
 //the per-species values are the sums of change 1b. The sum over the species equals the total to round-off, which
 //srcOrbiter/test/sphere_drag_check.py checks with the bound gamma_N sum|dp| (N the number of additions).
+//In force-components.jsonl, abs_normal_force_N and abs_tangential_force_N give mean sums of absolute contributions
+//for the analogous closure check. They are distinct from either the vector magnitude or the absolute component
+//of the net force. The associated gas and wall powers concern translational kinetic energy transfer only.
 //
 //Failure behaviour: if a file cannot be written, the run stops (exit()), because a missing record would silently lose the
 //result that the study's tables are made from.
@@ -63,6 +69,11 @@ namespace Orbiter {
 
         //write the record of the sample (MPI process 0 only; not collective)
         void Write(const cSample &sample);
+
+        // Append force-components.jsonl on rank zero. The output number and sample length match the
+        // corresponding force-history.jsonl entry. The component sums in mesh axes are divided by
+        // the number of iterations of this window to report mean force [N] and energy transfer [W].
+        void WriteComponents(int outputNumber,long int sampleLength,const double *componentSums);
       }
     }
   }

@@ -221,6 +221,14 @@ using namespace Exosphere;
        extern double *SpeciesSums;
        extern long long *SpeciesHits;   //64-bit: the number of hits (the int ModelParticleCounter can overflow in a long sample)
 
+       // Separate accumulators preserve the legacy momentum reduction and force-record schema. The layout is
+       // ComponentSums[(thread*nTotalSpecies+species)*nComponentSumFields+field]. The surface callback splits each
+       // hit into projections relative to its own triangle, then sums vectors in the mesh frame. Their absolute
+       // sums bound round-off even when large positive and negative hit contributions cancel.
+       constexpr int NormalSum=0, TangentialSum=3, AbsNormalSum=6, AbsTangentialSum=9;
+       constexpr int GasPowerSum=12, nComponentSumFields=13;
+       extern double *ComponentSums;
+
        void Init();
 
        void SamplingProcessor();

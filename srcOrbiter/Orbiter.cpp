@@ -50,6 +50,7 @@ double Orbiter::Sampling::DragCoefficient::LastProjectionArea=0.0;
 long int Orbiter::Sampling::DragCoefficient::LastnHits=0,Orbiter::Sampling::DragCoefficient::LastSampleLength=0;
 double *Orbiter::Sampling::DragCoefficient::SpeciesSums=NULL;
 long long *Orbiter::Sampling::DragCoefficient::SpeciesHits=NULL;
+double *Orbiter::Sampling::DragCoefficient::ComponentSums=nullptr;
 
 Orbiter::Sampling::DragCoefficient::ResetUpstreamFlowDirection::cSampledData *Orbiter::Sampling::DragCoefficient::ResetUpstreamFlowDirection::SampledData=NULL;
 double Orbiter::Sampling::DragCoefficient::ResetUpstreamFlowDirection::EndFlowDirection[3]={0.0,0.0,0.0};
@@ -80,6 +81,8 @@ void Orbiter::Sampling::DragCoefficient::Init() {
   //the per-species sums (change 1b, Orbiter.h): one set of fields per OpenMP thread and species, zero at the start
   SpeciesSums=new double [PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies*nSpeciesSumFields];
   SpeciesHits=new long long [PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies];
+  // Value initialization zeros all per-thread component sums before the first impact.
+  ComponentSums=new double[PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies*nComponentSumFields]{};
 
   for (int i=0;i<PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies*nSpeciesSumFields;i++) SpeciesSums[i]=0.0;
   for (int i=0;i<PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies;i++) SpeciesHits[i]=0;
@@ -169,10 +172,12 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
   //the per-species sums (change 1b, Orbiter.h): the threads are added into the elements of thread 0 in the same order
   //as the totals above
   const int nSpeciesFields=PIC::nTotalSpecies*nSpeciesSumFields;
+  const int nComponentFields=PIC::nTotalSpecies*nComponentSumFields;
 
   for (thread=1;thread<PIC::nTotalThreadsOpenMP;thread++) {
     for (int i=0;i<nSpeciesFields;i++) SpeciesSums[i]+=SpeciesSums[thread*nSpeciesFields+i];
     for (int s=0;s<PIC::nTotalSpecies;s++) SpeciesHits[s]+=SpeciesHits[thread*PIC::nTotalSpecies+s];
+    for (int i=0;i<nComponentFields;i++) ComponentSums[i]+=ComponentSums[thread*nComponentFields+i];
   }
 
   //collect the momentum exchange rate from all processors
@@ -190,6 +195,10 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
 
   MPI_Reduce(SpeciesSums,SpeciesSumsTotal.data(),nSpeciesFields,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
   MPI_Reduce(SpeciesHits,SpeciesHitsTotal.data(),PIC::nTotalSpecies,MPI_LONG_LONG,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
+
+  // Reduce the additional diagnostics after the original sums to leave their collective order intact.
+  std::vector<double> ComponentSumsTotal(nComponentFields,0.0);
+  MPI_Reduce(ComponentSums,ComponentSumsTotal.data(),nComponentFields,MPI_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
 
   if (PIC::ThisThread==0) {
     //calculate the drag coefficient 
@@ -255,6 +264,7 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
       r.SpeciesHits=SpeciesHitsTotal.data();
 
       ForceRecord::Write(r);
+      ForceRecord::WriteComponents(nfile,r.SampleLength,ComponentSumsTotal.data());
     }
 
     
@@ -298,6 +308,8 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
 
   for (int i=0;i<PIC::nTotalThreadsOpenMP*nSpeciesFields;i++) SpeciesSums[i]=0.0;
   for (int i=0;i<PIC::nTotalThreadsOpenMP*PIC::nTotalSpecies;i++) SpeciesHits[i]=0;
+  // Reset at the same boundary as force-history.jsonl so output numbers refer to identical windows.
+  for (int i=0;i<PIC::nTotalThreadsOpenMP*nComponentFields;i++) ComponentSums[i]=0.0;
 
   //reset the direction of the unstrean flow if needed
   if ((ResetUpstreamFlowDirection::ResetUpstreamFlowMode==true)&&(nfile!=0)&&(nfile%ResetUpstreamFlowDirection::ResetOutputNumberInterval==0)) {

@@ -84,7 +84,12 @@ def save_densities(case, sample, cdfs, weight, impacts):
             yield (case["model"], case["angle_deg"], "velocity_density", coordinate, x, f, ref)
 
 
-def analyze_case(root, case, input_path, reference=None, required_ranks=None):
+def analyze_case(root, case, input_path, reference=None, required_ranks=None, species="H2O"):
+    """Check one monoenergetic beam. The archived nightly uses H2O by default.
+
+    A separate single-species build can pass its actual input symbol. The beam
+    distribution remains the same independent law in units of sqrt(2 kB Tw/m).
+    """
     directory = root / Path(case["directory"]).name
     summary = json.loads((directory / "wall-summary.json").read_text())
     samples = case["samples"]
@@ -98,7 +103,7 @@ def analyze_case(root, case, input_path, reference=None, required_ranks=None):
     observed = np.fromfile(directory / "wall-events.f64", dtype="<f8").reshape(-1, 3)
     if observed.shape != (samples, 3):
         raise ValueError(f"{directory.name} has {len(observed)} event records for {samples} impacts")
-    parameters = case_parameters(input_path, case.get("name", case["model"]), "H2O")
+    parameters = case_parameters(input_path, case.get("name", case["model"]), species)
     temperature, mass = parameters["wall_temperature"], summary["mass_kg"]
     if temperature != summary["wall_temperature_k"]:
         raise ValueError(f"{directory.name} wall temperature differs from the input")

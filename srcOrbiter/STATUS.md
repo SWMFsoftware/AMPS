@@ -750,3 +750,505 @@ All 50 case inputs matched their orbit, atmosphere and observation receipts. The
 The full campaign uses the verified GOCE nightly executable, six MPI ranks per case, and three concurrent cases. The common `flight.in` selects each of the 50 cases. For this endpoint-inclusive grid, the velocity-difference diagnostic uses trapezoidal integration with the actual UTC intervals. [Campaign and reproduction](../test_output/srcOrbiter/goce-two-orbits-50-20261216/README.md) · [Run manifest](../test_output/srcOrbiter/goce-two-orbits-50-20261216/run-manifest.json)
 
 **Campaign complete.** All 50 cases exited successfully and passed the input, sampling and force checks. The initial launcher received SIGTERM after 24 verified cases. The resumed run retained those 24 results, archived the three interrupted attempts and assigned unfinished cases to the next available worker. The median and maximum absolute changes from the preceding 800-iteration sample were 0.480% and 1.295%. The median estimated sampling error was 0.0522 µm/s². Mean modeled along-track deceleration was 13.177 µm/s². The AMPS minus EGG mean difference and RMSE were −0.450 and 1.644 µm/s² for X pair 1–4, and −0.970 and 1.837 µm/s² for X pair 3–6. The EGG Level 1b series retains instrument bias and non-drag acceleration. [Run audit](../test_output/srcOrbiter/goce-two-orbits-50-20261216/run-audit.json) · [Per-epoch values](../test_output/srcOrbiter/goce-two-orbits-50-20261216/comparison.csv) · [Summary table](../test_output/srcOrbiter/goce-two-orbits-50-20261216/summary.csv) · [Time series](../test_output/srcOrbiter/goce-two-orbits-50-20261216/comparison-time.pdf) · [Relative error](../test_output/srcOrbiter/goce-two-orbits-50-20261216/comparison-relative-error.pdf) · [Agreement plot](../test_output/srcOrbiter/goce-two-orbits-50-20261216/comparison-agreement.pdf)
+
+### GOCE scattering model comparison proposal
+
+**Review disposition, 2026-12-16.** Start with DRIA, diffuse, Maxwell and CLL on the existing build. Use four schema 1 decks, a 20-job pilot and a precision decision before extending to the 50 epochs. D1 includes a separate diagnostic for momentum transfer. D2 adds partial CLL. A later single deck keeps `-case` for the epoch and adds `-wall`. The pilot and the new kernels are pending. [Revised plan](#implementation-and-comparison-plan-for-goce-surface-scattering) · [Measurement and budget](#run-matrix-and-budget) · [Review bundle](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/GOCE-surface-review.zip).
+
+**File availability.** This status log records Orbiter development. [LOG.md](LOG.md) describes the original GOCE run and its data sources. Links into `studies/spacecraft_drag/` and `test_output/` refer to local workspace material. The review bundle includes the plan, example inputs, layout checks and the archive audit script. Recomputing the archive statistics requires the original local runs.
+
+**2026-12-16, source review at `4238650`.** No new flight runs. I projected each species' final `force_N` from the [two-orbit campaign](../test_output/srcOrbiter/goce-two-orbits-50-20261216/) onto `-along_grf` and divided by `mass_kg` from the corresponding `conditions.json`. At all 50 epochs the sum reproduced the [tabulated deceleration](../test_output/srcOrbiter/goce-two-orbits-50-20261216/comparison.csv) within 10⁻⁸ µm/s². The ratios of the species means to the total mean were 58.95% for O and 38.10% for N₂. Their bulk kinetic energies in the wall frame, ½mU², were 5.07–5.11 and 8.87–8.94 eV respectively. Individual impacts also sample the thermal velocity distribution.
+
+**First comparison with existing [AMPS kernels](../src/models/surface/Surface_particle_interaction.cpp).** Repeat the [50 epochs](../input/goce-flight/flight-two-orbits-50.in) with the same atmosphere, geometry, attitude, 400 K wall, six ranks and sampling schedule. Include fully diffuse reflection and two controls that agree with DRIA in mean translational energy loss in the high-energy limit. These controls are choices for a sensitivity test and have no GOCE material calibration.
+
+| Runtime model | Proposed inputs | Conditional mean outgoing translational energy for incident energy E |
+|---|---|---|
+| `dria` (existing baseline) | Convention A, α_E = 0.82, high-energy accommodation (4α_E − 1)/3 = 0.76 | 0.24 E + 1.64 k_B T_w |
+| `diffuse` | Full thermal accommodation | 2 k_B T_w |
+| `maxwell` | Diffuse probability 0.76 | 0.24 E + 1.52 k_B T_w |
+| `cll` | Normal energy α_n = 0.76, tangential momentum σ_t = 1 − √0.24 ≈ 0.510102 | 0.24 E + 1.52 k_B T_w |
+
+The CLL control sets tangential energy accommodation σ_t(2 − σ_t) equal to α_n and chooses the branch with forward mean tangential velocity. Maxwell and CLL thus match each other's mean outgoing energy at every incident velocity. DRIA uses a flux Maxwellian with mean energy 2 k_B T_r, giving a finite difference of 0.12 k_B T_w (0.00414 eV at 400 K) from both controls. The angular and speed distributions still differ.
+
+**What the contrasts measure.** No D1 contrast isolates an angular effect. For fixed incident tangential velocity \(\mathbf v_{i,t}\), the Maxwell mean outgoing tangential velocity is \(0.24\mathbf v_{i,t}\). Forward CLL gives \(\sqrt{0.24}\mathbf v_{i,t}\). DRIA and fully diffuse reflection both have zero mean outgoing tangent in the wall frame. Thus even the mean-energy-matched Maxwell and CLL controls differ in shear and can differ in normal impulse. DRIA and diffuse differ in outgoing energy and normal recoil with the same cosine direction law. Subsequent hits can change the incident population. Report the joint changes and the component forces. A momentum-matched experiment would require a separately specified incidence, gas and temperature domain.
+
+Verify normal pressure, shear, energy and outgoing angles with O and N₂ beams at normal, oblique and grazing incidence before interpreting the spacecraft forces.
+
+**Extensions for the surface library.**
+
+* [Lord's partially diffuse CLL](https://sparta.github.io/doc/surf_collide.html) separates the angular spread from the energy law. Compare at fixed energy settings against SPARTA `cll partial` on a plate, including the cosine angular limit.
+* [SESAM and Walker](https://doi.org/10.1016/j.asr.2022.05.064) describe oxygen coverage. SESAM mixes accommodation coefficients. Walker mixes the drag coefficients for clean and covered surfaces. Keep these procedures separate and document the transfer uncertainty from NRLMSISE-00 to NRLMSIS 2.1.
+* [3D-RAW](https://doi.org/10.1021/acs.jpcc.5c01627) models roughness and trapping for O on FEP and Alodine-coated aluminum. [Diffuse-CLL](https://doi.org/10.1016/j.ast.2025.111550) has O–silica data. [VGET](https://doi.org/10.1007/s12567-025-00658-z) treats incidence-dependent impulsive scattering and thermal desorption, but the published Ar surrogate needs separate N₂ evidence. All 300 triangles in [goce.bdf](../input/goce-flight/goce.bdf) have property ID 1. Material-specific flight predictions need an independent coating map and applicable gas–material parameters.
+
+The [input generator](../studies/spacecraft_drag/flight/goce_interval.py), [force audit](../studies/spacecraft_drag/flight/goce_snapshot_compare.py) and [plots](../studies/spacecraft_drag/flight/plot_goce_interval.py) currently assume DRIA for the interval. Extend them to record and check each model and its parameters. Report paired changes in drag area and along-track deceleration with independent seed replicates, and separate residuals against each EGG pair. The pair means differ by 0.520 µm/s². Resolve bias, non-drag accelerations and atmospheric uncertainty before attributing residuals to a surface law.
+
+## Implementation and comparison plan for GOCE surface scattering
+
+**Proposal of 2026-12-16, AMPS `4238650283882c961e3404f7bd83584f87d96ed7`.** The question for the paper is how much the predicted along-track acceleration changes when the reflected direction, speed distribution or surface coverage changes at fixed inflow and spacecraft state. A second question is whether independent data resolve any of those changes. The first can be answered with the current GOCE inputs. The second needs additional measurements and uncertainty estimates. The executable, reference solutions and archived flight runs are unchanged.
+
+**Recommended first delivery, D1.** Leave the existing solver and input grammar in place. Generate one schema 1 deck per wall law for each selected replicate. Use the same 50 `two-orbits-NNN` cases as the archived DRIA run. The examples for [dria](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/flight-dria.in), [diffuse](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/flight-diffuse.in), [maxwell](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/flight-maxwell.in), [cll](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/flight-cll.in) cover one replicate. In a separate, empty run directory per selection, use the recorded executable and an absolute deck directory, with `goce.bdf` present in the working directory. A CLL example follows.
+
+```bash
+mpiexec -n 6 "$amps" -i "$decks/flight-cll.in" -case two-orbits-042
+```
+
+* **D1a, total forces.** Pass the law and coefficients from [goce_two_orbits.py](../studies/spacecraft_drag/flight/goce_two_orbits.py) through [goce_interval.py](../studies/spacecraft_drag/flight/goce_interval.py) to [wall_block](../studies/spacecraft_drag/flight/goce_snapshot.py). The combined writer currently fixes DRIA. Replace the entire common physics block. Allocate distinct rank seeds across all jobs. Keep a per-law, per-replicate root with `flight.in`, `epochs.csv`, conditions, build receipt and isolated case directories. The same epoch names can be reused safely across roots.
+* **Audit before comparing.** [evaluate](../studies/spacecraft_drag/flight/goce_snapshot_compare.py) currently assigns DRIA to every case except one literally named `diffuse`. Pass the wall identifier and its full expected parameter set explicitly from the run manifest to the runner, audit and plots. Verify the input hash and all species names, models, temperature, coefficients at the echo precision in `drag-coefficient-test.dat`, and the corresponding fields in `force.json`. The JSON contains the model names and wall temperature but omits individual accommodation coefficients. Test swapped decks, stray coefficients and wrong case names.
+* **D1b, mechanism.** Add the minimal diagnostic described below alongside D1a. The first total-force comparison can proceed with the existing executable. Exact component results require an instrumented build. Match the baseline with the same inputs and seeds, verify total and species forces, sample windows, hit counts and unchanged random draws, then produce matched component results. Count such replays separately. If this build qualifies before the full grid, use it consistently for all four laws after the unchanged-build pilot and recheck pilot cases. Avoid counting identical seeded replays as independent runs.
+
+[Model implementation](#1-model-implementation) · [Input and CLI](#2-input-and-cli) · [Parameter acquisition](#3-parameter-acquisition) · [Comparison study](#4-comparison-study) · [Deliveries](#5-deliveries-and-review)
+
+### 1. Model implementation
+
+#### Production path and scope
+
+The [GOCE build](../input/goce-flight.conf) injects seven neutral species, disables gas–gas collisions and uses `ForceFreeCutSurface`. This is a collisionless particle calculation of spacecraft drag. It can test wall laws used in DSMC. A comparison here cannot establish their validity in a collisional hypersonic shock layer.
+
+1. Preserve the mover and the [wall callback](main.cpp) `SurfaceBoundaryCondition → DragCoefficientTest::ParticleSurfaceInteractionProcessor_TEST → Surface::ParticleInteractionProcessor`. The surface library samples the outgoing particle in the wall frame. The callback alone accumulates body momentum rate \(m w(\mathbf v_i-\mathbf v_r)/\Delta t\), using the local time step and corrected statistical weight. Keep all subsequent resolved intersections.
+
+   **D1b force split.** In `main.cpp`, immediately after computing the per-hit body force contribution \(\mathbf q=mw(\mathbf v_i-\mathbf v_r)/\Delta t\), accumulate \(\mathbf q_n=(\mathbf q\cdot\mathbf n)\mathbf n\) and \(\mathbf q_t=\mathbf q-\mathbf q_n\) per species and thread. Reduce in `Orbiter.cpp`, normalize by the same sample length and reset with the existing sums. Write per-species and total vectors in N to a separate `PT/plots/force-components.jsonl` keyed by output number. Check vector closure against `force-history.jsonl` within a summation bound based on absolute contributions, and project both components on the flight direction. Verify zero tangential impulse for specular reflection on a plate and the expected mean shear for the four controls. A single global normal cannot recover the split. The 152 nodal values in the archived surface output interpolate data from 300 faces.
+
+   **Energy convention.** For each impact `main.cpp` adds \(mw(|\mathbf v_r|^2-|\mathbf v_i|^2)/(2\Delta t A_f)\) to the gas species' `EnergyTransferRate` on the hit triangle of area \(A_f\). [SurfaceDataOrbiter.cpp](SurfaceDataOrbiter.cpp) interpolates these rates to nodes and divides by `PIC::LastSampleLength`. The resulting `EnergyTransferRate[s=…]` columns in `PT/plots/amps.cut-cell.surface-data.out=<n>.dat` are in W/m². Positive values mean the gas gains translational kinetic energy. For these stationary, nonreacting walls its negative is the wall gain from this channel. For integral power sum the per-hit rates before division by area and interpolation, then normalize by sample length and write gas power in W with the D1b vectors.
+
+2. Extend [SurfaceDefinitions.dfn](../src/models/surface/SurfaceDefinitions.dfn), [Surface.h](../src/models/surface/Surface.h), [Surface.cpp](../src/models/surface/Surface.cpp), the [scattering kernels](../src/models/surface/Surface_particle_interaction.cpp) and [runtime input](../src/models/surface/Surface_runtime_input.cpp). Preserve codes 0–8, aliases and species defaults for legacy builds. Centralize model names, valid keys, units, ranges, wall-temperature dependencies, parameter validation and output formatting. Use separate source files for complex kernels. Keep atmospheric inputs in Orbiter and pass resolved physical quantities to the library.
+3. Define \(\mathbf n\) outward into the gas, \(v_{i,n}<0\), \(v_{r,n}>0\), \(\theta_i=\arccos(-\hat{\mathbf v}_i\cdot\mathbf n)\). Use m/s, kg, K, Pa, J per particle and radians internally. Convert labeled degrees and energy units once. Handle normal incidence without assigning a preferred azimuth to an isotropic surface. Test grazing incidence and rotation of the tangent basis. Reject nonfinite values, invalid sampling probabilities and out-of-domain coefficients. Count attempted draws, failed draws, internal bounces, trapping and any inconsistent moment solutions. A numerical guard that terminates a sampler must produce a failed run with its inputs preserved.
+4. Keep single-impact scattering, equilibrium surface coverage and spacecraft-level force mixing as separate operations. The proposed immediate re-emission models conserve particle number. The existing `adsorption` case removes a particle permanently. True residence times, reactions such as O + O → O₂ and erosion would require a surface inventory, species and energy budgets, delayed sources and a consistent surface history across epochs. Exclude them from the independent steady snapshots.
+
+#### Missing models and independent checks
+
+| Order and proposed name | Production algorithm and required inputs | Decisive verification |
+|---|---|---|
+| 1. `cll_partial` | Sample the speed using CLL with equal normal and tangential **energy** accommodation \(a\). For the forward CLL branch use AMPS \(\sigma_t=1-\sqrt{1-a}\). Resample direction with Lord's angular law at eccentricity \(e\), retaining speed. Require `translational_energy_accommodation` in [0,1] and `eccentricity` in [0,1). | Integrate the normalized angular kernel independently at each incidence. Check angular marginals, azimuth, conditional speed moments, equilibrium flux and reciprocity against the primary formula. At \(e=0\), \(F(\cos\theta_r)=\cos^2\theta_r\). At \(a=1,e=0\) recover the thermal diffuse distribution. At fixed \(a\) the speed distribution must be independent of \(e\). |
+| 2. `sesam_dria` | At each epoch compute the oxygen speed ratio, pressure and sticking factor using the selected SESAM formulation. Compute coverage once, then \(\alpha_{\mathrm{eff},s}=(1-\theta)\alpha_{\mathrm{clean},s}+\theta\alpha_{\mathrm{covered},s}\). Convert to the documented accommodation convention and call the corresponding verified diffuse kernel. | An independent high-precision implementation reproduces published reference states, clean and saturated limits, and all seven resolved values. Test unit conversion and stable limiting forms of exponentials. Reject a missing convention or incompatible atmosphere. |
+| 3. `walker` analysis | Run complete clean and oxygen-covered cases at the same state. Form \(C_D A=(1-\theta)(C_D A)_{\rm clean}+\theta(C_D A)_{\rm covered}\) with a common reference convention. Preserve both estimates, weights and propagated uncertainty. Use separate DRIA and CLL parameterizations. | Verify limiting weights, mass fractions and the two weighted results independently. Drawing a new surface state at every hit can change multiple-reflection paths. Treat such a model as a separate hypothesis. |
+| 4. `vget` | Use incident angle in degrees for the measured thermal branch probability. For thermal desorption sample the documented thermal flux. For the impulsive branch use the specular direction and the soft-sphere energy loss at deflection \(180^\circ-2\theta_i\). | Test branch frequencies, projected impulse, conditional speed, nonnegative energy and the two-body momentum and energy equations independently of the published reduced expression. Reproduce the source beam cases first. |
+| 5. `impulsive_td` | Mix a fitted impulsive angular and speed distribution with a thermal-desorption channel. Store the probability function, peak angle, polar and azimuthal widths or powers, speed law, energy loss and gas–material domain. Specify any internal energy partition separately. | Integrate the joint flux with its solid-angle Jacobian, recover both pure branches and compare time-of-flight spectra and out-of-plane flux at reserved beam angles. Compare the individual component laws with SPARTA where definitions coincide. |
+| 6. `dcll` | Implement the published diffuse–CLL velocity sampling and scaling for O on amorphous silica. Acquire the complete algorithm, fitted coefficients, their dependence on incidence and incident energy, and applicability domain before fixing its keys. | Reproduce the authors' angular flux and energy results at documented settings. A random choice between ordinary diffuse and CLL has a different definition and would need its own name and tests. |
+| 7. `raw3d` | Sample the illuminated distribution of microscopic surface normals, apply the local interaction, potential-well and escape rules, including shadowing, trapping and further microscopic impacts. Preserve the orientation convention for anisotropy. | Check normalization, smooth-surface limit, rotation, escape and trapping fractions, angular flux and energy transfer. Check internal bounce convergence. Transfer only the net incident-to-final impulse to the macroscopic triangle. |
+
+For Lord, compare with [the 1995 paper](https://scixplorer.org/abs/1995PhFl....7.1159L/abstract), [SPARTA documentation](https://sparta.github.io/doc/surf_collide.html) and [its CPU sampler](https://github.com/sparta/sparta/blob/master/src/surf_collide_cll.cpp). Pin a source revision and compiler for the external run. The inspected CPU sampler requires equal energy coefficients for `partial` and excludes \(e=1\). SPARTA's `acc_t` corresponds to \(\sigma_t(2-\sigma_t)\) in AMPS on the forward branch. Check angular normalization and detailed balance separately before claiming equivalence. A cosine direction at incomplete accommodation does not imply the same speed distribution as AMPS DRIA.
+
+### 2. Input and CLI
+
+#### What changes
+
+[Schema 1](../src/INPUT_FILE.md#11-named-case-overlays) already supports model selection in the [plate deck](../input/test/flat-plate-scattering.in) and epoch selection in the [flight deck](../input/goce-flight/flight-two-orbits-50.in). The current [generic reader](../src/general/input/amps_input.h) resolves one direct set of named cases, merges matching subblocks recursively and rejects nested cases. The surface parser selects one law for all species and reads separate coefficients for each. Changing only `model` on top of common DRIA parameters would leave stale keys. The proposal gives each law a complete, isolated parameter block.
+
+**Deferred single-file interface, D3.** Keep the existing `-case` selector for the named case in both schemas. In the GOCE flight decks this remains the epoch. Use `-wall` or `--surface-model` for a named wall configuration. This retains the existing case-overlay mechanism and the meaning of every existing flight command. The plate deck continues to give its cases its own names. The proposed schema 2 commands below require a future build.
+
+```bash
+"$amps" -i "$deck" --list-cases
+"$amps" -i "$deck" --list-walls
+mpiexec -n 6 "$amps" -i "$deck" --check-all
+mpiexec -n 6 "$amps" -i "$deck" -case two-orbits-042 -wall cll --check-input
+mpiexec -n 6 "$amps" -i "$deck" -case two-orbits-042 -wall cll
+```
+
+Only the wall argument changes when selecting `dria`, `diffuse`, `maxwell`, `cll`, `partial-cosine`, `partial-lobe` or the optional `specular` diagnostic. Two wall names may use the same kernel. Retain the current input and case aliases. Reject a wall option on schema 1 with an explicit diagnostic such as `-wall requires schema 2. Select a schema 1 wall deck with -i.` Reject a missing wall on a multi-wall deck. The launcher handles replicate numbering and seed allocation. The minimal interface needs neither `-epoch` nor `-replicate`. `epoch-042` from the 100-point flight deck differs from `two-orbits-042`.
+
+[Future one-file example](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/flight-gsi.example.in) · [Source of all 50 cases](../input/goce-flight/flight-two-orbits-50.in). This abbreviated example shows a single selection. The complete example has seven named wall settings with explicit coefficients where required.
+
+```text
+#begin application: orbiter
+  schema = 2
+  #begin run
+    iterations = 1575
+    required_mpi_ranks = 6
+  #end run
+  #begin wall: cll
+    seed_offset = 900
+    #begin physics: gas_surface_interaction
+      model = cll
+      wall_temperature_k = 400.0
+      #begin species: O_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+      ! Six more explicit species blocks in the complete file.
+    #end physics
+  #end wall
+  #begin case: two-orbits-001
+    #begin upstream
+      velocity_m_s = -7813.862601882066, -229.5953266785922, 1.312513834766244
+      temperature_k = 1016.495266506999
+      ! Seven number-density blocks in the complete file.
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103400
+    #end run
+  #end case
+#end application
+```
+
+#### Parameter keys for schema 2
+
+Preserve all [existing species keys](../src/models/surface/Surface_runtime_input.cpp). For example, `maxwell` uses `accommodation` for the diffuse probability, `dria` uses `energy_accommodation` in convention A, and `cll` uses `normal_energy_accommodation` plus `tangential_momentum_accommodation`. A coefficient with a similar name in another law has no implicit conversion. Proposed additions follow.
+
+| Scope | New settings and checks |
+|---|---|
+| `cll_partial` | One `translational_energy_accommodation` and one `eccentricity` per species. Reject a separate tangential momentum input in this mode. |
+| `sesam_dria` | Store `formulation`, `oxygen_species`, `transition_temperature_k`, `adsorption_energy_ev`, `initial_langmuir_pa_inv` and `final_langmuir_pa_inv` in a common `coverage` block within the selected physics block. Bind clean and covered values to each gas and material. Read the current oxygen density, relative speed and gas temperature from the selected epoch. Write the computed pressure, sticking factor, coverage and effective coefficients to the receipt. |
+| Walker | The deck supplies named clean and covered wall cases. The analysis manifest references both names, oxygen species, coverage law and its `langmuir_pa_inv`. Resolve both cases at identical epochs. Keep the derived result out of the per-impact model list. |
+| `vget` | Require `thermal_fraction_intercept`, `thermal_fraction_slope_per_deg`, `mass_ratio`, `internal_energy_fraction` and the validity interval. Check the full angular domain for valid probabilities, radicands and outgoing energy. |
+| `impulsive_td` and `dcll` | Identify an exact published parameterization by version. Store numerical coefficients or tables in named subblocks in the same file with units and validity bounds. For an impulsive lobe specify the polar peak, angular powers, speed spread, thermal fraction and the chosen speed law. Freeze each exact key set after auditing its equations. Reject arbitrary coefficient lists, undocumented interpolation and extrapolation. |
+| `raw3d` | Bind `roughness_a`, `roughness_b`, `normal_energy_accommodation` and `well_depth_kj_mol` to a specific material and gas. Include an orientation reference where the selected formulation requires it. |
+
+#### Resolution and validation contract
+
+1. In [main.cpp](main.cpp) and [OrbiterRuntimeInput](OrbiterRuntimeInput.cpp) retain the current no-input, plate and schema 1 paths. For schema 2 partition direct `case` and `wall` children into two temporary containers. In the wall container alone map `wall` to `case`, preserving source locations. Apply `AMPS::Input::ResolveCase` independently to both. Leave the shared grammar unchanged.
+2. Keep schema, iteration count and required rank count common. The selected wall supplies a seed offset and one complete gas–surface physics block. The case supplies inflow, characteristic speed and base seed. Join only disjoint fields. Reject nested selectors, stale parameters, duplicate or unknown names or keys, missing required selectors and cross-axis overrides. A fixed-inflow deck can use common flow and `-wall` alone.
+3. Retain the existing canonical-input MPI agreement check and species validation. Verify both selections and the final seed collectively. Report file, line, wall, case, species and offending key when available. Reject inconsistent configurations across ranks before injection. Preserve existing output contracts and add a separate receipt with resolved parameters, units, hashes and seed map. Full transactional installation, provisioning external tables and stronger digest checks can be reviewed independently when needed.
+4. `--list-cases` and `--list-walls` report valid names. `--check-input` prints one resolved configuration. `--check-all` checks the Cartesian product and seed uniqueness without running the mover. Test missing, repeated and incompatible options. These are later convenience features. The D1 launcher checks its own manifest without them.
+5. For **this campaign**, reject any requested rank count other than six before dispatch, check actual communicator size with a six-process launcher preflight, use the same launch configuration for the jobs and reject outputs with any other size or more than one thread per rank. Schema 2 also checks `required_mpi_ranks` against the running communicator before injection. Keep existing independent nightly rank settings. A different flight grid or layout requires a new seed manifest.
+6. The review examples use base seed `2013103400 + 6*(epoch_index-1)` and offsets increasing by 300 per wall. Schema 1 stores the resulting run seed directly. Schema 2 adds the wall offset in checked 64-bit arithmetic. Enumerate the existing per-rank rule across the entire manifest, reject overflow or collisions and reserve fresh disjoint ranges for every further replicate. DRIA replicate 1 preserves the archived sequence.
+7. **Subsequent material extensions.** Only when required, support mutually exclusive `model = per_species` with an explicit law and coefficients for every compiled gas. Bind material groups to independently verified original element IDs, geometry hash and orientations. Reject missing, duplicate or incompatible assignments before injection. Do not require these capabilities for uniform-wall controls.
+
+**Layout checks completed.** The [review generator](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/prepare_review.py) accepts six ranks and rejects other counts. The [standalone C++ check](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/check_layout.cpp) used the unmodified generic header on four schema 1 decks and the proposed seven-wall example. All 200 current-schema selections matched their future counterparts. The original DRIA deck is byte-identical. All 350 future combinations preserved the inflow and time step, with 2,100 distinct rank seeds for one illustrative replicate. Both selector axes rejected missing and unknown names. [Layout results](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/layout.log) · [Grammar results](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/grammar.log). The standalone checks cover parsing and seed arithmetic. No linked flight execution, new wall kernel or production CLI is implied.
+
+### 3. Parameter acquisition
+
+#### What to collect and how to qualify it
+
+Maintain one row per gas × surface state × model × parameter set. Use the current seven species O, N₂, O₂, N, He, Ar and H, identified by the exact `*_NRLMSIS` symbols in [species.input](../input/species.input). The [baseline force breakdown and energy ranges](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/planning.json) put O and N₂ first. Acquire the speed and angle distribution of actual **hits**, including returning molecules, before deciding whether beam data cover the simulation. An orbital bulk energy alone cannot determine coverage.
+
+| Model family | Required parameter evidence and intended use |
+|---|---|
+| Specular, diffuse, adsorption | No fitted scattering coefficient. Diffuse needs wall temperature. Specular is a limiting control. Keep perfect sticking in the plate accounting tests only. |
+| DRIA | Preserve the [Monteiro GOCE prescription](https://amostech.com/TechnicalPapers/2025/Atmospherics_Space-Weather/Monteiro.pdf) of 400 K and 0.82 in convention A, equivalent to 0.76 in the high-energy limit. Record the energy convention with each dataset. Treat a measured wall temperature series as a separate experiment. |
+| Maxwell | Acquire diffuse probability from resolved specular and thermal flux fractions or fit to independent beam momentum data with the instrument angular response. The 0.76 control matches the high-energy mean loss under the stated kernel. It is a design choice. |
+| CLL and quasi-specular CLL | Obtain normal energy and tangential momentum transfer independently from joint velocity data. Retain the sign of mean outgoing tangential velocity. Standard AMPS permits \(0\le\sigma_t\le2\), quasi-specular permits \(0\le\sigma_t\le1\). Both use the same sampler. Count a repeated coefficient set once. |
+| Partial CLL | Estimate \(a\) from the energy distribution and \(e\) from polar and azimuthal flux. The proposed \(a=0.76\), \(e=0\) and \(0.5\) are controlled tests. The latter eccentricity is an [example in SPARTA](https://sparta.github.io/doc/surf_collide.html), without a GOCE material attribution. |
+| Nocilla and Nocilla–Hurlbut–Sherman | Fit `drift_speed_m_s`, `drift_angle_deg`, `temperature_k` to outgoing flux, or provide normal and tangential momentum plus energy accommodation in the [Cook–Hoffbauer convention](https://ntrs.nasa.gov/citations/19980003332). Check moment feasibility over the full impact domain. Record cold-limit events and exclude physically inconsistent solutions from flight claims. |
+| Schamberg | Acquire `nu`, `beam_half_angle_deg` and `energy_accommodation` from the angle dependence of the reflected beam axis, its width and speed. Include the hemisphere truncation in the fit. Do not transfer H₂O unit-test parameters to GOCE. |
+| SESAM and Walker | Obtain the original [Pilinski](https://doi.org/10.2514/1.A32348) and [Walker](https://doi.org/10.2514/1.A32677) definitions and numerical examples. Compare [Mehta et al., §§2.1 and 2.4](https://doi.org/10.1016/j.asr.2022.05.064) with the [authors' RSM software](https://github.com/AndrewCWalker/rsm_tool_suite). Verify pressure, units, clean-surface mass, shape factor, covered endpoint and coefficient convention before preparing cases. |
+| VGET | [Endo et al., Eqs. 2–7](https://doi.org/10.1007/s12567-025-00658-z) give \(\gamma=0.3195-0.0026\,\theta_i\) with angle in degrees, mass ratio 0.44 and internal energy fraction 0.20. Reproduce the **Ar/Astro Quartz** study within its beam domain. Seek direct N₂ evidence before using it as a flight law. |
+| Impulsive and thermal desorption | Acquire angular flux, time-of-flight, incident spread, instrument response, target temperature, roughness and pre-exposure. Fit branch fractions and conditional distributions jointly. [Oxygen beam study](https://doi.org/10.1007/s12567-025-00628-5) and [SPARTA component definitions](https://sparta.github.io/doc/surf_collide.html) give starting points. |
+| Diffuse–CLL | Obtain the complete [Appar and Poovathingal algorithm, §5](https://doi.org/10.1016/j.ast.2025.111550), coefficient tables and original O–silica calibration conditions. The accessible summary establishes the approach but does not supply a verified parameter file. |
+| 3D-RAW | [Jorge et al., §5 and Fig. 14](https://doi.org/10.1021/acs.jpcc.5c01627) give fixed fitted \((A,B,\alpha_n,W)\) for O on FEP \((0.65,0.6,0.78,45)\) and Alodine-coated aluminum \((1.15,1.2,0.82,32.5)\), with \(W\) in kJ/mol. Convert to J per particle using \(1000W/N_A\). These are material benchmarks. Their fitting data cannot serve as independent validation data. |
+
+**Correction on oxygen coverage.** Both formulations use a Langmuir fraction \(Kp/(1+Kp)\). In the cited Mehta implementation, Walker uses \(p=n_O k_B T_n\), whereas SESAM uses a speed-dependent pressure and sticking factor in Eqs. 18–21. Check the speed ratio is dimensionless and verify the primary equations, gas mass units and exponential limits before coding. Use NRLMSISE-00 to reproduce published coefficients calibrated with it. Label transfer to the seven-species NRLMSIS 2.1 run as sensitivity. Resolve the treatment of Ar, which is outside the six-species formulation. Keep separate the DRIA energy law used to fit a coefficient and the AMPS per-impact law.
+
+**Specific obstacle for Walker CLL.** The [Mehta paper, pp. 5446 and 5450](https://pure.tudelft.nl/ws/portalfiles/portal/172534820/1_s2.0_S0273117722004458_main.pdf) represents GOCE by an assumed uniform GaAs surface mass of approximately 145 atomic mass units. A literal check of Eqs. 5 and 10 with \(K_s=3\), \(\mu=m_s/145\) for masses in atomic units, gives \(\alpha_n=6\mu/(1+\mu)^2-1\) of approximately −0.463 for O and −0.186 for N₂. These fall outside the CLL domain. Verify the original code's mass convention and any documented treatment of this regime. Keep that variant pending until resolved. Do not clip the values or reuse the DRIA coefficient.
+
+#### Acquisition and calibration workflow
+
+1. Index existing files in `/data/vtenishe/goce/raw/documentation/` and `/data/vtenishe/grace/raw/documentation/gas-surface-interaction/`. Archive new original files under `/data/vtenishe/goce/raw/gas-surface-interaction/<source>/` and derived records under `/data/vtenishe/goce/processed/gas-surface-interaction/<version>/`. Record URL, publication/version, table or figure, raw checksum, license, date, conversion script and output checksum. Prefer numerical supplements. Preserve fit and digitization covariance for plots that are the only source.
+2. For N₂ start with [NASA CR-66785](https://ntrs.nasa.gov/citations/19690017577) for momentum transfer at satellite speeds and [NASA TP-3701](https://ntrs.nasa.gov/citations/19980003332) for separate momentum components at plume speeds. Reproduce each experiment at its own conditions. For O prioritize approximately 5 eV beams with measured polar and azimuthal flux and outgoing speeds. Seek the original uncertainties and sample preparation records. A single beam-direction force does not identify a full scattering distribution.
+3. Seek GOCE coating specifications, solar cell cover material, exposed blankets, optical reflectors, roughness and temperatures from ESA design records and the CAD provider. The [ESA description](https://www.esa.int/articles/about-us/directorates/earth-observation-programmes/futureeo/goce/satellite) establishes protective treatments. A single BDF property cannot determine exposed materials. Verify every original face ID, orientation, assigned area and coverage fraction independently of the flight residuals.
+4. Create `parameter-ledger.csv` and machine-readable records for the fit, uncertainty, parameter units, model revision, surface state, coverage in energy/angle/temperature, permissible interpolation, held-out group and provenance. Classify each entry as analytical control, literature reproduction, independently calibrated, or unavailable. Expose missing pairs in `coverage.csv`. Unsupported combinations remain unavailable for material-specific scoring. One-species substitution experiments may keep the documented baseline on every other gas if identified explicitly as hybrid sensitivity runs.
+5. Freeze calibration and evaluation by independent beam campaign, specimen or complete incidence group **before** fitting. Convolve the forward distributions with detector acceptance and time-of-flight response. Use reported uncertainties and covariance, enforce physical constraints, examine identifiability and test on reserved groups. Preserve fits with poor agreement. Retain parameter correlations for uncertainty propagation. Do not tune against GOCE residuals or infer missing errors. Publish the approved values directly in the single runtime input, with source IDs and digests in its manifest.
+
+### 4. Comparison study
+
+#### Verification before flight interpretation
+
+* **Build and regression for code changes.** For D1a verify the existing binary against its build receipt. For instrumented or extended builds use the [existing build procedure](LOG.md) with `goce-flight`, OpenMP disabled and `-model-data-path=.`. Save the revision and working-tree patch, compiler, MPI, configuration, build log and binary hash. Preserve the existing `MakefileTest/Table` targets. Run `make -C src/general/input test`, `make test_unit_test_gas_surface_interaction`, `make test_flat-plate-scattering`, `make test_Sphere-drag-coefficient`, `make test_Sphere-drag-two-species` and `make test_GOCE-flight-epoch-042` with each target's established rank count and references. Inspect exit codes and difference files. When D3 is available, add a small [Table](../MakefileTest/Table) nightly following `GOCE-flight-epoch-042`. Run `amps` directly under MPI in isolated directories for two walls at two epochs. In `Check` use `DiffNum.pl` with reviewed numeric `.ref_np<N>` files selected by the observed MPI rank count. Propagate missing files, execution failures and numerical differences into the test result. Use shell exit and diagnostic checks for expected rejections. No Python in `Check`. Keep the full flight study separate.
+* **D3 parser and CLI tests.** Compare every resolved DRIA state with schema 1, including seed and numerical precision. Test both option orders, aliases, fixed flow, schema 1 with a wall flag, a wrong campaign rank count, empty and repeated selectors, stale keys, invalid units, wrong species, nonfinite and missing values, illegal combinations, out-of-domain tables, mixed ranks, mismatched hashes and seed collision. Reject before injection. Add per-species and table tests when those features are introduced. Use the [gas–surface unit test](../test/srcGasSurfaceInteractionTest/main.cpp) for library checks. Confirm a changed coefficient and a swapped epoch are detected by the output audit.
+* **Plate experiments.** Preserve the 40 original H₂O cases. [PlateScatteringTest](PlateScatteringTest.cpp) currently requires a single species and the [reference generator](test/plate_scattering_reference.py) fixes the H₂O mass. Add separate O and N₂ single-species builds using shared masses and independent references. Run 0°, 45°, 75° and 85° with \(10^6\) impacts per condition over four ranks for unrestricted controls. Test measured incidence, energy and surface temperature for each beam benchmark within its domain. Check particle accounting, angular and velocity distributions, joint angle–energy bins, pressure, shear and energy. Retain the five-standard-error, \(10^{-10}\) and summation bounds for existing checks. Predeclare new bins, quadrature errors and a simultaneous uncertainty criterion before sampling.
+* **Finite-temperature and geometric checks.** Follow [the study V2–V9 criteria](../studies/spacecraft_drag/CAMPAIGN_PLAN.md#wp2-analytical-verification-and-numerical-convergence--figure-1-table-1). Use a drifting Maxwellian on a convex slab, the triangulated sphere, density-weighted species sums with fixed coverage, and a two-plate groove for repeat hits. Retain the sphere's 4σ and relative σ below 2% checks. Compare against independent integrations or demonstrably matched SPARTA cases. Keep TU Delft table verification pending while the matching tables and metadata are absent. Benchmark agreement measures numerical consistency.
+* **Convergence.** Extend the existing \(N,4N,16N\) and eight-seed study to representative GOCE conditions chosen from inputs alone. Preserve the planned slope −0.50 ± 0.05 and 95% seed-scatter test. Vary time step, resolution, injection boundaries and domain offsets independently. Require force changes within the existing 2σ criterion or an explained projected-area convergence. Check that no reflected-particle population is being lost. Separate geometry discretization, time stepping, start-up transients and Monte Carlo uncertainty. Record within-run estimates and replicate scatter, since repeated hits from one particle are correlated.
+
+#### Run matrix and budget
+
+Use the 50 endpoint-inclusive states from 2013-10-28 21:02:20.192835 through 2013-10-29 00:00:00 UTC and the flight attitude at each state. Keep the 300-facet mesh, mass 1002.152 kg, co-rotating NRLMSIS 2.1 atmosphere, GFZ drivers, seven gas densities and 400 K wall common across the comparisons. Track the inertial flight direction separately from the relative flow. No density scaling. Verify the mass, mesh and atmosphere digests for every run. Start from [the original build and run receipts](../test_output/srcOrbiter/goce-two-orbits-50-20261216/README.md), which identify the retained executable from `d78338a`. The archived executable's SHA-256 matches its receipt. Use that same build for all four pilot controls. Keep prior results intact. A change of executable requires matching DRIA and cross-build checks.
+
+**Pilot and sampling decision.** At indices 001, 013, 025, 038 and 050 run each of the four controls once. Preserve all 20 jobs and reuse qualified ones if the final design and build are unchanged. Check the requested 1,575 iterations and complete sample windows 25, 50, 100, 200, 400, 800 and 1,000. Examine stability, run cost, per-law uncertainty and the order of magnitude of model differences. The five epochs are different physical states. Their scatter cannot estimate seed variance at fixed inflow.
+
+* **Numerical contrast.** Match models by epoch, use distinct random seeds and retain the unscaled force difference. For flight direction \(\hat t\) and recorded force covariance \(C_F\), the estimated deceleration variance is \(\hat t^\mathsf{T} C_F \hat t / m_{\rm sc}^2\) in squared SI units. For independent seeds the difference of two means has variance \(s_A^2/R_A+s_B^2/R_B\). Shared seeds alone imply no known variance reduction. If correlated draws are ever used, measure and include the cross covariance. The kernels can consume different numbers of draws.
+* **What one run resolves.** The archived median relative uncertainty is 0.38454% along track and 0.38464% for \(C_D\) under the independent-hit formula. With comparable means and equal independent errors, a single-epoch difference has a standard error near 0.544% of the common scale. A pointwise normal 95% half-width is about 1.066%. This example does not establish power for a 1% change. In particular, repeated impacts can correlate contributions. Validate the error model using the independent-seed convergence runs or add repeated pilot seeds at prespecified states. One run per law and state cannot validate seed scatter.
+* **Decision rule.** Specify the quantity of interest (individual epoch or weighted two-orbit mean), minimum relevant effect, allowable numerical half-width \(h\) in the same units and simultaneous confidence requirement before production. For equal replicate counts, an initial estimate is \(R=\max(1,\lceil z^2(s_A^2+s_B^2)/h^2\rceil)\) using the appropriate critical value and qualified variance estimates. For an arc mean, propagate the chosen time weights and cross-epoch covariance before sizing. Use conservative variance estimates for small samples. Confirm the exposure with independent draws. Report unresolved differences where the budget is inadequate. Do not select the sample size by the sign of a residual or by repeated significance testing.
+* **Flight comparison.** Keep the campaign's 0.2% statistical precision goal separate. If \(1/\sqrt R\) scaling holds, the archived median predicts 0.222% after three runs. Check longer samples or further replicates against the goal and report actual uncertainty by epoch. Freeze the design before independent scoring.
+
+**Budget.** The [archived run log](../test_output/srcOrbiter/goce-two-orbits-50-20261216/run.log) gives a mean of 556.932 s per six-rank job, median 510.75 s. The rows below are scenarios at original sample length. They exclude startup beyond the measured times, new diagnostics, extra seed checks, failed runs and rebuilds. A complete grid contains the pilot selections. Add pilot or diagnostic replays only where needed. Each further 50-epoch set costs about 46.4 rank-hours at the archived rate.
+
+| Scope | Jobs | Rank-hours | Ideal hours on 18 ranks | All case files, GiB | Omit maps, GiB | Omit maps and share one identical volume mesh, GiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Four controls × 5 epochs | 20 | 18.6 | 1.0 | 2.4 | 0.2 | 0.1 |
+| D1 four controls × 50 × 1 | 200 | 185.6 | 10.3 | 23.7 | 2.1 | 0.9 |
+| D2 including two partial CLL settings × 50 × 1 | 300 | 278.5 | 15.5 | 35.6 | 3.2 | 1.4 |
+| Optional specular as seventh setting × 50 × 1 | 350 | 324.9 | 18.0 | 41.5 | 3.7 | 1.6 |
+| Sensitivity budget only, four settings × 50 × 3 | 600 | 556.9 | 30.9 | 71.2 | 6.3 | 2.7 |
+| Sensitivity budget only, seven settings × 50 × 3 | 1,050 | 974.6 | 54.1 | 124.6 | 11.1 | 4.7 |
+
+**Storage policy for new runs.** The [archive audit](../test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR/audit.py) counts regular files inside all 50 successful case directories. On average 127.413 MB per case includes 116.099 MB of `OrbiterProjectionArea.dat`. Omitting that map leaves 11.313 MB. All 50 `VolumeMesh.dat` files had the same SHA-256 and size of 6.496 MB. Keep `projected_area_m2`, the flow direction in the mesh frame, projection configuration and map digest. After a successful audit, discard the new transient map as in `flat-plate-scattering` unless needed as a reference. A retained map must match the geometry, flow direction, projection grid and build. Share volume files only after byte identity is verified and store an unambiguous reference. Allow peak space for active jobs and retain failed attempts. The archived runs are unchanged.
+
+**Execution.** Adapt the [runner](../studies/spacecraft_drag/flight/run_goce_interval.py) and [plotter](../studies/spacecraft_drag/flight/plot_goce_interval.py) for explicit wall and replicate manifests. Use `test_output/srcOrbiter/<campaign>/<wall>/rep-<n>/` as each existing combined-deck root. Assert exactly six ranks before dispatch, require one thread per rank, verify disjoint seeds and reject mismatched outputs. Resume only if the executable, source data, deck, mesh, masses, resolved settings, sample history and seed match the audited receipts. Archive failed attempts. Plan a reproducible driver under `srcOrbiter/tool/` without requiring a new parser for this campaign.
+
+#### Observation operator and analysis
+
+1. Rebuild and hash the [same UTC and data manifest](../test_output/srcOrbiter/goce-two-orbits-50-20261216/epochs.csv) from [ESA source products](../test_output/srcOrbiter/goce-interval-acquisition-20261215/README.md) in `/data/vtenishe/goce/raw/esa-flight-20131028-30/`. Verify GPS–UTC conversion, GRF orientation, inertial velocity, flags, saturation and time bracketing. Record both contributing native samples and their weights for the existing subsecond interpolation. Preserve raw and aligned values. Never bridge a missing or flagged sample. Freeze a common availability mask independent of model results.
+2. Let \(\hat{\mathbf t}\) be the instantaneous inertial flight direction expressed in the mesh frame and \(\mathbf U\) the gas velocity relative to the spacecraft. Report positive deceleration \(d=-\mathbf F\cdot\hat{\mathbf t}/m_{\rm sc}\) in µm/s² after SI conversion. Separately report \(C_D A=2(\mathbf F\cdot\hat{\mathbf U})/(\rho |\mathbf U|^2)\) in m² using the injected species mass density. This is the model's drag area. EGG does not independently measure \(C_D\). Keep signed acceleration in the data table.
+3. Compare EGG CCD X pairs 1–4 and 3–6 separately using the same projections as the original analysis. They share the spacecraft state and are correlated. Keep the raw comparison descriptive. Obtain dated bias, scale and alignment with their pair and frame definitions, residual rotation and lever-arm terms, thrust and mode history, direct solar pressure, Earth albedo, infrared and thermal recoil. Check which terms ESA has already applied. Apply corrections at native epochs with documented signs and uncertainties, or forward-model those forces into the observable exactly once. The [published daily GRF bias](https://doi.org/10.1016/j.asr.2016.07.013) cannot automatically be subtracted from both individual pair estimates. Request the missing reduction and operating records through [ESA](https://earth.esa.int/eogateway/missions/goce/goce-re-entry-dataset) when authorized.
+4. For each model and pair form \(r=d_{\rm model}-d_{\rm obs}\). Report bias, MAE, RMSE, correlation, signed relative error \(100r/d_{\rm obs}\), peak and timing, count and exclusions. Mark undefined or uncertainty-dominated denominators and show absolute residuals there. Integrate the signed acceleration difference \(-r\) by trapezoids over actual adjacent UTC intervals, converting µm/s² to m/s². Report partial coverage explicitly. Use the same epochs for each paired contrast. A missing simulation is an execution issue, never an observational exclusion.
+5. In D1 compare Maxwell with CLL at equal conditional mean energy, explicitly reporting differences in normal and tangential momentum transfer. In D2 compare partial CLL settings at fixed speed law. Compare all cases to DRIA. Use the D1b normal and tangential projections and species contributions. Investigate incidence bands and repeat hits when those diagnostics are available. Contrast an oxygen-coverage model with its own fixed-coverage control at a preregistered reference state. For partial-species substitutions vary one gas at a time. Report uncorrected and corrected results in separate tables.
+6. Propagate seed scatter, atmospheric density and composition, neutral temperature, winds, wall temperature, geometry, mass, calibration, non-drag forces and gas–surface parameter covariance. Use matched perturbations across models. Include the installed HWM14 wind calculation as a separate sensitivity after verifying frame and time conventions. Do not feed a GOCE drag-derived density back into the same acceleration comparison. Record any overlap in atmosphere model training. Use independent blocks of whole orbits for uncertainty on a longer arc. Two orbits give only descriptive trends.
+7. The 28–29 October results have already been inspected. Use them for development and robustness checks. For independent evaluation preregister a separate, previously unexamined, calibration-supported arc before examining residuals. Screen 30 October for calibration availability and saturation before considering it. If necessary acquire another documented, unpowered interval. Predetermine the primary observable, pair, correction version, masks, uncertainty budget, model contrasts and minimum scientifically relevant improvement. Compare paired RMSE differences with simultaneous 95% intervals accounting for multiple comparisons. Claim improvement only if the interval clears the predeclared margin and the result is robust to the uncertainty analysis. Otherwise report that the data do not resolve the difference. No independent validation claim while the reduction or independent arc is missing.
+
+#### Paper products
+
+* `runs.csv`, `resolved-inputs.jsonl`, `parameter-ledger.csv`, `coverage.csv`, `comparison.csv`, `summary.csv`, `paired-differences.csv` and an audit report. Key rows by model, parameter revision, epoch, replicate, atmosphere and observation version. Include units, flags, propagated uncertainties and failure reasons.
+* Figures of beam distributions and energy transfer, pressure and shear versus incidence, species and repeated-hit contributions, drag area and deceleration versus UTC, absolute and relative residuals against each pair, paired differences against DRIA with uncertainty and cumulative signed velocity error. Preserve numerical plot data and export matching 300 dpi PNG and vector EPS, plus PDF for review.
+* One documented command to regenerate the tables and figures from audited results. Test it against the archived 50- and 100-epoch tables with the original grids and conventions. Keep campaign outputs in `test_output/` and raw data outside AMPS.
+
+### 5. Deliveries and review
+
+| Delivery | Completion evidence |
+|---|---|
+| D1. Four existing controls | A 20-job pilot, precision decision and comparison over 50 fixed epochs using schema 1. D1a reports total forces. D1b supplies independently checked normal and tangential forces and energy accounting with a minimal diagnostic build. |
+| D2. Partial CLL | Verify the new kernel independently on plates before adding two angular settings to the same schema 1 workflow. Specular remains an optional diagnostic. |
+| D3. One-file input and CLI | Document `-case` and `-wall` in [INPUT_FILE.md](../src/INPUT_FILE.md), check legacy and new selections, and add the small direct Table regression. This interface is independent of D2. |
+| D4. Material models and physical inputs | Acquire gas–material evidence in parallel with D1. Record gaps, qualify additional kernels against independent beam data and freeze the parameter manifest. |
+| D5. Flight interpretation | Publish convergence, descriptive contrasts and uncertainty first. Require calibrated acceleration, correction records and a preregistered independent interval for observational validation. |
+
+Before production sizing the paper needs a specified model contrast and precision requirement. Before independent scoring it needs an applicable corrected acceleration product, a separate qualified interval and a scientifically meaningful improvement margin. None of these is inferred from the inspected GOCE residuals.
+
+**Reproduce the design checks only** from the AMPS root using the local review files. The archive audit also requires the original 50 jobs and their executable. No flight simulations run in this check.
+
+```bash
+d=test_output/srcOrbiter/goce-gsi-review-20261216-WffjOICR
+python3 -B "$d/audit.py"
+python3 -B "$d/prepare_review.py" --ranks 6
+for n in 4 7; do
+  if python3 -B "$d/prepare_review.py" --ranks "$n"; then exit 1; fi
+done
+g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -I src/general/input "$d/check_layout.cpp" -o "$d/check_layout"
+"$d/check_layout" input/goce-flight/flight-two-orbits-50.in "$d"
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I src/general/input src/general/input/test_amps_input.cpp -o "$d/test_amps_input"
+"$d/test_amps_input"
+```
+
+## GOCE M1 pilot readiness
+
+**2026-12-17, base revision `4238650283882c961e3404f7bd83584f87d96ed7`.** M1 prepares the four existing wall laws for the 20-job pilot. The flight inputs reuse the audited native ESA and NRLMSIS conditions for the 50 two-orbit epochs from 28 October 2013 21:02:20.192835 UTC through 29 October 00:00:00 UTC. Keep the 400 K wall, mesh, orbit states, gas composition and characteristic speed fixed. DRIA uses the archived convention-A coefficient of 0.82. The Maxwell and CLL parameters are sensitivity controls as defined above.
+
+| Stream | Implementation |
+|---|---|
+| A. Campaign | [goce_wall_campaign.py](../studies/spacecraft_drag/flight/goce_wall_campaign.py) writes one schema 1 deck for each wall and replicate using the existing combined-deck writer. Use `-case` for the epoch. The launcher checks input digests, uses independent six-rank seed sets, verifies the MPI communicator and re-audits completed runs before reusing them. Each audited run keeps the projected area scalar and the projection-map hash. It removes the transient map after the audit. |
+| B. Physics | [Surface callback](main.cpp) projects each impact's momentum contribution onto the hit triangle normal and tangent plane. The additional [force record](ForceRecord.cpp) writes per-species vectors in N and the net translational power in W to `PT/plots/force-components.jsonl` for each sampling window. [O and N₂ plate controls](test/goce_plate_controls.py) exercise the production callback with monoenergetic incidence at 0°, 45°, 75° and 85°. |
+| C. Audit and plots | [Force audit](../studies/spacecraft_drag/flight/goce_snapshot_compare.py) takes the wall specification from the manifest, verifies installed species coefficients against the native echo, checks each force sample and reads the new component file when present. [Campaign plotter](../studies/spacecraft_drag/flight/plot_goce_wall_campaign.py) compares audited results against DRIA and the two EGG Level 1b estimates. |
+
+The campaign's preparations and native force checks are separate from obtaining independent observational validation. EGG Level 1b still requires documented bias and other non-drag corrections before scoring on a new interval.
+
+### Reproduce the M1 preparation and launch the pilot
+
+The preparation command reads the frozen orbit grid, contemporaneous conditions and executable receipt from the existing archive. Its Python environment includes the orbit preparation dependencies. The run and plot commands use the system Python and its NumPy and Matplotlib. Use a fresh directory for another preparation.
+
+```bash
+arc=test_output/srcOrbiter/goce-two-orbits-50-20261216
+campaign=test_output/srcOrbiter/goce-gsi-m1-pilot
+study=studies/spacecraft_drag/flight
+OPENBLAS_NUM_THREADS=1 studies/spacecraft_drag/.venv/bin/python -B \
+  "$study/goce_wall_campaign.py" prepare "$campaign" --source "$arc"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B "$study/goce_wall_campaign.py" check "$campaign"
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/python3 -B \
+  "$study/goce_wall_campaign.py" run "$campaign" --pilot --jobs 3
+```
+
+Each wall and replicate contains `flight.in`, `wall.json`, `epochs.csv` and matching condition receipts. Supply `--build /path/to/build.json` during preparation to use another verified GOCE executable. Select `--wall cll --case two-orbits-050 --jobs 1` on the run command for one check. The launcher uses Open MPI and Linux CPU affinity as in the original campaign.
+
+For descriptive tables and figures, use a new output directory. The plotter rechecks native AMPS files. Pending epochs remain visible in the coverage table.
+
+```bash
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B "$study/plot_goce_wall_campaign.py" \
+  "$campaign" "$campaign/comparison"
+```
+
+### Physical data availability at M1
+
+| Input | Available | Further work |
+|---|---|---|
+| Flight state and atmosphere | Audited 50-epoch orbit, attitude and seven-species inflows in the [two-orbit campaign](../test_output/srcOrbiter/goce-two-orbits-50-20261216/README.md). | Preserve these inputs across the four models. |
+| Geometry and wall properties | GOCE BDF and mission design and gas–surface literature are present locally. The four uniform controls use the archived 400 K prescription and the stated sensitivity coefficients. | Qualify a facet-to-material map and gas-specific laboratory parameter sets before material-specific predictions. |
+| Accelerometry | Both X pair estimates are available from the native EGG assembly for this arc. The validation report, ATBD, user manual and October EGG operations report are present under `/data/vtenishe/goce/raw/documentation/`. | Establish the applicable pair-specific corrections and qualify a separate evaluation interval before observational scoring. |
+
+The archived study scripts and generated outputs referenced here are local workspace files.
+
+### Verification receipts
+
+* The preparation for [goce-gsi-m1-20261217](../test_output/srcOrbiter/goce-gsi-m1-20261217/) produced 200 model–epoch selections and 1,200 distinct rank seeds. A second-replicate exercise produced 400 selections and 2,400 distinct seeds without changing replicate 1. The [layout check](../test_output/srcOrbiter/goce-gsi-m1-20261217/deck-layout.log) confirmed all 200 resolved configurations and the byte-identical DRIA baseline. The [negative preflight](../test_output/srcOrbiter/goce-gsi-m1-20261217/preflight-negatives.log) rejected four ranks, seven ranks and a swapped deck.
+* The diagnostic GOCE build replayed `two-orbits-042` at six ranks with a shortened iteration cap. It reproduced the archived total and species forces, hit counts and force covariance exactly for the 25-, 50- and 100-iteration windows. The largest absolute normal-plus-tangential closure residual was `2.6021e-18 N`. The gas and wall translational powers had opposite signs. [Build log](../test_output/srcOrbiter/goce-gsi-m1-physics-20261217-Q13Qq2GX/goce-build.log) · [Native component record](../test_output/srcOrbiter/goce-gsi-m1-physics-20261217-Q13Qq2GX/goce-smoke/PT/plots/force-components.jsonl).
+* The audit suite passed five tests, including all four wall echoes and rejection of invalid runtime receipts. It rechecked 200 archived six-rank force results and four legacy snapshots, preserving the archived six-rank along-track results within `1e-8 µm/s²`. [Tests](../test_output/srcOrbiter/goce-gsi-m1-audit-20261217-rlPtE1IW/unit-test.log) · [Archive replay](../test_output/srcOrbiter/goce-gsi-m1-audit-20261217-rlPtE1IW/replay.log).
+* The [flight build receipt](../test_output/srcOrbiter/goce-gsi-m1-20261217/build.json) identifies the reference executable as `d78338a522ab1606bdc749c19f1bcff8ee773875`, GCC 9.4.0 and Open MPI 4.0.3. The [campaign manifest](../test_output/srcOrbiter/goce-gsi-m1-20261217/campaign.json) contains the mesh, shared species table and per-model input hashes.
+* The CLL run at `two-orbits-050` completed on six ranks in 306.0 s using the archived executable. The audit passed all seven windows. Its final 1,000-iteration sample had 287,563 hits. A second launch re-audited the same native results without changing `amps.log`. The projection map digest remains in the metrics and the large transient file was removed. [Run](../test_output/srcOrbiter/goce-gsi-m1-20261217/smoke-cll.log) · [Restart check](../test_output/srcOrbiter/goce-gsi-m1-20261217/resume-cll.log) · [Metrics](../test_output/srcOrbiter/goce-gsi-m1-20261217/cll/rep-1/two-orbits-050/two-orbits-050/metrics.json).
+* The [fresh-output plots](../test_output/srcOrbiter/goce-gsi-m1-20261217/smoke-comparison/) show the single CLL result and preserve pending model epochs. A [separate plot verification](../test_output/srcOrbiter/goce-gsi-m1-audit-20261217-rlPtE1IW/paired-plot/) uses the fresh run and two archived DRIA epochs to check the paired-difference table at the common epoch. These are pipeline checks with partial coverage. The 20-job pilot belongs to M2.
+
+### Reproduce the O and N₂ plate checks
+
+Generate the fixtures with the shared species table. Build the two single-species applications in isolated AMPS build trees to keep each compile-time species setup independent.
+
+```bash
+/usr/bin/python3 -B srcOrbiter/test/goce_plate_controls.py prepare "$plate_decks"
+```
+
+Copy `goce-plate-o.input` and `goce-plate-n2.input` into `input/test/` in their respective trees. In those trees use `application=test/goce-plate-o` and `application=test/goce-plate-n2`, respectively. Set `plate_geometry` to the absolute path of `srcOrbiter/test/flat-plate`.
+
+```bash
+./Config.pl -application="$application" -spice-path=nospice -spice-kernels=nospice \
+  -amps-test=on -openmp=off -model-data-path="$plate_geometry"
+make -j4 amps LINK_SWMF_SHARED_LIB=on
+```
+
+Run AMPS from a separate directory for every case using the appropriate binary and input. The result directories below match the verifier's layout. The 32 controls cover four wall laws and four incidence angles for each gas. The default exposure is one million simulated hits per case.
+
+```bash
+for model in dria diffuse maxwell cll; do
+  for angle in 00 45 75 85; do
+    case_name=$model-$angle
+    job=$plate_results/$species/$case_name
+    mkdir -p "$job"
+    (cd "$job" && mpiexec -n 4 "$plate_amps" -i "$plate_deck" -case "$case_name" > amps.log 2>&1)
+    result=$?
+    printf '%s\n' "$result" > "$job/run.status"
+    if [ "$result" -ne 0 ]; then exit "$result"; fi
+  done
+done
+```
+
+Run that loop with `species=O_NRLMSIS` and the O binary and deck, then with `species=N2_NRLMSIS` and the N₂ binary and deck. The verifier reads the recorded velocities, wall summary and component record.
+
+```bash
+/usr/bin/python3 -B srcOrbiter/test/goce_plate_controls.py check \
+  "$plate_decks" "$plate_results" "$plate_report"
+```
+
+**M1 result.** The plate build and verification completed for all 32 cases on four MPI ranks with one million hits per case. All 1,784 analytical and accounting checks passed. A copied O case with its normal force sign reversed failed the independent accounting check. The [plate report](../test_output/srcOrbiter/goce-gsi-m1-physics-20261217-Q13Qq2GX/plate-checks.csv) records every metric. [Verification log](../test_output/srcOrbiter/goce-gsi-m1-physics-20261217-Q13Qq2GX/plate-verification.log) · [Input and executable hashes](../test_output/srcOrbiter/goce-gsi-m1-physics-20261217-Q13Qq2GX/inputs-and-builds.sha256) · [Source hashes](../test_output/srcOrbiter/goce-gsi-m1-physics-20261217-Q13Qq2GX/source-files.sha256).
+
+The largest standardized plate residual was 3.186 standard errors, within the five-standard-error criterion. The full legacy H₂O nightly rerun remains pending.
+
+## GOCE M2 production-readiness pilot
+
+**2026-12-17, base revision `4238650283882c961e3404f7bd83584f87d96ed7`.** The pilot comprises DRIA, diffuse, Maxwell and CLL at the five prespecified epochs `two-orbits-001`, `013`, `025`, `038` and `050`. Each case runs once on six MPI ranks with one thread per rank, its assigned independent seed, a 1,575-iteration request and the complete 1,000-iteration final sampling window. The controls reuse the M1 state receipts and 400 K wall throughout.
+
+The pilot uses the M1 instrumented executable for every wall law. This supplies the normal and tangential force and translational power histories during the pilot. Its SHA-256 is recorded in the [build receipt](../test_output/srcOrbiter/goce-gsi-m2-20261217/build.json). The installed binary, generated sources and working-tree source hashes passed verification before use. The final audit requires the separate component file for this executable and the DRIA replay uses the archived DRIA seed convention for comparison.
+
+The launch configuration reserves cores 0–11 for two concurrent six-rank jobs and leaves cores 12–17 for the isolated legacy regression work. Seed and physics settings do not depend on launch order. The [campaign manifest](../test_output/srcOrbiter/goce-gsi-m2-20261217/campaign.json) freezes all grids, deck, mesh, species and condition hashes. The full matrix is 200 selections. Only the designated 20 pilot selections are dispatched here.
+
+```bash
+campaign=test_output/srcOrbiter/goce-gsi-m2-20261217
+study=studies/spacecraft_drag/flight
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 taskset --cpu-list 0-11 \
+  /usr/bin/python3 -B "$study/goce_wall_campaign.py" run "$campaign" --pilot --jobs 2
+```
+
+### How the pilot informs sampling
+
+Evaluate the matched contrasts at each fixed state with the same geometry, inflow and attitude. Keep the signed acceleration difference, normal and tangential contributions, last-window uncertainty and the 800-to-1,000-iteration window change. Project the force covariance onto the flight direction and combine independent-run estimates for the contrasts. These are conditional independent-hit precision estimates. Repeated hits or flow transients can invalidate independent-hit scaling. The spread across the five states also includes real differences in environment and attitude.
+
+Use the pilot to identify contrasts large relative to numerical uncertainty and to estimate cost. A final replicate count needs an explicit precision target for the intended contrast, with seed scatter checked at fixed states. The 0.2% goal is distinct and applies to the planned flight comparison. The original EGG observations remain descriptive here and do not set any wall model parameters.
+
+The independent verification stream reruns the legacy H₂O regression in an isolated build. The analysis stream re-audits native outputs and produces tables and figures with conditional uncertainty. Keep analytical verification, numerical precision and independent flight validation as separate claims.
+
+### Fixed-state seed check
+
+The midpoint of the prespecified pilot selection, `two-orbits-025`, is fixed for an additional seed check before the four-law contrast results are available. The [separate campaign](../test_output/srcOrbiter/goce-gsi-m2-seeds-20261217/campaign.json) reserves replicate sets from the same allocator and uses the identical build and physical settings. Select replicate 2 only for the first four repeat jobs. Replicate 3 is reserved in the input ledger. Within a law, the repeat and original sample provide limited evidence of seed scatter at one physical state. This check neither measures convergence with sample length nor qualifies the other epochs by itself.
+
+```bash
+seeds=test_output/srcOrbiter/goce-gsi-m2-seeds-20261217
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 taskset --cpu-list 12-17 \
+  /usr/bin/python3 -B "$study/goce_wall_campaign.py" run "$seeds" \
+  --jobs 1 --replicate 2 --case two-orbits-025
+```
+
+### Reproduce M2 postprocessing
+
+The pilot auditor reopens native AMPS records, checks all seven windows, compares the DRIA replay to archived native records with the same seeds and reports the four prespecified matched contrasts at each pilot state. The repeat audit checks the common executable and conditions and the disjoint six-rank seeds. Its empirical seed spread is descriptive at this one state.
+
+```bash
+arc=test_output/srcOrbiter/goce-two-orbits-50-20261216
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B "$study/analyze_goce_wall_pilot.py" \
+  "$campaign" "$campaign/analysis" --archive "$arc" --seed-campaign "$seeds"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B "$study/plot_goce_wall_campaign.py" \
+  "$campaign" "$campaign/comparison"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B "$study/goce_pilot_timing.py" \
+  "$campaign" "$campaign/pilot.log" "$campaign/pilot-timing.csv"
+```
+
+Use a new output path for each analysis. The timing CSV checks each wall's five complete, audited selections before associating the recorded elapsed seconds with that wall. Use `--worker-log "$campaign/cll-worker-resumed.log"` for any CLL results supplied by the additional lane.
+
+### Verified checkpoints
+
+* [DRIA cross-build audit](../test_output/srcOrbiter/goce-gsi-m2-20261217/dria-audits/pilot-cross-build-dria.csv). The five runs match all 35 archived native records exactly except for the runtime input path. The median independent-hit relative standard deviation was 0.376%, and the maximum absolute change from the 800- to the 1,000-iteration window was 1.095%.
+* [Component-receipt check](../test_output/srcOrbiter/goce-gsi-m2-20261217/component-required-check.log). Removing the component record from an isolated audit fixture causes instrumented output verification to reject the fixture. It passes with the native component record present.
+* [H₂O legacy regression](../test_output/srcOrbiter/goce-gsi-m2-regression-20261217-GVAY77Ba/h2o-run-and-check.log). All 40 cases and 2,462 reference comparisons passed. The 80 legacy summaries and event arrays matched the original archive byte for byte. The additional 560 normal-force, tangential-force and power checks passed. The [gas–surface kernel test](../test_output/srcOrbiter/goce-gsi-m2-regression-20261217-GVAY77Ba/kernel-run-and-check.log) passed 536 checks and three expected rejections. The [generic grammar tests](../test_output/srcOrbiter/goce-gsi-m2-regression-20261217-GVAY77Ba/grammar.log) passed 7/7.
+* [Legacy four-rank GOCE Table check](../test_output/srcOrbiter/goce-gsi-m2-regression-20261217-GVAY77Ba/goce-run-and-check.log). All four frozen reference comparisons passed. All seven native force-history windows matched the archived four-rank run exactly. The largest force-component closure residual was `8.674e-17 N`. The repeat lane started on the released cores after this check. [Regression commands and receipt inventory](../test_output/srcOrbiter/goce-gsi-m2-regression-20261217-GVAY77Ba/README.md).
+
+### Parallel CLL completion
+
+All four fixed-state repeat jobs exited successfully. After the release of cores 12–17, a parallel worker starts pilot replicate 1 for CLL epochs 038 and 050 in the repeat campaign's prepared layout. The same replicate-1 deck, rank seeds, mesh, flight states and instrumented executable are verified before a result is published to the primary campaign. [Worker log](../test_output/srcOrbiter/goce-gsi-m2-20261217/cll-worker.log) · [Publication script](../test_output/srcOrbiter/goce-gsi-m2-20261217/adopt_cll_pilot.py).
+
+The source job and its command are retained. Both native histories are re-audited in a staged copy against the primary input path. Publication refuses to overwrite an occupied primary case directory, and the primary launcher re-audits the published case when it reaches that selection. The timing table records the source log for each pilot job. Elapsed times reflect concurrent workloads on the shared host.
+
+The separate CLL worker was interrupted by SIGTERM during its first epoch-038 attempt. The retry kept the incomplete output in an `attempt-*` directory and reran the identical deck and seed on the same six cores. The analysis counts only the successful realization and its audited sampling windows. [Interrupted launch log](../test_output/srcOrbiter/goce-gsi-m2-20261217/cll-worker.log) · [Retry script](../test_output/srcOrbiter/goce-gsi-m2-20261217/resume-cll-worker.sh) · [Retry log](../test_output/srcOrbiter/goce-gsi-m2-20261217/cll-worker-resumed.log).
+
+Both parallel CLL jobs completed and were published to the primary campaign. The two native histories are byte-identical to their copies in the worker campaign. A separate check against the same-seed M1 CLL smoke run found exact agreement in all seven native force histories after removing the input path. [Worker verification](../test_output/srcOrbiter/goce-gsi-m2-20261217/cll-worker-verification.log) · [Epoch 038 receipt](../test_output/srcOrbiter/goce-gsi-m2-20261217/cll/rep-1/two-orbits-038/two-orbits-038/pilot-adoption.json) · [Epoch 050 receipt](../test_output/srcOrbiter/goce-gsi-m2-20261217/cll/rep-1/two-orbits-050/two-orbits-050/pilot-adoption.json).
+
+### M2 result
+
+**Completed 2026-12-17 at 02:25 CST.** All 20 primary pilot cases and four fixed-state repeats passed. The primary audit covered 140 sampling windows and reproduced all 35 archived same-seed DRIA records. The recovered CLL worker contributed two audited primary cases and one preserved incomplete attempt. The 20 successful primary jobs used 21.16 rank-hours. The four repeats used 4.87 rank-hours. These timings include shared-host contention and do not measure intrinsic kernel cost.
+
+| Model minus reference | Along-track deceleration difference, µm/s² | Range relative to reference | Largest conditional 95% family half-width, µm/s² |
+|---|---:|---:|---:|
+| Diffuse minus DRIA | −1.130 to −0.803 | −10.50% to −8.96% | 0.181 |
+| Maxwell minus DRIA | −1.383 to −1.025 | −13.02% to −11.84% | 0.186 |
+| CLL minus DRIA | −1.800 to −1.402 | −17.44% to −15.18% | 0.183 |
+| CLL minus Maxwell | −0.417 to −0.338 | −5.14% to −3.78% | 0.177 |
+
+All 20 matched differences exceed their conditional 95% simultaneous uncertainty bands. These bands use Bonferroni adjustment for the 20 prespecified contrasts and assume independent hits within each run. For CLL relative to Maxwell, the normal and tangential changes in along-track body force oppose each other at every epoch. The tangential change is larger in magnitude and determines the sign of the net contrast. The measured control effects are numerically resolvable at the five pilot states under the recorded precision model.
+
+| Wall law | Median single-run independent-hit relative SD | Largest absolute late-window change | Seed SD at epoch 025, µm/s² | RMS hit-based SD at epoch 025, µm/s² |
+|---|---:|---:|---:|---:|
+| DRIA | 0.376% | 1.095% | 0.01181 | 0.03217 |
+| Diffuse | 0.368% | 0.617% | 0.02276 | 0.02825 |
+| Maxwell | 0.407% | 0.430% | 0.00100 | 0.03033 |
+| CLL | 0.405% | 0.815% | 0.01519 | 0.02883 |
+
+Each seed SD uses two independent runs at one state, with one degree of freedom. Keep the conditional uncertainty estimates for planning pending more fixed-state evidence. None of the 20 single runs meets the existing 0.2% flight precision goal. For example, under inverse-square-root scaling of independent repeats at the original exposure, a 1% simultaneous half-width would take three repeats per law for each comparison against DRIA and four for CLL versus Maxwell at the five pilot states. A 2% half-width takes one in those same scenarios. These are sizing examples. The production replicate count remains open until the study specifies its required half-width and checks the error model at fixed states.
+
+The M2 numerical pilot and regression checks are complete. The 50-epoch production comparison and precision qualification remain subsequent work. EGG figures for these pilot states are descriptive and retain the instrument and non-drag corrections identified above.
+
+[Summary](../test_output/srcOrbiter/goce-gsi-m2-20261217/analysis/pilot-summary.json) · [Numerical contrast figure](../test_output/srcOrbiter/goce-gsi-m2-20261217/analysis/pilot-numerical-contrasts.pdf) · [Conditional sizing table](../test_output/srcOrbiter/goce-gsi-m2-20261217/analysis/pilot-conditional-sizing.csv) · [Timing table](../test_output/srcOrbiter/goce-gsi-m2-20261217/pilot-timing.csv) · [EGG comparison figure](../test_output/srcOrbiter/goce-gsi-m2-20261217/comparison/wall-comparison-time.pdf) · [Relative error figure](../test_output/srcOrbiter/goce-gsi-m2-20261217/comparison/wall-comparison-relative-error.pdf).
+
+## GOCE M3 four-wall, 50-epoch campaign
+
+**Started 2026-12-17 at 02:32 CST, base revision `4238650283882c961e3404f7bd83584f87d96ed7`.** This first full-grid run uses one realization of DRIA, diffuse, Maxwell and CLL per epoch. It measures wall-law sensitivity at the 50 frozen flight states over the two orbits ending at 29 October 2013 00:00 UTC. Each job uses six MPI ranks, one thread per rank, the M2 instrumented binary and the M2 sample schedule with a final 1,000-iteration window. The native force-component record is mandatory. The existing 0.2% flight-comparison precision target remains separate.
+
+The [M3 manifest](../test_output/srcOrbiter/goce-gsi-m3-20261217/campaign.json) and [build receipt](../test_output/srcOrbiter/goce-gsi-m3-20261217/build.json) are byte-identical to M2. The 20 pilot cases were audited in their original directories and again after copying to M3. The copy preserves both native force histories and the original seeds. Those results count once in the 200-case grid. The [reuse receipt](../test_output/srcOrbiter/goce-gsi-m3-20261217/m2-reuse.json) records both paths and input, binary and native-history digests. The M2 directories remain available for independent reproduction.
+
+The [batch launcher](../test_output/srcOrbiter/goce-gsi-m3-20261217/run-m3.sh) runs the remaining 180 jobs on three disjoint six-rank worker groups. It stays active after the tool session closes, re-audits existing completed outputs on restart and publishes the report only after all 200 native audits pass. [Live phase](../test_output/srcOrbiter/goce-gsi-m3-20261217/campaign-phase) · [Launch log](../test_output/srcOrbiter/goce-gsi-m3-20261217/campaign.log). The achieved M2 times imply approximately 190 rank-hours for 180 further jobs, or about 10.6 hours at sustained 18-rank occupancy. Shared-host load and per-epoch variation can change the elapsed time.
+
+### M3 report and checks
+
+The [report script](../studies/spacecraft_drag/flight/analyze_goce_wall_m3.py) computes four matched contrasts at each UTC epoch, the 800-to-1,000-iteration changes, arc means with trapezoidal weights, and conditional numerical uncertainty under the independent-hit approximation. It uses a 200-contrast family for the pointwise deceleration intervals and a separate four-contrast family for the integrated arc statistics. It keeps the correlated EGG X estimates separate and reports relative error against each. The EGG comparison remains descriptive while instrument bias and other non-drag acceleration are unresolved. Integrals of acceleration along the fixed sampled path have units of velocity and are distinct from an orbit propagation calculation.
+
+The report tested successfully against the native M2 outputs in partial mode. Strict mode rejected 20/200 coverage and left the destination vacant. The full report is published under `comparison/` after the M3 batch audits all 200 cases. For an independent partial snapshot use a new output path.
+
+```bash
+p=test_output/srcOrbiter/goce-gsi-m3-20261217
+study=studies/spacecraft_drag/flight
+cat "$p/campaign-phase"
+find "$p" -name metrics.json -type f | wc -l
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B \
+  "$study/analyze_goce_wall_m3.py" "$p" "$p/partial-report-$(date -u +%Y%m%dT%H%M%SZ)" --allow-incomplete
+```
+
+**Launch checkpoint, 2026-12-17 at 02:46 CST.** The first three new DRIA cases, epochs 002–004, passed. All 21 native force windows matched the archived same-seed DRIA windows exactly apart from the runtime input path. The new component records passed and the transient maps were removed after recording their digests. Including the 20 re-audited M2 cases, this brings M3 to 23 of 200 audited cases. The batch continues on three six-rank groups and will publish the full report at `test_output/srcOrbiter/goce-gsi-m3-20261217/comparison/` once it completes. The first new group required about 13–14 minutes on the shared host.
+
+### M3 result
+
+**Completed 2026-12-17 at 11:11 CST.** All 200 cases passed across 50 epochs and four wall laws, including 180 new six-rank runs and 20 reused M2 cases. There were zero failed or pending runs. The 180 new runs logged 152.81 rank-hours. The final checks confirmed 1,400 paired force and component windows, 350 exact same-seed DRIA archive matches apart from the runtime input path, and a matching analysis-source hash.
+
+| Wall law | Time-weighted mean deceleration, µm/s² | Mean drag area, m² | EGG X 1–4 RMSE, µm/s² | EGG X 3–6 RMSE, µm/s² |
+|---|---:|---:|---:|---:|
+| DRIA | 13.268 | 3.871 | 1.658 | 1.846 |
+| Diffuse | 11.953 | 3.489 | 2.461 | 2.840 |
+| Maxwell | 11.685 | 3.408 | 2.650 | 3.051 |
+| CLL | 11.206 | 3.266 | 3.042 | 3.469 |
+
+All 200 pointwise model contrasts excluded zero under the conditional simultaneous bands. On the two-orbit arc, CLL predicted 0.479 µm/s² less mean deceleration than Maxwell. The conditional simultaneous half-width for this arc contrast was 0.025 µm/s².
+
+DRIA had the smallest descriptive RMSE against both EGG X pairs. Instrument bias and non-drag acceleration remain in the Level 1b comparison. Median single-run sampling estimates across the four laws were 0.375–0.413%, and all 200 exceeded the existing 0.2% flight-comparison precision goal.
+
+[Summary](../test_output/srcOrbiter/goce-gsi-m3-20261217/comparison/m3-summary.json) · [Arc models](../test_output/srcOrbiter/goce-gsi-m3-20261217/comparison/m3-arc-models.csv) · [Arc contrasts](../test_output/srcOrbiter/goce-gsi-m3-20261217/comparison/m3-arc-contrasts.csv) · [Numerical contrasts](../test_output/srcOrbiter/goce-gsi-m3-20261217/comparison/m3-numerical-contrasts.pdf) · [EGG time series](../test_output/srcOrbiter/goce-gsi-m3-20261217/comparison/wall-comparison-time.pdf) · [Relative errors](../test_output/srcOrbiter/goce-gsi-m3-20261217/comparison/wall-comparison-relative-error.pdf).
