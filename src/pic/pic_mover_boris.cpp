@@ -1324,6 +1324,14 @@ int PIC::Mover::Lapenta2017(PIC::ParticleBuffer::byte *ParticleData,long int ptr
     switch (_PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE_) {
 
     case _PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE__DELETE_:
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+      // The buffer's correction still belongs to the launch leaf. A
+      // deletion has no destination weight conversion even when the
+      // drift crosses a refinement boundary before leaving the box.
+      if(auto observe=LinkedParticleFields::observeDomainLoss)
+        observe(ptr,xInit,xFinal,vFinal,startNode->block->GetLocalParticleWeight(spec)*
+                ParticleBuffer::GetIndividualStatWeightCorrection(ParticleData));
+#endif
       code=_PARTICLE_DELETED_ON_THE_FACE_;
       break;
     default:

@@ -25,6 +25,7 @@ const StepReport& LastStep() {return report;}
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _MESH_DIMENSION_ == 3
 #include "composite_nodal.h"
 #include "bounded_magnetic.h"
+#include "bounded_radiation.h"
 #include "bounded_openmp.h"
 #include "bounded_field_storage.h"
 #include "bounded_full_orbit_fields.h"
@@ -218,6 +219,8 @@ class Advance {
   Catalogue leaves;
   N::Operator mesh;
   BoundedMagnetic::Plan magneticGather;
+  std::unique_ptr<BoundedRadiation::Plan> radiation;
+  std::array<long double,6> outgoingFieldWork{};
   std::unique_ptr<BoundedFieldStorage::ParticleShapes> particleShapes;
   std::unique_ptr<BoundedFieldStorage::CurlRows> packedCurl;
   unsigned long long momentShapes=0, gatherShapes=0;
@@ -989,11 +992,21 @@ public:
     if(settings.current==Current::Comoving)
       comoving=std::make_unique<BoundedComoving>(mesh,leaves,wallTick,
                                                 geometry.coarseWidth==2,settings.exteriorDrift);
+    if(settings.openFields) {
+      radiation=std::make_unique<BoundedRadiation::Plan>(mesh,leaves,wallTick,tick);
+      const double area=std::pow(tick*wallTick,2);
+      for(int face=0;face<6;++face)
+        Check(std::abs(radiation->FaceArea(face)-area)<=1.e-11*area,
+              "ECSIM_BOUNDED_RADIATION_FACE_COVERAGE");
+      if(!ThisThread)
+        std::printf("ECSIM_BOUNDED_RADIATION_V1 vacuum-impedance incoming_perturbation=zero\n");
+    }
     for(std::size_t n=0;n<mesh.nodes.size();++n) {
       // Freeze all three electric components, matching the intended
       // fixed background outer E of the stock uniform companion.
       const auto& at=mesh.nodes[n];
-      if(!periodic && std::any_of(at.begin(),at.end(),[&](int x){return x==0 || x==wallTick;})) continue;
+      if(!periodic && !radiation &&
+         std::any_of(at.begin(),at.end(),[&](int x){return x==0 || x==wallTick;})) continue;
       for(int d=0;d<3;++d) {
         free.push_back(3*n+d);
         rootVolume.push_back(std::sqrt(mesh.volume[3*n+d]));
@@ -1008,7 +1021,8 @@ public:
       std::vector<bool> freeMaster(mesh.nodes.size());
       for(auto dof:free) freeMaster[dof/3]=true;
       rows=std::make_unique<NativeAMR::ElectricRows>(mesh,owners,freeMaster,localLeaves,half,
-          threadOperator ? fieldThreads : 1,threadAssembly ? fieldThreads : 1);
+          threadOperator ? fieldThreads : 1,threadAssembly ? fieldThreads : 1,
+          radiation ? &radiation->Diagonal() : nullptr);
       if(threadOperator || threadAssembly)
         std::printf("ECSIM_FIELD_PLAN rank=%d native_bytes=%zu\n",ThisThread,rows->ThreadPlanBytes());
       long long storage[]{static_cast<long long>(rows->Rows()),static_cast<long long>(rows->Blocks())};
@@ -1204,11 +1218,14 @@ public:
     prepared=false;
     // Eliminate b_m=b^n-s L e_m from integrated Ampère, using s=dt/2
     // and c=1 in Gaussian NORM:
-    // (D + s² L^T V_B L + 4πs K) e_m =
+    // (D + s² L^T V_B L + 4πs K + s Γ) e_m =
     //     D e^n + s L^T V_B b^n - 4πs j0.
     // Fixed wall perturbations are zero at n, midpoint and n+1. Expand
     // inserts these zeros before applying the operator. Restrict excludes
     // the corresponding test rows. No constraint modifies an interior row.
+    // The radiation closure instead retains all wall rows and adds the
+    // positive surface impedance s Γ. The incoming perturbation is zero
+    // and contributes no right-hand-side term.
     // For y = D^(1/2) e_m, minimize ||D^(-1/2)r||_2 on the free rows.
     // Faraday uses exactly the L in this Schur product. For free-row
     // r=A e_m-f the work defect predicted by the algebra is 2 e_m^T r/4π.
@@ -1216,8 +1233,13 @@ public:
     const auto scaledRhs=Restrict(f,true);
     const auto apply=[&](const Values& u,bool original=false,bool allowThreads=true) {
       const bool parallel=allowThreads && !original;
-      return V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(Curl(u,original,parallel),original,parallel)),
+      auto result=V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(Curl(u,original,parallel),original,parallel)),
                      fourPi*half,Response(u,parallel));
+      if(radiation) {
+        const auto& diag=radiation->Diagonal();
+        for(std::size_t i=0;i<result.size();++i) result[i]+=(half*diag[i])*u[i];
+      }
+      return result;
     };
     const auto factoredAction=[&](const Values& y,bool original){
       BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Apply);
@@ -1352,7 +1374,12 @@ public:
         (P::Inner(settings.electric,settings.electric)+P::Inner(settings.magnetic,settings.magnetic))/(2*fourPi);
     const long double scale=std::max<long double>({background,std::abs(dField),
                                                   std::abs(work),1.e-300L});
-    fieldDefect=static_cast<double>(dField+work-residualWork)/scale;
+    long double radiationWork=0.;
+    if(radiation) {
+      outgoingFieldWork=radiation->Work(mid,dt/fourPi);
+      for(long double faceWork:outgoingFieldWork) radiationWork+=faceWork;
+    }
+    fieldDefect=static_cast<double>(dField+work+radiationWork-residualWork)/scale;
     Check(std::isfinite(fieldDefect) && std::abs(fieldDefect)<=2e-11,
           "nodal wind: perturbation Maxwell work balance failed");
     // Keep the old scratch vectors alive through the stored update audit.
@@ -1459,6 +1486,7 @@ public:
     report.shadowFieldNorm=shadowFieldNorm;
     report.shadowResidual=shadowResidual;
     report.shadowMatrixError=shadowMatrixError;
+    report.outgoingFieldWork=outgoingFieldWork;
     report.relativeResidual=relative;
     report.fieldDefect=fieldDefect;
     report.sourceDefect=sourceError;
@@ -1537,7 +1565,7 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
   if(periodicFixture)
     Check(!native && !shadow && !BoundedOpenMP::Hybrid() && !settings.fieldThroughAbsorbingSphere &&
           settings.current==Current::Laboratory && settings.electric==Vec{} &&
-          settings.exteriorDrift==Vec{} && !setParticle_BC,
+          settings.exteriorDrift==Vec{} && !settings.openFields && !setParticle_BC,
           "ECSIM_B1_TORUS_REQUIRES_CLOSED_LABORATORY_FIXTURE");
   Check(theta==.5 && LightSpeed==1. && E_conv==1. && B_conv==1. && length_conv==1. &&
         std::isfinite(dtTotal) && dtTotal>0.,
@@ -1606,11 +1634,11 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
   }
   // Settings values and physical geometry are fixed for the lifetime of
   // this advance. Check all ranks choose the same field and inflow lifts.
-  std::array<double,15> selection{settings.electric[0],settings.electric[1],settings.electric[2],
+  std::array<double,16> selection{settings.electric[0],settings.electric[1],settings.electric[2],
       settings.magnetic[0],settings.magnetic[1],settings.magnetic[2],settings.exteriorDrift[0],
       settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current),double(native),double(shadow),
       double(settings.fieldThroughAbsorbingSphere),double(settings.magneticGather.prescribedFaces),
-      double(settings.magneticGather.reconstruction)};
+      double(settings.magneticGather.reconstruction),double(settings.openFields)};
   auto master=selection;
   MPI_Bcast(master.data(),master.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&
@@ -1682,6 +1710,7 @@ void Enable(const Settings& settings) {Configure(settings,false,false);}
 void EnablePrescribedPulse(const Settings& settings,bool native,const PulseSpecification& spec) {
 #ifdef AMPS_B1_PRESCRIBED_PULSE
   Check(settings.magneticGather.IsDefault(),"ECSIM_B1_REQUIRES_DEFAULT_MAGNETIC_GATHER");
+  Check(!settings.openFields,"ECSIM_B1_REQUIRES_PINNED_FIELDS");
   if(native) NativeAMR::Enable(settings);
   else Enable(settings);
   try {state->InstallPulse(spec);}
@@ -1696,6 +1725,7 @@ void EnableLoadedField(const Settings& settings,bool native,const LoadedSpecific
   // This research provider has its own gather and source space. Do not
   // acknowledge a magnetic policy that its loaded step cannot apply.
   Check(settings.magneticGather.IsDefault(),"ECSIM_B1_REQUIRES_DEFAULT_MAGNETIC_GATHER");
+  Check(!settings.openFields,"ECSIM_B1_REQUIRES_PINNED_FIELDS");
   if(native) NativeAMR::Enable(settings);
   else Enable(settings);
   try {state->InstallLoaded(spec);}

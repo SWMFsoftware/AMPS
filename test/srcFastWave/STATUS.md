@@ -1,5 +1,39 @@
 # Fast-wave optimization implementation and evidence
 
+## Standalone solar wind–Moon pilot, 2026-12-17
+
+L1–L4 provide a standalone AMPS application, SI runtime normalization
+and a selectable fixed 2:1 patch, per-face plasma reservoirs and
+characteristic field boundaries, and scientific sampling. The pilot
+uses the bounded native or composite nodal field solve, conservative
+AMR particle weights and trajectory absorption. Surface charge is
+recorded diagnostically. The existing comoving source is retained and
+Gauss relocation stays off.
+
+The compact sphere suite records seven PASS results, including both
+solvers with each field closure. The maximum scaled residual was
+`4.50e-11` and the maximum work defect was `1.14e-17`. The
+characteristic runs closed their particle ledgers and had equal
+species contact counts across solvers. Both solvers also passed a
+two-rank, two-worker MPI/OpenMP smoke. A rebuilt legacy wind run
+matched the archived iteration counts, tuple hashes and impact counts.
+Its final field snapshot differed by at most `3.94e-16` in NORM.
+
+The open-field sphere tests at 120 pushes passed the numerical checks
+in both the 13,584 and 27,168 km boxes at fixed physical grid spacing.
+At 12 s the wake RMS magnetic perturbation was 1.12 and 1.20 nT,
+respectively. The same wake mask held five and one ion markers. The
+density difference remains unresolved at this population. The two
+launches use different marker draws, and neither run spans a wind
+transit. They serve as a box-size sensitivity screen.
+
+The pilot is ready for reduced development runs. Physical-scale and
+duration convergence, observational comparisons, production restart
+and self-consistent surface charging remain open.
+
+[Application and setup](../../srcMoonPlasma/README.md) ·
+[Verification report](../../test_output/gc_pic/moon-plasma-pilot.fqJ0A75S/REPORT.md)
+
 ## Bounded lunar wind comparison, 2026-12-17
 
 All 14 linked cases passed, covering 12,040 steps. The largest

@@ -27,8 +27,7 @@ enum class Current { Laboratory, Comoving };
 
 struct Settings {
   // Gaussian NORM components in the same Cartesian frame as the particles.
-  // All physical wall E values are pinned to electric. The initial E and
-  // both B slots must contain these uniform backgrounds.
+  // The initial E and both B slots contain these uniform backgrounds.
   std::array<double,3> electric{}, magnetic{}, exteriorDrift{};
   Current current=Current::Laboratory;
   // Permit one stationary, absorbing particle surface on a full-cell
@@ -41,6 +40,10 @@ struct Settings {
   // Trailing defaults preserve the original bounded deposit and mover
   // for applications that supply only the background and material data.
   BoundedMagnetic::Settings magneticGather{};
+  // The default fixes E to its background on all six faces. This opt-in
+  // closure keeps the wall rows and sets the incoming perturbation
+  // characteristic to zero using the vacuum impedance.
+  bool openFields=false;
 };
 
 struct StepReport {
@@ -56,6 +59,9 @@ struct StepReport {
   // from Arnoldi columns and records a paired solve if requested.
   int restarts=0,actions=0;
   double shadowFieldNorm=0.,shadowResidual=0.,shadowMatrixError=0.;
+  // Integrated perturbation Poynting work flowing outward, in Gaussian
+  // NORM, ordered x-low, x-high, y-low, y-high, z-low, z-high.
+  std::array<long double,6> outgoingFieldWork{};
 };
 
 // Call collectively once, after the fixed mesh, ECSIM fields and mover

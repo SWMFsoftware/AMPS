@@ -12,8 +12,12 @@
 #include "ecsim/bounded_full_orbit_fields.h"
 #include "ecsim/comoving_current.h"
 #include "ecsim/insulating_body_charge.h"
+#include "ecsim/linked_particle_fields.h"
+#include "ecsim/rectangular_reservoir.h"
 #include "ecsim/sphere_material_input.h"
 #include "p3_wind_null.h"
+#include "../../srcMoonPlasma/lunar_wind_parameters.h"
+#include "../../srcMoonPlasma/lunar_wind_sampling.h"
 #if defined(_OPENMP)
 #include <omp.h>
 #endif
@@ -28,20 +32,23 @@ namespace Hybrid=FS::BoundedOpenMP;
 // unit factors and thermal standard deviations are read back from the stock
 // input receipt. Code density is n_s times the proton mass density factor,
 // with the code moment convention m_i=1. The mass ratio is 16.
-constexpr double lengthSI=3396000., speedSI=3000000.;
+double lengthSI=3396000., speedSI=3000000.;
 constexpr double wind=.1;
 double stepSI=.1;
-constexpr double n0=35.3987853357466;
+double n0=35.3987853357466;
 constexpr double guide=1.5e-9*108432391.293784;
-constexpr std::array<double,2> sigma{.0296727031,.007418175775};
-constexpr int ppc=8;
+Vec backgroundB{0.,guide,0.};
+std::array<double,2> sigma{.0296727031,.007418175775};
+int ppc=8;
+MoonPlasma::Parameters pilotParameters;
+const MoonPlasma::Parameters* pilotConfig=nullptr;
 int cycle=0;
 bool cold=false;
 bool mixed=false;
 bool finePopulation=false;
 bool body=false;
 // Lunar volumetric mean radius and the benchmark's fixed length unit.
-constexpr double lunarRadiusSI=1737400.;
+double lunarRadiusSI=1737400.;
 Vec patchLower{1.,1.,1.},patchUpper{3.,3.,3.};
 // The optional WK comparison doubles the outer box at unchanged cell
 // widths. Keep the patch and sample coordinates fixed relative to the
@@ -68,6 +75,8 @@ const char* S0ModeName() {
   return "invalid";
 }
 std::array<long double,2> collectedCharge{};
+inline MoonPlasma::Sampling::Surface pilotSurface{};
+inline bool sampleSurface=false;
 
 // The shape is evaluated after the join, but at the exact contact and
 // on the leaf selected by the mover. Capturing charge here preserves
@@ -110,6 +119,7 @@ void ReplayHits() {
       Store::DepositRepresentedCharge(hit.charge*hit.weight,hit.contact.data(),hit.contactBlock);
     ++sphereHits[hit.speciesIndex];
     collectedCharge[hit.speciesIndex]+=static_cast<long double>(hit.charge)*hit.weight;
+    if(sampleSurface) pilotSurface.Add(hit.speciesIndex,hit.weight,hit.contact.data(),sphereCenter);
   }
 }
 using Counts=std::array<unsigned long long,3>;
@@ -227,6 +237,7 @@ int Collect(int sp,long slot,double* x,double* v,double& duration,void* block,vo
   const int result=CollectAtSphere(sp,slot,x,v,duration,block,surface);
   Check(result==_PARTICLE_DELETED_ON_THE_FACE_,"wind sphere: absorption policy did not absorb");
   collectedCharge[sp==species[1]]+=static_cast<long double>(q)*w;
+  if(sampleSurface) pilotSurface.Add(sp==species[1],w,x,sphereCenter);
   if(Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness)
     std::printf("WIND_HIT_BITS rank=%d step=%d sp=%d weight=%a point=%a,%a,%a\n",
                 PIC::ThisThread,cycle,sp,w,x[0],x[1],x[2]);
@@ -344,15 +355,21 @@ void Load() {
       const int n=int(size/hf), fineN=int(4./hf);
       for(int k=0;k<n;++k) for(int j=0;j<n;++j) for(int i=0;i<n;++i) {
         const Index fine{int(lower[0]/hf)+i,int(lower[1]/hf)+j,int(lower[2]/hf)+k};
-        const auto cell=uint64_t(fine[0])+fineN*(fine[1]+fineN*fine[2]);
+        const auto cell=uint64_t(fine[0])+uint64_t(fineN)*(fine[1]+uint64_t(fineN)*fine[2]);
         LaunchGroups group{};
-        for(int o=0;o<8;++o) {
+        for(int o=0;o<(pilotConfig ? ppc : 8);++o) {
           std::mt19937_64 position(Key(1,cell,o));
           Vec x{};
-          for(int d=0;d<3;++d) x[d]=hf*(fine[d]+.5*((o>>d&1)+Uniform(position)));
+          // Each group of eight fills the eight octants. If the user
+          // chooses a count that cannot fill complete groups, sample the
+          // whole fine tile so no octant receives a preferred phase.
+          for(int d=0;d<3;++d) {
+            const double draw=Uniform(position);
+            x[d]=hf*(fine[d]+(ppc%8 ? draw : .5*((o>>d&1)+draw)));
+          }
           if(ExcludeLaunch(x,centre)) continue;
           for(int s=0;s<2;++s) {
-            Vec v{-wind,0.,0.};
+            Vec v=pilotConfig ? flow : Vec{-wind,0.,0.};
             if(!cold) {
               std::mt19937_64 velocity(Key(2,cell,o,s));
               std::normal_distribution<double> normal;
@@ -383,7 +400,6 @@ void Load() {
     // Stratify one site per cell octant. Co-locate species to cancel the
     // initial charge. A paired initial seed across body/no-body runs keeps
     // every unmasked cell's particle draw identical.
-    static_assert(ppc==8);
     LaunchGroups group{};
     for (int o=0;o<ppc;++o) {
       Vec x{};
@@ -417,11 +433,18 @@ double Cdf(double z) {return .5*std::erfc(-z/std::sqrt(2.));}
 std::vector<Entry> pending;
 void Deliver() {
   static_assert(std::is_trivially_copyable_v<Entry>);
+  Check(pending.size()<=static_cast<std::size_t>(std::numeric_limits<int>::max())/sizeof(Entry),
+        "wind reservoir: local arrival messages exceed MPI count limit");
   const int n=static_cast<int>(pending.size()*sizeof(Entry));
   std::vector<int> sizes(PIC::nTotalThreads), offsets(PIC::nTotalThreads);
   MPI_Allgather(&n,1,MPI_INT,sizes.data(),1,MPI_INT,MPI_GLOBAL_COMMUNICATOR);
   int end=0;
-  for(int r=0;r<PIC::nTotalThreads;++r){offsets[r]=end;end+=sizes[r];}
+  for(int r=0;r<PIC::nTotalThreads;++r) {
+    Check(sizes[r]<=std::numeric_limits<int>::max()-end,
+          "wind reservoir: aggregated arrival messages exceed MPI count limit");
+    offsets[r]=end;
+    end+=sizes[r];
+  }
   std::vector<Entry> entries(end/sizeof(Entry));
   MPI_Allgatherv(pending.data(),n,MPI_BYTE,entries.data(),sizes.data(),offsets.data(),MPI_BYTE,MPI_GLOBAL_COMMUNICATOR);
   received={};
@@ -435,6 +458,180 @@ void Deliver() {
   Check(GlobalCounts(delivered)==expected,"wind fixture: lost or duplicate inlet tuple");
   PrintCounts("inlet",expected);
   pending.clear();
+}
+
+namespace Reservoir=FS::RectangularReservoir;
+constexpr unsigned fluxColumns=7;
+using FaceFlux=std::array<long double,6*2*2*fluxColumns>;
+
+// The two directions are independent positive inventories. Only charge
+// and momentum components carry signs. Movers call the observer from
+// worker threads, so each slot has a private ledger reduced after join.
+struct alignas(64) WorkerFlux {
+  FaceFlux values{};
+  bool invalid=false;
+};
+std::vector<WorkerFlux> workerFlux;
+std::ofstream faceFluxOutput,fieldBoundaryOutput;
+constexpr const char* boundaryFaces[]{"x-min","x-max","y-min","y-max","z-min","z-max"};
+
+void AccumulateFlux(WorkerFlux& queue,int face,int s,bool exit,double weight,const double* v) {
+  if(face<0 || face>=6 || s<0 || s>=2 || !std::isfinite(weight) || weight<=0. ||
+      !std::all_of(v,v+3,[](double x){return std::isfinite(x);})) {
+    queue.invalid=true;
+    return;
+  }
+  auto* flux=queue.values.data()+fluxColumns*(2*(2*face+s)+exit);
+  const auto units=FS::Units::ParticleChargeMass(species[s]);
+  flux[0]+=1.;
+  flux[1]+=weight;
+  flux[2]+=static_cast<long double>(weight)*units.qGaussian;
+  for(int d=0;d<3;++d) {
+    const long double momentum=static_cast<long double>(weight)*units.mGaussian*v[d];
+    flux[3+d]+=momentum;
+    flux[6]+=.5L*momentum*v[d];
+  }
+}
+
+void ObservePilotDomainLoss(long slot,const double* start,const double* end,
+                            const double* velocity,double weight) {
+  int worker=0;
+#if defined(_OPENMP)
+  if(Hybrid::pushing) worker=omp_get_thread_num();
+#endif
+  const int sp=PB::GetI(slot);
+  const int s=sp==species[0] ? 0 : (sp==species[1] ? 1 : -1);
+  const auto* mesh=PIC::Mesh::mesh;
+  const int face=Reservoir::ExitFace(start,end,mesh->xGlobalMin,mesh->xGlobalMax);
+  AccumulateFlux(workerFlux.at(worker),face,s,true,weight,velocity);
+}
+
+void PreparePilotBoundaryBudget() {
+  Check(_PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE_ ==
+        _PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE__DELETE_,
+        "lunar plasma requires deleting particles that leave the outer box");
+  workerFlux.resize(Hybrid::Hybrid() ? PIC::nTotalThreadsOpenMP : 1);
+  PIC::Mover::LinkedParticleFields::observeDomainLoss=ObservePilotDomainLoss;
+  if(!PIC::ThisThread) {
+    faceFluxOutput.open("boundary-flux.tsv");
+    fieldBoundaryOutput.open("field-boundary-work.tsv");
+    Check(bool(faceFluxOutput) && bool(fieldBoundaryOutput),"lunar plasma: cannot open boundary output");
+    faceFluxOutput<<std::setprecision(std::numeric_limits<long double>::max_digits10)
+      <<"step\ttime_s\tface\tspecies\tdirection\tmacro_count\trepresented_number"
+        "\tcharge_norm\tpx_norm\tpy_norm\tpz_norm\tkinetic_norm\n";
+    fieldBoundaryOutput<<std::setprecision(std::numeric_limits<long double>::max_digits10)
+        <<"step\ttime_s\tface\toutgoing_perturbation_work_norm\n";
+  }
+}
+
+void PublishPilotBoundaryBudget(const FS::BoundedCompositeNodal::StepReport& stepReport) {
+  FaceFlux total{};
+  int invalid=0;
+  for(auto& queue:workerFlux) {
+    invalid|=queue.invalid;
+    for(std::size_t i=0;i<total.size();++i) total[i]+=queue.values[i];
+    queue.values.fill(0.);
+    queue.invalid=false;
+  }
+  MPI_Allreduce(MPI_IN_PLACE,&invalid,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Check(!invalid,"lunar plasma: invalid outer particle-boundary event");
+  MPI_Reduce(PIC::ThisThread ? total.data() : MPI_IN_PLACE,total.data(),total.size(),
+             MPI_LONG_DOUBLE,MPI_SUM,0,MPI_GLOBAL_COMMUNICATOR);
+  if(PIC::ThisThread) return;
+  Check(stepReport.step==static_cast<unsigned long long>(cycle),"lunar plasma: stale field boundary receipt");
+  for(int face=0;face<6;++face) for(int s=0;s<2;++s) for(int exit=0;exit<2;++exit) {
+    faceFluxOutput<<cycle<<'\t'<<cycle*stepSI<<'\t'<<boundaryFaces[face]<<'\t'
+                  <<(s==0 ? "electron" : "proton")<<'\t'<<(exit ? "out" : "in");
+    const auto begin=fluxColumns*(2*(2*face+s)+exit);
+    for(unsigned column=0;column<fluxColumns;++column) faceFluxOutput<<'\t'<<total[begin+column];
+    faceFluxOutput<<'\n';
+  }
+  for(int face=0;face<6;++face)
+    fieldBoundaryOutput<<cycle<<'\t'<<cycle*stepSI<<'\t'<<boundaryFaces[face]<<'\t'
+                       <<stepReport.outgoingFieldWork[face]<<'\n';
+  Check(bool(faceFluxOutput) && bool(fieldBoundaryOutput),"lunar plasma: boundary output write failed");
+}
+
+long PilotInflow() {
+  // Use the common fine-weight reservoir for every selected face. Physical
+  // face tiles seed independent draws regardless of the rank owning them.
+  // If a new marker reaches a different face before its insertion time,
+  // record both actual crossings and leave it out of the particle buffer.
+  const double side=FineWidth(), weight=FineWeight();
+  auto* mesh=PIC::Mesh::mesh;
+  long total=0;
+  ForOwnedCells([&](Block* block,int i,int j,int k,const Index&) {
+    const double width=Width(block);
+    const Vec lower{block->xmin[0]+i*width,block->xmin[1]+j*width,block->xmin[2]+k*width};
+    const auto sub=std::lround(width/side);
+    for(int face=0;face<6;++face) {
+      if(!(pilotConfig->reservoirFaces&(1u<<face))) continue;
+      const int d=face/2, a=(d+1)%3, b=(d+2)%3;
+      const bool high=face%2;
+      const double sign=high ? -1. : 1.;
+      const double boundary=high ? mesh->xGlobalMax[d] : mesh->xGlobalMin[d];
+      if(lower[d]+(high ? width : 0.)!=boundary) continue;
+      const auto tileCount=std::llround((mesh->xGlobalMax[a]-mesh->xGlobalMin[a])/side);
+      for(int j=0;j<sub;++j) for(int k=0;k<sub;++k) {
+        const auto tileA=std::llround((lower[a]-mesh->xGlobalMin[a])/side)+j;
+        const auto tileB=std::llround((lower[b]-mesh->xGlobalMin[b])/side)+k;
+        const auto tile=static_cast<std::uint64_t>(tileA+tileCount*tileB);
+        for(int s=0;s<2;++s) {
+          std::mt19937_64 rng(Key(20+face,tile,cycle,s));
+          const Reservoir::IncomingNormal normalFlux(sign*flow[d],sigma[s]);
+          const long double mean=n0*normalFlux.FluxSpeed()*side*side*dt/weight;
+          Check(std::isfinite(mean) && mean>=0. && mean<std::numeric_limits<int>::max()/4.,
+                "lunar plasma: invalid mean reservoir arrival count");
+          if(mean==0.) continue;
+          std::poisson_distribution<int> distribution(static_cast<double>(mean));
+          std::normal_distribution<double> thermal;
+          const int count=distribution(rng);
+          for(int sample=0;sample<count;++sample) {
+            Vec v=flow;
+            v[d]=sign*normalFlux.Sample(Uniform(rng));
+            v[a]+=sigma[s]*thermal(rng);
+            v[b]+=sigma[s]*thermal(rng);
+            Vec contact=lower;
+            contact[d]=boundary;
+            contact[a]+=side*(j+Uniform(rng));
+            contact[b]+=side*(k+Uniform(rng));
+            const double age=dt*Uniform(rng);
+            Vec x{};
+            for(int coord=0;coord<3;++coord) x[coord]=contact[coord]+age*v[coord];
+            if(body) {
+              // Reservoir placement has no implicit force or surface
+              // callback during its substep flight. For a flight that
+              // reaches the body, require a smaller timestep so every
+              // real impact goes through the production sphere mover.
+              Vec sphereTest=x;
+              Check(!PIC::Mover::SphereContactPoint(contact.data(),sphereTest.data(),
+                    sphereCenter.data(),sphereRadius),
+                    "lunar plasma: inlet substep reaches the sphere; reduce timestep");
+            }
+            const int beyond=Reservoir::ExitFace(contact.data(),x.data(),
+                                                  mesh->xGlobalMin,mesh->xGlobalMax);
+            AccumulateFlux(workerFlux.front(),face,s,false,weight,v.data());
+            if(beyond>=0) {
+              AccumulateFlux(workerFlux.front(),beyond,s,true,weight,v.data());
+              ++rimExits[s];
+              continue;
+            }
+            // A zero or sub-ulp flight launched at the high face rounds
+            // back to the contact coordinate. Place that arrival inside.
+            if(high && x[d]==boundary)
+              x[d]=std::nextafter(boundary,mesh->xGlobalMin[d]);
+            auto* node=mesh->findTreeNode(x.data());
+            Check(node,"lunar plasma: reservoir arrival missing a destination");
+            pending.push_back({x,v,contact,weight,age,s,node->Thread});
+            ++inserted[s];
+            ++total;
+          }
+        }
+      }
+    }
+  });
+  Deliver();
+  return total;
 }
 
 long Inflow() {
@@ -721,6 +918,168 @@ void Observe(bool snapshot) {
     std::puts("");
   }
 }
+
+// Scientific sampling shares the owned-cell traversal and the solver's
+// published E and B time levels. It consumes the state after communication
+// and the mover have finished. In particular, the particle lists already
+// belong to the receiving blocks, so use their local weights here.
+void ObservePilot(const MoonPlasma::Sampling::Scales& scales,bool plane,double histogramLimit,
+                  const std::vector<MoonPlasma::Sampling::TrackPoint>& track) {
+  using namespace MoonPlasma::Sampling;
+  namespace Store=FS::InsulatingBodyCharge;
+  const std::string suffix=std::to_string(cycle)+"-r"+std::to_string(PIC::ThisThread);
+  std::ofstream volume("plasma-"+suffix+".csv");
+  std::ofstream slice;
+  if(plane) slice.open("plane-z0-"+suffix+".csv");
+  Check(bool(volume) && (!plane || bool(slice)),"pilot sampling: cannot open cell outputs");
+  volume << std::setprecision(17);
+  Header(volume);
+  if(plane) {
+    slice << std::setprecision(17);
+    Header(slice);
+  }
+  Vector probe{};
+  const double seconds=cycle*stepSI;
+  const bool sampleProbe=Position(track,seconds,probe);
+  bool probeOwned=false;
+  Spectrum spectrum;
+  const auto windDirection=Direction(flow);
+  std::array<long double,4> energy{};
+  const double halfExtent=2.*boxScale;
+  bool valid=true;
+  ForOwnedCells([&](Block* block,int i,int j,int k,const Index&) {
+    Cell row;
+    row.width=Width(block);
+    const int index[]{i,j,k};
+    for(int d=0;d<3;++d)
+      row.centre[d]=block->xmin[d]+(index[d]+.5)*row.width-halfExtent;
+    const auto* centre=Centre(block,i,j,k);
+    std::copy_n(centre+FS::CurrentBOffset/sizeof(double),3,row.magnetic.begin());
+    const auto direction=Direction(row.magnetic);
+    long double electric2=0., magnetic2=0.;
+    for(double value:row.magnetic) magnetic2+=static_cast<long double>(value)*value;
+    for(int a=0;a<8;++a) {
+      const auto* corner=Corner(block,i+(a&1),j+(a>>1&1),k+(a>>2&1))+FS::CurrentEOffset/sizeof(double);
+      for(int d=0;d<3;++d) {
+        row.electric[d]+=corner[d]/8.;
+        row.divElectric+=((a>>d&1) ? 1. : -1.)*corner[d]/(4.*row.width);
+        electric2+=static_cast<long double>(corner[d])*corner[d]/8.;
+      }
+    }
+    row.storedCharge=Store::Enabled();
+    if(row.storedCharge && Store::OverlapsRegion(block)) {
+      auto* node=block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k));
+      row.retained=Store::Density(node,false);
+    }
+    const int bin=i+blockCells[0]*(j+blockCells[1]*k);
+    for(long p=block->block->FirstCellParticleTable[bin];p!=-1;p=PB::GetNext(p)) {
+      const int s=PB::GetI(p)==species[1];
+      const double weight=block->block->GetLocalParticleWeight(species[s])*PB::GetIndividualStatWeightCorrection(p);
+      const auto* v=PB::GetV(p);
+      if(!(weight>0. && std::isfinite(weight) && std::isfinite(v[0]) &&
+           std::isfinite(v[1]) && std::isfinite(v[2]))) {
+        valid=false;
+        continue;
+      }
+      row.moments[s].Add(weight,v,direction);
+      if(histogramLimit>0.)
+        spectrum.Add(s,weight,scales.speedMS*(v[0]*windDirection[0]+v[1]*windDirection[1]+v[2]*windDirection[2]),
+                     histogramLimit);
+      if(body && !EndpointAbsorption() && InSphere(PB::GetX(p))) valid=false;
+    }
+    // The diagnostic integrates centre B and corner-lumped E. In the
+    // reduced-c equations the field energy coefficient multiplying B²
+    // is epsilon0*c_sim², with c_sim the NORM velocity unit.
+    const long double widthM=row.width*scales.lengthM;
+    const long double volumeM3=widthM*widthM*widthM;
+    energy[0]+=row.moments[0].KineticEnergy(scales,0);
+    energy[1]+=row.moments[1].KineticEnergy(scales,1);
+    energy[2]+=volumeM3*epsilon0/2.*electric2*scales.electricVM*scales.electricVM;
+    energy[3]+=volumeM3*epsilon0/2.*magnetic2*scales.magneticT*scales.magneticT*
+               scales.speedMS*scales.speedMS;
+    row.Write(volume,scales);
+    if(plane && row.centre[2]-row.width/2.<=0. && row.centre[2]+row.width/2.>0.)
+      row.Write(slice,scales);
+    if(sampleProbe) {
+      bool inside=true;
+      for(int d=0;d<3;++d) {
+        const double x=probe[d]/scales.lengthM;
+        inside&=(x>=row.centre[d]-.5*row.width && x<row.centre[d]+.5*row.width);
+      }
+      if(inside) {
+        valid&=!probeOwned;
+        probeOwned=true;
+        std::ofstream point("probe-"+suffix+".csv");
+        point << std::setprecision(17) << "t_s,x_probe_m,y_probe_m,z_probe_m,";
+        Header(point);
+        point << seconds << ',' << probe[0] << ',' << probe[1] << ',' << probe[2] << ',';
+        row.Write(point,scales);
+        point.close();
+        valid&=bool(point);
+      }
+    }
+  });
+  volume.close();
+  if(plane) slice.close();
+  int bad=!(valid && volume && (!plane || slice));
+  MPI_Allreduce(MPI_IN_PLACE,&bad,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Check(!bad,"pilot sampling: invalid particle, ownership or output");
+  int owners=probeOwned;
+  MPI_Allreduce(MPI_IN_PLACE,&owners,1,MPI_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  Check(owners<=1,"pilot sampling: virtual probe resolved to multiple cells");
+  MPI_Allreduce(MPI_IN_PLACE,energy.data(),energy.size(),MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  auto surface=pilotSurface.weights;
+  if(sampleSurface)
+    MPI_Allreduce(MPI_IN_PLACE,surface.data(),surface.size(),MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if(histogramLimit>0.)
+    MPI_Allreduce(MPI_IN_PLACE,spectrum.weights.data(),spectrum.weights.size(),
+                  MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  bool written=true;
+  if(!PIC::ThisThread) {
+    std::ofstream summary("science-history.csv",cycle ? std::ios::app : std::ios::out);
+    if(!cycle) summary << "step,t_s,kinetic_e_J,kinetic_i_J,electric_J,magnetic_J,probe_inside\n";
+    summary << std::setprecision(17) << cycle << ',' << seconds;
+    for(auto value:energy) summary << ',' << value;
+    summary << ',' << (sampleProbe ? (owners ? "yes" : "no") : "unavailable") << '\n';
+    summary.close();
+    written&=bool(summary);
+    if(sampleSurface) {
+      std::ofstream file("surface-"+std::to_string(cycle)+".csv");
+      file << std::setprecision(17)
+           << "species,longitude_deg,z_over_r,area_m2,fluence_m2_inverse,signed_charge_C_m2\n";
+      const long double radius=sphereRadius*scales.lengthM;
+      const long double area=4.*MoonPlasma::Sampling::pi*radius*radius/Surface::bins;
+      for(int s=0;s<2;++s) for(int j=0;j<Surface::verticalBins;++j)
+        for(int i=0;i<Surface::longitudeBins;++i) {
+          const auto fluence=scales.PhysicalNumber(surface[(s*Surface::verticalBins+j)*Surface::longitudeBins+i])/area;
+          file << (s==0 ? "electron" : "proton") << ',' << -180.+(i+.5)*360./Surface::longitudeBins
+               << ',' << -1.+(j+.5)*2./Surface::verticalBins << ',' << area << ',' << fluence
+               << ',' << (s==0 ? -1. : 1.)*elementaryCharge*fluence << '\n';
+        }
+      file.close();
+      written&=bool(file);
+    }
+    if(histogramLimit>0.) {
+      std::ofstream file("spectrum-"+std::to_string(cycle)+".csv");
+      file << std::setprecision(17) << "species,v_low_m_s,v_high_m_s,represented_particles\n";
+      for(int s=0;s<2;++s) for(int i=0;i<Spectrum::bins+2;++i) {
+        const double edge=histogramLimit*(2.*i/Spectrum::bins-1.);
+        file << (s==0 ? "electron" : "proton") << ',';
+        if(i==0) file << "-inf";
+        else file << edge-2.*histogramLimit/Spectrum::bins;
+        file << ',';
+        if(i==Spectrum::bins+1) file << "inf";
+        else file << edge;
+        file << ',' << scales.PhysicalNumber(spectrum.weights[s*(Spectrum::bins+2)+i]) << '\n';
+      }
+      file.close();
+      written&=bool(file);
+    }
+  }
+  bad=!written;
+  MPI_Allreduce(MPI_IN_PLACE,&bad,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Check(!bad,"pilot sampling: cannot write global diagnostic");
+}
 }
 
 namespace BoundedWindComparison {
@@ -745,6 +1104,7 @@ WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
   int wire[10]{};
   WindPolicy config;
+  std::string pilotBlockText;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
   if(!PIC::ThisThread) {
     In::Document document;
@@ -753,7 +1113,14 @@ WindPolicy ReadWindPolicy(const char* path) {
     if(status.ok() && !document.root.assignments.empty())
       status=In::Status::Error("bounded wind: unexpected root assignment");
     if(status.ok()) for(const auto& block:document.root.blocks) {
-      if(block.Label()=="ecsim_method: full_orbit" && !method) {
+      if(block.Label()=="lunar_wind: setup" && pilotConfig && pilotBlockText.empty()) {
+        status=MoonPlasma::ParseParameters(block,pilotParameters);
+        if(status.ok()) {
+          In::Block root;
+          root.blocks.push_back(block);
+          pilotBlockText=In::ToCanonicalText(root);
+        }
+      } else if(block.Label()=="ecsim_method: full_orbit" && !method) {
         method=true;
         const auto* field=block.Find("method");
         if(!field || (field->value!="native-constrained-amr" && field->value!="composite-nodal") ||
@@ -839,6 +1206,11 @@ WindPolicy ReadWindPolicy(const char* path) {
        (config.enriched==WindPolicy::Enriched::Absent || config.enriched==WindPolicy::Enriched::Laboratory ||
         (config.enriched==WindPolicy::Enriched::Split && config.s0!=S0Mode::Off)))
       status=In::Status::Error("p3_s0a requires enriched relative wind, with off only for split source");
+    if(status.ok() && pilotConfig && pilotBlockText.empty())
+      status=In::Status::Error("lunar wind pilot deck requires #begin lunar_wind: setup");
+    if(status.ok() && pilotConfig && (config.enriched!=WindPolicy::Enriched::Absent ||
+                                     config.s0!=S0Mode::Absent))
+      status=In::Status::Error("lunar wind pilot does not enable the enriched verification controls");
     if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
     wire[0]=status.ok();
     wire[1]=config.relative;
@@ -856,6 +1228,21 @@ WindPolicy ReadWindPolicy(const char* path) {
   }
   MPI_Bcast(wire,10,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   Check(wire[0],wire[3] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
+  if(pilotConfig) {
+    // Rank zero reads all includes exactly once. Broadcast canonical
+    // configuration text and reconstruct the typed parameters locally.
+    // No ABI-dependent struct layouts or pointers cross MPI.
+    unsigned long long length=pilotBlockText.size();
+    MPI_Bcast(&length,1,MPI_UNSIGNED_LONG_LONG,0,MPI_GLOBAL_COMMUNICATOR);
+    Check(length<=std::numeric_limits<int>::max(),"lunar wind: parameter block too large");
+    pilotBlockText.resize(length);
+    MPI_Bcast(pilotBlockText.data(),static_cast<int>(length),MPI_CHAR,0,MPI_GLOBAL_COMMUNICATOR);
+    In::Document pilotDocument;
+    const auto status=In::ParseText(pilotBlockText,path,".",&pilotDocument);
+    Check(status.ok() && pilotDocument.root.blocks.size()==1 &&
+          MoonPlasma::ParseParameters(pilotDocument.root.blocks.front(),pilotParameters).ok(),
+          "lunar wind: inconsistent rank-zero configuration");
+  }
   FS::AMRPolicies::BroadcastSettings(config.amr);
   FS::SolverConfig::BroadcastLinearSolverInput(config.solver);
   Hybrid::BroadcastSettings(config.execution);
@@ -873,9 +1260,11 @@ WindPolicy ReadWindPolicy(const char* path) {
   return config;
 }
 
-int Run(int argc,char** argv) {
-  PIC::InitMPI();
-  const bool readDeck=(argc==9 || argc==10) && std::string(argv[1])=="-i";
+int Run(int argc,char** argv,bool standalone=false) {
+  if(!standalone) PIC::InitMPI();
+  else pilotConfig=&pilotParameters;
+  const bool readDeck=(standalone ? argc==3 : argc==9 || argc==10) && std::string(argv[1])=="-i";
+  if(standalone) Check(readDeck,"usage: amps -i lunar-wind.in");
   Check(argc==8 || readDeck,"usage: --bounded-wind -i FILE|native|native-lab|composite-nodal|composite-nodal-lab "
         "[mixed-]wind|body|cold|charge-plus|charge-minus|bad-route|bad-peer|bad-id "
         "cells steps timestep_s original|fine seed [box-scale]");
@@ -886,15 +1275,17 @@ int Run(int argc,char** argv) {
   s0Mode=policy.s0;
   Hybrid::Configure(policy.execution);
   const bool constrainedNative=readDeck && policy.constrainedNative;
-  stepSI=std::stod(argv[5+shift]);
-  const std::string selection(argv[6+shift]);
+  stepSI=pilotConfig ? pilotConfig->stepS : std::stod(argv[5+shift]);
+  const std::string selection=pilotConfig ? "fine" : argv[6+shift];
   Check(selection=="original" || selection=="fine","wind fixture: unknown particle population");
   finePopulation=selection=="fine";
-  seed=std::stoull(argv[7+shift]);
-  Check(stepSI==.1 || stepSI==.05,"wind fixture: illegal step");
+  seed=pilotConfig ? pilotConfig->seed : std::stoull(argv[7+shift]);
+  Check(pilotConfig || stepSI==.1 || stepSI==.05,"wind fixture: illegal step");
   const std::string method=readDeck ?
     (constrainedNative ? "native-constrained-amr" : "composite-nodal") : argv[1];
-  const std::string requested=argv[2+shift];
+  const std::string requested=pilotConfig ?
+      std::string(pilotConfig->refinedWidthKm>0. ? "mixed-" : "")+(pilotConfig->body ? "body" : "wind") :
+      argv[2+shift];
   mixed=requested.rfind("mixed-",0)==0;
   const std::string which=mixed ? requested.substr(6) : requested;
   body=which=="body";
@@ -903,7 +1294,8 @@ int Run(int argc,char** argv) {
         "enriched wind supports body-free MPI verification only");
   if(enriched) PB::RequestDataStorage(enrichedIdOffset,sizeof(std::uint64_t),alignof(std::uint64_t));
   Check(!policy.materialSpecified || body,"wind fixture: material: sphere requires the body scenario");
-  const int n=std::stoi(argv[3+shift]), steps=std::stoi(argv[4+shift]);
+  const int n=pilotConfig ? pilotConfig->baseCells : std::stoi(argv[3+shift]);
+  const int steps=pilotConfig ? pilotConfig->steps : std::stoi(argv[4+shift]);
   boundaryComparison=argc==10;
   if(boundaryComparison) {
     const std::string scale=argv[9];
@@ -942,9 +1334,22 @@ int Run(int argc,char** argv) {
         "wind fixture: bad-route needs uniform native lab on multiple ranks");
   Check(!body || constrainedNative || method=="composite-nodal",
         "wind fixture: the sphere requires constrained native or composite nodal");
-  Check((which=="wind" || body || ((cold || badRoute) && steps==1)) && (n==16 || n==32 || n==64) &&
-        steps>0 && steps*stepSI<=120. && (!mixed || n==16 || n==32),
+  Check(pilotConfig || ((which=="wind" || body || ((cold || badRoute) && steps==1)) &&
+        (n==16 || n==32 || n==64) && steps>0 && steps*stepSI<=120. && (!mixed || n==16 || n==32)),
         "wind fixture: invalid run arguments");
+  if(pilotConfig) {
+    const auto scales=pilotConfig->scales();
+    lengthSI=scales.lengthM;
+    speedSI=scales.speedMps;
+    lunarRadiusSI=1000.*pilotConfig->radiusKm;
+    n0=pilotConfig->protonDensityM3()/scales.densityM3;
+    ppc=pilotConfig->markersPerFineCell;
+    for(int s=0;s<2;++s) sigma[s]=pilotConfig->thermalSpeedMps(s)/speedSI;
+    for(int d=0;d<3;++d) backgroundB[d]=(1.e-9*pilotConfig->imfNt[d])/scales.magneticTesla;
+    const double patchHalfWidth=2.*pilotConfig->patchBlocks()/(n/4);
+    patchLower.fill(2.-patchHalfWidth);
+    patchUpper.fill(2.+patchHalfWidth);
+  }
   if(mixed) {
     Check(_AMR_MESH_TYPE_==_AMR_MESH_TYPE__NON_UNIFORM_,
           "wind fixture: fixed AMR needs the non-uniform mesh build");
@@ -973,13 +1378,28 @@ int Run(int argc,char** argv) {
   const double spacing=4.*boxScale/n;
   FullOrbitSparse::Initialize("rest",{n,n,n},spacing,stepSI*speedSI/lengthSI,
       body ? Domain::PinnedFaceAndSphere : Domain::PinnedFace,
-      +[](){axis={0,1,0};b0=guide;flow={-wind,0,0};electric={0,0,wind*guide};SetFields();},
+      +[](){
+        if(pilotConfig) {
+          // Set both magnetic history slots and both electric slots from
+          // the same upstream state. The co-moving Maxwellian has zero
+          // mean Lorentz force in these ambient fields.
+          for(int d=0;d<3;++d) flow[d]=(1000.*pilotConfig->windKmS[d])/speedSI;
+          const auto motional=Cross(flow,backgroundB);
+          for(int d=0;d<3;++d) electric[d]=-motional[d];
+          b0=1.;
+          axis=backgroundB;
+        } else {
+          axis={0,1,0}; b0=guide; flow={-wind,0,0}; electric={0,0,wind*guide};
+        }
+        SetFields();
+      },
       n0*std::pow(spacing,3)/ppc,0,partition);
   const auto& factors=PIC::Units::Factors;
   for(int s=0;s<2;++s) {
-    PIC::MolecularData::SetMass((s==0 ? .0625 : 1.)/factors.Si2NoM,species[s]);
+    const double mass=s==0 ? (pilotConfig ? 1./pilotConfig->massRatio : .0625) : 1.;
+    PIC::MolecularData::SetMass(mass/factors.Si2NoM,species[s]);
     const auto unit=FS::Units::ParticleChargeMass(species[s]);
-    Check(std::abs(unit.mGaussian-(s==0 ? .0625 : 1.))<2e-15 &&
+    Check(std::abs(unit.mGaussian/mass-1.)<2e-15 &&
           std::abs(unit.qGaussian-(s==0 ? -1. : 1.))<2e-15,"wind fixture: species normalization mismatch");
   }
   if(body) {
@@ -998,7 +1418,8 @@ int Run(int argc,char** argv) {
                   sphereRadius,lunarRadiusSI,EndpointAbsorption() ? "endpoint" : "trajectory",
                   EndpointAbsorption() ? "off" : "on");
   }
-  FS::setParticle_BC=cold ? nullptr : Inflow;
+  if(pilotConfig) PreparePilotBoundaryBudget();
+  FS::setParticle_BC=pilotConfig ? PilotInflow : (cold ? nullptr : Inflow);
   if (badRoute) {
     // Plant each fault on one rank after mesh initialization. The
     // check must reach one collective decision before either callback.
@@ -1079,19 +1500,28 @@ int Run(int argc,char** argv) {
     FS::LinearSolverSettings.Preconditioner=FS::LinearSolverPreconditioner::None;
     FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
     using Source=FS::BoundedCompositeNodal::Current;
-    FS::NativeAMR::Enable({electric,Vec{0.,guide,0.},flow,
-        policy.relative ? Source::Comoving : Source::Laboratory,body,policy.magnetic},policy.shadow);
+    FS::NativeAMR::Enable({electric,backgroundB,flow,
+        policy.relative ? Source::Comoving : Source::Laboratory,body,policy.magnetic,
+        pilotConfig && pilotConfig->openFields},policy.shadow);
   } else if(!native) {
     // The lab source isolates the current law within the nodal advance
     // and allows comparisons with the native laboratory arm on equal
     // spacing. Both use the same injected tuples when loaded identically.
     using Source=FS::BoundedCompositeNodal::Current;
     FS::BoundedCompositeNodal::Enable({
-        electric,Vec{0.,guide,0.},flow,nodalLab ? Source::Laboratory : Source::Comoving,body,policy.magnetic});
+        electric,backgroundB,flow,nodalLab ? Source::Laboratory : Source::Comoving,body,policy.magnetic,
+        pilotConfig && pilotConfig->openFields});
   }
-  if(!PIC::ThisThread)
+  if(!PIC::ThisThread && !pilotConfig)
     std::printf("LUNAR_SETUP mesh=%d h=%.17g dt_norm=%.17g dt_s=%.17g c_si=%.17g n0=%.17g q=1 mass_e=.0625 bx=0 by=%.17g ez=%.17g ppc=%d ranks=%d body=%s method=%s\n",
       n,h,dt,stepSI,speedSI,n0,guide,electric[2],ppc,PIC::nTotalThreads,requested.c_str(),method.c_str());
+  if(!PIC::ThisThread && pilotConfig) {
+    MoonPlasma::PrintParameters(*pilotConfig);
+    std::printf("LUNAR_PILOT_NUMERICS method=%s dt_code=%.17g density_code=%.17g "
+                "mass_e_code=%.17g ranks=%d b_code=%.17g,%.17g,%.17g e_code=%.17g,%.17g,%.17g\n",
+                method.c_str(),dt,n0,1./pilotConfig->massRatio,PIC::nTotalThreads,
+                backgroundB[0],backgroundB[1],backgroundB[2],electric[0],electric[1],electric[2]);
+  }
   long long localCells=0,planned=0;
   ForOwnedCells([&](Block* block,int,int,int,const Index&){
     ++localCells;
@@ -1104,12 +1534,36 @@ int Run(int argc,char** argv) {
   if(!PIC::ThisThread)
     std::printf("WIND_CONFIGURATION %s seed=%llu weight_f=%.17g\n",
                 selection.c_str(),seed,FineWeight());
+  MoonPlasma::Sampling::Scales sampleScales{};
+  std::vector<MoonPlasma::Sampling::TrackPoint> virtualTrack;
+  if(pilotConfig) {
+    const auto scales=pilotConfig->scales();
+    sampleScales={scales.lengthM,scales.speedMps,scales.magneticTesla,
+                  scales.electricVPerM,scales.densityM3,{pilotConfig->massKg(0),pilotConfig->massKg(1)}};
+    sampleSurface=body && !EndpointAbsorption();
+    try {
+      virtualTrack=MoonPlasma::Sampling::ReadTrack(pilotConfig->probeFile);
+    } catch(const std::exception& error) {
+      Check(false,error.what());
+    }
+  }
+  const auto sample=[&](bool legacySnapshot) {
+    if(pilotConfig) {
+      if(cycle==0 || cycle==steps || cycle%pilotConfig->sampleEvery==0)
+        ObservePilot(sampleScales,pilotConfig->samplePlanes,1000.*pilotConfig->histogramMaxKmS,virtualTrack);
+    } else {
+      Observe(legacySnapshot);
+    }
+  };
   Load();
   ObserveS0();
-  Observe(true);
+  sample(true);
   if(body) ObserveSphere();
   for(cycle=1;cycle<=steps;++cycle) {
     PIC::TimeStep();
+    if(pilotConfig)
+      PublishPilotBoundaryBudget(constrainedNative ? FS::NativeAMR::LastStep() :
+                                                     FS::BoundedCompositeNodal::LastStep());
     if(body) ObserveSphere();
     if(!PIC::ThisThread) {
       if(native) {
@@ -1132,8 +1586,8 @@ int Run(int argc,char** argv) {
       }
     }
     ObserveS0();
-    Observe(cycle==steps || (boundaryComparison && cycle%10==0) ||
-            Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness);
+    sample(cycle==steps || (boundaryComparison && cycle%10==0) ||
+           Hybrid::settings.diagnostics==Hybrid::Diagnostics::Witness);
   }
   if(Hybrid::settings.diagnostics!=Hybrid::Diagnostics::Summary)
     for(std::size_t i=0;i<Hybrid::totals.size();++i)

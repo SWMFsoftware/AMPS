@@ -12,6 +12,12 @@ inline Sampler sample = nullptr;
 // Verification may record the actual velocity proposed by Lapenta
 // before boundary handling or particle exchange can change the record.
 inline void (*observeVelocity)(long,const double*) = nullptr;
+// Optional passive accounting just before deletion by the open-domain
+// Lapenta path. The observer receives the straight drift segment and the
+// velocity delivered by the full kick, in mover units. It must not
+// allocate/deallocate the particle, modify its state or call MPI.
+inline void (*observeDomainLoss)(long,const double*,const double*,const double*,
+                                  double representedWeight) = nullptr;
 }
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::LinkedAdvance {

@@ -97,7 +97,8 @@ class ElectricRows {
 public:
   ElectricRows(const Operator& op,const std::vector<int>& owners,
                const std::vector<bool>& free,const std::vector<std::size_t>& localLeaves,
-               double s,int multiplyWorkers=1,int assemblyWorkers=1)
+               double s,int multiplyWorkers=1,int assemblyWorkers=1,
+               const Values* radiationDiagonal=nullptr)
       :actionThreads(multiplyWorkers),assemblyThreads(assemblyWorkers) {
     Require(op.nodes.size()<=std::size_t(INT_MAX)/3,"ECSIM_NATIVE_AMR_TOO_MANY_MASTERS");
     const int count=int(op.nodes.size());
@@ -223,6 +224,13 @@ public:
     for(int i:masters) {
       auto& diag=vacuum[rows.at({i,i})];
       for(int d=0;d<3;++d) diag[3*d+d]=1.;
+      if(radiationDiagonal)
+        for(int d=0;d<3;++d) {
+          // Two D^(-1/2) factors scale the surface contribution into the
+          // same unknown and row units as the volume mass and curl.
+          const auto k=3*i+d;
+          diag[3*d+d]+=s*(*radiationDiagonal)[k]/op.volume[k];
+        }
     }
     for(std::size_t l=0;l<owners.size();++l)
       for(const auto& row:op.CurlRows(l))

@@ -1,0 +1,56 @@
+! Reduced numerical wake example. The density, light speed and mass
+! ratio reproduce the stiffness of the compact development calculation.
+! All physical inputs use the Moon-centred frame. The centre of the
+! Cartesian box and the centre of the absorbing sphere coincide.
+#begin lunar_wind: setup
+body = on
+base_cells = 16
+box_width_km = 13584
+refined_width_km = 6792
+radius_km = 1737.4
+steps = 5
+step_s = 0.1
+density_cm3 = 0.00020027698558307638
+wind_km_s = -300 0 0
+imf_nt = 0 1.5 0
+electron_temperature_k = 60000
+ion_temperature_k = 60000
+ion_electron_mass_ratio = 16
+light_speed_km_s = 3000
+markers_per_fine_cell = 8
+seed = 8054
+sample_every = 5
+! To test the outgoing field closure with a thermal reservoir on every face,
+! set field_boundary = characteristic and reservoir_faces = all.
+#end lunar_wind
+
+#begin ecsim_method: full_orbit
+method = native-constrained-amr
+#end ecsim_method
+
+#begin native_source: ecsim
+current = bounded-relative
+compare_reference = off
+#end native_source
+
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = none
+#end amr
+
+#begin linear_solver: ecsim
+max_iter_per_call = 60
+max_restarts = 4
+#end linear_solver
+
+#begin material: sphere
+particle_boundary = absorb
+particle_geometry = trajectory
+relative_permittivity = 1
+#end material
+
+#begin bounded_magnetic: ecsim
+boundary = prescribed
+reconstruction = level-local
+#end bounded_magnetic

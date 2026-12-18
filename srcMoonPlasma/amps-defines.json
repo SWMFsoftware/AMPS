@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "default_headers": {},
+  "declarations": [
+    {
+      "name": "AMPS_LINKED_COCHAIN_PUSH",
+      "owner": "srcMoonPlasma",
+      "handler": "general",
+      "kind": "presence",
+      "allowed_values": ["_PIC_MODE_ON_"],
+      "source": "src/pic/pic_time_step.cpp:12"
+    }
+  ]
+}

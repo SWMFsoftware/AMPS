@@ -1,0 +1,77 @@
+#main
+! Bounded full-orbit solar wind and lunar absorber.
+! Use a separate -i file for the physical scenario and solver policy.
+SpeciesList=H_PLUS,ELECTRON
+DebuggerMode=off
+ForceRepeatableSimulationPath=on
+MoverIntegratorMode=Lapenta2017
+TrajectoryIntersectionWithBlockFaces=on
+TimeStepMode=SingleGlobalTimeStep
+ParticleWeightMode=SpeciesLocalParticleWeight
+ParticleWeightCorrectionMode=on
+CouplerMode=off
+
+makefile SOURCES=src
+makefile RUNDIR=run
+makefile LINK_SWMF_SHARED_LIB=on
+
+ExcludeModule=ELECTRON_IMPACT
+ExcludeModule=SPUTTERING
+ExcludeModule=DUST
+ExcludeModule=CHARGE_EXCHANGE
+ExcludeModule=PHOTOLYTIC_REACTIONS
+ExcludeModule=EXOSPHERE
+ExcludeModule=SURFACE
+ProjectSourceDirectory=srcMoonPlasma
+SourceDirectory=src
+
+ErrorLog=PT/amps_error.log
+Prefix=AMPS
+DiagnosticStream=PT
+OutputDirectory=PT/plots
+StdoutErrorLog=off
+#endmain
+
+#include species.input
+
+#General
+  ! Process-local capacity. Size this per rank for each production build.
+  RequestedParticleBufferLength=600000
+  FirstPrintedOutputFile=1000000
+  InitialSampleLength=1000000
+  MaxMeshRefinmentLevel=12
+  EnforceRequestedMeshResolution=off
+
+  MeshType=non_uniform
+  InternalBoundary=on
+  BlockCells=4,4,4
+  GhostCells=1,1,1
+  NastranSurfaceUserData=off
+  ControlParticleInsideNastranSurface=off
+  TrajectoryTracing=off
+  MaxSampledTrajectoryNumber=25000
+
+  define AMPS_LINKED_COCHAIN_PUSH _PIC_MODE_ON_
+  define _PIC_SAMPLING_MODE_ _PIC_MODE_OFF_
+  define _PIC_EMERGENCY_LOAD_REBALANCING_MODE_ _PIC_MODE_OFF_
+  define _PIC_BC__PERIODIC_MODE_ _PIC_BC__PERIODIC_MODE_OFF_
+  define _PIC_LINEAR_SOLVER_MODE_ _PIC_MODE_ON_
+  define _PIC_GYROKINETIC_MODEL_MODE_ _PIC_MODE_OFF_
+  define _PIC_DYNAMIC_LOAD_BALANCING_MODE_ _PIC_DYNAMIC_LOAD_BALANCING_PARTICLE_NUMBER_
+  define _USE_MAGNETIC_MOMENT_ _PIC_MODE_ON_
+  define _USE_PARTICLE_V_PARALLEL_NORM_ _PIC_MODE_ON_
+  define _PIC_PARTICLE_TRACKER_MODE_ _PIC_MODE_OFF_
+  define _PIC_FIELD_SOLVER_MODE_ _PIC_FIELD_SOLVER_MODE__ELECTROMAGNETIC__ECSIM_
+  define _PIC_FIELD_SOLVER_INPUT_UNIT_ _PIC_FIELD_SOLVER_INPUT_UNIT_NORM_
+#endGeneral
+
+#interface
+  cell_centered_linear_interpolation_mode=amps
+  cell_centered_linear_interpolation_src=default
+#endinterface
+
+! Supply the standard internal-surface data types required by meshAMR.
+! The exospheric source module remains excluded from the executable.
+#block ../exosphere.pl
+  SPICE=off
+#endblock
