@@ -1,0 +1,113 @@
+#begin application: orbiter
+  schema = 2
+  #begin run
+    iterations = 175
+    required_mpi_ranks = 3
+  #end run
+  #begin projection
+    method = pixel_center
+    write_map = false
+  #end projection
+  #begin wall: control
+    seed_offset = 0
+    #begin physics: gas_surface_materials
+      mesh_sha256 = e926b3ca23e2f9a4e7d737d89e466d9995fb175cb8a33c447ef4953e66059fc5
+      #begin material: control_a
+        attribute_ids = 17
+        #begin physics: gas_surface_interaction
+          model = dria
+          wall_temperature_k = 400.0
+          #begin species: N2_NRLMSIS
+            energy_accommodation = 0.82
+          #end species
+          #begin species: O2_NRLMSIS
+            energy_accommodation = 0.82
+          #end species
+          #begin species: O_NRLMSIS
+            energy_accommodation = 0.82
+          #end species
+          #begin species: HE_NRLMSIS
+            energy_accommodation = 0.82
+          #end species
+          #begin species: H_NRLMSIS
+            energy_accommodation = 0.82
+          #end species
+          #begin species: AR_NRLMSIS
+            energy_accommodation = 0.82
+          #end species
+          #begin species: N_NRLMSIS
+            energy_accommodation = 0.82
+          #end species
+        #end physics
+      #end material
+      #begin material: control_b
+        attribute_ids = 83
+        #begin physics: gas_surface_interaction
+          model = cll
+          wall_temperature_k = 400.0
+          #begin species: N2_NRLMSIS
+            normal_energy_accommodation = 0.76
+            tangential_momentum_accommodation = 0.5101020514433644
+          #end species
+          #begin species: O2_NRLMSIS
+            normal_energy_accommodation = 0.76
+            tangential_momentum_accommodation = 0.5101020514433644
+          #end species
+          #begin species: O_NRLMSIS
+            normal_energy_accommodation = 0.76
+            tangential_momentum_accommodation = 0.5101020514433644
+          #end species
+          #begin species: HE_NRLMSIS
+            normal_energy_accommodation = 0.76
+            tangential_momentum_accommodation = 0.5101020514433644
+          #end species
+          #begin species: H_NRLMSIS
+            normal_energy_accommodation = 0.76
+            tangential_momentum_accommodation = 0.5101020514433644
+          #end species
+          #begin species: AR_NRLMSIS
+            normal_energy_accommodation = 0.76
+            tangential_momentum_accommodation = 0.5101020514433644
+          #end species
+          #begin species: N_NRLMSIS
+            normal_energy_accommodation = 0.76
+            tangential_momentum_accommodation = 0.5101020514433644
+          #end species
+        #end physics
+      #end material
+    #end physics
+  #end wall
+  #begin case: two-orbits-001
+    #begin upstream
+      velocity_m_s = -7813.862601882066, -229.5953266785922, 1.312513834766244
+      temperature_k = 1016.495266506999
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 683121270159185.1
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 39103100791400.62
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1431827499155588
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 3643887185819.268
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 54948778673.5747
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 854431038172.5775
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 19021194494795.32
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2014500000
+    #end run
+  #end case
+#end application

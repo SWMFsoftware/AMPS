@@ -9,7 +9,9 @@
 
 #include "pic.h"
 #include "Surface.h"
+#include "OrbiterMaterialInput.h"
 #include "OrbiterRuntimeInput.h"
+#include "ProjectionRaster.h"
 #include "ForceRecord.h"
 
 namespace {
@@ -103,13 +105,18 @@ void Orbiter::Sampling::DragCoefficient::ForceRecord::Write(const cSample &r) {
           ",\"resolved_sha256\":"+Text(Orbiter::RuntimeInput::ResolvedDigest);
     }
     json+="}";
-    json+=",\"gas_surface_interaction\":{\"wall_temperature_k\":"+Number(Surface::Temperature::Isothremal::Temp)+",\"model\":{";
-
-    for (int s=0;s<nSpecies;s++) {
-      json+=std::string(s>0 ? "," : "")+Text(PIC::MolecularData::GetChemSymbol(s))+":"+Text(Surface::Model::Name(Surface::Model::Selected[s]));
+    if (Orbiter::Materials::Enabled()) {
+      json+=",\"gas_surface_interaction\":"+Orbiter::Materials::ConfigurationJson();
     }
+    else {
+      json+=",\"gas_surface_interaction\":{\"wall_temperature_k\":"+Number(Surface::Temperature::Isothremal::Temp)+",\"model\":{";
 
-    json+="}}";
+      for (int s=0;s<nSpecies;s++) {
+        json+=std::string(s>0 ? "," : "")+Text(PIC::MolecularData::GetChemSymbol(s))+":"+Text(Surface::Model::Name(Surface::Model::Selected[s]));
+      }
+
+      json+="}}";
+    }
   }
   else json+=",\"runtime_input\":null,\"gas_surface_interaction\":null";
 
@@ -125,6 +132,11 @@ void Orbiter::Sampling::DragCoefficient::ForceRecord::Write(const cSample &r) {
   }
 
   json+="]},\"projected_area_m2\":"+Number(r.ProjectionArea);
+  if (Orbiter::Projection::Configured) {
+    json+=",\"projection\":{\"method\":"+Text(Orbiter::Projection::PixelCenter ? "pixel_center" : "legacy")+
+        ",\"pixels\":"+Integer(Orbiter::Projection::Pixels)+
+        ",\"write_map\":"+(Orbiter::Projection::WriteMap ? "true" : "false")+"}";
+  }
   json+=",\"statistics\":\"covariance = sum over hits of dp_i dp_j / L^2: exact for independent hits (no molecule hits the "
       "body twice, e.g. a convex body); for a concave body use replicates with different run.seed\"";
 

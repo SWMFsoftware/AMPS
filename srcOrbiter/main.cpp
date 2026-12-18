@@ -26,6 +26,7 @@
 
 #include "meshAMRcutcell.h"
 #include "cCutBlockSet.h"
+#include "OrbiterMaterialInput.h"
 #include "OrbiterRuntimeInput.h"
 #include "PlateScatteringTest.h"
 
@@ -134,13 +135,18 @@ namespace DragCoefficientTest {
 
       fprintf(fout,"# The drag-coefficient test (srcOrbiter/main.cpp, DragCoefficientTest): input and result of one case\n");
       fprintf(fout,"%s",Orbiter::RuntimeInput::Describe().c_str());
-      for (int s=0;s<PIC::nTotalSpecies;s++) fprintf(fout,"model[%s]=%s\n",PIC::MolecularData::GetChemSymbol(s),Surface::Model::Name(Surface::Model::Selected[s]));
-      fprintf(fout,"wall_temperature_k=%.9e\n",Surface::Temperature::Isothremal::Temp);
-      fprintf(fout,"%s",Surface::RuntimeInput::ParameterLines().c_str());
-      for (size_t i=0,j;i<gsi.size();i=j+1) {
-        j=gsi.find('\n',i);
-        if (j==std::string::npos) j=gsi.size();
-        fprintf(fout,"# %s\n",gsi.substr(i,j-i).c_str());
+      if (Orbiter::Materials::Enabled()) {
+        fprintf(fout,"material_configuration=%s\n",Orbiter::Materials::ConfigurationJson().c_str());
+      }
+      else {
+        for (int s=0;s<PIC::nTotalSpecies;s++) fprintf(fout,"model[%s]=%s\n",PIC::MolecularData::GetChemSymbol(s),Surface::Model::Name(Surface::Model::Selected[s]));
+        fprintf(fout,"wall_temperature_k=%.9e\n",Surface::Temperature::Isothremal::Temp);
+        fprintf(fout,"%s",Surface::RuntimeInput::ParameterLines().c_str());
+        for (size_t i=0,j;i<gsi.size();i=j+1) {
+          j=gsi.find('\n',i);
+          if (j==std::string::npos) j=gsi.size();
+          fprintf(fout,"# %s\n",gsi.substr(i,j-i).c_str());
+        }
       }
       fprintf(fout,"mpi_processes=%i\n",PIC::nTotalThreads);
       fprintf(fout,"projection_area_m2=%.9e\n",Orbiter::Sampling::DragCoefficient::LastProjectionArea);
@@ -180,8 +186,14 @@ int SurfaceBoundaryCondition(long int ptr,double* xInit,double* vInit,CutCell::c
 
   memcpy(vInitUnchanged,vInit,3*sizeof(double));
 
-  //process particle/surface interaction event
-  code=_ORBITER__PARTICLE_SURFACE_INTERACTION_PROCESSOR_(ptr,xInit,vInit,TriangleCutFace,startNode);
+  // The opt-in material wall selects its kernel using the actual face hit by
+  // the mover. Momentum and energy are still sampled by this common callback,
+  // including later hits by the same particle on a different material.
+  if (Orbiter::Materials::Enabled()) {
+    Orbiter::Materials::Reflect(spec,vInit,TriangleCutFace);
+    code=_PARTICLE_REJECTED_ON_THE_FACE_;
+  }
+  else code=_ORBITER__PARTICLE_SURFACE_INTERACTION_PROCESSOR_(ptr,xInit,vInit,TriangleCutFace,startNode);
 
   //check for adsorption of the particle on teh face 
   if (code==_PARTICLE_DELETED_ON_THE_FACE_) {
@@ -486,7 +498,7 @@ int main(int argc,char **argv) {
     if (PIC::ThisThread==0) {
       printf("$PREFIX: runtime input=%s case=%s\n",RuntimeInputPath.c_str(),RuntimeCaseName.c_str());
       printf("%s",Orbiter::RuntimeInput::Describe().c_str());
-      printf("%s",Surface::RuntimeInput::Describe().c_str());
+      if (!Orbiter::Materials::Enabled()) printf("%s",Surface::RuntimeInput::Describe().c_str());
       fflush(stdout);
     }
   }
@@ -514,6 +526,23 @@ int main(int argc,char **argv) {
     SurfaceMeshFileList.push_back(MeshFile);
   }
 
+  if (Orbiter::Materials::Enabled()) {
+    // A material wall authenticates one BDF. The stock reader preserves
+    // each CTRIA3 property ID only when the per-file override is disabled.
+    // Refuse an override even if its value is one of the requested IDs.
+    if (Orbiter::SurfaceModel::MeshFileFormat!=Orbiter::SurfaceModel::MeshFileFormat_NASTRAN ||
+        SurfaceMeshFileList.size()!=1) {
+      exit(__LINE__,__FILE__,"Error: Orbiter facet materials require exactly one NASTRAN surface mesh");
+    }
+    if (SurfaceMeshFileList.front().faceat!=-1) {
+      exit(__LINE__,__FILE__,"Error: material attribute_ids require faceat=-1 or no faceat override");
+    }
+    std::string error;
+    if (!Orbiter::Materials::CheckMesh(SurfaceMeshFileList.front().MeshFileName,&error)) {
+      exit(__LINE__,__FILE__,error.c_str());
+    }
+  }
+
   switch (Orbiter::SurfaceModel::MeshFileFormat) {
   case Orbiter::SurfaceModel::MeshFileFormat_CEA:
     PIC::Mesh::IrregularSurface::ReadCEASurfaceMeshLongFormat(SurfaceMeshFileList,Orbiter::SurfaceModel::ScalingFactor);
@@ -527,6 +556,18 @@ int main(int argc,char **argv) {
     exit(__LINE__,__FILE__,"Error: the format is unknown");
   }
 
+  if (Orbiter::Materials::Enabled()) {
+    // Check the groups that the mover will actually encounter before
+    // computing the silhouette, initializing sources or moving particles.
+    std::string error;
+    if (!Orbiter::Materials::BindAttributes(Orbiter::SurfaceModel::ScalingFactor,&error)) {
+      exit(__LINE__,__FILE__,error.c_str());
+    }
+    if (PIC::ThisThread==0) {
+      printf("$PREFIX: bound facet material configuration=%s\n",Orbiter::Materials::ConfigurationJson().c_str());
+      fflush(stdout);
+    }
+  }
 
   PIC::Mesh::IrregularSurface::GetSurfaceSizeLimits(xmin,xmax);
   PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh("SurfaceTriangulation.dat",PIC::OutputDataFileDirectory);

@@ -1793,3 +1793,168 @@ reference states includes their sampling scatter as well as the
 physical differences in reference flow.
 [Figure](../test_output/srcOrbiter/goce-composition-f1-20261218/composition-sensitivity.pdf)
 · [Reproduction and results](../test_output/srcOrbiter/goce-composition-f1-20261218/README.md).
+
+### Phase 2 projected area, facet materials and controlled inflow
+
+Work began on 18 December 2026 at base revision `54624a1`.
+The [Phase 2 design](GOCE_PHASE2.md) describes the shared input,
+implementation and linked verification. The 50-epoch baseline decks
+retain their original raster and wall settings.
+
+The opt-in pixel-center raster was checked at six resolutions for
+all 50 GOCE headings against the independent GEOS triangle union.
+The corrected 2,000-pixel grid misses the 0.1% maximum-error criterion
+for the tested headings at 0.11201%. The 4,000-pixel corrected default
+gives 0.06084% maximum error and 0.01761% RMS error. The legacy grid
+overestimates area by 0.30637–0.63857%. The analytical and partitioned
+raster tests passed. The comparison table reproduced with the
+sanitized raster build.
+[Projection design](GOCE_PROJECTED_AREA.md)
+· [Resolution study](../test_output/srcOrbiter/goce-phase2-projection-HPUefaxr/convergence-qualified/summary.json).
+
+The initial material interface used one NASTRAN BDF and explicit assignments
+by original CTRIA3 element ID and SHA-256. The native attribute implementation
+below supersedes that interface. Each material has one law, a wall
+temperature and the required species coefficients. The software controls
+use DRIA and CLL settings and leave the actual GOCE coating assignments
+open. Uniform and material walls share the production scattering kernels
+and force accounting.
+[Material interface](MATERIAL_BOUNDARIES.md)
+· [Linked build and controls](../test_output/srcOrbiter/goce-phase2-linked-20261218-DrASr2zt/).
+
+The initial linked suite passed six positive controls and six
+pre-injection rejections at 10:52 CST. The uniform and homogeneous
+material paths reproduced the D3 force and component histories.
+Renumbering the mixed-wall mesh left all native force samples
+unchanged. The corrected raster altered the reference area from
+1.13652456 to 1.13172349 m² at epoch 001 with identical force history.
+The clean build also verifies the material startup report against the
+native force receipt. Before the final display-only adjustment, the
+linked compatibility probe verified all 300 old schema 2 selections
+and matched representative schema 1 and schema 2 receipts to D3.
+[Linked details and archived results](GOCE_PHASE2.md#linked-results).
+
+The controlled inflow campaign launched at 10:37 CST. Two archived
+DRIA baseline states, 013 and 038, are used for the two chronological
+halves. Direction, relative speed and temperature substitutions are
+selected by the largest respective inflow difference within each half.
+Each reference uses three separate substitutions and one joint
+substitution. Eight six-rank jobs keep the reference density, composition,
+wall, mesh, numerical time step and final sampling window fixed.
+[Inflow design](GOCE_CONTROLLED_INFLOW.md)
+· [Campaign receipt](../test_output/srcOrbiter/goce-f2-controlled-inflow-20261218-C4JVlkWL/run/design.json)
+· [Execution log](../test_output/srcOrbiter/goce-f2-controlled-inflow-20261218-C4JVlkWL/launch.log).
+
+All eight inflow runs completed and passed the native force audit at
+11:00 CST. Independent readback reproduced the effective drag area,
+signed along-track acceleration and sampling uncertainty. The
+perturbations use the archived collisionless DRIA solver. The uncertainty
+below is one standard deviation conditional on independent impacts and
+independent seeds between cases.
+
+| Inflow substitution | Change in effective drag area at reference 013, m² | Change in effective drag area at reference 038, m² |
+|---|---:|---:|
+| Direction | −0.17337 ± 0.02157 | −0.14437 ± 0.02200 |
+| Speed | −0.01482 ± 0.02193 | +0.01234 ± 0.02235 |
+| Gas temperature | +0.08930 ± 0.02212 | +0.10711 ± 0.02255 |
+| All three | −0.07051 ± 0.02178 | −0.06179 ± 0.02216 |
+
+Direction gives the largest resolved single-input response at both
+prescribed reference states. The speed and interaction effects are
+within the conditional sampling uncertainty. The interaction
+uncertainty includes reuse of the baseline in the single-factor
+contrasts. These estimates apply to the two tested references and
+prescribed wall settings.
+[Comparison table](../test_output/srcOrbiter/goce-f2-controlled-inflow-20261218-C4JVlkWL/run/comparison.csv)
+· [Contrast figure](../test_output/srcOrbiter/goce-f2-controlled-inflow-20261218-C4JVlkWL/run/controlled-inflow-contrast.pdf).
+
+### Phase 2 investigation of native triangle attributes, 18 December 2026
+
+The original NASTRAN reader in `54624a1` already stores the CTRIA3 property
+ID (PID) in `cTriangleFace::attribute` when `faceat=-1`, the GOCE default.
+A file-wide override replaces these tags. Orbiter already uses this field
+for [temperature selection](main.cpp#L74) and [surface injection](ParticleInjection.cpp#L68).
+The input, raw and processed GOCE copies have the same SHA-256
+`9642fca85aee39f7c5b10aed8c24892b26950e1999a3d5a6bbb2713129bdf277`.
+Their 300 distinct element IDs (EIDs) all share PID 1. The Phase 2 reader
+overload exposes the EIDs so an input can subdivide a single property group.
+The original reader discards the EID.
+
+**Isolated experiment.** Built the Phase 2 Orbiter sources with the original
+mesh library from `54624a1` and an experimental `attribute_ids` selector.
+Only the experimental copy used this syntax. The contact callback looked up
+the material by `face->attribute` without a per-face index or any change to
+the tag. The mixed fixtures translated the existing DRIA and CLL EID lists
+into two groups of 150 triangles each in derived BDF copies. Only the PID
+column changed relative to each corresponding Phase 2 fixture. The sparse
+EID case also exchanged the two PID values and their material assignments.
+These tags serve only as software controls. Flight coating assignments remain
+unknown.
+
+At 13:16 CST all three runs matched their respective Phase 2 references
+for `two-orbits-001`, three MPI ranks, one thread per rank, seed 2014500000.
+The 25, 50, 100 and 200 iteration records agreed exactly after excluding
+the input and mesh digests. Force component files were byte-identical.
+Surface data agreed apart from the intentional `faceat` column changes.
+
+| Control | Final impacts | Final drag (N) |
+|---|---:|---:|
+| Original PID 1, homogeneous DRIA | 52,147 | 0.00779820061126441 |
+| PIDs 17 and 83, DRIA and CLL | 51,700 | 0.00702862132973404 |
+| Sparse EIDs, exchanged PIDs and assignments | 51,700 | 0.00702862132973404 |
+
+The prototype rejected all five invalid setups before producing forces.
+These covered the original single-tag mesh with the two-group input, a
+duplicate assignment, an unmapped tag, an absent tag and a stale mesh digest.
+[Local verification record](../test_output/srcOrbiter/goce-attribute-audit-20261218-OW8WmIhQ/verification.json)
+and [experimental diff](../test_output/srcOrbiter/goce-attribute-audit-20261218-OW8WmIhQ/experiment.diff).
+
+**Recommendation.** Use native attributes for group-based wall settings and
+keep the physics in Orbiter. For a mesh that lacks the required groups,
+generate a separately hashed, tagged copy from an explicit reviewed map,
+preserving the original BDF and checking any existing injection groups.
+This permits removal of the mesh changes if the input contract moves to
+groups. Retaining direct `facet_ids` selection on an unchanged single-PID
+BDF still requires a source of EIDs. The investigation left production
+code and input syntax unchanged.
+
+### Native attribute implementation and regression, 18 December 2026
+
+Implemented the accepted design against `54624a1`. Both shared
+`meshAMRcutcell` files match that revision byte for byte. Orbiter uses
+the ordinary NASTRAN reader and a sparse read-only table keyed by the
+actual contact's `attribute`. It no longer needs an EID-returning overload
+or a per-face array indexed by `Temp_ID`. A schema 2 material names its
+positive property groups with `attribute_ids`. The old experimental
+`facet_ids` spelling is rejected to prevent an accidental change of meaning.
+Startup checks the file-wide override, digest, group coverage and presence
+of configured ejection tags. The force receipt includes each material's IDs
+and the actual triangle count. [Input and implementation](MATERIAL_BOUNDARIES.md).
+
+The [offline tagging tool](tool/tag_nastran_materials.py) takes an exact
+source digest and a complete EID-to-PID CSV. It creates a separate BDF
+and reports source, map and output digests. Protected source groups retain
+their exact triangle membership. The [numerical control map](../input/test/goce-material-control.csv)
+and [three-rank input](../input/test/goce-material-control.in) reproduce
+the tested DRIA and CLL example. The derived BDF has SHA-256
+`e926b3ca23e2f9a4e7d737d89e466d9995fb175cb8a33c447ef4953e66059fc5`.
+The original GOCE file is unchanged. These groups have no as-flown
+material interpretation.
+
+The isolated `goce-flight` build used GCC 9.4, Open MPI 4.0.3, the AMPS
+test option, OpenMP off, no SPICE and the case directory as the data path.
+Executable SHA-256 was `997953cfcc02ef7d573234da39cd2f2743ef0cf8c87610ca0595a764db209515`.
+At 14:03 CST the three-rank suite passed seven positive controls and nine
+expected rejections. Assigning both PIDs to DRIA gave 52,147 hits and
+0.00779820061126441 N, identical to uniform DRIA. The two mixed cases gave
+51,700 hits and 0.00702862132973404 N each. All five cases with previous
+Phase 2 counterparts reproduced their four physical force samples and
+byte-identical component histories. Surface fields agreed except for
+the intentional group labels. The six-rank preflight checked 300 selections
+and 1,800 rank seeds. Both representative resolved inputs matched D3.
+The shared grammar passed 7/7 tests and Orbiter Python passed 18/18.
+
+[Reproduction commands](GOCE_PHASE2.md#linked-controls)
+· [Local linked results](../test_output/srcOrbiter/goce-attribute-binding-20261218-9I8sI1jO/cases/verification.json)
+· [Archived comparison](../test_output/srcOrbiter/goce-attribute-binding-20261218-9I8sI1jO/archive-check.json)
+· [Tagged example](../test_output/srcOrbiter/goce-attribute-binding-20261218-9I8sI1jO/cases/mixed/goce.bdf).

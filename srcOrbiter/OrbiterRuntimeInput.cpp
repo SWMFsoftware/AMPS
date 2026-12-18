@@ -9,10 +9,13 @@
 #include <cstdlib>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "pic.h"
 #include "Surface.h"
+#include "OrbiterMaterialInput.h"
+#include "OrbiterProjectionInput.h"
 #include "OrbiterRuntimeInput.h"
 #include "PlateScatteringTest.h"
 #include "src/general/input/amps_input.h"
@@ -31,6 +34,8 @@ namespace {
     double Velocity[3],Temperature,NumberDensity[PIC::nTotalSpecies],CharacteristicSpeed;
     long int nIterations;
     int Seed=0;   //run.seed; 0: the key is not given
+    Orbiter::Materials::Plan MaterialPlan;
+    Orbiter::Projection::InputSettings ProjectionSettings;
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
     double wallAngle=45.0;
     int wallSamples=1000000,wallSeed=1729;
@@ -64,7 +69,9 @@ namespace {
 
   //the keys of the application block (without the gas-surface interaction block)
   bool ParseApplication(const In::Block &app,bool schema2,cValues *v,const In::Block **gsi,std::string *error) {
-    In::Status status=In::RequireOnlyBlocks(app,{"upstream","time_step","run","physics"},"the Orbiter application (srcOrbiter)");
+    const std::set<std::string> blocks=schema2 ? std::set<std::string>{"upstream","time_step","run","physics","projection"} :
+        std::set<std::string>{"upstream","time_step","run","physics"};
+    In::Status status=In::RequireOnlyBlocks(app,blocks,"the Orbiter application (srcOrbiter)");
     if (!status.ok()) {if (error!=NULL) *error=status.message; return false;}
 
     *gsi=NULL;
@@ -73,20 +80,24 @@ namespace {
 
     for (const In::Block &child : app.blocks) {
       if (child.kind=="physics") {
-        if (child.name!="gas_surface_interaction") {
-          if (error!=NULL) *error=In::ErrorAt(child.begin,"block '"+child.Label()+"' is not handled by the Orbiter application (allowed: physics: gas_surface_interaction)").message;
+        if (child.name!="gas_surface_interaction" && !(schema2 && child.name=="gas_surface_materials")) {
+          const std::string allowed=schema2 ? "gas_surface_interaction or gas_surface_materials" : "gas_surface_interaction";
+          if (error!=NULL) *error=In::ErrorAt(child.begin,"block '"+child.Label()+"' is not handled by the Orbiter application (allowed: physics: "+allowed+")").message;
           return false;
         }
 
         *gsi=&child;
       }
-      else rest.blocks.push_back(child);
+      else if (child.kind!="projection") rest.blocks.push_back(child);
     }
 
     if (*gsi==NULL) {
       if (error!=NULL) *error=In::ErrorAt(app.begin,"block '"+app.Label()+"' requires the block 'physics: gas_surface_interaction'").message;
       return false;
     }
+
+    status=Orbiter::Projection::ParseInput(app.FindBlock("projection"),&v->ProjectionSettings);
+    if (!status.ok()) {if (error!=NULL) *error=status.message; return false;}
 
     //the keys, with the dotted names of the nested blocks
     std::vector<In::Assignment> items=In::Flatten(rest);
@@ -277,8 +288,8 @@ namespace {
     auto status=OnlyKeys(app,{"schema"});
     if (!status.ok()) return status;
     const bool fixedFlow=app.FindBlock("case")==nullptr;
-    status=CheckFlowScope(app,fixedFlow ? std::set<std::string>{"run","upstream","time_step","wall"} :
-        std::set<std::string>{"run","case","wall"});
+    status=CheckFlowScope(app,fixedFlow ? std::set<std::string>{"run","upstream","time_step","wall","projection"} :
+        std::set<std::string>{"run","case","wall","projection"});
     if (!status.ok()) return status;
     const auto *commonRun=app.FindBlock("run");
     if (!commonRun) return In::ErrorAt(app.begin,"schema 2 requires a common run block");
@@ -312,14 +323,16 @@ namespace {
         status=OnlyKeys(child,{"seed_offset"});
         if (!status.ok()) return status;
         if (child.blocks.size()!=1 || child.blocks.front().kind!="physics" ||
-            child.blocks.front().name!="gas_surface_interaction") {
-          return In::ErrorAt(child.begin,"a wall must contain exactly one complete 'physics: gas_surface_interaction' block");
+            (child.blocks.front().name!="gas_surface_interaction" && child.blocks.front().name!="gas_surface_materials")) {
+          return In::ErrorAt(child.begin,"a wall must contain exactly one complete 'physics: gas_surface_interaction' or 'physics: gas_surface_materials' block");
         }
-        status=In::RequireOnlyBlocks(child.blocks.front(),{"species"},"the gas-surface interaction input");
-        if (!status.ok()) return status;
-        for (const auto &species : child.blocks.front().blocks) {
-          status=In::RequireOnlyBlocks(species,{},"the gas-surface interaction species block");
+        if (child.blocks.front().name=="gas_surface_interaction") {
+          status=In::RequireOnlyBlocks(child.blocks.front(),{"species"},"the gas-surface interaction input");
           if (!status.ok()) return status;
+          for (const auto &species : child.blocks.front().blocks) {
+            status=In::RequireOnlyBlocks(species,{},"the gas-surface interaction species block");
+            if (!status.ok()) return status;
+          }
         }
         layout->Walls.blocks.push_back(child);
         layout->Walls.blocks.back().kind="case";
@@ -365,7 +378,20 @@ namespace {
     return In::Status::OK();
   }
 
-  bool ValidateSurface(const In::Block &gsi,std::string *error) {
+  bool ValidateSurface(const In::Block &gsi,cValues *values,std::string *error) {
+    if (gsi.name=="gas_surface_materials") {
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+      *error=In::ErrorAt(gsi.begin,"facet materials are unavailable in the single-impact plate test").message;
+      return false;
+#else
+      // --check-input and --check-all validate the assignment syntax and
+      // coefficients without opening geometry. The production startup
+      // verifies coverage against the native triangles' attribute values.
+      const auto status=Orbiter::Materials::Parse(gsi,&values->MaterialPlan);
+      if (!status.ok()) *error=status.message;
+      return status.ok();
+#endif
+    }
     if (!Surface::RuntimeInput::Validate(gsi,error)) return false;
     // The adsorption model removes the particles. The application must
     // be compiled with a corresponding source and surface inventory.
@@ -381,7 +407,7 @@ namespace {
       In::Block *resolved,cValues *values,const In::Block **gsi,std::string *error) {
     const auto status=Resolve(layout,caseName,wallName,resolved);
     if (!status.ok()) *error=status.message;
-    else if (ParseApplication(*resolved,layout.Schema2,values,gsi,error) && ValidateSurface(**gsi,error)) return true;
+    else if (ParseApplication(*resolved,layout.Schema2,values,gsi,error) && ValidateSurface(**gsi,values,error)) return true;
     if (layout.Schema2) *error="case '"+caseName+"', wall '"+wallName+"': "+*error;
     return false;
   }
@@ -526,8 +552,10 @@ bool Orbiter::RuntimeInput::Process(const std::string &path,const std::string &c
   }
   // The same gas-surface checks passed on all ranks with the same tree
   // before applying the configuration. Nothing has been injected yet.
-  Surface::RuntimeInput::Apply(*gsi,&localError);
+  if (gsi->name=="gas_surface_interaction") Surface::RuntimeInput::Apply(*gsi,&localError);
   if (CollectiveError(localError,error)) return false;
+  Orbiter::Materials::Install(std::move(values.MaterialPlan));
+  Orbiter::Projection::ApplyInput(values.ProjectionSettings);
 
   //install the application values
   for (int idim=0;idim<3;idim++) Orbiter::UpstreamBC::Velocity[idim]=values.Velocity[idim];

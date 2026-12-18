@@ -531,6 +531,56 @@ the wall name and SHA-256 of the resolved settings and selector names.
 The `GOCE-wall-selection` nightly uses four MPI ranks. It checks both
 epochs against both wall settings and compares each first force sample
 with a reference produced by the schema 1 solver at the same settings.
+These samples cover startup before the first spacecraft impacts.
+
+#### Schema 2 projected area
+
+An optional common `projection` block selects the silhouette algorithm
+used to normalize the drag coefficient. Place the block directly within
+the application so every case and wall uses the same projection settings.
+
+```text
+  #begin projection
+    method = pixel_center
+    pixels = 4000
+    write_map = false
+  #end projection
+```
+
+Omitting the block preserves the legacy 2,000-by-2,000 raster and output
+map. `method = legacy` also uses a fixed grid of 2,000 pixels per axis.
+`pixel_center` defaults to 4,000 pixels per axis and accepts integers from
+16 to 8,192. Its occupied pixels are the union of projected triangles
+sampled at pixel centers. Both methods project perpendicular to the
+upstream relative gas velocity. The projection only changes the reference
+area and coefficients that use it. It leaves the force and effective drag
+area from force divided by dynamic pressure unchanged.
+
+The optional `write_map` flag defaults to `true`. Set it to `false` to keep
+the area scalar and skip the grid in `OrbiterProjectionArea.dat`. Force
+records include the resolved projection settings when the block is present.
+[Projected-area design and verification](../srcOrbiter/GOCE_PROJECTED_AREA.md).
+
+#### Schema 2 facet materials
+
+Each wall may instead carry `physics: gas_surface_materials`. Supply
+`mesh_sha256` for the exact BDF used at runtime. Inside each named
+`material` block set `attribute_ids` to one or more positive `CTRIA3`
+property IDs (PIDs), separated by spaces or commas. All triangles with
+any of those attributes share that material. Each material has its own
+`physics: gas_surface_interaction` block with a wall temperature and the
+required species coefficients. The supported laws are specular, diffuse,
+Maxwell, CLL and DRIA.
+
+This option requires one NASTRAN surface file. Omit the file-wide
+`faceat` override or set it to `-1` to preserve the native PIDs.
+Assign every distinct PID exactly once. Preflight checks syntax and
+coefficients and rejects the earlier experimental `facet_ids` key.
+Normal startup verifies the digest and actual group coverage before
+particle injection. For geometry with a single PID, use a separately
+tagged BDF to distinguish multiple materials. The force record includes
+the selected IDs, triangle counts and physical settings.
+[Material input, tagging and verification](../srcOrbiter/MATERIAL_BOUNDARIES.md).
 
 ### 2.3 General selection rules
 

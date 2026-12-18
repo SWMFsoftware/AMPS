@@ -13,6 +13,7 @@
 #include "pic.h"
 #include "global.h"
 #include "ForceRecord.h"
+#include "ProjectionRaster.h"
 
 //the object name and the names of the frames
 /*char Exosphere::ObjectName[_MAX_STRING_LENGTH_PIC_]="Orbiter";
@@ -30,6 +31,11 @@ double Orbiter::SurfaceModel::ScalingFactor=1.0;
 bool Orbiter::Sampling::DragCoefficient::SamplingMode=false;
 double Orbiter::ProjectionOrbiterSurfaceArea=0.0;
 double Orbiter::CharacteristicSpeed=50.0E3;
+
+bool Orbiter::Projection::Configured=false;
+bool Orbiter::Projection::PixelCenter=false;
+int Orbiter::Projection::Pixels=Orbiter::Projection::DefaultPixels;
+bool Orbiter::Projection::WriteMap=true;
 
 Orbiter::SurfaceModel::cSurfaceModelSet Orbiter::SurfaceModel::SurfaceModelSet[]={{0,"Orbiter"}};
 int Orbiter::SurfaceModel::MeshFileFormat=Orbiter::SurfaceModel::MeshFileFormat_NASTRAN;
@@ -342,15 +348,94 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
 } 
   
 
-//=======================================================================================
-//calculate the projection area of the spacecraft
+namespace {
+double CalculatePixelCenterProjectionArea() {
+  using namespace Orbiter::Projection;
+  try {
+    if (CutCell::nBoundaryTriangleNodes<=0 || CutCell::nBoundaryTriangleFaces<=0) {
+      throw std::invalid_argument("Projection needs a nonempty triangle mesh");
+    }
+    const auto point=[](const double *p) {
+      return Point3{p[0],p[1],p[2]};
+    };
+    const cPlane plane(point(Orbiter::UpstreamBC::Velocity),point(CutCell::BoundaryTriangleNodes[0].x));
+    Point2 lower{},upper{};
+    // Each rank has the same full surface mesh after reading. Use common
+    // grid bounds computed from that mesh before splitting the faces.
+    for (int i=0;i<CutCell::nBoundaryTriangleNodes;++i) {
+      const auto p=plane.Project(point(CutCell::BoundaryTriangleNodes[i].x));
+      for (int j=0;j<2;++j) {
+        lower[j]=std::min(lower[j],p[j]);
+        upper[j]=std::max(upper[j],p[j]);
+      }
+    }
+    cPixelRaster raster(Pixels,lower,upper);
+    const int facesPerRank=CutCell::nBoundaryTriangleFaces/PIC::nTotalThreads;
+    const int first=facesPerRank*PIC::ThisThread;
+    const int last=PIC::ThisThread==PIC::nTotalThreads-1 ? CutCell::nBoundaryTriangleFaces : first+facesPerRank;
+    for (int i=first;i<last;++i) {
+      const auto &face=CutCell::BoundaryTriangleFaces[i];
+      raster.AddTriangle({plane.Project(point(face.x0Face)),
+                          plane.Project(point(face.x1Face)),
+                          plane.Project(point(face.x2Face))});
+    }
+
+    // The bitwise union is independent of MPI rank count and face ordering.
+    // It is essential for overlapping projected triangles, whose areas
+    // cannot be added even when they belong to separate MPI ranks.
+    auto &local=raster.Map();
+    const int bytes=static_cast<int>(local.size());
+    MPI_Reduce(PIC::ThisThread==0 ? MPI_IN_PLACE : local.data(),
+               PIC::ThisThread==0 ? local.data() : nullptr,bytes,
+               MPI_UNSIGNED_CHAR,MPI_BOR,0,MPI_GLOBAL_COMMUNICATOR);
+    double area=PIC::ThisThread==0 ? raster.Area() : 0.0;
+    MPI_Bcast(&area,1,MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
+    if (!(area>0.0) || !std::isfinite(area)) {
+      throw std::invalid_argument("Projected silhouette has zero or nonfinite area at the selected resolution");
+    }
+    if (PIC::ThisThread==0) {
+      printf("$PREFIX: Orbiter Projection Surface Area: %e (pixel_center, %d x %d)\n",area,Pixels,Pixels);
+      if (WriteMap) {
+        const std::string filename=std::string(PIC::OutputDataFileDirectory)+"/OrbiterProjectionArea.dat";
+        FILE *fout=fopen(filename.c_str(),"w");
+        if (!fout) throw std::runtime_error("Could not open "+filename);
+        fprintf(fout,"VARIABLE=\"X\",\"Y\",\"Surface Projection Flag\"\n");
+        fprintf(fout,"ZONE I=%i, J=%i, DATAPACKING=POINT\n",Pixels,Pixels);
+        const auto offset=plane.MapOffset();
+        for (int j=0;j<Pixels;++j) for (int i=0;i<Pixels;++i) {
+          const auto center=raster.Center(i,j);
+          fprintf(fout,"%e %e %i\n",center[0]+offset[0],center[1]+offset[1],raster.Contains(i,j) ? 1 : 0);
+        }
+        const int writeError=ferror(fout);
+        if (fclose(fout)!=0 || writeError) throw std::runtime_error("Could not write "+filename);
+      }
+    }
+    return area;
+  }
+  catch (const std::exception &error) {
+    exit(__LINE__,__FILE__,error.what());
+    return 0.0; // AMPS exit aborts the communicator.
+  }
+}
+}
+
+// Calculate the silhouette area perpendicular to the current flow. Only
+// this reference area and the optional visualization depend on the method.
+// The boundary flux, particle paths and accumulated forces use the mesh
+// and physical state independently of the projected-area calculation.
 double Orbiter::CalculateProjectionArea() {
+  if (Projection::PixelCenter) {
+    ProjectionOrbiterSurfaceArea=CalculatePixelCenterProjectionArea();
+    return ProjectionOrbiterSurfaceArea;
+  }
+
+  // Keep the historical point-marking algorithm for archived references.
   unsigned char *map=NULL;
   double *x,de0,de1,c0,c1,e0[3],e1[3],e2[3],e0Min=0.0,e0Max=0.0,e1Min=0.0,e1Max=0.0;
   int idim,iSurfaceElement,iNode;
   int i,j,iOffset,jOffset;
 
-  int nPixels=2000;
+  int nPixels=Projection::DefaultPixels;
   int ByteMapLength=1+(nPixels*nPixels)/8;
 
   //get the frame of reference with e0 and e1 normal to the ambient gas flow
@@ -499,7 +584,7 @@ double Orbiter::CalculateProjectionArea() {
   if (PIC::ThisThread==0) printf("$PREFIX: Orbiter Projection Surface Area: %e\n",ProjectionOrbiterSurfaceArea);
 
   //prepare the projection map of the orbiter
-  if (PIC::ThisThread==0) {
+  if (PIC::ThisThread==0 && Projection::WriteMap) {
     //the path is built without a fixed buffer: the earlier char[100] overflowed for output directories
     //longer than 73 characters (PIC::OutputDataFileDirectory can hold up to _MAX_STRING_LENGTH_PIC_-1)
     const std::string fname=std::string(PIC::OutputDataFileDirectory)+"/OrbiterProjectionArea.dat";
