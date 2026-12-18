@@ -1,0 +1,1936 @@
+! GOCE two-orbit sensitivity study, 50 epochs and six wall settings.
+! Select the epoch with -case two-orbits-NNN and the wall with -wall NAME.
+! Offsets preserve the six-rank random seeds of the archived schema 1 runs.
+! Use separate output directories for each selection and independent seeds for repeats.
+#begin application: orbiter
+  schema = 2
+
+  #begin run
+    iterations = 1575
+    required_mpi_ranks = 6
+  #end run
+
+  #begin wall: dria
+    seed_offset = 0
+    #begin physics: gas_surface_interaction
+      model = dria
+      wall_temperature_k = 400.0
+      #begin species: N2_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: O2_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: O_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: HE_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: H_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: AR_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: N_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+    #end physics
+  #end wall
+
+  #begin wall: diffuse
+    seed_offset = 300
+    #begin physics: gas_surface_interaction
+      model = diffuse
+      wall_temperature_k = 400.0
+    #end physics
+  #end wall
+
+  #begin wall: maxwell
+    seed_offset = 600
+    #begin physics: gas_surface_interaction
+      model = maxwell
+      wall_temperature_k = 400.0
+      #begin species: N2_NRLMSIS
+        accommodation = 0.76
+      #end species
+      #begin species: O2_NRLMSIS
+        accommodation = 0.76
+      #end species
+      #begin species: O_NRLMSIS
+        accommodation = 0.76
+      #end species
+      #begin species: HE_NRLMSIS
+        accommodation = 0.76
+      #end species
+      #begin species: H_NRLMSIS
+        accommodation = 0.76
+      #end species
+      #begin species: AR_NRLMSIS
+        accommodation = 0.76
+      #end species
+      #begin species: N_NRLMSIS
+        accommodation = 0.76
+      #end species
+    #end physics
+  #end wall
+
+  #begin wall: cll
+    seed_offset = 900
+    #begin physics: gas_surface_interaction
+      model = cll
+      wall_temperature_k = 400.0
+      #begin species: N2_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+      #begin species: O2_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+      #begin species: O_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+      #begin species: HE_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+      #begin species: H_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+      #begin species: AR_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+      #begin species: N_NRLMSIS
+        normal_energy_accommodation = 0.76
+        tangential_momentum_accommodation = 0.5101020514433644
+      #end species
+    #end physics
+  #end wall
+
+  #begin wall: folded-e0
+    seed_offset = 896600
+    #begin physics: gas_surface_interaction
+      model = cll_partial_folded
+      wall_temperature_k = 400.0
+      #begin species: N2_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.0
+      #end species
+      #begin species: O2_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.0
+      #end species
+      #begin species: O_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.0
+      #end species
+      #begin species: HE_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.0
+      #end species
+      #begin species: H_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.0
+      #end species
+      #begin species: AR_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.0
+      #end species
+      #begin species: N_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.0
+      #end species
+    #end physics
+  #end wall
+
+  #begin wall: folded-e05
+    seed_offset = 896900
+    #begin physics: gas_surface_interaction
+      model = cll_partial_folded
+      wall_temperature_k = 400.0
+      #begin species: N2_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: O2_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: O_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: HE_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: H_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: AR_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: N_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+    #end physics
+  #end wall
+
+  ! 2013-10-28T21:02:20.192835+00:00
+  #begin case: two-orbits-001
+    #begin upstream
+      velocity_m_s = -7813.862601882066, -229.5953266785922, 1.312513834766244
+      temperature_k = 1016.495266506999
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 683121270159185.1
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 39103100791400.62
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1431827499155588
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 3643887185819.268
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 54948778673.5747
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 854431038172.5775
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 19021194494795.32
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103400
+    #end run
+  #end case
+
+  ! 2013-10-28T21:05:57.739920+00:00
+  #begin case: two-orbits-002
+    #begin upstream
+      velocity_m_s = -7812.375011200406, -288.0355172131431, -2.691662018426378
+      temperature_k = 989.9359042909716
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 686757526196658
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 35608087246812.74
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1660879314231340
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4205729815987.984
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 59331399569.61489
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 736069199392.6426
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 26539131397482.59
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103406
+    #end run
+  #end case
+
+  ! 2013-10-28T21:09:35.287005+00:00
+  #begin case: two-orbits-003
+    #begin upstream
+      velocity_m_s = -7814.210743657883, -332.5257189441411, -2.607483528503704
+      temperature_k = 989.2600215445307
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 793860872191913.6
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 35852681355633.93
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1933528695433246
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4827582136863.5
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 78168848484.9854
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 697426792737.8253
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 36621641259608.89
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103412
+    #end run
+  #end case
+
+  ! 2013-10-28T21:13:12.834090+00:00
+  #begin case: two-orbits-004
+    #begin upstream
+      velocity_m_s = -7819.695506149131, -345.3501937159186, 2.803127395768533
+      temperature_k = 999.3539775470475
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 952311395328732.8
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 38877116441983.96
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2107316910205501
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4949044087475.115
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 99456052202.29436
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 782037519641.657
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 44386255808674.18
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103418
+    #end run
+  #end case
+
+  ! 2013-10-28T21:16:50.381175+00:00
+  #begin case: two-orbits-005
+    #begin upstream
+      velocity_m_s = -7828.535873800386, -304.8398472081786, 5.871012802666969
+      temperature_k = 989.4753331715995
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1083666226128932
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 43343068118124.73
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2205350587448110
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 5091152434778.537
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 111995244373.1767
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 862834867223.6539
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 42882077819637.43
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103424
+    #end run
+  #end case
+
+  ! 2013-10-28T21:20:27.928260+00:00
+  #begin case: two-orbits-006
+    #begin upstream
+      velocity_m_s = -7837.522552821344, -239.6068011332787, 13.42029834035607
+      temperature_k = 971.5955295194514
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1217497066197260
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 50991622559479.66
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2323681802020942
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 5642078555268.227
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 115397362057.3541
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 952118193732.649
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 36343516350726.21
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103430
+    #end run
+  #end case
+
+  ! 2013-10-28T21:24:05.475345+00:00
+  #begin case: two-orbits-007
+    #begin upstream
+      velocity_m_s = -7843.809989908642, -188.8195408872853, 15.1930958096039
+      temperature_k = 967.473753085031
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1384148331900341
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 62350055653175.13
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2476046437117522
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 6242981646846.379
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 114566393772.2836
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 1211744763776.333
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 34498512478550.01
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103436
+    #end run
+  #end case
+
+  ! 2013-10-28T21:27:43.022430+00:00
+  #begin case: two-orbits-008
+    #begin upstream
+      velocity_m_s = -7846.865171712279, -146.6240784397451, 8.241576862530627
+      temperature_k = 971.9234906040874
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1482977064100290
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 71165125012672.59
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2633733631830980
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 6746382439207.035
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 113648109257.3031
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 1504601644087.671
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 39849708749152.12
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103442
+    #end run
+  #end case
+
+  ! 2013-10-28T21:31:20.569515+00:00
+  #begin case: two-orbits-009
+    #begin upstream
+      velocity_m_s = -7845.996835291136, -146.3035579182367, -8.350182160707474
+      temperature_k = 965.8140540513521
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1413978482347868
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 69172786747047
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2773088086340916
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 7945861952556.198
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 113923521414.695
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 1250360096681.383
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 46341771194592.22
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103448
+    #end run
+  #end case
+
+  ! 2013-10-28T21:34:58.116600+00:00
+  #begin case: two-orbits-010
+    #begin upstream
+      velocity_m_s = -7842.011817990699, -176.1845803808802, -17.97731781888607
+      temperature_k = 948.3951673472477
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1232212310159774
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 58724922372051.03
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2787890684837896
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 10490250522103.56
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 110579339871.1412
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 712437997901.3042
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 45834956003165.52
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103454
+    #end run
+  #end case
+
+  ! 2013-10-28T21:38:35.663685+00:00
+  #begin case: two-orbits-011
+    #begin upstream
+      velocity_m_s = -7835.585207968399, -237.3958379040151, -32.50898990953097
+      temperature_k = 937.7193899679691
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1037892480748221
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 49519250808497.21
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2586129947053880
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 13394397746735.46
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 101217932658.0459
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 468333584641.8904
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 41283358685058.05
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103460
+    #end run
+  #end case
+
+  ! 2013-10-28T21:42:13.210770+00:00
+  #begin case: two-orbits-012
+    #begin upstream
+      velocity_m_s = -7829.457040455983, -277.2138073916311, -41.90107464273556
+      temperature_k = 938.4177912007247
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 872937220019765.9
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 45971286894523.25
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2309599792359782
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 15017051317128.37
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 96335679158.47716
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 481156826253.4934
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 37193790598611.45
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103466
+    #end run
+  #end case
+
+  ! 2013-10-28T21:45:50.757855+00:00
+  #begin case: two-orbits-013
+    #begin upstream
+      velocity_m_s = -7825.544635951826, -288.8466173812145, -44.9277384879885
+      temperature_k = 932.441081822355
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 741461904933708
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 44566354558453.59
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2137348119540190
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 16343767914988.72
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 107146762992.5245
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 544882900666.46
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 30642443802694.17
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103472
+    #end run
+  #end case
+
+  ! 2013-10-28T21:49:28.304940+00:00
+  #begin case: two-orbits-014
+    #begin upstream
+      velocity_m_s = -7823.875281568535, -300.0583612236754, -42.3034748074157
+      temperature_k = 911.6973894282457
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 667033033009781.9
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 40849043424983.57
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2134328013620872
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 19518335649576.46
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 131679070706.2543
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 458968784008.1011
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 21851544321335.2
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103478
+    #end run
+  #end case
+
+  ! 2013-10-28T21:53:05.852025+00:00
+  #begin case: two-orbits-015
+    #begin upstream
+      velocity_m_s = -7825.436725163828, -291.5933317212768, -33.15906770715047
+      temperature_k = 891.4219291547926
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 674502695209907
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 36634660340480.89
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2306738177117588
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 24577366368794.61
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 152862160943.8543
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 339744060587.035
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 16396114995472.81
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103484
+    #end run
+  #end case
+
+  ! 2013-10-28T21:56:43.399110+00:00
+  #begin case: two-orbits-016
+    #begin upstream
+      velocity_m_s = -7829.671862219562, -263.4055890187794, -19.90065655822259
+      temperature_k = 880.4720335401992
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 753987392060847.1
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 36582533240493.52
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2633372184999844
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 28413851891794.98
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 160445418698.3191
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 322242880638.6043
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 16032659300741.53
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103490
+    #end run
+  #end case
+
+  ! 2013-10-28T22:00:20.946195+00:00
+  #begin case: two-orbits-017
+    #begin upstream
+      velocity_m_s = -7834.672715464751, -236.3191570171855, -7.630202949002067
+      temperature_k = 873.0384855935712
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 881741592673971.1
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 43547038072924.92
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 3035301488679318
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 27576424486010.76
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 166623905624.5204
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 409352546742.9791
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 19440372992384.34
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10700
+    #end time_step
+    #begin run
+      seed = 2013103496
+    #end run
+  #end case
+
+  ! 2013-10-28T22:03:58.493280+00:00
+  #begin case: two-orbits-018
+    #begin upstream
+      velocity_m_s = -7840.033238903533, -174.2335546548536, 2.399750389239421
+      temperature_k = 868.467033908667
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1042721022628011
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 56300419674206.62
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 3333436900390860
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 22544092579819.91
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 174761785142.0976
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 556422449969.8866
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 24207905042977.34
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10700
+    #end time_step
+    #begin run
+      seed = 2013103502
+    #end run
+  #end case
+
+  ! 2013-10-28T22:07:36.040365+00:00
+  #begin case: two-orbits-019
+    #begin upstream
+      velocity_m_s = -7843.398177625524, -99.13659325885118, 10.17332248676052
+      temperature_k = 870.6550825140049
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1188650032424808
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 65594589077089.21
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 3371917291731767
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 16989643310218.14
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 170654306887.9181
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 682510223215.4205
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 28764814406918.5
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10700
+    #end time_step
+    #begin run
+      seed = 2013103508
+    #end run
+  #end case
+
+  ! 2013-10-28T22:11:13.587450+00:00
+  #begin case: two-orbits-020
+    #begin upstream
+      velocity_m_s = -7843.534173507226, -18.96754015121009, 15.29758687535683
+      temperature_k = 880.136625880479
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1214937244072468
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 62807197642544.77
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 3165027236298680
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 13491831266785.21
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 155932637199.9466
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 698697225939.5945
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 31822987884539.94
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103514
+    #end run
+  #end case
+
+  ! 2013-10-28T22:14:51.134535+00:00
+  #begin case: two-orbits-021
+    #begin upstream
+      velocity_m_s = -7840.338090270499, 4.547243991831142, 15.16418601980985
+      temperature_k = 897.9592284244636
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1090607460486674
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 53592303946059.05
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2784201600922400
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 11831633982372.83
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 150074357609.5127
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 576310260364.7379
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 28883951871163.01
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103520
+    #end run
+  #end case
+
+  ! 2013-10-28T22:18:28.681620+00:00
+  #begin case: two-orbits-022
+    #begin upstream
+      velocity_m_s = -7834.917698368889, -0.3335879171014698, 11.67937105426899
+      temperature_k = 930.2746704273391
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 933367779320514.6
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 47568480712850.53
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2268088881775808
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 10093122795006.43
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 150976697910.5051
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 458095857604.0786
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 20707166726289.43
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103526
+    #end run
+  #end case
+
+  ! 2013-10-28T22:22:06.228705+00:00
+  #begin case: two-orbits-023
+    #begin upstream
+      velocity_m_s = -7828.381246952341, -39.23272220340203, 5.207196882208798
+      temperature_k = 977.3589688269556
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 831250110766033.8
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 46667764366989.29
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1750153620235978
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 7225962176668.072
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 130796085770.0426
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 485639893875.5562
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 14878518014392.5
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103532
+    #end run
+  #end case
+
+  ! 2013-10-28T22:25:43.775790+00:00
+  #begin case: two-orbits-024
+    #begin upstream
+      velocity_m_s = -7821.492640762745, -124.2051938713529, -1.824444341672049
+      temperature_k = 1020.015040853833
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 768368020339162.2
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 46851963208432.8
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1426263813436086
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4717912307912.523
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 90461326662.07222
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 693168823104.9249
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 13880938139153.72
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103538
+    #end run
+  #end case
+
+  ! 2013-10-28T22:29:21.322875+00:00
+  #begin case: two-orbits-025
+    #begin upstream
+      velocity_m_s = -7814.660482123934, -239.6873929022256, -8.759287246324856
+      temperature_k = 1028.333307221486
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 708991541183466.2
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 43216817436547.45
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1364390938469166
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 3682883385752.23
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 62735698760.89665
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 880723851096.1669
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 16457109453974
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103544
+    #end run
+  #end case
+
+  ! 2013-10-28T22:32:58.869960+00:00
+  #begin case: two-orbits-026
+    #begin upstream
+      velocity_m_s = -7810.04344077235, -332.0327908044475, -14.31666955697806
+      temperature_k = 1004.545784215458
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 677703326568387.4
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 36851106697174.83
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1518095953988210
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 3859765119443.641
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 57468990436.34595
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 781390489787.2479
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 21200353295216.67
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103550
+    #end run
+  #end case
+
+  ! 2013-10-28T22:36:36.417045+00:00
+  #begin case: two-orbits-027
+    #begin upstream
+      velocity_m_s = -7808.997398584707, -397.7210071168507, -16.76000843421586
+      temperature_k = 990.3033774302801
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 735562718957181.6
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 33367278905071.65
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1789154563800106
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4524822002062.983
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 69699673921.08337
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 656728594523.8408
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 28742301383508.09
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103556
+    #end run
+  #end case
+
+  ! 2013-10-28T22:40:13.964130+00:00
+  #begin case: two-orbits-028
+    #begin upstream
+      velocity_m_s = -7812.057142612875, -433.1129457548328, -11.44035386317487
+      temperature_k = 997.9571622335201
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 880211842588811
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 34535204064771.49
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2040801686891910
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4860951693593.811
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 91056172163.05807
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 701160076464.334
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 39802723575324.7
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103562
+    #end run
+  #end case
+
+  ! 2013-10-28T22:43:51.511215+00:00
+  #begin case: two-orbits-029
+    #begin upstream
+      velocity_m_s = -7820.34475825927, -404.2922733920289, -5.88969525423386
+      temperature_k = 996.1935570467342
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1025963621346624
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 38757579054009.18
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2196959817348366
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4951473399579.605
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 109394981398.967
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 815368206409.2023
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 46368715650016.63
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103568
+    #end run
+  #end case
+
+  ! 2013-10-28T22:47:29.058300+00:00
+  #begin case: two-orbits-030
+    #begin upstream
+      velocity_m_s = -7831.888667474726, -306.9074485323459, 2.649942184635292
+      temperature_k = 977.6326058692266
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1147939920465742
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 45887036401656.73
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2306925058567932
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 5358600204282.79
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 116820103807.6052
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 885261900465.8185
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 40898063127096.59
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103574
+    #end run
+  #end case
+
+  ! 2013-10-28T22:51:06.605385+00:00
+  #begin case: two-orbits-031
+    #begin upstream
+      velocity_m_s = -7841.155103772903, -205.0475787390396, 12.92604138335292
+      temperature_k = 965.8748356631048
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1298791607259858
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 56664822397383.67
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2425123335559741
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 5997842201507.621
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 116303126742.3249
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 1042615474723.537
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 34417607643875.32
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103580
+    #end run
+  #end case
+
+  ! 2013-10-28T22:54:44.152470+00:00
+  #begin case: two-orbits-032
+    #begin upstream
+      velocity_m_s = -7846.658196582283, -107.7236265916915, 12.27166871443752
+      temperature_k = 969.1382461556801
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1445365307447480
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 67694276826164.95
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2563479697332468
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 6480210671851.158
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 113997292555.3291
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 1393142555444.856
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 36343560281155.11
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103586
+    #end run
+  #end case
+
+  ! 2013-10-28T22:58:21.699555+00:00
+  #begin case: two-orbits-033
+    #begin upstream
+      velocity_m_s = -7847.643143180579, -72.6807465812866, -3.146665972588188
+      temperature_k = 970.6584603094747
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1464574242852195
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 70996528239040.7
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2716230808785602
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 7231727769877.14
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 113174336660.089
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 1472919017857.116
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 43822802804837.23
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103592
+    #end run
+  #end case
+
+  ! 2013-10-28T23:01:59.246640+00:00
+  #begin case: two-orbits-034
+    #begin upstream
+      velocity_m_s = -7845.135846858826, -95.83180300162768, -15.35504343670258
+      temperature_k = 957.4544731466764
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1333058174009351
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 64390427666474.92
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2817510661912234
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 9155057703756.018
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 111545258418.8432
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 951171049958.2211
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 46035450114507.27
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103598
+    #end run
+  #end case
+
+  ! 2013-10-28T23:05:36.793725+00:00
+  #begin case: two-orbits-035
+    #begin upstream
+      velocity_m_s = -7839.857553955789, -157.9797000780371, -27.72367407063467
+      temperature_k = 940.5388317898198
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1135449987586953
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 54934378051010.73
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2726974540338770
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 12126681280199.92
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 104754372721.9394
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 533280179829.1971
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 42120973511724.44
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103604
+    #end run
+  #end case
+
+  ! 2013-10-28T23:09:14.340810+00:00
+  #begin case: two-orbits-036
+    #begin upstream
+      velocity_m_s = -7833.104985679583, -228.6611794553934, -39.76099573599568
+      temperature_k = 934.9330666958228
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 944723156057983.8
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 49266859521100.62
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2472542619526639
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 14479542233142.77
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 97488814890.70319
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 443761436349.7775
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 39915745675310.63
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103610
+    #end run
+  #end case
+
+  ! 2013-10-28T23:12:51.887895+00:00
+  #begin case: two-orbits-037
+    #begin upstream
+      velocity_m_s = -7826.676302868874, -293.0503373170461, -43.21800761442655
+      temperature_k = 932.979743392808
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 788631375412630.6
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 46695119988395.89
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2244535128256435
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 15890998993892.37
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 100636068281.8359
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 514478463417.4722
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 36835635513460.74
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103616
+    #end run
+  #end case
+
+  ! 2013-10-28T23:16:29.434980+00:00
+  #begin case: two-orbits-038
+    #begin upstream
+      velocity_m_s = -7822.413006024147, -338.701163011069, -42.56094580132663
+      temperature_k = 918.3869861054678
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 684152229480180.6
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 42296057489060.04
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2158890304591028
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 18439007021498.12
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 118311582146.671
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 502317576043.7432
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 27361268899244.29
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103622
+    #end run
+  #end case
+
+  ! 2013-10-28T23:20:06.982065+00:00
+  #begin case: two-orbits-039
+    #begin upstream
+      velocity_m_s = -7821.882440460653, -350.9607624630888, -39.1458076705909
+      temperature_k = 896.1995857093534
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 655436022348096
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 36076375846918.02
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2250245078883015
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 23297284532533.4
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 142250345845.459
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 372532806901.0167
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 18377746072308.97
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103628
+    #end run
+  #end case
+
+  ! 2013-10-28T23:23:44.529150+00:00
+  #begin case: two-orbits-040
+    #begin upstream
+      velocity_m_s = -7824.507025505369, -344.7889587334671, -29.42057699459158
+      temperature_k = 881.4269567590353
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 703264772471519.6
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 33018266497406.25
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2511041609406602
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 28332623787234.39
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 159763940828.2435
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 307736051300.7379
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 15548876047655.73
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103634
+    #end run
+  #end case
+
+  ! 2013-10-28T23:27:22.076235+00:00
+  #begin case: two-orbits-041
+    #begin upstream
+      velocity_m_s = -7830.318846400308, -297.7810868506386, -19.20815572726633
+      temperature_k = 874.1037760430717
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 805585857426127.9
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 36808895220276.38
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2879155219961635
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 29384558165673.75
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 170470070883.6577
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 354852025293.7034
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 17705316017682.91
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10700
+    #end time_step
+    #begin run
+      seed = 2013103640
+    #end run
+  #end case
+
+  ! 2013-10-28T23:30:59.623320+00:00
+  #begin case: two-orbits-042
+    #begin upstream
+      velocity_m_s = -7836.608372157783, -235.257626504641, -9.771190060710493
+      temperature_k = 869.4599984632026
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 952167650699805
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 48591600819543.82
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 3215647056730422
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 25408294352955.42
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 178938301731.1718
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 485712985389.6024
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 21655766684414.3
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10700
+    #end time_step
+    #begin run
+      seed = 2013103646
+    #end run
+  #end case
+
+  ! 2013-10-28T23:34:37.170405+00:00
+  #begin case: two-orbits-043
+    #begin upstream
+      velocity_m_s = -7841.969598024315, -140.7613383949511, 0.3235615986038169
+      temperature_k = 869.1369862051787
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1123984469288286
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 62636659861634.27
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 3366158077953190
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 19512788218213.2
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 177614018420.731
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 630224123650.5175
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 25351467725536.26
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10700
+    #end time_step
+    #begin run
+      seed = 2013103652
+    #end run
+  #end case
+
+  ! 2013-10-28T23:38:14.717490+00:00
+  #begin case: two-orbits-044
+    #begin upstream
+      velocity_m_s = -7844.049427827341, -44.23400388088456, 10.05349733181914
+      temperature_k = 875.1567951349742
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1232301665154252
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 66339933670676.78
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 3286158056732222
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 14965804684784.2
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 163445344306.9704
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 709943667619.7266
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 30012944829068.07
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103658
+    #end run
+  #end case
+
+  ! 2013-10-28T23:41:52.264575+00:00
+  #begin case: two-orbits-045
+    #begin upstream
+      velocity_m_s = -7842.293517296636, 30.66881911432351, 16.0321566730272
+      temperature_k = 888.535352286745
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1178184448974752
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 58479598383767.49
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2997415528381366
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 12569303570200.57
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 151166920892.82
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 656213734204.8063
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 32443600732673.78
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103664
+    #end run
+  #end case
+
+  ! 2013-10-28T23:45:29.811660+00:00
+  #begin case: two-orbits-046
+    #begin upstream
+      velocity_m_s = -7837.850420852646, 44.79909065103852, 15.20741901819309
+      temperature_k = 913.0658629620973
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 1018626924969624
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 50349549566112.52
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 2521830674896431
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 11044302242076.85
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 148445652966.8002
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 520171757822.9922
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 26051880064639.47
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10800
+    #end time_step
+    #begin run
+      seed = 2013103670
+    #end run
+  #end case
+
+  ! 2013-10-28T23:49:07.358745+00:00
+  #begin case: two-orbits-047
+    #begin upstream
+      velocity_m_s = -7831.943902584395, 12.0850757775474, 9.099862515972861
+      temperature_k = 952.2993554504621
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 883410164712097.8
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 48024772084733.55
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1971223936117739
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 8690236139352.168
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 138805039390.9262
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 469775004132.6743
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 17337737927565.75
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103676
+    #end run
+  #end case
+
+  ! 2013-10-28T23:52:44.905830+00:00
+  #begin case: two-orbits-048
+    #begin upstream
+      velocity_m_s = -7825.223381213894, -78.77610474187489, -2.946906123940982
+      temperature_k = 998.3592634324356
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 803518632038228.2
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 49162210586926.03
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1547721337817180
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 5855176412110.396
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 108208858926.2818
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 595783176482.2499
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 13797054770840.05
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 10900
+    #end time_step
+    #begin run
+      seed = 2013103682
+    #end run
+  #end case
+
+  ! 2013-10-28T23:56:22.452915+00:00
+  #begin case: two-orbits-049
+    #begin upstream
+      velocity_m_s = -7818.16898303703, -186.9735954655083, -16.20694743407283
+      temperature_k = 1027.213043985444
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 742639210891931
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 47511866195289.48
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1363094015133672
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 4079722611441.435
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 75995926527.86961
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 828409833669.2294
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 14869528046344.24
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103688
+    #end run
+  #end case
+
+  ! 2013-10-29T00:00:00+00:00
+  #begin case: two-orbits-050
+    #begin upstream
+      velocity_m_s = -7811.29323904432, -314.1267111275377, -26.30286063707316
+      temperature_k = 1015.762648854257
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 688654082731825.2
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 39466639823372.88
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1382708202397756
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 3592352934994.328
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 62830864253.53498
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 829830610429.6451
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 17736456505975.8
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103694
+    #end run
+  #end case
+#end application

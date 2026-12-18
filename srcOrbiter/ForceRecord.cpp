@@ -97,7 +97,12 @@ void Orbiter::Sampling::DragCoefficient::ForceRecord::Write(const cSample &r) {
 
   //the runtime input and the gas-surface interaction, when a runtime input was loaded
   if (Orbiter::RuntimeInput::Loaded) {
-    json+=",\"runtime_input\":{\"path\":"+Text(Orbiter::RuntimeInput::LoadedPath)+",\"case\":"+Text(Orbiter::RuntimeInput::SelectedCase)+"}";
+    json+=",\"runtime_input\":{\"path\":"+Text(Orbiter::RuntimeInput::LoadedPath)+",\"case\":"+Text(Orbiter::RuntimeInput::SelectedCase);
+    if (!Orbiter::RuntimeInput::SelectedWall.empty()) {
+      json+=",\"wall\":"+Text(Orbiter::RuntimeInput::SelectedWall)+
+          ",\"resolved_sha256\":"+Text(Orbiter::RuntimeInput::ResolvedDigest);
+    }
+    json+="}";
     json+=",\"gas_surface_interaction\":{\"wall_temperature_k\":"+Number(Surface::Temperature::Isothremal::Temp)+",\"model\":{";
 
     for (int s=0;s<nSpecies;s++) {

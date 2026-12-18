@@ -108,6 +108,37 @@ class OxygenCoverageTests(unittest.TestCase):
         self.assertEqual(model.langmuir_fraction(3e6, 0), 0)
         self.assertEqual(model.langmuir_fraction(1e308, 1e308), 1)
 
+    def test_oxygen_only_diagnostic(self):
+        # The coverage functions use O density alone. Changing the six-
+        # species mixture and the substrate mass changes the reference
+        # endpoint coefficients while leaving coverage unchanged.
+        n_o, t_n, speed = 1.4e15, 1000, 7800
+        densities = dict.fromkeys(model.SPECIES_MASS_KG, 0.0)
+        densities["O"] = n_o
+        state = model.ReferenceState("NRLMSISE-00", t_n, speed, densities, 65)
+        alternate = replace(state, number_density_m3=dict(densities, N2=3e15),
+                            substrate_mass_amu=145)
+        sesam = model.sesam_coverage(n_o, t_n, speed)
+        self.assertNotEqual(model.evaluate("sesam-pilinski-2013", state)["effective_energy_accommodation"],
+                            model.evaluate("sesam-pilinski-2013", alternate)["effective_energy_accommodation"])
+        for selected in (state, alternate):
+            self.assertEqual(model.evaluate("sesam-pilinski-2013", selected)["covered_fraction"],
+                             sesam["covered_fraction"])
+        for name, pressure, constant in (
+                ("walker-rsm-cll", n_o * 1.38e-23 * t_n, 2.89e6),
+                ("walker-mehta-dria", n_o * 1.380649e-23 * t_n, 1.44e6),
+                ("walker-mehta-cll", n_o * 1.380649e-23 * t_n, 2.89e6)):
+            with self.subTest(model=name):
+                coverage = model.walker_coverage(name, n_o, t_n)
+                self.assertAlmostEqual(coverage["pressure_pa"], pressure, places=18)
+                self.assertAlmostEqual(coverage["covered_fraction"],
+                                       constant * pressure / (1.0 + constant * pressure), places=14)
+                self.assertEqual(model.evaluate(name, alternate)["covered_fraction"],
+                                 coverage["covered_fraction"])
+        self.assertEqual(model.sesam_coverage(0, t_n, speed)["covered_fraction"], 0)
+        with self.assertRaises(ValueError):
+            model.walker_coverage("walker-rsm-cll", n_o, 0)
+
     def test_reject_missing_or_unsupported_inputs(self):
         densities = dict.fromkeys(model.SPECIES_MASS_KG, 1.0)
         state = model.ReferenceState("NRLMSISE-00", 1000, 7500, densities, 65)

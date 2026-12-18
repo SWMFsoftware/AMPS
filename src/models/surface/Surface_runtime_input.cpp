@@ -345,6 +345,14 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
   return true;
 }
 
+bool Surface::RuntimeInput::Validate(const AMPS::Input::Block &block,std::string *error) {
+  cState saved;
+  saved.Save();
+  const bool ok=Apply(block,error);
+  saved.Restore();
+  return ok;
+}
+
 std::string Surface::RuntimeInput::Describe() {
   std::string res;
   char buf[400];

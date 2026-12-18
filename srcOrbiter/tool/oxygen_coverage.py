@@ -115,9 +115,9 @@ def sesam_oxygen_pressure_pa(
     else:
         inv_s2 = (1.0 / speed_ratio) ** 2
         # Primary Pilinski Eq. (7) uses -1 in the erf numerator. Mehta
-        # Eq. (18) prints +1. That sign prevents cancellation at zero
-        # and makes the force per area divergent. Only the primary
-        # incoming-momentum expression is implemented here.
+        # Eq. (18) prints +1, which makes the pressure diverge as s -> 0.
+        # Its Eq. (19) divides by inverse thermal speed. Use the
+        # dimensionless primary speed ratio and incoming momentum integral.
         factor = ((1.0 + inv_s2 - 0.25 * inv_s2 * inv_s2) * math.erf(speed_ratio)
                   + (1.0 + 0.5 * inv_s2) * math.exp(-speed_ratio * speed_ratio)
                   / (math.sqrt(math.pi) * speed_ratio))
@@ -125,6 +125,50 @@ def sesam_oxygen_pressure_pa(
                     * relative_speed_m_s * relative_speed_m_s * factor)
     require_nonnegative("SESAM oxygen pressure [Pa]", pressure)
     return pressure
+
+
+def sesam_coverage(n_o_m3: float, temperature_k: float, speed_m_s: float) -> dict:
+    """Oxygen-only Pilinski coverage diagnostic from an explicit upstream state.
+
+    This calculation does not require substrate mass or a scattering law
+    for any gas. The caller must retain the atmosphere provenance and label
+    transfers to a different atmosphere model as sensitivities.
+    """
+    pressure = sesam_oxygen_pressure_pa(n_o_m3, temperature_k, speed_m_s)
+    sticking = oxygen_sticking_fraction(speed_m_s)
+    constant = sticking * INITIAL_LANGMUIR_PA_INV + FINAL_LANGMUIR_PA_INV
+    return {"pressure_pa": pressure, "sticking_fraction": sticking,
+            "langmuir_constant_pa_inv": constant,
+            "covered_fraction": langmuir_fraction(constant, pressure)}
+
+
+def walker_coverage(model: str, n_o_m3: float, temperature_k: float,
+                    isotherm: str = "langmuir") -> dict:
+    """Oxygen-only Walker weight for mixing two complete drag cases."""
+    if model not in MODELS[1:]:
+        raise ValueError(f"Unknown Walker model {model}")
+    if isotherm != "langmuir" and (model != "walker-rsm-cll" or isotherm != "freundlich"):
+        raise ValueError("Freundlich coverage is available only for walker-rsm-cll")
+    require_nonnegative("oxygen_number_density_m3", n_o_m3)
+    require_nonnegative("neutral_temperature_k", temperature_k)
+    if temperature_k == 0.0:
+        raise ValueError("neutral_temperature_k must be positive")
+    k_b = 1.38e-23 if model == "walker-rsm-cll" else BOLTZMANN_J_K
+    pressure = n_o_m3 * k_b * temperature_k
+    require_nonnegative("Walker oxygen pressure [Pa]", pressure)
+    result = {"pressure_pa": pressure, "isotherm": isotherm}
+    if isotherm == "freundlich":
+        # The public RSM implementation caps this empirical isotherm at
+        # full coverage. The coefficient carries units Pa^(-exponent).
+        coefficient, exponent = 2.35, 0.089
+        result.update(freundlich_coefficient_pa_negative_exponent=coefficient,
+                      freundlich_exponent=exponent,
+                      covered_fraction=min(1.0, coefficient * pressure ** exponent))
+    else:
+        constant = 1.44e6 if model == "walker-mehta-dria" else 2.89e6
+        result.update(langmuir_constant_pa_inv=constant,
+                      covered_fraction=langmuir_fraction(constant, pressure))
+    return result
 
 
 def clean_goodman(gas_mass_kg: float, substrate_mass_kg: float, shape_factor: float) -> float:
@@ -187,16 +231,12 @@ def evaluate(model: str, state: ReferenceState, isotherm: str = "langmuir") -> d
         # Pilinski Eqs. (18)-(20) use a mixture mean mass and k_s=2.4
         # for a spherical surface. The published Table C1 case sets the
         # explicitly supplied substrate particle mass to 65 amu.
-        speed = state.relative_speed_m_s
-        sticking = oxygen_sticking_fraction(speed)
-        pressure = sesam_oxygen_pressure_pa(n_o, t_n, speed)
-        constant = sticking * INITIAL_LANGMUIR_PA_INV + FINAL_LANGMUIR_PA_INV
-        covered = langmuir_fraction(constant, pressure)
+        oxygen = sesam_coverage(n_o, t_n, state.relative_speed_m_s)
+        covered = oxygen["covered_fraction"]
         clean = clean_goodman(gas_mass, substrate_mass, 2.4)
         return {
-            "model": model, "source": PILINSKI_SOURCE, "pressure_pa": pressure,
-            "atmosphere": state.atmosphere, "covered_fraction": covered,
-            "sticking_fraction": sticking, "langmuir_constant_pa_inv": constant,
+            "model": model, "source": PILINSKI_SOURCE, **oxygen,
+            "atmosphere": state.atmosphere,
             "substrate_mass_amu": state.substrate_mass_amu,
             "clean_energy_accommodation": clean,
             "effective_energy_accommodation": (1.0 - covered) * clean + covered,
@@ -208,26 +248,11 @@ def evaluate(model: str, state: ReferenceState, isotherm: str = "langmuir") -> d
     # application uses a mean gas mass and k_s=2.4. Mehta et al. (2023),
     # Table 2, use individual gas masses and k_s=3.
     dria = model == "walker-mehta-dria"
-    k_b = 1.38e-23 if rsm_branch else BOLTZMANN_J_K
-    pressure = n_o * k_b * t_n
-    require_nonnegative("Walker oxygen pressure [Pa]", pressure)
     result = {
         "model": model, "source": WALKER_RSM_SOURCE if rsm_branch else MEHTA_SOURCE,
-        "atmosphere": state.atmosphere, "pressure_pa": pressure,
-        "isotherm": isotherm, "substrate_mass_amu": state.substrate_mass_amu,
+        "atmosphere": state.atmosphere, "substrate_mass_amu": state.substrate_mass_amu,
+        **walker_coverage(model, n_o, t_n, isotherm),
     }
-    if isotherm == "freundlich":
-        # Public RSM code, using oxygen pressure in Pa. The empirical
-        # coefficient carries units Pa^(-exponent). The source caps
-        # its predicted fractional area at full coverage.
-        coefficient, exponent = 2.35, 0.089
-        result.update(freundlich_coefficient_pa_negative_exponent=coefficient,
-                      freundlich_exponent=exponent,
-                      covered_fraction=min(1.0, coefficient * pressure ** exponent))
-    else:
-        constant = 1.44e6 if dria else 2.89e6
-        result.update(langmuir_constant_pa_inv=constant,
-                      covered_fraction=langmuir_fraction(constant, pressure))
     ratios = {"mixture": gas_mass} if rsm_branch else species_mass
     endpoints = {}
     for name, mass in ratios.items():

@@ -489,6 +489,49 @@ outward surface normal to the reversed incident velocity in the wall frame.
 The solver rejects hits outside the configured incidence interval. The
 published fit describes hyperthermal Ar scattering from Astro Quartz.
 
+#### Schema 2 wall and case selection
+
+The [six-wall GOCE file](../input/goce-flight/flight-two-orbits-50-six-walls.in)
+uses separate selectors for the wall settings and the flight epoch. Use the
+`goce-flight` build and the same mesh and species data as for the schema 1
+flight deck. Run each selected combination in a separate output directory.
+
+```bash
+./amps -i flight-two-orbits-50-six-walls.in --list-cases
+./amps -i flight-two-orbits-50-six-walls.in --list-walls
+mpiexec -n 6 ./amps -i flight-two-orbits-50-six-walls.in --check-all
+mpiexec -n 6 ./amps -i flight-two-orbits-50-six-walls.in \
+  -case two-orbits-042 -wall folded-e05 --check-input
+mpiexec -n 6 ./amps -i flight-two-orbits-50-six-walls.in \
+  -case two-orbits-042 -wall folded-e05
+```
+
+The application block holds `schema = 2` and a common `run` block with
+`iterations` and `required_mpi_ranks`. Each `wall: NAME` has a nonnegative
+integer `seed_offset` and its own complete `physics: gas_surface_interaction`
+block. Wall names are labels. Multiple walls can use the same physics
+model with different species coefficients.
+
+Each `case: NAME` supplies its own `upstream`, `time_step` and
+`run.seed`. For fixed inflow, omit the case blocks and place the flow,
+time step and base seed in the common application settings. Select a
+wall with `-wall`, `--wall` or `--surface-model`. Select a case with
+`-case` or `--case` when case blocks are present. Use `-i` and the
+existing case interface with schema 1.
+
+For schema 2, rank *r* uses `base_seed + seed_offset + r`. The entire span
+must be in [1, 2147483647] and the running rank count must equal
+`required_mpi_ranks`. Use `--check-all` to run the production input
+checks on every case and wall combination, including checking their
+seed ranges for overlaps. `--check-input` checks one selection and
+prints the resolved settings and seed map. Both finish before reading
+the surface mesh or injecting particles. Schema 2 force records carry
+the wall name and SHA-256 of the resolved settings and selector names.
+
+The `GOCE-wall-selection` nightly uses four MPI ranks. It checks both
+epochs against both wall settings and compares each first force sample
+with a reference produced by the schema 1 solver at the same settings.
+
 ### 2.3 General selection rules
 
 ```bash

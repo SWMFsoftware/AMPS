@@ -1,0 +1,143 @@
+! Orbiter schema 2 regression on two archived GOCE epochs.
+! Four MPI ranks and the first force sample are used for this test.
+#begin application: orbiter
+  schema = 2
+
+  #begin run
+    iterations = 1
+    required_mpi_ranks = 4
+  #end run
+
+  #begin wall: dria
+    seed_offset = 0
+    #begin physics: gas_surface_interaction
+      model = dria
+      wall_temperature_k = 400.0
+      #begin species: N2_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: O2_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: O_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: HE_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: H_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: AR_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+      #begin species: N_NRLMSIS
+        energy_accommodation = 0.82
+      #end species
+    #end physics
+  #end wall
+
+  #begin wall: folded-e05
+    seed_offset = 896900
+    #begin physics: gas_surface_interaction
+      model = cll_partial_folded
+      wall_temperature_k = 400.0
+      #begin species: N2_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: O2_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: O_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: HE_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: H_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: AR_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+      #begin species: N_NRLMSIS
+        translational_energy_accommodation = 0.76
+        eccentricity = 0.5
+      #end species
+    #end physics
+  #end wall
+
+  #begin case: two-orbits-001
+    #begin upstream
+      velocity_m_s = -7813.862601882066, -229.5953266785922, 1.312513834766244
+      temperature_k = 1016.495266506999
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 683121270159185.1
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 39103100791400.62
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1431827499155588
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 3643887185819.268
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 54948778673.5747
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 854431038172.5775
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 19021194494795.32
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103400
+    #end run
+  #end case
+
+  #begin case: two-orbits-050
+    #begin upstream
+      velocity_m_s = -7811.29323904432, -314.1267111275377, -26.30286063707316
+      temperature_k = 1015.762648854257
+      #begin species: N2_NRLMSIS
+        number_density_m-3 = 688654082731825.2
+      #end species
+      #begin species: O2_NRLMSIS
+        number_density_m-3 = 39466639823372.88
+      #end species
+      #begin species: O_NRLMSIS
+        number_density_m-3 = 1382708202397756
+      #end species
+      #begin species: HE_NRLMSIS
+        number_density_m-3 = 3592352934994.328
+      #end species
+      #begin species: H_NRLMSIS
+        number_density_m-3 = 62830864253.53498
+      #end species
+      #begin species: AR_NRLMSIS
+        number_density_m-3 = 829830610429.6451
+      #end species
+      #begin species: N_NRLMSIS
+        number_density_m-3 = 17736456505975.8
+      #end species
+    #end upstream
+    #begin time_step
+      characteristic_speed_m_s = 11000
+    #end time_step
+    #begin run
+      seed = 2013103694
+    #end run
+  #end case
+#end application

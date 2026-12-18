@@ -380,6 +380,9 @@ namespace Surface {
    //is valid.  Apply() also sets the wall temperature (Surface::Temperature::Isothremal::Temp).
    namespace RuntimeInput {
      bool Apply(const AMPS::Input::Block &block,std::string *error);
+     // Exercise the production parameter checks and restore the previous
+     // state before returning. Call only during serial initialization.
+     bool Validate(const AMPS::Input::Block &block,std::string *error);
 
      //one line per species with the model and its parameters (for run receipts)
      std::string Describe();

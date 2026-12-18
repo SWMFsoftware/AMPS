@@ -1493,3 +1493,303 @@ a separate preregistered arc.
 · [EGG residual statistics](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/arc-egg-residuals.csv)
 · [Arc contrasts](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/arc-contrasts.csv)
 · [Species forces](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/species-force-components.csv).
+
+### Unified input, oxygen coverage and drag-area decomposition
+
+Work began on 17 December 2026 from AMPS revision `0796175`. The three
+streams use the archived D2/M3 inputs and force records.
+
+#### D3 named epochs and wall settings
+
+The [combined input](../input/goce-flight/flight-two-orbits-50-six-walls.in)
+contains the 50 original epochs and six complete wall settings. Select the
+epoch with `-case` and the wall with `-wall` or `--surface-model`. The
+combined deck requires six ranks. Its wall offsets of 0, 300, 600, 900,
+896600 and 896900 preserve the 1,800 original rank seeds across the
+300 combinations. These are replay seeds. Independent repeats require a
+separate seed allocation.
+
+```bash
+deck=input/goce-flight/flight-two-orbits-50-six-walls.in
+mpiexec -n 6 ./amps -i "$deck" --check-all
+mpiexec -n 6 ./amps -i "$deck" -case two-orbits-025 -wall folded-e05 --check-input
+```
+
+The linked six-rank preflight on the clean generated build checked all
+300 selections and all 1,800 rank seeds. A comparison of 18 linked receipts confirmed
+agreement with schema 1 for all six walls at the first, middle and final
+epochs. It compared inflow, time-step reference speed, iteration limit,
+wall settings and final seeds. AMPS retains source copies in its
+generated build tree. The clean build was needed to include the last
+structural input checks.
+[Preflight log](../test_output/srcOrbiter/goce-gsi-d3-sLdEn3ZM/full-deck-final/full-deck-check-all.log)
+· [Receipt comparison and binary hash](../test_output/srcOrbiter/goce-gsi-d3-sLdEn3ZM/full-deck-final/full-deck-receipts.json).
+
+The clean `goce-flight` build used GCC 9.4, Open MPI 4.0.3, OpenMP
+off and `-model-data-path=.`. All seven generic input tests and all
+24 linked CLI and MPI checks passed. The linked checks include fixed
+inflow, nested or conflicting settings, invalid seed ranges, wrong
+rank counts and disagreement between ranks.
+[Build receipt](../test_output/srcOrbiter/goce-gsi-d3-sLdEn3ZM/d3-final-build.json)
+· [Linked input test summary](../test_output/srcOrbiter/goce-gsi-d3-sLdEn3ZM/final-preflight/summary.log).
+
+The four-rank `GOCE-wall-selection` Table test passed its generated
+Rundir, Run and Check targets on the clean build. The two epochs and
+two walls matched their schema 1 force references with an empty
+difference file. The nightly uses the first force window for its
+regression. [Table run log](../test_output/srcOrbiter/goce-gsi-d3-sLdEn3ZM/table-run.log).
+
+A six-rank replay of `two-orbits-025` with `folded-e05` on the
+earlier linked D3 build reproduced the archived schema 1 final force
+and all seven force and force-component windows exactly after removing
+the path, wall label and digest from the runtime provenance. That build
+exercised the same selector, seed arithmetic and solver path. The fresh
+build checks also cover the final parser validation logic.
+[Replay result](../test_output/srcOrbiter/goce-gsi-d3-sLdEn3ZM/full-flight-replay/replay.json).
+
+#### P2 atomic-oxygen coverage
+
+The [coverage driver](tool/goce_oxygen_coverage.py) compares five
+published formulation and isotherm combinations at the same 50 GOCE
+states with NRLMSISE-00 and the archived NRLMSIS 2.1 inputs. Six local
+verification groups passed. A second build reproduced the 500 table
+rows and native atmosphere file byte for byte. The NRLMSISE-00 source
+has SHA-256 `cce0420e90781c256bc6705c4cc8056b054812d6308adccb7081bf09af0d44cb`.
+[NRL source](/data/vtenishe/nrlmsis/raw/NRLMSISE-00.FOR)
+· [Manifest](../test_output/srcOrbiter/goce-gsi-p2-coverage/report/manifest.json)
+· [Coverage table](../test_output/srcOrbiter/goce-gsi-p2-coverage/report/oxygen-coverage.csv).
+
+Atomic-oxygen number density from NRLMSIS 2.1 was 12.32–15.17% lower
+on this arc. Feeding the 2.1 states into the Pilinski pressure and
+coverage calculation reduced the model's covered fraction by
+0.070–0.156 percentage points. The primary Pilinski pressure expression
+agrees with direct velocity quadrature. Mehta Eq. 18 prints the opposite
+sign in the highest inverse-speed term and Eq. 19 places inverse thermal
+speed in the denominator of the speed ratio. Page inspection confirms
+that the Mehta sticking integral agrees with the Pilinski form at the
+same transition temperature. The diagnostic applies the verified
+Pilinski pressure expression and does not infer a GOCE force. The
+as-flown coating and surface mass, an Ar scattering prescription, and
+the relation of the published bulk-temperature DRIA formulation to the
+AMPS per-impact law remain open.
+[Pilinski et al.](https://doi.org/10.2514/1.A32348)
+· [Mehta et al., p. 5451](https://pure.tudelft.nl/ws/portalfiles/portal/172534820/1_s2.0_S0273117722004458_main.pdf#page=10).
+
+#### Effective drag area
+
+The [decomposition tool](tool/goce_drag_area_decomposition.py) checked
+`C_D A_proj = F_drag/(ρ|U|²/2)` in 300 model–epoch records, all
+2,100 species contributions and 600 product differences. For the 50
+flow directions the AMPS raster area exceeded the planar union of the
+300 projected BDF triangles by 0.306–0.639%. The projected-area bias affects the
+reported coefficient. The force-based effective drag area uses dynamic
+pressure and is independent of the reference area.
+
+Between `two-orbits-022` and `two-orbits-028`, the relative flow moves
+from 0.085° to 3.174° off the negative mesh x axis. The AMPS projected
+area increases from 0.83448 to 1.41098 m², while DRIA's drag coefficient
+decreases from 4.49843 to 2.88916. The exact two-point product split
+gives +2.12949 m² from the projected-area term and −1.80677 m² from the
+coefficient term, for a net +0.32271 m². Because both inputs change with
+the orbital state, these arithmetic terms do not isolate physical causes.
+[Six-wall time series](../test_output/srcOrbiter/goce-drag-area-decomposition-20261217/drag-area-vs-time.pdf)
+· [DRIA and species decomposition](../test_output/srcOrbiter/goce-drag-area-decomposition-20261217/dria-arithmetic-decomposition.pdf)
+· [Methods and reproduction](../test_output/srcOrbiter/goce-drag-area-decomposition-20261217/README.md).
+
+The controlled DRIA pilot uses `two-orbits-022` as the baseline and
+substitutes the direction, speed, mixture and temperature of
+`two-orbits-028` singly and jointly. The mesh, mass density, wall and
+time-step reference speed are fixed. Scaling all number densities for the
+high-projected-area mixture by 1.08957044 preserves its mass fractions
+and matches the baseline mass density. These substitutions are solver
+sensitivity cases. The archive comparison uses the native orbital states.
+The six pilot cases use independent six-rank seed blocks in
+`2014100000–2014100035` and the archived D2 executable. The joint result
+can be compared with the sum of the four single-factor effects using
+the covariance implied by their shared baseline.
+[Pilot driver](tool/goce_drag_inflow_pilot.py)
+· [Pilot conditions](../test_output/srcOrbiter/goce-drag-inflow-pilot-20261217-J4NV7gl7/run/pilot.json)
+· [Execution log](../test_output/srcOrbiter/goce-drag-inflow-pilot-20261217-J4NV7gl7/launch.log).
+
+All six pilot runs passed their native-output audits at 23:46 CST on
+17 December. The response is the force projection along the relative
+flow divided by dynamic pressure. Relative to the independently seeded
+baseline of 3.77999 m², the pilot gave the following differences. The
+reported standard deviations are conditional on independent impacts
+within each run and independent seeds between runs.
+
+| Input substitution | Drag-area change, m² | Estimated standard deviation, m² |
+|---|---:|---:|
+| Relative-flow direction | +0.32141 | 0.02147 |
+| Relative speed | −0.01351 | 0.02077 |
+| Neutral composition | −0.00065 | 0.02071 |
+| Gas temperature | +0.06075 | 0.02089 |
+| All four together | +0.36214 | 0.02150 |
+
+The relative-flow direction gives the largest measured response in
+this local DRIA pilot. The direction substitution changes both the
+silhouette and the distribution of incident angles across the mesh.
+The temperature substitution increases the gas temperature from
+930.27 to 997.96 K. A collisionless reweighting of the seven archived
+species forces predicts a mixture contribution of −0.00212 m² for
+these endpoints, consistent with the pilot's sampling variation.
+The joint change minus the sum of the four separate changes is
+−0.00586 ± 0.05552 m² (one estimated standard deviation with the
+shared baseline included). Single-run uncertainties limit inference
+about small effects and interactions. The result is conditional on
+the selected pair of states, mesh and DRIA settings.
+[Pilot results](../test_output/srcOrbiter/goce-drag-inflow-pilot-20261217-J4NV7gl7/run/inflow-pilot.csv)
+· [Joint contrast](../test_output/srcOrbiter/goce-drag-inflow-pilot-20261217-J4NV7gl7/run/inflow-pilot-interaction.json).
+
+#### Preliminary composition and sampling estimates, 18 December 2026
+
+Using the existing pilot baseline `two-orbits-022`, hold the mesh-frame
+velocity, gas temperature, total mass density and wall fixed. For each
+of the six wall settings, reweight the archived species responses over
+the 50 modeled mixtures. In collisionless flow with fixed wall properties
+the expected force of species i is proportional to its incident density.
+Thus for mixture j the drag area is the sum over species of
+`mass_fraction(j,i) × drag_area_per_mass_fraction_m2(022,i)`.
+The native-state reconstruction using each epoch's own response agreed
+with all 300 archived drag areas within 1e-12 m².
+
+For DRIA the 50 reweighted estimates span 3.72098–3.79533 m², a range
+of 1.98% of the reference value. The change from mixture 022 to 028
+alone is −0.00212 m². The full range depends on the choice of reference
+state. The 50 estimates share the same seven sampled responses, so their
+sampling errors are correlated. This calculation applies to the six
+prescribed controls. A coverage-dependent wall would need its response
+recomputed as the oxygen state changes.
+[Species data](../test_output/srcOrbiter/goce-drag-area-decomposition-20261217/species-drag-area.csv).
+
+Across the 300 archived cases the median of
+`100 × along_hit_sigma_um_s2 / abs(deceleration_um_s2)` is 0.3946%.
+If independent-run precision scales as the inverse square root of
+exposure, rounding up the squared ratio to the 0.2% target gives four
+total exposures at 168 points and five at 132. These are estimates for
+planning the fixed-state convergence tests. Verify the scaling with
+independent seeds and particle counts before sizing the full campaign.
+[Run-level estimates](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/wall-comparison.csv).
+
+### Stage 1 convergence, oxygen coverage and composition
+
+Stage 1 began on 18 December 2026 from revision `0796175` and the
+verified D3 working tree. Its three streams use the existing GOCE
+archives and keep their new run directories separate from the archived
+comparisons.
+
+#### N1 particle-number and seed convergence
+
+The first timing pilot uses DRIA at the prespecified midpoint
+`two-orbits-025`. There are two independent seeds at each of
+`ReferenceInjectionParticleNumber=500` and `1000`, with six MPI ranks,
+one thread per rank and the normal final window of 1,000 iterations.
+The seed blocks occupy 2014200000–2014200023. The two levels hold the
+inflow, wall, geometry, time step and sampling schedule fixed. They
+change the statistical particle weight through the reference injection
+setting. Use measured counts and weights to verify that refinement.
+Two seeds per level can check runtime and identify gross scaling
+problems. They give limited evidence for the seed variance. The four
+other prespecified epochs remain for the expanded convergence design.
+[Pilot manifest](../test_output/srcOrbiter/goce-stage1-n1-9IMfCTD4/pilot.json).
+
+The 500-level and 1000-level queues began at 00:56:51 and 01:03:48
+CST, respectively. Each queue runs its two cases sequentially on six
+dedicated cores. The new build's generated sources match the 500-level
+build with the single change in the reference injection count.
+[Reproduction and status](../test_output/srcOrbiter/goce-stage1-n1-9IMfCTD4/README.md)
+· [Run results](../test_output/srcOrbiter/goce-stage1-n1-9IMfCTD4/results.json).
+
+The startup check confirmed half the statistical weight for all seven
+species at the higher reference count, to the precision of the logs.
+The first populated 100-iteration window contains 11,549 and 22,849
+impacts at the two levels. This transient sample checks whether the
+configured refinement took effect. The convergence comparison uses the
+final windows.
+[Startup check](../test_output/srcOrbiter/goce-stage1-n1-9IMfCTD4/startup.json).
+
+**Pilot complete at 02:04:29 CST on 18 December 2026.** All four
+final 1,000-iteration force samples passed the native-output audit.
+The table gives the mean of two independent seeds at each level.
+The sampling uncertainties use the independent-impact estimate
+in each force record and independent seeds between runs.
+
+| Reference injection count | Mean final impacts | Mean deceleration, µm/s² | Estimated uncertainty per run | Estimated uncertainty of the two-run mean |
+|---|---:|---:|---:|---:|
+| 500 | 292,861 | 8.60847 | 0.374% | 0.264% |
+| 1,000 | 586,819 | 8.62167 | 0.264% | 0.187% |
+
+The refined level gives 2.004 times as many impacts and 29.3% lower
+estimated per-run uncertainty. Its mean deceleration is higher by
+0.01320 ± 0.02789 µm/s², with a one-standard-deviation uncertainty
+under the impact model. Sample standard deviations across the two
+seeds are 0.00140 and 0.01351 µm/s² at the two levels. Two seeds at
+one state provide only one degree of freedom per estimate. The
+0.187% figure is conditional precision for the refined two-run mean
+at this state. The broader convergence study remains open.
+[Final audited results](../test_output/srcOrbiter/goce-stage1-n1-9IMfCTD4/results.json).
+
+#### P2 clean and oxygen-covered CLL endpoints
+
+The [Walker driver](tool/walker_endpoints.py) generates paired schema 2
+wall selections from a documented NRLMSISE-00 reference state and
+substrate mass. It supports the Walker RSM common-coefficient rule and the
+Mehta species-specific CLL rule. It checks each endpoint's native force
+and input echo before applying the calculated oxygen coverage as a
+weight on the complete-body scalar drag. SESAM and the Walker DRIA
+branch remain reference calculations pending qualification of their
+bulk-temperature formulations against an AMPS kernel.
+
+The public pure-O RSM example, backed by the pinned compiled reference,
+gives a clean CLL normal accommodation of 0.1217709045527 and a Langmuir
+weight of 0.9977257324279. The native integration test applies those
+endpoints to the GOCE mesh with a prescribed 300 K wall and flow along
+the negative mesh x axis. Each endpoint uses three ranks. Both initial
+25-iteration samples contain zero impacts and were rejected by the
+drag audit. The four archived D3 nightly reference runs also sampled
+this startup window. They verify selector and startup behavior. Their
+force references cannot detect a change in nonzero drag. The separate
+D3 six-rank replay includes all populated force windows.
+
+The P2 retry requests 175 iterations, which selects the subsequent
+200-iteration force window. This is an implementation check with
+numerical control inputs. GOCE material assignments and a
+seven-species scattering prescription remain open.
+[Retry deck](../test_output/srcOrbiter/goce-stage1-p2-oxygen-build-V1C0wXqL/endpoint-smoke-200/walker.in)
+· [Pinned C calculation](../test_output/srcOrbiter/goce-gsi-p2-20261217/rsm-oracle.log).
+
+Both retry endpoints passed on 18 December at 01:08:52 CST. With
+6,120 clean and 5,972 covered impacts, the scalar drag areas were
+4.67009 and 3.23959 m². The Walker interpolation gives 3.24284 m²
+and 0.02423097 N. Independent Decimal arithmetic reproduced the
+interpolation from the native force records. All five endpoint
+verification groups and the six preceding coverage groups passed.
+[Native mixture result](../test_output/srcOrbiter/goce-stage1-p2-oxygen-build-V1C0wXqL/endpoint-smoke-200/mixed-drag.json)
+· [Independent readback](../test_output/srcOrbiter/goce-p2-stage1-20261218/native-verification.json).
+
+#### F1 atmospheric composition sensitivity
+
+The [composition driver](tool/goce_composition_sensitivity.py) uses
+the six collisionless wall settings and varies the modeled mass
+fractions over all 50 epochs. It holds velocity, temperature, geometry,
+total density and wall settings at each reference epoch. Independent
+readback reproduced all 15,000 contrasts, 300 native drag areas and
+2,100 fixed-reference species contributions.
+
+At reference epoch 022 the six wall settings give a 1.388–2.266%
+peak-to-peak spread from composition alone. The DRIA result is 1.981%
+at that state. Its peak-to-peak spread ranges from 1.485% to 2.205%
+with different reference states. At reference 022, the DRIA difference
+between its minimum and maximum mixture is +0.07435 m². The oxygen
+contribution is +0.66469 m² and the nitrogen molecule contribution is
+−0.55884 m². The other five gases account for the remainder.
+
+For the DRIA 022-to-028 mixture contrast, the archive reweighting gives
+−0.00212 ± 0.00035 m² and the independent pilot gives
+−0.00065 ± 0.02071 m². These are one-standard-deviation estimates
+conditional on independent impacts. The composition estimates share
+the per-species responses at each reference epoch. The spread across
+reference states includes their sampling scatter as well as the
+physical differences in reference flow.
+[Figure](../test_output/srcOrbiter/goce-composition-f1-20261218/composition-sensitivity.pdf)
+· [Reproduction and results](../test_output/srcOrbiter/goce-composition-f1-20261218/README.md).

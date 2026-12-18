@@ -355,9 +355,13 @@ double InitLoadMeasure(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node) {
 
 //the command line: "amps" or, for the drag-coefficient test, "amps -i FILE -case NAME" (OrbiterRuntimeInput.h)
 static void PrintUsage(const char *program) {
-  printf("usage: %s [-i|--input FILE [-case|--case NAME]]\n"
+  printf("usage: %s [-i|--input FILE [-case|--case NAME] [-wall|--surface-model NAME]]\n"
       "  -i FILE    the runtime input (src/INPUT_FILE.md; the drag-coefficient test: input/test/sphere-drag-coefficient.in)\n"
-      "  -case NAME the case of FILE; required when FILE has cases\n",program);
+      "  -case NAME the case of FILE; required when FILE has cases\n"
+      "  -wall NAME the named wall configuration in a schema 2 file\n"
+      "  --list-cases, --list-walls  list names without running\n"
+      "  --check-input  validate one resolved input and print its settings\n"
+      "  --check-all  validate all schema 2 selections and rank seeds\n",program);
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
   printf("  -wall-angle DEG  beam incidence from the inward normal (default 45)\n"
          "  -wall-samples N  number of incident particles (default 1000000)\n"
@@ -366,7 +370,9 @@ static void PrintUsage(const char *program) {
 }
 
 int main(int argc,char **argv) {
-  std::string RuntimeInputPath,RuntimeCaseName;
+  using InputAction=Orbiter::RuntimeInput::Action;
+  std::string RuntimeInputPath,RuntimeCaseName,RuntimeWallName;
+  InputAction action=InputAction::Run;
   bool CommandLineError=false,HelpRequested=false;
 
   //init the particle solver
@@ -379,19 +385,26 @@ int main(int argc,char **argv) {
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
     if (Orbiter::PlateScatteringTest::ParseOption(option,argc,argv,i,CommandLineError)) continue;
 #endif
-    if ((option=="-i")||(option=="--input")||(option=="-input")) {
-      if ((++i>=argc)||(RuntimeInputPath.empty()==false)) {
-        if (PIC::ThisThread==0) fprintf(stderr,"%s requires exactly one file\n",option.c_str());
+    std::string *argument=nullptr;
+    if (option=="-i" || option=="--input" || option=="-input") argument=&RuntimeInputPath;
+    else if (option=="-case" || option=="--case") argument=&RuntimeCaseName;
+    else if (option=="-wall" || option=="--wall" || option=="--surface-model") argument=&RuntimeWallName;
+    if (argument) {
+      if (!argument->empty() || i+1>=argc || argv[i+1][0]=='\0') {
+        if (PIC::ThisThread==0) fprintf(stderr,"%s requires exactly one nonempty argument\n",option.c_str());
         CommandLineError=true;
       }
-      else RuntimeInputPath=argv[i];
+      else *argument=argv[++i];
     }
-    else if ((option=="-case")||(option=="--case")) {
-      if ((++i>=argc)||(RuntimeCaseName.empty()==false)) {
-        if (PIC::ThisThread==0) fprintf(stderr,"%s requires exactly one case name\n",option.c_str());
+    else if (option=="--list-cases" || option=="--list-walls" || option=="--check-input" || option=="--check-all") {
+      if (action!=InputAction::Run) {
+        if (PIC::ThisThread==0) fprintf(stderr,"choose one of --list-cases, --list-walls, --check-input or --check-all\n");
         CommandLineError=true;
       }
-      else RuntimeCaseName=argv[i];
+      else if (option=="--list-cases") action=InputAction::ListCases;
+      else if (option=="--list-walls") action=InputAction::ListWalls;
+      else if (option=="--check-input") action=InputAction::CheckInput;
+      else action=InputAction::CheckAll;
     }
     else if ((option=="-h")||(option=="--help")) HelpRequested=true;
     else {
@@ -400,8 +413,13 @@ int main(int argc,char **argv) {
     }
   }
 
-  if ((CommandLineError==false)&&(RuntimeInputPath.empty())&&(RuntimeCaseName.empty()==false)) {
-    if (PIC::ThisThread==0) fprintf(stderr,"-case requires -i FILE\n");
+  const bool selectionGiven=!RuntimeCaseName.empty() || !RuntimeWallName.empty();
+  if (RuntimeInputPath.empty() && (selectionGiven || action!=InputAction::Run)) {
+    if (PIC::ThisThread==0) fprintf(stderr,"input selection, listing and validation require -i FILE\n");
+    CommandLineError=true;
+  }
+  if (selectionGiven && (action==InputAction::ListCases || action==InputAction::ListWalls || action==InputAction::CheckAll)) {
+    if (PIC::ThisThread==0) fprintf(stderr,"listing and --check-all take the input file without -case or -wall\n");
     CommandLineError=true;
   }
 
@@ -418,6 +436,15 @@ int main(int argc,char **argv) {
     }
   }
 
+  // Keep all ranks on the same path before entering collective startup.
+  const int localMode=CommandLineError ? 0 : HelpRequested ? 1 : RuntimeInputPath.empty() ? 2 : 3;
+  int minMode,maxMode;
+  MPI_Allreduce(&localMode,&minMode,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Allreduce(&localMode,&maxMode,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if (minMode!=maxMode) {
+    if (PIC::ThisThread==0) fprintf(stderr,"incompatible Orbiter command lines across MPI ranks\n");
+    CommandLineError=true;
+  }
   if (CommandLineError||HelpRequested) {
     if (PIC::ThisThread==0) PrintUsage(argv[0]);
     MPI_Finalize();
@@ -437,18 +464,23 @@ int main(int argc,char **argv) {
 
   //the runtime input: it is read and checked before the surface and the mesh are read or built
   if (RuntimeInputPath.empty()==false) {
-    std::string error;
+    std::string error,output;
 
-    if (Orbiter::RuntimeInput::LoadAndApply(RuntimeInputPath,RuntimeCaseName,&error)==false) {
+    if (!Orbiter::RuntimeInput::Process(RuntimeInputPath,RuntimeCaseName,RuntimeWallName,action,&output,&error)) {
       if (PIC::ThisThread==0) fprintf(stderr,"invalid runtime input: %s\n",error.c_str());
       MPI_Finalize();
       return EXIT_FAILURE;
+    }
+    if (action!=InputAction::Run) {
+      if (PIC::ThisThread==0) printf("%s",output.c_str());
+      MPI_Finalize();
+      return EXIT_SUCCESS;
     }
 
     //run.seed (change 1a, OrbiterRuntimeInput.h): every MPI process restarts its generator with its own seed
     //1+((seed-1+rank) mod INT_MAX) before the surface and the mesh are read or built and before any particle is
     //injected. Without the key nothing is reseeded and the run is the one of the archived nightly references.
-    //(LoadAndApply refuses the key in the plate-scattering test and in the hybrid mode.)
+    //(The runtime reader refuses the key in the plate-scattering test and in the hybrid mode.)
     if (Orbiter::RuntimeInput::Seed>0) rnd_seed(Orbiter::RuntimeInput::RankSeed(PIC::ThisThread));
 
     if (PIC::ThisThread==0) {

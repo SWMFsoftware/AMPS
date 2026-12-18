@@ -7015,6 +7015,58 @@ Check=
 
 -------------------------------------------------------------------------------
 #>
+Name=test/GOCE-wall-selection@@(0+passion)
+Family=mesh-geometry
+Time=6
+
+Keys=-openmp=off -model-data-path=.
+
+Outs=dria-two-orbits-001 dria-two-orbits-050 folded-e05-two-orbits-001 folded-e05-two-orbits-050
+
+Compile=
+>>>@echo "test_GOCE-wall-selection_compile..." > test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
+>>>./Config.pl -application=goce-flight -spice-path=nospice -spice-kernels=nospice -amps-test=on $(TESTGOCE-wall-selectionKEYS)
+>>>rm -rf srcTemp
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps LINK_SWMF_SHARED_LIB=on)
+>>>@echo "test_GOCE-wall-selection_compile... done" >> test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
+
+Rundir=
+>>>@echo "test_GOCE-wall-selection_rundir..." >> test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
+>>>rm -rf $(TESTGOCE-wall-selectionDIR)
+>>>mkdir -p $(TESTGOCE-wall-selectionDIR)
+>>>cp amps input/test/goce-wall-selection.in $(TESTGOCE-wall-selectionDIR)
+>>>@set -e; for case in $(TESTGOCE-wall-selectionOUTFILES); do \
+>>>  d="$(TESTGOCE-wall-selectionDIR)/$$case"; mkdir -p "$$d"; cp input/goce-flight/goce.bdf "$$d"; \
+>>>done
+>>>@echo "test_GOCE-wall-selection_rundir... done" >> test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
+
+Run=
+>>>@echo "test_GOCE-wall-selection_run..." >> test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
+>>>@# The four-rank input checks the seed grid and then samples one force window per wall and epoch.
+>>>cd $(TESTGOCE-wall-selectionDIR) && ${MPIRUN} ./amps -i goce-wall-selection.in --check-all > check-all.log 2>&1
+>>>@set -e; for wall in dria folded-e05; do for epoch in two-orbits-001 two-orbits-050; do \
+>>>  (cd "$(TESTGOCE-wall-selectionDIR)/$$wall-$$epoch" && \
+>>>   ${MPIRUN} ../amps --surface-model "$$wall" -i ../goce-wall-selection.in -case "$$epoch" > amps.log 2>&1); \
+>>>done; done
+>>>@echo "test_GOCE-wall-selection_run... done" >> test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
+
+Check=
+>>>@# References are the archived schema 1 solver outputs for the same four-rank settings and first force window.
+>>>@set -e; diff="test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff"; \
+>>>  : > "$$diff"; { \
+>>>  d="$(TESTGOCE-wall-selectionDIR)"; refs="srcOrbiter/test/goce-wall-selection"; \
+>>>  awk '/^checked 4 case-wall selections with 16 distinct rank seeds$$/ { ++ok } END { exit(ok==1 ? 0 : 1) }' "$$d/check-all.log" || \
+>>>    { echo "GOCE wall selection preflight failed"; exit 1; }; \
+>>>  for case in $(TESTGOCE-wall-selectionOUTFILES); do \
+>>>    pt="$$d/$$case/PT"; \
+>>>    np=$$(find "$$pt" -maxdepth 1 -name 'thread=*.log' -type f | wc -l); \
+>>>    ${SCRIPTDIR}/DiffNum.pl "$$pt/plots/test_Orbiter_Drag_Coefficient.dat" "$$refs/$$case.dat.ref_np$$np"; \
+>>>  done; } >> "$$diff" 2>&1; \
+>>>  test ! -s "$$diff"
+<#
+
+-------------------------------------------------------------------------------
+#>
 Name=test/CG-BATSRUS-dust-coupling@@(0+) 
 Family=bats-coupling
 Time=2

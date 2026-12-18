@@ -55,12 +55,17 @@
 
 namespace Orbiter {
   namespace RuntimeInput {
-    //parse FILE, select the case, check it and install it (collective: every MPI process reads the file and the
-    //processes must agree on the resolved input); false and the reason on an error
-    bool LoadAndApply(const std::string &path,const std::string &caseName,std::string *error);
+    enum class Action { Run, ListCases, ListWalls, CheckInput, CheckAll };
+
+    // Every MPI process reads and resolves the request. Only Run installs the
+    // result. Lists and preflights return their output for rank zero to print.
+    bool Process(const std::string &path,const std::string &caseName,const std::string &wallName,
+        Action action,std::string *output,std::string *error);
 
     extern bool Loaded;
-    extern std::string LoadedPath,SelectedCase;
+    extern std::string LoadedPath,SelectedCase,SelectedWall;
+    // Schema 2 hashes cover the resolved tree and the selected names.
+    extern std::string ResolvedDigest;
 
     //run.iterations
     extern int nTotalIterations;
