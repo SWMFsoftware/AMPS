@@ -1372,3 +1372,124 @@ mkdir "$p/unit-run"
 /usr/bin/python3 -B srcOrbiter/tool/plot_partial_cll.py \
   "$p/unit-run/gas-surface-interaction.report" "$bench/lord-1995.json" "$p/figure"
 ```
+
+### D2 GOCE two-orbit folded partial CLL comparison
+
+**17 December 2026, solver revision `129238f93466c4ebe4b05e8d2a85a682d6a8fecb`.**
+D2 adds two prescribed angular-scattering settings to the four completed M3
+controls. Both use `cll_partial_folded`, translational energy accommodation
+0.76 for all seven neutral gases, and a 400 K wall. Eccentricities 0 and 0.5
+share the same speed law and different angular scattering. The coefficients
+are numerical controls without a GOCE coating assignment.
+
+The two schema 1 decks
+[`flight-two-orbits-50-folded-e0.in`](../input/goce-flight/flight-two-orbits-50-folded-e0.in)
+and [`flight-two-orbits-50-folded-e05.in`](../input/goce-flight/flight-two-orbits-50-folded-e05.in)
+retain the original 50 UTC epochs, attitude and inflow, geometry,
+and sampling schedule. Their common wall blocks and seeds are the only
+changes relative to the archived DRIA deck. Seed bases advance in
+groups of six from 2014000000. Together the runs use 600 distinct rank
+seeds, disjoint from the retained M2 and M3 schedules. The 50 states
+span 2013-10-28 21:02:20.192835 through 2013-10-29 00:00:00 UTC.
+
+The campaign starts after the gas–surface unit, flat-plate, both sphere,
+and GOCE epoch-042 regressions and a six-rank replay of M3 DRIA
+`two-orbits-025`. The replay checks the final force record and seven
+windows each of force and force components against the native M3 files,
+excluding only the runtime input path. The flight build uses GCC 9.4.0,
+Open MPI 4.0.3, OpenMP off and `-model-data-path=.`.
+[Build receipt](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/build.json)
+· [Campaign logs and status](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/).
+
+From the repository root run the D2 driver with the audited M3 archive
+available. Set `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1` and
+`MPLBACKEND=Agg`. The first invocation expects a fresh campaign directory.
+The receipt identifies the reproducible input decks and the flight
+executable. Each run uses six ranks and the launcher allows three
+simultaneous cases on separate physical cores.
+
+```bash
+d2=test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5
+driver=studies/spacecraft_drag/flight/goce_partial_cll_campaign.py
+/usr/bin/python3 -B "$driver" "$d2/campaign" prepare "$d2/build.json"
+/usr/bin/python3 -B "$driver" "$d2/campaign" replay
+/usr/bin/python3 -B "$driver" "$d2/campaign" run --jobs 3
+/usr/bin/python3 -B "$driver" "$d2/campaign" report "$d2/comparison"
+```
+
+The report requires a native audit of all 300 runs. It uses the same
+time-weighted arc statistics and Level 1b EGG projections as M3.
+The relative errors compare each of the two X pairs separately.
+Three numerical contrasts cover each folded law versus DRIA and
+eccentricity 0.5 versus 0. Their deceleration bands use the
+independent-hit approximation and a separate simultaneous correction
+for the 150 epoch contrasts and the three arc contrasts. EGG residuals
+retain instrument bias and non-drag acceleration. The existing arc
+continues to serve as a development comparison.
+
+The rebuilt linked unit test passed 641/641 checks and the generic parser
+passed 7/7. The 200-case M3 report was regenerated and all six comparison
+and summary files matched the originals byte for byte. The six-rank DRIA
+replay completed in 457.6 seconds and matched all 15 native force records.
+The first MPI session was interrupted during the GOCE nightly. The
+interrupted run is retained separately. All 40 flat-plate cases had
+completed with status 0 before the interruption. The resumed Table check
+produced an empty difference file.
+
+At 14:55 CST both eight-rank sphere regressions and the four-rank GOCE
+epoch-042 nightly passed with empty difference files. The sphere check
+retry used the system Python after the default environment reported a
+missing NumPy dependency. The detached campaign then started all three
+six-rank workers on disjoint physical cores. The two additional settings
+use the frozen M3 grid with the new folded-law deck parameters
+described above. The launcher records solver exits, audits native
+sampling windows, and publishes the report only after all 100 new
+cases pass. See [the live phase record](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/phase).
+
+#### D2 results
+
+**Completed 17 December 2026 at 20:31 CST.** All 100 new cases passed on
+six MPI ranks, with 700 force sampling windows. The campaign used 96.94
+rank-hours over 5 hours 36 minutes of elapsed time. Median job runtimes
+were 11.01 minutes for eccentricity 0 and 10.54 minutes for eccentricity
+0.5. The report reaudited the 200 M3 runs from native files and confirmed
+300 matched model–epoch rows, 150 planned numerical contrasts and 2,100
+species component rows. A separate readback reproduced the six arc means,
+both EGG residual series and their time-weighted RMSEs, and confirmed
+normal and tangential force closure across the seven species per run.
+
+At fixed speed accommodation and 400 K, increasing eccentricity from 0
+to 0.5 reduced mean along-track deceleration by 0.40467 µm/s² (3.03%).
+The conditional 95% simultaneous half-width for this difference is
+0.02527 µm/s². The drag area difference is −0.11843 m². The signed mean
+along-track force changed by +0.44710 mN from local tangential transfer
+and −0.04156 mN from local normal transfer. The point estimates show
+lower deceleration at all 50 epochs, and the simultaneous bands exclude
+zero at 48. These estimates use independent seeds and the
+independent-hit uncertainty model. The median relative per-run standard
+deviations for the two folded controls are 0.384% and 0.386%. Each run
+exceeded the 0.2% flight-comparison precision goal.
+
+| Wall law | Time-weighted mean deceleration, µm/s² | Mean drag area, m² | EGG X 1–4 RMSE, µm/s² | EGG X 3–6 RMSE, µm/s² |
+|---|---:|---:|---:|---:|
+| DRIA | 13.268 | 3.871 | 1.658 | 1.846 |
+| Diffuse | 11.953 | 3.489 | 2.461 | 2.840 |
+| Maxwell | 11.685 | 3.408 | 2.650 | 3.051 |
+| CLL | 11.206 | 3.266 | 3.042 | 3.469 |
+| Folded partial CLL, eccentricity 0 | 13.377 | 3.902 | 1.630 | 1.790 |
+| Folded partial CLL, eccentricity 0.5 | 12.972 | 3.783 | 1.781 | 2.034 |
+
+The zero-eccentricity case has the smallest descriptive RMSE against each
+EGG X pair on the inspected arc. Its RMSE is 1.69% and 3.03% below DRIA,
+respectively. EGG accelerometry retains instrument bias and non-drag
+terms. The folded-law coefficients are prescribed sensitivity settings.
+Independent flight evaluation still requires a corrected observable and
+a separate preregistered arc.
+
+[Deceleration and drag area](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/wall-comparison-time.pdf)
+· [Relative errors](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/wall-comparison-relative-error.pdf)
+· [Angular and force contrast](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/folded-angular-contrast.pdf)
+· [Arc models](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/arc-models.csv)
+· [EGG residual statistics](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/arc-egg-residuals.csv)
+· [Arc contrasts](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/arc-contrasts.csv)
+· [Species forces](../test_output/srcOrbiter/goce-gsi-d2-20261217-DxeUAnz5/comparison/species-force-components.csv).
