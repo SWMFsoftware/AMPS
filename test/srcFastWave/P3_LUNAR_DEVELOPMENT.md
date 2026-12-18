@@ -105,3 +105,67 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 /usr/bin/python3 -B test/srcFastWave/oracle/p3_lunar_campaign_score.py boundary "$campaign/boundary"
 /usr/bin/python3 -B test/srcFastWave/oracle/p3_lunar_campaign_score.py absorber "$campaign/absorber"
 ```
+
+## Bounded magnetic wake comparison
+
+Run the bounded full-orbit NORM fixture with four MPI ranks and one
+worker per rank on commit `3814d24`. Use the fixed 2:1 patch,
+16-cubed base, comoving current and Gauss relocation off. Set
+`reconstruction = level-local` with `boundary = prescribed`, and use
+`boundary = x-min` for the paired outlet case. Pair the 100 s runs
+at a timestep of 0.1 s. Check the true residual, both work defects,
+physical leaf coverage, marker weight, signed impacts and interior
+census. Compare velocities along the wind in the same physical outlet
+region and normalize wake density by the incident density. The
+box-doubling comparison holds the patch and cell widths fixed and runs
+the body-free original population through 2 s.
+
+For the population experiment, use seeds 8054–8057 at both eight and
+16 markers per fine cell per species. Reuse the archived seed 8054
+standard-population run. The fixture adapter writes a new header for
+a private build. It preserves the first cohort's launch and inlet keys,
+adds an independently sampled cohort, and halves represented weight
+to keep initial mass and mean inlet flux fixed. Its output must
+replace the wind fixture header in that **private source checkout**
+before configuration. Set `RequestedParticleBufferLength=1200000`
+for this build. The standard and denser builds use the same field
+and mover kernels.
+
+```sh
+tools=test/srcFastWave/oracle
+python3 -B "$tools/lunar_qualification_fine16.py" \
+  test/srcGCUniformOscillation/bounded_wind_comparison.h /tmp/wind-fine16.h
+```
+
+For a new campaign, copy the bounded magnetic decks from
+`input/test/ecsim-method` to the campaign directory. Put the revision
+in its `revision` file and both local executables in `bin`, named
+`amps` and `amps-fine16`. Launch each stream with a distinct set of
+four local cores. After the initial D queue finishes and the 16-marker
+smoke meets the linked limits, use `--population 16` for its second queue.
+
+```sh
+python3 -B "$tools/lunar_qualification_run.py" "$campaign" A "$cores_a"
+python3 -B "$tools/lunar_qualification_run.py" "$campaign" B "$cores_b"
+python3 -B "$tools/lunar_qualification_run.py" "$campaign" C "$cores_c"
+python3 -B "$tools/lunar_qualification_run.py" "$campaign" D "$cores_d"
+```
+
+Replay the archived evidence from the repository root. The supplied
+references are the native endpoint run with the combined magnetic
+options and the external solver's 100 s regional history. This
+comparison has no observational inputs.
+
+```sh
+campaign=test_output/gc_pic/lunar-qualification.RhVbtPxz
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B \
+  test/srcFastWave/oracle/lunar_qualification_score.py "$campaign" \
+  --native-reference test_output/gc_pic/bounded-magnetic.YapvSGaq/native-wind1000 \
+  --external-summary test_output/gc_pic/lunar-wake-attribution.HfdSRLa6/analysis/external.json \
+  | cmp - "$campaign/results.json"
+```
+
+The [campaign contract](../../test_output/gc_pic/lunar-qualification.RhVbtPxz/CONTRACT.md)
+lists the four streams and their criteria. The evidence preserves the
+private [build command](../../test_output/gc_pic/lunar-qualification.RhVbtPxz/build-fine16.sh),
+per-case input and runtime records, and the [final scores](../../test_output/gc_pic/lunar-qualification.RhVbtPxz/results.json).

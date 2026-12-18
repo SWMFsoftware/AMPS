@@ -1,5 +1,35 @@
 # Fast-wave optimization implementation and evidence
 
+## Bounded lunar wind comparison, 2026-12-17
+
+All 14 linked cases passed, covering 12,040 steps. The largest
+relative field residual was 4.50e-11 against the 1e-10 limit. The
+largest absolute work defect was 1.14e-16 against the 2e-11 limit.
+The cases use comoving current, Gauss relocation off, a fixed 2:1
+patch, and reduced light speed and mass ratio.
+
+| Check | Result |
+|---|---|
+| 100 s endpoint sphere | Outlet ion speeds were 266.88 km/s with constrained native and 266.56 km/s with composite nodal. The archived external solver gave 266.04 km/s. |
+| 100 s composite empty control | Outlet ions retained 299.24 km/s. Subtracting the empty-domain vector field from the sphere field cell by cell gave 4.00 nT RMS in the wake region. |
+| 100 s trajectory absorption | The native and nodal outlet ion speeds were 272.55 and 272.65 km/s. Both runs closed the signed collection ledger and had zero interior markers at the scored endpoints. Relative to endpoint absorption, they collected about 6.6% fewer markers and wake magnetic RMS fell by 24–26%. |
+| Boundary sensitivity | Outlet-only prescription gave 265.49 km/s at 100 s against 266.88 km/s for all faces. At 2 s, doubling the body-free domain at fixed patch size changed wake magnetic RMS by 0.0020 nT. |
+| Particle population | Four paired seeds at 8 and 16 markers per fine cell per species gave mean wake ion densities of 4.66% and 3.22% of upstream. The paired change was −1.43 ± 2.82 percentage points at 95%, with an exploratory paired t interval. The respective density ranges were 3.0–6.8% and 2.3–4.2%. |
+
+The pinned-wall surrogate measured about 100% reflection in its small
+box and 0.034% or less in the doubled box during the declared window.
+The delayed return and the 2 s linked comparison leave long-duration
+boundary sensitivity open. The 16-marker smoke verified twice the
+launch count, the same represented mass and identical initial fields.
+Both solvers agree closely on outlet speed. The wake density varies
+across seeds, and the trajectory arm has no matched external
+first-contact reference. Retained charge is diagnostic. These
+numerical checks use no observations.
+
+[Campaign and replay commands](P3_LUNAR_DEVELOPMENT.md#bounded-magnetic-wake-comparison) ·
+[Contract and evidence](../../test_output/gc_pic/lunar-qualification.RhVbtPxz/CONTRACT.md) ·
+[Final scores](../../test_output/gc_pic/lunar-qualification.RhVbtPxz/results.json)
+
 ## Bounded magnetic sampling on fixed AMR, 2026-12-17
 
 The isolated outlet test identified the wall magnetic sample as the
@@ -19,9 +49,9 @@ counts do not establish a solver speedup. The combined case had only
 Both bounded solvers completed the paired 10 s tests. With both options
 enabled they agreed on every cell's particle counts and differed by at
 most 3.96e-14 in normalized field components. The two-rank regression
-passed all 20 checks and the four-rank campaign passed 32 cases. Only
-constrained native ran the integrated options to 100 s. Long-duration
-composite results and observational validation remain open.
+passed all 20 checks and the four-rank campaign passed 32 cases. In
+that campaign constrained native ran the integrated options to 100 s.
+The follow-up above extends the 100 s check to composite nodal.
 [Settings](../../src/pic/ecsim/SETTINGS.md#bounded-magnetic-sampling) ·
 [Isolated comparisons](../../test_output/gc_pic/lunar-wake-attribution.HfdSRLa6/REPORT.md) ·
 [Integrated tests](../../test_output/gc_pic/bounded-magnetic.YapvSGaq/REPORT.md)
