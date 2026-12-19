@@ -582,6 +582,20 @@ tagged BDF to distinguish multiple materials. The force record includes
 the selected IDs, triangle counts and physical settings.
 [Material input, tagging and verification](../srcOrbiter/MATERIAL_BOUNDARIES.md).
 
+#### Facet force sampling
+
+Set `facet_forces = true` in the `run` block to write the force and hit
+history of each native triangle and gas species. In schema 2 this setting
+belongs to the common `run` block. It requires the normal Orbiter drag
+sampler with `CalculateDragCoefficient=on`. The default is `false`.
+
+Rank zero writes `facet-geometry.csv` and `facet-forces.csv` alongside
+`force-history.jsonl`. The geometry lists native facet indices, file IDs,
+attributes, triangle vertices, areas and outward normals. Each force row
+records the geometry digest and the same output number and sample length
+as the corresponding body force record.
+[Fields, units and verification](../srcOrbiter/FACET_FORCES.md).
+
 ### 2.3 General selection rules
 
 ```bash

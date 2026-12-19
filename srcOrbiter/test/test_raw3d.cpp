@@ -6,9 +6,11 @@
 #include <cstdlib>
 #include <iostream>
 #include <random>
+#include <string_view>
 
 namespace {
 using Surface::Raw3D::Parameters;
+using Surface::Raw3D::PanteraThermalization;
 using Surface::Raw3D::Status;
 using Surface::Raw3D::Vector;
 
@@ -175,6 +177,229 @@ void CheckSmoothLimit(Random& rng) {
   normal_energy.Check(1.0, "smooth-wall conditional normal energy after escape");
 }
 
+void CheckSmoothCollisionBudget(Random& rng) {
+  // In the flat, fully accommodated limit, each new microscopic collision
+  // has the same escape probability regardless of the incoming normal
+  // speed. The probability of remaining in the well after a finite budget
+  // therefore follows the survival function of a geometric random variable.
+  // The normal energy of an escape is independent of its collision count.
+  constexpr double DepthInThermalUnits = 4.0;
+  constexpr std::size_t Cap = 64;
+  constexpr int Incidents = 200000;
+  const double kT_kj_mol = Surface::Raw3D::Boltzmann * WallT *
+      Surface::Raw3D::Avogadro / 1000.0;
+  const Parameters p = Make(0.0, 1.0, 1.0, DepthInThermalUnits * kT_kj_mol);
+  const Vector incident = {300.0, -120.0, -850.0};
+  const double escape_probability = std::exp(-DepthInThermalUnits);
+  const auto survival = [escape_probability](std::size_t n) {
+    return std::exp(n * std::log1p(-escape_probability));
+  };
+  Moments survives_eight, survives_thirty_two, survives_cap, early_energy, late_energy;
+  for (int i = 0; i < Incidents; ++i) {
+    const auto result = Surface::Raw3D::ScatterInMaterialFrame(
+        incident, p, OxygenMass, WallT, Cap, rng);
+    const bool escaped = result.status == Status::Escaped;
+    Require(escaped || result.status == Status::CollisionLimit, "smooth-well history status");
+    if (escaped) {
+      Require(result.collisions == result.well_reflections + 1,
+          "each unsuccessful smooth-wall collision returns once");
+      Require(result.velocity[0] == incident[0] && result.velocity[1] == incident[1],
+          "well visits conserve flat-wall tangential momentum");
+      const double energy = result.velocity[2] * result.velocity[2] / (2.0 * ThermalVariance);
+      (result.collisions <= 32 ? early_energy : late_energy).Add(energy);
+    } else {
+      Require(result.collisions == Cap && result.well_reflections == Cap &&
+          result.velocity == Vector{}, "censored history carries no outgoing velocity");
+    }
+    survives_eight.Add(!escaped || result.collisions > 8);
+    survives_thirty_two.Add(!escaped || result.collisions > 32);
+    survives_cap.Add(!escaped);
+  }
+  survives_eight.Check(survival(8), "geometric escape survival at 8 collisions");
+  survives_thirty_two.Check(survival(32), "geometric escape survival at 32 collisions");
+  survives_cap.Check(survival(Cap), "geometric escape survival at collision cap");
+  early_energy.Check(1.0, "early escape conditional normal energy");
+  late_energy.Check(1.0, "late escape conditional normal energy");
+  std::cout << "PASS smooth-well geometric survival and early/late energy at " << Incidents
+            << " incidents, p_escape=" << escape_probability
+            << ", unresolved at cap=" << survives_cap.sum / Incidents
+            << ", analytic=" << survival(Cap) << '\n';
+}
+
+void CheckPanteraThermalization(Random& rng) {
+  const PanteraThermalization policy;
+  constexpr double DepthInThermalUnits = 4.0;
+  const double kT_kj_mol = Surface::Raw3D::Boltzmann * WallT *
+      Surface::Raw3D::Avogadro / 1000.0;
+  const Parameters p = Make(0.0, 1.0, 1.0, DepthInThermalUnits * kT_kj_mol);
+  const Vector incident = {300.0, -120.0, -850.0};
+  const double sigma = std::sqrt(ThermalVariance);
+
+  // Every flat-wall collision uses four uniforms and reaches the well
+  // boundary. Force the first 20 collisions below the well depth, then
+  // make the 21st capable of escaping. The closure must still take effect
+  // at collision 21, before the ordinary escape velocity is installed.
+  std::size_t draws = 0;
+  const auto scripted_uniform = [&draws, &policy]() {
+    const std::size_t draw = draws++;
+    if (draw / 4 > policy.collision_threshold || draw % 2 == 1) return 0.5;
+    return std::exp(draw / 4 == policy.collision_threshold ? -3.0 : -1.0);
+  };
+  using Surface::Raw3D::ScatterInMaterialFrame;
+  const auto limit = ScatterInMaterialFrame(incident, p, OxygenMass, WallT,
+      policy.collision_threshold, scripted_uniform, policy);
+  Require(limit.status == Status::CollisionLimit && !limit.thermalized &&
+      limit.collisions == policy.collision_threshold, "PANTERA threshold is strict");
+  draws = 0;
+  const auto natural = ScatterInMaterialFrame(incident, p, OxygenMass, WallT,
+      policy.collision_threshold + 1, scripted_uniform);
+  Require(natural.status == Status::Escaped && !natural.thermalized &&
+      natural.velocity[0] == incident[0] && natural.velocity[1] == incident[1],
+      "default retains the natural escape");
+  draws = 0;
+  const auto diffuse = ScatterInMaterialFrame(incident, p, OxygenMass, WallT,
+      policy.collision_threshold + 1, scripted_uniform, policy);
+  Require(diffuse.status == Status::Escaped && diffuse.thermalized &&
+      diffuse.collisions == policy.collision_threshold + 1 &&
+      diffuse.well_reflections == policy.collision_threshold,
+      "PANTERA closure takes precedence over potential-step escape");
+  const double diffuse_speed = sigma * std::sqrt(2.0 * std::log(2.0));
+  // All five uniforms for the replacement velocity are one half.
+  Within(diffuse.velocity[0], -diffuse_speed, 1e-11, "diffuse wall-frame x");
+  Within(diffuse.velocity[1], -diffuse_speed, 1e-11, "diffuse wall-frame y");
+  Within(diffuse.velocity[2], diffuse_speed, 1e-11, "diffuse wall-frame outward speed");
+
+  // A rough facet can send an ascending molecule into a sequence of
+  // microscopic contacts. With the same draws the two-impact budget must
+  // censor a path that is still ascending at impact two, even with a
+  // threshold of one. Continuing that path should eventually replace its
+  // velocity when the upward sequence ends.
+  const Parameters rough = Make(1.1, 1.1, 0.82, 35.0);
+  const Vector grazing = {7000.0, 300.0, -1800.0};
+  bool exercised_upward_sequence = false;
+  for (int i = 0; i < 2000 && !exercised_upward_sequence; ++i) {
+    Random capped_rng = rng;
+    const auto full = ScatterInMaterialFrame(grazing, rough, OxygenMass, WallT, 10000, rng,
+        PanteraThermalization{1});
+    if (full.thermalized && full.collisions > 2) {
+      const auto capped = ScatterInMaterialFrame(grazing, rough, OxygenMass, WallT, 2, capped_rng,
+          PanteraThermalization{1});
+      Require(capped.status == Status::CollisionLimit && !capped.thermalized &&
+          capped.collisions == 2, "upward recollisions defer thermalization");
+      exercised_upward_sequence = true;
+    }
+  }
+  Require(exercised_upward_sequence, "PANTERA test samples an upward recollision sequence");
+
+  constexpr int Incidents = 100000;
+  Moments fraction, x, y, x2, y2, z2;
+  for (int i = 0; i < Incidents; ++i) {
+    const auto r = ScatterInMaterialFrame(incident, p, OxygenMass, WallT, 64, rng, policy);
+    Require(r.status == Status::Escaped && r.velocity[2] > 0.0,
+        "PANTERA smooth-well outgoing support");
+    fraction.Add(r.thermalized);
+    if (r.thermalized) {
+      Require(r.collisions == policy.collision_threshold + 1,
+          "one impact per smooth-well sequence");
+      const double vx = r.velocity[0] / sigma;
+      const double vy = r.velocity[1] / sigma;
+      const double vz = r.velocity[2] / sigma;
+      x.Add(vx);
+      y.Add(vy);
+      x2.Add(vx * vx);
+      y2.Add(vy * vy);
+      z2.Add(vz * vz);
+    }
+  }
+  const double expected = std::pow(-std::expm1(-DepthInThermalUnits), policy.collision_threshold);
+  fraction.Check(expected, "PANTERA geometric intervention fraction");
+  x.Check(0.0, "diffuse thermalization x mean");
+  y.Check(0.0, "diffuse thermalization y mean");
+  x2.Check(1.0, "diffuse thermalization x thermal moment");
+  y2.Check(1.0, "diffuse thermalization y thermal moment");
+  z2.Check(2.0, "diffuse thermalization normal thermal moment");
+  std::cout << "PASS PANTERA threshold, support and thermal moments at " << Incidents
+            << " incidents, re-emitted fraction=" << fraction.sum / Incidents
+            << ", analytic=" << expected << '\n';
+}
+
+bool ReportMoment(const char* name, const Moments& moments, double expected) {
+  const double mean = moments.sum / moments.count;
+  const double variance = std::max(0.0,
+      (moments.squares - moments.sum * mean) / (moments.count - 1));
+  const double standard_error = std::sqrt(variance / moments.count);
+  const bool passes = std::abs(mean - expected) <= 6.0 * standard_error + 2e-6;
+  std::cout << (passes ? "PASS " : "FAIL ") << name << " observed=" << mean
+            << " expected=" << expected << " standard_error=" << standard_error << '\n';
+  return passes;
+}
+
+bool AuditThermalizationReciprocity(std::optional<PanteraThermalization> policy) {
+  // On a smooth wall the incident and reflected equilibrium flux normal
+  // energies have unit-exponential laws in kT units. Detailed balance
+  // equates each pair of time-reversed event probabilities, here defined
+  // by the two normal energy bins with all tangential states integrated.
+  // The signed indicator gives the joint sampling variance directly.
+  constexpr double LowBoundary = 0.5;
+  constexpr double HighBoundary = 1.5;
+  constexpr int Incidents = 200000;
+  constexpr double DepthInThermalUnits = 4.0;
+  const double low_probability = -std::expm1(-LowBoundary);
+  const double high_probability = std::exp(-HighBoundary);
+  const double kT_kj_mol = Surface::Raw3D::Boltzmann * WallT *
+      Surface::Raw3D::Avogadro / 1000.0;
+  const Parameters p = Make(0.0, 1.0, 0.15, DepthInThermalUnits * kT_kj_mol);
+  const double sigma = std::sqrt(ThermalVariance);
+  Random rng;
+  Moments output_low, output_high, output_mean, forward_minus_reverse;
+  Moments closure_low, closure_high;
+  int forward = 0;
+  int reverse = 0;
+  for (int i = 0; i < Incidents; ++i) {
+    const double tangent_speed = sigma * std::sqrt(-2.0 * std::log(rng()));
+    const double azimuth = 2.0 * Surface::Raw3D::PiValue * rng();
+    const double normal_energy_in = -std::log(rng());
+    const Vector incident = {tangent_speed * std::cos(azimuth),
+        tangent_speed * std::sin(azimuth), -sigma * std::sqrt(2.0 * normal_energy_in)};
+    const auto r = Surface::Raw3D::ScatterInMaterialFrame(
+        incident, p, OxygenMass, WallT, 65536, rng, policy);
+    Require(r.status == Status::Escaped && r.velocity[2] > 0.0,
+        "all reciprocity audit paths have outward velocities");
+    const double normal_energy_out = r.velocity[2] * r.velocity[2] / (2.0 * ThermalVariance);
+    const bool in_low = normal_energy_in < LowBoundary;
+    const bool in_high = normal_energy_in > HighBoundary;
+    const bool out_low = normal_energy_out < LowBoundary;
+    const bool out_high = normal_energy_out > HighBoundary;
+    forward += in_low && out_high;
+    reverse += in_high && out_low;
+    forward_minus_reverse.Add(static_cast<int>(in_low && out_high) -
+        static_cast<int>(in_high && out_low));
+    output_low.Add(out_low);
+    output_high.Add(out_high);
+    output_mean.Add(normal_energy_out);
+    if (in_low) closure_low.Add(r.thermalized);
+    if (in_high) closure_high.Add(r.thermalized);
+  }
+  std::cout << (policy ? "PANTERA" : "Explicit chain") << " equilibrium audit at " << Incidents
+            << " incidents, forward=" << forward << ", reverse=" << reverse << '\n';
+  const double low_thermalized = closure_low.sum / closure_low.count;
+  const double high_thermalized = closure_high.sum / closure_high.count;
+  std::cout << "Closure fraction given low/high incident energy=" << low_thermalized
+            << '/' << high_thermalized << '\n';
+  // Natural exits within the count limit preserve path length under
+  // reversal. The replacement contribution to the imbalance is the
+  // product of the bin probabilities times the two closure probabilities'
+  // difference. This predicts the sign and size of the bias independently
+  // of the sampled replacement velocities.
+  std::cout << "Imbalance predicted from incident-state closure fractions="
+            << low_probability * high_probability * (low_thermalized - high_thermalized) << '\n';
+  const bool pass_low = ReportMoment("outgoing low-energy bin", output_low, low_probability);
+  const bool pass_high = ReportMoment("outgoing high-energy bin", output_high, high_probability);
+  const bool pass_energy = ReportMoment("outgoing mean normal energy", output_mean, 1.0);
+  const bool pass_reciprocity = ReportMoment("forward minus reverse", forward_minus_reverse, 0.0);
+  return pass_low && pass_high && pass_energy && pass_reciprocity;
+}
+
 void CheckEquilibrium(Random& rng, const Parameters& p, bool elastic) {
   Moments x, y, z_square, x_square, y_square, polar, speed_square;
   std::size_t multiple = 0;
@@ -240,7 +465,13 @@ void CheckRotation(Random& rng) {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--audit-pantera-reciprocity") {
+    const bool reference = AuditThermalizationReciprocity(std::nullopt);
+    const bool experiment = AuditThermalizationReciprocity(PanteraThermalization{});
+    return reference && experiment ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  Require(argc == 1, "usage: test_raw3d [--audit-pantera-reciprocity]");
   Random rng;
   Parameters invalid;
   Require(!Surface::Raw3D::MakeParameters(0.8, 0.0, 0.2, 45.0, invalid), "reject empty anisotropy");
@@ -256,5 +487,7 @@ int main() {
   CheckEquilibrium(rng, p, true);
   CheckEquilibrium(rng, Make(0.6, 1.2, 0.82, 5.0), false);
   CheckRotation(rng);
+  CheckSmoothCollisionBudget(rng);
+  CheckPanteraThermalization(rng);
   std::cout << "PASS 3D-RAW slope, projected flux, potential step, equilibrium and material rotation checks\n";
 }

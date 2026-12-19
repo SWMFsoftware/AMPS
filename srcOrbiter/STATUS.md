@@ -733,6 +733,36 @@ The compile target uses AMPS's `LINK_SWMF_SHARED_LIB=on` option so the MPI Fortr
 
 **2026-12-15.** The nightly runner moved the Fortran-linked executable and case inputs to a separate workspace. The generated run and check targets exited successfully. All 12 checks passed, the result file was empty, and the nightly result collector classified the test as PASS. Relative-flow drag was 15.929084 mN against 15.884888 mN in the archived run. The 0.04420 mN difference met the 0.3387 mN regression limit. [Check log](../test_output/srcOrbiter/goce-nightly-fortran-run-rsEupzoA/run_test_GOCE-flight-epoch-042/check.log) · [Force record](../test_output/srcOrbiter/goce-nightly-fortran-run-rsEupzoA/run_test_GOCE-flight-epoch-042/epoch-042/PT/plots/force.json)
 
+**2026-12-18.** The overnight GNU runner on `passion` built AMPS
+`129238f` and completed the eight-rank solver run. Its `Check` step
+failed because the runner had fetched SWMF_data `8adf192` at 20:01 CST
+on 17 December. That revision lacks `PT/AMPS/data/output/test_GOCE/`.
+The reference commit `dec9a4f` was pushed at 20:41 CST and adds four
+reference files at each supported rank count. The collector reported
+“output not produced” for the first missing reference path. The
+solver produced all four calculated files, with 289,478 surface hits
+and Cd 3.334541381 in the final 1,000-iteration sample.
+
+All four archived outputs match the committed eight-rank references
+byte for byte after decompressing the surface reference. An isolated
+replay of the nightly `Check` target reproduced the missing-reference
+failure against the older data. It wrote an empty difference file
+when given the `dec9a4f` references. The overnight result and its
+checkouts were preserved. The nightly bootstrap refreshes its
+SWMF_data checkout at the start of each run.
+[Bootstrap log](../test_output/srcOrbiter/goce-epoch-042-nightly-audit-20261218-pRBcTUto/nightly-bootstrap.log)
+· [Archived result](../test_output/srcOrbiter/goce-epoch-042-nightly-audit-20261218-pRBcTUto/nightly-original.json)
+· [Replayed check](../test_output/srcOrbiter/goce-epoch-042-nightly-audit-20261218-pRBcTUto/present-refs/check.log).
+
+A full local run of `cf3546d` with `MPIRUN="mpirun -np 8"` passed at
+14:38 CST using the `dec9a4f` references and the same `flight.in` and
+`goce.bdf` bytes. The replay used the GCC 9.4 and Open MPI 4.0.3 build
+from the attribute regression below, with OpenMP disabled. All four
+checked files and all seven native force and component samples were
+byte-identical to the overnight outputs. The final relative-flow drag
+was 15.981749886 mN. [Local check](../test_output/srcOrbiter/goce-epoch-042-nightly-audit-20261218-pRBcTUto/current/check.log)
+· [Exact file comparison](../test_output/srcOrbiter/goce-epoch-042-nightly-audit-20261218-pRBcTUto/current/exact-comparison.log).
+
 ### GOCE 50-epoch comparison
 
 **2026-12-16.** The 28–29 October 2013 comparison uses the midpoints of 50 equal 3,456-second UTC bins, from 28 October 00:28:48 to 29 October 23:31:12 UTC. The ESA measurements, orbit, attitude, and NRLMSIS 2.1 inflow were evaluated at the new times. All 50 cases matched their per-epoch inputs after mapping to the shared NRLMSIS species names. All 33 contributing EGG granules had zero product-error, gap and processing flags. The single deck selects cases `epoch50-001` through `epoch50-050` with `-case`. Rank seeds are distinct across all 300 rank initializations and from the original campaign. [Combined input](../input/goce-flight/flight-50.in) · [Epoch table](../input/goce-flight/epochs-50.csv) · [Preflight results](../test_output/srcOrbiter/goce-50-epochs-20261216/input-preflight.json) · [Input audit](../test_output/srcOrbiter/goce-50-epochs-20261216/input-audit.json)
@@ -1958,3 +1988,206 @@ The shared grammar passed 7/7 tests and Orbiter Python passed 18/18.
 · [Local linked results](../test_output/srcOrbiter/goce-attribute-binding-20261218-9I8sI1jO/cases/verification.json)
 · [Archived comparison](../test_output/srcOrbiter/goce-attribute-binding-20261218-9I8sI1jO/archive-check.json)
 · [Tagged example](../test_output/srcOrbiter/goce-attribute-binding-20261218-9I8sI1jO/cases/mixed/goce.bdf).
+
+### Phase 3 facet diagnostics, advanced scattering and neutral winds
+
+Started on 18 December 2026 from `cf3546d`. The three streams can be
+verified independently before any flight comparison.
+
+| Stream | Implementation and verification scope |
+|---|---|
+| Facet diagnostics | Use the native facet and species at each wall hit. Check signed force, normal and tangential transfer, energy and counts against the existing native sums. Compare identical runs with the diagnostics enabled and omitted. |
+| Advanced scattering | Check the documented 3D-RAW square-well and recollision behavior with explicit unresolved histories. Reproduce the published diffuse–CLL beam formulation and test the interpretation of ambiguous terms and the equilibrium limit. |
+| Neutral winds | Reuse the archived GOCE states and reproducible NRL HWM14 build. Verify UTC and Earth-fixed to mesh-frame transforms. Measure sensitivity at the two established reference epochs with an explicit altitude convention. |
+
+**Facet diagnostics.** The opt-in `run.facet_forces` setting captures
+the native contact force and gas translational power on each triangle for
+each incident species. The output uses the original geometry and
+material IDs and the same force sampling windows as the body history.
+The 300-face GOCE test passed four three-rank linked runs and two
+expected input rejections. The enabled DRIA and numerical DRIA/CLL
+material controls recorded 52,147 and 51,700 final-window contacts.
+The maximum Cartesian component closure errors across the four windows
+were 1.31 × 10⁻¹⁷ N and 1.13 × 10⁻¹⁷ N, respectively. The two omitted
+controls reproduced the Phase 2 physical force histories. Their enabled
+counterparts reproduced the same histories with the diagnostic input
+digest reflected in the metadata.
+[Implementation, outputs and reproduction](FACET_FORCES.md)
+· [Linked verification](../test_output/srcOrbiter/goce-phase3-facets-D5W4Q3Il/runs/verification.json).
+
+An OpenMP build with three MPI ranks and two threads per rank passed
+the same facet geometry and accounting checks over four windows. Its
+final sample recorded 51,693 contacts, and the maximum force component
+closure error was 3.04 × 10⁻¹⁸ N.
+[Hybrid verification](../test_output/srcOrbiter/goce-phase3-facets-D5W4Q3Il/hybrid/run/verification.json).
+
+The uniform DRIA case gives a signed drag sum of 7.7982 mN. The
+0–30° nominal incidence bin accounts for 54.6% and its contribution
+is predominantly normal force. The 60–120° bins are predominantly
+tangential. The angles use the bulk upstream velocity and each facet's
+outward normal. They describe the geometry in that flow, with first
+and later contacts combined.
+[Uniform map](../test_output/srcOrbiter/goce-phase3-review-20261218-7ZQXaDne/uniform-dria/facet-drag-map.png)
+· [Uniform incidence chart](../test_output/srcOrbiter/goce-phase3-review-20261218-7ZQXaDne/uniform-dria/facet-drag-incidence.png)
+· [Mixed map](../test_output/srcOrbiter/goce-phase3-review-20261218-7ZQXaDne/mixed-dria-cll/facet-drag-map.png)
+· [Mixed incidence chart](../test_output/srcOrbiter/goce-phase3-review-20261218-7ZQXaDne/mixed-dria-cll/facet-drag-incidence.png).
+
+**Advanced scattering.** At full normal accommodation the smooth 3D-RAW
+square well reproduced the geometric escape law and the conditional
+outer normal-energy moment in a 200,000-incident test. The optimized and
+UBSan builds passed. For the published O-beam fits, all six 10,000-event
+budget audits had zero invalid or sampling-failure histories. Between
+22 and 945 histories per case remained unresolved at 65,536 collisions.
+These fractions measure censoring at a computational budget. Laboratory
+comparison requires the original long-history treatment, specimen
+orientation and numerical reference outputs. Parodi's dissertation
+documents a diffuse re-emission closure after a prescribed number of
+trapping returns for the Liang precursor. The public PANTERA code
+check below identifies its numerical threshold.
+
+The diffuse–CLL audit ran 500,000 draws per formulation and passed 32
+comparisons with independent Rice and Gaussian moments and numerical
+quadrature. The manuscript identifies Table 2 as the beam algorithm.
+Its high-energy fraction was 20.985% ± 0.058 percentage points
+compared with approximately 18% in the manuscript. Following the signed
+normal term in Eq. 33a gave 23.001% inward draws. Applying the
+beam-fit coefficients at wall equilibrium gave 28.533–30.576 times the
+equilibrium tangential energy, depending on phase convention. The
+beam transcriptions remain offline.
+[Models, sources and reproduction](GOCE_PHASE3_SCATTERING.md).
+
+The user-supplied `~/Archive21.zip` passed integrity checks. It contains
+Jorge's journal article and the manuscript and journal versions of Appar
+and Poovathingal. The version of record retains the diffuse–CLL
+disagreement between Table 2 and the appendix, where the equation is
+renumbered (A.21a). Jorge's version confirms how Figure 14 estimates the
+trapped fraction from angular flux. The 3D-RAW numerical termination
+rule remains open. The diffuse–CLL data availability statement offers
+the data on request.
+[Archive cross-check](GOCE_PHASE3_SCATTERING.md#published-version-check-from-archive21).
+
+`~/Archive22.zip` passed integrity checks and contains Parodi's 2025
+dissertation. It led to the public PANTERA kernel, which switches to
+fully diffuse re-emission at the wall temperature when the sum of
+microscopic upward and downward collisions exceeds 20. It checks
+after the inner upward-collision loop. The repository history shows
+the same threshold in the initial August 2024 kernel. The current
+wall callback constructs axes from each incident velocity, and the
+required lookup tables were absent from the public branches and tags
+checked. The use of this closure for Jorge's published FEP and Alodine
+results remains unresolved.
+[Thesis and source audit](GOCE_PHASE3_SCATTERING.md#archive22-and-the-public-pantera-implementation).
+
+**Wind frame audit.** An independent check reconstructed the archived
+Earth-fixed positions from WGS84 geodetic coordinates and constructed the
+local north and east basis from the ellipsoid gradient. Across the 100
+height/epoch combinations, reconstructed mesh-frame relative flow agreed
+within 1.861 × 10⁻¹² m/s. The ellipsoidal and EGM96-geopotential variants
+changed the wind vector by a median of 6.452 m/s and up to 13.288 m/s.
+The native NRL altitude datum remains unspecified. These are atmospheric
+input sensitivities calculated before the AMPS runs.
+[Independent readback](../test_output/srcOrbiter/goce-phase3-review-20261218-7ZQXaDne/wind-frame-audit.json).
+
+**Wind force sensitivity.** HWM14 reproduced all 740 NRL reference
+values. Both six-rank GOCE runs completed. Each used the archived M3
+DRIA executable and changed the bulk wind at fixed density, composition,
+temperature, and mesh. The solver runs used the declared WGS84
+ellipsoidal height. The second height convention was evaluated for the
+wind track. The table gives HWM14 minus corotation in the final
+1,000-iteration samples.
+
+| Two-orbit case | Wind-case contacts | Drag area change, m² | Along-track deceleration change, µm/s² |
+|---|---:|---:|---:|
+| `two-orbits-013` | 286,826 | −0.06362 ± 0.02181 | −0.08735 ± 0.06337 |
+| `two-orbits-038` | 286,507 | −0.09132 ± 0.02214 | −0.21022 ± 0.06259 |
+
+The uncertainties are one standard deviation conditional on independent
+impacts and independent seeds. They exclude HWM14 and other input
+uncertainties. An independent projection of native forces and covariance
+reproduced each contrast within 1.7 × 10⁻¹⁵ in the reported units. These
+are two model sensitivity controls at previously established epochs.
+[Wind inputs and commands](GOCE_HWM14_WINDS.md)
+· [Matched force results](../test_output/srcOrbiter/goce-hwm14-phase3-20261218-XnROQuuu/run/comparison.csv)
+· [Independent force readback](../test_output/srcOrbiter/goce-phase3-review-20261218-7ZQXaDne/wind-force-audit.json).
+
+Orbiter's Python suite passed all 22 tests and the shared input grammar
+passed all seven. The independent projection raster checks passed.
+
+#### Phase 3 follow-up, 18 December 2026
+
+Three streams started from `cf3546d` with the facet and wind diagnostics
+in the worktree. The roughness stream tests the PANTERA collision-count
+closure with AMPS's specimen-fixed 3D-RAW frame. The diffuse–CLL stream
+compares the four existing beam interpretations with the plotted
+curves from the journal version of Figure 8. The wind stream runs the
+EGM96/USSA76 height branch at the two established DRIA anchors.
+
+The shared input grammar passed 7/7 tests and the initial Orbiter
+Python suite passed 22/22. The isolated regression tree records the
+executable inputs and solver build under the same GOCE configuration
+used by the nightly test.
+[Initial checks and build](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/).
+
+**3D-RAW.** The experimental sampler tests the PANTERA rule at the end
+of an upward collision sequence, using AMPS's specimen-fixed frame.
+Optimized and UBSan unit tests passed. At the cutoff of 20, the smooth
+wall at $W/k_BT_w=4$ and normal accommodation 0.15 returned mean outgoing
+normal energy $1.1288\pm0.0024\,k_BT_w$ and a low-to-high minus
+high-to-low transition probability of $0.02918\pm0.00070$. A wall in
+equilibrium requires 1 and 0, respectively. Independent quadrature of
+the in-well trajectory predicted 1.12281 and 0.029082. The explicit
+chain passed the equilibrium gate. Thirty-two beam jobs totaling
+320,000 histories completed with zero sampling errors. At cutoff 20,
+diffuse replacement occurred for 0.20–6.15% of FEP and 11.55–16.17% of
+Alodine histories across the published fits and two prescribed azimuths.
+The cutoff remains an offline sensitivity option. A validated benchmark
+comparison still requires the original treatment, specimen orientations
+and numerical angular and energy data.
+[Rule, tests and beam plots](GOCE_RAW3D_THERMALIZATION.md)
+· [Independent quadrature](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/smooth-well-audit.json).
+
+**Diffuse–CLL.** Figure 8's peak-normalized normal and transverse
+marginals favor a folded normal component with independent transverse
+phases. The raster error intervals distinguish these choices from
+the other audited forms. Four million draws per interpretation passed
+the independent normal-distribution bin checks for the applicable
+tangential marginals. In the closest interpretation 19.968% of particles
+exceed the incident energy, with Monte Carlo standard error of 0.020
+percentage points. The article reports about 18%, and the displayed
+blue energy curve ends at a positive ordinate. The fixed beam
+coefficients yield 28.53 times the required equilibrium tangential
+energy. Qualification remains open pending the original implementation,
+numerical distributions and a physically consistent full-range law.
+[Figure and reproducible comparison](GOCE_DCLL_BEAM.md).
+
+**HWM14.** Both EGM96/USSA76 GOCE cases passed the native force checks
+on six ranks with separate seed blocks. The contrasts are geopotential
+minus the indicated comparison, with conditional one-standard-deviation
+uncertainties.
+
+| Epoch | Deceleration vs corotation, µm/s² | Deceleration vs WGS84, µm/s² | Drag area vs WGS84, m² |
+|---|---:|---:|---:|
+| 013 | −0.09405 ± 0.06336 | −0.00669 ± 0.06323 | +0.00016 ± 0.02168 |
+| 038 | −0.20925 ± 0.06254 | +0.00097 ± 0.06216 | +0.00193 ± 0.02194 |
+
+The direct height contrasts are within 0.11 conditional standard
+deviations of zero. An independent readback summed species momentum
+rates and covariances and confirmed the contrasts to within $10^{-12}$
+in the reported units. The audit found 36 distinct seeds across the six
+matched runs. The native HWM14 altitude convention remains unresolved.
+[Results and comparison plot](GOCE_HWM14_WINDS.md)
+· [Independent force readback](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/wind-contrast-audit.json).
+
+**Integrated regression.** The eight-rank `GOCE-flight-epoch-042`
+run passed the Table check with an empty difference file. All four
+checked outputs were byte-identical to the eight-rank references. The
+final sample had 289,478 contacts and $C_D=3.3345413808$. The final
+Orbiter Python suite passed all 22 tests. The initial and refreshed
+GOCE executables have identical SHA-256 digests. The refreshed facet
+suite passed all four three-rank solver controls and both expected
+input rejections. Sixteen comparison files reproduced the archived
+facet geometry, facet forces and native outputs byte for byte. The
+projection fixtures and standalone 3D-RAW unit suite passed.
+[Nightly comparison](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/nightly/exact-comparison.json)
+· [Facet replay](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/facets/phase3-comparison.json)
+· [Final build and regression logs](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/).

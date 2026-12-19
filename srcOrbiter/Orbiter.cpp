@@ -12,6 +12,7 @@
 
 #include "pic.h"
 #include "global.h"
+#include "FacetForces.h"
 #include "ForceRecord.h"
 #include "ProjectionRaster.h"
 
@@ -301,6 +302,8 @@ void Orbiter::Sampling::DragCoefficient::PrintOutputFile(int nfile) {
     }
 
   }
+
+  if (Orbiter::FacetForces::Enabled) Orbiter::FacetForces::OutputAndReset(nfile,PIC::LastSampleLength);
 
   //reset the sampling buffer 
   for (thread=0;thread<PIC::nTotalThreadsOpenMP;thread++) {

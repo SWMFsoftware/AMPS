@@ -26,6 +26,7 @@
 
 #include "meshAMRcutcell.h"
 #include "cCutBlockSet.h"
+#include "FacetForces.h"
 #include "OrbiterMaterialInput.h"
 #include "OrbiterRuntimeInput.h"
 #include "PlateScatteringTest.h"
@@ -307,6 +308,12 @@ int SurfaceBoundaryCondition(long int ptr,double* xInit,double* vInit,CutCell::c
   // result by area for visualization. The stationary wall gains the opposite power from this channel.
   // With adsorption the outgoing translational velocity was set to zero above.
   components[Drag::GasPowerSum]+=de;
+
+  // Observe the same weighted contact used by the production force record,
+  // with this face's native identity and no additional call to the wall law.
+  if (Orbiter::FacetForces::Enabled) {
+    Orbiter::FacetForces::AddHit(*TriangleCutFace,spec,thread,dp,ParticleWeight/dt,de);
+  }
 
   return code;
 }
@@ -691,6 +698,7 @@ int main(int argc,char **argv) {
   }
 
   PIC::Mesh::IrregularSurface::InitExternalNormalVector();
+  if (Orbiter::FacetForces::Enabled) Orbiter::FacetForces::Init();
 
   if (PIC::ThisThread==0) {
     PIC::Mesh::IrregularSurface::PrintSurfaceTriangulationMesh(OutputFilePath("SurfaceTriangulation.dat").c_str());

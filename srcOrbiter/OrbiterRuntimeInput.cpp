@@ -14,6 +14,7 @@
 
 #include "pic.h"
 #include "Surface.h"
+#include "FacetForces.h"
 #include "OrbiterMaterialInput.h"
 #include "OrbiterProjectionInput.h"
 #include "OrbiterRuntimeInput.h"
@@ -34,6 +35,7 @@ namespace {
     double Velocity[3],Temperature,NumberDensity[PIC::nTotalSpecies],CharacteristicSpeed;
     long int nIterations;
     int Seed=0;   //run.seed; 0: the key is not given
+    bool FacetForcesEnabled=false;
     Orbiter::Materials::Plan MaterialPlan;
     Orbiter::Projection::InputSettings ProjectionSettings;
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
@@ -123,6 +125,18 @@ namespace {
       if (known) continue;
       // The schema 2 resolver checks this common setting against the MPI communicator.
       if (schema2 && k.first=="run.required_mpi_ranks") continue;
+      if (k.first=="run.facet_forces") {
+        const auto &a=*k.second;
+        if (a.value!="true" && a.value!="false") return Fail(a,"run.facet_forces must be true or false",error);
+        v->FacetForcesEnabled=a.value=="true";
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+        if (v->FacetForcesEnabled) return Fail(a,"run.facet_forces requires the normal drag sampling run",error);
+#endif
+        if (v->FacetForcesEnabled && !Orbiter::Sampling::DragCoefficient::SamplingMode) {
+          return Fail(a,"run.facet_forces requires CalculateDragCoefficient=on",error);
+        }
+        continue;
+      }
 
       //run.seed (optional): the seed of the run, an integer in [1, INT_MAX] (OrbiterRuntimeInput.h). It is refused in
       //the builds where it could not do what it says: the plate-scattering test reseeds itself with run.wall_seed, and
@@ -293,8 +307,8 @@ namespace {
     if (!status.ok()) return status;
     const auto *commonRun=app.FindBlock("run");
     if (!commonRun) return In::ErrorAt(app.begin,"schema 2 requires a common run block");
-    status=OnlyKeys(*commonRun,fixedFlow ? std::set<std::string>{"iterations","required_mpi_ranks","seed"} :
-        std::set<std::string>{"iterations","required_mpi_ranks"});
+    status=OnlyKeys(*commonRun,fixedFlow ? std::set<std::string>{"iterations","required_mpi_ranks","seed","facet_forces"} :
+        std::set<std::string>{"iterations","required_mpi_ranks","facet_forces"});
     if (!status.ok()) return status;
     status=In::RequireOnlyBlocks(*commonRun,{},"the schema 2 run block");
     if (!status.ok()) return status;
@@ -556,6 +570,7 @@ bool Orbiter::RuntimeInput::Process(const std::string &path,const std::string &c
   if (CollectiveError(localError,error)) return false;
   Orbiter::Materials::Install(std::move(values.MaterialPlan));
   Orbiter::Projection::ApplyInput(values.ProjectionSettings);
+  Orbiter::FacetForces::Enabled=values.FacetForcesEnabled;
 
   //install the application values
   for (int idim=0;idim<3;idim++) Orbiter::UpstreamBC::Velocity[idim]=values.Velocity[idim];

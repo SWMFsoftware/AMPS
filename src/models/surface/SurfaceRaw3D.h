@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 
 namespace Surface {
 namespace Raw3D {
@@ -65,6 +66,16 @@ struct Result {
   Vector velocity;  // m/s, meaningful only for Escaped
   std::size_t collisions;
   std::size_t well_reflections;
+  bool thermalized = false;
+};
+
+// Experimental transfer of the thermalization rule from PANTERA WB_SCATTER
+// at ff15336ebd85a440c7e2c17117e08ab0543af071. Keep the 3D-RAW slopes
+// and recollision probabilities. The threshold counts microscopic impacts
+// on both legs and is tested strictly at the end of an upward sequence.
+// A replacement velocity is sampled outside the well at wall temperature.
+struct PanteraThermalization {
+  std::size_t collision_threshold = 20;
 };
 
 namespace Detail {
@@ -182,16 +193,15 @@ inline double AvoidRecollision(const Vector& v, const Parameters& p) {
 
 }  // namespace Detail
 
-// Implements the microscopic collision chain before imposing any
-// thermalization shortcut. Positive well depth uses a planar square well.
-// The limit is a computational failure guard, not a trapping probability
-// or a substitute for the reference code's thermal desorption closure.
-// An AMPS caller must abort or report an incomplete case if the limit is
-// reached. The wall receives only the net incident-to-escaped momentum.
+// Positive well depth uses a planar square well. The default treats every
+// trajectory explicitly. The computational limit applies with either policy
+// and leaves an incomplete history. The experimental PANTERA rule returns
+// a separate status flag so its replacement velocity can be analyzed.
 template<class UniformOpen>
 Result ScatterInMaterialFrame(const Vector& incident, const Parameters& p,
     double gas_mass_kg, double wall_temperature_k, std::size_t max_collisions,
-    UniformOpen& uniform) {
+    UniformOpen& uniform,
+    std::optional<PanteraThermalization> thermalization = std::nullopt) {
   if (!Detail::IsFinite(incident) || !(incident[2] < 0.0) ||
       !(std::isfinite(gas_mass_kg) && gas_mass_kg > 0.0) ||
       !(std::isfinite(wall_temperature_k) && wall_temperature_k > 0.0) ||
@@ -237,7 +247,21 @@ Result ScatterInMaterialFrame(const Vector& incident, const Parameters& p,
     if (!std::isfinite(p_avoid) || p_avoid < 0.0 || p_avoid > 1.0) {
       return {Status::SamplingFailure, {}, i + 1, well_reflections};
     }
-    if (p_avoid <= 0.0 || (p_avoid < 1.0 && uniform() >= p_avoid)) continue;
+    // An ascending particle selected for another collision stays inside
+    // the upward sequence. Evaluate the optional closure when that
+    // sequence has ended by descent or by reaching the well boundary.
+    if (v[2] > 0.0 && (p_avoid == 0.0 ||
+        (p_avoid < 1.0 && uniform() >= p_avoid))) continue;
+    if (thermalization && i + 1 > thermalization->collision_threshold) {
+      const double sigma = std::sqrt(Boltzmann * wall_temperature_k / gas_mass_kg);
+      const Vector diffuse = {sigma * Detail::Normal(uniform),
+          sigma * Detail::Normal(uniform), sigma * std::sqrt(-2.0 * std::log(uniform()))};
+      if (!Detail::IsFinite(diffuse) || !(diffuse[2] > 0.0)) {
+        return {Status::SamplingFailure, {}, i + 1, well_reflections};
+      }
+      return {Status::Escaped, diffuse, i + 1, well_reflections, true};
+    }
+    if (p_avoid == 0.0) continue;
 
     // The trajectory reaches the well boundary. Only the macroscopic
     // normal kinetic energy is changed by the planar potential step.
