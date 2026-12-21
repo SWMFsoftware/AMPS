@@ -171,8 +171,8 @@ bool SampleCollisionNormal(const Vector& v, const Parameters& p,
 }
 
 // Probability that the particle reaches the top of the well without
-// hitting another microscopic facet. Liang et al. (2018),
-// DOI 10.1016/j.jcp.2017.08.061, as summarized by Deng et al.,
+// hitting another microscopic facet. Liang, Li and Ye (2018), Sec. 4.2,
+// DOI 10.1016/j.jcp.2017.08.061, Eqs. (21)-(22). See also Park and Jun,
 // DOI 10.1063/5.0276122, Eqs. (10)-(12). For v_z>0 this is
 // v_z / E[(v_z + D)_+] with D a centered Gaussian of standard deviation
 // b=hypot(v_x*sigma_x,v_y*sigma_y). The ratio uses a truncated Gaussian
@@ -212,6 +212,10 @@ Result ScatterInMaterialFrame(const Vector& incident, const Parameters& p,
       max_collisions == 0) {
     return {Status::InvalidInput, {}, 0, 0};
   }
+  // Liang et al., Sec. 4.2, compare m*v_z^2/2 with the well depth W.
+  // Adding/removing W joules at the planar boundary therefore changes
+  // v_z^2 by 2W/m. The W/(2m) printed in their Fig. 9 entry/exit boxes
+  // would transfer just W/4, inconsistent with that escape criterion.
   const double threshold = std::sqrt(2.0 * p.well_depth_j / gas_mass_kg);
   const double thermal = std::sqrt(p.alpha_normal * Boltzmann * wall_temperature_k / gas_mass_kg);
   const double retention = std::sqrt(1.0 - p.alpha_normal);

@@ -126,3 +126,7 @@ g++ -std=c++17 -O3 -Wall -Wextra -Werror -pedantic -Isrc/models/surface \
 
 [Beam summary](../test_output/srcOrbiter/goce-phase3-raw3d-thermalization-yMnVyqYJ/beam/beam-summary.csv)
 · [Threshold sensitivity figure](../test_output/srcOrbiter/goce-phase3-raw3d-thermalization-yMnVyqYJ/beam/3d-raw-threshold-sensitivity.pdf).
+
+The subsequent Figure 14 comparison uses the explicit collision chain
+and quantifies the contribution still possible from unresolved paths.
+[Figure 14 reproduction audit](GOCE_RAW3D_FIGURE14.md).

@@ -2191,3 +2191,469 @@ projection fixtures and standalone 3D-RAW unit suite passed.
 [Nightly comparison](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/nightly/exact-comparison.json)
 · [Facet replay](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/facets/phase3-comparison.json)
 · [Final build and regression logs](../test_output/srcOrbiter/goce-phase3-followup-20261218-yJyH6ziz/).
+
+#### Oxygen-beam figure digitization, 18 December 2026
+
+`Archive23.zip` contains the Xu et al. paper coauthored by Timothy
+Minton. The PDF matches the archived copy byte for byte. The
+digitization covers FEP and Alodine-coated aluminum at the published mean
+incident O energy of 451.9 kJ/mol. Xu's Figures 5, 6, 8, and 9 supply
+279 readable angular-flux, thermal-fraction, and energy-transfer markers.
+Jorge's Figures 13 and 14, from the journal PDF in `Archive21.zip`,
+supply 147 experimental markers, 20 beam-derived integral estimates,
+and 196 model markers or curve vertices. Figure 14 covers five
+incidences per material for both energy accommodation and trapping
+probability. A second extraction reproduced every CSV, figure, and
+manifest byte for byte. An independent check against the page rendering
+confirmed all eight 60° Figure 14 endpoints within 0.007.
+
+The CSVs preserve source coordinates, graphical readback bounds, and
+recoverable published uncertainty bars. Xu's Figure 7 is a perspective
+plot and remains outside the numerical readback. Jorge's Figure 13
+polar panels retain tilt labels where printed and omit azimuth. The
+beam results informed the published 3D-RAW fits and can be used for
+model reproduction. Independent validation still requires independent
+measurements. Exact 3D-RAW reproduction also requires the original
+termination rule and detector geometry for each observation.
+
+[Data and reproduction instructions](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/oxygen-beam-xu-jorge/README.md)
+· [Readback plot](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/oxygen-beam-xu-jorge/beam-readback.png)
+· [Provenance and checksums](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/oxygen-beam-xu-jorge/manifest.json)
+· [Digitization script](tool/digitize_goce_beam.py).
+
+#### Phase 3 closure review, 18 December 2026
+
+The facet diagnostics and HWM14 integration passed their technical
+checks on revision `eefd960`. Both advanced wall laws remain
+experimental. The table records the evidence evaluated and the
+requirements still open for each stream.
+
+| Stream | Result | Remaining requirement |
+|---|---|---|
+| Facet force diagnostics | Verified. The eight-rank nightly run matched all four references byte for byte. Enabling facets preserved all seven physical force records. The facet-to-body closure error was at most 5.20 × 10⁻¹⁷ N. | Complete for the current scope. |
+| HWM14 coupling | Verified for the two declared GOCE height conventions. The native adapter reproduced 400 published reference components within 0.0005001 m/s. The replay audited all six archived force runs and rejected a deliberately altered inflow. | An authoritative native HWM14 altitude datum is needed to identify a canonical height branch. The existing force result covers two controlled epochs. |
+| Anisotropic 3D-RAW | The explicit collision-chain tests passed. A Figure 14 comparison used 260,000 histories across 26 cases. For FEP at 30°–60° incidence and the sampled 45° and 90° azimuths, the published energy accommodation exceeded the finite-budget upper bound by 0.0130–0.1567. The sampled 0° azimuth left the reference feasible. | Obtain the original specimen principal-axis directions, the authors’ treatment of unresolved trajectories, and the numerical angular and energy distributions with detector geometry. |
+| Diffuse–CLL | The numerical tests passed. The folded-normal, independent-phase variant puts 19.9881–20.0054% of outcomes above incident energy. The plotted curve is truncated. All four audited fixed-coefficient variants failed the stationary equilibrium energy check. | Obtain the Figure 8 sampler and full numerical distribution and verify a reciprocal wall law over the intended energies, incidences and temperatures. |
+
+The linked facet regression passed five three-rank solver cases and
+two expected input rejections. In the stationary specular control the
+largest tangential force component was 6.78 × 10⁻²¹ N and the largest
+absolute translational energy residual was 1.17 × 10⁻¹⁵ of the
+reference scale. The full-flight run reused the previous GCC 9.4.0
+and Open MPI 4.0.3 executable after matching its source digests.
+The eight-rank run used epoch 042 with seed 2013102842. Its final
+window recorded 289,478 contacts and C_D = 3.3345413808.
+All 24 Orbiter Python tests passed.
+[Facet methods and commands](FACET_FORCES.md)
+· [Linked and offline QA](../test_output/srcOrbiter/goce-phase3-closure-bpZvaQQw/).
+
+The Xu supplement in the GOCE archive contains plotted TOF and
+translational-energy examples and relative angular fluxes. Its
+DOCX contains images with no tabulated records. The paper offers
+numerical data on request. The digitized measurements were used in
+Jorge’s fit and qualify as reference evidence for reproducing the
+publication. Independent laboratory validation still needs a
+separate dataset. The reports retain published thermal-desorption
+estimates separately from 3D-RAW numerical censoring.
+[3D-RAW comparison](GOCE_RAW3D_FIGURE14.md)
+· [3D-RAW figure](../test_output/srcOrbiter/goce-phase3-closure-bpZvaQQw/3d-raw-final/figure14-energy-comparison.png)
+· [Diffuse–CLL verification](GOCE_DCLL_BEAM.md)
+· [Wind integration](GOCE_HWM14_WINDS.md)
+· [Wind figure](../test_output/srcOrbiter/goce-phase3-closure-bpZvaQQw/hwm14-final/height-contrasts.png)
+· [Xu et al. data availability](https://pmc.ncbi.nlm.nih.gov/articles/PMC13144222/).
+
+#### Phase 3 reference requests, 18 December 2026
+
+The Jorge and Appar journal papers are in `~/Archive21.zip`, Parodi's
+dissertation is in `~/Archive22.zip`, and Xu's paper is in
+`~/Archive23.zip`. The Jorge and Xu supplements and NRL's HWM14 release
+have also been checked. The requests below are drafts. No messages
+have been sent.
+
+**Pedro D. C. Jorge, 3D-RAW.** [Article and correspondence](https://pubs.acs.org/doi/10.1021/acs.jpcc.5c01627)
+· [VUB dissertation record](https://researchportal.vub.be/en/publications/gas-and-plasma-surface-interactions-in-hyperthermal-rarefied-flow/).
+The 2025 dissertation covers anisotropic scattering. VUB lists an
+embargo until 11 December 2027. The contents of the relevant chapter
+could not be checked.
+
+> We are reproducing the FEP and Alodine-coated aluminum comparisons
+> in Figures 13 and 14 with AMPS. Could you share the scattering routine
+> or pseudocode for long trajectories in the well? Specifically, did you
+> follow every particle until escape, or use a termination or re-emission
+> rule? How were the A and B axes oriented relative to the incident
+> plane at each specimen tilt? Could you share the numerical model
+> outputs, detector coordinates, and the method for separating the
+> thermal and impulsive contributions used for Eq. 12? A relevant
+> thesis excerpt would also help if available.
+
+**Ahilan Appar, diffuse–CLL.** [Journal paper](https://doi.org/10.1016/j.ast.2025.111550)
+· [UC3M contact](https://aero.uc3m.es/people/ahilan-appar/).
+
+> Could you share the sampler or pseudocode and the underlying MD
+> and DCLL velocity triples or full histograms for Figure 8
+> (5 eV O, 60° from the normal, silica at 675 K)? We would like to
+> resolve the normal sign, reuse of random phases and drift scaling
+> in Table 2 and Eq. (A.21a). How was the fraction with Ef/Ei above
+> one computed, including events beyond the plot range? Are there
+> other incident conditions with fitted coefficients or guidance
+> on the range of validity of Table 3?
+
+**Timothy K. Minton and Chenbiao Xu, molecular beam measurements.**
+[Xu et al., data availability](https://doi.org/10.1007/s12567-025-00628-5)
+· [CU Boulder contact](https://www.colorado.edu/aerospace/timothy-k-minton).
+
+> Could you share the FEP and Alodine-coated aluminum measurements
+> underlying Figures 5–9, especially the out-of-plane points in Figure 7?
+> We need the incident, sample tilt and detector angles in a common
+> frame, angular flux, translational energy, thermal fractions,
+> uncertainty estimates, detector acceptance and normalization.
+> If available, the incident energy distribution and corresponding
+> time-of-flight spectra would help us reproduce the measurement.
+
+**Douglas P. Drob and John T. Emmert, HWM14.** [NRL release contacts](https://map.nrl.navy.mil/map/pub/nrl/HWM/HWM14/HWM14_ess224-sup-0002-supinfo/README.txt)
+· [Model paper](https://doi.org/10.1002/2014EA000089).
+
+> For native HWM14.123114, what vertical coordinate and reference
+> surface should we use for ALT in km at GOCE altitudes around
+> 215–240 km? For example, is it geometric height above the WGS84
+> ellipsoid or the geoid, geopotential height, or another convention?
+> How were the GOCE heights prepared for the model fit?
+
+The original [Liang, Li and Ye washboard formulation](https://doi.org/10.1016/j.jcp.2017.08.061)
+is the first additional library request. Related methods include
+[Fan and Manson on iterative desorption](https://doi.org/10.1063/1.3073831),
+[Park and Jun on reciprocal velocity-dependent scattering](https://doi.org/10.1063/5.0276122)
+and [Anton et al. on multiple reflections](https://doi.org/10.1063/5.0345730).
+These methods can support independent implementation checks. They
+do not establish which algorithms produced the two benchmark figures.
+
+#### Archive24 and complete normal-incidence trajectories, 19 December 2026
+
+`~/Archive24.zip` passed all CRC checks. Its SHA-256 is
+`f6981bd39a6203dfb5ed3421e5ec7957367f344f748b85be469fede2ca491d97`.
+All four papers were copied unchanged to the `liang`, `park`, `anton`
+and `fan` subdirectories of
+[/data/vtenishe/goce/raw/gas-surface-interaction](/data/vtenishe/goce/raw/gas-surface-interaction/).
+The [GOCE manifest](/data/vtenishe/goce/manifest.json) includes their
+DOIs, original filenames, source archive and verified file hashes.
+Jorge's dissertation and the original samplers remain unavailable.
+
+Liang et al. Sec. 4.2 specifies explicit returns until escape for the
+parent model. The AMPS sampler already follows this prescription.
+Fan and Manson Eqs. 1–2 confirm the energy-conserving potential step
+used in AMPS. The new two-impact test detects the inconsistent factor
+in Liang Figure 9. All five Figure 8 equilibrium cases passed with one
+million incidents each. GCC 9.4.0 optimized and UBSan builds agreed.
+The explicit chain passed the separate reciprocity check. The optional
+PANTERA transfer again failed the physical checks. All 24 Orbiter
+Python tests passed. The surface header changes only documentation.
+[Methods and sources](GOCE_PHASE3_SCATTERING.md#archive24-and-the-original-collision-rule)
+· [Test evidence](../test_output/srcOrbiter/goce-phase3-liang-20261219-ltJ8urlM/).
+
+The two new normal-incidence cases remove the unknown beam azimuth
+from the energy comparison. All 8,192 trajectories escaped naturally
+after 1,378,593,248 microscopic collisions in total. AMPS exceeded
+the Figure 14 model markers by 0.02108 for FEP and 0.01765 for
+Alodine-coated aluminum. The respective AMPS standard errors are
+0.00193 and 0.00191. One interrupted Alodine batch produced empty
+outputs and was repeated with its original seeds. Six negative checks
+confirmed the analysis rejects incomplete or invalid records.
+A full replay reproduced all 64 trajectory and count files byte for
+byte. [Independent readback](../test_output/srcOrbiter/goce-phase3-liang-20261219-ltJ8urlM/cross-check.log)
+confirmed the counts and reproduced both means and standard errors
+within $10^{-14}$.
+[Normal-incidence results and commands](GOCE_RAW3D_FIGURE14.md#normal-incidence-with-natural-escape)
+· [Driver](tool/check_raw3d_normal.py).
+
+Phase 3 remains open. The next 3D-RAW request to Jorge should include
+the exact normal-incidence inputs, the potential step, the handling of
+long trajectories and the energy averaging used for Figure 14.
+For the oblique cases the specimen directions are also needed. None
+of the four papers resolves the Appar Figure 8 sampler or the HWM14
+altitude datum. No model coefficients were changed.
+
+#### Archive25 and the Kapton H follow-up, 19 December 2026
+
+The archive passed its CRC check. It contains the 2026 Jorge et al.
+Kapton H article and supplement. Both PDFs were copied byte for byte
+to the GOCE archive under `raw/gas-surface-interaction/jorge/`.
+The [GOCE manifest](/data/vtenishe/goce/manifest.json) records the
+source archive and each document's SHA-256.
+
+Section 3.2 confirms that the later Fortran washboard calculation
+follows collisions to escape and computes statistics from the exit
+velocities. This supports natural escape as the model rule. It leaves
+the exact inputs and postprocessing for the 2025 FEP and Alodine
+Figure 14 comparison unresolved. The supplement provides separate
+Kapton H reference plots. Figure S15 gives a Gaussian control with
+finite tangential accommodation. Figure S17 and Table 3 give a gamma
+roughness case for 5.4 eV O at 60° on sample II. The paper describes
+the sample temperature as ambient. The exact model wall temperature
+and Fortran source remain unavailable. The PDF review leaves the
+Diffuse–CLL and HWM14 requests open.
+[Source audit and Kapton reference inputs](GOCE_PHASE3_SCATTERING.md#archive25-and-the-kapton-h-benchmarks).
+
+#### Alternative Phase 3 benchmarks, 19 December 2026
+
+**Chen et al. 2026, argon on platinum.** The reference SPARTA
+package includes a molecular-dynamics event library, return-fraction
+tables, wall models and solver inputs. The downloaded library contains
+50,251 finite, outward velocity triples at 0.4, 1, 2, 5 and 10 eV and
+15°, 30°, 45°, 60° and 75° incidence. At 5 eV and 60°, 2,444 of
+2,500 incident histories returned. The independent file check
+confirmed that the 56 unreturned histories account for the tabulated
+fraction of 0.0224. This is a numerical reference for joint outgoing
+velocities, momentum and the accounting of unreturned trajectories.
+The coefficient and trapping tables pad the measured grid at its
+edges. Use the original 25 conditions for direct benchmark checks.
+[Paper](https://doi.org/10.1016/j.taml.2026.100738)
+· [SPARTA inputs and data format](https://github.com/YichongChen1997/ScatteringKernels/tree/main/SPARTA_input)
+· [Archived event library](/data/vtenishe/goce/raw/gas-surface-interaction/chen2026/dvsm_events.txt).
+
+**Chen, Gibelli and Borg 2024, rough metal surfaces.** The Edinburgh
+archive supplies LAMMPS inputs, rough-surface geometries and
+postprocessing for He–Au and Ar–Pt. The downloaded ZIP passed its CRC
+check. It supports regenerating angular and velocity distributions and
+checking the response to roughness in a model with a molecular-dynamics
+reference.
+[Paper](https://doi.org/10.1103/PhysRevE.109.065308)
+· [Dataset](https://doi.org/10.7488/ds/7747).
+
+**Additional atomic-oxygen references.** Goto et al. report 5 eV
+atomic-O time-of-flight and angular distributions for oxygen-exposed
+BSF-30 at 30°, 45°, 60° and 70° incidence. Figures S7 and S8 provide
+time-of-flight traces. The specimen is a silica-passivated polymer
+measured at room temperature. Appar et al. already used this
+experimental source. Their open AIAA follow-up supplies amorphous
+silica molecular dynamics at normal and near-grazing incidence.
+Hocker et al. provide O–alumina simulation figures and link a DaRUS
+trajectory record for Figures 1 and 2. That record returned a sign-in
+page during this search. Its coverage of the full reflected
+population remains unverified. Brunsvold's earlier FEP work documents
+4.5–6.3 eV atomic oxygen and reactive products. It supplies context on
+the FEP surface chemistry under those beam conditions.
+[Goto paper](https://doi.org/10.1021/acsapm.5c02500)
+· [Appar follow-up](https://doi.org/10.2514/6.2026-2267)
+· [Hocker paper](https://doi.org/10.1007/s12567-025-00656-1)
+· [DaRUS trajectory record](https://darus.uni-stuttgart.de/dataset.xhtml?persistentId=doi:10.18419/DARUS-5247)
+· [Brunsvold thesis, chapter 4](https://scholarworks.montana.edu/items/c24b457d-6ab1-4f2a-8fdd-f2cbf888f786).
+
+**Wind observations.** ESA's `TDC_GOC_2_` baseline `_0200`
+includes GOCE density and crosswind during the deorbit phase from
+22 October to 10 November 2013. The user manual distinguishes DFACS
+accelerometry and GPS-only releases. These are derived products with
+their own calibration and aerodynamic model. They can support a wind
+comparison on the AMPS flight arc after checking the quality flags
+and projection. The native HWM14 altitude reference still requires
+confirmation.
+[ESA collection](https://goce-ds.eo.esa.int/oads/access/collection/GOCE_Thermosphere_Data)
+· [User manual](/data/vtenishe/goce/raw/documentation/GOCE-thermospheric-dataset-user-manual.pdf).
+
+The four retrieved Chen files are recorded in the
+[GOCE manifest](/data/vtenishe/goce/manifest.json). The alternative
+benchmarks test different gas and surface conditions. Jorge's Figure
+14 and Appar's Figure 8 source data requests remain open.
+
+#### Archive26 and oxygen scattering benchmarks, 19 December 2026
+
+`~/Archive26.zip` passed all CRC checks. Its SHA-256 is
+`0eedbe4ae8606685a1a818bf32e72b317c4e6467f7b2756bef3a654a6d33b5c4`.
+It contains the Goto and Hocker journal PDFs. Both were archived
+unchanged and their provenance and hashes were added to the
+[GOCE manifest](/data/vtenishe/goce/manifest.json).
+
+**Goto et al.** Section 2.4 reports 5.0 eV mean incident energy and
+0.73 eV FWHM for O scattering from the AO-exposed BSF-30 sample B-3.
+The specimen was at room temperature without active control. Figure 7
+shows the measured relative in-plane flux at 30°, 45°, 60° and 70°
+from the normal, with the impulsive and thermal components separately
+shown. Figure 8 shows the fractional energy transfer as a function of
+deflection angle. These are observables for the BSF-30 experiment. The
+exact wall temperature and the joint velocity distribution needed for
+Appar's amorphous-silica simulation are still separate requests. The
+time-of-flight plots S7 and S8 are in the separate supplement. ACS
+returned HTTP 403 for the supplement PDF during this review.
+[Archived paper](/data/vtenishe/goce/raw/gas-surface-interaction/goto/ap5c02500.pdf)
+· [Supplement DOI](https://doi.org/10.1021/acsapm.5c02500.s001).
+
+**Hocker et al.** The classical molecular-dynamics cases use atomic
+oxygen at 7,953 m/s (about 5.24 eV), incidence angles of 20°, 45° and
+70°, and slabs equilibrated at 300 K. Section 2.3.1 gives the potential
+energy and normal velocity criteria for assigning reflected or adsorbed
+status. Table 1 reports 30 angle and surface combinations across
+crystalline and amorphous alumina. The specular ratio is conditional
+on reflection. It is separate from the three mutually exclusive
+outcomes, adsorbed, reflected and unclear. The sums of those three
+outcomes in 29 rows are within 0.02 percentage points of 100. For the
+clean crystalline (01̅12) surface at 20° the printed values are 5.63%,
+93.98% and 0.48%, which sum to 100.09%. The values were confirmed
+against the rendered PDF and retained as published. The DaRUS
+trajectory request returned HTTP 401 for an anonymous visitor.
+[Archived paper](/data/vtenishe/goce/raw/gas-surface-interaction/hocker/s12567-025-00656-1.pdf)
+· [Trajectory record](https://darus.uni-stuttgart.de/dataset.xhtml?persistentId=doi:10.18419/DARUS-5247).
+
+Both studies add comparison cases with stated materials and limits.
+The upload supplies no original inputs for Jorge Figure 14, no
+reference sampler for Appar Figure 8 and no HWM14 altitude metadata.
+Phase 3 remains open.
+
+#### Supporting data for alternative Phase 3 benchmarks, 19 December 2026
+
+**Atomic oxygen on silica-passivated BSF-30.** The publisher's Figshare
+archive supplied the previously unavailable Goto supplement. Figure S7
+shows representative scattered O atom time-of-flight traces from
+AO-exposed BSF-30 sample B-3 at room temperature. The panels cover
+incidence angles of 30°, 45°, 60° and 70° and detector angles of 30°, 55°
+and 75°. Figure S8 shows the O₂ signal for atomic O incidence. Figure S9
+gives normalized total scattered O-atom flux. The measured traces and
+relative flux can support a BSF-30 comparison under its published
+beam and detector geometry. Appar's Figure 8 reproduction still
+requires the 675 K amorphous-silica reference output or sampler.
+[Archived supplement](/data/vtenishe/goce/raw/gas-surface-interaction/goto/ap5c02500_si_001.pdf)
+· [Publisher download](https://ndownloader.figshare.com/files/58433024).
+
+**Atomic oxygen on sapphire.** Minton, Schwartzentruber and Xu, *ACS
+Applied Materials & Interfaces* **13**, 51673–51684 (2021). Supporting
+Figure S5 describes the beam and detector. Figure S6 gives O-atom
+time-of-flight traces on R-plane sapphire at a mean incident energy
+of 506 kJ/mol (about 5.24 eV) and 70° incidence. Hocker et al. cite
+this experiment for their incident speed of 7,953 m/s and include a
+70° R-plane calculation. A quantitative comparison must account for
+the experiment's incident energy spread, detector response and sample
+condition. Figures S7 and S8 cover POSS-Novastrat and CORIN specimens
+at 498 kJ/mol. Each substrate and coating state defines its own case.
+[Paper](https://doi.org/10.1021/acsami.1c14196)
+· [Archived supplement](/data/vtenishe/goce/raw/gas-surface-interaction/minton/am1c14196_si_001.pdf).
+
+**Atomic and molecular oxygen on silica.** Murray et al., *Journal of
+Physical Chemistry C* **121**, 7903–7922 (2017), report angular and
+velocity-resolved scattering from SiO₂, gold and graphite with beams
+near 5,500 m/s. This speed corresponds to about 2.5 eV for atomic O.
+Murray's 2018 Montana State dissertation contains the study. The
+repository lists the PDF, but the download failed from this machine.
+The full text is needed to verify the silica specimen, temperature,
+geometry and available curves before specifying a benchmark.
+[Paper](https://doi.org/10.1021/acs.jpcc.7b00456)
+· [Dissertation record](https://scholarworks.montana.edu/items/a8fc5385-1c7f-4acb-b1bd-f729c1b9c2d1).
+
+**Trapping and escape on Pt(111).** Filinov, Bonitz and Loffhagen,
+*Plasma Sources Science and Technology* **27**, 064003 and 064002
+(2018), provide Ar–Pt(111) reference calculations. Part I distinguishes
+trapped, quasi-trapped and escaped atoms and gives residence times in
+Table 2. Part II includes energy distributions, initial sticking
+probabilities and comparisons with experiments. These cases cover
+incident energies in the meV range and provide a separate test of
+trapping and desorption. Jorge's Figure 14 comparison still requires
+the original FEP and Alodine trajectory inputs and termination rule.
+[Part I PDF](/data/vtenishe/goce/raw/gas-surface-interaction/filinov/filinov2018-i-arxiv.pdf)
+· [Part II PDF](/data/vtenishe/goce/raw/gas-surface-interaction/filinov/filinov2018-ii-arxiv.pdf).
+
+The four retrieved PDFs were verified and recorded in the
+[GOCE manifest](/data/vtenishe/goce/manifest.json). The two ACS files
+match their publisher checksums. No benchmark results have been
+evaluated with these references yet.
+
+#### Phase 3 beam, argon–platinum and wind runs, 19 December 2026
+
+Three workstreams started from checkout revision `eefd960d695a`. The
+oxygen beam stream uses the Goto measurements directly and treats
+the sapphire experiment as a separate beam condition. In the Goto
+supplement, the Figure S8 caption and panel labels disagree about the
+incident species. Section 2.4 describes a mixed oxygen beam. Figure S7
+is the atomic O time-of-flight reference used here. The Minton
+manuscript specifies an oxygen-pre-exposed, polished R-plane sapphire
+specimen held at 677 K. Hocker's R-plane trajectories start from slabs
+equilibrated at 300 K. The 70° incidence and comparable beam energies
+therefore establish only part of a common test condition.
+[Goto paper](/data/vtenishe/goce/raw/gas-surface-interaction/goto/ap5c02500.pdf)
+· [Minton manuscript, Section 2.4](https://doi.org/10.26434/chemrxiv-2021-x41bm-v2)
+· [Hocker paper](/data/vtenishe/goce/raw/gas-surface-interaction/hocker/s12567-025-00656-1.pdf).
+
+The existing 3D-RAW stand-alone test passed with strict C++17 warnings
+enabled. Two diffuse–CLL energy-tail verifier tests passed. The
+8192-bin rerun reproduced the archived deterministic audit exactly.
+All four beam-sampler interpretations failed the necessary equilibrium
+energy check. The normal second-moment ratios were 7.1368–10.756 and
+the summed tangential ratios were 28.5325–30.5760, with target ratio
+one for both. The beam fit remains an offline benchmark while a
+reciprocal wall formulation and complete reference data are pending.
+[3D-RAW test](../test_output/srcOrbiter/goce-phase3-verification-btyvJK6C/raw3d.log)
+· [Diffuse–CLL tests](../test_output/srcOrbiter/goce-phase3-verification-btyvJK6C/dcll-tests.log)
+· [Deterministic audit](../test_output/srcOrbiter/goce-phase3-verification-btyvJK6C/dcll-energy.json).
+
+The 50-epoch HWM14 run launched with three six-rank worker groups.
+It uses the archived M3 DRIA executable and takes 50 corotation
+baselines and four wind runs from the verified archive. The remaining
+96 cases cover both height conventions. An independent deck audit
+verified the common model and sampling controls, 576 distinct random
+seeds, and the correct UTC and archived mass, density, composition and
+attitude for each case. It reproduced every relative-velocity component
+from the Earth-fixed wind to within 1.82 × 10⁻¹² m/s. Printing the same
+upstream temperature from the conditions record changed at most
+4.55 × 10⁻¹³ K in 12 decks. The native height convention is still
+undocumented. The first launch probe hit an MPI socket restriction.
+The external-sandbox launch passed preflight and entered the solver.
+[Run manifest](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/run/run-manifest.json)
+· [Independent input audit](../test_output/srcOrbiter/goce-phase3-verification-btyvJK6C/wind-inputs.json).
+
+The oxygen-beam workstream published 12 Goto atomic-O time-of-flight
+panels, 44 readable angular-flux markers, the incident beam spectrum,
+and three Minton sapphire panels. The data preserve the publication's
+relative ordinate and visible raster bounds. The ideal flight-time
+controls peak at 44.45 µs for Goto's 30° specular ray and 290.66 µs for
+diffuse O from sapphire at 677 K. Three mapping, conservation and
+input-rejection tests passed. Quantitative scoring remains skipped.
+The necessary pulse timing and detector acceptance data are incomplete.
+The sapphire experiment used a 677 K specimen, and the Hocker
+trajectories used 300 K slabs. The analytical control curves stay on
+their own scale.
+[Methods and replay](GOCE_OXYGEN_BEAM.md)
+· [Permanent figure and table archive](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/oxygen-beam-goto-minton).
+
+The Chen audit reconciled 62,500 incidents and 50,251 returns across
+all 25 source conditions. Four conditions recorded zero returns and
+retain undefined outgoing statistics. A separate cut-cell plate build
+used Chen's Ar mass and ran both CLL parameter conventions at the 21
+nonempty conditions. All 42 production cases, totaling 1,050,000
+impacts, passed the analytical moment and wall accounting checks. The
+maximum moment discrepancy was 2.952 standard errors. The corrected
+plotting replay accounted for every stored velocity and recovered the
+published comparison after adapting to the installed Matplotlib API.
+The median absolute tangential impulse residual changed from 11.03%
+to 0.0253% of incident momentum when applying the momentum definition
+used to derive Chen's coefficients. The median wall energy residual
+increased from 11.38% to 18.52% of incident energy. The outgoing
+angle–energy distributions still differ substantially. Both controls
+use the calibration conditions, with no hold-out score.
+[Methods and commands](GOCE_ARPT_BENCHMARK.md)
+· [Comparison table](../test_output/srcOrbiter/goce-chen-arpt-phase3-20261219/comparison/cll-comparison.csv)
+· [Joint distribution comparison](../test_output/srcOrbiter/goce-chen-arpt-phase3-20261219/comparison/chen-arpt-joint-anchor.pdf)
+· [Permanent Chen reference table](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/chen2026-ar-pt/md-reference.csv).
+
+The Filinov extraction preserved 17 residence estimates including
+two lower limits, and 36 initial population probabilities. The AMPS
+residence comparison remains skipped pending a wall model that tracks
+finite residence and quasi-trapping.
+[Residence estimates](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/filinov2018-ar-pt/filinov-residence.csv)
+· [Initial populations](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/filinov2018-ar-pt/filinov-initial-sticking.csv).
+
+The full HWM14 comparison completed at 06:18 CST, with all 96 new
+six-rank runs passing and zero failed cases. The comparison covers all
+50 epochs from 28 October 2013 21:02:20.192835 UTC to 29 October
+00:00:00 UTC. The time-weighted change in along-track deceleration
+relative to corotation is −0.13768 ± 0.01060 µm/s² using WGS84 height
+and −0.13232 ± 0.01060 µm/s² using geopotential height. The direct
+height contrast is +0.00537 ± 0.01056 µm/s². The errors are conditional
+Monte Carlo standard deviations. The full report and independent
+projection audit passed. The audit reproduced 150 force rows,
+150 contrasts and all six time averages. Replaying the report with
+explicit 30-minute UTC plot ticks left all numeric CSVs byte-identical.
+All 28 Orbiter Python tests passed in the final checkout. The native
+HWM14 height datum and the Jorge and Appar reproduction requirements
+remain open.
+[Wind method and replay](GOCE_HWM14_WINDS.md#two-orbit-force-extension)
+· [Time series](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/force-timeseries.pdf)
+· [Height contrasts](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/height-contrasts.pdf)
+· [Time averages](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/time-average.csv)
+· [Independent audit](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/independent-audit.json)
+· [Orbiter tests](../test_output/srcOrbiter/goce-phase3-verification-btyvJK6C/orbiter-final-tests.log).

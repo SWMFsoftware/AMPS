@@ -65,6 +65,7 @@ Build `goce-flight` with the existing [configuration](LOG.md). The
 linked test below uses the first two-orbit GOCE inflow at consistent
 geometry, wall law and seed with the diagnostic enabled and omitted.
 It runs uniform DRIA and the numerical mixed DRIA/CLL material control.
+A third control enables diagnostics with stationary specular reflection.
 Use three MPI ranks per run. See the archived material provenance for
 the mixed [control input](MATERIAL_BOUNDARIES.md).
 
@@ -72,7 +73,7 @@ the mixed [control input](MATERIAL_BOUNDARIES.md).
 audit=$(mktemp -d "$PWD/test_output/srcOrbiter/goce-facets-XXXXXXXX")
 driver=srcOrbiter/test/goce_facet_forces.py
 /usr/bin/python3 -B "$driver" prepare "$audit/runs"
-for case in uniform-on uniform-off mixed-on mixed-off invalid-value invalid-scope; do
+for case in uniform-on uniform-off mixed-on mixed-off specular-on invalid-value invalid-scope; do
     /usr/bin/python3 -B "$driver" run "$audit/runs" "$case" "$PWD/amps" || exit
 done
 /usr/bin/python3 -B "$driver" verify "$audit/runs"
@@ -84,6 +85,17 @@ and roundoff-bounded rate, force and power closure against every populated
 and empty native window. It compares enabled and omitted force histories,
 allowing the input digest to reflect the diagnostic setting. It also
 checks that the omitted path creates neither CSV.
+
+In the specular control the impulse into the stationary wall has zero
+tangential component, and the gas conserves translational kinetic energy
+at each contact. The verifier checks normal impulse direction and zero
+shear on every populated facet and species. It compares the sum of
+absolute energy residuals with the contact rate times the upstream mean
+kinetic energy per particle. The tolerance is a relative $10^{-12}$
+of this reference scale. The measured maximum was $1.17\times10^{-15}$,
+with maximum tangential force $6.78\times10^{-21}$ N across four windows
+and 1,619 populated facet/species rows.
+[Specular and matched-run verification](../test_output/srcOrbiter/goce-phase3-closure-bpZvaQQw/facets/verification.json).
 
 The 18 December 2026 test used GCC 9.4.0 and Open MPI 4.0.3 at base
 revision `cf3546d` with the facet sampler. The uniform and mixed controls
@@ -102,6 +114,19 @@ uniform DRIA deck at `two-orbits-001` with the seed omitted. The final
 window had 51,693 contacts, and the maximum component closure error
 across all four windows was \(3.04\times10^{-18}\) N.
 [Hybrid verification](../test_output/srcOrbiter/goce-phase3-facets-D5W4Q3Il/hybrid/run/verification.json).
+
+The complete eight-rank `epoch-042` nightly case also passed with
+the facet sampler enabled. Run the standard Table case and make a copy
+of its deck with `facet_forces = true` in the common `run` block.
+Copy the same mesh into the enabled case directory and launch the same
+executable with `mpiexec -n 8 <executable> -i flight.in -case epoch-042`.
+Compare the two case directories with
+`python3 srcOrbiter/test/goce_facet_forces.py verify-flight <standard-case> <enabled-case>`.
+The seven physical force records matched exactly, the four nightly
+outputs agreed after normalizing the input echo path, and the facet
+sums closed to a maximum component difference of $5.20\times10^{-17}$ N.
+[Full-flight verification](../test_output/srcOrbiter/goce-phase3-closure-bpZvaQQw/epoch-042-facets/verified-facets.json)
+· [Nightly checks](../test_output/srcOrbiter/goce-phase3-closure-bpZvaQQw/nightly-exact.log).
 
 ## Summarize and plot a completed sample
 

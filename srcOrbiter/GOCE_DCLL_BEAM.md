@@ -77,6 +77,49 @@ The source's blue energy curve ends at $E_f/E_i\approx1.161$ with
 positive density. The displayed trace therefore cannot determine the
 total probability above incident energy.
 
+### Deterministic energy-tail check
+
+For each audited sampler the three reflected component distributions
+are independent at the fixed Table 3 beam state. The shared transverse
+phase correlates two terms within that one component. The second check
+uses the Gaussian marginals and the conditional Rice and Rayleigh
+distributions to bound each squared component's CDF. Conditional
+probabilities of symmetric velocity windows decrease with the Rice
+shift and with the transverse radius, so radius-bin endpoints give
+lower and upper CDFs. For shared transverse phases the cosine is
+independent of the sum of two Rayleigh radii.
+
+Convolving these squared-component probabilities on the energy grid
+gives bounds on the total tail. On an $N$-bin grid from zero to the
+threshold, each squared component differs from its floored bin index
+by less than one bin, with overflow recorded separately. A sum of
+floored indices at least $N$ implies an actual sum above the threshold
+up to the zero-probability equality case. A sum at most $N-3$ excludes
+the event. Radius tails beyond the integration limits have probability
+at most $\exp(-72)$ per draw. The code checks CDF monotonicity and
+convolution mass, and applies a $5\times10^{-12}$ final roundoff
+allowance to the discretization bounds. The 4,096- and 8,192-bin bounds
+overlap in every case and refinement narrows them.
+
+| Interpretation | Full fraction above incident energy, % | Fraction beyond the plotted endpoint, % |
+|---|---:|---:|
+| Table 2 as printed | 20.9451–20.9824 | 15.8948–15.9234 |
+| Folded normal and independent transverse phases | 19.9881–20.0054 | 15.1898–15.2037 |
+| Signed normal and shared transverse phase | 17.8536–17.8815 | 13.6064–13.6280 |
+| Signed normal and independent transverse phases | 17.0538–17.0652 | 13.0128–13.0222 |
+
+Integrating the displayed energy trace yields a conditional tail
+fraction of 5.4690% over its own visible interval,
+$0.00714\le E_f/E_i\le 1.16143$. Propagating the raster bounds gives
+4.9814–5.9927%. The absolute probability outside that interval is
+unavailable from the image. If the total reported fraction is taken
+as exactly 18%, at least 12.7728% of all draws must lie to the right
+of the trace. This lower bound follows from
+$p=q(1-h-l)+h$ with $q$ the visible conditional tail and $h,l$ the
+unplotted high and low fractions, using $l\geq0$ and the largest
+allowed $q$. The sampling formulas' deterministic full tail bounds
+address the numerical discrepancy independently of Monte Carlo.
+
 ## Physical qualification
 
 For the signed normal alternatives 23.0334% of the sampled particles
@@ -89,6 +132,28 @@ $(\alpha_t d_{\parallel})^2/2 = 23.7388$ to the equilibrium ratio.
 All four interpretations retain that term. The normal folding and
 transverse phase choices therefore leave this failure in place.
 
+The normal component separately fails the stationary wall flux test.
+In units of the most probable wall speed, the incoming equilibrium
+normal speed follows the same Rayleigh law as the unconditional
+impulsive Rice radius. The Rice drift and its Gaussian noise have
+complementary variances. With $a=\alpha_n d_1$ and
+$b=(1-\alpha_n)s_1$, the equilibrium normal energy ratio is
+$a^2/2+b^2+ab$ for the folded law and $a^2/2+b^2$ for the signed law.
+These evaluate to 10.756 and 7.1368, respectively. The required ratio
+is one. Failure of either this check or the tangential moment check
+rules out using the fixed beam coefficients as an equilibrium-preserving
+wall kernel. Passing those moments would still require detailed-balance
+verification.
+
+Section 5.1 discusses constraining reflected energies to the incident
+energy. A universal hard cap at finite wall temperature would make
+the energy loss nonnegative on every collision. A stationary equilibrium
+flux has equal incident and reflected mean energies. Together these
+conditions force zero loss on almost every equilibrium collision, so
+such a cap cannot be combined with energy accommodation over a set
+of incident states carrying positive equilibrium flux.
+[Published article, Section 5.1](https://doi.org/10.1016/j.ast.2025.111550).
+
 A reciprocal wall must preserve the wall-temperature Maxwellian flux
 and satisfy detailed balance between incident and reversed reflected
 velocities. One candidate family for future work is an incident-independent
@@ -97,6 +162,17 @@ same temperature. That construction preserves detailed balance by
 linearity. Its fit to the joint angle and energy distributions would
 require verification with additional beam data over incident energy and
 angle. The four Figure 8 interpretations remain offline beam samplers.
+
+The outstanding reference items are the exact Figure 8 sampler and its
+normal sign, transverse phases and drift conventions. The numerical
+Figure 8 velocity and energy distributions need complete bin edges or
+samples, weights, plotting truncation and normalization, and the numerator
+and denominator for the reported high-energy fraction. A deployment
+study also requires a reciprocal formulation and joint angle–energy
+reference data at additional incident energies, angles and temperatures
+for qualification over the intended regime. The article's data
+availability statement offers the data on request.
+[Published article](https://doi.org/10.1016/j.ast.2025.111550).
 
 ## Reproduction
 
@@ -108,6 +184,10 @@ comparison=test_output/srcOrbiter/dcll-figure8-replay
 coeff=/data/vtenishe/goce/processed/gas-surface-interaction/coefficients/dcll-table-3.csv
 /usr/bin/python3 -B srcOrbiter/tool/compare_dcll_beam.py \
   "$HOME/Archive21.zip" "$coeff" "$comparison"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcOrbiter/tool/verify_dcll_energy.py \
+  "$coeff" "$comparison/figure8-readback.csv" "$comparison/energy-tail-check.json"
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B -m unittest discover \
+  -s srcOrbiter/test -p 'test_verify_dcll_energy.py' -v
 ```
 
 The four-million-draw comparison and the direct-PDF smoke run passed the
@@ -115,7 +195,12 @@ Gaussian bin checks and returned identical digitized curves. The
 separate 500,000-draw moment audit passed 32 of 32 checks. The JSON
 records the verified PDF, figure and coefficient hashes, implementation
 hashes, RNG, package versions, raster ranges and numerical metrics.
+The deterministic verifier passes the analytic three-Gaussian
+chi-square check and a separate 200,000-draw cross-check of all four
+energy tails and both equilibrium moments.
 
 [Comparison figure](../test_output/srcOrbiter/goce-dcll-figure8-FUsCnenf/final/dcll-figure8-comparison.pdf)
 · [Numerical comparison](../test_output/srcOrbiter/goce-dcll-figure8-FUsCnenf/final/figure8-summary.json)
-· [Digitized curves and markers](../test_output/srcOrbiter/goce-dcll-figure8-FUsCnenf/final/figure8-readback.csv).
+· [Digitized curves and markers](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/dcll-appar-figure8/figure8-readback.csv)
+· [Deterministic bounds and physical checks](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/dcll-appar-figure8/energy-tail-check.json)
+· [Independent unit tests](../test_output/srcOrbiter/goce-dcll-tail-oznu2Kuz/final-unit-tests.log).

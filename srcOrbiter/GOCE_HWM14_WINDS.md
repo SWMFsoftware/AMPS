@@ -5,8 +5,26 @@ NRL HWM14 horizontal winds at all 50 archived two-orbit epochs and
 prepares paired AMPS runs at the established quarter-arc anchors 013
 and 038. The input uses the existing collisionless DRIA wall at 400 K
 and energy accommodation 0.82. HWM14 provides a climatological
-perturbation. It contains earlier GOCE cross-track winds in its fit and
-is not an independent observation of this arc. [Drob et al. (2015)](https://doi.org/10.1002/2014EA000089).
+perturbation. The GOCE cross-track winds used in the model fit cover
+2009–2012 and 253–295 km as listed in Table 1. The two-orbit study
+uses 28–29 October 2013 and WGS84 heights of 214.76–240.10 km.
+[Drob et al. (2015), Table 1](https://doi.org/10.1002/2014EA000089).
+
+## Supported interface
+
+The GOCE driver evaluates one horizontal wind at each archived time
+and location, then writes the gas velocity relative to GOCE into a
+fixed-inflow AMPS case. The native binary32 case arguments are
+seconds since midnight, altitude in km, geodetic latitude and
+longitude in degrees, and the current three-hour ap. The date is
+encoded separately as the integer YYDDD. The adapter accepts days
+1–366, seconds in [0, 86,400), nonnegative altitude, latitude in
+[-90°, 90°], longitude in [-180°, 180°] and ap in [0, 400].
+These bounds apply after binary32 rounding for the real arguments.
+All archived GOCE times meet the bounds, with at most 3.83 ms UTC
+rounding. The wind vector has north and east components in m/s.
+[NRL release README](https://map.nrl.navy.mil/map/pub/nrl/HWM/HWM14/HWM14_ess224-sup-0002-supinfo/README.txt)
+· [Batch adapter](tool/hwm14_points.f90).
 
 ## Time, activity and height
 
@@ -30,17 +48,34 @@ is not an independent observation of this arc. [Drob et al. (2015)](https://doi.
   cache for the following quiet computation. Both outputs are in m/s.
   HWM14's unused F10.7, F10.7A and STL arguments are zero. The native
   arguments and wind outputs use binary32. [NRL package metadata and source hashes](/data/vtenishe/hwm14/README.md).
-- **The native altitude datum remains unresolved.** The NRL release
-  describes altitude in km and explicitly names geodetic latitude
-  and longitude, without a vertical reference. NASA CCMC and the
-  ISO 14222:2022 annex also omit the vertical convention. The MathWorks
-  wrapper documents geopotential height. A separate archived wrapper
-  uses WGS84 coordinates. These usages do not establish the original
-  NRL datum. Require `--altitude` when preparing the AMPS cases.
-  [NASA CCMC HWM14 record](https://ccmc.gsfc.nasa.gov/models/HWM14~2014/) ·
-  [ISO 14222:2022, Annex A.6](https://previewnorm.com/iso/ISO%2014222-2022%20PDF.pdf#page=20) ·
-  [MathWorks HWM14 interface](https://www.mathworks.com/help/aerotbx/ug/atmoshwm.html) ·
-  [Archived WGS84 example](https://github.com/lgpedersen/hwm14/blob/master/hwm14.m).
+
+### Altitude metadata
+
+The NRL release README and Fortran header specify altitude in km.
+The quiet model uses the input value directly in its vertical basis
+and DWM07 uses it directly in the altitude-dependent cutoff. The
+article describes height from ground to exobase and the supplementary
+figures label heights in km. The reference driver uses numeric
+height profiles. The NASA CCMC Instant Run form also labels its
+height range in km and specifies **daily** AP for that service.
+The vertical datum of the native NRL model remains unresolved after
+reviewing the release, publications, and CCMC and ISO documentation.
+[NRL original release](https://map.nrl.navy.mil/map/pub/nrl/HWM/HWM14/)
+· [NASA CCMC Instant Run](https://ccmc.gsfc.nasa.gov/instantrun/hwm/)
+· [ISO 14222:2022, Annex A.6](https://previewnorm.com/iso/ISO%2014222-2022%20PDF.pdf#page=20)
+· [Archived source hashes](../test_output/srcOrbiter/goce-wind-phase3-closure-E85rRJiZ/nrl-metadata.sha256).
+
+MathWorks documents geopotential height for its HWM14 wrapper. The
+native NRL executable reproduces eight wind values in the three
+published MathWorks examples to 0.000047 m/s when given the same
+numeric altitude in km and the corresponding three-hour ap.
+This supports the wrapper convention at those input points. A
+separate archived wrapper documents WGS84 coordinates. The GOCE
+driver therefore requires an explicit `--altitude` choice while the
+original NRL vertical reference remains open.
+[MathWorks HWM14 interface](https://www.mathworks.com/help/aerotbx/ug/atmoshwm.html)
+· [Archived WGS84 example](https://github.com/lgpedersen/hwm14/blob/master/hwm14.m)
+· [Numerical comparisons](../test_output/srcOrbiter/goce-wind-phase3-closure-E85rRJiZ/full-profile-check.json).
 
 The track contains two explicitly labeled model evaluations at each
 epoch. `wgs84-ellipsoidal` supplies the archived WGS84 ellipsoidal
@@ -96,6 +131,16 @@ model inputs. The largest relative velocity discrepancy was
   The 100 GOCE input rows gave identical outputs in forward and reverse
   order. Four offline tests passed. [Inputs and native verification](../test_output/srcOrbiter/goce-hwm14-phase3-20261218-XnROQuuu/final-inputs/hwm14/build.json) ·
   [Offline tests](test/test_goce_hwm14_winds.py).
+- The closure audit exercised all 100 compatible geographical
+  reference rows across the six NRL profiles. The batch adapter
+  reproduced 400 quiet and total components within 0.0005001 m/s,
+  with a maximum difference of 0.0004996 m/s and exact forward/reverse
+  agreement. Four native local-time points use seconds beyond a
+  UTC day and one native seasonal point uses day zero. The adapter
+  also rejected five malformed or out-of-range batches through the
+  actual compiled reader.
+  [Audit driver](../test_output/srcOrbiter/goce-wind-phase3-closure-E85rRJiZ/full-profile-check.py)
+  · [Audit receipt](../test_output/srcOrbiter/goce-wind-phase3-closure-E85rRJiZ/full-profile-check.json).
 - The AMPS cases use the archived six-rank M3 executable and match the
   no-wind conditions in density, composition, neutral temperature,
   mesh, wall, characteristic speed, sampling schedule and along-track
@@ -177,6 +222,26 @@ epochs, and the native HWM14 altitude reference remains unresolved.
 · [Comparison figure](../test_output/srcOrbiter/goce-hwm14-geopotential-20261218-oli3ySqN/comparison/height-contrasts.pdf)
 · [Run log](../test_output/srcOrbiter/goce-hwm14-geopotential-20261218-oli3ySqN/run.log).
 
+### Scope of verification
+
+The standalone report now repeats the native AMPS audit on all six
+force records before plotting. This binds each force to its selected
+inflow, runtime echo, wall parameters, deck, mesh, seven sampling
+windows and component sums. A replay reproduced both comparison
+tables byte for byte. A temporary copy with the same erroneous
+velocity in its final force and force history failed the inflow audit.
+[Replayed comparison](../test_output/srcOrbiter/goce-wind-phase3-closure-E85rRJiZ/comparison/comparison-manifest.json)
+· [Negative-control receipt](../test_output/srcOrbiter/goce-wind-phase3-closure-E85rRJiZ/force-replay-negative.log).
+
+The integration is verified for the pinned GOCE inputs and the
+two declared height conventions. Force sensitivity applies to the
+two matched DRIA snapshots, with density, composition and temperature
+fixed. All 50 epochs have wind inputs and two have audited force
+contrasts. An authoritative NRL altitude reference is still needed
+to identify a canonical height branch. Flight validation would use
+an independent, calibrated observation arc and an uncertainty
+budget for the winds, atmosphere, spacecraft and non-drag forces.
+
 ## Reproduction
 
 Run from the AMPS checkout with the archived inputs and a fresh output
@@ -212,7 +277,103 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 taskset --cpu-list 6-17 \
 ```
 
 Tooling uses gfortran, Python, NumPy and pyproj for input preparation
-and the existing study launcher for MPI. The comparison uses Matplotlib.
+and the existing study launcher for MPI. The comparison uses Matplotlib
+and `studies/spacecraft_drag/flight/goce_snapshot_compare.py` to replay
+the native force audit. It writes the figure in PDF, EPS and 300 dpi PNG.
 Preserve the full study output and provenance together.
 [WGS84 input design](../test_output/srcOrbiter/goce-hwm14-phase3-20261218-XnROQuuu/final-inputs/design.json) ·
 [WGS84 reproduction log](../test_output/srcOrbiter/goce-hwm14-phase3-20261218-XnROQuuu/final-input-reproduction.log).
+
+## Two-orbit force extension
+
+The extension uses the verified 100-row wind track and the 50 archived
+DRIA corotation baselines. The documented anchor runs provide four
+wind results at epochs 013 and 038. The other 96 wind results use the
+same six-rank build and 1,575-iteration nominal stopping point. The
+solver actually stops when the following 1,000-iteration sampling
+window finishes at iteration 2,575. The combined deck interleaves the two
+altitude branches and gives each available worker the next case. The
+48 new wind pairs start from epoch 001 and exclude those two anchors.
+Each run has six unique rank seeds. Corotation and the wind branches
+use disjoint seed blocks within and across epochs.
+
+[Arc preparation and launch](tool/goce_hwm14_arc.py)
+· [Frozen arc design](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/run/design.json)
+· [Launch progress](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/run-local-mpi.log).
+
+The preparer replays the native force and component audit for all 50
+corotation cases and the four wind anchor cases. Each wind case retains
+the spacecraft mass, density, composition, neutral temperature, mesh,
+wall, sampling controls and inertial direction used by its corotation
+reference. The AMPS velocity changes according to the archived
+HWM14 branch. The Fortran source, coefficients, pinned geoid grid and
+wind-track provenance are carried over from the original design and
+their recorded hashes are checked on launch and report.
+
+From the checkout, use the following commands to replay the archived
+study. `run` holds an exclusive lock while active. Restarting after an
+interruption re-audits completed runs with the same solver and deck,
+retains any incomplete attempt and continues the queue. Three lanes
+require 18 distinct physical cores. Local MPI needs access to the
+host's process and socket interfaces for the six-rank runtime probe.
+
+```bash
+data=test_output/srcOrbiter
+wgs="$data/goce-hwm14-phase3-20261218-XnROQuuu/run"
+geopotential="$data/goce-hwm14-geopotential-20261218-oli3ySqN/run"
+archive="$data/goce-hwm14-arc-20261219-GkyLcwsY"
+replay=$(mktemp -d "$data/goce-hwm14-arc-replay-XXXXXXXX")
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 taskset --cpu-list 0-17 \
+  /usr/bin/python3 -B srcOrbiter/tool/goce_hwm14_arc.py run "$archive/run" --lanes 3
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcOrbiter/tool/goce_hwm14_compare.py \
+  "$wgs" "$geopotential" "$replay/comparison" --arc "$archive/run"
+```
+
+To regenerate the deck in a new directory, use `goce_hwm14_arc.py
+prepare OUTPUT M3 WGS84 GEOPOTENTIAL --first-seed SEED`. The archived
+design records the seed-ledger source paths under `source_sha256`.
+Pass prior seed ledgers with one `--seed-ledger` argument per manifest.
+The two supplied historical wind designs and the M3 campaign ledger
+are checked automatically.
+
+The comparison reports force levels and the three paired contrasts in
+CSV, PDF and PNG, with one conditional sampling standard deviation per
+epoch. The differences between the wind and corotation cases share a
+corotation sample. The direct geopotential minus WGS84 difference
+uses only the two wind runs and their independent sampling errors.
+The complete comparison includes trapezoidal time averages and
+independent-epoch sampling uncertainties. For an interim report,
+add `--partial` and use a fresh output directory. It plots individual
+completed triplets and computes no time averages. These runs estimate
+wind sensitivity for the two declared height conventions.
+
+All 96 new runs passed by 06:18 CST on 19 December 2026. The native
+audit checked seven windows per run. The final comparison includes
+four previously verified wind runs and 50 corotation baselines, for
+150 distinct force states. The 96 new runs used 56.73 rank-hours and
+took 354.5 s per case on average. The sampled interval spans
+10,659.807165 s, from 28 October 2013 21:02:20.192835 UTC to
+29 October 2013 00:00:00 UTC.
+
+| Time-weighted contrast | Effective drag area change (m²) | Along-track deceleration change (µm/s²) |
+| --- | ---: | ---: |
+| WGS84 − corotation | −0.03644 ± 0.00302 | −0.13768 ± 0.01060 |
+| Geopotential − corotation | −0.03295 ± 0.00302 | −0.13232 ± 0.01060 |
+| Geopotential − WGS84 | +0.00349 ± 0.00301 | +0.00537 ± 0.01056 |
+
+Uncertainties describe one conditional Monte Carlo sampling standard
+deviation. The wind perturbation reduces the predicted arc-average
+deceleration under both conventions. The direct height contrast is
+smaller than its conditional sampling uncertainty for arc-average
+deceleration. At individual epochs the height contrast ranges from
+−0.11143 to +0.20126 µm/s². The native HWM14 altitude datum remains
+unresolved.
+
+The independent vector and covariance calculation recomputed all 150
+force rows, 150 paired contrasts and six time means and uncertainties.
+Its maximum numerical difference was 7.11 × 10⁻¹⁵ in the reported
+units. A second report run reproduced the three CSVs byte for byte.
+[Force time series](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/force-timeseries.pdf)
+· [Height contrasts](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/height-contrasts.pdf)
+· [Arc summary](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/time-average.csv)
+· [Independent audit](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/independent-audit.json).

@@ -34,6 +34,118 @@ settle the earlier FEP and Alodine computation.
 · [Liang et al. 2018](https://doi.org/10.1016/j.jcp.2017.08.061)
 · [Jorge et al. 2026](https://doi.org/10.1021/acs.jpcc.6c02192)
 
+### Archive25 and the Kapton H benchmarks
+
+The archive contains the journal PDF and 16-page supplement for
+Jorge et al., *J. Phys. Chem. C* **130**, 10650–10671 (2026).
+Section 3.2 describes a Fortran implementation of Liang's washboard
+model. It follows repeated local collisions through escape from the
+potential well and forms macroscopic statistics from final velocities.
+The paper gives no count cutoff or special re-emission rule for the
+2025 FEP and Alodine calculations. The reported thermal-desorption
+fraction in Section 3.1 comes from fitting the angular flux components
+of the laboratory data.
+
+Table 3 and Figures S15–S17 identify the following additional
+comparisons. The incidence angles are measured from the surface normal.
+The `N` column is the order of the gamma roughness model. Both CL
+accommodation coefficients are defined for local kinetic energy.
+
+| Material and beam | Reference | Mean slope (A) | (N) | Well depth, kJ/mol | Normal accommodation | Tangential accommodation |
+|---|---|---:|---:|---:|---:|---:|
+| Pristine Kapton H, 7.1 eV Ar at 60° | S15, isotropic Gaussian | 0.60 |  | 50 | 0.90 | 0.15 |
+| Pristine Kapton H, 7.1 eV Ar at 60° | S15 and Table 3, gamma | 0.70 | 1 | 40 | 0.92 | 0.22 |
+| Kapton H sample IV, 7.1 eV Ar at 60° | S17 left and Table 3, gamma | 1.75 | 1 | 40 | 0.92 | 0.22 |
+| Kapton H sample II, 5.4 eV O at 60° | S17 right and Table 3, gamma | 0.75 | 1 | 47 | 0.76 | 0.15 |
+
+Figure S17 right gives in-plane relative total angular flux. The
+supplement reports an energy accommodation of approximately 0.68
+from the hybrid model and a gamma-model relative error of +0.3%
+against that estimate. The integral is derived from the fitted model
+and the experiment supplies the angular-flux markers. Figure S15
+also provides fractional energy transfer. The paper describes the
+samples as held at ambient temperature and gives no exact wall
+temperature for these simulations. Matching Figure S15's Gaussian
+case requires local tangential CL accommodation. The current AMPS
+3D-RAW implementation conserves both local tangential components.
+Matching the gamma cases additionally requires their slope distribution.
+The benchmark applies to the stated Kapton H samples and gases.
+
+[Article PDF](/data/vtenishe/goce/raw/gas-surface-interaction/jorge/acs.jpcc.6c02192.pdf)
+· [Supplement PDF](/data/vtenishe/goce/raw/gas-surface-interaction/jorge/jp6c02192_si_001.pdf).
+
+### Archive24 and the original collision rule
+
+[Liang, Li and Ye (2018)](https://doi.org/10.1016/j.jcp.2017.08.061),
+pp. 111–115, resolves the trapping rule for the parent model. Section
+4.1 preserves the two local tangential velocity components and applies
+the CL law to the local normal. For an upward trajectory, Eq. 21 gives
+the probability of reaching the top of the well. Eq. 22 integrates to
+the complementary probability. AMPS first makes that binary choice,
+then samples a collision normal conditional on another impact. At the
+top of the well an atom with insufficient normal energy reverses its
+macroscopic normal velocity and keeps both tangential components.
+Section 4.2 follows it to escape. Appendix A sums over collision counts
+without a fixed cutoff. These details agree with the default
+[microscopic sampler](../src/models/surface/SurfaceRaw3D.h).
+An exhausted computational budget still leaves the trajectory unresolved.
+
+There is a factor-of-four inconsistency in Figure 9. Its entry and exit
+boxes change $v_z^2$ by $W/(2m)$, which transfers only $W/4$ in kinetic
+energy. The escape diamond and Sec. 4.2 compare $m v_z^2/2$ with $W$.
+AMPS uses $2W/m$ for the change in squared normal speed, as required by
+energy conservation and independently by [Fan and Manson (2009)](https://doi.org/10.1063/1.3073831),
+Eqs. 1–2. No solver arithmetic changed. A two-impact smooth-wall test
+sets $W=2k_BT_w$, normal accommodation 0.75 and known Gaussian draws.
+It tests the return count, both tangential components and the final
+normal energy of $17k_BT_w/16$. In a separate negative control the
+printed Figure 9 factors gave $2.93997k_BT_w$ and failed.
+
+The [standalone test](test/test_raw3d.cpp) also covers Figure 8 with
+isotropic slopes, rigid local reflections, zero well depth and an
+equilibrium incident flux. Each row uses one million particles. The
+two energy means must each equal one in units of $k_BT_w$ by Eq. 14.
+The difference uses the paired particle energies and the existing
+six-standard-error criterion plus $2\times10^{-6}$. The plotted
+roughnesses specify the inputs. The equilibrium law supplies the targets.
+
+| Mean slope A | More than one impact | Mean tangential energy | Mean normal energy |
+|---:|---:|---:|---:|
+| 0.2 | 23,893 | 1.00014 | 0.998768 |
+| 0.5 | 133,744 | 1.00122 | 1.00077 |
+| 1.0 | 408,517 | 1.00076 | 0.999385 |
+| 1.5 | 644,390 | 0.999549 | 1.00151 |
+| 2.0 | 788,345 | 1.00080 | 1.00070 |
+
+GCC 9.4.0 optimized and UndefinedBehaviorSanitizer builds gave identical
+reports using the test's mt19937_64 seed 615944213. Disabling upward
+recollisions in an isolated negative control failed the mean polar
+cosine check at A = 0.2. The explicit smooth-well reciprocity check
+passed again. The transferred PANTERA rule still failed.
+[Test reports](../test_output/srcOrbiter/goce-phase3-liang-20261219-ltJ8urlM/)
+· [Long trajectories at normal incidence](GOCE_RAW3D_FIGURE14.md#normal-incidence-with-natural-escape).
+
+Three further method checks delimit what can be inferred from the PDF set.
+
+- Fan and Manson Eq. 3 propagates the remaining trapped distribution.
+  Their residual cutoff estimates a trapping time for xenon. It gives
+  no oxygen-specific criterion for re-emitting or discarding particles.
+- [Anton et al. (2026)](https://doi.org/10.1063/5.0345730), Eqs. 87,
+  97 and 98 and the discussion on p. 30, give sufficient conditions
+  on visibility and escape for a multiple-reflection kernel. A check
+  on geometrical shadowing alone cannot establish escape times through
+  a deep attractive well.
+- [Park and Jun (2025)](https://doi.org/10.1063/5.0276122), Sec. III,
+  use local CLL with velocity-dependent corrugation. Their Eq. 14
+  concerns facet selection. It supplies no choice of phases or normal
+  sign for the Appar diffuse–CLL mixture. Before adapting their method,
+  check the normalization of accepted transitions. Section III.C
+  repeats proposals until acceptance, so the accepted density at
+  fixed incident velocity is the proposal times its acceptance
+  probability divided by the mean acceptance at that velocity.
+  Forward and reverse normalizations must be accounted for in a
+  detailed-balance test.
+
 ### Archive22 and the public PANTERA implementation
 
 `~/Archive22.zip` passed its CRC checks. It contains Pietro Parodi's

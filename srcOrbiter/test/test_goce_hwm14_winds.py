@@ -3,6 +3,7 @@
 
 import copy
 from datetime import date
+import math
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -12,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tool"))
 from goce_hwm14_winds import ALTITUDES, evaluate_winds, flow_with_wind, wind_ecef, wind_inputs
+from goce_hwm14_compare import COROTATION, METRICS, arc_summary, differences
 
 
 class FrameTest(unittest.TestCase):
@@ -80,6 +82,34 @@ class InputTest(unittest.TestCase):
                 evaluate_winds(path.parent, [(row, ALTITUDES[0])])
             with self.assertRaisesRegex(ValueError, "Incomplete HWM14 output"):
                 evaluate_winds(path.parent, [(row, ALTITUDES[0])]*2)
+
+
+class ForceSummaryTest(unittest.TestCase):
+    def test_independent_seeds_and_nonuniform_time_weights(self):
+        # Numerical fixture, not a flight observation. Times of 0, 2 and 8 s
+        # give trapezoidal weights 1/8, 4/8 and 3/8. The direct height contrast
+        # has no corotation uncertainty because the shared baseline cancels.
+        rows = []
+        for i, seconds in enumerate((0, 2, 8), 1):
+            for convention, value, error in (
+                (COROTATION, 100, 30), (ALTITUDES[0], 100 + seconds, 3),
+                (ALTITUDES[1], 100 + 2 * seconds, 4),
+            ):
+                row = {"epoch": f"two-orbits-{i:03d}", "convention": convention,
+                       "utc": f"2013-10-28T21:02:0{seconds}+00:00"}
+                for field, sigma, _ in METRICS:
+                    row.update({field: value, sigma: error})
+                rows.append(row)
+        contrasts = differences(rows)
+        direct = [row for row in contrasts if row["reference"] == ALTITUDES[0]]
+        self.assertEqual([row["drag_area_m2"] for row in direct], [0, 2, 8])
+        self.assertEqual([row["drag_area_sigma_m2"] for row in direct], [5, 5, 5])
+        summary = arc_summary(contrasts)
+        (area,) = [row for row in summary if row["reference"] == ALTITUDES[0]
+                   and row["quantity"] == "drag_area_m2"]
+        self.assertEqual(area["duration_s"], 8)
+        self.assertEqual(area["time_average"], 4)
+        self.assertAlmostEqual(area["time_average_conditional_sigma"], 5 * math.sqrt(26) / 8)
 
 
 if __name__ == "__main__":

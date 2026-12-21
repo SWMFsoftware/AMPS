@@ -177,6 +177,46 @@ void CheckSmoothLimit(Random& rng) {
   normal_energy.Check(1.0, "smooth-wall conditional normal energy after escape");
 }
 
+void CheckLiangWellReturn() {
+  // Liang, Li and Ye (2018), Sec. 4.2 and Fig. 9. A purely specular
+  // round trip can hide equal and opposite errors in the two potential
+  // steps. Use partial local accommodation so the outgoing energy also
+  // depends on the speed reached on entry. The smooth surface isolates
+  // the planar step from stochastic tilts and upward recollisions.
+  //
+  // Measure speeds in sqrt(2 kT/m) so a squared speed is energy in kT.
+  // Incident normal energy 2 plus well depth 2 gives speed 2 inside.
+  // With alpha_n = 3/4 the retained speed is 1. The two scripted CL
+  // noise vectors are (-1/2,0) and (-2,0) in these speed units.
+  // First impact: speed 1/2, energy 1/4, hence one well return.
+  // Second impact: speed |1/4 - 2| = 7/4. Climbing the step leaves
+  // 49/16 - 2 = 17/16 outside, with both tangential velocities intact.
+  const double speed_unit = std::sqrt(2.0 * ThermalVariance);
+  const double kT_kj_mol = Surface::Raw3D::Boltzmann * WallT *
+      Surface::Raw3D::Avogadro / 1000.0;
+  const Parameters p = Make(0.0, 1.0, 0.75, 2.0 * kT_kj_mol);
+  const Vector incident = {300.0, -120.0, -std::sqrt(2.0) * speed_unit};
+  // Each Box-Muller coordinate in these units is
+  // sqrt(-alpha_n log U) cos(2 pi V). No endpoint draws are needed.
+  const std::array<double, 8> draws = {
+      std::exp(-1.0/3.0), 0.5, 0.5, 0.25,
+      std::exp(-16.0/3.0), 0.5, 0.5, 0.25};
+  std::size_t next = 0;
+  const auto uniform = [&]() {
+    Require(next < draws.size(), "two-impact well draw count");
+    return draws[next++];
+  };
+  const auto r = Surface::Raw3D::ScatterInMaterialFrame(
+      incident, p, OxygenMass, WallT, 2, uniform);
+  Require(r.status == Status::Escaped && !r.thermalized && r.velocity[2] > 0.0 &&
+      r.collisions == 2 && r.well_reflections == 1 && next == draws.size(),
+      "Liang return followed by natural escape");
+  Require(r.velocity[0] == incident[0] && r.velocity[1] == incident[1],
+      "planar well return preserves both tangential components");
+  const double vz = r.velocity[2] / speed_unit;
+  Within(vz * vz, 17.0/16.0, 1e-13, "two-impact normal energy outside well in kT");
+}
+
 void CheckSmoothCollisionBudget(Random& rng) {
   // In the flat, fully accommodated limit, each new microscopic collision
   // has the same escape probability regardless of the incoming normal
@@ -400,11 +440,12 @@ bool AuditThermalizationReciprocity(std::optional<PanteraThermalization> policy)
   return pass_low && pass_high && pass_energy && pass_reciprocity;
 }
 
-void CheckEquilibrium(Random& rng, const Parameters& p, bool elastic) {
+void CheckEquilibrium(Random& rng, const Parameters& p, bool elastic, int incidents = 180000) {
   Moments x, y, z_square, x_square, y_square, polar, speed_square;
+  Moments energy_difference;
   std::size_t multiple = 0;
   const double sigma = std::sqrt(ThermalVariance);
-  for (int i = 0; i < 180000; ++i) {
+  for (int i = 0; i < incidents; ++i) {
     // Sample a Maxwellian incident flux using an independent Box-Muller
     // representation for the tangent pair and an exponential normal energy.
     const double tangent_speed = sigma * std::sqrt(-2.0 * std::log(rng()));
@@ -430,6 +471,9 @@ void CheckEquilibrium(Random& rng, const Parameters& p, bool elastic) {
     z_square.Add(v[2] * v[2] / ThermalVariance);
     x_square.Add(v[0] * v[0] / ThermalVariance);
     y_square.Add(v[1] * v[1] / ThermalVariance);
+    // The two contributions in Liang Fig. 8 come from the same incident
+    // particle. Use the eventwise difference for its sampling error.
+    energy_difference.Add((v[0]*v[0] + v[1]*v[1] - v[2]*v[2]) / (2.0 * ThermalVariance));
     polar.Add(v[2] / std::sqrt(v2));
     speed_square.Add(v2 / ThermalVariance);
   }
@@ -441,6 +485,24 @@ void CheckEquilibrium(Random& rng, const Parameters& p, bool elastic) {
   y_square.Check(1.0, "equilibrium tangential y second moment");
   polar.Check(2.0 / 3.0, "Jorge Fig. 12 equilibrium mean polar cosine");
   speed_square.Check(4.0, "equilibrium total reflected energy");
+  energy_difference.Check(0.0, "equilibrium tangential minus normal energy in kT");
+  std::cout << "PASS equilibrium N=" << incidents << " multiple=" << multiple
+            << " (Ex+Ey)/kT=" << (x_square.sum + y_square.sum) / (2.0 * incidents)
+            << " Ez/kT=" << z_square.sum / (2.0 * incidents) << '\n';
+}
+
+void CheckLiangRigidSurface() {
+  // Liang et al., Figs. 5 and 8, JCP 352 (2018), pp. 111 and 114.
+  // The abscissae are read from Fig. 8. Isotropic slopes (B=1), a rigid
+  // local reflection and W=0 leave no dimensional energy scale except
+  // kT. Use the existing SI flux fixture and compare normalized energies
+  // to the analytic Eq. (14) result, without fitting plotted ordinates.
+  // A separate deterministic stream preserves the existing test draws.
+  Random rng;
+  for (double A : {0.2, 0.5, 1.0, 1.5, 2.0}) {
+    std::cout << "Liang Fig. 8 A=" << A << " ";
+    CheckEquilibrium(rng, Make(A, 1.0, 0.0, 0.0), true, 1000000);
+  }
 }
 
 void CheckRotation(Random& rng) {
@@ -489,5 +551,7 @@ int main(int argc, char** argv) {
   CheckRotation(rng);
   CheckSmoothCollisionBudget(rng);
   CheckPanteraThermalization(rng);
+  CheckLiangWellReturn();
+  CheckLiangRigidSurface();
   std::cout << "PASS 3D-RAW slope, projected flux, potential step, equilibrium and material rotation checks\n";
 }
