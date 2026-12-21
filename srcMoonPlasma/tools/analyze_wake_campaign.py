@@ -154,11 +154,14 @@ def geometry_sample(directory, step, cfg, expected_mesh):
     return rows
 
 
-def snapshot_budget(directory, step, rows, cfg, stream, cumulative_flux, hit, initial):
+def snapshot_budget(directory, step, rows, cfg, stream, cumulative_flux, hit, initial,
+                    *, surface_fluence=None):
     """Cross-check the cell census against trajectory contacts and face crossings."""
+    if surface_fluence is None:
+        surface_fluence = stream["body"]
     census = {}
     spectrum = read_records(directory/f"spectrum-{step}.csv")
-    surface = read_records(directory/f"surface-{step}.csv") if stream["body"] else []
+    surface = read_records(directory/f"surface-{step}.csv") if surface_fluence else []
     fine = cfg["box_width_m"]/32.
     weight = cfg["density_m3"]*fine**3/stream["markers_per_fine_cell"]
     for idx,(species,short) in enumerate(SPECIES.items()):
@@ -173,7 +176,7 @@ def snapshot_budget(directory, step, rows, cfg, stream, cumulative_flux, hit, in
                 f"{species} spectrum total at step {step}")
         surface_bins = [number(row["area_m2"])*number(row["fluence_m2_inverse"])
                         for row in surface if row["species"]==species]
-        if stream["body"]:
+        if surface_fluence:
             require(len(surface_bins)==288 and math.isclose(sum(surface_bins),collected*weight,rel_tol=2e-13),
                     f"{species} surface fluence at step {step}")
         census[species] = markers

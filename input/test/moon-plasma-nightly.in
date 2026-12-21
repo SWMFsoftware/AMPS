@@ -1,0 +1,67 @@
+! Fixed-AMR numerical regression for the 60 s lunar wake benchmark.
+! Use the outgoing field closure and trajectory absorber of the long pilot.
+! This deck uses reduced plasma parameters in the Moon-centred frame.
+#begin lunar_wind: setup
+body = on
+base_cells = 16
+box_width_km = 13584
+refined_width_km = 6792
+radius_km = 1737.4
+steps = 600
+step_s = 0.1
+density_cm3 = 0.00020027698558307638
+wind_km_s = -300 0 0
+imf_nt = 0 1.5 0
+electron_temperature_k = 60000
+ion_temperature_k = 60000
+ion_electron_mass_ratio = 16
+light_speed_km_s = 3000
+markers_per_fine_cell = 8
+seed = 8054
+sample_every = 100
+field_boundary = characteristic
+reservoir_faces = all
+histogram_max_km_s = 1000
+#end lunar_wind
+
+#begin ecsim_method: full_orbit
+method = native-constrained-amr
+#end ecsim_method
+
+#begin native_source: ecsim
+current = bounded-relative
+compare_reference = off
+#end native_source
+
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = none
+#end amr
+
+#begin linear_solver: ecsim
+max_iter_per_call = 60
+max_restarts = 4
+#end linear_solver
+
+#begin material: sphere
+particle_boundary = absorb
+particle_geometry = trajectory
+relative_permittivity = 1
+#end material
+
+#begin bounded_magnetic: ecsim
+boundary = prescribed
+reconstruction = level-local
+#end bounded_magnetic
+
+#begin bounded_openmp: ecsim
+mode = reference
+deposit = serial
+operator = serial
+mover = blocks
+diagnostics = summary
+shape = compact
+curl = packed
+particle_order = sorted
+#end bounded_openmp

@@ -3953,6 +3953,104 @@ Check=
 <#
 
 -------------------------------------------------------------------------------
+Lunar plasma fixed-AMR regression (srcMoonPlasma/README.md, "Nightly lunar wake regression"). The reduced
+absorbing Moon of input/test/moon-plasma-nightly.in advances 600 steps of 0.1 s (60 simulated seconds) with the
+outgoing field closure, thermal reservoirs on all six faces and analytic trajectory absorption, one worker per MPI
+rank and sorted particle receives: test/moon-plasma-native uses the constrained native ECSIM field solver,
+test/moon-plasma-nodal the composite nodal field solver. As in the other nightly tests, the run uses $(MPIRUN), and
+the reference is selected by the number N of MPI processes that ran (wake/PT/thread=*.log):
+output/test_moon-plasma-<solver>/verified_series.json.ref_np<N>, held for N = 4 and 8; another N gives the result
+"reference ... is missing". The check (srcMoonPlasma/tools/run_wake_nightly.py) first verifies, independently of the
+reference, all 600 field solves (residual 1e-10, work 2e-11), the launch census and the particle, absorption and
+boundary-flux budgets; it then compares the 10 s sample, three 20 s means and the cumulative impacts with the
+reference (srcMoonPlasma/test/reference/README.md). A numerical regression: no observational data.
+
+#>
+Name=test/moon-plasma-native
+Family=pic-field-solver
+Time=8
+
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_moon-plasma-native_compile..." > test_moon-plasma-native$(TESTmoon-plasma-native-REF).diff
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>@# MPI only, no SPICE: -amps-test and -openmp are given explicitly because Config.pl keeps both from an earlier test
+>>>./Config.pl -application=moon-plasma -amps-test=off -openmp=off -spice-path=nospice -spice-kernels=nospice $(TESTmoon-plasma-nativeKEYS)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_moon-plasma-native_compile... done" >> test_moon-plasma-native$(TESTmoon-plasma-native-REF).diff
+
+Run=
+>>>@echo "test_moon-plasma-native_run..." >> test_moon-plasma-native$(TESTmoon-plasma-native-REF).diff
+>>>@echo Test test_moon-plasma-native has started: `date`
+>>>@# run_wake_nightly.py writes the native-solver deck run.in, run_manifest.json, stdout.log and exit.json in the new
+>>>@# directory wake/ (the rundir stage made the run directory afresh) and starts ./amps there with $(MPIRUN), the
+>>>@# launcher of the nightly tests, and one thread per rank
+>>>"$(or $(MOON_PLASMA_PYTHON),/usr/bin/python3)" -B srcMoonPlasma/tools/run_wake_nightly.py run native $(TESTmoon-plasma-nativeDIR)/amps input/test/moon-plasma-nightly.in $(TESTmoon-plasma-nativeDIR)/wake --launcher "$(MPIRUN)" --revision "$$(git rev-parse HEAD)"
+>>>@echo "test_moon-plasma-native_run... done" >> test_moon-plasma-native$(TESTmoon-plasma-native-REF).diff
+
+Check=
+>>>@echo "test_moon-plasma-native_check..." >> test_moon-plasma-native$(TESTmoon-plasma-native-REF).diff
+>>>@# empty result file: the run passes the reference-independent checks and the regression limits of the reference for
+>>>@# the number of MPI processes that ran; otherwise the checker's ERROR or FAIL lines (also in wake/check.log), an
+>>>@# unfinished run or the missing reference
+>>>-@(D=$(TESTmoon-plasma-nativeDIR)/wake; N=`ls $$D/PT/thread* 2>/dev/null | wc -l | tr -d ' '`;                                \
+>>>REF=output/test_moon-plasma-native/verified_series.json$(TESTmoon-plasma-native-REF).ref_np$$N;                                 \
+>>>if [ ! -s $$D/exit.json ] || [ $$N = 0 ]; then echo "the lunar run did not finish, see $$D/stdout.log";                     \
+>>>elif [ ! -f $$REF ]; then echo "reference $$REF is missing (no reference for $$N MPI processes)";                           \
+>>>elif "$(or $(MOON_PLASMA_PYTHON),/usr/bin/python3)" -B srcMoonPlasma/tools/run_wake_nightly.py check native $$N            \
+>>>input/test/moon-plasma-nightly.in $$D $$REF > $$D/check.log 2>&1; then :;                                                    \
+>>>elif [ -s $$D/check.log ]; then cat $$D/check.log;                                                                           \
+>>>else echo "run_wake_nightly.py check failed without a reason, see $$D"; fi) > test_moon-plasma-native$(TESTmoon-plasma-native-REF).diff
+>>>@ls -l test_moon-plasma-native$(TESTmoon-plasma-native-REF).diff
+>>>@echo Test test_moon-plasma-native has finished: `date`
+<#
+
+#>
+Name=test/moon-plasma-nodal
+Family=pic-field-solver-composite-nodal
+Time=12
+
+Keys=-link-option=./share/lib/libSHARE.a -compiler-option=-I${PTDIR}/share/Library/src/
+
+Compile=
+>>>@echo "test_moon-plasma-nodal_compile..." > test_moon-plasma-nodal$(TESTmoon-plasma-nodal-REF).diff
+>>>mkdir -p share/lib
+>>>$(MAKE) -C share/Library/src LIB
+>>>@# MPI only, no SPICE: -amps-test and -openmp are given explicitly because Config.pl keeps both from an earlier test
+>>>./Config.pl -application=moon-plasma -amps-test=off -openmp=off -spice-path=nospice -spice-kernels=nospice $(TESTmoon-plasma-nodalKEYS)
+>>>@($(MAKE) -j$(TESTCOMPILEJOBS) amps)
+>>>@echo "test_moon-plasma-nodal_compile... done" >> test_moon-plasma-nodal$(TESTmoon-plasma-nodal-REF).diff
+
+Run=
+>>>@echo "test_moon-plasma-nodal_run..." >> test_moon-plasma-nodal$(TESTmoon-plasma-nodal-REF).diff
+>>>@echo Test test_moon-plasma-nodal has started: `date`
+>>>@# run_wake_nightly.py writes the composite-nodal deck run.in, run_manifest.json, stdout.log and exit.json in the new
+>>>@# directory wake/ (the rundir stage made the run directory afresh) and starts ./amps there with $(MPIRUN), the
+>>>@# launcher of the nightly tests, and one thread per rank
+>>>"$(or $(MOON_PLASMA_PYTHON),/usr/bin/python3)" -B srcMoonPlasma/tools/run_wake_nightly.py run nodal $(TESTmoon-plasma-nodalDIR)/amps input/test/moon-plasma-nightly.in $(TESTmoon-plasma-nodalDIR)/wake --launcher "$(MPIRUN)" --revision "$$(git rev-parse HEAD)"
+>>>@echo "test_moon-plasma-nodal_run... done" >> test_moon-plasma-nodal$(TESTmoon-plasma-nodal-REF).diff
+
+Check=
+>>>@echo "test_moon-plasma-nodal_check..." >> test_moon-plasma-nodal$(TESTmoon-plasma-nodal-REF).diff
+>>>@# empty result file: the run passes the reference-independent checks and the regression limits of the reference for
+>>>@# the number of MPI processes that ran; otherwise the checker's ERROR or FAIL lines (also in wake/check.log), an
+>>>@# unfinished run or the missing reference
+>>>-@(D=$(TESTmoon-plasma-nodalDIR)/wake; N=`ls $$D/PT/thread* 2>/dev/null | wc -l | tr -d ' '`;                                \
+>>>REF=output/test_moon-plasma-nodal/verified_series.json$(TESTmoon-plasma-nodal-REF).ref_np$$N;                                 \
+>>>if [ ! -s $$D/exit.json ] || [ $$N = 0 ]; then echo "the lunar run did not finish, see $$D/stdout.log";                     \
+>>>elif [ ! -f $$REF ]; then echo "reference $$REF is missing (no reference for $$N MPI processes)";                           \
+>>>elif "$(or $(MOON_PLASMA_PYTHON),/usr/bin/python3)" -B srcMoonPlasma/tools/run_wake_nightly.py check nodal $$N            \
+>>>input/test/moon-plasma-nightly.in $$D $$REF > $$D/check.log 2>&1; then :;                                                    \
+>>>elif [ -s $$D/check.log ]; then cat $$D/check.log;                                                                           \
+>>>else echo "run_wake_nightly.py check failed without a reason, see $$D"; fi) > test_moon-plasma-nodal$(TESTmoon-plasma-nodal-REF).diff
+>>>@ls -l test_moon-plasma-nodal$(TESTmoon-plasma-nodal-REF).diff
+>>>@echo Test test_moon-plasma-nodal has finished: `date`
+<#
+
+-------------------------------------------------------------------------------
+
 #>
 Name=test/analytic_fast_wave_native
 Family=pic-field-solver

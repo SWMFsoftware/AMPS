@@ -240,3 +240,39 @@ same area as selected cells below half the incident ion density within
 Record the wake ion marker census alongside density. A field-solver
 comparison and an 8-to-16 marker sensitivity run give numerical evidence
 for the reduced case.
+
+## Nightly lunar wake regression
+
+The nightly case advances the absorbing Moon for 60 simulated seconds
+with a 0.1 s step and saves a sample every 10 s. It uses the common
+fixed-AMR comparison geometry, outgoing perturbation fields, thermal
+reservoirs on all six faces, and analytic trajectory absorption. Each run
+uses eight markers per fine-cell volume per species and one worker per
+MPI rank, with deterministic ordering of received particles. The deck
+is [moon-plasma-nightly.in](../input/test/moon-plasma-nightly.in).
+
+| Make target | Field solver | References (MPI ranks) |
+|---|---|---|
+| `test_moon-plasma-native` | Constrained native ECSIM | 4, 8 |
+| `test_moon-plasma-nodal` | Composite nodal | 4, 8 |
+
+As in the other nightly tests, the run uses the launcher `$(MPIRUN)`,
+and the check selects the reference by the number N of MPI processes
+that ran (the `wake/PT/thread=*.log` files):
+`output/test_moon-plasma-<solver>/verified_series.json.ref_np<N>` in
+SWMF_data. References exist for 4 and 8 ranks. Another rank count
+gives a "reference ... is missing" result. In a normal configured
+nightly checkout, generate `Makefile.test` from `MakefileTest/Table`
+if the target is missing, then run, for example,
+`make test_moon-plasma-native MPIRUN="mpirun -np 4"`.
+The run saves its input, launch manifest, exit status, solver log and
+sampled fields and particles under the target's `wake/` directory.
+Each check writes a nonempty `.diff` on failure.
+
+The checker verifies all 600 solves, each saved mesh and marker
+census, outgoing field work, and the absorption, boundary flux,
+represented weight and spectrum budgets. It compares the 10 s sample,
+three consecutive 20 s means and cumulative impacts against the
+[rank-specific reference](test/reference/README.md). These references
+track a numerical regression for the reduced benchmark. Observational
+validation requires its own evidence.
