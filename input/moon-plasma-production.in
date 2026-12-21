@@ -1,0 +1,87 @@
+! First cluster-scale, steady-wind lunar near-wake case.
+! Incident state is the Wind-before model input in Holmstrom et al. (2012),
+! section 3.2, doi:10.5047/eps.2011.06.040. The wind and IMF are fixed in
+! the Moon-centred frame. The upstream state is a published model input.
+! Use with the moon-plasma-production compile deck. No spacecraft input.
+#begin lunar_wind: setup
+body = on
+base_cells = 64
+box_width_km = 13584
+refined_width_km = 6792
+radius_km = 1737.4
+
+! 72,000 advances cover 180 s. Write full leaf diagnostics every 5 s.
+steps = 72000
+step_s = 0.0025
+sample_every = 2000
+sample_planes = on
+histogram_max_km_s = 3000
+
+density_cm3 = 5
+wind_km_s = -470 0 0
+imf_nt = 6.39 2.33 0
+ion_temperature_k = 90000
+electron_temperature_k = 150000
+! Retain physical light speed. Use heavier kinetic electrons for the
+! first full-size run. Electron-scale accuracy requires a separate study.
+light_speed_km_s = 299792.458
+ion_electron_mass_ratio = 100
+markers_per_fine_cell = 8
+seed = 8054
+
+! Prescribe steady incoming characteristics and let perturbations leave.
+field_boundary = characteristic
+! Incoming thermal flux is permitted on all faces. Outgoing markers leave.
+reservoir_faces = all
+#end lunar_wind
+
+#begin ecsim_method: full_orbit
+method = native-constrained-amr
+#end ecsim_method
+
+#begin native_source: ecsim
+current = bounded-relative
+compare_reference = off
+#end native_source
+
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = none
+#end amr
+
+! Per-call Arnoldi column limit and number of additional correction calls.
+#begin linear_solver: ecsim
+gmres_implementation = share
+max_iter_per_call = 120
+max_restarts = 4
+#end linear_solver
+
+#begin gauss_relocation: ecsim
+method = off
+#end gauss_relocation
+
+! Absorb at first intersection with the analytic sphere. The charge store
+! supplies diagnostics. The fields use the current field-through model.
+#begin material: sphere
+particle_boundary = absorb
+particle_geometry = trajectory
+relative_permittivity = 1
+#end material
+
+#begin bounded_magnetic: ecsim
+boundary = prescribed
+reconstruction = level-local
+#end bounded_magnetic
+
+! MPI-only execution with compact particle shapes and packed curl rows.
+#begin bounded_openmp: ecsim
+mode = reference
+deposit = serial
+operator = serial
+mover = blocks
+diagnostics = summary
+shape = compact
+curl = packed
+particle_order = sorted
+#end bounded_openmp
