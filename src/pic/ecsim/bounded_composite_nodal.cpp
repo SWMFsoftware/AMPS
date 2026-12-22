@@ -48,6 +48,7 @@ const StepReport& LastStep() {return report;}
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string_view>
 #include <tuple>
@@ -226,6 +227,8 @@ class Advance {
   // field_partition = distributed: rank shares of the curl, its transpose
   // and the nodal magnetic projection, gathered back to replicated vectors.
   std::unique_ptr<BoundedFieldStorage::FieldPartition> fieldPartition;
+  // field_sums = ordered: fixed-order source, response and moment sums.
+  std::unique_ptr<BoundedFieldStorage::OrderedSum> orderedSum;
   unsigned long long momentShapes=0, gatherShapes=0;
   unsigned long long curlCalls=0, transposeCalls=0;
   std::vector<Cell> owned;
@@ -409,7 +412,20 @@ class Advance {
       }
     }
     BoundedOpenMP::Timer finish(BoundedOpenMP::Phase::DriftFinish);
+    if(StorageWitness() && orderedSum)
+      Check(orderedSum->CoversSupport(comoving->moment.data()->data(),4),"ECSIM_BOUNDED_ORDERED_SUM_SUPPORT");
     comoving->Finish(nodalB);
+    if(StorageWitness() && comoving->Partitioned()) {
+      // Re-derive from the same summed moments with the replicated filter.
+      const auto velocity=comoving->velocity,motional=comoving->motional;
+      const auto empty=comoving->empty;
+      const double deviation=comoving->maxBulkDeviation;
+      comoving->Derive(nodalB,false);
+      CheckStorageBits(velocity,comoving->velocity,"drift_velocity");
+      CheckStorageBits(motional,comoving->motional,"drift_motional");
+      CheckStorageBits(Values{deviation,double(empty)},
+                       Values{comoving->maxBulkDeviation,double(comoving->empty)},"drift_summary");
+    }
   }
 
   // The transpose of the corner trace P sends each staged cell value
@@ -596,7 +612,12 @@ class Advance {
         }
       }
     }
-    Measure(BoundedOpenMP::Phase::SourceSum,[&]{Sum(current);});
+    Measure(BoundedOpenMP::Phase::SourceSum,[&]{
+      if(!orderedSum) return Sum(current);
+      if(StorageWitness())
+        Check(orderedSum->CoversSupport(current.data(),3),"ECSIM_BOUNDED_ORDERED_SUM_SUPPORT");
+      orderedSum->Sum(current.data(),3);
+    });
     if(BoundedOpenMP::Hybrid()) {
       if(samples.size()>claimCapacity) {
         claims=std::make_unique<std::atomic<unsigned char>[]>(samples.size());
@@ -645,7 +666,12 @@ class Advance {
     }
     {
       BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::ResponseSum);
-      Sum(result);
+      if(!orderedSum) Sum(result);
+      else {
+        if(StorageWitness())
+          Check(orderedSum->CoversSupport(result.data(),3),"ECSIM_BOUNDED_ORDERED_SUM_SUPPORT");
+        orderedSum->Sum(result.data(),3);
+      }
     }
     return result;
   }
@@ -1054,6 +1080,31 @@ public:
     if(settings.current==Current::Comoving)
       comoving=std::make_unique<BoundedComoving>(mesh,leaves,wallTick,
                                                 geometry.coarseWidth==2,settings.exteriorDrift);
+    // field_partition = distributed also filters the comoving drift by rank
+    // boxes (composite_nodal_drift.h). Only the mixed 2:1 chart has the box
+    // filter; a uniform chart keeps the replicated filter.
+    if(comoving && BoundedOpenMP::settings.distributedField) {
+      const bool boxes=comoving->EnablePartition(MPI_GLOBAL_COMMUNICATOR);
+      long long largest[3]{};
+      if(boxes) {
+        const auto& part=*comoving->mixedVelocity->partition;
+        largest[0]=static_cast<long long>(part.chart[0].halo.Size());
+        largest[1]=static_cast<long long>(part.chart[1].halo.Size());
+        largest[2]=static_cast<long long>(part.masters.size());
+      }
+      MPI_Allreduce(MPI_IN_PLACE,largest,3,MPI_LONG_LONG,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+      if(!ThisThread) {
+        if(boxes) {
+          const auto& part=*comoving->mixedVelocity->partition;
+          std::printf("ECSIM_BOUNDED_DRIFT_PARTITION_V1 chart=mixed filter=distributed dims=%dx%dx%d "
+                      "halo=%d coarse_side=%d fine_side=%d coarse_halo_nodes_max=%lld "
+                      "fine_halo_nodes_max=%lld raw_masters_max=%lld\n",
+                      part.dims[0],part.dims[1],part.dims[2],MixedVelocity::Halo(),
+                      comoving->mixedVelocity->coarse.side,comoving->mixedVelocity->fine.side,
+                      largest[0],largest[1],largest[2]);
+        } else std::printf("ECSIM_BOUNDED_DRIFT_PARTITION_V1 chart=uniform filter=replicated\n");
+      }
+    }
     if(settings.openFields) {
       radiation=std::make_unique<BoundedRadiation::Plan>(mesh,leaves,wallTick,tick);
       const double area=std::pow(tick*wallTick,2);
@@ -1078,6 +1129,12 @@ public:
       Sum(ownerPlusOne);
       std::vector<int> owners;
       for(double rank:ownerPlusOne) owners.push_back(int(rank)-1);
+      if(BoundedOpenMP::settings.orderedSums) {
+        // Configure() admits field_sums = ordered only with field_partition = distributed.
+        try {orderedSum=std::make_unique<BoundedFieldStorage::OrderedSum>(mesh,owners,MPI_GLOBAL_COMMUNICATOR);}
+        catch(const std::exception& error) {Check(false,error.what());}
+        if(comoving) comoving->orderedSum=orderedSum.get();
+      }
       std::vector<std::size_t> localLeaves;
       for(const auto& cell:owned) localLeaves.push_back(cell.leaf);
       std::vector<bool> freeMaster(mesh.nodes.size());
@@ -1292,17 +1349,22 @@ public:
     // For y = D^(1/2) e_m, minimize ||D^(-1/2)r||_2 on the free rows.
     // Faraday uses exactly the L in this Schur product. For free-row
     // r=A e_m-f the work defect predicted by the algebra is 2 e_m^T r/4π.
-    const auto f=V::Axpy(V::Axpy(Mass(e),half,CurlTranspose(b)),-fourPi*half,j0);
-    const auto scaledRhs=Restrict(f,true);
+    const auto f=Measure(BoundedOpenMP::Phase::RightHandSide,[&]{
+      return V::Axpy(V::Axpy(Mass(e),half,CurlTranspose(b)),-fourPi*half,j0);
+    });
+    const auto scaledRhs=Measure(BoundedOpenMP::Phase::RightHandSide,[&]{return Restrict(f,true);});
     // curlOfU, when given, must be Curl(u) of the same storage; the
     // partitioned advance passes the midpoint curl it also uses in Faraday.
+    // responseOfU, when given, must be Response(u) on the same path; the
+    // partitioned advance passes the midpoint response it also adds to j0.
     const auto apply=[&](const Values& u,bool original=false,bool allowThreads=true,
-                         const Values* curlOfU=nullptr) {
+                         const Values* curlOfU=nullptr,const Values* responseOfU=nullptr) {
       const bool parallel=allowThreads && !original;
-      Values computed;
+      Values computed,computedResponse;
       const Values& curlU=curlOfU ? *curlOfU : (computed=Curl(u,original,parallel));
+      const Values& responseU=responseOfU ? *responseOfU : (computedResponse=Response(u,parallel));
       auto result=V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(curlU,original,parallel)),
-                     fourPi*half,Response(u,parallel));
+                     fourPi*half,responseU);
       if(radiation) {
         const auto& diag=radiation->Diagonal();
         for(std::size_t i=0;i<result.size();++i) result[i]+=(half*diag[i])*u[i];
@@ -1313,8 +1375,19 @@ public:
       BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Apply);
       return Restrict(apply(Expand(y),original),true);
     };
-    Values guess=Restrict(e);
-    for(std::size_t i=0;i<guess.size();++i) guess[i]*=rootVolume[i];
+    // The scaled previous field starts the composite and reference solves.
+    // The native solve starts from its own increment, so field_partition =
+    // distributed skips it there (no other value depends on it).
+    Values guess;
+    if(!fieldPartition || !rows || compareReference)
+      guess=Measure(BoundedOpenMP::Phase::RightHandSide,[&]{
+        Values scaled=Restrict(e);
+        for(std::size_t i=0;i<scaled.size();++i) scaled[i]*=rootVolume[i];
+        return scaled;
+      });
+    // ||D^(-1/2) f|| on the free rows, formed once (the GMRES scale and the
+    // residual certificate below use the same value).
+    const double rhsScale=Measure(BoundedOpenMP::Phase::RightHandSide,[&]{return K::Norm(scaledRhs);});
     const auto referenceSolve=[&](bool original) {
       const auto action=[&](const Values& y){return factoredAction(y,original);};
       BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Krylov);
@@ -1395,10 +1468,14 @@ public:
         const auto residualOf=[&](const Values& z){return C::Diff(rhs,nativeAction(z));};
         return preconditioned
             ? SolveElectric(nativeAction,residualOf,std::move(start),length,budget,restarts+1,
-                            K::Norm(scaledRhs),true,blockJacobi,true)
+                            rhsScale,true,blockJacobi,true)
             : SolveElectric(nativeAction,residualOf,std::move(start),length,budget,restarts+1,
-                            K::Norm(scaledRhs),true);
+                            rhsScale,true);
       }();
+      // Each free master has one owner, so this sum assembles disjoint
+      // parts. A gather of the owners' values (plus +0, which the sum adds)
+      // gives the same bits but measured 0.009 s/step slower at 128 ranks
+      // (stage2_20261222), so the Allreduce stays.
       mid=rows->ExpandOwned(V::Axpy(previous,1.,result.midpoint));
       Measure(BoundedOpenMP::Phase::MidpointSum,[&]{Sum(mid);});
       solveColumns=result.iterations;
@@ -1443,14 +1520,19 @@ public:
     }
     // field_partition = distributed forms L e_m once for the residual check
     // and for Faraday below (the same packed rows, so the same bits).
-    Values curlMid;
+    // It also forms K e_m once for the residual and for j_mid below.
+    Values curlMid,responseMid;
     if(fieldPartition) curlMid=Curl(mid,false,false);
     const auto applied=Measure(BoundedOpenMP::Phase::Residual,[&]{
-      return apply(mid,false,false,fieldPartition ? &curlMid : nullptr);
+      if(fieldPartition) responseMid=Response(mid,false);
+      return apply(mid,false,false,fieldPartition ? &curlMid : nullptr,
+                   fieldPartition ? &responseMid : nullptr);
     });
+    std::optional<BoundedOpenMP::Timer> norms(std::in_place,BoundedOpenMP::Phase::ResidualNorm);
     const auto residual=C::Diff(applied,f),sr=Restrict(residual,true);
-    const double rhsNorm=K::Norm(scaledRhs);
+    const double rhsNorm=rhsScale;
     relative=rhsNorm>0 ? K::Norm(sr)/rhsNorm : K::Norm(sr);
+    norms.reset();
     Check(std::isfinite(relative) && relative<=certificate,"nodal wind: scaled physical residual failed");
     if(compareReference) {
       // Arithmetic consistency only. The individual physical residuals
@@ -1460,9 +1542,11 @@ public:
                                   *K::Norm(Restrict(Mass(mid),true)),
             "ECSIM_NATIVE_AMR_SHADOW_FIELD");
     }
+    std::optional<BoundedOpenMP::Timer> update(std::in_place,BoundedOpenMP::Phase::FieldUpdate);
     auto en=V::Axpy(C::Diff(mid,e),1.,mid);
     auto bn=fieldPartition ? V::Axpy(b,-dt,curlMid) : V::Axpy(b,-dt,Curl(mid));
-    const auto jmid=V::Axpy(std::move(j0),1.,Response(mid));
+    const auto jmid=fieldPartition ? V::Axpy(std::move(j0),1.,responseMid)
+                                   : V::Axpy(std::move(j0),1.,Response(mid));
     const double work=dt*C::Dot(mid,jmid), residualWork=2*C::Dot(mid,residual)/fourPi;
     const long double dField=FieldEnergyChange(en,bn);
     const double background=std::pow(tick*wallTick,3)*
@@ -1497,6 +1581,7 @@ public:
     maxE=0.; maxB=0.;
     for(double value:e) maxE=std::max(maxE,std::abs(value));
     for(double value:b) maxB=std::max(maxB,std::abs(value));
+    update.reset();
     SetMoverFields();
     if(comoving) {
       sourceError=static_cast<double>(currentAudit[PerturbationRelative]-work)/scale;

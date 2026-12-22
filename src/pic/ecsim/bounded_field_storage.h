@@ -5,6 +5,7 @@
 #include <mpi.h>
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -322,6 +323,185 @@ public:
   std::size_t Bytes() const {
     return sizeof(*this)+transpose.Bytes()+magnetic.Bytes()
         +sizeof(int)*(leafCounts.capacity()+leafOffsets.capacity()+masterCounts.capacity()+masterOffsets.capacity());
+  }
+};
+
+// field_sums = ordered (with field_partition = distributed).
+//
+// Replaces the MPI_SUM Allreduce of a master-based vector whose entries
+// each rank fills only from its own leaves: the source current j0, the
+// plasma response K u and the comoving moments. Rank r touches the set T_r
+// of masters in the corner traces of the leaves it owns; every other entry
+// of its local vector is zero. Masters are owned in the contiguous ranges
+// of FieldPartition. Each rank sends its values on T_r to the owners, each
+// owner adds the contributions of a master in ascending source rank (its
+// own among them), and one in-place Allgatherv rebuilds the full vector.
+//
+// The result is a sum in a fixed order: reproducible, and independent of
+// the collective algorithm, but generally not bitwise equal to the
+// Allreduce, whose order the MPI library chooses. Masters that no rank
+// touches are set to +0. The leaf owner map is replicated, so every rank
+// derives every link without communication.
+//
+// The constructor runs an exact self-test: each rank contributes the small
+// integer rank+1 (times the component number) on T_r. Integer sums are
+// exact in any order, so the ordered sum must equal an Allreduce bit for
+// bit; any routing or coverage error stops the run.
+class OrderedSum {
+  MPI_Comm comm;
+  int rank=0,size=1;
+  std::size_t masterCount=0,masterBegin=0,masterEnd=0;
+  std::vector<std::size_t> touched;            // T_r, ascending
+  struct Link {int peer; std::vector<std::size_t> masters;};  // ascending
+  std::vector<Link> sends,receives;            // peer != rank
+  std::vector<std::size_t> ownSlots;           // T_r within [masterBegin,masterEnd)
+  // Contributions of each owned master in ascending source rank.
+  // link -1 is this rank's own vector (slot is then the master).
+  struct Source {int link; std::size_t slot;};
+  std::vector<std::size_t> first;              // CSR offsets, masterEnd-masterBegin+1
+  std::vector<Source> sources;
+  mutable std::vector<std::vector<double>> sendBuffers,receiveBuffers;
+  mutable std::vector<MPI_Request> requests;
+  mutable std::vector<double> totals;
+  static constexpr int tag=27411;
+
+  static std::size_t Split(std::size_t count,int part,int parts) {
+    return static_cast<std::size_t>(static_cast<unsigned long long>(count)*part/parts);
+  }
+  int RangeOwner(std::size_t master) const {
+    // Largest r with Split(masterCount,r,size) <= master.
+    int r=static_cast<int>(static_cast<unsigned long long>(master)*size/masterCount);
+    while(r+1<size && Split(masterCount,r+1,size)<=master) ++r;
+    while(r>0 && Split(masterCount,r,size)>master) --r;
+    return r;
+  }
+
+public:
+  OrderedSum(const N::Operator& op,const std::vector<int>& leafOwner,MPI_Comm communicator)
+      :comm(communicator),masterCount(op.nodes.size()) {
+    MPI_Comm_rank(comm,&rank);
+    MPI_Comm_size(comm,&size);
+    masterBegin=Split(masterCount,rank,size);
+    masterEnd=Split(masterCount,rank+1,size);
+    // received[s]: masters in this rank's range touched by rank s.
+    std::vector<std::vector<std::size_t>> sent(size),received(size);
+    for(std::size_t l=0;l<leafOwner.size();++l) {
+      const int source=leafOwner[l];
+      if(source<0 || source>=size) throw std::runtime_error("ECSIM_BOUNDED_ORDERED_SUM_OWNER");
+      for(const auto& corner:op.CornerTrace(l)) for(const auto& term:corner) {
+        const std::size_t master=term.first;
+        if(source==rank) sent[RangeOwner(master)].push_back(master);
+        if(master>=masterBegin && master<masterEnd) received[source].push_back(master);
+      }
+    }
+    const auto unique=[](std::vector<std::size_t>& list) {
+      std::sort(list.begin(),list.end());
+      list.erase(std::unique(list.begin(),list.end()),list.end());
+    };
+    for(int r=0;r<size;++r) {
+      unique(sent[r]);
+      unique(received[r]);
+      touched.insert(touched.end(),sent[r].begin(),sent[r].end());
+      if(r==rank) ownSlots=sent[r];
+      else {
+        if(!sent[r].empty()) sends.push_back({r,sent[r]});
+        if(!received[r].empty()) receives.push_back({r,received[r]});
+      }
+    }
+    unique(touched);
+    if(received[rank]!=ownSlots) throw std::runtime_error("ECSIM_BOUNDED_ORDERED_SUM_SELF_LINK");
+    // Ascending source rank per owned master: walk ranks in order.
+    const std::size_t width=masterEnd-masterBegin;
+    first.assign(width+1,0);
+    std::vector<int> linkOf(size,-2);
+    for(std::size_t k=0;k<receives.size();++k) linkOf[receives[k].peer]=int(k);
+    linkOf[rank]=-1;
+    for(int r=0;r<size;++r) for(auto master:received[r]) ++first[master-masterBegin+1];
+    for(std::size_t k=0;k<width;++k) first[k+1]+=first[k];
+    sources.resize(first.back());
+    std::vector<std::size_t> next(first.begin(),first.end()-1);
+    for(int r=0;r<size;++r)
+      for(std::size_t slot=0;slot<received[r].size();++slot) {
+        const auto master=received[r][slot];
+        sources[next[master-masterBegin]++]={linkOf[r],r==rank ? master : slot};
+      }
+    sendBuffers.resize(sends.size());
+    receiveBuffers.resize(receives.size());
+    SelfTest();
+  }
+
+  // In place: values (width per master) becomes the ordered global sum on
+  // every rank. Collective. Every rank must call with the same width.
+  void Sum(double* values,int width) const {
+    requests.clear();
+    for(std::size_t k=0;k<receives.size();++k) {
+      auto& buffer=receiveBuffers[k];
+      buffer.resize(width*receives[k].masters.size());
+      requests.emplace_back();
+      MPI_Irecv(buffer.data(),int(buffer.size()),MPI_DOUBLE,receives[k].peer,tag,comm,&requests.back());
+    }
+    for(std::size_t k=0;k<sends.size();++k) {
+      auto& buffer=sendBuffers[k];
+      buffer.resize(width*sends[k].masters.size());
+      std::size_t n=0;
+      for(auto master:sends[k].masters) for(int d=0;d<width;++d) buffer[n++]=values[width*master+d];
+      requests.emplace_back();
+      MPI_Isend(buffer.data(),int(buffer.size()),MPI_DOUBLE,sends[k].peer,tag,comm,&requests.back());
+    }
+    MPI_Waitall(int(requests.size()),requests.data(),MPI_STATUSES_IGNORE);
+    const std::size_t count=masterEnd-masterBegin;
+    totals.assign(width*count,0.);
+    for(std::size_t k=0;k<count;++k) {
+      for(auto j=first[k];j<first[k+1];++j) {
+        const auto& source=sources[j];
+        const double* value=source.link<0 ? values+width*source.slot
+                                          : receiveBuffers[source.link].data()+width*source.slot;
+        for(int d=0;d<width;++d)
+          totals[width*k+d]=j==first[k] ? value[d] : totals[width*k+d]+value[d];
+      }
+    }
+    std::copy(totals.begin(),totals.end(),values+width*masterBegin);
+    std::vector<int> counts(size),offsets(size);
+    for(int r=0;r<size;++r) {
+      offsets[r]=static_cast<int>(width*Split(masterCount,r,size));
+      counts[r]=static_cast<int>(width*(Split(masterCount,r+1,size)-Split(masterCount,r,size)));
+    }
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::FieldGather);
+    MPI_Allgatherv(MPI_IN_PLACE,0,MPI_DATATYPE_NULL,values,counts.data(),offsets.data(),MPI_DOUBLE,comm);
+  }
+
+  // Witness check: every nonzero (or negative-zero) local entry lies in T_r.
+  bool CoversSupport(const double* values,int width) const {
+    std::size_t k=0;
+    for(std::size_t master=0;master<masterCount;++master) {
+      const bool inside=k<touched.size() && touched[k]==master;
+      if(inside) {++k; continue;}
+      for(int d=0;d<width;++d) if(values[width*master+d]!=0. || std::signbit(values[width*master+d])) return false;
+    }
+    return true;
+  }
+
+  void SelfTest() const {
+    for(int width:{3,4}) {
+      std::vector<double> ordered(width*masterCount),reduced;
+      for(auto master:touched) for(int d=0;d<width;++d) ordered[width*master+d]=double((rank+1)*(d+1));
+      reduced=ordered;
+      Sum(ordered.data(),width);
+      if(width*masterCount>static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::runtime_error("ECSIM_BOUNDED_ORDERED_SUM_COUNT");
+      MPI_Allreduce(MPI_IN_PLACE,reduced.data(),int(reduced.size()),MPI_DOUBLE,MPI_SUM,comm);
+      int same=std::memcmp(ordered.data(),reduced.data(),ordered.size()*sizeof(double))==0;
+      MPI_Allreduce(MPI_IN_PLACE,&same,1,MPI_INT,MPI_MIN,comm);
+      if(!same) throw std::runtime_error("ECSIM_BOUNDED_ORDERED_SUM_SELFTEST");
+    }
+    long long local[4]{static_cast<long long>(touched.size()),static_cast<long long>(sends.size()),
+                       static_cast<long long>(receives.size()),0};
+    for(const auto& link:sends) local[3]+=static_cast<long long>(link.masters.size());
+    MPI_Allreduce(MPI_IN_PLACE,local,4,MPI_LONG_LONG,MPI_MAX,comm);
+    if(!rank)
+      std::printf("ECSIM_BOUNDED_ORDERED_SUM_V1 ranks=%d masters=%zu touched_max=%lld send_links_max=%lld "
+                  "receive_links_max=%lld sent_masters_max=%lld selftest=exact\n",
+                  size,masterCount,local[0],local[1],local[2],local[3]);
   }
 };
 }

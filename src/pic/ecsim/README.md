@@ -3249,8 +3249,10 @@ Rank $r$ of $P$ evaluates the curl rows of leaves
 $[\lfloor Lr/P\rfloor,\lfloor L(r+1)/P\rfloor)$. It also evaluates the
 transpose and projection outputs of masters
 $[\lfloor Nr/P\rfloor,\lfloor N(r+1)/P\rfloor)$. One `MPI_Allgatherv`
-per call rebuilds the full vector on every rank. The other field work in
-the step still reads full vectors.
+per call rebuilds the full vector on every rank. The option also
+distributes the comoving drift filter and reuses the midpoint curl and
+response (below). The remaining vector
+algebra of the step still reads full vectors.
 
 At setup each rank stores only the terms of its own transpose and
 projection outputs. Each list keeps the original summation order. A
@@ -3274,6 +3276,65 @@ same compiler and floating-point contraction policy.
 The option requires `method = native-constrained-amr`, `curl = packed`
 and `operator = serial`. Every rank must reach each partitioned call in
 the same order, as all callers in the advance do.
+
+**Comoving drift filter.** With the mixed 2:1 chart, the drift velocity
+is filtered on a coarse and a fine chart by 15 passes (strides
+1, 2, 1, 2, 1 along each axis). Replicated, every rank filters both whole
+charts. Distributed, each chart is split into `MPI_Dims_create` boxes and
+each rank filters its own box widened by 7 nodes, the sum of the strides
+and so the reach of the complete filter along an axis. Stale values in the
+margin can only reach nodes within 7 of the widened box's edge, never the
+own box, whose nodes therefore get the same values as the replicated
+filter. Chart edges keep their exact treatment because boxes keep global
+indices. The coarse boxes are gathered before the fine pass, which reads
+the coarse result beyond the patch. The raw ratio of the summed moments is
+formed only where the widened boxes read it; the bulk-mass check and the
+empty-master count use each rank's master range and integer reductions.
+Startup prints `ECSIM_BOUNDED_DRIFT_PARTITION_V1` with the process grid,
+halo and largest box. A uniform comoving chart keeps the replicated filter
+and reports `chart=uniform filter=replicated`. In `diagnostics = witness`,
+each step re-derives the drift, motional field and their summaries with
+the replicated filter from the same moments and compares them bit for bit.
+
+**Shared midpoint terms.** The response $K e_m$ is formed once and used
+by the residual check and by $j_{mid}$, as the midpoint curl is shared by
+the residual check and Faraday. The composite-solve start vector, which
+the native solve never reads, is skipped, and the scaled right-hand-side
+norm is formed once.
+
+#### Ordered field sums
+
+Three vectors are still sums over ranks of contributions from each rank's
+own leaves: the source current $j_0$, the response $K u$ and the comoving
+mass and momentum moments. `MPI_Allreduce` adds them in an order chosen
+by the MPI library. With `field_partition = distributed`, add
+`field_sums = ordered` to replace these reductions. Rank $r$ touches only
+the set $T_r$ of masters in the corner traces of its leaves. It sends its
+values on $T_r$ to the owners of the contiguous master ranges above. Each
+owner adds the contributions of a master in ascending source rank, and an
+in-place `MPI_Allgatherv` rebuilds the full vector.
+
+The result is a sum in a fixed order. Reruns are bitwise identical, and
+the order no longer depends on the collective algorithm. It is generally
+not bitwise equal to the Allreduce. On the lunar wind deck the two agree
+to rounding level (electric energy within 5e-16 relative after 50 steps,
+identical sphere absorption). The leaf owner map is replicated, so every
+rank derives every link at setup without communication.
+
+At setup an exact self-test runs. Each rank contributes integers on $T_r$,
+which sum exactly in any order, so the ordered sum must equal an
+`MPI_Allreduce` bit for bit. Startup prints
+`ECSIM_BOUNDED_ORDERED_SUM_V1` with the link counts and `selftest=exact`;
+a routing error stops with `ECSIM_BOUNDED_ORDERED_SUM_SELFTEST`. In
+`diagnostics = witness`, every summed vector is first checked to be zero
+outside $T_r$ (`ECSIM_BOUNDED_ORDERED_SUM_SUPPORT`). Without
+`field_partition = distributed` the parser refuses the key.
+
+`diagnostics = trace` attributes the remaining step work with
+`drift_sum` and `drift_smooth` (inside `drift_finish`), and with `rhs`,
+`residual_norm` and `field_update` for the full-vector algebra before and
+after the solve. `field_gather` counts every gather, including those of
+the drift charts and of `field_sums = ordered`.
 
 **Particle interpolation.** If $P$ maps independent electric masters to
 the eight corners of a leaf and $S_p$ contains trilinear CIC weights at the

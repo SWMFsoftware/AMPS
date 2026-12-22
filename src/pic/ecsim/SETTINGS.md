@@ -3095,7 +3095,8 @@ and keep `curl = packed` when the operator is threaded.
 | `mover` | `blocks` or `cells` selects the mover's OpenMP work partition. `cells` balances by particle count over cells in the local sweep. |
 | `shape`, `curl` | `compact` and `packed` select optimized storage. Each defaults to `ordered-map`. |
 | `particle_order` | `exchange` by default. `sorted` selects deterministic receive order for a bitwise witness. |
-| `field_partition` | `replicated` by default. `distributed` splits the curl, its transpose and the nodal magnetic projection across MPI ranks, then gathers the full vectors. Results are bitwise identical. Native constrained AMR with `curl = packed` and `operator = serial` only. |
+| `field_partition` | `replicated` by default. `distributed` splits the curl, its transpose, the nodal magnetic projection and the comoving drift filter across MPI ranks, then gathers the full vectors. Results are bitwise identical. Native constrained AMR with `curl = packed` and `operator = serial` only. |
+| `field_sums` | `allreduce` by default. `ordered` replaces the source, response and moment Allreduces by a fixed-order owner sum. Reproducible, but not bitwise equal to `allreduce`. Requires `field_partition = distributed`. |
 | `diagnostics` | `summary` is useful for elapsed-time comparisons. `trace` adds per-phase times and `witness` adds the detailed numerical records. |
 
 The five keys `mode`, `operator`, `deposit`, `mover` and

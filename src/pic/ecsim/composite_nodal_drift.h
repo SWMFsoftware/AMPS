@@ -117,27 +117,169 @@ struct MixedVelocity {
     return result;
   }
 
+  // The filter passes, in order. Their sum is the reach of the complete
+  // filter along each axis (see Halo).
+  static constexpr std::array<int,5> strides{1,2,1,2,1};
+
+  // One node of one pass: grid.value at index from grid.old. Both the
+  // whole-chart Smooth and the partitioned SmoothBox call this, so a node
+  // gets the same expression and operand order in either path.
+  void Update(Grid& grid,bool isFine,int i,int j,int k,int stride,int axis) const {
+    const Point index{i,j,k};
+    auto sample=[&](int shift){
+      auto at=index;
+      at[axis]+=shift;
+      if(at[axis]>=0 && at[axis]<grid.side) return grid.old[grid.Index(at[0],at[1],at[2])];
+      if(!isFine) return exterior;
+      // The central patch stays away from the physical outer wall,
+      // including the widest two-node fine-grid tap.
+      for(int d=0;d<3;++d) at[d]+=grid.first;
+      return FromCoarse(at);
+    };
+    auto lo=sample(-stride),hi=sample(stride);
+    if(!isFine && index[axis]==0) lo=hi;
+    if(!isFine && index[axis]==grid.cells) hi=lo;
+    const int id=grid.Index(i,j,k);
+    for(int d=0;d<3;++d) grid.value[id][d]=.5*grid.old[id][d]+.25*(lo[d]+hi[d]);
+  }
+
   void Smooth(Grid& grid,bool isFine) const {
-    for(int stride:{1,2,1,2,1}) for(int axis=0;axis<3;++axis) {
+    for(int stride:strides) for(int axis=0;axis<3;++axis) {
       grid.old=grid.value;
-      for(int k=0;k<grid.side;++k) for(int j=0;j<grid.side;++j) for(int i=0;i<grid.side;++i) {
-        const Point index{i,j,k};
-        auto sample=[&](int shift){
-          auto at=index;
-          at[axis]+=shift;
-          if(at[axis]>=0 && at[axis]<grid.side) return grid.old[grid.Index(at[0],at[1],at[2])];
-          if(!isFine) return exterior;
-          // The central patch stays away from the physical outer wall,
-          // including the widest two-node fine-grid tap.
-          for(int d=0;d<3;++d) at[d]+=grid.first;
-          return FromCoarse(at);
-        };
-        auto lo=sample(-stride),hi=sample(stride);
-        if(!isFine && index[axis]==0) lo=hi;
-        if(!isFine && index[axis]==grid.cells) hi=lo;
-        const int id=grid.Index(i,j,k);
-        for(int d=0;d<3;++d) grid.value[id][d]=.5*grid.old[id][d]+.25*(lo[d]+hi[d]);
+      for(int k=0;k<grid.side;++k) for(int j=0;j<grid.side;++j) for(int i=0;i<grid.side;++i)
+        Update(grid,isFine,i,j,k,stride,axis);
+    }
+  }
+
+  // ---- field_partition = distributed -------------------------------------
+  // Each rank filters a box of each chart and the boxes are gathered, so the
+  // replicated 15 passes over both charts become passes over one box plus a
+  // margin. A node's final value depends only on initial values within
+  // Halo() nodes along each axis (each pass reads +-stride along its axis).
+  // A rank therefore filters its own box widened by Halo() (clipped to the
+  // chart): margin nodes may read stale values beyond the widened box, but
+  // that error moves inward by one stride per pass along that axis and so
+  // never reaches the own box, whose nodes are bitwise those of Smooth.
+  // Chart edges keep their exact treatment because the box keeps global
+  // indices. The fine chart reads the coarse result through FromCoarse, so
+  // the coarse boxes are gathered before the fine pass.
+  static constexpr int Halo() {
+    int reach=0;
+    for(int stride:strides) reach+=stride;
+    return reach;
+  }
+
+  struct Box {
+    std::array<int,3> lo{},hi{};  // node indices, half open
+    std::size_t Size() const {
+      std::size_t n=1;
+      for(int d=0;d<3;++d) n*=static_cast<std::size_t>(std::max(0,hi[d]-lo[d]));
+      return n;
+    }
+    template<class Visit> void Each(const Visit& visit) const {
+      if(Size()==0) return;
+      for(int k=lo[2];k<hi[2];++k) for(int j=lo[1];j<hi[1];++j) for(int i=lo[0];i<hi[0];++i) visit(i,j,k);
+    }
+  };
+
+  struct Partition {
+    MPI_Comm comm=MPI_COMM_NULL;
+    int rank=0,size=1;
+    std::array<int,3> dims{1,1,1};  // MPI_Dims_create process grid
+    struct Chart {
+      std::vector<Box> own;          // every rank's own box
+      Box halo;                      // this rank's own box widened by Halo()
+      std::vector<int> counts,offsets;  // Allgatherv layout, 3 doubles per node
+      std::vector<double> send,packed;
+    };
+    std::array<Chart,2> chart;       // 0 coarse, 1 fine
+    std::vector<std::size_t> masters;  // masters read by this rank's halo boxes
+  };
+  std::unique_ptr<Partition> partition;
+
+  static int Split(int n,int part,int parts) {
+    return static_cast<int>(static_cast<long long>(n)*part/parts);
+  }
+
+  // Collective only through MPI_Comm_rank/size. Every rank derives every
+  // box from MPI_Dims_create, so the layouts agree without exchange.
+  void EnablePartition(MPI_Comm comm) {
+    auto p=std::make_unique<Partition>();
+    p->comm=comm;
+    MPI_Comm_rank(comm,&p->rank);
+    MPI_Comm_size(comm,&p->size);
+    int dims[3]{0,0,0};
+    MPI_Dims_create(p->size,3,dims);
+    p->dims={dims[0],dims[1],dims[2]};
+    std::vector<char> needed(masterOutput.size());
+    for(int g=0;g<2;++g) {
+      const Grid& grid=g ? fine : coarse;
+      auto& chart=p->chart[g];
+      chart.own.resize(p->size);
+      chart.counts.resize(p->size);
+      chart.offsets.resize(p->size);
+      long long total=0;
+      for(int r=0;r<p->size;++r) {
+        const int coordinate[3]{r%dims[0],(r/dims[0])%dims[1],r/(dims[0]*dims[1])};
+        Box box;
+        for(int d=0;d<3;++d) {
+          box.lo[d]=Split(grid.side,coordinate[d],dims[d]);
+          box.hi[d]=Split(grid.side,coordinate[d]+1,dims[d]);
+        }
+        chart.own[r]=box;
+        chart.offsets[r]=static_cast<int>(total);
+        chart.counts[r]=static_cast<int>(3*box.Size());
+        total+=chart.counts[r];
+        Check(total<=std::numeric_limits<int>::max(),"ECSIM_COMPOSITE_NODAL_MPI_COUNT_OVERFLOW");
       }
+      Check(total==3*static_cast<long long>(grid.value.size()),"mixed velocity: partition does not tile the chart");
+      const auto& own=chart.own[p->rank];
+      if(own.Size()>0) for(int d=0;d<3;++d) {
+        chart.halo.lo[d]=std::max(0,own.lo[d]-Halo());
+        chart.halo.hi[d]=std::min(grid.side,own.hi[d]+Halo());
+      }
+      chart.send.resize(chart.counts[p->rank]);
+      chart.packed.resize(total);
+      // Raw drift entries this rank's halo box reads (ApplyPartitioned).
+      chart.halo.Each([&](int i,int j,int k) {
+        const int id=grid.Index(i,j,k);
+        if(g==0) needed[coarseMaster[id]]=1;
+        else for(const auto& term:fineTrace[id]) needed[term.first]=1;
+      });
+    }
+    for(std::size_t i=0;i<needed.size();++i) if(needed[i]) p->masters.push_back(i);
+    partition=std::move(p);
+  }
+
+  void SmoothBox(Grid& grid,bool isFine,const Box& box) const {
+    if(box.Size()==0) return;
+    const int width=box.hi[0]-box.lo[0];
+    for(int stride:strides) for(int axis=0;axis<3;++axis) {
+      for(int k=box.lo[2];k<box.hi[2];++k) for(int j=box.lo[1];j<box.hi[1];++j) {
+        const auto row=grid.value.begin()+grid.Index(box.lo[0],j,k);
+        std::copy(row,row+width,grid.old.begin()+grid.Index(box.lo[0],j,k));
+      }
+      box.Each([&](int i,int j,int k){Update(grid,isFine,i,j,k,stride,axis);});
+    }
+  }
+
+  // Replace every node of the chart by the owner's filtered value. The
+  // gather moves values only.
+  void GatherChart(Grid& grid,Partition::Chart& chart) const {
+    std::size_t n=0;
+    chart.own[partition->rank].Each([&](int i,int j,int k) {
+      for(double value:grid.value[grid.Index(i,j,k)]) chart.send[n++]=value;
+    });
+    {
+      BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::FieldGather);
+      MPI_Allgatherv(chart.send.data(),chart.counts[partition->rank],MPI_DOUBLE,chart.packed.data(),
+                     chart.counts.data(),chart.offsets.data(),MPI_DOUBLE,partition->comm);
+    }
+    for(int r=0;r<partition->size;++r) {
+      n=chart.offsets[r];
+      chart.own[r].Each([&](int i,int j,int k) {
+        for(auto& value:grid.value[grid.Index(i,j,k)]) value=chart.packed[n++];
+      });
     }
   }
 
@@ -161,6 +303,31 @@ struct MixedVelocity {
       std::copy_n(v.begin(),3,velocity.data()+3*i);
     }
   }
+
+  // Apply with field_partition = distributed. Collective. Reads the raw
+  // drift only at partition->masters and returns every master's filtered
+  // drift, bitwise equal to Apply.
+  void ApplyPartitioned(Values& velocity) {
+    auto& coarseChart=partition->chart[0];
+    coarseChart.halo.Each([&](int i,int j,int k) {
+      const int id=coarse.Index(i,j,k);
+      std::copy_n(velocity.data()+3*coarseMaster[id],3,coarse.value[id].begin());
+    });
+    SmoothBox(coarse,false,coarseChart.halo);
+    GatherChart(coarse,coarseChart);
+    auto& fineChart=partition->chart[1];
+    fineChart.halo.Each([&](int i,int j,int k) {
+      const int id=fine.Index(i,j,k);
+      fine.value[id]=N::Operator::Gather(fineTrace[id],velocity);
+    });
+    SmoothBox(fine,true,fineChart.halo);
+    GatherChart(fine,fineChart);
+    for(std::size_t i=0;i<masterOutput.size();++i) {
+      const auto [useFine,slot]=masterOutput[i];
+      const auto& v=(useFine ? fine : coarse).value[slot];
+      std::copy_n(v.begin(),3,velocity.data()+3*i);
+    }
+  }
 };
 
 struct BoundedComoving {
@@ -173,6 +340,8 @@ struct BoundedComoving {
   std::size_t empty=0;
   double maxBulkDeviation=0.;
   const Vec exterior;
+  // field_sums = ordered: the moment sum in a fixed order (set by the advance).
+  const BoundedFieldStorage::OrderedSum* orderedSum=nullptr;
 
   std::size_t Key(const N::Point& p) const {
     return p[0]+(end+1)*(p[1]+(end+1)*p[2]);
@@ -213,12 +382,66 @@ struct BoundedComoving {
     return value;
   }
 
+  // field_partition = distributed: filter the mixed charts by rank boxes
+  // (MixedVelocity::ApplyPartitioned). A uniform chart stays replicated.
+  // Returns whether the partitioned filter is in use.
+  bool EnablePartition(MPI_Comm comm) {
+    if(!mixedVelocity) return false;
+    mixedVelocity->EnablePartition(comm);
+    return true;
+  }
+  bool Partitioned() const {return mixedVelocity && mixedVelocity->partition;}
+
   void Finish(const Values& magnetic) {
+    SumMoments();
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::DriftSmooth);
+    Derive(magnetic,Partitioned());
+  }
+
+  void SumMoments() {
     // The ratio of the summed raw mass and momentum is formed after
     // exchange. Any common wall-volume factor cancels in the ratio.
+    BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::DriftSum);
     static_assert(sizeof(std::array<double,4>)==4*sizeof(double));
-    MPI_Allreduce(MPI_IN_PLACE,moment.data(),4*int(moment.size()),MPI_DOUBLE,MPI_SUM,
-                  MPI_GLOBAL_COMMUNICATOR);
+    if(orderedSum) orderedSum->Sum(moment.data()->data(),4);
+    else MPI_Allreduce(MPI_IN_PLACE,moment.data(),4*int(moment.size()),MPI_DOUBLE,MPI_SUM,
+                       MPI_GLOBAL_COMMUNICATOR);
+  }
+
+  // From the summed moments: velocity, motional, empty and maxBulkDeviation
+  // on every rank. distributed=true needs Partitioned() and is collective;
+  // its results are bitwise those of distributed=false.
+  void Derive(const Values& magnetic,bool distributed) {
+    if(distributed) DerivePartitioned();
+    else DeriveVelocity();
+    DeriveMotional(magnetic);
+  }
+
+  void DerivePartitioned() {
+    // Validate and count empty masters over this rank's master range; the
+    // integer results are exact global values after the reductions.
+    const auto& p=*mixedVelocity->partition;
+    const std::size_t first=moment.size()*p.rank/p.size,last=moment.size()*(p.rank+1)/p.size;
+    int valid=1;
+    long long localEmpty=0;
+    for(std::size_t i=first;i<last;++i) {
+      const auto& m=moment[i];
+      if(!(m[0]>=0. && std::isfinite(m[0]))) valid=0;
+      if(m[0]==0.) ++localEmpty;
+    }
+    MPI_Allreduce(MPI_IN_PLACE,&valid,1,MPI_INT,MPI_MIN,p.comm);
+    Check(valid,"relative current: invalid bulk mass");
+    MPI_Allreduce(MPI_IN_PLACE,&localEmpty,1,MPI_LONG_LONG,MPI_SUM,p.comm);
+    empty=static_cast<std::size_t>(localEmpty);
+    // The raw ratio only where this rank's halo boxes read it.
+    for(auto i:p.masters) {
+      const auto& m=moment[i];
+      for(int d=0;d<3;++d) velocity[3*i+d]=m[0]>0. ? m[d+1]/m[0] : 0.;
+    }
+    mixedVelocity->ApplyPartitioned(velocity);
+  }
+
+  void DeriveVelocity() {
     empty=0;
     for(std::size_t i=0;i<moment.size();++i) {
       const auto& m=moment[i];
@@ -242,6 +465,9 @@ struct BoundedComoving {
         }
       }
     }
+  }
+
+  void DeriveMotional(const Values& magnetic) {
     maxBulkDeviation=0.;
     for(std::size_t i=0;i<mesh.nodes.size();++i) {
       Vec u{},b{};

@@ -25,8 +25,9 @@ AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& selecti
   const auto* curl=block.Find("curl");
   const auto* order=block.Find("particle_order");
   const auto* partition=block.Find("field_partition");
+  const auto* sums=block.Find("field_sums");
   if(!mode || !field || !deposit || !mover || !diagnostics || !block.blocks.empty() ||
-     block.assignments.size()!=std::size_t(5+bool(chunks)+bool(shape)+bool(curl)+bool(order)+bool(gather)+bool(assembly)+bool(fieldThreads)+bool(partition)) ||
+     block.assignments.size()!=std::size_t(5+bool(chunks)+bool(shape)+bool(curl)+bool(order)+bool(gather)+bool(assembly)+bool(fieldThreads)+bool(partition)+bool(sums)) ||
      (mode->value!="reference" && mode->value!="hybrid") ||
      (field->value!="serial" && field->value!="threaded") ||
      (deposit->value!="serial" && deposit->value!="cells") ||
@@ -38,7 +39,8 @@ AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& selecti
      (shape && shape->value!="ordered-map" && shape->value!="compact") ||
      (curl && curl->value!="ordered-map" && curl->value!="packed") ||
      (order && order->value!="exchange" && order->value!="sorted") ||
-     (partition && partition->value!="replicated" && partition->value!="distributed"))
+     (partition && partition->value!="replicated" && partition->value!="distributed") ||
+     (sums && sums->value!="allreduce" && sums->value!="ordered"))
     return In::ErrorAt(block.begin,"unsupported bounded_openmp: ecsim settings");
   Settings parsed{mode->value=="hybrid" ? Mode::Hybrid : Mode::Reference,
       field->value=="threaded",deposit->value=="cells",mover->value=="cells",
@@ -58,6 +60,9 @@ AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& selecti
   }
   parsed.sortedParticles=order && order->value=="sorted";
   parsed.distributedField=partition && partition->value=="distributed";
+  parsed.orderedSums=sums && sums->value=="ordered";
+  if(parsed.orderedSums && !parsed.distributedField)
+    return In::ErrorAt(sums->where,"field_sums = ordered requires field_partition = distributed",sums->text);
   selection=parsed;
   return {};
 }
@@ -70,16 +75,16 @@ void BroadcastSettings(Settings& selection) {
       selection.threadedOperator,selection.cellDeposit,selection.cellMover,
       selection.fixedChunks,selection.compactShape,selection.packedCurl,
       selection.gatherSamples,selection.threadedAssembly,selection.sortedParticles,
-      selection.fieldThreads,selection.distributedField};
-  MPI_Bcast(wire,13,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+      selection.fieldThreads,selection.distributedField,selection.orderedSums};
+  MPI_Bcast(wire,14,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   if(wire[0]<0 || wire[0]>static_cast<int>(Mode::Hybrid) ||
      wire[1]<0 || wire[1]>static_cast<int>(Diagnostics::Witness) ||
      std::any_of(wire+2,wire+11,[](int flag){return flag!=0 && flag!=1;}) || wire[11]<0 ||
-     (wire[12]!=0 && wire[12]!=1))
+     (wire[12]!=0 && wire[12]!=1) || (wire[13]!=0 && wire[13]!=1) || (wire[13] && !wire[12]))
     exit(__LINE__,__FILE__,"ECSIM_BOUNDED_OPENMP_INVALID_SELECTION");
   selection={static_cast<Mode>(wire[0]),bool(wire[2]),bool(wire[3]),bool(wire[4]),
       static_cast<Diagnostics>(wire[1]),bool(wire[5]),bool(wire[6]),bool(wire[7]),
-      bool(wire[8]),bool(wire[9]),wire[11],bool(wire[10]),bool(wire[12])};
+      bool(wire[8]),bool(wire[9]),wire[11],bool(wire[10]),bool(wire[12]),bool(wire[13])};
 }
 
 void Configure(const Settings& selection) {
@@ -139,13 +144,14 @@ void Configure(const Settings& selection) {
   MPI_Get_library_version(library,&length);
   std::printf("BOUNDED_OPENMP rank=%d world=%d workers=%d mode=%s mover=%s "
               "operator=%s deposit=%s krylov_vectors=serial shape=%s curl=%s gather=%s "
-              "assembly=%s field_workers=%d field_partition=%s mpi=%.*s\n",
+              "assembly=%s field_workers=%d field_partition=%s field_sums=%s mpi=%.*s\n",
               PIC::ThisThread,PIC::nTotalThreads,threads,Hybrid() ? "hybrid" : "reference",
               selection.cellMover ? "cells" : "blocks",selection.threadedOperator ? "threaded" : "serial",
               selection.cellDeposit ? "cells" : "serial",selection.compactShape ? "compact" : "ordered-map",
               selection.packedCurl ? "packed" : "ordered-map",selection.gatherSamples ? "samples" : "serial",
               selection.threadedAssembly ? "threaded" : "serial",settings.fieldThreads,
-              selection.distributedField ? "distributed" : "replicated",length,library);
+              selection.distributedField ? "distributed" : "replicated",
+              selection.orderedSums ? "ordered" : "allreduce",length,library);
 }
 
 }

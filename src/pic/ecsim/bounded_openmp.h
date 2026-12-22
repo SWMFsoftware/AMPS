@@ -38,6 +38,11 @@ struct Settings {
   // projection, and MPI_Allgatherv rebuilds the replicated vectors. Every
   // output keeps its terms, order and expression (bounded_field_storage.h).
   bool distributedField=false;
+  // field_sums = ordered (requires distributedField): the source, response
+  // and comoving-moment sums are reduced in a fixed order by the owners of
+  // contiguous master ranges (BoundedFieldStorage::OrderedSum) instead of
+  // MPI_Allreduce. Reproducible, but not bitwise equal to the Allreduce.
+  bool orderedSums=false;
 };
 
 // Parse the optional runtime block on rank zero. The application owns the
@@ -108,13 +113,19 @@ enum class Phase : std::size_t {
   Prepare, Drift, Advance, Krylov, Apply, Dot, ResponseSum, Publish, Move,
   ChargeComplete, Setup, StorageSetup, Moment, DriftFinish, MagneticProjection,
   ParticleDeposit, SourceSum, Assembly, NativeInitialAction, MidpointSum, Residual,
-  Curl, CurlTranspose, Response, MoverFields, FieldGather, Count
+  Curl, CurlTranspose, Response, MoverFields, FieldGather,
+  // Stage-2 attribution. drift_sum and drift_smooth split drift_finish
+  // (moment Allreduce; ratio, smoothing and motional field). rhs, the
+  // residual norm and field_update time the full-vector work of advance
+  // around the solve. field_gather also counts the drift-chart gathers.
+  DriftSum, DriftSmooth, RightHandSide, ResidualNorm, FieldUpdate, Count
 };
 inline constexpr std::array<const char*,static_cast<std::size_t>(Phase::Count)> phaseNames{
     "prepare","drift","advance","krylov","action","dot","response_sum","publish",
     "move","charge_complete","setup","storage_setup","moment","drift_finish","magnetic_projection",
     "particle_deposit","source_sum","assembly","native_initial_action","midpoint_sum","physical_residual",
-    "curl","curl_transpose","response","mover_fields","field_gather"};
+    "curl","curl_transpose","response","mover_fields","field_gather",
+    "drift_sum","drift_smooth","rhs","residual_norm","field_update"};
 
 struct PhaseTotal {
   double seconds=0.;
