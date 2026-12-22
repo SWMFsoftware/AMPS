@@ -1595,6 +1595,11 @@ inline void RunAnalytic(E::FieldMethod method) {
   for (int s=0;s<2;++s)
     PIC::ParticleWeightTimeStep::SetGlobalParticleWeight(s,A::density*A::h*A::h*A::h/A::SiteCount());
   E::LinearSolverSettings.Tol=A::solveTolerance;
+  // The fast-wave drivers select preconditioners in their ecsim_method
+  // block. The linear_solver keys of native-constrained-amr do not apply.
+  if (E::SolverConfig::UsesNativeAmrOnlyOptions(E::SolverConfig::LinearSolverSelection()))
+    exit(__LINE__,__FILE__,"ECSIM_NATIVE_AMR_OPTION_OUTSIDE_NATIVE_AMR: native_preconditioner and "
+         "initial_guess = zero_perturbation apply only to native-constrained-amr");
   // The analytic driver uses three refinements by default. Let an
   // explicit solver deck override that limit for restart experiments.
   if (E::SolverConfig::LinearSolverSelection().maxRestarts<0)

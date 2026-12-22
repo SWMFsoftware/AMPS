@@ -236,6 +236,10 @@ This block controls the work done by each rank and its threads. In the current i
 
 **Default `ordered-map`.** Controls the representation of the discrete curl and its transpose. `ordered-map` traverses the original maps. `packed` builds contiguous row arrays at setup and applies the same coefficients in the reference order. It serves field preparation and recovery for both methods, and every factored GMRES product for composite nodal. [Packed curl details](#packed-curl)
 
+#### `field_partition`
+
+**Default `replicated`.** `replicated` evaluates the curl, its transpose and the nodal magnetic projection over the whole mesh on every MPI rank. `distributed` gives each rank a contiguous share of those outputs: leaves for the curl, electric masters for the transpose and the projection. One `MPI_Allgatherv` per call then restores the full vectors that the rest of the step reads. Each output keeps its terms, summation order and arithmetic, so the results are bitwise identical to `replicated`. With `distributed`, the residual check and the Faraday update share one midpoint curl. Requires `method = native-constrained-amr`, `curl = packed` and `operator = serial`. Startup stops with `ECSIM_BOUNDED_FIELD_PARTITION_REQUIRES_NATIVE_PACKED_SERIAL_CURL` otherwise. [Partitioned field operators](README.md#partitioned-field-operators)
+
 #### `particle_order`
 
 **Default `exchange`.** `exchange` keeps the build's ordinary exchange order. `sorted` sorts particles after MPI exchange, so the next step deposits contributions in a deterministic list order. Use `sorted` when checking bitwise agreement between variants. When timing, keep the order policy identical in both runs.
@@ -268,7 +272,21 @@ This optional block selects the linear algebra kernel and its budget. The applic
 
 #### `initial_guess`
 
-**Default and only accepted value `previous_field`.** At the start of the electric solve, use the previous accepted full-step electric field as the first estimate. Constrained native represents that start as a zero increment. Composite nodal loads it as a starting midpoint vector. On a restart, GMRES keeps the accumulated estimate and computes another correction.
+**Default `previous_field`.** At the start of the electric solve, use the previous accepted full-step electric field as the first estimate. Constrained native represents that start as a zero increment. Composite nodal loads it as a starting midpoint vector. On a restart, GMRES keeps the accumulated estimate and computes another correction.
+
+`zero_perturbation` is accepted by `native-constrained-amr` only. It starts from a zero perturbation field on the free rows, so only the fixed background lift remains and the first residual equals the scaled right-hand side. Every other solve path stops with `ECSIM_NATIVE_AMR_OPTION_OUTSIDE_NATIVE_AMR`. The receipts `ECSIM_NATIVE_CONSTRAINED_AMR_V1` and `ECSIM_GMRES_V1` print the applied start.
+
+#### `native_preconditioner`
+
+**Default `none`.** Right preconditioner P of the `native-constrained-amr` electric solve; no other solve path accepts a value other than `none`. The solve works in the volume-scaled unknown $y=D^{1/2}e_{\rm mid}$, and P is block diagonal with one $3\times3$ block per owned electric master, refactored from the assembled matrix before every solve. It needs no MPI communication to apply.
+
+| Value | Block $P_{cc}$ | Note |
+|---|---|---|
+| `none` | $I$ | The original solve. |
+| `block_jacobi_mass` | $I+s\Gamma_{cc}+4\pi s K_{cc}$ | Identity, radiation impedance and assembled plasma response of the master with itself. Omits the curl term. |
+| `block_jacobi_full` | $A_{cc}$ | The complete assembled self block, adding $s^2(L^TV_BL)_{cc}$ to the mass block. |
+
+GMRES applies $AP^{-1}$ with either `gmres_implementation`. The stop test and the `1e-10` certificate still use the true residual of the original equations, so P changes the Krylov path and column count, not the accepted accuracy. A numerically singular block stops all ranks with `ECSIM_NATIVE_AMR_SINGULAR_DIAGONAL_BLOCK`. `ECSIM_GMRES_V1` reports `preconditioner`, `pc_setup_seconds` (rank-0 factorization time), `pc_apply_seconds` (included in `seconds`) and `pc_inverse_defect`, the global maximum of $|B_cB_c^{-1}-I|$. Implementation: [native_amr_operator.h](native_amr_operator.h), [bounded_composite_nodal.cpp](bounded_composite_nodal.cpp).
 
 #### `max_iter_per_call`
 

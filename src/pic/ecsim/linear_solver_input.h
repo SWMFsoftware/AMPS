@@ -8,6 +8,28 @@
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::SolverConfig {
 
+// Right preconditioner P of the native-constrained-amr electric solve
+// (bounded wind, NativeAMR::Enable). The solve works in the volume-scaled
+// unknown y = D^(1/2) e_mid, so every block below is dimensionless.
+//   None             P = I (the original solve, the default).
+//   BlockJacobiMass  P_cc = I + s Gamma_cc + 4 pi s K_cc: the identity, the
+//                    radiation-boundary impedance and the assembled plasma
+//                    response of master c with itself. Omits the curl term.
+//   BlockJacobiFull  P_cc = A_cc, the complete assembled 3x3 self block,
+//                    which adds s^2 (L^T V_B L)_cc to the mass block.
+// GMRES applies A P^(-1); the true-residual certificate still tests the
+// original equations, so P changes only the Krylov path and column count.
+// The numeric values are part of the MPI wire (BroadcastLinearSolverInput).
+enum class NativePreconditioner {None=0,BlockJacobiMass=1,BlockJacobiFull=2};
+
+// First estimate of the native-constrained-amr electric solve.
+//   PreviousField     e_mid = e^n, the previous full-step perturbation field
+//                     (zero increment; the original behaviour, the default).
+//   ZeroPerturbation  e_mid = 0 on the free rows: only the fixed background
+//                     lift remains, and the first residual is the scaled RHS.
+// Other solve paths admit only PreviousField and stop on any other value.
+enum class NativeInitialGuess {PreviousField=0,ZeroPerturbation=1};
+
 struct LinearSolverInput {
   int maxIterPerCall=0; // 0 means the runtime key was absent
   int maxRestarts=-1;  // -1 means the key was absent; explicit 0 disables refinement
@@ -15,7 +37,29 @@ struct LinearSolverInput {
   AMPS::GMRES::Options arithmetic;
   bool explicitImplementation=false;
   bool diagnostics=false;
+  NativePreconditioner nativePreconditioner=NativePreconditioner::None;
+  NativeInitialGuess initialGuess=NativeInitialGuess::PreviousField;
 };
+
+// Receipt spellings, identical to the runtime key values.
+inline const char* Name(NativePreconditioner p) {
+  switch (p) {
+  case NativePreconditioner::None: return "none";
+  case NativePreconditioner::BlockJacobiMass: return "block_jacobi_mass";
+  case NativePreconditioner::BlockJacobiFull: return "block_jacobi_full";
+  }
+  return "invalid";
+}
+inline const char* Name(NativeInitialGuess g) {
+  return g==NativeInitialGuess::PreviousField ? "previous_field" :
+         g==NativeInitialGuess::ZeroPerturbation ? "zero_perturbation" : "invalid";
+}
+// True when the selection uses an option that only native-constrained-amr
+// implements. Every other ECSIM solve path stops on such a selection.
+inline bool UsesNativeAmrOnlyOptions(const LinearSolverInput& options) {
+  return options.nativePreconditioner!=NativePreconditioner::None ||
+         options.initialGuess!=NativeInitialGuess::PreviousField;
+}
 
 // Application adapters broadcast the complete typed selection separately
 // from their own wire format. Encode each enum explicitly for portability.
@@ -62,8 +106,19 @@ inline AMPS::Input::Status ParseLinearSolverBlock(const AMPS::Input::Block& bloc
       continue;
     }
     if (field.key=="initial_guess") {
-      if (field.value!="previous_field")
-        return In::ErrorAt(field.where,"only previous_field is admitted for runtime use",field.text);
+      // zero_perturbation is implemented only by native-constrained-amr;
+      // the other solve paths stop on it (UsesNativeAmrOnlyOptions).
+      if (field.value=="previous_field") parsed.initialGuess=NativeInitialGuess::PreviousField;
+      else if (field.value=="zero_perturbation") parsed.initialGuess=NativeInitialGuess::ZeroPerturbation;
+      else return In::ErrorAt(field.where,"initial_guess requires previous_field or zero_perturbation",field.text);
+      continue;
+    }
+    if (field.key=="native_preconditioner") {
+      if (field.value=="none") parsed.nativePreconditioner=NativePreconditioner::None;
+      else if (field.value=="block_jacobi_mass") parsed.nativePreconditioner=NativePreconditioner::BlockJacobiMass;
+      else if (field.value=="block_jacobi_full") parsed.nativePreconditioner=NativePreconditioner::BlockJacobiFull;
+      else return In::ErrorAt(field.where,
+          "native_preconditioner requires none, block_jacobi_mass or block_jacobi_full",field.text);
       continue;
     }
     if (field.key=="gmres_diagnostics") {

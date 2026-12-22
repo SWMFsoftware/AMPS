@@ -165,7 +165,14 @@ public:
 
   N::Values Prepare(const N::Operator& mesh,const N::Values& b,const Vec& background) {
     if(b.size()!=3*physical) throw std::invalid_argument("ECSIM_MAGNETIC_LEAF_SIZE");
-    auto nodal=mesh.MagneticNodes(b);
+    return Prepare(mesh.MagneticNodes(b),b,background);
+  }
+
+  // Same result from a nodal projection the caller already formed. nodal
+  // must equal mesh.MagneticNodes(b) bit for bit (field_partition =
+  // distributed supplies BoundedFieldStorage::FieldPartition::MagneticNodes).
+  N::Values Prepare(N::Values nodal,const N::Values& b,const Vec& background) {
+    if(b.size()!=3*physical) throw std::invalid_argument("ECSIM_MAGNETIC_LEAF_SIZE");
     // Suppress the perturbation only on the selected physical masters.
     // With E_wall = -U_0 x B_0 this makes the Lorentz force vanish there
     // for a reference particle at U_0. It is not a condition on the

@@ -1487,7 +1487,8 @@ correction to the true residual. See [iteration and restart budgets](#setting-th
 | `orthogonalization` | AMPS only. `cgs2_block4` (default) batches classical projections. `mgs2` immediately subtracts each projection and repeats the sweep. |
 | `krylov_dot` | For `mgs2`, `original` uses the original ascending sum. `ordered_chunks` merges fixed 1,024-element partials in order. `interleaved4` advances four of those partials together with the same merge order. |
 | `gmres_threads` | AMPS only. A positive integer, default `1`. Values above one require `cgs2_block4`, a host OpenMP build, a fixed team and rank bindings large enough for that team. |
-| `initial_guess` | `previous_field`, the only admitted runtime policy. |
+| `initial_guess` | `previous_field` (default). `zero_perturbation` is admitted only by `native-constrained-amr`. |
+| `native_preconditioner` | `native-constrained-amr` only. `none` (default), `block_jacobi_mass` or `block_jacobi_full`. See the [ECSIM README](README.md#native_preconditioner). |
 | `max_iter_per_call`, `max_restarts` | Optional integer budgets shared by both implementations. Omitted keys inherit the application's settings. Bounded composite nodal also caps the entire solve at 250 Krylov columns. |
 | `gmres_diagnostics` | `off` by default. `on` prints solve receipts and requests the extra first-residual and extrapolation screen on bounded solvers. Use `off` for timing. |
 
@@ -1776,7 +1777,8 @@ weight exchange and solver budgets. [Copyable test deck](../../../input/test/ecs
 | `weight_exchange` | `neighbors` uses cached peer requests and `collective` uses the collective exchange. Both publish the owner block weights used during a crossing. |
 | `particle_population` | Set `none`. The fixture selects the upstream sampling with its own `original` or `fine` argument. |
 
-The native constrained solve uses the identity preconditioner. Its
+The native constrained solve uses the identity preconditioner unless
+`native_preconditioner` selects block Jacobi. Its
 internal target is `9e-11` and its free-row certificate is `1e-10`,
 based on the original midpoint equations weighted by inverse square
 root of master volume. These values are fixed in this mode. The
@@ -3093,6 +3095,7 @@ and keep `curl = packed` when the operator is threaded.
 | `mover` | `blocks` or `cells` selects the mover's OpenMP work partition. `cells` balances by particle count over cells in the local sweep. |
 | `shape`, `curl` | `compact` and `packed` select optimized storage. Each defaults to `ordered-map`. |
 | `particle_order` | `exchange` by default. `sorted` selects deterministic receive order for a bitwise witness. |
+| `field_partition` | `replicated` by default. `distributed` splits the curl, its transpose and the nodal magnetic projection across MPI ranks, then gathers the full vectors. Results are bitwise identical. Native constrained AMR with `curl = packed` and `operator = serial` only. |
 | `diagnostics` | `summary` is useful for elapsed-time comparisons. `trace` adds per-phase times and `witness` adds the detailed numerical records. |
 
 The five keys `mode`, `operator`, `deposit`, `mover` and

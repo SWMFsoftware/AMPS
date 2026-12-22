@@ -8499,6 +8499,11 @@ void PIC::FieldSolver::Electromagnetic::ECSIM::SolveFieldLinearSystem() {
   // Select only the Krylov kernel here. Assembly, the block preconditioner,
   // acceptance residual and field publication remain owned by ECSIM.
   const auto& gmres=SolverConfig::LinearSolverSelection();
+  // native_preconditioner and initial_guess = zero_perturbation belong to
+  // native-constrained-amr only; this solve uses LinearSolverSettings.Preconditioner.
+  if (SolverConfig::UsesNativeAmrOnlyOptions(gmres))
+    exit(__LINE__,__FILE__,"ECSIM_NATIVE_AMR_OPTION_OUTSIDE_NATIVE_AMR: native_preconditioner and "
+         "initial_guess = zero_perturbation apply only to native-constrained-amr");
   Control.Implementation=gmres.implementation;
   Control.Arnoldi=gmres.arithmetic;
   Control.Tol=S.EffectiveTol();

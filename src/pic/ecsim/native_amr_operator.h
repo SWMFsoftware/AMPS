@@ -4,6 +4,8 @@
 #include "bounded_openmp.h"
 
 #include <climits>
+#include <cmath>
+#include <limits>
 #include <set>
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::NativeAMR {
@@ -93,6 +95,34 @@ class ElectricRows {
   Values outgoing,incoming;
   mutable Values haloSendValues,haloReceiveValues;
   mutable int actions=0;
+
+  // Block-Jacobi right preconditioner (linear_solver key native_preconditioner).
+  // selfBlock[i] is the CSR slot of the diagonal block (master i, master i) of
+  // owned row i. fixedDiagonal[i] is that block's identity plus radiation
+  // impedance part, saved before the curl term is added; the plasma part is
+  // matrix - vacuum. inverse[i] holds the inverse of the selected block after
+  // FactorBlockJacobi. All blocks are dimensionless (volume-scaled unknowns).
+  std::vector<std::size_t> selfBlock;
+  std::vector<Block> fixedDiagonal,inverse;
+  // A 3x3 block is refused as numerically singular when |det| falls below
+  // this multiple of machine epsilon times the product of its row 2-norms
+  // (Hadamard's bound on |det|). The assembled blocks are I plus positive
+  // terms, so a refusal indicates corrupted assembly, not a stiff case.
+  static constexpr double singularBlockTolerance=64.*std::numeric_limits<double>::epsilon();
+
+  static bool InvertBlock(const Block& a,Block& inv) {
+    // Adjugate over determinant; a is row-major, a[3*row+col].
+    const double c00=a[4]*a[8]-a[5]*a[7],c01=a[5]*a[6]-a[3]*a[8],c02=a[3]*a[7]-a[4]*a[6];
+    const double det=a[0]*c00+a[1]*c01+a[2]*c02;
+    double bound=1.;
+    for(int row=0;row<3;++row)
+      bound*=std::sqrt(a[3*row]*a[3*row]+a[3*row+1]*a[3*row+1]+a[3*row+2]*a[3*row+2]);
+    if(!std::isfinite(det) || !(std::abs(det)>singularBlockTolerance*bound)) return false;
+    inv={c00/det,(a[2]*a[7]-a[1]*a[8])/det,(a[1]*a[5]-a[2]*a[4])/det,
+         c01/det,(a[0]*a[8]-a[2]*a[6])/det,(a[2]*a[3]-a[0]*a[5])/det,
+         c02/det,(a[1]*a[6]-a[0]*a[7])/det,(a[0]*a[4]-a[1]*a[3])/det};
+    return true;
+  }
 
 public:
   ElectricRows(const Operator& op,const std::vector<int>& owners,
@@ -232,6 +262,14 @@ public:
           diag[3*d+d]+=s*(*radiationDiagonal)[k]/op.volume[k];
         }
     }
+    // Keep the self-block slot and its identity plus radiation part for the
+    // optional block-Jacobi preconditioner, before the curl term is folded in.
+    selfBlock.resize(masters.size());
+    fixedDiagonal.resize(masters.size());
+    for(std::size_t i=0;i<masters.size();++i) {
+      selfBlock[i]=rows.at({masters[i],masters[i]});
+      fixedDiagonal[i]=vacuum[selfBlock[i]];
+    }
     for(std::size_t l=0;l<owners.size();++l)
       for(const auto& row:op.CurlRows(l))
         for(const auto& [i,a]:row) if(a!=0. && owner[i/3]==ThisThread && free[i/3])
@@ -364,6 +402,52 @@ public:
     for(std::size_t i=0;i<masters.size();++i)
       for(int d=0;d<3;++d) full[3*masters[i]+d]=local[3*i+d]/sqrtVolume[masters[i]];
     return full;
+  }
+
+  // Factor the block-Jacobi preconditioner from the matrix of the last
+  // Assemble. full=true inverts the complete self block A_ii (vacuum curl,
+  // identity, radiation and plasma); full=false inverts the mass block
+  // fixedDiagonal_i + (A_ii - vacuum_ii) = I + s Gamma_ii + 4 pi s K_ii.
+  // Collective: every rank must call it after the same Assemble. Stops all
+  // ranks with ECSIM_NATIVE_AMR_SINGULAR_DIAGONAL_BLOCK if any block fails
+  // InvertBlock. Returns the global maximum over owned blocks of
+  // max_{r,c} |(B_i B_i^(-1))_rc - delta_rc|, a check of each inverse.
+  double FactorBlockJacobi(bool full) {
+    inverse.resize(masters.size());
+    int invertible=1;
+    double defect=0.;
+    for(std::size_t i=0;i<masters.size();++i) {
+      Block block=matrix[selfBlock[i]];
+      if(!full)
+        for(int d=0;d<9;++d) block[d]=fixedDiagonal[i][d]+(block[d]-vacuum[selfBlock[i]][d]);
+      if(!InvertBlock(block,inverse[i])) {
+        invertible=0;
+        continue;
+      }
+      for(int row=0;row<3;++row) for(int col=0;col<3;++col) {
+        double product=0.;
+        for(int k=0;k<3;++k) product+=block[3*row+k]*inverse[i][3*k+col];
+        defect=std::max(defect,std::abs(product-(row==col ? 1. : 0.)));
+      }
+    }
+    MPI_Allreduce(MPI_IN_PLACE,&invertible,1,MPI_INT,MPI_MIN,MPI_GLOBAL_COMMUNICATOR);
+    Require(invertible,"ECSIM_NATIVE_AMR_SINGULAR_DIAGONAL_BLOCK");
+    MPI_Allreduce(MPI_IN_PLACE,&defect,1,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+    return defect;
+  }
+
+  // out = P^(-1) in on the owned rows; purely rank-local, no communication.
+  // Requires FactorBlockJacobi after the current Assemble.
+  void ApplyBlockJacobi(const Values& in,Values& out) const {
+    Require(in.size()==3*masters.size() && inverse.size()==masters.size(),
+            "ECSIM_NATIVE_AMR_PRECONDITIONER_NOT_FACTORED");
+    out.resize(in.size());
+    for(std::size_t i=0;i<masters.size();++i) {
+      const double* v=in.data()+3*i;
+      const auto& m=inverse[i];
+      for(int row=0;row<3;++row)
+        out[3*i+row]=m[3*row]*v[0]+m[3*row+1]*v[1]+m[3*row+2]*v[2];
+    }
   }
 
   int Actions() const {return actions;}

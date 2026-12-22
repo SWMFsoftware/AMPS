@@ -33,6 +33,11 @@ struct Settings {
   bool threadedAssembly=false;
   int fieldThreads=1;
   bool sortedParticles=false;
+  // field_partition = distributed: each rank evaluates a contiguous share of
+  // the packed curl rows, the curl-transpose outputs and the nodal magnetic
+  // projection, and MPI_Allgatherv rebuilds the replicated vectors. Every
+  // output keeps its terms, order and expression (bounded_field_storage.h).
+  bool distributedField=false;
 };
 
 // Parse the optional runtime block on rank zero. The application owns the
@@ -103,13 +108,13 @@ enum class Phase : std::size_t {
   Prepare, Drift, Advance, Krylov, Apply, Dot, ResponseSum, Publish, Move,
   ChargeComplete, Setup, StorageSetup, Moment, DriftFinish, MagneticProjection,
   ParticleDeposit, SourceSum, Assembly, NativeInitialAction, MidpointSum, Residual,
-  Curl, CurlTranspose, Response, MoverFields, Count
+  Curl, CurlTranspose, Response, MoverFields, FieldGather, Count
 };
 inline constexpr std::array<const char*,static_cast<std::size_t>(Phase::Count)> phaseNames{
     "prepare","drift","advance","krylov","action","dot","response_sum","publish",
     "move","charge_complete","setup","storage_setup","moment","drift_finish","magnetic_projection",
     "particle_deposit","source_sum","assembly","native_initial_action","midpoint_sum","physical_residual",
-    "curl","curl_transpose","response","mover_fields"};
+    "curl","curl_transpose","response","mover_fields","field_gather"};
 
 struct PhaseTotal {
   double seconds=0.;

@@ -3231,6 +3231,50 @@ initiating thread. Shape scratch is rank-local and has a single writer.
 The fixed-layout check covers topology, owner and timestep changes before
 a cached plan is used.
 
+#### Partitioned field operators
+
+Without `field_partition`, every MPI rank applies the packed curl $L$,
+the transpose $L^TV_B$ and the nodal magnetic projection to the whole
+mesh in each step. That work does not shrink when ranks are added. Add
+`field_partition = distributed` to the `bounded_openmp: ecsim` block to
+split these three operations:
+
+```text
+  curl = packed
+  operator = serial
+  field_partition = distributed
+```
+
+Rank $r$ of $P$ evaluates the curl rows of leaves
+$[\lfloor Lr/P\rfloor,\lfloor L(r+1)/P\rfloor)$. It also evaluates the
+transpose and projection outputs of masters
+$[\lfloor Nr/P\rfloor,\lfloor N(r+1)/P\rfloor)$. One `MPI_Allgatherv`
+per call rebuilds the full vector on every rank. The other field work in
+the step still reads full vectors.
+
+At setup each rank stores only the terms of its own transpose and
+projection outputs. Each list keeps the original summation order. A
+transpose output adds $(c_{rk}V_r)b_r$ over its incident leaf rows in
+row-major order. A nodal output adds $(V_\ell p_{\ell ci})B_\ell/8$ in
+leaf, corner and trace order, then divides by the master volume. These
+are the expressions and orders of the serial packed transpose and of
+`Operator::MagneticNodes`. The gather only copies values, so the
+partitioned results are bitwise identical to the replicated ones. The
+residual check and the Faraday update share one midpoint curl.
+
+Startup prints `ECSIM_BOUNDED_FIELD_PARTITION_V1` with the largest
+per-rank share, term count and storage. `diagnostics = trace` reports the
+gathers as `field_gather`, nested within `curl`, `curl_transpose` and
+`magnetic_projection`. In `diagnostics = witness`, every partitioned
+curl, transpose and projection is compared bit for bit with the original
+operator on every rank. A difference stops the run with
+`ECSIM_BOUNDED_STORAGE_MISMATCH`. The witness assumes both paths use the
+same compiler and floating-point contraction policy.
+
+The option requires `method = native-constrained-amr`, `curl = packed`
+and `operator = serial`. Every rank must reach each partitioned call in
+the same order, as all callers in the advance do.
+
 **Particle interpolation.** If $P$ maps independent electric masters to
 the eight corners of a leaf and $S_p$ contains trilinear CIC weights at the
 marker position, the marker gather is $H_p=S_pP$. The compact plan stores
@@ -3291,6 +3335,10 @@ share elapsed time. Compare phase totals on the same rank.
 `diagnostics = summary` disables the extra comparisons and phase clocks
 for elapsed-time measurements. Requalify bitwise claims after a change of
 compiler, instruction target, contraction policy or collective ordering.
+Open MPI with Mellanox hcoll does not fix the collective ordering: its
+reduced values change in the last bits with the process memory layout,
+so two launches of one executable can differ. Launch both arms with
+`--mca coll ^hcoll` (or `OMPI_MCA_coll=^hcoll`) for a bitwise comparison.
 
 [Implementation and verification proposal](BOUNDED_ECSIM_FIELD_OPTIMIZATION_PROPOSAL.md)
 
@@ -3303,13 +3351,14 @@ A right preconditioner approximates the inverse of the electric system $A x=b$. 
 | Driver and field method | Default | Available controls |
 |---|---|---|
 | Ordinary native ECSIM | `None` in the core. Some drivers, including SW-1, select `BlockJacobiMass`. | `None`, `BlockJacobiMass`, or `BlockJacobiFull` through `LinearSolverSettings.Preconditioner`. The GCV-05 v3 fixture exposes the same names in its parameter file. |
-| Bounded wind, `native-constrained-amr` or `composite-nodal` | Symmetric electric-volume scaling with identity right preconditioning. | `linear_solver: ecsim` selects GMRES implementation and budget. Neither bounded wind method exposes a separate preconditioner key. |
+| Bounded wind, `native-constrained-amr` | Symmetric electric-volume scaling with identity right preconditioning. | `native_preconditioner` in `linear_solver: ecsim`: `none`, `block_jacobi_mass` or `block_jacobi_full`, after the same volume scaling. `initial_guess = zero_perturbation` selects a zero starting perturbation. |
+| Bounded wind, `composite-nodal` | Symmetric electric-volume scaling with identity right preconditioning. | `linear_solver: ecsim` selects GMRES implementation and budget. No preconditioner key. |
 | Periodic analytic fast wave, `composite-nodal` | `archived`. Uses the vacuum Fourier inverse on the uniform entry and electric-volume inverse on the AMR entry. | `preconditioner` in `ecsim_method: full_orbit`. Accepts `archived`, `identity`, `volume`, `vacuum-diagonal`, `scalar-jacobi`, and `point-jacobi`. |
 | Bounded composite-nodal cavity and small absorbing sphere verification | `volume` | `AMPS_CAVITY_PC` accepts `volume`, `C-point`, or `C-patch`. The cycles also require the matching `AMPS_CAVITY_CYCLE_FILE`. |
 | Periodic fast wave, `edge-face` | Fourier block inverse on the uniform entry and inverse electric metric diagonal on the mixed entry. | Selected by the driver from the mesh and method. |
 | Analytic fast wave, `whole-edge-reconstructed` | Inverse diagonal of the reconstructed electric metric. | Selected by the driver. The `initial_guess` setting changes the starting field. |
 
-The `gmres_implementation` key selects SHARE or AMPS GMRES. Ordinary native passes its block-Jacobi setting to either implementation. The bounded wind solve keeps identity right preconditioning with either implementation. [Native control wiring](../pic_field_solver_ecsim.cpp) · [Bounded electric solve](bounded_composite_nodal.cpp) · [Fast-wave method reader and solve](../../../test/srcFastWave/periodic_fields.h)
+The `gmres_implementation` key selects SHARE or AMPS GMRES. Ordinary native passes its block-Jacobi setting to either implementation. The bounded `composite-nodal` solve keeps identity right preconditioning with either implementation. `native-constrained-amr` applies its `native_preconditioner` with either implementation. [Native control wiring](../pic_field_solver_ecsim.cpp) · [Bounded electric solve](bounded_composite_nodal.cpp) · [Fast-wave method reader and solve](../../../test/srcFastWave/periodic_fields.h)
 
 ### Ordinary native block Jacobi
 
@@ -3497,7 +3546,21 @@ This optional block selects the linear algebra kernel and its budget. The applic
 
 #### `initial_guess`
 
-**Default and only accepted value `previous_field`.** At the start of the electric solve, use the previous accepted full-step electric field as the first estimate. Constrained native represents that start as a zero increment. Composite nodal loads it as a starting midpoint vector. On a restart, GMRES keeps the accumulated estimate and computes another correction.
+**Default `previous_field`.** At the start of the electric solve, use the previous accepted full-step electric field as the first estimate. Constrained native represents that start as a zero increment. Composite nodal loads it as a starting midpoint vector. On a restart, GMRES keeps the accumulated estimate and computes another correction.
+
+`zero_perturbation` is accepted by `native-constrained-amr` only. It starts from a zero perturbation field on the free rows, so only the fixed background lift remains and the first residual equals the scaled right-hand side. Every other solve path stops with `ECSIM_NATIVE_AMR_OPTION_OUTSIDE_NATIVE_AMR`. The receipts `ECSIM_NATIVE_CONSTRAINED_AMR_V1` and `ECSIM_GMRES_V1` print the applied start.
+
+#### `native_preconditioner`
+
+**Default `none`.** Right preconditioner P of the `native-constrained-amr` electric solve; no other solve path accepts a value other than `none`. The solve works in the volume-scaled unknown $y=D^{1/2}e_{\rm mid}$, and P is block diagonal with one $3\times3$ block per owned electric master, refactored from the assembled matrix before every solve. It needs no MPI communication to apply.
+
+| Value | Block $P_{cc}$ | Note |
+|---|---|---|
+| `none` | $I$ | The original solve. |
+| `block_jacobi_mass` | $I+s\Gamma_{cc}+4\pi s K_{cc}$ | Identity, radiation impedance and assembled plasma response of the master with itself. Omits the curl term. |
+| `block_jacobi_full` | $A_{cc}$ | The complete assembled self block, adding $s^2(L^TV_BL)_{cc}$ to the mass block. |
+
+GMRES applies $AP^{-1}$ with either `gmres_implementation`. The stop test and the `1e-10` certificate still use the true residual of the original equations, so P changes the Krylov path and column count, not the accepted accuracy. A numerically singular block stops all ranks with `ECSIM_NATIVE_AMR_SINGULAR_DIAGONAL_BLOCK`. `ECSIM_GMRES_V1` reports `preconditioner`, `pc_setup_seconds` (rank-0 factorization time), `pc_apply_seconds` (included in `seconds`) and `pc_inverse_defect`, the global maximum of $|B_cB_c^{-1}-I|$. Implementation: [native_amr_operator.h](native_amr_operator.h), [bounded_composite_nodal.cpp](bounded_composite_nodal.cpp).
 
 #### `max_iter_per_call`
 

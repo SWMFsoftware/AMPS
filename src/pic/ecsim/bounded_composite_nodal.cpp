@@ -223,6 +223,9 @@ class Advance {
   std::array<long double,6> outgoingFieldWork{};
   std::unique_ptr<BoundedFieldStorage::ParticleShapes> particleShapes;
   std::unique_ptr<BoundedFieldStorage::CurlRows> packedCurl;
+  // field_partition = distributed: rank shares of the curl, its transpose
+  // and the nodal magnetic projection, gathered back to replicated vectors.
+  std::unique_ptr<BoundedFieldStorage::FieldPartition> fieldPartition;
   unsigned long long momentShapes=0, gatherShapes=0;
   unsigned long long curlCalls=0, transposeCalls=0;
   std::vector<Cell> owned;
@@ -283,6 +286,9 @@ class Advance {
   int solveColumns=0,solveRestarts=0,solveActions=0;
   double shadowFieldNorm=0.,shadowResidual=0.,shadowMatrixError=0.;
   double relative=0.;
+  // Block-Jacobi factorization of the current native solve: rank-0 wall
+  // time in seconds and the global inverse check (FactorBlockJacobi).
+  double pcSetupSeconds=0.,pcInverseDefect=0.;
 
   Vec LocalPosition(const Vec& world) const {
     return {world[0]-origin[0],world[1]-origin[1],world[2]-origin[2]};
@@ -365,7 +371,9 @@ class Advance {
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Curl);
     if(!packedCurl || original) return mesh.Curl(electric);
     ++curlCalls;
-    auto result=packedCurl->Apply(electric,allowThreads && !rows && threadOperator ? fieldThreads : 1);
+    // A partitioned evaluation is collective; every caller below runs on all ranks.
+    auto result=fieldPartition ? fieldPartition->Curl(*packedCurl,electric)
+        : packedCurl->Apply(electric,allowThreads && !rows && threadOperator ? fieldThreads : 1);
     if(StorageWitness()) CheckStorageBits(result,mesh.Curl(electric),"curl");
     return result;
   }
@@ -374,7 +382,8 @@ class Advance {
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::CurlTranspose);
     if(!packedCurl || original) return mesh.CurlTranspose(magnetic);
     ++transposeCalls;
-    auto result=packedCurl->Transpose(mesh,magnetic,allowThreads && !rows && threadOperator ? fieldThreads : 1);
+    auto result=fieldPartition ? fieldPartition->Transpose(magnetic)
+        : packedCurl->Transpose(mesh,magnetic,allowThreads && !rows && threadOperator ? fieldThreads : 1);
     if(StorageWitness()) CheckStorageBits(result,mesh.CurlTranspose(magnetic),"transpose");
     return result;
   }
@@ -524,7 +533,11 @@ class Advance {
     // Refresh once per old field, before deriving the comoving background
     // or starting worker threads. The cell-centred b remains unmodified.
     auto nodalB=Measure(BoundedOpenMP::Phase::MagneticProjection,[&]{
-      return magneticGather.Prepare(mesh,b,settings.magnetic);
+      if(!fieldPartition) return magneticGather.Prepare(mesh,b,settings.magnetic);
+      // Collective: Deposit runs on every rank (its source sum is an Allreduce).
+      auto nodal=fieldPartition->MagneticNodes(mesh,b);
+      if(StorageWitness()) CheckStorageBits(nodal,mesh.MagneticNodes(b),"magnetic_nodes");
+      return magneticGather.Prepare(std::move(nodal),b,settings.magnetic);
     });
     if(comoving) PrepareDrift(nodalB);
     {
@@ -737,11 +750,25 @@ class Advance {
                               MPI_GLOBAL_COMMUNICATOR);
   }
 
-  template<class Action,class Residual>
+  // Identity right preconditioner: the composite-nodal path and
+  // native_preconditioner = none. It is never applied (preconditioned=false).
+  struct IdentityPreconditioner {
+    void operator()(const Values& in,Values& out) const {out=in;}
+  };
+
+  // GMRES on the electric system with restarts on the true residual. With
+  // preconditioned=true (native-constrained-amr only, owned rows), each
+  // cycle solves A P^(-1) u = r and the estimate advances by P^(-1) u; the
+  // stop test below still uses the true residual of A x = b. precondition
+  // overwrites out with P^(-1) in on the owned rows without communication.
+  template<class Action,class Residual,class Precondition=IdentityPreconditioner>
   K::KrylovResult SolveElectric(const Action& apply,const Residual& residual,
                                 Values x,int length,int budget,int maxCalls,
-                                double scale,bool owned) {
+                                double scale,bool owned,
+                                const Precondition& precondition=Precondition{},
+                                bool preconditioned=false) {
     using namespace AMPS::GMRES;
+    Check(!preconditioned || owned,"ECSIM_BOUNDED_GMRES_PRECONDITIONER_REQUIRES_OWNED_ROWS");
     const auto start=std::chrono::steady_clock::now();
     const bool share=gmres.implementation==Implementation::Share;
     const auto comm=MPI_GLOBAL_COMMUNICATOR;
@@ -790,6 +817,21 @@ class Advance {
       }
     };
     const auto ampsApply=[&](const Values& in,Values& out) {out=apply(in);};
+    // Wall time of P^(-1) applications on this rank, seconds; reported in
+    // the receipt as pc_apply_seconds and included in its seconds field.
+    double pcApplySeconds=0.;
+    const auto applyPreconditioner=[&](const Values& in,Values& out) {
+      const auto begin=std::chrono::steady_clock::now();
+      precondition(in,out);
+      pcApplySeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+    };
+    Values pcScratch;
+    // SHARE has no preconditioner argument. For a fixed right preconditioner
+    // it receives the action A P^(-1) (share_cycle.h).
+    const auto sharePreconditionedApply=[&](const Values& in,Values& out) {
+      applyPreconditioner(in,pcScratch);
+      shareApply(pcScratch,out);
+    };
     const double target=.9*certificate*(scale==0. ? 1. : scale);
     int columns=0,calls=0,actions=0,workers=1;
     long long reductions=0,coefficients=0;
@@ -804,15 +846,20 @@ class Advance {
         if(!PIC::ThisThread && (gmres.explicitImplementation || gmres.diagnostics || !converged)) {
           const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
           std::fprintf(stderr,"ECSIM_GMRES_V1 method=%s backend=%s source=%s orthogonalization=%s dot=%s "
-              "initial_guess=previous_field initial=%.17g scale=%.17g residual=%.17g target=%.17g "
+              "initial_guess=%s initial=%.17g scale=%.17g residual=%.17g target=%.17g "
               "columns=%d restarts=%d actions=%d reductions=%lld coefficients=%lld "
-              "gathers=%d seconds=%.9f workers=%d status=%s\n",
+              "gathers=%d seconds=%.9f workers=%d preconditioner=%s pc_setup_seconds=%.9f "
+              "pc_apply_seconds=%.9f pc_inverse_defect=%.3g status=%s\n",
               owned ? "native-constrained-amr" : "composite-nodal",Name(gmres.implementation),
               gmres.explicitImplementation ? "input" : "default",
               share ? "share_mgs" : Name(gmres.arithmetic.orthogonalization),
               share ? "share" : Name(gmres.arithmetic.dot),
+              owned ? SolverConfig::Name(gmres.initialGuess) : "previous_field",
               initial,scale,beta,target,columns,std::max(0,calls-1),actions+columns,
               reductions,coefficients,share && !owned ? columns+calls : 0,seconds,workers,
+              preconditioned ? SolverConfig::Name(gmres.nativePreconditioner) : "none",
+              preconditioned ? pcSetupSeconds : 0.,pcApplySeconds,
+              preconditioned ? pcInverseDefect : 0.,
               converged ? "converged" : "unconverged");
         }
         Check(converged,"ECSIM_BOUNDED_GMRES_TRUE_RESIDUAL");
@@ -822,8 +869,13 @@ class Advance {
       if(share) {
         Values rhs(r.begin()+first,r.begin()+first+local),correction(local);
         const double inner=std::max(std::numeric_limits<double>::epsilon(),.5*target/beta);
-        columns+=ShareCycle(shareApply,rhs,correction,cycle,inner,comm);
-        if(owned) for(std::size_t i=0;i<x.size();++i) x[i]+=correction[i];
+        columns+=preconditioned ? ShareCycle(sharePreconditionedApply,rhs,correction,cycle,inner,comm)
+                                : ShareCycle(shareApply,rhs,correction,cycle,inner,comm);
+        if(owned && preconditioned) {
+          // Right preconditioning: the physical correction is P^(-1) u.
+          applyPreconditioner(correction,pcScratch);
+          for(std::size_t i=0;i<x.size();++i) x[i]+=pcScratch[i];
+        } else if(owned) for(std::size_t i=0;i<x.size();++i) x[i]+=correction[i];
         else {
           MPI_Allgatherv(correction.data(),local,MPI_DOUBLE,full.data(),counts.data(),offsets.data(),MPI_DOUBLE,comm);
           for(std::size_t i=0;i<x.size();++i) x[i]+=full[i];
@@ -831,13 +883,18 @@ class Advance {
       } else {
         if(calls==0) {
           int available=1;
-          try {gmresWorkspace.Prepare(x.size(),cycle,true);}
+          try {gmresWorkspace.Prepare(x.size(),cycle,!preconditioned);}
           catch(const std::exception&) {available=0;}
           MPI_Allreduce(MPI_IN_PLACE,&available,1,MPI_INT,MPI_MIN,comm);
           Check(available,"ECSIM_AMPS_GMRES_ALLOCATION_FAILED");
         }
-        const auto result=SolveCycle(r,x,cycle,.5*target,gmres.arithmetic,true,
-            gmresWorkspace,ampsApply,identity,reduce,beta);
+        // The AMPS cycle applies P^(-1) itself and advances x by the
+        // preconditioned directions (gmres.h, Workspace::directions).
+        const auto result=preconditioned
+            ? SolveCycle(r,x,cycle,.5*target,gmres.arithmetic,false,
+                         gmresWorkspace,ampsApply,applyPreconditioner,reduce,beta)
+            : SolveCycle(r,x,cycle,.5*target,gmres.arithmetic,true,
+                         gmresWorkspace,ampsApply,identity,reduce,beta);
         if(result.columns>0) workers=columns==0 ? result.workers : std::min(workers,result.workers);
         columns+=result.columns;
         reductions+=result.reductions;
@@ -942,6 +999,11 @@ public:
         particleShapes=std::make_unique<BoundedFieldStorage::ParticleShapes>(mesh,leaves.size());
       if(BoundedOpenMP::settings.packedCurl)
         packedCurl=std::make_unique<BoundedFieldStorage::CurlRows>(mesh,leaves.size(),!native && threadOperator);
+      // Configure() admits field_partition = distributed only for the native
+      // solve with packed serial curl storage.
+      if(BoundedOpenMP::settings.distributedField)
+        fieldPartition=std::make_unique<BoundedFieldStorage::FieldPartition>(mesh,*packedCurl,leaves.size(),
+                                                                             MPI_GLOBAL_COMMUNICATOR);
     }
     std::map<Index,std::size_t> id;
     for(std::size_t l=0;l<leaves.size();++l) id.emplace(leaves[l].lower,l);
@@ -1029,10 +1091,11 @@ public:
       MPI_Allreduce(MPI_IN_PLACE,storage,2,MPI_LONG_LONG_INT,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
       Check(storage[0]==static_cast<long long>(free.size()),"ECSIM_NATIVE_AMR_LOST_ROWS");
       if(!ThisThread)
-        std::printf("ECSIM_NATIVE_CONSTRAINED_AMR_V1 leaves=%zu masters=%zu rows=%lld blocks=%lld current=%s shadow=%d theta=%.17g dt=%.17g max_iter_per_call=%d max_restarts=%d preconditioner=none\n",
+        std::printf("ECSIM_NATIVE_CONSTRAINED_AMR_V1 leaves=%zu masters=%zu rows=%lld blocks=%lld current=%s shadow=%d theta=%.17g dt=%.17g max_iter_per_call=%d max_restarts=%d preconditioner=%s initial_guess=%s\n",
                     leaves.size(),mesh.nodes.size(),storage[0],storage[1],
                     comoving ? "bounded-relative" : "laboratory",int(compareReference),
-                    theta,dt,nativeKrylovLength,nativeKrylovRestarts);
+                    theta,dt,nativeKrylovLength,nativeKrylovRestarts,
+                    SolverConfig::Name(gmres.nativePreconditioner),SolverConfig::Name(gmres.initialGuess));
       return;
     }
     if(!ThisThread)
@@ -1231,9 +1294,14 @@ public:
     // r=A e_m-f the work defect predicted by the algebra is 2 e_m^T r/4π.
     const auto f=V::Axpy(V::Axpy(Mass(e),half,CurlTranspose(b)),-fourPi*half,j0);
     const auto scaledRhs=Restrict(f,true);
-    const auto apply=[&](const Values& u,bool original=false,bool allowThreads=true) {
+    // curlOfU, when given, must be Curl(u) of the same storage; the
+    // partitioned advance passes the midpoint curl it also uses in Faraday.
+    const auto apply=[&](const Values& u,bool original=false,bool allowThreads=true,
+                         const Values* curlOfU=nullptr) {
       const bool parallel=allowThreads && !original;
-      auto result=V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(Curl(u,original,parallel),original,parallel)),
+      Values computed;
+      const Values& curlU=curlOfU ? *curlOfU : (computed=Curl(u,original,parallel));
+      auto result=V::Axpy(V::Axpy(Mass(u),half*half,CurlTranspose(curlU,original,parallel)),
                      fourPi*half,Response(u,parallel));
       if(radiation) {
         const auto& diag=radiation->Diagonal();
@@ -1305,10 +1373,31 @@ public:
         BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Apply);
         return rows->Multiply(z);
       };
+      // First estimate of the increment z = D^(1/2)(e_mid-e^n). previous_field
+      // starts at z=0 (e_mid=e^n). zero_perturbation starts at z=-D^(1/2)e^n,
+      // i.e. e_mid=0 on the free rows, whose first residual is D^(-1/2)f.
+      Values start(rhs.size());
+      if(gmres.initialGuess==SolverConfig::NativeInitialGuess::ZeroPerturbation)
+        for(std::size_t i=0;i<start.size();++i) start[i]=-previous[i];
+      // Optional block-Jacobi right preconditioner, refactored from this
+      // step's assembled matrix before the Krylov solve (collective).
+      const bool preconditioned=gmres.nativePreconditioner!=SolverConfig::NativePreconditioner::None;
+      pcSetupSeconds=pcInverseDefect=0.;
+      if(preconditioned) {
+        const auto begin=std::chrono::steady_clock::now();
+        pcInverseDefect=rows->FactorBlockJacobi(
+            gmres.nativePreconditioner==SolverConfig::NativePreconditioner::BlockJacobiFull);
+        pcSetupSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+      }
+      const auto blockJacobi=[&](const Values& in,Values& out) {rows->ApplyBlockJacobi(in,out);};
       auto result=[&] {
         BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Krylov);
-        return SolveElectric(nativeAction,[&](const Values& z){return C::Diff(rhs,nativeAction(z));},
-          Values(rhs.size()),length,budget,restarts+1,K::Norm(scaledRhs),true);
+        const auto residualOf=[&](const Values& z){return C::Diff(rhs,nativeAction(z));};
+        return preconditioned
+            ? SolveElectric(nativeAction,residualOf,std::move(start),length,budget,restarts+1,
+                            K::Norm(scaledRhs),true,blockJacobi,true)
+            : SolveElectric(nativeAction,residualOf,std::move(start),length,budget,restarts+1,
+                            K::Norm(scaledRhs),true);
       }();
       mid=rows->ExpandOwned(V::Axpy(previous,1.,result.midpoint));
       Measure(BoundedOpenMP::Phase::MidpointSum,[&]{Sum(mid);});
@@ -1352,7 +1441,13 @@ public:
       solveColumns=solution.iterations;
       solveRestarts=solution.restarts;
     }
-    const auto applied=Measure(BoundedOpenMP::Phase::Residual,[&]{return apply(mid,false,false);});
+    // field_partition = distributed forms L e_m once for the residual check
+    // and for Faraday below (the same packed rows, so the same bits).
+    Values curlMid;
+    if(fieldPartition) curlMid=Curl(mid,false,false);
+    const auto applied=Measure(BoundedOpenMP::Phase::Residual,[&]{
+      return apply(mid,false,false,fieldPartition ? &curlMid : nullptr);
+    });
     const auto residual=C::Diff(applied,f),sr=Restrict(residual,true);
     const double rhsNorm=K::Norm(scaledRhs);
     relative=rhsNorm>0 ? K::Norm(sr)/rhsNorm : K::Norm(sr);
@@ -1366,7 +1461,7 @@ public:
             "ECSIM_NATIVE_AMR_SHADOW_FIELD");
     }
     auto en=V::Axpy(C::Diff(mid,e),1.,mid);
-    auto bn=V::Axpy(b,-dt,Curl(mid));
+    auto bn=fieldPartition ? V::Axpy(b,-dt,curlMid) : V::Axpy(b,-dt,Curl(mid));
     const auto jmid=V::Axpy(std::move(j0),1.,Response(mid));
     const double work=dt*C::Dot(mid,jmid), residualWork=2*C::Dot(mid,residual)/fourPi;
     const long double dField=FieldEnergyChange(en,bn);
@@ -1543,6 +1638,10 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
   Check(native || (!execution.threadedAssembly &&
                    (!execution.threadedOperator || execution.packedCurl)),
         "ECSIM_COMPOSITE_NODAL_INVALID_OPENMP_OPERATOR");
+  // field_partition = distributed partitions the packed serial curl rows of
+  // the native-constrained-amr advance only (bounded_field_storage.h).
+  Check(!execution.distributedField || (native && execution.packedCurl && !execution.threadedOperator),
+        "ECSIM_BOUNDED_FIELD_PARTITION_REQUIRES_NATIVE_PACKED_SERIAL_CURL");
   if(native) {
     // Step forms a total column budget from the two runtime integers.
     // Check the product before the first field step and before allocation.
@@ -1682,7 +1781,14 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
       _SIMULATION_PARTICLE_WEIGHT_MODE_==_SPECIES_DEPENDENT_GLOBAL_PARTICLE_WEIGHT_;
   if(geometry.coarseWidth>1 && !periodicGlobalWeights)
     Check(ParticleWeightTransport::Enabled(),"ECSIM_COMPOSITE_NODAL_REQUIRES_CONSERVATIVE_WEIGHTS");
+  // native_preconditioner and initial_guess = zero_perturbation are
+  // implemented by the native-constrained-amr solve only.
+  if(!native)
+    Check(!SolverConfig::UsesNativeAmrOnlyOptions(SolverConfig::LinearSolverSelection()),
+          "ECSIM_NATIVE_AMR_OPTION_OUTSIDE_NATIVE_AMR");
   if(native) {
+    // The ordinary native block-Jacobi setting stays None here; this solve
+    // selects its own preconditioner through native_preconditioner.
     Check(!BoundedFullOrbitFields::enabled && !ComovingCurrent::Enabled() &&
           LinearSolverSettings.Preconditioner==LinearSolverPreconditioner::None,
           "ECSIM_NATIVE_AMR_INCOMPATIBLE_LEGACY_POLICY");

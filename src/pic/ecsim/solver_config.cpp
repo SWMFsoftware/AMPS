@@ -23,18 +23,24 @@ void BroadcastLinearSolverInput(LinearSolverInput& options) {
   using namespace AMPS::GMRES;
   // Keep this schema independent of the application-dependent option
   // packets and reject incompatible enum or version data on all ranks.
-  int wire[]{2,options.maxIterPerCall,options.maxRestarts,
+  // Version 3 adds the native-constrained-amr preconditioner (wire[9],
+  // NativePreconditioner 0..2) and initial guess (wire[10], NativeInitialGuess 0..1).
+  int wire[]{3,options.maxIterPerCall,options.maxRestarts,
       static_cast<int>(options.implementation),static_cast<int>(options.arithmetic.orthogonalization),
       static_cast<int>(options.arithmetic.dot),options.explicitImplementation,options.diagnostics,
-      options.arithmetic.threads};
-  MPI_Bcast(wire,9,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
-  if (wire[0]!=2 || wire[1]<0 || wire[2]<-1 || wire[3]<0 || wire[3]>1 ||
+      options.arithmetic.threads,static_cast<int>(options.nativePreconditioner),
+      static_cast<int>(options.initialGuess)};
+  constexpr int wireLength=sizeof(wire)/sizeof(wire[0]);
+  MPI_Bcast(wire,wireLength,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  if (wire[0]!=3 || wire[1]<0 || wire[2]<-1 || wire[3]<0 || wire[3]>1 ||
       wire[4]<0 || wire[4]>1 || wire[5]<0 || wire[5]>2 ||
-      wire[6]<0 || wire[6]>1 || wire[7]<0 || wire[7]>1 || wire[8]<1)
+      wire[6]<0 || wire[6]>1 || wire[7]<0 || wire[7]>1 || wire[8]<1 ||
+      wire[9]<0 || wire[9]>2 || wire[10]<0 || wire[10]>1)
     exit(__LINE__,__FILE__,"ECSIM_INVALID_LINEAR_SOLVER_WIRE");
   options={wire[1],wire[2],static_cast<Implementation>(wire[3]),
            {static_cast<Orthogonalization>(wire[4]),static_cast<DotOrder>(wire[5]),wire[8]},
-           bool(wire[6]),bool(wire[7])};
+           bool(wire[6]),bool(wire[7]),static_cast<NativePreconditioner>(wire[9]),
+           static_cast<NativeInitialGuess>(wire[10])};
 }
 
 void ApplyLinearSolverInput(const LinearSolverInput& options) {
