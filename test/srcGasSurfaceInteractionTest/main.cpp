@@ -1287,6 +1287,107 @@ int main(int argc,char **argv) {
         "nonphysical impulsive root is rejected and the previous runtime coefficients are restored");
   }
 
+  // Reproduce the archived NASA plate's two front faces and test a rotated
+  // frame whose normal was reversed after its tangents were constructed.
+  // The expected moments and angles use the prescribed face coordinates,
+  // independently of the production incident-tangent decomposition.
+  {
+    namespace NC=Surface::QuasiSpecularReflection::Nocilla;
+    namespace SC=Surface::QuasiSpecularReflection::Schamberg;
+    constexpr long samples=120000;
+    constexpr double speed=3180.0,fitTemperature=318.0;
+    const double normalSpeed=MostProbableSpeed(0,fitTemperature);
+    const double normalY=std::nextafter(0.48,1.0);
+    const double normals[3][3]={{0.8,normalY,0.36},{0.8,0.48,0.36},{0.36,0.8,normalY}};
+    const double edges[3][3]={{-1.2,1.28,0.96},{-1.2,0.08,2.56},{0.96,-1.2,1.28}};
+    std::string error;
+
+    Surface::Temperature::Isothremal::Temp=Tw;
+    for (int face=0;face<3;face++) {
+      const double edgeLength=sqrt(Dot(edges[face],edges[face]));
+      for (int i=0;i<3;i++) n[i]=normals[face][i],e0[i]=edges[face][i]/edgeLength;
+      Cross(e1,n,e0);
+      if (face==2) for (int i=0;i<3;i++) e1[i]=-e1[i];
+      char name[120];
+      double incoming[3],rotatedTangent[3];
+      for (int i=0;i<3;i++) {
+        // The archived runs used the nominal front normal on both triangles.
+        incoming[i]=-speed*(face<2 ? normals[1][i] : n[i]);
+        rotatedTangent[i]=(e0[i]+e1[i])/sqrt(2.0);
+      }
+
+      Surface::Model::Set(0,Surface::Model::QuasiSpecularNocilla);
+      NC::SetParameters(0,802.0,0.0,fitTemperature,&error);
+      rnd_seed(370148+face);
+      const cMoments beam=Sample(0,incoming,samples);
+      snprintf(name,sizeof(name),"nocilla-normal-plate[%d]",face);
+      Check(beam.nonpositive==0,name,"the original normal-incidence beam leaves the wall on every draw");
+      CheckMean(name,"normal mean of the drift distribution",beam.un,normalSpeed*NocillaMeanX(802.0/normalSpeed),normalSpeed);
+      CheckMean(name,"tangential thermal second moment",beam.ut02,0.5*normalSpeed*normalSpeed,normalSpeed*normalSpeed);
+      CheckMean(name,"binormal thermal second moment",beam.ut12,0.5*normalSpeed*normalSpeed,normalSpeed*normalSpeed);
+
+      // A nonzero tangent drift at normal incidence must have uniform
+      // azimuth. A 45-degree projection also tests the cross moment.
+      constexpr double tilt=0.7;
+      const double drift=0.8*normalSpeed;
+      NC::SetParameters(0,drift,tilt,fitTemperature,&error);
+      const cMoments isotropic=Sample(0,incoming,samples,rotatedTangent);
+      snprintf(name,sizeof(name),"nocilla-normal-axisymmetry[%d]",face);
+      const double tangentSecond=0.5*(normalSpeed*normalSpeed+pow(drift*sin(tilt),2));
+      Check(isotropic.nonpositive==0,name,"nonzero drift remains outward for all azimuths");
+      CheckMean(name,"face-tangent mean",isotropic.ut0,0.0,normalSpeed);
+      CheckMean(name,"second face-tangent mean",isotropic.ut1,0.0,normalSpeed);
+      CheckMean(name,"face-tangent second moment",isotropic.ut02,tangentSecond,tangentSecond);
+      CheckMean(name,"second face-tangent second moment",isotropic.ut12,tangentSecond,tangentSecond);
+      CheckMean(name,"45-degree tangent second moment",isotropic.dt2,tangentSecond,tangentSecond);
+
+      NC::SetAccommodationCoefficients(0,1.0,1.0,1.0,&error);
+      snprintf(name,sizeof(name),"nocilla-accommodation-normal[%d]",face);
+      CheckDiffuseMoments(name,Sample(0,incoming,samples),aw[0]);
+
+      // With sigma_n=sigma_t=0 and epsilon=0.5 the requested energy is
+      // below the energy of the prescribed mean at this beam speed. The
+      // fallback returns that mean, so a resolved tangent can be checked
+      // without sampling noise even at very small incidence.
+      const double nearNormal=1.0e-8;
+      double v[3],expected[3];
+      FromFrame(v,speed*sin(nearNormal),0.0,-speed*cos(nearNormal));
+      FromFrame(expected,speed*sin(nearNormal),0.0,speed*cos(nearNormal));
+      NC::SetAccommodationCoefficients(0,0.0,0.0,0.5,&error);
+      const int action=Interact(0,v);
+      for (int i=0;i<3;i++) v[i]-=expected[i];
+      Check(action==_PARTICLE_REJECTED_ON_THE_FACE_&&sqrt(Dot(v,v))<1.0e-12*speed,
+          "nocilla-resolved-near-normal","face %d retains the nonzero tangent in the accommodation mean",face);
+
+      NC::SetParameters(0,drift,tilt,fitTemperature,&error);
+      for (double incidence : {nearNormal,0.63,89.9*Pi/180.0}) {
+        FromFrame(v,speed*sin(incidence),0.0,-speed*cos(incidence));
+        const cMoments directed=Sample(0,v,samples);
+        snprintf(name,sizeof(name),"nocilla-resolved[%d,theta=%g]",face,incidence);
+        Check(directed.nonpositive==0,name,"the drift remains outward at this incidence");
+        CheckMean(name,"forward tangent drift",directed.ut0,drift*sin(tilt),normalSpeed);
+        CheckMean(name,"cross-plane mean",directed.ut1,0.0,normalSpeed);
+      }
+
+      Surface::Model::Set(0,Surface::Model::QuasiSpecularSchamberg);
+      constexpr double exponent=0.01;
+      SC::SetParameters(0,0.0,exponent,0.0,&error);
+      for (double incidence : {0.0,nearNormal,0.63,89.9*Pi/180.0}) {
+        if (incidence==0.0) memcpy(v,incoming,sizeof(v));
+        else FromFrame(v,speed*sin(incidence),0.0,-speed*cos(incidence));
+        const double sine=pow(sin(incidence),exponent);
+        FromFrame(expected,speed*sine,0.0,speed*sqrt(1.0-sine*sine));
+        const int result=Interact(0,v);
+        const double relativeSpeedError=fabs(sqrt(Dot(v,v))/speed-1.0);
+        const double normalOut=Dot(v,n);
+        for (int i=0;i<3;i++) v[i]-=expected[i];
+        Check(result==_PARTICLE_REJECTED_ON_THE_FACE_&&normalOut>0.0&&relativeSpeedError<1.0e-12&&
+            sqrt(Dot(v,v))<1.0e-8*speed,"schamberg-basis",
+            "face %d incidence %g rad preserves the prescribed speed and follows the outward beam axis",face,incidence);
+      }
+    }
+  }
+
   fprintf(Report,"INFO %d checks passed, %d failed\n",nPassed,nFailed);
   printf("INFO %d checks passed, %d failed\n",nPassed,nFailed);
   fclose(Report);

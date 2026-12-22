@@ -115,6 +115,38 @@ namespace {
   }
 
   inline double Dot(const double *a,const double *b) {return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+
+  // CutCell constructs two orthonormal face tangents from the triangle edges.
+  // Orienting the exterior normal may reverse its sign, which preserves the
+  // tangent plane. Resolve the incident tangent in that plane. Subtracting
+  // (v.n)n from a nearly normal v and normalizing the residual can instead
+  // amplify Cartesian roundoff into a direction with a large normal component.
+  inline double IncidentTangent(const double *v,double speed,const CutCell::cTriangleFace *face,
+      bool randomAzimuthAtNormal,double *t,double *b) {
+    const double *e0=face->e0Orthogonal,*e1=face->e1Orthogonal,*n=face->ExternalNormal;
+    double c0=Dot(v,e0),c1=Dot(v,e1);
+    double tangentialSpeed=std::hypot(c0,c1);
+
+    // Each three-term dot product can leave a residue of several ulps of the
+    // incident speed, including roundoff in the stored face frame. Treat only
+    // that numerical scale as normal incidence. Keep its speed exactly zero
+    // in the accommodation solve and the Schamberg incidence angle.
+    constexpr double unresolvedRelativeSpeed=16.0*std::numeric_limits<double>::epsilon();
+    if (tangentialSpeed<=unresolvedRelativeSpeed*speed) {
+      tangentialSpeed=0.0;
+      const double azimuth=randomAzimuthAtNormal ? PiTimes2*rnd() : 0.0;
+      c0=cos(azimuth),c1=sin(azimuth);
+    }
+    else c0/=tangentialSpeed,c1/=tangentialSpeed;
+
+    for (int i=0;i<3;i++) t[i]=c0*e0[i]+c1*e1[i];
+    // Use the final outward normal so the result is right-handed even when
+    // the original facet tangent frame was built before orienting the normal.
+    b[0]=n[1]*t[2]-n[2]*t[1];
+    b[1]=n[2]*t[0]-n[0]*t[2];
+    b[2]=n[0]*t[1]-n[1]*t[0];
+    return tangentialSpeed;
+  }
 }
 
 
@@ -568,24 +600,12 @@ int Surface::QuasiSpecularReflection::Nocilla::SolveAccommodation(double vn,doub
 }
 
 void Surface::QuasiSpecularReflection::Nocilla::ReemitAccommodation(double *vInit,double sigma_n,double sigma_t,double epsilon,double Tw,int spec,CutCell::cTriangleFace *TriangleCutFace) {
-  const double *e0=TriangleCutFace->e0Orthogonal,*e1=TriangleCutFace->e1Orthogonal,*n=TriangleCutFace->ExternalNormal;
-  double vn,t[3],b[3],l,x,y1,y2,r,th,Lambda,c_r,A,Q;
+  const double *n=TriangleCutFace->ExternalNormal;
+  double t[3],b[3],x,y1,y2,r,th,Lambda,c_r,A,Q;
   int idim;
 
-  //the unit tangential direction t of the incident velocity (the plane of incidence) and b = n x t
-  vn=Dot(vInit,n);
-  for (idim=0;idim<3;idim++) t[idim]=vInit[idim]-vn*n[idim];
-  l=sqrt(Dot(t,t));
-
-  if (l>0.0) for (idim=0;idim<3;idim++) t[idim]/=l;
-  else {
-    double psi=PiTimes2*rnd();
-    for (idim=0;idim<3;idim++) t[idim]=cos(psi)*e0[idim]+sin(psi)*e1[idim];
-  }
-
-  b[0]=n[1]*t[2]-n[2]*t[1];
-  b[1]=n[2]*t[0]-n[0]*t[2];
-  b[2]=n[0]*t[1]-n[1]*t[0];
+  const double vn=Dot(vInit,n);
+  const double l=IncidentTangent(vInit,sqrt(Dot(vInit,vInit)),TriangleCutFace,true,t,b);
 
   int code=SolveAccommodation(fabs(vn),l,sigma_n,sigma_t,epsilon,Tw,PIC::MolecularData::GetMass(spec),&Lambda,&c_r,&A,&Q);
 
@@ -617,26 +637,13 @@ void Surface::QuasiSpecularReflection::Nocilla::ReemitAccommodation(double *vIni
 }
 
 void Surface::QuasiSpecularReflection::Nocilla::Reemit(double *vInit,double U_r,double theta_r,double T_r,int spec,CutCell::cTriangleFace *TriangleCutFace) {
-  const double *e0=TriangleCutFace->e0Orthogonal,*e1=TriangleCutFace->e1Orthogonal,*n=TriangleCutFace->ExternalNormal;
+  const double *n=TriangleCutFace->ExternalNormal;
   const double c_r=sqrt(2.0*Kbol*T_r/PIC::MolecularData::GetMass(spec));
-  double vn,t[3],b[3],l,x,y1,y2,r,th;
+  double t[3],b[3],x,y1,y2,r,th;
   int idim;
 
-  //the unit tangential direction t of the incident velocity (the plane of incidence) and b = n x t
-  vn=Dot(vInit,n);
-  for (idim=0;idim<3;idim++) t[idim]=vInit[idim]-vn*n[idim];
-  l=sqrt(Dot(t,t));
-
-  if (l>0.0) for (idim=0;idim<3;idim++) t[idim]/=l;
-  else {
-    //normal incidence: the plane of incidence is not defined; a random direction keeps the re-emission axisymmetric
-    double psi=PiTimes2*rnd();
-    for (idim=0;idim<3;idim++) t[idim]=cos(psi)*e0[idim]+sin(psi)*e1[idim];
-  }
-
-  b[0]=n[1]*t[2]-n[2]*t[1];
-  b[1]=n[2]*t[0]-n[0]*t[2];
-  b[2]=n[0]*t[1]-n[1]*t[0];
+  // At normal incidence a configured tangential drift has a uniform azimuth.
+  IncidentTangent(vInit,sqrt(Dot(vInit,vInit)),TriangleCutFace,true,t,b);
 
   //the normal speed ratio x ~ x exp(-(x-s)^2), s = U_r cos(theta_r)/c_r, and the two tangential thermal components
   x=SampleFluxNormalSpeedRatio(U_r*cos(theta_r)/c_r);
@@ -703,21 +710,14 @@ bool Surface::QuasiSpecularReflection::Schamberg::SetParameters(int spec,double 
 }
 
 void Surface::QuasiSpecularReflection::Schamberg::Reflect(double *vInit,double alpha,double nu,double phi0,double Temp,int spec,CutCell::cTriangleFace *TriangleCutFace) {
-  const double *e0=TriangleCutFace->e0Orthogonal,*n=TriangleCutFace->ExternalNormal;
+  const double *n=TriangleCutFace->ExternalNormal;
   const double mass=PIC::MolecularData::GetMass(spec);
-  double vn,t[3],b[3],axis[3],b1[3],d[3],lt,Vi2,Vr,sin_i,sin_r,cos_r;
+  double t[3],b[3],axis[3],b1[3],d[3],Vr,sin_i,sin_r,cos_r;
   int idim;
 
-  //the incident speed, the angle of incidence (from the normal) and the tangential direction t (plane of incidence)
-  vn=Dot(vInit,n);
-  for (idim=0;idim<3;idim++) t[idim]=vInit[idim]-vn*n[idim];
-  lt=sqrt(Dot(t,t));
-  Vi2=Dot(vInit,vInit);
-
-  if (lt>0.0) for (idim=0;idim<3;idim++) t[idim]/=lt;
-  else for (idim=0;idim<3;idim++) t[idim]=e0[idim];   //normal incidence: the axis is the normal (sin(theta_r)=0)
-
-  sin_i=(Vi2>0.0) ? lt/sqrt(Vi2) : 0.0;
+  const double Vi2=Dot(vInit,vInit),speed=sqrt(Vi2);
+  const double lt=IncidentTangent(vInit,speed,TriangleCutFace,false,t,b);
+  sin_i=(speed>0.0) ? lt/speed : 0.0;
   if (sin_i>1.0) sin_i=1.0;
 
   //the re-emitted speed: V_r^2 = (1-alpha) V_i^2 + alpha 4 k Tw/m (the wall temperature is used only when alpha > 0)
@@ -731,10 +731,6 @@ void Surface::QuasiSpecularReflection::Schamberg::Reflect(double *vInit,double a
     axis[idim]=cos_r*n[idim]+sin_r*t[idim];
     b1[idim]=-sin_r*n[idim]+cos_r*t[idim];  //perpendicular to the axis in the plane of incidence
   }
-
-  b[0]=n[1]*t[2]-n[2]*t[1];
-  b[1]=n[2]*t[0]-n[0]*t[2];
-  b[2]=n[0]*t[1]-n[1]*t[0];
 
   if (phi0<=0.0) {
     for (idim=0;idim<3;idim++) d[idim]=axis[idim];

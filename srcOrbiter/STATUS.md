@@ -1,5 +1,16 @@
 # srcOrbiter development status
 
+The [Orbiter manual](MANUAL.md) covers build configuration, runtime cases,
+geometry, gas and wall boundary conditions, material assignment, force and
+projected-area calculations, diagnostics and flight comparisons. On 22 December
+2026 I checked the documented commands against the archived linked GOCE build.
+The four-rank preflight found four case–wall selections with 16 distinct
+rank seeds. The three-rank material example loaded 150 faces per material
+and completed with `Cd = 2.806755858`. The force-reading example independently
+reproduced `drag_N` and `Cd` from native material-control and epoch-042 records.
+The facet plotting command regenerated both map and incidence figure pairs
+and their CSV tables from existing facet output.
+
 ## Single-impact plate scattering
 
 This benchmark verifies the gas–surface boundary used by `srcOrbiter`. A monoenergetic beam hits the center of a tilted triangulated plate. The force-free cut-surface mover finds the impact, calls `SurfaceBoundaryCondition`, and advances the surviving tracer into the gas. The benchmark records the outgoing velocity and production momentum accumulator, then removes the tracer before processing the next impact.
@@ -664,7 +675,7 @@ The October catalogue lists 50 matching granules per Level 1 product type (`EGG_
 | Flight telemetry and precise orbit | ESA EO Sign In gated all five anonymous sample downloads, including EGG, DFACS, star-tracker, GPS and Level 2 precise orbit. The catalogue lists daily orbit products across the screening window. Sample coverage and quality were not evaluated. |
 | Public downloads | Six public files passed SHA-256 verification in `/data/vtenishe/goce/raw`. They include the GFZ indices and format, the ESA October instrument report, the Geul et al. mass reference, and the last two ESA Swarm CDF samples for GOCE density and crosswind. Both public collections end on 20 October. Both downloaded CDFs have 8,640 UTC epochs at 10 s cadence. The ESA GOCE+ handbook also documents separate DFACS and GPS-only density and wind retrievals for the descent. |
 | Atmospheric drivers | GFZ provides observed F10.7 and definitive geomagnetic indices. All 160 three-hour NRLMSIS 2.1 driver bins passed independent recomputation for 22 October–10 November. Required source records cover 12 September–20 December. The inputs include previous-day F10.7, the centered 81-day mean and full ap history. |
-| Along-track atmospheric state | NRLMSIS 2.1 is installed for estimating neutral temperature, species densities and total mass density along the precise orbit. The flight atmosphere has no qualified independent local measurement of the full neutral state. Using a GOCE drag-derived density to drive AMPS against the same acceleration would reuse the flight signal and the retrieval's aerodynamic model. Document any overlap with the GOCE mission density data used in MSIS 2.x calibration before making an independence claim. |
+| Along-track atmospheric state | NRLMSIS 2.1 is installed for estimating neutral temperature, species densities and total mass density along the precise orbit. The flight atmosphere has no qualified independent local measurement of the full neutral state. Using a GOCE drag-derived density to drive AMPS against the same acceleration would reuse the flight signal and the retrieval's aerodynamic model. The [21 December review](#goce-convergence-laboratory-and-observation-studies-21-december-2026) corrects the earlier description of GOCE density data in MSIS parameter estimation. |
 | AMPS flight comparison | Downloaded and inspected the 28 October pilot archives. The full screening window still requires additional archives. The primary observable is corrected common-mode acceleration projected along track. Check thrust, attitude, saturation, the rotational acceleration correction and other non-gravitational forces. Register the existing NASTRAN mesh in the flight frame. The lower-altitude November points also need a flow-regime and attitude check. No AMPS flight run was scored. |
 
 ### Downloaded pilot archives
@@ -2657,3 +2668,313 @@ remain open.
 · [Time averages](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/time-average.csv)
 · [Independent audit](../test_output/srcOrbiter/goce-hwm14-arc-20261219-GkyLcwsY/comparison-final/independent-audit.json)
 · [Orbiter tests](../test_output/srcOrbiter/goce-phase3-verification-btyvJK6C/orbiter-final-tests.log).
+
+#### GOCE convergence, laboratory and observation studies, 21 December 2026
+
+Work started at checkout `8ff141cce307ef30b5262a69fabe0623887e4b23`.
+The three streams share the [original comparison plan](#implementation-and-comparison-plan-for-goce-surface-scattering).
+The 28–29 October two-orbit arc is development data. The review of
+30 October is restricted to coverage, instrument quality and calibration
+availability. The model parameters, flight scoring rules and nightly
+reference solutions are unchanged.
+
+The DRIA sampling design uses the original 400 K wall and seven species
+at the five prespecified epochs 001, 013, 025, 038 and 050. The three
+reference injection settings 31.25, 125 and 500 anchor the 1, 4 and 16
+exposure ratios at the existing production setting of 500. The reference
+setting divides the expected physical injection to set the particle
+weight in [pic_weight_time.cpp](../src/pic/pic_weight_time.cpp).
+It is a real number. Actual injection and contact counts are integers.
+Eight disjoint six-rank seed blocks per state and level give 120 planned
+records. Use the same full 1,000-iteration final sample for every run.
+The earlier two samples at 1,000 reference particles provide a separate
+midpoint check. The slope target remains −0.50 ± 0.05 and the seed
+scatter check retains its 95% criterion. The per-run statistical
+precision target for a flight comparison remains 0.2%.
+
+The laboratory stream compares measured momentum transfer with
+scattering controls under each experiment's documented conditions.
+The observation stream separates the two EGG X pairs, preserves
+missing corrections and screens the candidate independent data without
+using model residuals. The scientific review and any corrections will
+be recorded with the results below.
+
+**Atmospheric data lineage.** [Emmert et al., Section 3.1, p. 11](https://doi.org/10.1029/2020EA001321)
+list the GOCE accelerometer densities among evaluation data excluded
+from parameter estimation for NRLMSIS 2.0. The [NRLMSIS 2.1 release
+notes](/data/vtenishe/nrlmsis/src/readme.txt) retain those temperatures
+and the densities of all seven gases injected here. The new NO
+parameter fit uses separate data. This corrects the earlier statement
+that GOCE density was used to calibrate MSIS. It does not establish
+the accuracy of the local atmosphere on the two-orbit arc.
+
+**Build and launch checks.** The two additional builds used the archived
+D3 source and library. Across 742 generated source files the sole
+executable change in each build was the reference particle number.
+Six generated headers also had new configuration dates in comments.
+The sandbox blocked the first MPI socket probe before any solver
+started. The retry used three groups of six physical cores with one
+thread per rank. The original first 48 proposed rank seeds overlapped
+the previous controlled inflow campaign. Before launching any affected
+job, the eight epoch-001 runs at 31.25 were reassigned to seeds
+2015000000–2015000047. Both plans are retained.
+[Build receipts and comparison](../test_output/srcOrbiter/goce-convergence-builds-20261221-tYhMbpTm/)
+· [Run plan](../test_output/srcOrbiter/goce-convergence-20261221/plan.json)
+· [Superseded allocation](../test_output/srcOrbiter/goce-convergence-20261221/pre-F2-seed-amendment/).
+
+**Reusable inputs.** The [NASA TP-3701 N₂ readback](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/nasa-tp3701-n2/)
+contains the force data, separately identified fits, plots and checksums.
+All 13 listed files passed the checksum check after transfer.
+The [mission documentation directory](/data/vtenishe/goce/raw/documentation/)
+now also holds the mass history, telemetry packet dictionary, ESA product
+catalogue, acquisition notes, Visser dissertation and 2016 paper from
+Archive18. All six copies were compared byte for byte with their sources.
+The [ESA Level 1 and orbit products](/data/vtenishe/goce/raw/esa-flight-20131028-30/)
+remain in the original archive.
+
+**Plate failure before review.** The [first linked nitrogen run](../test_output/srcOrbiter/goce-nasa-n2-20261221-linked/runs/nocilla-solar-array-3180-00/run.log)
+at 3,180 m/s on the solar-array specimen, normal incidence, Nocilla
+direct mode, seed 370148, stopped on a second impact in one trial.
+One front triangle has normal (0.8, 0.48000000000000004, 0.36).
+In the C++ dot-product order, subtracting the projected normal velocity
+leaves a spurious tangent of length 6.82 × 10⁻¹³ m/s. After normalization
+its dot product with the normal is 0.97333. An initial Python calculation
+using compensated summation gave 2.27 × 10⁻¹³ m/s and 0.48. The C++
+values apply to this kernel. The second front triangle produces an
+exact zero and takes the normal-incidence branch. The
+[isolated diagnostic](../test_output/srcOrbiter/goce-nasa-n2-20261221-wall-basis-archived/wall-basis-probe.log)
+reproduced inward velocities in both Nocilla modes and a speed error
+in a Schamberg zero-width beam. Its random stream differs from the
+linked solver. The failed linked output and both triangle normals
+are retained for the regression.
+
+**Review amendment before the new runs.** Distinct integer seeds were
+insufficient to establish independent streams for the archived D3
+executable. Its default generator updates the state by multiplication
+by 48828125 modulo 2³¹. For example, the state starting at 2014300340
+reaches 2014300372 after 92,666 updates. These are the initial states
+of different ranks in two epoch-025 runs at 125. Another pair at 500
+is 2014300426 and 2014300402, separated by 1,108,603 updates. Exact
+per-rank draw counts were not logged. These examples establish a risk
+of sequence reuse. They do not quantify the covariance of the
+deceleration estimates. The original campaign is retained for
+diagnostics only, including its apparent statistical precision.
+
+Use the normal `Rnd=MersenneTwister` setting in isolated D3 builds
+for the statistical repeat. The [new plan](../test_output/srcOrbiter/goce-convergence-mt-20261221/plan.json)
+was frozen before launch with SHA-256
+`5a3d04e660770d72892b58ea98dfe99978eaa4021f8fbaf768550660ebfbd4e9`.
+All 120 jobs are new. The 720 rank seeds 2015200000–2015200719 are
+distinct from the earlier plan. Retain the five epochs, exposures,
+sample windows and acceptance rules. Compare the two campaigns
+separately. No pilot sample enters the repeat. The NASA plate build
+already selected Mersenne Twister. The global AMPS generator choice
+and all nightly references remain unchanged.
+
+**Boundary-rate correction.** The [independent scientific review](GOCE_SCIENTIFIC_REVIEW.md)
+also identified a total-speed switch that suppresses transverse thermal
+injection and an eligibility check that kept only the last species.
+At epoch 025 the two Z-face nitrogen rates per unit density were
+8.76 and 0 m/s, versus 224.81 and 216.05 m/s from the incoming
+Maxwellian first moment. This discrepancy concerns the gas entering
+the domain. A drag difference must be measured with the particle mover.
+Treat all earlier GOCE force grids, wind comparisons and uncertainty
+estimates from that implementation as historical diagnostics.
+
+The corrected repeat selects `define AMPS_ORBITER_NORMAL_FLUX _PIC_MODE_ON_`
+under `#General` along with Mersenne Twister. The opt-in
+[Orbiter boundary code](BoundaryInjection.cpp) uses the
+[same incoming flux](NormalFlux.h) for block selection, particle
+weight and Poisson rate. The integral respects the ±10 thermal-unit
+support of the native normal sampler. The option leaves the generic PIC
+implementation and historical regression configurations unchanged.
+The [rate and velocity audit](../test_output/srcOrbiter/goce-normal-flux-20261221/linked-final/receipt.json)
+compared 131 face fluxes and seven integrated species rates with
+independent quadrature. Maximum relative differences were 6.66 × 10⁻¹⁵
+and 3.77 × 10⁻¹⁵ respectively. Sixteen sampler moments differed from
+their predictions by at most 3.15 estimated standard errors.
+The corrected N500 binary was checked against 743 generated sources
+and launched at 16:18 CST with six MPI ranks. A
+[five-state control](../test_output/srcOrbiter/goce-convergence-mt-legacy-flux-20261221/plan.json)
+retains the old boundary flux with Mersenne Twister for a separate
+comparison. The first diagnostic run of the older mover audit stopped
+on SIGTERM before any final estimate. Preserve that partial record.
+The numerical controls for interpretation use the corrected build.
+
+**Sampling clock.** The solver writes a sample before injection and
+motion in each time step. The 25 initial sampling slots contain 24
+completed moves and the native output still divides by 25. The final
+1,000 slots, numbered 1,576–2,575, cover moves 1,575–2,574. The
+corresponding physical burn-in is 1,574 time steps. The half-time-step
+control has 3,574 steps of burn-in and 2,000 moves in its two final
+windows. The analysis labels these intervals explicitly and leaves
+native values intact.
+
+**Scattering frame.** The [corrected kernels](../src/models/surface/Surface_particle_interaction.cpp)
+resolve the incident velocity along the two orthonormal face tangents.
+A residual within 16 binary64 machine epsilons of the incident speed
+is treated as numerically unresolved, with zero tangential speed and
+the existing normal-incidence azimuth rule. The final outward normal
+determines the handedness of the frame. The linked regression covers
+both original front normals, a rotated frame, resolved near-normal
+incidence, oblique and grazing beams. The [unit test](../test/srcGasSurfaceInteractionTest/main.cpp)
+passed 737 checks and its three expected parameter-error runs.
+All 40 cases of the four-rank plate suite passed, with 40 million
+impacts and 2,462 checks. The input grammar passed its seven checks.
+[Regression receipts](../test_output/srcOrbiter/goce-phase3-audit-20261221-33GI0pCA/)
+· [Independent review and method recheck](GOCE_SCIENTIFIC_REVIEW.md).
+
+**Laboratory results.** The [64-case N₂ rerun](../test_output/srcOrbiter/goce-nasa-n2-basis-20261221-segment-07/run-verification.json)
+passed with 1,280,000 impacts and the original seeds 370100–370163.
+Seed 370148 completed 20,000 outward events. Its largest moment
+discrepancy was 0.816 standard errors. The maximum over all configured
+cases was 3.622 against a limit of 5. All 84 event, summary and force
+files of the 28 unaffected controls matched their original bytes.
+An external termination after the first 13 successes was recovered
+in separate segments. The [case table](../test_output/srcOrbiter/goce-nasa-n2-basis-20261221-segment-07/n2-plate-controls.csv)
+resolves each complete run, and all 344 listed artifacts were checked
+against their digests. Four additional published fits have unsupported
+negative angles and remain excluded. Agreement with published fits
+checks their reconstruction. Those fits share the force measurements.
+[Laboratory design and limits](GOCE_LABORATORY.md)
+· [Scattering archive](/data/vtenishe/goce/processed/gas-surface-interaction/benchmarks/nasa-tp3701-n2/).
+
+**Other wall laws.** All 144 fixed-axis 3D-RAW checks passed at the
+tested well depths, and the incident-aligned negative control failed
+nine. The published normal-incidence discrepancies remain unresolved.
+The diffuse–CLL transverse bound excludes a common-frame, centered
+mixture under the stated point-density interpretation. The detector
+and MD bin widths are missing. A computational cutoff gives no
+measured residence time. DRIA convention A at 0.82 gives an effective
+high-energy accommodation of 0.76 and an equilibrium flux energy of
+2.12 kT instead of 2 kT. This 6% excess precludes an equilibrium
+claim. The study retains the empirical wall law at the original setting.
+
+**Flight data.** The [observation replay](GOCE_OBSERVATIONS.md)
+reproduced the historical projections for the 100-epoch and 50-epoch
+grids. The 300 contributing native records all had adjacent VC2
+support with validity word 1. The six wall-law comparisons remain
+descriptive. For the 30 October 2013 candidate, the audit used
+metadata only. Of 86,400 CCD timestamps, five lack VC2 coverage
+and one has a supporting validity word other than 1. Dated residual
+calibration, clipping semantics, operating and propulsion records,
+signed non-drag accelerations and joint uncertainties remain open.
+No observation or residual was scored on the candidate day.
+
+**Regression results.** The [six-suite audit](../test_output/srcOrbiter/goce-phase3-audit-20261221-33GI0pCA/regression-results.csv)
+verified the generated Table targets, binary digests and all 22
+difference files. The gas–surface unit suite ran on one rank.
+The plate and GOCE wall-selection suites used four ranks, and both
+spheres and GOCE epoch 042 used eight. The initial two sphere checks
+stopped because the default Python lacked NumPy. Running the same
+Check targets against the same native files with `/usr/bin/python3`
+and NumPy 1.24.4 passed. The initial errors and the rechecks are
+archived separately. Epoch 042 reproduced `C_D = 3.334541381`.
+All four wall selections passed with 16 distinct rank seeds.
+The references exercise the original inflow configuration. The
+corrected flight experiment has its own external-flux and Monte Carlo
+tests. The working tree also passed 65 Python tests at this checkpoint.
+
+#### GOCE phase 3 results after scientific review, 22 December 2026
+
+The three implementation and review steps have run. **Numerical
+qualification remains open. Independent flight validation is skipped.**
+The [study report](../test_output/srcOrbiter/goce-phase3-report-20261221-reviewed-final/GOCE_REPORT.md)
+preserves individual failures, measured acceleration pairs and
+uncertainty definitions. The [reading copy](../test_output/srcOrbiter/goce-phase3-delivery-20261222/GOCE-Phase-3.pdf)
+contains the main results and 12 figures. The
+[report archive](../test_output/srcOrbiter/goce-phase3-delivery-20261222/GOCE-Phase-3.zip)
+includes the original CSV, PNG, EPS and PDF files.
+[Scientific review](GOCE_SCIENTIFIC_REVIEW.md) · [Report generation](GOCE_PHASE3_REPORT.md)
+· [Test dispositions](../test_output/srcOrbiter/goce-phase3-report-20261221-reviewed-final/status.csv).
+
+**Execution and scope.** The working checkout was based on
+`8ff141cce307ef30b5262a69fabe0623887e4b23`. The flight experiment
+reused the archived D3 source at
+`079617526077489cacb81b1ac7ac6034b56f854c` with the documented
+boundary overlay and generator configuration. The original 120-run
+matrix finished and is retained as a diagnostic. A separate 120-run
+matrix used corrected flux and Mersenne Twister, plus five legacy-flux
+Mersenne Twister controls and four instrumented runs. Each used six
+MPI ranks. The corrected epochs span 28 October 2013 at 21:02:20.192835
+through 29 October at 00:00:00 UTC. Only these five states used the new
+flight configuration. The archived 100-epoch, six-wall and wind grids
+remain legacy diagnostics. The [numerical guide](GOCE_CONVERGENCE.md)
+records the build and replay commands, seed allocation and inputs.
+Replay currently depends on the archived D3 tree and local study
+helpers. Keep those paths available along with the persistent
+laboratory and flight data under `/data/vtenishe/goce`.
+
+**Precision at the production injection setting.** Deceleration is
+positive opposite the inertial velocity. The three uncertainty columns
+use the scatter of eight separately seeded runs, expressed relative
+to their mean. The 95% interval uses seven degrees of freedom. These
+quantities address Monte Carlo sampling only.
+
+| Epoch | Mean deceleration (µm/s²) | Single-run SD (%) | Mean SE (%) | Pointwise 95% half-width (%) |
+|---|---:|---:|---:|---:|
+| 001 | 8.627328 | 0.64394 | 0.22767 | 0.53835 |
+| 013 | 11.393016 | 0.42185 | 0.14915 | 0.35268 |
+| 025 | 8.619691 | 0.45029 | 0.15920 | 0.37645 |
+| 038 | 11.237454 | 0.23909 | 0.08453 | 0.19988 |
+| 050 | 8.663746 | 0.47797 | 0.16899 | 0.39959 |
+
+The per-run 0.2% target failed at every state. Four of five means met
+0.2% at one SE. Only 038 had a 95% interval half-width below 0.2%.
+Epoch 001 at N500 also failed the nominal seed-scatter check
+(χ² = 19.119 on 7 degrees of freedom, two-sided p = 0.01564).
+The remaining 14 cells passed. The pooled p = 0.899 does not remove
+this failure. All five independent-hit SD slopes met −0.50 ± 0.05.
+Only one of five empirical SD slopes lay within that band, although
+all five nominal intervals included −0.50.
+[Precision](../test_output/srcOrbiter/goce-convergence-mt-20261221/analysis-final/production-precision.csv)
+· [Scaling](../test_output/srcOrbiter/goce-convergence-mt-20261221/analysis-final/scaling.csv).
+
+At 025 the N500 minus N31.25 shift was −0.08815 µm/s², or −2.11
+combined empirical SE. This was the one flag among 15 refinement
+contrasts. Eight of 30 paired late-window contrasts exceeded two SE,
+including 025 at N500. Shared windows and eight replicates limit the
+inference. Investigate burn-in and replicate variability before
+claiming convergence. The contrasts remain in the
+[refinement table](../test_output/srcOrbiter/goce-convergence-mt-20261221/analysis-final/mean-contrasts.csv)
+and [window table](../test_output/srcOrbiter/goce-convergence-mt-20261221/analysis-final/late-window-contrasts.csv).
+
+**Transport controls.** The first reflected-particle tracer changed
+the particle signature used for cell sorting and consequently changed
+the random draw order. The corrected diagnostic restores the padding
+byte only in the temporary sort copy. The transported marker remains
+at byte 73 of an 84-byte record, before fields at 76 and 80. The
+baseline reproduced all seven force windows and component histories
+exactly. All four runs closed their total, species and reflected
+inventories with zero counted mover errors. At 025 the half-step,
+finer cut-cell grid and larger domain changed mean deceleration by
+−0.05403, +0.00530 and −0.03475 µm/s², respectively. All 12 component
+and projected contrasts were within two conditional SE. The projected
+two-SE widths were about 0.83% of the baseline, too wide to establish
+0.2% accuracy. The domain change also changed the volume mesh.
+Surface tessellation sensitivity remains untested in this set.
+[Control contrasts](../test_output/srcOrbiter/goce-numerical-controls-normal-mt-20261221/analysis-final/numerical-force-contrasts.csv).
+
+**Flight interpretation.** Corrected minus legacy flux with the same
+generator ranged from −0.377% to +0.983% of corrected deceleration.
+Only epoch 025 exceeded two conditional SE. Each legacy state had one
+realization. The observed signed differences against the native X
+pairs retain bias and other force contributions. The empirical DRIA
+convention A at 0.82 gives an equilibrium mean outgoing energy 6%
+above the incident mean. Do not infer material parameters from these
+residuals. The independent day remains unscored.
+[Flux controls](../test_output/srcOrbiter/goce-convergence-mt-legacy-flux-20261221/analysis-final/flux-contrast.csv)
+· [Model and raw CCD](../test_output/srcOrbiter/goce-phase3-report-20261221-reviewed-final/corrected-mt-vs-raw-ccd.csv)
+· [Observation requirements](GOCE_OBSERVATIONS.md) · [Laboratory limits](GOCE_LABORATORY.md).
+
+**Final checks.** The independent recheck reproduced all 840 printed
+species weights to within 4.32 × 10⁻⁷ relative, all 12 numerical
+perturbation contrasts, all 64 plate moment checks and ten signed
+flight residuals. Reanalysis reproduced the 27 numerical CSV, JSON
+and PNG outputs byte for byte. The [shared test run](../test_output/srcOrbiter/goce-phase3-report-20261221-reviewed-final-tests.log)
+passed all 65 tests. From the AMPS root, run
+`/usr/bin/python3 -B test_output/srcOrbiter/goce-phase3-audit-20261221-33GI0pCA/collect-study.py reviewed-final`
+to rebuild the local reading package from the completed study.
+Packaging verified 401 input digests, 12 figure sets and 106 ZIP
+member checksums. The study scripts and original flight archives
+remain separate from the reading package.

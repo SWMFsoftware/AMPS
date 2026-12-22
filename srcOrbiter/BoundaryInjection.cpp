@@ -11,22 +11,62 @@
 
 #include "pic.h"
 
+#if defined(AMPS_ORBITER_NORMAL_FLUX) && AMPS_ORBITER_NORMAL_FLUX == _PIC_MODE_ON_
+#include "NormalFlux.h"
+#endif
+
+namespace {
+
+// All three consumers use the same number flux per unit area. This
+// keeps the Poisson rate and constant-weight normalization consistent.
+double UpstreamFaceNumberFlux(int species, double* outwardNormal) {
+#if defined(AMPS_ORBITER_NORMAL_FLUX) && AMPS_ORBITER_NORMAL_FLUX == _PIC_MODE_ON_
+  static_assert(DIM == 3, "Orbiter normal-flux injection requires a 3-D mesh");
+  double flux;
+  if (!Orbiter::NormalFlux::FaceNumberFlux(
+          Orbiter::UpstreamBC::NumberDensity[species], Orbiter::UpstreamBC::Temperature,
+          PIC::MolecularData::GetMass(species), Kbol, Orbiter::UpstreamBC::Velocity,
+          outwardNormal, flux)) {
+    exit(__LINE__, __FILE__, "Invalid Orbiter upstream state or overflow in normal number flux");
+  }
+  return flux;
+#else
+  return PIC::BC::CalculateInjectionRate_MaxwellianDistribution(
+      Orbiter::UpstreamBC::NumberDensity[species], Orbiter::UpstreamBC::Temperature,
+      Orbiter::UpstreamBC::Velocity, outwardNormal, species);
+#endif
+}
+
+}  // namespace
+
 
 bool Orbiter::UpstreamBC::BoundingBoxParticleInjectionIndicator(cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *startNode) {
    bool ExternalFaces[6];
-   double ExternalNormal[3],ModelParticlesInjectionRate;
+   double ExternalNormal[3];
    int nface;
+
+#if defined(AMPS_ORBITER_NORMAL_FLUX) && AMPS_ORBITER_NORMAL_FLUX == _PIC_MODE_ON_
+   if (PIC::ThisThread == 0) {
+     static const bool reported = [] {
+       printf("$PREFIX: GOCE normal-flux injection enabled (native normal support +/-10 thermal units)\n");
+       return true;
+     }();
+     (void)reported;
+   }
+   if (!UpstreamSourceMode) return false;
+#endif
 
    if (PIC::Mesh::mesh->ExternalBoundaryBlock(startNode,ExternalFaces)==_EXTERNAL_BOUNDARY_BLOCK_) {
      for (nface=0;nface<2*DIM;nface++) if (ExternalFaces[nface]==true) {
        startNode->GetExternalNormal(ExternalNormal,nface);
 
-       for (int s=0;s<PIC::nTotalSpecies;s++) {
-         double t=Orbiter::UpstreamBC::NumberDensity[s];
-         ModelParticlesInjectionRate=PIC::BC::CalculateInjectionRate_MaxwellianDistribution(t,Orbiter::UpstreamBC::Temperature,Orbiter::UpstreamBC::Velocity,ExternalNormal,s);
-       }
-
-       if (ModelParticlesInjectionRate>0.0) return true;
+#if defined(AMPS_ORBITER_NORMAL_FLUX) && AMPS_ORBITER_NORMAL_FLUX == _PIC_MODE_ON_
+       if (Orbiter::NormalFlux::AnySpeciesEnters(PIC::nTotalSpecies,
+           [&](int species) { return UpstreamFaceNumberFlux(species, ExternalNormal); })) return true;
+#else
+       // Historical mode used the rate of the last species.
+       if (UpstreamFaceNumberFlux(PIC::nTotalSpecies-1, ExternalNormal)>0.0) return true;
+#endif
      }
    }
 
@@ -53,18 +93,7 @@ long int Orbiter::UpstreamBC::BoundingBoxInjection(int spec,cTreeNodeAMR<PIC::Me
        startNode->GetExternalNormal(ExternalNormal,nface);
        TimeCounter=0.0;
 
-       //injection boundary conditions: -x -> inflow, other -> open boundary
-/*       double c=0.0;
-
-       for (idim=0;idim<3;idim++) c+=Orbiter::UpstreamBC::Velocity[idim]*ExternalNormal[idim];
-
-       if (-c<0.9) {
-         nInjectedParticles+=PIC::BC::ExternalBoundary::OpenFlow::InjectBlock(spec,startNode,nface);
-         continue;
-       }*/
-
-       double t=Orbiter::UpstreamBC::NumberDensity[spec];
-       ModelParticlesInjectionRate=PIC::BC::CalculateInjectionRate_MaxwellianDistribution(t,Orbiter::UpstreamBC::Temperature,Orbiter::UpstreamBC::Velocity,ExternalNormal,spec);
+       ModelParticlesInjectionRate=UpstreamFaceNumberFlux(spec,ExternalNormal);
 
        if (ModelParticlesInjectionRate>0.0) {
          ModelParticlesInjectionRate*=startNode->GetBlockFaceSurfaceArea(nface)/ParticleWeight;
@@ -154,7 +183,7 @@ double Orbiter::UpstreamBC::BoundingBoxInjectionRate(int spec,cTreeNodeAMR<PIC::
     for (nface=0;nface<2*DIM;nface++) if (ExternalFaces[nface]==true) {
       startNode->GetExternalNormal(ExternalNormal,nface);
       BlockSurfaceArea=startNode->GetBlockFaceSurfaceArea(nface);
-      ModelParticlesInjectionRate+=BlockSurfaceArea*PIC::BC::CalculateInjectionRate_MaxwellianDistribution(Orbiter::UpstreamBC::NumberDensity[spec],Orbiter::UpstreamBC::Temperature,Orbiter::UpstreamBC::Velocity,ExternalNormal,spec);
+      ModelParticlesInjectionRate+=BlockSurfaceArea*UpstreamFaceNumberFlux(spec,ExternalNormal);
     }
   }
 
