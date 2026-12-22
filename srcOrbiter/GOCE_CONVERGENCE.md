@@ -113,6 +113,69 @@ The first statistical launch lost access to local MPI sockets during its rank pr
 
 Run from the AMPS checkout. The archived primary plan records the meshes, seven-species table, wall and per-state hashed conditions. The corrected rank seeds are 2015200000–2015200719, auxiliary selections 2015300000–2015300029 and MT legacy-flux contrast 2015400000–2015400029. The diagnostic baseline reuses the first corrected 025/N500 rank block for its exact replay. The actual auxiliary jobs ran on CPUs 18–23. The commands use a single six-core CPU set serially and can run concurrently on separately allocated sets of six physical cores. [Frozen plan and input hashes](../test_output/srcOrbiter/goce-convergence-mt-20261221/plan.json) · [N500 build receipt](../test_output/srcOrbiter/goce-convergence-normal-mt-builds-20261221/build-N500.json).
 
+### Longer burn-in follow-up
+
+The independent review flagged repeat scatter at 001/N500, window dependence
+at 025/N500 and the N500 versus N31.25 contrast at 025. The follow-up fixes
+those three cells, eight fresh six-rank seeds per cell, and the existing
+normal-flux DRIA settings before opening the new force histories. The 24
+selections use the audited N500 and N31.25 Mersenne Twister executables.
+The source deck changes only the seed and requested integration length.
+The mesh, volume resolution, species steps and particle weights are held fixed.
+
+Keep the original 1,000-slot estimate at slots 1576–2575 and collect three
+more disjoint 1,000-slot estimates at 2576–3575, 3576–4575 and 4576–5575.
+The last window covers 1,000 moves after 4,574 global steps of burn-in.
+After all eight repeats pass audit, compare each later window with the
+first at the same seed. Report both along-track deceleration in µm/s² and
+impact rate in hits per move. Means and paired standard errors use the
+eight independent realization differences. The two-standard-error screen
+is pointwise and shares the earlier window across contrasts. Also report
+seed scatter, mean standard error and 95% intervals using the last window
+and the exposure-weighted average of the three later windows. The 0.2%
+single-run and mean precision screens retain their original meanings.
+Use independent-seed standard errors for the final-window 025 refinement
+contrast. The three-cell design addresses the earlier flags. The five-state
+convergence claim, physical facet refinement, isolated injection distance
+and direct inside-body particle checks remain separate open tests.
+
+From the AMPS root, run the following with the archives and local flight
+helpers referenced above. Use fresh directories for replay and analysis.
+
+```bash
+base=test_output/srcOrbiter
+followup="$base/goce-phase3a-burn-in-replay"
+driver=srcOrbiter/tool/goce_burn_in.py
+/usr/bin/python3 -B "$driver" prepare "$followup" \
+  "$base/goce-convergence-mt-20261221" "$base/goce-convergence-normal-mt-builds-20261221"
+# Run these on separate groups of six physical cores when both are available.
+taskset -c 0-5 /usr/bin/python3 -B "$driver" launch "$followup" --level 500
+taskset -c 6-11 /usr/bin/python3 -B "$driver" launch "$followup" --level 31.25
+# Monitor either queue. Omit --allow-incomplete for the final analysis.
+/usr/bin/python3 -B "$driver" report "$followup" "$followup/analysis" --allow-incomplete
+```
+
+The first campaign is preserved under
+[goce-phase3a-burn-in-20261222](../test_output/srcOrbiter/goce-phase3a-burn-in-20261222/).
+Its frozen plan stores input and build digests and disjoint rank seeds
+2015500000–2015500143. Native loops, force histories, rank receipts and
+completed run checks are stored per selection. The report re-audits each
+completed force history, separates pending, running and error statuses, and
+prints nominal statistical checks only for complete cells. Local Open MPI
+requires access to sockets. The initial restricted preflight transcripts
+are preserved, and the authorized retry started both six-rank queues.
+The first N31.25 solve completed with exit code zero in 300 s. The first
+wrapper compared a tuple with a list in its log check and recorded an audit
+error. The corrected check reproduced all seven printed steps and weights
+against the reference run and passed all ten native windows. The campaign
+preserves the failed receipt and the first native output. The two queues
+continue with `--retry-errors`, which re-audits a completed solver output
+before considering a new attempt. The first status snapshot records one
+audited, two running and 21 pending selections. No cell has eight audited
+seeds yet. The measured low-count start suggests tens of minutes for that
+queue. The high-count queue is expected to take several hours, depending
+on host contention.
+
 ### Regenerate the archived analyses
 
 ```bash

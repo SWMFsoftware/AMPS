@@ -14,6 +14,7 @@ import numpy as np
 from scipy.integrate import quad
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tool"))
+from goce_burn_in import SCHEDULE, average_late_windows, paired_difference
 from goce_convergence_compile import change_count
 from goce_convergence_native import audit_native
 from goce_convergence_report import (group_metrics, planned_replicates, scatter_check,
@@ -24,6 +25,20 @@ from goce_sampling_convergence import RUN_ROOT, read_json, sha256
 
 
 class StatisticsTest(unittest.TestCase):
+    def test_burn_in_contrast_and_exposure_pooling(self):
+        # Common seed offsets cancel in the paired differences, which are
+        # 1, 2, 3. An unpaired contrast would include those offsets in its SE.
+        contrast = paired_difference([11.0, 22.0, 33.0], [10.0, 20.0, 30.0])
+        self.assertAlmostEqual(contrast["difference_mean"], 2.0)
+        self.assertAlmostEqual(contrast["paired_se"], 1 / math.sqrt(3))
+        self.assertEqual(contrast["two_se_screen"], "FAIL")
+        rows = [dict(deceleration_um_s2=force, hit_sigma_um_s2=3.0, hits=20)
+                for force in [100.0, 6.0, 9.0, 12.0]]
+        pooled = average_late_windows(rows)
+        self.assertEqual(pooled["deceleration_um_s2"], 9.0)
+        self.assertAlmostEqual(pooled["hit_sigma_um_s2"], math.sqrt(3.0))
+        self.assertEqual(pooled["hits"], 60)
+
     def test_weighted_scatter_and_sensitivity_to_sigma(self):
         q, dof = scatter_check(np.array([8.0, 10.0, 12.0]), np.array([1.0, 2.0, 1.0]))
         self.assertEqual(dof, 2)
@@ -145,6 +160,19 @@ class NativeGateTest(unittest.TestCase):
     def test_changed_schedule_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Incomplete sample windows"):
             audit_native(self.point, self.conditions, **self.options, sample_windows=(50, *WINDOWS[1:]))
+
+    def test_repeated_window_lengths_keep_distinct_exposure(self):
+        # Exercise only the window arithmetic with a local force-record
+        # fixture. The linked campaign audits actual fresh native histories.
+        path = self.plots / "force-history.jsonl"
+        raw = path.read_text()
+        path.write_text(raw + (raw.splitlines()[-1] + "\n") * 3)
+        (seed,) = self.conditions["cases"].values()
+        rows = read_windows(self.plots, np.asarray(self.conditions["along_grf"]),
+                            self.conditions["mass_kg"], seed, 3.498008e-6, sample_windows=SCHEDULE)
+        self.assertEqual([r["first_move_1_based"] for r in rows[-4:]], [1575, 2575, 3575, 4575])
+        self.assertEqual([r["last_move_1_based"] for r in rows[-4:]], [2574, 3574, 4574, 5574])
+        self.assertEqual([r["moves_exposed"] for r in rows[-4:]], [1000] * 4)
 
     def test_changed_force_is_rejected_even_with_matching_final_copy(self):
         path = self.plots / "force-history.jsonl"

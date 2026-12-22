@@ -2978,3 +2978,35 @@ to rebuild the local reading package from the completed study.
 Packaging verified 401 input digests, 12 figure sets and 106 ZIP
 member checksums. The study scripts and original flight archives
 remain separate from the reading package.
+
+### Phase 3A, 3B and 3C concurrent start
+
+**22 December 2026 CST, base revision `38d23ad`.** The three
+streams use the corrected normal-flux build or standalone physical
+references as appropriate. Each has a separate output directory.
+
+| Stream | Work started | Remaining qualification |
+|---|---|---|
+| 3A. Convergence and transport | Launched 24 six-rank DRIA runs across 001/N500, 025/N500 and 025/N31.25 at eight new seeds each. The plan retains the previous 1,000-slot window and adds three disjoint 1,000-slot windows at the same time step and particle weights. The first native run passed the audit of all ten windows after correcting a list-versus-tuple comparison of logged steps and weights. The original error receipt is retained. [Protocol and status commands](GOCE_CONVERGENCE.md#longer-burn-in-follow-up) · [First audited snapshot](../test_output/srcOrbiter/goce-phase3a-burn-in-20261222/check-first-native/status.json). | Complete the repeated-window and between-seed audits. The three selected cells address earlier flags. Surface tessellation, isolated injection distance and the full convergence scope remain open. |
+| 3B. Advanced wall verification | Six separately sampled 3D-RAW controls with 120,000 trajectories passed all 12 expected-energy and replacement-fraction checks. An independent readback reproduced the threshold sweep and the upper energy bound for replacing any subset of archived trajectories with 373.15 K diffuse emission. The Figure 14 gaps after six sampling standard errors and figure readback allowances were 3.785 kJ/mol for FEP and 2.247 kJ/mol for Alodine. [Results and source limitations](GOCE_RAW3D_FIGURE14.md). | The bound concerns the sampled natural histories. Full Figure 14 reproduction requires the numerical output and exact beam, potential and estimator settings. Diffuse–CLL still needs normalized numerical histogram data and a reciprocal formulation. |
+| 3C. Aerodynamic benchmarks | Launched 24 linked finite-temperature slab cases spanning specular and diffuse reflection, three speed ratios and four incidences. The closed-form panel reference and independent quadrature agreed for all 168 species-force vectors. The first completed run, specular at speed ratio 2 and normal incidence, missed the drag gate with total drag 1.982% below the analytical reference. A separate specular replay with longer burn-in and exposure is running with the original gates. [Slab specification and replay](GOCE_SLAB_VERIFICATION.md) · [Live audited results](../test_output/srcOrbiter/goce-v2-slab-20261222-mpi/result-audited.json). Separately archived the TU Delft GOCE SPARTA table and geometry releases. Verified 19,404 coefficient rows, 2,480 geometry facets and a fixed 45-row reference selection. [SPARTA acquisition and matching requirements](GOCE_SPARTA_REFERENCE.md) · [Reference audit](../test_output/srcOrbiter/goce-phase3c-sparta-reference-20261222-YXPsR8ta/reference-audit.json). | Complete the linked slab comparisons, then the remaining analytical cases. The matched spacecraft runs need the source simulation gas states, effective reflection temperatures, angle and mesh conventions. |
+
+**Results audited 22 December 2026 at 10:41 CST.** All 24
+six-rank longer-burn-in runs completed. Both high-injection states passed
+all six paired late-window deceleration checks. At low-injection epoch
+025, one of three deceleration checks failed. The final-window
+high-minus-low injection contrast at 025 was +0.01265 µm/s² with a
+combined SE of 0.05002 µm/s² and passed the two-SE screen. Pooling the
+three later windows gave a mean SE below 0.2% in all three cells. The
+pooled impact-based scatter check failed at 025/N500 with p = 0.03429.
+The full numerical qualification remains open.
+[Final burn-in audit](../test_output/srcOrbiter/goce-phase3a-status-20261222-dact65CG/analysis/).
+
+The original slab grid finished with 18 passes, six failures and zero
+execution errors. Five misses were at oxygen speed ratio 2 and one at
+speed ratio 10. A separate longer specular replay at speed ratio 2 and
+normal incidence passed with total drag 0.015% below the analytical
+reference. It used both a longer burn-in and a longer sample. The
+original six failures remain recorded.
+[Original slab audit](../test_output/srcOrbiter/goce-v2-slab-20261222-mpi/result-audited.json)
+· [Longer replay](../test_output/srcOrbiter/goce-v2-slab-startup-20261222/result-audited.json).

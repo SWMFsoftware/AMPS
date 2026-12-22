@@ -121,7 +121,7 @@ def parameters_from_log(path, expected):
     return parameters
 
 
-def read_windows(native_dir, along, mass, seed, dt_s):
+def read_windows(native_dir, along, mass, seed, dt_s, *, sample_windows=WINDOWS):
     """Return disjoint native windows in the flight direction with audited covariance."""
     path = native_dir / "force-history.jsonl"
     start = 0
@@ -156,7 +156,7 @@ def read_windows(native_dir, along, mass, seed, dt_s):
             raise ValueError(f"Late window is empty or lacks physical deceleration or hit covariance in {path}")
         rows.append(row)
         start += length
-    if tuple(row["window_iterations"] for row in rows) != WINDOWS:
+    if tuple(row["window_iterations"] for row in rows) != tuple(sample_windows):
         raise ValueError(f"Unexpected window sequence in {path}")
     return rows
 

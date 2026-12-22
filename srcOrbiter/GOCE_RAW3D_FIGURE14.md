@@ -144,6 +144,71 @@ reconstructed mixture of thermal and impulsive populations.
 [Numerical comparison](../test_output/srcOrbiter/goce-phase3-liang-20261219-ltJ8urlM/replay/normal-escape.csv)
 · [Commands and input hashes](../test_output/srcOrbiter/goce-phase3-liang-20261219-ltJ8urlM/replay/plan.json).
 
+## Normal incidence with wall-temperature replacement
+
+On 22 December 2026, using AMPS `38d23ad`, Phase 3B tested whether
+thermalizing the long histories at the stated wall temperature could
+raise the mean outgoing energy enough to match the Figure 14 markers.
+The test keeps the published coefficients, 451.9 kJ/mol monoenergetic
+oxygen beam and 373.15 K wall. It reuses all 4,096 fully escaped
+trajectories for each specimen. Every input CSV, executable and command
+is recorded in the campaign manifest.
+
+The optional PANTERA control tests a threshold $K$ at the end of
+each upward sequence, including the sequence that would otherwise
+escape. It replaces exactly those natural histories whose final
+collision count exceeds $K$. At fixed $K$ the expected mean
+outgoing energy is the sum of the natural energies for histories ending
+by $K$ plus the replaced count times $2RT_w$, divided by the
+number of incidents. Substituting this analytical mean for the
+replacement draws removes thermal sampling noise. The script evaluates
+every distinct subset reached by such a threshold in the archive.
+
+An even more permissive bound replaces any chosen subset of histories,
+including selection with full knowledge of their natural outgoing
+energy. The mean after replacement cannot exceed the mean of
+$\max(E_{\rm natural},2RT_w)$ on these paths. The table's SE is
+the Monte Carlo standard error of that envelope mean. The reference
+lower bound includes the Figure 14 drawing uncertainty after converting
+energy accommodation to outgoing energy by Eq. 15.
+
+| Material | Natural mean | Largest threshold mean | Any-subset envelope ± SE | Figure 14 lower readback | Gap after six envelope SE |
+|---|---:|---:|---:|---:|---:|
+| FEP | 92.690 | 92.705 | 92.934 ± 0.853 | 101.838 | 3.785 |
+| Alodine-coated aluminum | 75.986 | 75.996 | 76.287 ± 0.845 | 83.605 | 2.247 |
+
+All energies and gaps are in kJ/mol. Six new direct executions of
+`ScatterInMaterialFrame`, with two materials and thresholds 10, 20 and
+40 from the oblique-beam study, drew 20,000 incident paths per case with
+independent seeds. All 120,000 exited. All six energy means and six
+replacement fractions agree with the expectation from the archived
+histories within six combined standard errors. The largest differences are
+1.621 SE for energy and 2.357 SE for replacement fraction. An
+independent Decimal replay reads the original exit velocities and
+recomputes the envelopes, threshold means and direct controls.
+
+At the stated beam conditions, replacing a subset of the AMPS natural
+histories by a 373.15 K diffuse flux cannot account for the energy gap
+within this numerical and figure readback comparison. The bound
+over subsets concerns the sampled paths and expected replacement
+energies. The six-SE comparison excludes the unknown uncertainty of
+the original model estimate. The calculation cannot distinguish
+alternative microscopic potential or collision laws, higher-energy
+release mechanisms, or different estimators for the plotted means.
+The count-triggered rule still fails the earlier equilibrium and
+reversal checks. Full Figure 14 reproduction requires the authors'
+unrounded fits, numerical normal-incidence output and the original
+potential, beam and energy estimator conventions. Resolving the
+separate diffuse–CLL question still requires numerical Figure 8
+samples and bin definitions and a formulation that preserves the
+wall-temperature equilibrium flux.
+
+[Replacement envelope](../test_output/srcOrbiter/goce-phase3b-cutoff-Vw8KILDS/control/replacement-envelope.csv)
+· [Direct controls](../test_output/srcOrbiter/goce-phase3b-cutoff-Vw8KILDS/control/direct-controls.csv)
+· [Cutoff sweep](../test_output/srcOrbiter/goce-phase3b-cutoff-Vw8KILDS/control/cutoff-sweep.csv)
+· [Independent readback](../test_output/srcOrbiter/goce-phase3b-cutoff-Vw8KILDS/readback.log)
+· [Diffuse–CLL evidence requirements](GOCE_DCLL_BEAM.md#physical-qualification).
+
 ## Reproduction
 
 Use a C++17 compiler and Python with NumPy and Matplotlib.
@@ -174,4 +239,16 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcOrbiter/tool/check_raw3d_normal.py
   "$out/audit-raw3d" \
   "$data/benchmarks/oxygen-beam-xu-jorge/jorge-figure-14.csv" \
   "$data/coefficients/3d-raw-jorge.csv" "$out/normal" --jobs 8
+```
+
+Test normal-incidence replacement from the full natural-escape archive
+with the same compiled diagnostic and a fresh output directory.
+
+```bash
+data=/data/vtenishe/goce/processed/gas-surface-interaction
+archive=test_output/srcOrbiter/goce-phase3-liang-20261219-ltJ8urlM/replay
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcOrbiter/tool/goce_raw3d_normal_cutoff.py \
+  "$out/audit-raw3d" "$archive" \
+  "$data/benchmarks/oxygen-beam-xu-jorge/jorge-figure-14.csv" \
+  "$data/coefficients/3d-raw-jorge.csv" "$out/normal-cutoff"
 ```

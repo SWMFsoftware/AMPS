@@ -43,7 +43,7 @@ def run(job):
         subprocess.run(command, stdout=stream, check=True)
 
 
-def summarize(output, material, reference):
+def read_escapes(output, material):
     """Recount exits from individual trajectories before using any energy."""
     energies, collisions = [], []
     first = FIRST_SEEDS[material]
@@ -73,10 +73,14 @@ def summarize(output, material, reference):
             if tuple(int(row[k]) for k in fields) != (horizon, SHOTS, exits, SHOTS-exits, 0):
                 raise ValueError(f"Exit counts disagree for {stem} at {horizon}")
 
+    return np.asarray(energies), np.asarray(collisions)
+
+
+def summarize(output, material, reference):
     # The same flux-weighted Eq. 15 estimator used in the original sweep
     # now has an exit energy for every incident. The graphical readback
     # error and the Monte Carlo standard error describe different sources.
-    energies, collisions = np.asarray(energies), np.asarray(collisions)
+    energies, collisions = read_escapes(output, material)
     plotted = float(reference["y"])
     complete = energy_diagnostic(energies, collisions <= HORIZONS[-1], plotted)
     estimate = complete["resolved_accommodation"]
