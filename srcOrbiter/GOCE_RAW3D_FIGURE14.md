@@ -209,6 +209,40 @@ wall-temperature equilibrium flux.
 · [Independent readback](../test_output/srcOrbiter/goce-phase3b-cutoff-Vw8KILDS/readback.log)
 · [Diffuse–CLL evidence requirements](GOCE_DCLL_BEAM.md#physical-qualification).
 
+## Finite-path reciprocity at the published well depths
+
+The Round 2 standalone check uses the exact 45.0 kJ/mol FEP and
+32.5 kJ/mol Alodine wells in Figure 14, with the fixed material
+coefficients and wall temperature. It draws the incident equilibrium
+flux at 373.15 K to test reversibility. The hyperthermal beam is a
+separate experiment. For each material, 240,000 trajectories were
+started with a separate seeded incident and wall generator. Each
+sample was followed for at most 512 microscopic collisions.
+
+A complete forward path and its reverse have the same collision
+count. The subset that naturally leaves within 512 collisions is
+therefore eligible for a test of reversal symmetry. Its outgoing
+marginal need not equal the unconditional equilibrium flux. The
+audit uses the existing eight outward-velocity cells from the
+[shallower well study](GOCE_LABORATORY.md#3d-raw-anisotropic-finite-well-check).
+It compares ordered cell pairs only, retaining all incident paths in
+the denominator and leaving censored paths unassigned. The existing
+minimum of 100 paired events and six-SE criterion are unchanged.
+
+| Material | Natural escapes | Censored | Pairs passed | Pairs skipped |
+|---|---:|---:|---:|---:|
+| FEP | 199 | 239,801 | 0 | 28 |
+| Alodine-coated aluminum | 2,954 | 237,046 | 9 | 19 |
+
+The 9 scored Alodine pairs show no detected imbalance. The smallest
+conditional exact-binomial p-value was 0.3776 in the independent
+readback. FEP's richest pair had 13 events. These data do not establish
+reversal symmetry for the skipped pairs, the normalization of eventual
+escape, or agreement with the published beam. The physical clock for
+the well histories and the reference trajectory output remain unknown.
+[Counts and scores](../test_output/srcOrbiter/goce-phase3b-round2-AnNbrYcU/raw3d-deep-well.csv)
+· [Censoring counts](../test_output/srcOrbiter/goce-phase3b-round2-AnNbrYcU/raw3d-deep-well.log).
+
 ## Reproduction
 
 Use a C++17 compiler and Python with NumPy and Matplotlib.
@@ -251,4 +285,13 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcOrbiter/tool/goce_raw3d_normal_cut
   "$out/audit-raw3d" "$archive" \
   "$data/benchmarks/oxygen-beam-xu-jorge/jorge-figure-14.csv" \
   "$data/coefficients/3d-raw-jorge.csv" "$out/normal-cutoff"
+```
+
+Compile and run the separate equilibrium prefix check.
+
+```bash
+g++ -std=c++17 -O3 -Wall -Wextra -Werror -pedantic -Isrc/models/surface \
+  srcOrbiter/test/test_goce_laboratory_raw3d.cpp -o "$out/check-raw3d-reversal"
+"$out/check-raw3d-reversal" --fig14-path-prefix > "$out/raw3d-deep-well.csv" \
+  2> "$out/raw3d-deep-well.log"
 ```

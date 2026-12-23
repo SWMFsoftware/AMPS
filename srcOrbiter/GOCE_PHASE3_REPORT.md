@@ -25,3 +25,53 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcOrbiter/tool/goce_phase3_report.py
 ```
 
 The builder records the source revision and input digests and writes Markdown, CSVs, and 350 dpi PNG, EPS and PDF versions of both figures. Use `--help` to locate or override an input path. Strict generation verifies all 64 native NASA cases through their original directories, including the event closures, and checks both 144-row RAW3D partitions. It distinguishes force sample slots from physical moves. The five legacy-flux MT controls remain separate from corrected statistics. The original default-RNG results stay diagnostic. [Normal inflow verification](GOCE_INFLOW.md) · [Laboratory methods](GOCE_LABORATORY.md)
+
+## Phase 3 integration round
+
+The integration index records the numerical-configuration replay and new
+native control, the controlled AMPS–SPARTA and archival audits, the V2–V7
+archive readback and linked replays, and the two existing GOCE Table
+regressions. It hashes the five input receipts and copies the prior
+scientific dispositions. Archive integrity can pass while a physical
+benchmark remains skipped. Exact same-seed replays contribute zero new
+independent realizations. [Round status and evidence](STATUS.md#phase-3-integration-round)
+
+Build and run the two existing four-rank Table regressions from the
+AMPS root with a fresh output directory. The build exports the committed
+AMPS revision, copies the installed SHARE and util dependencies, and
+uses the normal GOCE compile recipe. Choose CPU lists available on the
+host. The Table targets must be enabled for the host as documented in
+the [manual](MANUAL.md#regression-and-numerical-checks).
+
+```bash
+nightly=test_output/srcOrbiter/goce-nightly-integration-replay
+/usr/bin/python3 -B srcOrbiter/test/goce_nightly_integration.py "$nightly" \
+  --build-only --cpus 18-29 --jobs 12
+/usr/bin/python3 -B srcOrbiter/test/goce_nightly_integration.py "$nightly" --cpus 18-21
+```
+
+The wrapper uses the generated Table setup, run and Check targets.
+It checks native termination on all ranks, the recorded case and wall,
+and the empty `DiffNum.pl` result files. It stores hashes of the decks,
+mesh, native outputs and four-rank references. The original references
+are the regression truth for these legacy compile settings. The corrected
+normal-flux candidate has its own run and receipt.
+
+Rebuild the integration index from the completed receipts with a fresh
+output path. The command returns success for technical integration
+checks. The JSON gives the production qualification and archival GOCE
+benchmark statuses separately.
+
+```bash
+base=test_output/srcOrbiter
+/usr/bin/python3 -B srcOrbiter/tool/goce_phase3_integration.py "$base/goce-integration-index-replay.json" \
+  --configuration "$base/goce-phase3-integration-A-20261222/integration-receipt.json" \
+  --sparta "$base/goce-phase3b-integration-final-20261222/evidence.json" \
+  --slab-readback "$base/goce-slab-integration-readback-20261222/report.json" \
+  --slab-replay "$base/goce-slab-integration-replay-20261222/report.json" \
+  --nightly "$base/goce-phase3-integration-20261222/nightly-results.json"
+```
+
+[GOCE numerical configuration](GOCE_CONFIGURATION_CANDIDATE.md)
+· [SPARTA and advanced wall-law audit](GOCE_PHASE3B_INTEGRATION.md)
+· [Slab and groove integration](GOCE_SLAB_INTEGRATION.md).

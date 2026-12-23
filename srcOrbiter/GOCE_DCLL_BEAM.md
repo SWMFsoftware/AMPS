@@ -174,7 +174,46 @@ for qualification over the intended regime. The article's data
 availability statement offers the data on request.
 [Published article](https://doi.org/10.1016/j.ast.2025.111550).
 
+## Outward normal mapping
+
+The Round 2 quadrature holds the Table 3 constants fixed at their
+documented beam condition. It checks whether the ambiguity in the
+normal sign could be resolved by rejecting a negative total or
+folding that total after combining the diffuse and impulsive terms.
+For the signed formula the total is the sum of a scaled Rice
+radius and an independent centered Gaussian. Three constructions
+are evaluated by integrating over that Rice radius. The probabilities
+and probability densities agree at quadrature orders 160 and 320
+to absolute differences below $10^{-13}$. The 259 readback columns
+use the same exclusion of trace tips and the same independent
+peak scale per curve as the original comparison.
+
+| Outward mapping | Normal shape RMS | RMS bounds from raster width |
+|---|---:|---:|
+| Fold the diffuse term before addition | 0.01125 | 0–0.05528 |
+| Condition the signed total on positive support | 0.32860 | 0.30622–0.35301 |
+| Fold the signed total after addition | 0.36739 | 0.34364–0.39282 |
+
+The original signed total places 23.0033% of its mass at negative
+normal speed. Conditioning or folding that total gives a positive
+density limit at zero, whereas folding the diffuse term before
+addition gives zero at that boundary. The two signed-total corrections
+fit the peak-scaled published normal trace poorly even after allowing
+for the raster bounds. This check does not verify an absolute
+histogram, determine the original sampler, or establish equilibrium
+for the folded law. The complete figure samples and bin definitions
+and a reciprocal wall law are still needed.
+[Quadrature and readback](../test_output/srcOrbiter/goce-phase3b-round2-AnNbrYcU/dcll-normal/normal-mapping.json).
+
 ## Reproduction
+
+Run the normal-mapping readback on the pinned Figure 8 and Table 3
+archives in a fresh directory.
+
+```bash
+out=$(mktemp -d test_output/srcOrbiter/goce-dcll-normal-XXXXXXXX)
+OPENBLAS_NUM_THREADS=1 python3 -B srcOrbiter/tool/goce_dcll_normal_conventions.py "$out/normal-mapping"
+```
 
 From the AMPS root, run with Python, NumPy, SciPy, Pillow, Matplotlib and
 Poppler's `pdfimages`. Use a fresh output directory whose parent exists.

@@ -46,6 +46,38 @@ def read_table(blob):
     return rows, axes
 
 
+def read_stl_facets(blob, number=float):
+    """Read one ASCII solid, preserving printed winding and number precision."""
+    lines = iter(blob.decode("ascii").splitlines())
+    if not next(lines, "").strip().startswith("solid "):
+        raise ValueError("Expected the ASCII CATIA STL")
+    for line in lines:
+        line = line.strip()
+        if line == "endsolid" or line.startswith("endsolid "):
+            break
+        fields = line.split()
+        if len(fields) != 5 or fields[:2] != ["facet", "normal"]:
+            raise ValueError(f"Invalid STL facet: {line}")
+        normal = tuple(map(number, fields[2:]))
+        if next(lines, "").strip() != "outer loop":
+            raise ValueError("Missing STL outer loop")
+        vertices = []
+        for _ in range(3):
+            fields = next(lines, "").split()
+            if len(fields) != 4 or fields[0] != "vertex":
+                raise ValueError(f"Invalid STL vertex: {fields}")
+            vertices.append(tuple(map(number, fields[1:])))
+        if (next(lines, "").strip(), next(lines, "").strip()) != ("endloop", "endfacet"):
+            raise ValueError("Incomplete STL facet")
+        if not all(map(math.isfinite, (*normal, *itertools.chain.from_iterable(vertices)))):
+            raise ValueError("STL facet has a nonfinite coordinate or normal")
+        yield normal, tuple(vertices)
+    else:
+        raise ValueError("Missing STL endsolid record")
+    if any(line.strip() for line in lines):
+        raise ValueError("Expected one ASCII STL solid")
+
+
 def audit_stl(blob):
     """Check local topology in the coordinates and winding supplied by TU Delft.
 
@@ -58,29 +90,7 @@ def audit_stl(blob):
     faces = set()
     areas = []
     volume_terms = []
-    lines = iter(blob.decode("ascii").splitlines())
-    if not next(lines, "").strip().startswith("solid "):
-        raise ValueError("Expected the ASCII CATIA STL")
-    for line in lines:
-        line = line.strip()
-        if line == "endsolid" or line.startswith("endsolid "):
-            break
-        fields = line.split()
-        if len(fields) != 5 or fields[:2] != ["facet", "normal"]:
-            raise ValueError(f"Invalid STL facet: {line}")
-        normal = tuple(map(float, fields[2:]))
-        if next(lines, "").strip() != "outer loop":
-            raise ValueError("Missing STL outer loop")
-        vertices = []
-        for _ in range(3):
-            fields = next(lines, "").split()
-            if len(fields) != 4 or fields[0] != "vertex":
-                raise ValueError(f"Invalid STL vertex: {fields}")
-            vertices.append(tuple(map(float, fields[1:])))
-        if (next(lines, "").strip(), next(lines, "").strip()) != ("endloop", "endfacet"):
-            raise ValueError("Incomplete STL facet")
-        if not all(map(math.isfinite, (*normal, *itertools.chain.from_iterable(vertices)))):
-            raise ValueError("STL facet has a nonfinite coordinate or normal")
+    for normal, vertices in read_stl_facets(blob):
         a, b, c = vertices
         v = tuple(y - x for x, y in zip(a, b))
         w = tuple(y - x for x, y in zip(a, c))
@@ -98,9 +108,7 @@ def audit_stl(blob):
             key = tuple(sorted(edge))
             edge_uses[key] += 1
             edge_direction[key] += 1 if edge == key else -1
-    else:
-        raise ValueError("Missing STL endsolid record")
-    if not faces or any(line.strip() for line in lines):
+    if not faces:
         raise ValueError("Expected one non-empty ASCII STL solid")
 
     return {

@@ -3010,3 +3010,577 @@ reference. It used both a longer burn-in and a longer sample. The
 original six failures remain recorded.
 [Original slab audit](../test_output/srcOrbiter/goce-v2-slab-20261222-mpi/result-audited.json)
 · [Longer replay](../test_output/srcOrbiter/goce-v2-slab-startup-20261222/result-audited.json).
+
+### Phase 3 Round 1 follow-up
+
+Started concurrently on 22 December 2026 from revision `0a706ff`.
+The follow-up uses the archived original results and records fresh
+test plans and outputs in separate directories.
+
+| Stream | Round 1 scope | Evidence required |
+|---|---|---|
+| 3A.1 and 3A.3 | Re-audit the 24 independent-seed runs and investigate the flagged deceleration windows and seed scatter. Trace production particle transport and develop direct geometry checks for missed hits and penetration, with repeated impacts reported separately. | Preserve the original force histories. Any instrumented replay must preserve the draw order, particle record layout and force histories of the same-seed baseline. Inventory closure alone cannot detect all geometric transport errors. |
+| 3B.1 and 3B.2 | Audit the original TU Delft STL, verify the conversion to AMPS geometry and recover the settings behind the SPARTA force table. | Establish the native topology and projected areas. A matched force comparison needs the documented scale, axes, angle signs, gas and reflection conditions, and the distinction between direct simulation and interpolated rows. |
+| 3C.1 | Follow up the six original slab misses with the same geometry, gas, wall laws and analytical force references. Isolate the burn-in effect with equal exposure windows and the averaging effect with longer exposures. | Record the native window indices and solver provenance. Keep the original Cartesian and drag criteria and the historical V2 results. |
+
+The 3A re-audit accepted all 24 archived runs. Seventeen of 18 paired
+screens passed across the deceleration and impact-rate contrasts. The
+flagged 025/N31.25 deceleration contrast was −0.09484 µm/s² with a paired
+SE of 0.03045 µm/s². At 025/N500 the pooled seed variance was 0.212 times the
+independent-hit estimate (two-sided `p = 0.03429`). The 001/N500 window
+corresponding to the earlier scatter flag passed in the fresh-seed campaign
+(`p = 0.6003`). These checks identify the cases for follow-up.
+[Archive re-audit](../test_output/srcOrbiter/goce-phase3a-round1-analysis-gq7FHbt3/burn-in/).
+
+At 025/N31.25 the symmetric force decomposition assigns −0.09872 µm/s²
+to changing species impact counts and +0.00388 µm/s² to changing mean
+impulse per hit. The count contribution is mainly atomic oxygen and
+its pointwise 95% interval includes zero. For the eight 025/N500 seeds,
+including covariance between late windows reduced the pooled empirical
+variance to 25.4% of the estimate from empirical window variances alone.
+This describes the sampled histories. The cause of the covariance needs
+further testing.
+[Component and covariance analysis](../test_output/srcOrbiter/goce-phase3a-round1-analysis-gq7FHbt3/attribution-final/).
+
+The 3A transport observer passed eight standalone analytic geometry
+checks. A private six-core build started for a same-seed replay of
+epoch 025 at N31.25. The observer compares all native face events
+and a deterministic sample of other segments with an independent
+extended-precision all-facet calculation. It samples particle
+locations for winding-number penetration checks and records
+edge, near-grazing and repeated-hit counts. The linked result
+requires a matching native force history. The six-rank Open MPI
+preflight and build passed. The linked replay started on cores 0–5.
+[Transport methods](GOCE_PHASE3A_ROUND1.md)
+· [Build receipt](../test_output/srcOrbiter/goce-phase3a-transport-20261222/build.json)
+· [Native replay log](../test_output/srcOrbiter/goce-phase3a-transport-20261222/replay/two-orbits-025/two-orbits-025/amps.log).
+The first linked replay found no strict interior points in 1,097,105
+sampled endpoints and no clear discrepancies in 591,002 checked
+segments. It included all 41,428 native hits and recorded 20
+same-move repeat hits. Its force histories diverged from the archived
+same-seed baseline at the first nonempty output, so the combined
+replay screen failed. The archived run loaded precomputed normals and
+center-node measures that the first observer run regenerated. Matching
+those initialization inputs is necessary to test whether the observer
+preserves the same particle histories.
+[First linked replay audit](../test_output/srcOrbiter/goce-phase3a-transport-20261222/replay-audit.json).
+
+The matched-cache six-rank replay passed. All native final force,
+force-history and component-history records were byte-identical to
+the original. The observer checked 591,379 segments, including every
+one of the 41,520 native face hits. It found zero clear missed,
+unexpected or misplaced crossings and zero strict interior locations
+among 1,097,781 sampled endpoints. It counted 26 repeat hits in the
+same global move. This qualifies the observer for the tested epoch
+and seed, within its sampling and geometric margins. Broader transport
+and convergence checks remain open.
+[Matched-cache replay audit](../test_output/srcOrbiter/goce-phase3a-transport-20261222/replay-matched-cache-audit.json).
+
+The 3B geometry audit retained the 2,480 original facets and found
+26 intersecting facet pairs whose contact extends beyond their shared
+vertices or edges. The released STL has paired edges and consistent
+winding, but it fails the embedded-shell check. The BDF copy preserves
+the original coordinates and connectivity for reader diagnostics.
+The linked AMPS reader and writer reproduced all 3,726 binary64 coordinates
+and all 2,480 ordered facet records. An independent segment and planar
+readback found witnesses for all 26 flagged contacts.
+The 4,000-pixel AMPS silhouette areas agreed within 0.01084% with
+the independent projected union along the native axes and a diagonal.
+Published dimensions and projected areas support millimetre coordinates.
+The original SPARTA surface, signed transform and per-node solver inputs
+are still needed for a matched benchmark.
+[Geometry audit](../test_output/srcOrbiter/goce-sparta-mesh-20261222-yMNvVIhr/geometry/mesh-audit.json)
+· [Source input checklist](GOCE_SPARTA_REFERENCE.md#inputs-to-request-for-the-archived-082-file).
+
+The 3C follow-up uses three fresh one-rank seeds for each of the six
+original misses. The recorded schedule retains the original 200-slot
+window after 174 moves and adds 1,000-slot windows after 1,574, 2,574
+and 3,574 moves. Compare the later windows at equal exposure and
+also pool the last two to estimate the effect of a longer sample.
+Comparisons of the early 200 slots against a late 1,000-slot window
+change both burn-in and exposure. The original Cartesian and drag
+limits apply to each native scored window. Four jobs started on separate
+physical cores and the remaining 14 entered the queue.
+[Slab follow-up plan](../test_output/srcOrbiter/goce-v2-slab-round1-20261222/plan.json).
+The first four jobs reached the scheduled 200-slot output with its
+expected native index. All three low-speed-ratio total drag estimates
+were below their acceptance intervals. The high-speed-ratio case satisfied both
+its atomic-O and total-force limits. These early records are a startup
+diagnostic while the corresponding late windows are still running.
+[First 200-slot results](../test_output/srcOrbiter/goce-v2-slab-round1-20261222/startup-window-snapshot.json).
+
+**22 December 2026, 11:16 CST.** The slab follow-up has one audited
+completion, four running jobs, 13 queued jobs and zero execution errors.
+The completed diffuse case at oxygen speed ratio 10 and normal incidence
+passed both scored force criteria in the 200-slot window and in the
+1,000-slot windows beginning after 2,574 and 3,574 moves. The earlier
+1,000-slot window missed the atomic-oxygen drag interval at +2.07 native
+standard errors. Its total drag passed, and the two later total drag
+estimates were 0.013% and 0.047% above the analytical reference. The
+paired between-seed comparison remains pending.
+[Slab follow-up status and scores](../test_output/srcOrbiter/goce-v2-slab-round1-20261222/report.json).
+
+**22 December 2026, 12:02 CST.** Eight slab jobs have audited results,
+four are running and six are queued. No execution errors are recorded.
+Two of eight early 200-slot windows and 12 of 16 late 1,000-slot windows
+pass both the total and atomic-oxygen force criteria. All eight early
+total drag estimates are below the analytical reference, by 0.15–4.88%.
+The 16 late total drag estimates are within 0.74% of the reference.
+Four late windows still miss at least one criterion. The paired
+between-seed analysis awaits the remaining realizations.
+
+**22 December 2026, 13:35 CST.** All 18 slab follow-up jobs finished and
+passed the native output audit. There were zero execution errors.
+The original criteria passed in 7 of 18 early 200-slot windows,
+16 of 18 earlier 1,000-slot windows and 32 of 36 late 1,000-slot
+windows. Late total drag residuals ranged from −0.7345% to +0.3501%.
+Pooling the two late windows within each seed gives six condition
+means from −0.2446% to +0.0623%. With three independent seeds per
+condition, all six pointwise Student-t 95% intervals for the
+pooled total drag residual and all six intervals for the paired
+equal-length late-window contrast include zero. These intervals
+describe limited precision and do not replace the original force
+criteria. Four late windows still missed a force criterion. Differences
+between the 200-slot startup window and the longer late window include
+both elapsed time and exposure. The original V2 grid retains its
+18 passes and six failures.
+[Completed slab results](../test_output/srcOrbiter/goce-v2-slab-round1-20261222/report.json).
+
+### Phase 3 Round 2
+
+Started three parallel streams on 22 December 2026 from revision
+`0a706ff` with the Round 1 verification scripts in the working tree.
+The earlier numerical and slab flags remain recorded.
+
+| Stream | Round 2 scope |
+|---|---|
+| 3A.2 | Repeat the epoch-025 time-step and AMR controls and test coplanar facet subdivision. Compare matched physical averaging times and audited weights. The existing outer-boundary injection changes with the volume mesh when the box is enlarged. Report that coupled contrast separately from any isolated boundary-distance test. |
+| 3B.4 | Test further consequences of the archived 3D-RAW and diffuse–CLL formulations. Prepare SPARTA benchmark decks from explicit direct-run inputs and a verified surface. The original release still lacks a clean simulation mesh and per-condition setup, so matched spacecraft scoring remains pending. |
+| 3C.2 and 3C.3 | Compare production DRIA and CLL slab forces with independent velocity quadrature and test equal-speed-ratio O, N₂ and He coefficients. Verify the DRIA convention A force law and report the earlier equilibrium-energy limitation. Keep the original force acceptance criteria. |
+
+The 3C plan defines 24 V4 cases and four additional V5 runs sharing
+the two V4 oxygen controls. A separate quadrature computes incident
+and re-emitted momentum by integrating radial velocity densities.
+Its 168 species-force vectors agree with the V4 plan to a maximum
+relative vector difference of `1.05e-14`. That check covers the
+reference calculations. The AMPS simulation criteria are scored
+only from completed native outputs.
+[Frozen slab plan](../test_output/srcOrbiter/goce-v4-v5-slab-round2-20261222/plan.json)
+· [Independent force check](../test_output/srcOrbiter/goce-phase3-round2-independent-20261222/slab-plan-cross-check.json).
+
+The first four slab simulations started on separate cores 12–15.
+V5 uses independently seeded, species-resolved forces from
+collisionless mixtures. The archived executable requires positive
+densities for all compiled species. The V5 targets use the same
+molecular speed ratio and wall-to-gas temperature ratio and match
+the nominal nondimensional step and sampling exposure.
+[Slab test methods](GOCE_SLAB_VERIFICATION.md).
+
+The 3A six-rank baseline replay passed the exact force and particle
+record-layout checks. The conforming split of each original triangle
+into four coplanar children preserves the shape through rounding.
+The first subdivision probe produced 2,486 AMR blocks, compared
+with 2,360 in the baseline, despite identical domain and minimum cell
+sizes. Score the automatically refined case as a coupled
+tessellation and volume-grid experiment. A separate fixed-topology
+diagnostic rebuilds the cut-face lists on the baseline volume grid.
+[GOCE invariance plan](../test_output/srcOrbiter/goce-phase3a-round2-20261222/plan.json).
+
+The 3B deep-well test compares time-reversed pairs among the paths
+that escaped by 512 collisions at the published FEP and Alodine
+well depths. Of 240,000 thermal-flux incidents per material, 199
+FEP and 2,954 Alodine paths escaped. Nine Alodine pairs reached
+the event minimum and passed. The other 47 pairs across the two
+materials were too sparse to score. These are finite-path tests.
+They do not determine the eventual escape distribution.
+[Deep-well results](../test_output/srcOrbiter/goce-phase3b-round2-AnNbrYcU/raw3d-deep-well.csv).
+
+For the published diffuse–CLL beam, three explicit sign treatments
+of the normal velocity produce distinguishable peak-scaled marginal
+shapes. Folding the diffuse term before adding the impulsive term
+gives an RMS shape residual of 0.0112. Conditioning the signed sum
+on outward velocity gives 0.3286, and folding the signed sum gives
+0.3674. The unconditioned signed sum has 23.0% non-outward mass.
+This identifies which tested convention reproduces the printed
+normal marginal most closely. Figure 8 numeric bins and normalization
+are unavailable, and the equilibrium issue remains open.
+[Normal mapping audit](../test_output/srcOrbiter/goce-phase3b-round2-AnNbrYcU/dcll-normal/normal-mapping.json).
+
+The SPARTA input generator binds explicit direct-run inputs and the
+mesh digest to the archived coefficient table. It requires a
+closed, outward-wound surface without geometric intersections.
+It saves the signed frame rotation and fixed 1 m² normalization
+with the decks. Six fixtures passed. A controlled deck passed
+linked `--check-all` and `--check-input` on the projection-aware
+Orbiter build. The isolated AMPS configuration and source generation
+also resolved the emitted species mass, mesh filename and domain
+offset fractions in a controlled fixture. The earlier parser rejection
+on the older build is preserved. Actual GOCE coefficient scoring awaits the original
+simulation surface, signed axes and direct-node inputs.
+[Linked parser fixture](../test_output/srcOrbiter/goce-phase3b-round2-AnNbrYcU/linked-parser-fixture/check-all-projection-build.log).
+
+All 12 primary 3A control runs passed the native force and particle
+budget audits. The reported statistical weights match the baseline
+for all seven species. At matched physical exposure, half-stepping
+passed all four force screens. Finer AMR passed the along-track
+screen and flagged the Y and Z components at −3.398 × 10⁻⁵ N
+and −1.722 × 10⁻⁵ N, respectively. The automatically refined
+subdivided surface flagged X and along-track deceleration. The
+three along-track contrasts were +0.05234 ± 0.03934,
++0.03832 ± 0.03603 and +0.09499 ± 0.02565 µm/s², respectively,
+where the uncertainty is one combined standard error. Their 95%
+interval half-widths were 1.233%, 1.101% and 0.701% of baseline.
+The contrasts do not establish 0.2% numerical accuracy.
+[Primary design and contrasts](../test_output/srcOrbiter/goce-phase3a-round2-20261222/analysis-primary/).
+
+The fixed-topology subdivision probe loaded the archived octree with
+its stored cut-face lists marked stale in a private copy. AMPS
+redistributed the 1,200 current facets and recomputed surface normals
+and cut-cell measures. The resulting volume mesh was byte-identical
+to the 2,360-block baseline. Four fresh-seed production replays were
+started after this probe. The initial probe that rejected an archive
+still marked current is preserved.
+[Fixed-topology plan](../test_output/srcOrbiter/goce-phase3a-round2-20261222/fixed-surface-plan.json).
+
+**22 December 2026, 13:57 CST.** The first four slab jobs completed
+without execution errors. All three DRIA V5 pairs passed the
+four-combined-standard-error criterion. At oxygen speed ratio 5 and
+45° incidence, the CLL V4 case passed. The DRIA V4 case passed the
+total-force checks and missed the atomic-oxygen drag interval at
+−2.021 native standard errors. Four jobs are active and 20 are queued.
+[Slab verification results](../test_output/srcOrbiter/goce-v4-v5-slab-round2-20261222/report.json).
+
+**22 December 2026, 14:01 CST.** All 16 fresh GOCE invariance
+runs passed native re-audit. The four fixed-topology subdivision
+runs reproduced the baseline volume mesh byte for byte. Their mean
+along-track deceleration change was −0.01651 ± 0.03263 µm/s²
+at one combined standard error, with a Welch 95% interval
+from −0.09943 to +0.06642 µm/s². All four force screens passed.
+For the subdivided surface, the automatic-grid mean minus the
+fixed-grid mean was +0.11149 ± 0.03421 µm/s² in an exploratory
+comparison of the two independent seed groups. The 95% interval
+was +0.02528 to +0.19771 µm/s². The conditional result indicates
+a grid contribution in this control. Numerical accuracy at 0.2%
+and isolated injection-boundary distance remain open.
+[Final 3A analyses](../test_output/srcOrbiter/goce-phase3a-round2-20261222/analysis-final/).
+
+The slab queue continues on cores 12–15. A separate six-run V5
+control is being prepared on the freed cores with O-only, N₂-only
+and He-only builds. It uses the same speed and temperature ratios,
+specimen, wall settings and force criterion as the species-resolved
+comparison. The original 28-job plan remains in use.
+
+All six species-resolved V5 pairs passed. The largest Cartesian or
+drag contrast was 2.44 combined standard errors against a limit
+of four. The six native outputs reproduced the target speed ratio
+and temperature ratio on identical volume-mesh bytes. The spread
+in printed `U * dt` was `2.35e-7` relative, with a common interval
+after accounting for the printed time step precision.
+[Species-resolved runtime audit](../test_output/srcOrbiter/goce-phase3-round2-independent-20261222/v5-mixture-runtime-audit.json).
+
+All six pure-species V5 runs started on cores 0–5. Their isolated builds
+retain the corrected flux and Mersenne Twister with gas collisions
+disabled. Only the selected species and the inactive self-pair in the
+collision card differ. [Pure V5 plan](../test_output/srcOrbiter/goce-v5-pure-round2-20261222/plan.json).
+
+An additional 3A diagnostic is investigating the distance-only control.
+It prescribes the same uniform drifting reservoir flux on the six
+faces of a smaller box enclosing every spacecraft facet. The native
+production sampling callback, volume grid and physical particle weights
+are retained. An outgoing collisionless ray continues away from a
+convex injection box once it crosses its boundary. That lets the
+diagnostic keep the original outer removal boundary. Inflow face
+tiling, native rank ownership, physical exposure and particle budgets
+must be checked in the linked test before interpreting the contrast.
+
+**22 December 2026, 14:13 CST.** All six pure-species V5 cases completed
+and passed their independent force oracles. All six V5 pairs passed.
+The largest absolute Cartesian or drag contrast was 2.23 combined
+standard errors. All six comparisons with the corresponding
+collisionless-mixture species forces also passed. The native mesh
+and sampled `U * dt` passed the matched-exposure checks.
+[Pure V5 results](../test_output/srcOrbiter/goce-v5-pure-round2-20261222/report.json).
+
+**22 December 2026, 14:22 CST.** The pure-O V4 grid passed all
+24 cases, with zero execution errors. It includes 22 fresh runs
+and the two previously specified pure-O V5 controls at speed
+ratio 5 and 45° incidence. These controls use the same geometry,
+velocity, wall parameters and 1,000-slot scoring window as the
+corresponding V4 cases. The largest absolute Cartesian residual
+was 2.642 native standard errors. The largest absolute drag
+residual was 1.867 native standard errors. The seven-species
+matrix remains a separate test and continues to run. The pure-O
+pass leaves the original mixture misses and the Round 1 V2 results
+in place.
+[Pure-O V4 results](../test_output/srcOrbiter/goce-v4-pure-o-round2-20261222/report.json).
+
+The six-rank interior-injection probe passed on the baseline volume
+mesh. The six faces tiled exactly across 360 blocks, with integrated
+per-face number fluxes at 9/16 of the outer-boundary values. The probe
+preserved the original particle weights, time step and projected area.
+The compile-guard and stale-generator attempts are retained. A clean
+regeneration produced the verified linked executable, and the four
+seeded comparison runs began.
+[Interior-injection plan](../test_output/srcOrbiter/goce-phase3a-interior-injection-20261222/plan.json).
+
+**22 December 2026, 14:26 CST.** All four independent interior-injection
+runs passed the native source, force and particle audits. The source
+moved inward by 1.3276, 0.5064 and 0.5915 m along the three axes while
+the volume grid, time step, particle weights and projected area were
+preserved. Actual rank redistribution was exercised. Interior minus
+outer along-track deceleration was −0.00425 ± 0.02578 µm/s² at one
+combined standard error. The Welch 95% interval was
+[−0.06483, +0.05633] µm/s². All four force screens passed.
+Mean startup hits in the early 50-slot window rose from 3.875 to
+172.75. The along-track interval half-width was 0.706%, so this
+local test does not establish 0.2% accuracy. This linked diagnostic
+supersedes the skipped distance-only entry in the primary report.
+[Interior-injection results](../test_output/srcOrbiter/goce-phase3a-interior-injection-20261222/analysis-final/).
+
+**22 December 2026, 14:28 CST.** The seven-species slab campaign
+has 16 scored jobs, four running and eight queued. There are zero
+execution errors. The 24-case V4 subset has 11 passes and one
+atomic-oxygen drag miss at −2.021 native standard errors. The four
+additional V5 jobs have finished. One companion run, CLL with
+helium set to the target speed ratio, missed the atomic-oxygen drag
+interval at +2.034 standard errors. The helium comparison uses
+its own force record. All six prespecified V5 pairwise comparisons
+passed their original criteria.
+[Seven-species scores](../test_output/srcOrbiter/goce-v4-v5-slab-round2-20261222/report.json).
+
+**22 December 2026, 15:39 CST.** All 28 seven-species slab jobs
+finished with native exit status zero. The 24 V4 cases gave 20 passes
+and four drag-interval misses. All eight cases at each of oxygen
+speed ratios 2 and 10 passed. At speed ratio 5, the four misses were
+atomic-O drag for DRIA at 0° and 45° and total drag for CLL at 0°
+and 75°. Their absolute drag residuals were 2.021–2.311 native
+standard errors. All scored Cartesian components met the original
+4-SE criterion, with a maximum absolute residual of 2.376 SE. The
+largest absolute total-drag residual was 0.787% of the reference.
+All six V5 pairwise comparisons in the mixture passed. The one
+additional oxygen miss in the CLL helium companion remains recorded.
+The independent pure-O grid retains its 24 passes and the pure V5
+grid retains its six pairwise passes. The V4 mixed grid and the
+Round 1 V2 criteria misses remain unresolved.
+[Completed seven-species slab results](../test_output/srcOrbiter/goce-v4-v5-slab-round2-20261222/report.json).
+
+### Phase 3 Round 3
+
+Started three concurrent streams on 22 December 2026 from revision
+`0a706ff` with the Round 1 and Round 2 verification changes in the
+working tree. The prior numerical and slab misses remain recorded.
+
+| Stream | Round 3 scope |
+|---|---|
+| 3A.4 | Specify the corrected numerical configuration supported by the native records. Keep independent sampling precision, grid sensitivity and flight accuracy distinct. Repeat the epoch-025 fine-grid comparison at N125 against existing, matched N125 baseline realizations. |
+| 3B.3 | Check whether the original TU Delft GOCE conditions can be matched. Separately compare AMPS and SPARTA for a controlled pure-O CLL slab with the same surface, gas and wall parameters and an analytical reference. |
+| 3C.4 and 3C.5 | Compare the dimensional mixture force against summed pure-species forces at identical inflow and wall state. Check specular and diffuse multiple reflections with finite, closed 60° and 90° V-grooves. |
+
+The V7 reference samples the full drifting Maxwellian and integrates
+the `abs(v)`-weighted particle flux through the projected disk of
+an enclosing sphere. Each ray uses the frozen fixture coordinates
+with its finite plate ends and lips. Specular paths follow deterministic
+reflection. The diffuse quadrature uses cosine-weighted directions
+and integrates the independent effusive speed distribution through
+its first moment. The reference sums the first-hit and later-hit
+impulses separately and checks their closure. Independent Sobol
+scrambles and a second resolution quantify the numerical uncertainty.
+
+The refined V7 reference uses eight independent scrambles of
+524,288 incident rays per fixture. Its four drag estimates are
+stable within 0.0192% between the two quadrature resolutions.
+Their relative standard errors are 0.0070–0.0143%. The expected
+drag from second and later hits is 63.07% and 43.03% for 60° and
+90° specular reflection, and 4.905% and 2.996% for diffuse
+reflection. The mirrored oriented patches prove that the
+expected two transverse components vanish. The report keeps the
+raw transverse quadrature estimates for review.
+[V7 reference forces](../test_output/srcOrbiter/goce-v7-round3-oracle-symmetric-refined-20261222/oracle.json)
+· [Resolution comparison](../test_output/srcOrbiter/goce-v7-round3-oracle-symmetric-refined-20261222/quadrature-refinement.json).
+
+The separately defined SPARTA and AMPS comparison completed 16
+SPARTA runs on the pure-oxygen CLL slab. All 20 declared force
+screens passed. The SPARTA, AMPS and analytical drag coefficients
+at a fixed 1 m² reference area were 6.23810 ± 0.00519,
+6.19969 ± 0.02818 and 6.23871, respectively. Quoted uncertainties
+are individual standard errors. The refined exterior-domain
+comparison preserves physical cell widths, and the half-step
+and cyclic-axis rotation controls retain their independent seeds.
+These results qualify the controlled comparison. The original
+GOCE match remains skipped pending the signed transform, original
+simulation surface and direct-node inflow and reflection settings.
+A complete replay reproduced all 80 coefficient windows byte for byte,
+and the independent Decimal readback agreed with the force analysis.
+[Method and reproduction](GOCE_SPARTA_CONTROL.md)
+· [Controlled solver comparison](../test_output/srcOrbiter/goce-phase3b-round3-CYX5pnzP/controls-verified/comparison.json).
+
+The GOCE development configuration retains corrected normal flux,
+Mersenne Twister, six single-threaded MPI ranks and the original
+outer injection, 300-facet geometry and AMR setup. The recommended
+long N500 development sample pools 3,000 moves after 2,574 burn-in
+moves. The archive supports the long sample at 001 and 025. The other
+three epochs have seven-species short-window evidence only. The
+archive analysis reopens all 144 corrected trajectories and gives
+empirical and impact-based covariance separately. A six-seed N125
+finer-grid repeat is comparing the earlier transverse differences
+at matching physical exposure. Production numerical qualification
+remains open.
+[Configuration evidence](GOCE_CONFIGURATION_CANDIDATE.md)
+· [N125 plan](../test_output/srcOrbiter/goce-phase3a-round3-amr-N125-20261222/plan.json).
+
+The linked V6 campaign started on cores 10–13. Six fresh runs
+compare O/N₂/He mixtures and pure N₂ or He companions using the
+physical velocity of the original oxygen (S=5), 45° controls.
+The two original pure-O cases are reused unchanged in the
+dimensional force sum. The linked V7 campaign started on cores
+6–9 and 14–17. It retains eight independent realizations for
+each angle and law, plus four native controls to verify that the
+particle-history observer preserves same-seed force records.
+[V6 plan](../test_output/srcOrbiter/goce-v6-round3-native-20261222/plan.json)
+· [V7 plan](../test_output/srcOrbiter/goce-v7-round3-native-20261222/plan.json)
+· [Independent V7 reference](GOCE_V7_ORACLE.md).
+
+The six new N125 finer-grid GOCE runs passed their native audits
+and matched the eight archived baseline realizations in physical
+time step, particle weights and exposure. All four force contrasts
+passed the two-standard-error screen in this follow-up. The Y and Z
+changes were −1.1372 × 10⁻⁵ N and +1.0316 × 10⁻⁵ N, respectively.
+Along-track deceleration changed by −0.02117 ± 0.03569 µm/s²
+at one combined standard error. Its Welch 95% interval spans
+−0.09964 to +0.05730 µm/s², a half-width of 0.9086% of the
+baseline. The earlier N31.25 transverse misses remain part of the
+evidence. The production 0.2% target remains unresolved.
+[Finer-grid results](../test_output/srcOrbiter/goce-phase3a-round3-amr-N125-20261222/analysis-final/)
+· [Candidate configuration tables](../test_output/srcOrbiter/goce-phase3a-round3-amr-N125-20261222/candidate-final/).
+
+V6 finished with six successful native runs. DRIA and CLL both
+passed the four-combined-standard-error screen for all total
+force components and drag. The direct DRIA mixture and summed
+pure-species drag were 2.29664 × 10⁻⁴ N and 2.30390 × 10⁻⁴ N
+(−0.315%, −0.734 combined standard errors). The corresponding
+CLL values were 1.88706 × 10⁻⁴ N and 1.89619 × 10⁻⁴ N
+(−0.481%, −1.136 combined standard errors). All six species-level
+comparisons passed the same screen. An independent readback from
+the native force files reproduced both sums and standardized
+total-force contrasts. The two pure-O receipts retained their
+frozen input and result digests.
+[Mixture comparison](../test_output/srcOrbiter/goce-v6-round3-native-20261222/report.json)
+· [Linked test conditions and reproduction](GOCE_SLAB_ROUND3.md).
+
+**22 December 2026, 16:23 CST.** V7 finished all 36 native runs
+with zero execution errors. Each of the four groove conditions
+used eight independent realizations and one same-seed run with
+the uninstrumented executable. All four conditions passed the
+original four-combined-standard-error force and drag gate. The
+largest absolute residual was 1.977 combined standard errors.
+Independent readback reproduced the scores, both force histories
+for all four pairs, all 288 instrumented force partitions and
+all 32 instrumented particle inventories.
+
+| Wall law | Included angle | AMPS drag (µN, mean ± SE) | Ray reference drag (µN) | AMPS second-and-later drag fraction | Ray reference fraction |
+|---|---:|---:|---:|---:|---:|
+| Specular | 60° | 66.240 ± 0.100 | 66.257 | 63.073% | 63.071% |
+| Diffuse | 60° | 42.433 ± 0.063 | 42.416 | 4.895% | 4.905% |
+| Specular | 90° | 86.051 ± 0.083 | 86.167 | 43.012% | 43.030% |
+| Diffuse | 90° | 56.399 ± 0.052 | 56.295 | 2.997% | 2.996% |
+
+The later-hit fractions use signed drag impulses. The largest
+later-hit force residual was 2.308 combined standard errors, and
+the late-versus-previous equal-window drag differences were
+within 1.75 between-seed standard errors. These results verify
+the tested finite-groove configurations. The 83-test srcOrbiter
+Python suite passed. All three Round 3 streams finished. Earlier
+V2 and mixed V4 misses remain open, along with production
+numerical qualification and the archival GOCE/SPARTA match.
+[Native V7 force and inventory results](../test_output/srcOrbiter/goce-v7-round3-native-20261222/report.json)
+· [Reference integration and uncertainty](GOCE_V7_ORACLE.md).
+
+### Phase 3 integration round
+
+Started three concurrent workstreams on 22 December 2026 from
+revision `0a706ff` with the Round 1–3 development files in the
+working tree. The linked checks use isolated source and run
+directories. Prior force criteria and outcomes remain part of
+the evidence.
+
+| Stream | Integration scope |
+|---|---|
+| A · GOCE numerical configuration | Build the corrected normal-flux, Mersenne Twister candidate using the normal AMPS build path. Use the documented epoch-025 state to test an exact early-window replay and an independent long sample on six MPI ranks. Keep the configuration and convergence claims distinct. |
+| B · External solver and source provenance | Re-audit the pinned SPARTA slab runs and the native AMPS control against the original criteria. Verify the archival GOCE data and preserve the reasons that spacecraft scoring is skipped. Record the advanced wall-model evidence and outstanding source requirements. |
+| C · Linked slab and groove verification | Check the frozen V2–V7 receipts against native outputs, characterize the original slab misses, and replay representative V6 and V7 production-path cases. Preserve the archived gate outcomes and same-seed scope. |
+
+Two existing Table tests exercise the backward-compatible
+GOCE nightly configuration and wall selection. The shared
+integration record links the three technical evidence packages
+and the nightly run checks. It keeps the production numerical,
+archival spacecraft and flight qualification states explicit.
+
+Workstream B reproduced 80 scored force windows and all 20
+comparison screens across the 16 pinned SPARTA cases. It verified
+48 scored SPARTA files and confirmed that the AMPS final force
+matches its last native history window. The archival audit passed
+its integrity checks. It confirmed 26 intersecting mesh-facet pairs
+and found no author-identified direct simulation nodes in the
+release. The archival spacecraft force comparison remains skipped.
+The six negative CLI checks rejected altered or missing evidence
+while preserving the other audit branch. The handoff retains the
+experimental status of 3D-RAW and diffuse–CLL.
+[SPARTA and wall-model handoff](GOCE_PHASE3B_INTEGRATION.md)
+· [SPARTA evidence](../test_output/srcOrbiter/goce-phase3b-integration-final-20261222/evidence.json).
+
+Workstream C rechecked 1,698 archived files and reproduced the
+historical V2–V7 decisions, including six V2 and four mixed V4
+misses. Five early low-speed V2 misses have negative total-drag
+residuals. The mixed V4 misses occur at oxygen speed ratio 5
+and have both signs. The two sets do not establish a common
+mechanism. The V6 DRIA mixture replay and both V7 diffuse 60°
+replays reproduced the native force records byte for byte.
+The V7 observer replay also matched the original repeated-hit
+impulses and particle inventory. These three comparisons
+reuse their original seeds. All four deliberate archive
+integrity failure checks were rejected.
+[Slab and groove handoff](GOCE_SLAB_INTEGRATION.md)
+· [Archive readback](../test_output/srcOrbiter/goce-slab-integration-readback-20261222/report.json)
+· [Linked replays](../test_output/srcOrbiter/goce-slab-integration-replay-20261222/report.json).
+
+Both existing four-rank GOCE Table tests passed from a clean
+`0a706ff` checkout built with GCC 9.4.0 and Open MPI 4.0.3.
+Epoch 042 returned a drag coefficient of 3.341895 in the final 1,000-slot
+window. The schema-2 wall-selection preflight found 16 distinct
+rank seeds and all four wall/epoch combinations completed on
+four ranks. Both difference files are empty. All eight comparison
+files also match their reference bytes after decompression of
+the archived surface file. A second fresh checkout successfully
+exercised the automated build procedure.
+[Table results](../test_output/srcOrbiter/goce-phase3-integration-20261222/nightly-results.json)
+· [Clean build replay](../test_output/srcOrbiter/goce-phase3-integration-nightly-build-replay-20261222/nightly-build.json).
+
+The corrected six-rank candidate built successfully through
+the normal configuration and compilation commands. Its historical
+control reproduced all five force-history and force-component
+windows byte for byte, with the archived initialization caches,
+and verified the seven printed time steps and particle weights.
+The independent run regenerated the initialization and matched the
+archived volume mesh, time steps and particle weights. Its 3,000
+pooled moves included 830,341 modeled impacts. Independent readback
+reproduced the along-track deceleration of 8.62345 µm/s² and the
+conditional per-hit standard error of 0.01923 µm/s² (0.223%).
+This run contributes one independent realization at epoch 025.
+[Numerical configuration integration](GOCE_CONFIGURATION_CANDIDATE.md#normal-production-build-integration)
+· [Native receipts](../test_output/srcOrbiter/goce-phase3-integration-A-20261222/integration-receipt.json).
+
+The linked Mersenne Twister probe reproduced the expected draw
+and the reseeded sequence on all six ranks. The first sandboxed
+launch could not open its MPI sockets. The approved native
+replay passed on each rank.
+[Linked RNG log](../test_output/srcOrbiter/goce-phase3-integration-A-20261222/rng-probe-final.log).
+
+**22 December 2026, 20:06 CST.** All three workstreams and both
+nightly regressions finished. The integration index reports
+10 passing checks and records the digests of all five input
+receipts. Rebuilding the index reproduced its bytes. Production
+numerical qualification remains open, with no configuration freeze.
+The original V2 and mixed V4 failures remain recorded. The archival
+GOCE/SPARTA comparison and independent flight scoring remain skipped.
+[Integration index](../test_output/srcOrbiter/goce-phase3-integration-20261222/integration-index.json)
+· [Build and report reproduction](GOCE_PHASE3_REPORT.md#phase-3-integration-round).
