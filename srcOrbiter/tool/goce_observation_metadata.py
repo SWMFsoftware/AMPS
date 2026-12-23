@@ -35,6 +35,52 @@ def time_node(node):
     return Decimal(node.text)
 
 
+def egg_provenance(stream, product):
+    """Read the nominal processing lineage, stopping before any data records."""
+    parts = []
+    for line in stream:
+        tag = line.strip()
+        if tag.startswith(b"<Data_Block") or tag == b"</Earth_Explorer_File>":
+            raise ValueError(f"Missing complete Earth Explorer header in {product}")
+        if parts or tag == b"<Earth_Explorer_Header>":
+            parts.append(line)
+        if tag == b"</Earth_Explorer_Header>":
+            break
+    else:
+        raise ValueError(f"Missing complete Earth Explorer header in {product}")
+    tree = ET.fromstring(b"".join(parts))
+    fixed = tree.find("Fixed_Header")
+    variable = tree.find("Variable_Header")
+    if (fixed is None or variable is None or fixed.findtext("File_Name") != product
+            or fixed.findtext("File_Type") != "EGG_NOM_1b"):
+        raise ValueError(f"Header does not identify nominal EGG product {product}")
+    # EGG_NOM processing mode and the instrument's operating mode are
+    # separate provenance. Keep the literal header text for source review.
+    provenance = {
+        "file_version": fixed.findtext("File_Version"),
+        "reference_document": variable.findtext("MPH/Ref_Doc"),
+        "software_version": variable.findtext("MPH/Software_Ver"),
+        "operating_mode_header": variable.findtext("SPH/Op_Mode"),
+        "source_datasets": [],
+    }
+    if any(not value for key, value in provenance.items() if key != "source_datasets"):
+        raise ValueError(f"Missing processing identifiers in {product}")
+    for dsd in variable.findall("SPH/List_of_DSDs/DSD"):
+        filename = (dsd.findtext("Filename") or "").strip()
+        if filename:
+            name = (dsd.findtext("Data_Set_Name") or "").strip()
+            if not name:
+                raise ValueError(f"Unnamed source dataset {filename} in {product}")
+            provenance["source_datasets"].append({"descriptor": name, "product": filename})
+    if not provenance["source_datasets"]:
+        raise ValueError(f"Missing source dataset references in {product}")
+    flags = {}
+    for element in tree.iter():
+        if element.tag in HEADER_FIELDS:
+            flags.setdefault(element.tag, []).append(element.text)
+    return provenance, flags
+
+
 def level1_records(stream, key_fields, header):
     markers = {f"<{key}>".encode(): key for key in key_fields}
     for line in stream:
@@ -114,6 +160,7 @@ def collect(path, kind, inventory, headers):
     names = PSO_KEYS if is_orbit else key_fields
     count = Counter()
     header = {}
+    provenance = None
     with tarfile.open(path, "r|gz") as archive:
         suffix = ".DBL" if is_orbit else ".EEF"
         member = archive.next()
@@ -122,6 +169,8 @@ def collect(path, kind, inventory, headers):
         if member is None:
             raise ValueError(f"Native member missing from {path}")
         with archive.extractfile(member) as stream:
+            if kind == "EGG_NOM_1B":
+                provenance, header = egg_provenance(stream, path.stem)
             records = (orbit_records(stream, rotation_reference(path)) if is_orbit else
                        level1_records(stream, key_fields, header))
             for kind, stamp, flags in records:
@@ -133,6 +182,8 @@ def collect(path, kind, inventory, headers):
     if set(count) != set(names):
         raise ValueError(f"Native stream missing from {path.name}: {set(names) - set(count)}")
     headers[path.name] = {"record_counts": dict(count), "flags": header}
+    if provenance is not None:
+        headers[path.name]["processing_provenance"] = provenance
 
 
 def adjacent(times, target, max_gap, snap=0):

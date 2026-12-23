@@ -268,3 +268,66 @@ draws differed. The probe runs separately from the solver and checks
 the RNG linkage. The 17 convergence-tool tests and four numerical
 invariance-tool tests passed.
 [Linked RNG probe output](../test_output/srcOrbiter/goce-phase3-integration-A-20261222/rng-probe-linked.log).
+
+## Long-window qualification at the remaining fixed states
+
+The 23 December 2026 extension covers the other three states in the
+original five-state numerical study, 013, 038 and 050. The experiment
+uses the same N500 executable as the archived 001 and 025 long-window
+ensembles. Its digest is
+`12ca82934945d2f2a37c17ece90d2cc41383f6d630b0594cdd213689cbeafdde`.
+The build receipt identifies the corrected normal-drift flux overlay and
+Mersenne Twister selection. The flight inputs and DRIA force calculation
+are unchanged between the separate normal-build integration at
+`0a706ff` and `9492906`. The newer surface library adds laboratory beam
+options. By retaining the archive executable, the extension holds the
+software constant across the five-state design. Qualification of the
+latest executable at the new states requires its own native evidence.
+
+The deck for each selection changes the base seed and iteration request
+from its earlier 1,000-move reference. Inflow and attitude are unchanged.
+The plan assigns eight independent six-rank runs to each state, with a
+distinct seed for every rank. It reserves all 144 rank seeds from
+`2015700000` to `2015700143` before any new force is calculated. The
+previous build and conditions digests and the realized volume mesh,
+time steps and weights are checked. Each run uses 2,574 mover advances
+for startup and three disjoint 1,000-move windows for the pooled result.
+[Frozen plan](../test_output/srcOrbiter/goce-phase4a-long-n500-20261223/burn-in-plan.json)
+· [Build receipt](../test_output/srcOrbiter/goce-convergence-normal-mt-builds-20261221/build-N500.json).
+
+Evaluate startup sensitivity with the registered within-seed contrasts
+of each later window against the first 1,000-move window, for force
+projected onto the flight direction and for impact rate. Compare the
+absolute mean contrast with two paired standard errors as before.
+Estimate the pooled-force single-run SD, the SE of the eight-run mean and
+the pointwise 95% Student-t interval half-width separately. Each has a
+distinct 0.2% report field. Publish cell statistics only after all eight
+independent runs in that state have passed the native force audit. The
+previous V8 scatter and V9 invariance outcomes remain separate.
+
+For comparison, the archived N125 AMR experiment at 025 gives between-run
+SDs of 0.06721 µm/s² on the original grid and 0.06524 µm/s² on the fine
+grid. Holding those observed SDs and both run designs fixed, the pointwise
+Welch interval for the difference would need 115 runs per grid for a
+half-width below 0.2% of the original-grid mean. This is a cost scenario
+for the AMR contrast at N125. It gives no power estimate at N500 or a
+bound on the AMR contribution to drag bias.
+[Archived AMR contrast](../test_output/srcOrbiter/goce-phase3a-round3-amr-N125-20261222/analysis-final/contrasts.csv).
+
+The existing runner can launch all pending selections on one lane or a
+specific replicate on six physical cores. Run the commands from AMPS.
+Choose an empty analysis directory for each report.
+
+```bash
+campaign=test_output/srcOrbiter/goce-phase4a-long-n500-20261223
+driver=srcOrbiter/tool/goce_burn_in.py
+taskset -c 0-5 /usr/bin/python3 -B "$driver" launch "$campaign" \
+  --level 500 --case two-orbits-013 --replicate 1
+/usr/bin/python3 -B "$driver" report "$campaign" "$campaign/status-check" --allow-incomplete
+```
+
+The `prepare --extend-n500` mode creates the fixed design from the primary
+convergence archive and the N500 build receipt. The older prepare mode
+retains its original case and seed selection. Reopening all 24 runs of
+the earlier study regenerated its runs, window summaries, paired
+contrasts and cell statistics byte for byte.

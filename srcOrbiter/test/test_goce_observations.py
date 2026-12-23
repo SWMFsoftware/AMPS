@@ -12,12 +12,39 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tool"))
 from goce_observations import trapezoid_weights
-from goce_observation_metadata import adjacent, level1_records, NS
+from goce_observation_metadata import adjacent, egg_provenance, level1_records, NS
 from goce_observation_corrections import (Evidence, QualifiedEpoch, SignedTerm, TERMS,
                                          propagate_covariance, reduce_native, residual_covariance)
 
 
 class ObservationTests(unittest.TestCase):
+    def test_egg_provenance_stops_before_measurements(self):
+        # The released header embeds dataset references. Access those
+        # through the returned metadata, with the data block untouched.
+        stream = iter(b"""<Earth_Explorer_File>
+<Earth_Explorer_Header>
+<Fixed_Header>
+<File_Name>unit-control</File_Name><File_Type>EGG_NOM_1b</File_Type><File_Version>0001</File_Version>
+</Fixed_Header>
+<Variable_Header>
+<MPH><Software_Ver>EGG_NOM/06.00</Software_Ver><Ref_Doc>format</Ref_Doc></MPH>
+<SPH><Op_Mode>EGG Science</Op_Mode><L0_Proc_Flag>0</L0_Proc_Flag>
+<List_of_DSDs><DSD><Data_Set_Name>Inverse_Calibration_Matrix_file</Data_Set_Name>
+<Filename>unit-control-icm</Filename></DSD></List_of_DSDs></SPH>
+</Variable_Header>
+</Earth_Explorer_Header>
+<Data_Block>
+invalid xml &
+""".splitlines())
+        metadata, flags = egg_provenance(stream, "unit-control")
+        self.assertEqual(metadata["operating_mode_header"], "EGG Science")
+        self.assertEqual(metadata["source_datasets"],
+                         [{"descriptor": "Inverse_Calibration_Matrix_file", "product": "unit-control-icm"}])
+        self.assertEqual(flags, {"L0_Proc_Flag": ["0"]})
+        self.assertEqual(next(stream), b"<Data_Block>")
+        with self.assertRaisesRegex(ValueError, "Missing complete Earth Explorer header"):
+            egg_provenance(iter([b"<Earth_Explorer_Header>", b"<Data_Block>"]), "unit-control")
+
     def test_native_quality_scanner_does_not_parse_ccd_payload(self):
         # This invalid XML inside CCD cannot be parsed as an acceleration or
         # as a full XML record. The timing-only scanner still reads the clock.

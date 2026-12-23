@@ -20,7 +20,7 @@ from goce_convergence_report import (
     read_windows, write_csv,
 )
 from goce_expanded_convergence import (
-    ITERATIONS, REPLICATES, RANKS, WINDOWS, check_hash, mt_reserved_seeds,
+    CASES, ITERATIONS, REPLICATES, RANKS, WINDOWS, check_hash, mt_reserved_seeds,
     state_identity, verify_job,
 )
 from goce_sampling_convergence import REPO, read_json, sha256, write_json
@@ -31,11 +31,15 @@ from run_gracefo_sample import mpi_prefix, physical_cpus, run_case
 # Include the low-count 025 cell to revisit the flagged refinement contrast.
 # Fix the grid, start seeds and number of windows before any follow-up data exist.
 CELLS = (("two-orbits-001", "500"), ("two-orbits-025", "500"), ("two-orbits-025", "31.25"))
+# Complete the original five-state coverage at the candidate production
+# count and duration. Membership follows availability of long-window
+# evidence, independently of any acceleration residual.
+N500_EXTENSION = tuple((case, "500") for case in CASES if (case, "500") not in CELLS)
 FIRST_MATCHED_WINDOW = len(WINDOWS) - 1
 SCHEDULE = WINDOWS + (1000,) * 3
 REQUEST = ITERATIONS + 3000
 START_SEED = 2015500000
-CHARACTERISTIC_SPEED_M_S = 11000.0
+EXTENSION_START_SEED = 2015700000
 
 
 def reserve_previous_seeds(parent):
@@ -50,22 +54,35 @@ def reserve_previous_seeds(parent):
     return reserved
 
 
-def prepare(root, parent, builds):
+def prepare(root, parent, builds, extend_n500=False):
     """Create immutable follow-up decks by changing only request and rank seeds."""
     old = read_json(parent / "plan.json")
     if (old["rng"], old["iterations_requested"], tuple(old["windows_iterations"])) != (
             "mersenne-twister", ITERATIONS, WINDOWS):
         raise ValueError("Expected the original corrected-flux convergence plan")
     reserved = reserve_previous_seeds(parent)
+    cells = N500_EXTENSION if extend_n500 else CELLS
+    seed_base = EXTENSION_START_SEED if extend_n500 else START_SEED
+    if extend_n500:
+        # The previous qualification studies used both list and named job
+        # plans. Protect all assigned seed identifiers, including unused ones.
+        for pattern in ("goce-*/plan.json", "goce-*/burn-in-plan.json",
+                        "goce-*/fixed-surface-plan.json"):
+            for ledger in parent.parent.glob(pattern):
+                jobs = read_json(ledger).get("jobs", [])
+                if isinstance(jobs, dict):
+                    jobs = jobs.values()
+                for job in jobs:
+                    reserved.update(job.get("rank_seeds", ()))
     previous = {(job["case"], job["level"], job["replicate"]): job for job in old["jobs"]}
-    inputs = {level: builds / f"build-N{level}.json" for _, level in CELLS}
+    inputs = {level: builds / f"build-N{level}.json" for _, level in cells}
     mesh_hash = sha256(MESH)
     species_hash = sha256(SPECIES)
     root.mkdir()
     jobs = []
     for replicate in range(1, REPLICATES + 1):
-        for case, level in CELLS:
-            seed = START_SEED + len(jobs) * RANKS
+        for case, level in cells:
+            seed = seed_base + len(jobs) * RANKS
             ranks = list(range(seed, seed + RANKS))
             if reserved.intersection(ranks):
                 raise ValueError(f"Previously allocated rank seeds overlap {ranks}")
@@ -93,7 +110,7 @@ def prepare(root, parent, builds):
                              rank_seeds=ranks, deck_sha256=sha256(path / "flight.in"),
                              conditions_sha256=sha256(point / "conditions.json"),
                              epochs_sha256=sha256(path / "epochs.csv")))
-    write_json(root / "burn-in-plan.json", {
+    plan = {
         "design_frozen_utc": datetime.now(timezone.utc).isoformat(),
         "parent_plan": str(parent / "plan.json"),
         "parent_plan_sha256": sha256(parent / "plan.json"),
@@ -110,7 +127,11 @@ def prepare(root, parent, builds):
         "builds": {level: {"receipt": str(receipt), "sha256": sha256(receipt)}
                    for level, receipt in inputs.items()},
         "jobs": jobs,
-    })
+    }
+    if extend_n500:
+        plan["design"] = "Complete the five-state N500 long-window experiment"
+        plan["pointwise_t95_goal_percent"] = PRECISION_PERCENT
+    write_json(root / "burn-in-plan.json", plan)
 
 
 def checked_inputs(plan, job):
@@ -144,7 +165,24 @@ def audit(plan, job, path, receipt):
     dt, weights = parameters_from_log(native_log, species)
     # Reuse the earlier run's printed time steps and weights as a fixed-state
     # check. Only the integration length and rank seeds change in this campaign.
-    original_log = REPO / job["reference_directory"] / job["case"] / job["case"] / "amps.log"
+    reference_root = REPO / job["reference_directory"]
+    original_log = reference_root / job["case"] / job["case"] / "amps.log"
+    # Earlier follow-ups used only 001 and 025, both at 11000 m/s.
+    # The fixed states in the extension inherit potentially different
+    # time-step controls. Read the expected speed from the source deck.
+    parent_plan_path = Path(plan["parent_plan"])
+    check_hash(parent_plan_path, plan["parent_plan_sha256"])
+    (reference_job,) = [r for r in read_json(parent_plan_path)["jobs"]
+                        if r["directory"] == job["reference_directory"]]
+    reference_deck = reference_root / "flight.in"
+    check_hash(reference_deck, reference_job["deck_sha256"])
+    speeds = re.findall(r"(?m)^\s*characteristic_speed_m_s\s*=\s*([^\s!]+)\s*$",
+                        reference_deck.read_text())
+    if len(speeds) != 1:
+        raise ValueError(f"Expected one characteristic speed in {reference_deck}")
+    characteristic_speed = float(speeds[0])
+    if not math.isfinite(characteristic_speed) or characteristic_speed <= 0:
+        raise ValueError(f"Expected a positive characteristic speed in {reference_deck}")
     reference_dt, reference_weights = parameters_from_log(original_log, species)
     if dt != reference_dt or weights != reference_weights or len(set(dt.values())) != 1:
         raise ValueError(f"Species steps or weights changed at {case}")
@@ -159,9 +197,13 @@ def audit(plan, job, path, receipt):
         if not native_values or native_values != set(re.findall(pattern, archived_log)):
             raise ValueError(f"Printed AMR diagnostics changed at {case}: {pattern}")
     plots = case / "PT/plots"
+    if "pointwise_t95_goal_percent" in plan:
+        # This extension isolates sample duration. Keep the exact realized
+        # volume mesh as well as the reported cut-cell size and block count.
+        check_hash(plots / "VolumeMesh.dat", sha256(original_log.parent / "PT/plots/VolumeMesh.dat"))
     audit_native(point, conditions, wall=plan["wall"],
                  deck_path=path / "flight.in", deck_sha256=job["deck_sha256"],
-                 mesh_sha256=plan["mesh_sha256"], characteristic_speed_m_s=CHARACTERISTIC_SPEED_M_S,
+                 mesh_sha256=plan["mesh_sha256"], characteristic_speed_m_s=characteristic_speed,
                  iterations_requested=REQUEST, sample_windows=SCHEDULE)
     rows = read_windows(plots, np.asarray(conditions["along_grf"]), conditions["mass_kg"],
                         job["seed"], next(iter(dt.values())), sample_windows=SCHEDULE)
@@ -185,16 +227,19 @@ def record_completed_run(plan, job, path, receipt, result, wall_s):
     projection.unlink(missing_ok=True)
 
 
-def launch(root, levels, retry_errors):
+def launch(root, levels, retry_errors, cases=(), replicates=()):
     plan = read_json(root / "burn-in-plan.json")
     check_hash(Path(plan["parent_plan"]), plan["parent_plan_sha256"])
+    jobs = [job for job in plan["jobs"] if job["level"] in levels
+            and (not cases or job["case"] in cases)
+            and (not replicates or job["replicate"] in replicates)]
+    if not jobs:
+        raise ValueError("The launch selectors matched no jobs in the frozen plan")
     cores = physical_cpus()
     if len(cores) != RANKS:
         raise ValueError(f"Supply exactly six physical cores with taskset, got {cores}")
     verify_mpi_group(cores)
-    for job in plan["jobs"]:
-        if job["level"] not in levels:
-            continue
+    for job in jobs:
         path, receipt, executable = checked_inputs(plan, job)
         result = path / "burn-in-result.json"
         claim = path / "launch.lock"
@@ -309,6 +354,9 @@ def report(root, output, allow_incomplete):
                                   single_run_precision="PASS" if cell["seed_rel_sd_pct"] <= PRECISION_PERCENT else "FAIL",
                                   mean_precision="PASS" if cell["seed_mean_rel_se_pct"] <= PRECISION_PERCENT else "FAIL"))
         pooled = group_metrics([average_late_windows(run) for run in repeats])
+        if "pointwise_t95_goal_percent" in plan:
+            pooled["pointwise95_precision"] = (
+                "PASS" if pooled["seed_mean_rel_t95_halfwidth_pct"] <= PRECISION_PERCENT else "FAIL")
         summaries.append(dict(pooled, case=case, level=level, window="later-three-pooled",
                               single_run_precision="PASS" if pooled["seed_rel_sd_pct"] <= PRECISION_PERCENT else "FAIL",
                               mean_precision="PASS" if pooled["seed_mean_rel_se_pct"] <= PRECISION_PERCENT else "FAIL"))
@@ -348,9 +396,13 @@ def main():
     setup.add_argument("root", type=Path)
     setup.add_argument("parent", type=Path)
     setup.add_argument("builds", type=Path)
+    setup.add_argument("--extend-n500", action="store_true",
+                       help="prepare the three N500 cases that lack the long sample")
     run = commands.add_parser("launch")
     run.add_argument("root", type=Path)
     run.add_argument("--level", action="append", choices=("31.25", "500"), required=True)
+    run.add_argument("--case", action="append", choices=CASES)
+    run.add_argument("--replicate", action="append", type=int, choices=range(1, REPLICATES + 1))
     run.add_argument("--retry-errors", action="store_true")
     analysis = commands.add_parser("report")
     analysis.add_argument("root", type=Path)
@@ -358,9 +410,9 @@ def main():
     analysis.add_argument("--allow-incomplete", action="store_true")
     args = parser.parse_args()
     if args.command == "prepare":
-        prepare(args.root.resolve(), args.parent.resolve(), args.builds.resolve())
+        prepare(args.root.resolve(), args.parent.resolve(), args.builds.resolve(), args.extend_n500)
     elif args.command == "launch":
-        launch(args.root.resolve(), args.level, args.retry_errors)
+        launch(args.root.resolve(), args.level, args.retry_errors, args.case, args.replicate)
     else:
         raise SystemExit(report(args.root.resolve(), args.output.resolve(), args.allow_incomplete))
 
