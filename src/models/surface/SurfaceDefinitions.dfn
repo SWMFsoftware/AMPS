@@ -25,5 +25,7 @@
 #define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__CLL_PARTIAL_SPARTA_          9   //SPARTA translation-only partial CLL
 #define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__VGET_                       10  //VGET impulsive scattering and thermal desorption
 #define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__CLL_PARTIAL_FOLDED_          11  //full auxiliary sphere, reflected across the equator
+#define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__RAW3D_BEAM_                  12  //experimental explicit microscopic histories
+#define _SURFACE__GAS_SURFACE_INTERACTION_MODEL__DCLL_BEAM_                   13  //experimental folded normal, independent phases
 
 #endif

@@ -161,7 +161,10 @@ probability mixture of already reciprocal, normalized wall kernels at the
 same temperature. That construction preserves detailed balance by
 linearity. Its fit to the joint angle and energy distributions would
 require verification with additional beam data over incident energy and
-angle. The four Figure 8 interpretations remain offline beam samplers.
+angle. The offline audit compares all four Figure 8 interpretations.
+The [AMPS plate experiment](MANUAL.md#experimental-oxygen-beams) also
+implements the folded diffuse normal with independent phases under
+`dcll_beam_experimental`. The flight solver rejects this beam model.
 
 The outstanding reference items are the exact Figure 8 sampler and its
 normal sign, transverse phases and drift conventions. The numerical

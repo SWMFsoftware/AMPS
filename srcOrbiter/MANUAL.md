@@ -6,6 +6,7 @@
 - [Geometry and computational mesh](#geometry-and-computational-mesh)
 - [Specify inflow and runtime cases](#specify-inflow-and-runtime-cases)
 - [Set wall laws and material properties](#set-wall-laws-and-material-properties)
+  - [Experimental oxygen beams with 3D-RAW and diffuse–CLL](#experimental-oxygen-beams)
 - [Projected area, force and drag coefficient](#projected-area-force-and-drag-coefficient)
 - [Read and visualize outputs](#read-and-visualize-outputs)
 - [Run an orbital comparison](#run-an-orbital-comparison)
@@ -161,6 +162,17 @@ The wall selection deck requests a short startup sample for regression. Use the 
 
 ## Set wall laws and material properties
 
+Choose the build and deck first. The `model` key selects the scattering kernel inside a physics block. The CLI selects the named group of settings that contains that key.
+
+| Intended calculation | Where to put the settings | Example selection |
+| --- | --- | --- |
+| One uniform spacecraft wall, schema 1 | Common `physics: gas_surface_interaction` or a case override | `-i flight.in -case epoch-042` |
+| Several spacecraft wall laws at the same epochs, schema 2 | One complete physics block per named `wall` | `-i goce-wall-selection.in -case two-orbits-001 -wall dria` |
+| Different laws on different spacecraft faces | Named `wall` with `physics: gas_surface_materials` and a material for each group of attributes | `-i goce-material-control.in -case two-orbits-001 -wall control` |
+| Laboratory 3D-RAW or diffuse–CLL, schema 1 | Single-species plate executable and the [oxygen beam deck](../input/test/beam-oxygen.in) | `-i beam-oxygen.in -case raw-fep` or `-case dcll-silica` |
+
+For example, `-wall dria` works when the schema 2 file defines a wall named `dria`. Its name is arbitrary. Check the resolved `model` and coefficients with `--check-input` on the same rank count as the run. The two experimental kernels below require the monoenergetic plate driver. The spacecraft driver rejects both, including in a GOCE flight deck.
+
 ### Uniform wall
 
 A uniform `physics: gas_surface_interaction` block applies one law to the entire mesh. Where the law takes coefficients, give a complete coefficient set for **every** compiled gas species. `wall_temperature_k` sets a prescribed isothermal wall temperature and is required by the runtime parser for the laws that use it. A `specular` block has no thermal parameter requirement. The direct Nocilla re-emission temperature is a separate input from wall temperature.
@@ -184,7 +196,7 @@ The current uniform-wall parser accepts the following names. The per-species key
 | `specular` | No coefficients. Reflect the normal velocity in the wall frame, preserving tangential velocity and speed. |
 | `diffuse` | No coefficients. Sample an outgoing flux-weighted thermal distribution at the wall temperature. |
 | `maxwell` | `accommodation` in [0, 1] is the probability of diffuse reflection. The remaining probability is specular. |
-| `dria` | `energy_accommodation` in [0, 1]. Diffuse angular distribution with re-emission temperature \(T_r=(1-\alpha_E)m|\mathbf v_{\rm in}|^2/(3k_B)+\alpha_E T_w\) in the implemented convention. The value 1 gives complete diffuse reflection. |
+| `dria` | `energy_accommodation` in [0, 1]. Diffuse angular distribution with re-emission temperature \(T_r=(1-\alpha_E)m\lVert\mathbf v_{\rm in}\rVert^2/(3k_B)+\alpha_E T_w\) in the implemented convention. The value 1 gives complete diffuse reflection. |
 | `cll` | `normal_energy_accommodation` in [0, 1] and `tangential_momentum_accommodation` in [0, 2]. The code uses the tangential **momentum** convention. |
 | `quasi_specular_cll` | Same two key names as CLL, both in [0, 1] for this separate kernel. |
 | `nocilla` | Supply either `drift_speed_m_s`, `drift_angle_deg` and `temperature_k` for the outgoing drifted distribution, or `normal_momentum_accommodation`, `tangential_momentum_accommodation` and `energy_accommodation` in [0, 1] plus wall temperature. The direct drift angle is measured from the outward normal and allowed from 0° through 90°. The accommodation solve can reject a combination that is unrealizable for an incident velocity. |
@@ -192,8 +204,142 @@ The current uniform-wall parser accepts the following names. The per-species key
 | `cll_partial_sparta` and `cll_partial_folded` | `translational_energy_accommodation` in [0, 1], and `eccentricity` in [0, 1). These variants implement different treatments of Lord's angular law. Select and report the exact variant. |
 | `vget` | `thermal_fraction_intercept`, `thermal_fraction_slope_per_deg`, `mass_ratio`, `internal_energy_fraction`, `incidence_min_deg` and `incidence_max_deg`. The implemented check uses the published Ar/Astro Quartz parameterization over its stated incidence range. Use material-specific evidence for a new gas–surface combination. [VGET implementation](../src/models/surface/SurfaceVGET.h) · [Laboratory development](STATUS.md) |
 | `adsorption` | No reflection coefficients. Deletion at the wall needs adsorption enabled in the build. It is exercised by the plate tests and should be chosen only for a model with the intended mass and momentum balance. |
+| `raw3d_experimental` | **Plate only.** Anisotropic roughness, a finite potential well and explicit microscopic collisions until escape. [3D-RAW settings](#3d-raw-settings) |
+| `dcll_beam_experimental` | **Plate only.** Diffuse–CLL with a folded diffuse normal component and independent phases. Requires the beam energy, incidence angle, two energy coefficients and six scales. [Diffuse–CLL settings](#diffusecll-settings) |
 
 Accommodation parameters have law-specific definitions. Translate measurements into the parameter convention of the chosen kernel before entering coefficients. For example, DRIA at 400 K with input 0.82 is an empirical GOCE development configuration. Its implemented convention violates equilibrium energy balance at that setting. Use an independently justified law and parameters for a material validation. The diffuse–CLL and finite-well 3D-RAW research documents track verification and outstanding physics for those separate formulations. [Scientific review](GOCE_SCIENTIFIC_REVIEW.md) · [Scattering research](GOCE_PHASE3_SCATTERING.md)
+
+### Experimental oxygen beams
+
+Use [`input/test/beam-oxygen.in`](../input/test/beam-oxygen.in) for the two laboratory models. The same executable runs every row. The `-case` argument selects the specimen and its coefficients. The plate driver reads the speed from the magnitude of `upstream.velocity_m_s` and sets direction using `run.wall_angle_deg`, measured from normal incidence. In mesh coordinates the incident velocity is \(U(-\mathbf n\cos\theta+\mathbf t\sin\theta)\), with outward normal \(\mathbf n=(0.8,0.48,0.36)\) and plate tangent \(\mathbf t=(-0.6,0.64,0.48)\). All shots are monoenergetic. The upstream temperature field is unused. The density of 1 atom/m³ sets a convenient force normalization. An absolute laboratory force would require the experimental flux.
+
+| `-case` | `model` | Atomic oxygen and wall | Default angle | Impacts |
+| --- | --- | --- | ---: | ---: |
+| `raw-fep` | `raw3d_experimental` | FEP, 451.9 kJ/mol, 373.15 K | 0° | 4,096 |
+| `raw-alodine` | `raw3d_experimental` | Alodine-coated aluminum, 451.9 kJ/mol, 373.15 K | 0° | 4,096 |
+| `raw-smooth` | `raw3d_experimental` | Rigid smooth reference with a 45 kJ/mol well, 373.15 K | 45° | 4,096 |
+| `dcll-silica` | `dcll_beam_experimental` | Amorphous silica, 5 eV per atom, 675 K | 60° | 1,000,000 |
+
+#### Build and run one beam
+
+Start at the root of a separate AMPS checkout with the same source changes and the usual `share` and `util` dependencies. The commands derive the build input from the [plate template](../input/test/flat-plate-scattering.input) by changing only the gas to `O_NRLMSIS`. The generated `.input` controls compilation. The shipped `.in` supplies the runtime cases. Use the absolute path to the [CEA plate](test/flat-plate/plate.mail) directory so a new run directory can resolve the mesh.
+
+```bash
+repo=$PWD
+deck="$repo/input/test/beam-oxygen.in"
+mkdir -p "$repo/test_output/srcOrbiter"
+work=$(mktemp -d "$repo/test_output/srcOrbiter/oxygen-XXXXXXXX")
+sed 's/^SpeciesList=H2O$/SpeciesList=O_NRLMSIS/' input/test/flat-plate-scattering.input \
+  > input/test/beam-oxygen.input
+./Config.pl -install -compiler=gfortran -mpi -openmp=off
+./Config.pl -application=test/beam-oxygen -spice-path=nospice -spice-kernels=nospice \
+  -amps-test=on -openmp=off -model-data-path="$repo/srcOrbiter/test/flat-plate"
+make share_lib
+make -j8 amps LINK_SWMF_SHARED_LIB=on
+```
+
+Run the following example with the variables above. To run a rough specimen at 30°, replace the `selection` line with `selection=(-case raw-fep -wall-angle 30 -wall-seed 2016100020)`. Each invocation creates a new output directory.
+
+```bash
+(
+  set -e
+  cd "$(mktemp -d "$work/example-XXXXXXXX")"
+  export OMP_NUM_THREADS=1
+  selection=(-case dcll-silica)
+  mpiexec -n 4 "$repo/amps" -i "$deck" "${selection[@]}" --check-input > resolved.in
+  mpiexec -n 4 "$repo/amps" -i "$deck" "${selection[@]}" > amps.log 2>&1
+  cat wall-parameters.txt wall-summary.json
+)
+```
+
+The plate overrides `-wall-angle`, `-wall-samples` and `-wall-seed` take precedence over `wall_angle_deg`, `wall_samples` and `wall_seed` in `run`. The angle range is \(0\leq\theta<90^\circ\), with the extra diffuse–CLL restriction below. Supply positive integer counts and seeds. The four ranks use the base seed and its next three values for the supplied cases. Give each independent run a disjoint seed range. Use one thread per rank. The fixture counts impacts directly, so `wall_samples` controls precision.
+
+#### 3D-RAW settings
+
+The resolved FEP wall is shown below. In the shipped file the common physics block supplies the temperature. Each case supplies the model and all species keys. The FEP and Alodine fits come from [Jorge et al., Figure 14](https://doi.org/10.1021/acs.jpcc.5c01627).
+
+```text
+#begin physics: gas_surface_interaction
+  model = raw3d_experimental
+  wall_temperature_k = 373.15
+  #begin species: O_NRLMSIS
+    mean_slope = 0.65
+    anisotropy = 0.60
+    normal_energy_accommodation = 0.78
+    well_depth_kj_mol = 45.0
+    principal_x = -0.6
+    principal_y = 0.64
+    principal_z = 0.48
+    max_collisions = 134217728
+  #end species
+#end physics
+```
+
+| Species key | Meaning and range | FEP | Alodine | Smooth control |
+| --- | --- | ---: | ---: | ---: |
+| `mean_slope` | \(A\ge0\), mean magnitude of the two-dimensional slope, dimensionless | 0.65 | 1.15 | 0 |
+| `anisotropy` | \(B>0\), with local slope standard deviation ratio \(\sigma_y/\sigma_x=B^{3/2}\) | 0.60 | 1.20 | 1 |
+| `normal_energy_accommodation` | Local normal energy coefficient in [0, 1] for each microscopic collision | 0.78 | 0.82 | 0 |
+| `well_depth_kj_mol` | Nonnegative well depth in kJ/mol | 45 | 32.5 | 45 |
+| `max_collisions` | Computational limit per atom, integer from 1 to 2,147,483,647 | 134217728 | 134217728 | 1 |
+
+`principal_x`, `principal_y` and `principal_z` form one **specimen-fixed unit tangent in mesh axes**. The local x axis follows that vector and the local y axis follows the outward normal crossed with x. Both the error in squared length and the absolute dot product with the normal must be at most \(10^{-12}\). The example fixes x along the plate tangent. This prescribes an azimuth for sensitivity calculations. The experimental specimen azimuth remains unresolved.
+
+The [3D-RAW kernel](../src/models/surface/SurfaceRaw3D.h) tracks repeated reflections until the atom escapes the potential well. The wall accumulator receives the net momentum and energy exchange once per atom. Reaching `max_collisions` aborts the run with an unresolved history. Preserve the failed run and repeat the **whole** case with a larger computational budget if needed. Never count a truncated trajectory as an adsorbed or thermally re-emitted atom. The smooth control should recover specular reflection, including cancellation of the two well crossings.
+
+#### Diffuse–CLL settings
+
+The following settings reproduce the **input** of the [Appar and Poovathingal Table 3 fit](https://doi.org/10.1016/j.ast.2025.111550). The [AMPS implementation](../src/models/surface/SurfaceBeam.h) adds two sampled velocity contributions per component. It folds the diffuse normal projection before adding the nonnegative impulsive contribution and draws independent phases. This interpretation was selected using the published Figure 8 marginals. The authors' exact sampler remains unavailable.
+
+```text
+#begin physics: gas_surface_interaction
+  model = dcll_beam_experimental
+  wall_temperature_k = 675
+  #begin species: O_NRLMSIS
+    beam_energy_ev = 5
+    beam_incidence_deg = 60
+    normal_energy_accommodation = 0.87
+    tangential_energy_accommodation = 0.72
+    d_normal = 4
+    s_normal = 8
+    d_in_plane = 9.57
+    s_in_plane = 2.9
+    d_out_of_plane = 3.9
+    s_out_of_plane = 3.9
+  #end species
+#end physics
+```
+
+- `beam_energy_ev` is positive kinetic energy per particle in eV. The example uses \(U=7765.667649136495\) m/s for the compiled oxygen mass. `beam_incidence_deg` is strictly between 0° and 90° to define the incidence plane. Preflight and the actual hit must match the declared energy within \(10^{-10}\) relative and the angle within \(10^{-9}\) degrees. Changing `-wall-angle` alone will fail this check.
+- Both accommodation coefficients are **energy** coefficients strictly between 0 and 1. Ordinary `cll` uses `tangential_momentum_accommodation`. Supplying that key here is an input error.
+- The six positive dimensionless `d_` and `s_` values scale the diffuse and impulsive velocity terms. `normal` refers to the outward normal, `in_plane` follows the incident tangential projection, and `out_of_plane` is perpendicular to the incidence plane. Retain the full energy distribution, including atoms with \(E_f>E_i\).
+- For a new beam, provide a supported fit at the specified gas, specimen, energy, angle and wall temperature. Input checks establish numerical consistency only. The supplied silica coefficients fail the equilibrium energy test when applied to a thermal incident distribution. Keep this calculation within its declared laboratory conditions.
+
+#### Reproduce the beam comparisons
+
+From the same root, use fresh output paths. The [runner](test/experimental_beams.py) repeats both rough specimens at 0°, 15°, 30°, 45° and 60°, then runs the smooth control and silica case. `--jobs 1` runs four MPI ranks at a time. Increase it to five for twenty concurrent ranks. The preflight test also accepts `--flight /absolute/path/to/goce-amps` to check that a separately built flight executable rejects the experimental models.
+
+```bash
+/usr/bin/python3 -B srcOrbiter/test/experimental_beams.py "$repo/amps" "$work/preflight" --check-inputs
+/usr/bin/python3 -B srcOrbiter/test/experimental_beams.py "$repo/amps" "$work/beams" --jobs 1
+/usr/bin/python3 -B srcOrbiter/tool/compare_experimental_beams.py "$work/beams" "$work/report"
+```
+
+The comparison requires NumPy, SciPy, Matplotlib and the following files under `/data/vtenishe/goce/processed/gas-surface-interaction`. Use `--data PATH` for an identical copy. The solver itself reads the fit values from the deck. The [analysis script](tool/compare_experimental_beams.py) checks the digests of the archived sources, input parameters and native run records. To regenerate plots, run just the last command with a fresh report directory.
+
+| Relative path | Role in the comparison |
+| --- | --- |
+| `coefficients/3d-raw-jorge.csv` | Roughness, energy accommodation and well depth for both specimens |
+| `coefficients/dcll-table-3.csv` | Silica beam conditions and component coefficients |
+| `benchmarks/oxygen-beam-xu-jorge/jorge-figure-14.csv` | Published 3D-RAW markers and beam-derived estimates |
+| `benchmarks/dcll-appar-figure8/figure8-readback.csv` | Published diffuse–CLL curves and readable molecular dynamics points |
+| `benchmarks/dcll-appar-figure8/energy-tail-check.json` | Independent numerical bounds on the probability of energy gain |
+
+Each case writes `wall-parameters.txt`, `wall-summary.json`, `wall-events.f64` and `PT/plots/force-components.jsonl`. The event file stores native double triples in m/s ordered outward normal, plate tangent, transverse. Use `boltzmann_j_k` in the wall summary for these two laws, which use the exact SI value \(1.380649\times10^{-23}\) J/K. The general runtime header also prints the AMPS library constant used by legacy laws.
+
+The report includes `beam-summary.csv`, `numerical-checks.csv`, `results.json`, `raw3d-comparison.csv` and `dcll-histograms.csv`. Figures `raw3d-accommodation` and `dcll-figure8` are saved in PDF, EPS and PNG. Energy accommodation is \((E_i-\overline{E_f})/(E_i-2k_BT_w)\) over all exits. The rough-wall error bars show one Monte Carlo standard error. The silica overlay scales each density by its peak to compare shapes. The energy-tail calculation includes every shot, even those beyond the displayed axes.
+
+Report numerical verification separately from agreement with the fitted curves. The published inputs and plots informed the model choices. Independent material and flight validation remain open. See [3D-RAW reference analysis](GOCE_RAW3D_FIGURE14.md), [diffuse–CLL reference analysis](GOCE_DCLL_BEAM.md) and [linked test results](STATUS.md#linked-experimental-oxygen-beams-22-december-2026).
 
 ### Attribute-based material walls
 
@@ -384,6 +530,9 @@ If `make` reports “No rule to make target,” confirm the case is listed by `m
 | --- | --- |
 | Solver rejects `-i` | Verify the application, `-amps-test=on` and `_ORBITER_EXECUTE_NEW_TEST_` in the generated build. |
 | Missing or unknown species or coefficients | Compare the resolved deck with `SpeciesList` and `input/species.input`. Check the exact law and key spellings. |
+| `requires the single-species monoenergetic plate test` | Use the [oxygen build](#build-and-run-one-beam). Select a case from `beam-oxygen.in`. The flight executable cannot use either experimental wall. |
+| `principal axis must be tangent` | Express the three principal components in mesh coordinates. Check the vector length and its dot product with the outward normal. |
+| `incident energy or angle differs from the declared beam` | Check the particle mass, speed in m/s, `beam_energy_ev`, `beam_incidence_deg` and any `-wall-angle` override. A different condition needs corresponding fit data. |
 | Unexpected `required_mpi_ranks` failure | Use the actual communicator size from the deck and matching launcher. A one-rank listing can succeed for a deck that requires more ranks to validate and run. |
 | CEA read failure or missing triangles | Convert to the supported count/coordinate/triangles layout or to the verified BDF subset. Audit the first count record, 1-based connectivity, loaded facet count and bounds. A `.mail` suffix alone does not establish compatibility. |
 | “Undefined GRID,” invalid surface or abnormal projected area | Audit node IDs, triangle connectivity, file record order, units, winding, topology and nominal flow axis. Check the raster at a higher resolution as needed. |

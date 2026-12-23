@@ -39,6 +39,7 @@ namespace {
     Orbiter::Materials::Plan MaterialPlan;
     Orbiter::Projection::InputSettings ProjectionSettings;
 #if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+    Surface::Beam::Incident beam;
     double wallAngle=45.0;
     int wallSamples=1000000,wallSeed=1729;
 #endif
@@ -406,7 +407,12 @@ namespace {
       return status.ok();
 #endif
     }
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+    values->beam=Orbiter::PlateScatteringTest::ResolveBeam(values->Velocity,values->wallAngle);
+    if (!Surface::RuntimeInput::Validate(gsi,error,&values->beam)) return false;
+#else
     if (!Surface::RuntimeInput::Validate(gsi,error)) return false;
+#endif
     // The adsorption model removes the particles. The application must
     // be compiled with a corresponding source and surface inventory.
     if (_ORBITER_ADSORPTION_MODEL__MODE_==_ORBITER_ADSORPTION_MODEL__MODE__OFF_ &&
@@ -566,7 +572,11 @@ bool Orbiter::RuntimeInput::Process(const std::string &path,const std::string &c
   }
   // The same gas-surface checks passed on all ranks with the same tree
   // before applying the configuration. Nothing has been injected yet.
-  if (gsi->name=="gas_surface_interaction") Surface::RuntimeInput::Apply(*gsi,&localError);
+  const Surface::Beam::Incident *beam=nullptr;
+#if _ORBITER_PLATE_SCATTERING_TEST_ == _PIC_MODE_ON_
+  beam=&values.beam;
+#endif
+  if (gsi->name=="gas_surface_interaction") Surface::RuntimeInput::Apply(*gsi,&localError,beam);
   if (CollectiveError(localError,error)) return false;
   Orbiter::Materials::Install(std::move(values.MaterialPlan));
   Orbiter::Projection::ApplyInput(values.ProjectionSettings);

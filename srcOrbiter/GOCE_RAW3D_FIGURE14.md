@@ -1,5 +1,10 @@
 # GOCE 3D-RAW comparison with Jorge Figure 14
 
+The [linked oxygen experiments](MANUAL.md#experimental-oxygen-beams)
+follow all atoms to escape for one prescribed specimen orientation.
+The earlier study below analyzes censored trajectories over several
+orientations and smaller collision budgets.
+
 This compares the explicit AMPS collision chain with the published
 3D-RAW markers and with the beam-derived context in Jorge et al.
 Figure 14. The source measurements informed the published fit.

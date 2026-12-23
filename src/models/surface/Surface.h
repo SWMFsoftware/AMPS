@@ -185,12 +185,14 @@ namespace Surface {
      const int CLLPartialSPARTA=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__CLL_PARTIAL_SPARTA_;
      const int VGET=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__VGET_;
      const int CLLPartialFolded=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__CLL_PARTIAL_FOLDED_;
-     const int nTotalModels=12;
+     const int Raw3DBeam=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__RAW3D_BEAM_;
+     const int DCLLBeam=_SURFACE__GAS_SURFACE_INTERACTION_MODEL__DCLL_BEAM_;
+     const int nTotalModels=14;
 
      extern int Selected[PIC::nTotalSpecies];
 
      //names used in the runtime input: diffuse, specular, cll, maxwell, quasi_specular_cll, adsorption, nocilla, schamberg,
-     //dria, cll_partial_sparta, vget, cll_partial_folded
+     //dria, cll_partial_sparta, vget, cll_partial_folded, raw3d_experimental, dcll_beam_experimental
      const char* Name(int model);
      int Code(const std::string& name);   //-1: unknown name
 
@@ -253,6 +255,17 @@ namespace Surface {
      extern double Eccentricity[PIC::nTotalSpecies]; // e in [0,1)
      bool SetCoefficients(int spec,double a,double eccentricity,std::string *error=NULL);
      int Processor(long int ptr,double* xInit,double* vInit,CutCell::cTriangleFace *TriangleCutFace,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode);
+   }
+
+   // The lab input supplies a stationary, monoenergetic beam. Without it
+   // neither experimental law may be installed from an ordinary flow deck.
+   namespace Beam {
+     struct Incident;
+     struct Rough;
+     struct DCLL;
+     extern Rough RawSettings[PIC::nTotalSpecies];
+     extern DCLL DCLLSettings[PIC::nTotalSpecies];
+     int Processor(long int ptr,double *v,CutCell::cTriangleFace *face,cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node);
    }
 
    namespace VGET {
@@ -379,10 +392,10 @@ namespace Surface {
    //required for every species, a key of another model is an error, and nothing is installed unless the whole block
    //is valid.  Apply() also sets the wall temperature (Surface::Temperature::Isothremal::Temp).
    namespace RuntimeInput {
-     bool Apply(const AMPS::Input::Block &block,std::string *error);
+     bool Apply(const AMPS::Input::Block &block,std::string *error,const Beam::Incident *beam=nullptr);
      // Exercise the production parameter checks and restore the previous
      // state before returning. Call only during serial initialization.
-     bool Validate(const AMPS::Input::Block &block,std::string *error);
+     bool Validate(const AMPS::Input::Block &block,std::string *error,const Beam::Incident *beam=nullptr);
 
      //one line per species with the model and its parameters (for run receipts)
      std::string Describe();

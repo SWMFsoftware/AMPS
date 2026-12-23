@@ -19,15 +19,38 @@
 
 #include "Surface.h"
 #include "SurfaceVGET.h"
+#include "SurfaceBeam.h"
 #include "src/general/input/amps_input.h"
 
 namespace {
   namespace In=AMPS::Input;
 
+  // One field list controls required input keys, installation and receipts.
+  // No fit values or specimen directions are inferred by the parser.
+  std::vector<std::pair<std::string,double*>> BeamFields(int model,int species) {
+    if (model==Surface::Model::Raw3DBeam) {
+      auto &r=Surface::Beam::RawSettings[species];
+      return {{"mean_slope",&r.meanSlope},{"anisotropy",&r.anisotropy},
+        {"normal_energy_accommodation",&r.alphaNormal},{"well_depth_kj_mol",&r.wellKJMol},
+        {"principal_x",&r.principal[0]},{"principal_y",&r.principal[1]},
+        {"principal_z",&r.principal[2]},{"max_collisions",&r.limit}};
+    }
+    auto &p=Surface::Beam::DCLLSettings[species];
+    return {{"normal_energy_accommodation",&p.alphaNormal},{"tangential_energy_accommodation",&p.alphaTangential},
+      {"d_normal",&p.diffuse[0]},{"d_in_plane",&p.diffuse[1]},{"d_out_of_plane",&p.diffuse[2]},
+      {"s_normal",&p.impulsive[0]},{"s_in_plane",&p.impulsive[1]},{"s_out_of_plane",&p.impulsive[2]},
+      {"beam_energy_ev",&p.energyEV},{"beam_incidence_deg",&p.angleDeg}};
+  }
+
   //the per-species keys of each model: one set, or alternative sets (the Nocilla model: the direct parameters or the
   //accommodation coefficients, Surface.h); a species gives exactly one complete set
   std::vector<std::vector<std::string> > ModelKeySets(int model) {
     switch (model) {
+    case Surface::Model::Raw3DBeam: case Surface::Model::DCLLBeam: {
+      std::vector<std::string> keys;
+      for (const auto &entry:BeamFields(model,0)) keys.push_back(entry.first);
+      return {keys};
+    }
     case Surface::Model::Maxwell: return {{"accommodation"}};
     case Surface::Model::CLL: case Surface::Model::QuasiSpecularCLL: return {{"normal_energy_accommodation","tangential_momentum_accommodation"}};
     case Surface::Model::QuasiSpecularNocilla: return {{"drift_speed_m_s","drift_angle_deg","temperature_k"},
@@ -55,6 +78,7 @@ namespace {
     case Surface::Model::Diffuse: case Surface::Model::Maxwell: case Surface::Model::CLL: case Surface::Model::QuasiSpecularCLL:
     case Surface::Model::QuasiSpecularSchamberg: case Surface::Model::DRIA:
     case Surface::Model::CLLPartialSPARTA: case Surface::Model::CLLPartialFolded: case Surface::Model::VGET:
+    case Surface::Model::Raw3DBeam: case Surface::Model::DCLLBeam:
       return true;
     }
 
@@ -106,6 +130,8 @@ namespace {
     static const int nTables=19;
     double Temp,p[nTables][PIC::nTotalSpecies];
     SurfaceVGET::Parameters vget[PIC::nTotalSpecies];
+    Surface::Beam::Rough raw[PIC::nTotalSpecies];
+    Surface::Beam::DCLL dcll[PIC::nTotalSpecies];
 
     static double* Table(int i) {
       static double *t[nTables]={Surface::MaxwellReflection::AccommodationCoefficient,
@@ -130,6 +156,8 @@ namespace {
         Selected[s]=Surface::Model::Selected[s],NocillaMode[s]=Surface::QuasiSpecularReflection::Nocilla::Mode[s];
         for (int i=0;i<nTables;i++) p[i][s]=Table(i)[s];
         vget[s]=Surface::VGET::Coefficients[s];
+        raw[s]=Surface::Beam::RawSettings[s];
+        dcll[s]=Surface::Beam::DCLLSettings[s];
       }
 
       Temp=Surface::Temperature::Isothremal::Temp;
@@ -140,6 +168,8 @@ namespace {
         Surface::Model::Selected[s]=Selected[s],Surface::QuasiSpecularReflection::Nocilla::Mode[s]=NocillaMode[s];
         for (int i=0;i<nTables;i++) Table(i)[s]=p[i][s];
         Surface::VGET::Coefficients[s]=vget[s];
+        Surface::Beam::RawSettings[s]=raw[s];
+        Surface::Beam::DCLLSettings[s]=dcll[s];
       }
 
       Surface::Temperature::Isothremal::Temp=Temp;
@@ -147,7 +177,7 @@ namespace {
   };
 }
 
-bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *error) {
+bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *error,const Beam::Incident *beam) {
   const std::string owner="the gas-surface interaction models (src/models/surface)";
   In::Status status;
 
@@ -180,6 +210,10 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
   const int model=Model::Code(am.value);
 
   if (model<0) return Fail(am,"unknown gas-surface interaction model '"+am.value+"' (one of: diffuse, specular, maxwell, cll, quasi_specular_cll, nocilla, schamberg, dria, adsorption)",error);
+
+  const bool experimental=model==Model::Raw3DBeam || model==Model::DCLLBeam;
+  if (experimental && (!beam || PIC::nTotalSpecies!=1))
+    return Fail(am,"experimental scattering requires the single-species monoenergetic plate test",error);
 
   //the wall temperature
   double Tw=Surface::Temperature::Isothremal::Temp;
@@ -282,6 +316,9 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
     std::map<std::string,double> &v=value[s];
 
     switch (model) {
+    case Model::Raw3DBeam: case Model::DCLLBeam:
+      for (const auto &entry:BeamFields(model,s)) *entry.second=v.at(entry.first);
+      break;
     case Model::Maxwell:
       MaxwellReflection::AccommodationCoefficient[s]=v["accommodation"];
       break;
@@ -331,7 +368,21 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
 
     std::string reason;
 
-    if (CheckParameters(s,model,&reason)==false) {
+    bool valid=CheckParameters(s,model,&reason);
+    if (valid && experimental) {
+      // Preflight even --check-input against the CLI-adjusted beam, and
+      // cache the elliptic-integral conversion only once per material.
+      const bool rough=model==Model::Raw3DBeam;
+      auto &r=Beam::RawSettings[s];
+      if (rough) Raw3D::MakeParameters(r.meanSlope,r.anisotropy,r.alphaNormal,r.wellKJMol,r.slopes);
+      Beam::Frame frame;
+      if (const char *problem=Beam::Resolve(*beam,PIC::MolecularData::GetMass(s),
+            rough ? &r : nullptr,rough ? nullptr : &Beam::DCLLSettings[s],frame)) {
+        valid=false;
+        reason=problem;
+      }
+    }
+    if (!valid) {
       saved.Restore();
 
       //point at the species block, or at the model key when the parameters were given with dotted keys
@@ -345,10 +396,10 @@ bool Surface::RuntimeInput::Apply(const AMPS::Input::Block &block,std::string *e
   return true;
 }
 
-bool Surface::RuntimeInput::Validate(const AMPS::Input::Block &block,std::string *error) {
+bool Surface::RuntimeInput::Validate(const AMPS::Input::Block &block,std::string *error,const Beam::Incident *beam) {
   cState saved;
   saved.Save();
-  const bool ok=Apply(block,error);
+  const bool ok=Apply(block,error,beam);
   saved.Restore();
   return ok;
 }
@@ -364,6 +415,14 @@ std::string Surface::RuntimeInput::Describe() {
     res+=buf;
 
     switch (model) {
+    case Model::Raw3DBeam: case Model::DCLLBeam:
+      res+=model==Model::Raw3DBeam ? " (explicit escape)" : " (folded diffuse normal, independent phases)";
+      for (const auto &entry:BeamFields(model,s)) {
+        snprintf(buf,sizeof(buf),", %s=%.17g",entry.first.c_str(),*entry.second);
+        res+=buf;
+      }
+      buf[0]='\0';
+      break;
     case Model::Maxwell:
       snprintf(buf,sizeof(buf),", accommodation=%.9g",MaxwellReflection::AccommodationCoefficient[s]);
       break;
@@ -429,6 +488,9 @@ std::string Surface::RuntimeInput::ParameterLines() {
     std::vector<std::pair<std::string,double> > p;
 
     switch (Model::Selected[s]) {
+    case Model::Raw3DBeam: case Model::DCLLBeam:
+      for (const auto &entry:BeamFields(Model::Selected[s],s)) p.emplace_back(entry.first,*entry.second);
+      break;
     case Model::Maxwell:
       p={{"accommodation",MaxwellReflection::AccommodationCoefficient[s]}};
       break;

@@ -1,5 +1,11 @@
 # Phase 3 advanced scattering
 
+The [linked oxygen experiments](MANUAL.md#experimental-oxygen-beams)
+now exercise the explicit escape chain and one diffuse–CLL interpretation
+through the AMPS cut-surface mover and wall callback. The material and
+beam restrictions still apply. The sections below describe the earlier
+standalone studies, including alternative sampling rules.
+
 The roughness work tests the existing 3D-RAW microscopic collision chain
 and measures how many histories remain unresolved at fixed computational
 budgets. The diffuse–CLL work implements an offline beam sampler and tests

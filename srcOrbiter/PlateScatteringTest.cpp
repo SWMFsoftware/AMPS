@@ -134,15 +134,25 @@ void SetRunParameters(double angleDegrees,int sampleCount,int randomSeed) {
   seed=overrideSeed>0 ? overrideSeed : randomSeed;
 }
 
+// Use the identical rotation for preflight and injection. In particular,
+// -wall-angle may override the angle in a named laboratory case.
+Surface::Beam::Incident ResolveBeam(const double *velocity,double angleDegrees) {
+  const Vector upstream={velocity[0],velocity[1],velocity[2]};
+  const double speed=std::sqrt(Dot(upstream,upstream));
+  const double theta=Pi*(overrideAngle>=0 ? overrideAngle : angleDegrees)/180.0;
+  Vector v;
+  for (int d=0;d<3;d++) v[d]=speed*(-std::cos(theta)*normal[d]+std::sin(theta)*tangent[d]);
+  return {v,normal};
+}
+
 void ConfigureBeam() {
   Require(RuntimeInput::Loaded && PIC::nTotalSpecies==1 && PIC::nTotalThreadsOpenMP==1,
       "plate scattering requires runtime input, one species, and one thread per MPI rank");
   const Vector upstream={UpstreamBC::Velocity[0],UpstreamBC::Velocity[1],UpstreamBC::Velocity[2]};
   beamSpeed=std::sqrt(Dot(upstream,upstream));
   Require(beamSpeed>0.0 && UpstreamBC::NumberDensity[0]>0.0,"plate scattering requires a finite beam speed and density");
-  const double theta=Pi*angle/180.0;
+  beam=ResolveBeam(upstream.data(),angle).velocity;
   for (int d=0;d<3;d++) {
-    beam[d]=beamSpeed*(-std::cos(theta)*normal[d]+std::sin(theta)*tangent[d]);
     UpstreamBC::Velocity[d]=beam[d];
   }
 }
@@ -249,9 +259,20 @@ void Run(WallCallback productionWall) {
   // The force is the production wall accumulator divided by the aperture area.
   const Vector stress=InWallFrame({rates[0]/area,rates[1]/area,rates[2]/area});
   std::ofstream out("wall-summary.json");
+  const int model=Surface::Model::Selected[0];
+  const bool experimental=model==Surface::Model::Raw3DBeam || model==Surface::Model::DCLLBeam;
+  // Report the exact SI k_B used by the laboratory laws. Existing models
+  // continue to use the AMPS constant and retain the old output contract.
+  const double kb=experimental ? Surface::Raw3D::Boltzmann : Kbol;
+  if (experimental) {
+    std::ofstream receipt("wall-parameters.txt");
+    receipt<<Surface::RuntimeInput::Describe()<<Surface::RuntimeInput::ParameterLines();
+    receipt.close();
+    Require(!receipt.fail(),"plate scattering: failed to save experimental settings");
+  }
   out << std::setprecision(17) << "{\n  \"angle_deg\": " << angle << ",\n  \"samples\": " << samples
       << ",\n  \"seed\": " << seed << ",\n  \"absorbed\": " << absorbed
-      << ",\n  \"mass_kg\": " << PIC::MolecularData::GetMass(0) << ",\n  \"boltzmann_j_k\": " << Kbol
+      << ",\n  \"mass_kg\": " << PIC::MolecularData::GetMass(0) << ",\n  \"boltzmann_j_k\": " << kb
       << ",\n  \"wall_temperature_k\": " << Surface::Temperature::Isothremal::Temp
       << ",\n  \"impact_flux_m-2_s-1\": " << flux << ",\n  \"measured_impact_flux_m-2_s-1\": " << rates[3]/area
       << ",\n  \"aperture_m2\": " << area << ",\n  \"max_hit_plane_error_m\": " << planeError

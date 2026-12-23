@@ -437,14 +437,16 @@ The file holds one `#begin application: orbiter` block (owner `srcOrbiter`,
 vocabulary in `srcOrbiter/OrbiterRuntimeInput.h`): the free stream
 (`upstream`), the time-step speed (`time_step`), the run length (`run`), one
 `#begin physics: gas_surface_interaction` block and one `case: NAME` per model.
-`-case` is mandatory because the file has cases; an unknown case is an error;
-both are reported before the mesh is built.  Other Orbiter builds reject `-i`.
+`-case` is mandatory because the file has cases. An unknown case is an error.
+Both are reported before the mesh is built. The `-i` flag requires an
+Orbiter build with runtime input enabled.
 
 The block `physics: gas_surface_interaction` is owned by the library
 `src/models/surface` (`Surface::RuntimeInput::Apply`, vocabulary and model
 equations in `src/models/surface/Surface.h`): `model` (diffuse, specular,
 maxwell, cll, quasi_specular_cll, nocilla, schamberg, dria, adsorption,
-cll_partial_sparta, cll_partial_folded, vget),
+cll_partial_sparta, cll_partial_folded, vget, plus the two
+[experimental plate models](#experimental-single-species-beam-models)),
 `wall_temperature_k`, and the parameters of the selected model per species in
 `#begin species: NAME` (or `species.NAME.KEY`).  Every parameter of the
 selected model is required for every species, a parameter of another model is
@@ -488,6 +490,29 @@ For `vget`, give `thermal_fraction_intercept`, `thermal_fraction_slope_per_deg`,
 outward surface normal to the reversed incident velocity in the wall frame.
 The solver rejects hits outside the configured incidence interval. The
 published fit describes hyperthermal Ar scattering from Astro Quartz.
+
+#### Experimental single-species beam models
+
+Use the [oxygen deck](../input/test/beam-oxygen.in) with the Orbiter
+monoenergetic plate build, `wall_temperature_k > 0` and one complete
+`species` block. In this schema 1 file, `-case raw-fep`, `-case raw-alodine`,
+`-case raw-smooth` or `-case dcll-silica` selects the settings. The flight
+solver rejects the following two `model` values.
+
+- `raw3d_experimental` requires `mean_slope` ≥ 0, `anisotropy` > 0,
+  `normal_energy_accommodation` in [0, 1], `well_depth_kj_mol` ≥ 0,
+  `principal_x`, `principal_y`, `principal_z` and an integer `max_collisions`
+  in [1, 2147483647]. The three components specify a fixed unit tangent
+  in the specimen mesh frame. An unresolved collision sequence aborts
+  the calculation.
+- `dcll_beam_experimental` requires `beam_energy_ev` > 0,
+  `beam_incidence_deg` in (0, 90), `normal_energy_accommodation` and
+  `tangential_energy_accommodation` in (0, 1), and six positive scales
+  `d_normal`, `s_normal`, `d_in_plane`, `s_in_plane`, `d_out_of_plane` and
+  `s_out_of_plane`. The incident speed, mass and angle after overrides
+  must match the declared beam.
+
+See the [plate setup, ranges, examples and verification commands](../srcOrbiter/MANUAL.md#experimental-oxygen-beams).
 
 #### Schema 2 wall and case selection
 

@@ -16,6 +16,7 @@
 
 #include "Surface.h"
 #include "SurfaceVGET.h"
+#include "SurfaceBeam.h"
 
 //the parameter tables; NaN means "not set" (CheckParameters() stops the run when a selected model has an unset
 //parameter). Set them at run time (not in static initializers of other files: they are initialized here).
@@ -27,6 +28,8 @@ double Surface::CLLPartialSPARTA::Eccentricity[PIC::nTotalSpecies];
 double Surface::CLLPartialFolded::TranslationalEnergyAccommodation[PIC::nTotalSpecies];
 double Surface::CLLPartialFolded::Eccentricity[PIC::nTotalSpecies];
 SurfaceVGET::Parameters Surface::VGET::Coefficients[PIC::nTotalSpecies];
+Surface::Beam::Rough Surface::Beam::RawSettings[PIC::nTotalSpecies]={};
+Surface::Beam::DCLL Surface::Beam::DCLLSettings[PIC::nTotalSpecies]={};
 double Surface::QuasiSpecularReflection::CLL::TangentialMomentumAccommodationCoefficient[PIC::nTotalSpecies];
 double Surface::QuasiSpecularReflection::CLL::NormalPartKineticEnergyAccommodationCoefficient[PIC::nTotalSpecies];
 double Surface::QuasiSpecularReflection::Nocilla::DriftSpeed[PIC::nTotalSpecies];
@@ -406,6 +409,28 @@ int Surface::CLLPartialFolded::Processor(long int ptr,double*,double *v,CutCell:
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* startNode) {
   const int spec=PIC::ParticleBuffer::GetI(ptr);
   return ScatterPartialCLL(spec,Model::CLLPartialFolded,TranslationalEnergyAccommodation[spec],Eccentricity[spec],v,face,startNode);
+}
+
+// One macroscopic momentum exchange goes to the ordinary AMPS accumulator.
+// Microscopic collisions inside the well are internal to this single hit.
+int Surface::Beam::Processor(long int ptr,double *v,CutCell::cTriangleFace *face,
+    cTreeNodeAMR<PIC::Mesh::cDataBlockAMR>* node) {
+  const int s=PIC::ParticleBuffer::GetI(ptr);
+  const bool rough=Model::Selected[s]==Model::Raw3DBeam;
+  const double *n=face->ExternalNormal;
+  const Incident hit={{v[0],v[1],v[2]},{n[0],n[1],n[2]}};
+  Vector outgoing;
+  // Both samplers require open uniforms for log and rejection draws.
+  auto uniform=[]() {
+    double u;
+    do u=RndOpen(); while (u>=1.0);
+    return u;
+  };
+  const char *error=Scatter(hit,PIC::MolecularData::GetMass(s),Surface::GetSurfaceTemperature(face,node),
+      rough ? &RawSettings[s] : nullptr,rough ? nullptr : &DCLLSettings[s],uniform,outgoing);
+  if (error) exit(__LINE__,__FILE__,error);
+  std::copy(outgoing.begin(),outgoing.end(),v);
+  return _PARTICLE_REJECTED_ON_THE_FACE_;
 }
 
 int Surface::VGET::Processor(long int ptr,double*,double *v,CutCell::cTriangleFace *face,

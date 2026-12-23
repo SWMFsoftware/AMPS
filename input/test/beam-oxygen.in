@@ -1,0 +1,118 @@
+! Oxygen beam experiments only. Build the rotated CEA plate fixture with
+! O_NRLMSIS (15.9994 g/mol). The inlet is monoenergetic, so the upstream
+! temperature is unused. Unit density normalizes momentum and power to
+! one atom/m^3. This is not a measurement of the experimental beam flux.
+#begin application: orbiter
+  schema = 1
+  #begin upstream
+    ! 451.9 kJ/mol, the beam energy used in the Jorge comparison.
+    velocity_m_s = -7515.957581086293, 0, 0
+    temperature_k = 293
+    #begin species: O_NRLMSIS
+      number_density_m-3 = 1
+    #end species
+  #end upstream
+  #begin time_step
+    characteristic_speed_m_s = 11000
+  #end time_step
+  #begin run
+    iterations = 100
+    wall_samples = 4096
+    wall_angle_deg = 0
+  #end run
+  #begin physics: gas_surface_interaction
+    wall_temperature_k = 373.15
+  #end physics
+
+  ! Jorge et al. (2025), Fig. 14, DOI 10.1021/acs.jpcc.5c01627.
+  ! The test principal axis is the fixture tangent, held fixed in the
+  ! mesh frame. This is a prescribed orientation for the oblique runs.
+  #begin case: raw-fep
+    #begin run
+      wall_seed = 2016100000
+    #end run
+    #begin physics: gas_surface_interaction
+      model = raw3d_experimental
+      #begin species: O_NRLMSIS
+        mean_slope = 0.65
+        anisotropy = 0.60
+        normal_energy_accommodation = 0.78
+        well_depth_kj_mol = 45.0
+        principal_x = -0.6
+        principal_y = 0.64
+        principal_z = 0.48
+        max_collisions = 134217728
+      #end species
+    #end physics
+  #end case
+
+  #begin case: raw-alodine
+    #begin run
+      wall_seed = 2016100100
+    #end run
+    #begin physics: gas_surface_interaction
+      model = raw3d_experimental
+      #begin species: O_NRLMSIS
+        mean_slope = 1.15
+        anisotropy = 1.20
+        normal_energy_accommodation = 0.82
+        well_depth_kj_mol = 32.5
+        principal_x = -0.6
+        principal_y = 0.64
+        principal_z = 0.48
+        max_collisions = 134217728
+      #end species
+    #end physics
+  #end case
+
+  ! Exact smooth, rigid limit. The well step cancels between entry and
+  ! exit, leaving specular reflection at the macroscopic plate.
+  #begin case: raw-smooth
+    #begin run
+      wall_angle_deg = 45
+      wall_seed = 2016100200
+    #end run
+    #begin physics: gas_surface_interaction
+      model = raw3d_experimental
+      #begin species: O_NRLMSIS
+        mean_slope = 0
+        anisotropy = 1
+        normal_energy_accommodation = 0
+        well_depth_kj_mol = 45
+        principal_x = -0.6
+        principal_y = 0.64
+        principal_z = 0.48
+        max_collisions = 1
+      #end species
+    #end physics
+  #end case
+
+  ! Appar and Poovathingal, Table 3, DOI 10.1016/j.ast.2025.111550.
+  ! 5 eV O on amorphous silica. Folded diffuse normal, independent phases.
+  #begin case: dcll-silica
+    #begin upstream
+      velocity_m_s = -7765.667649136495, 0, 0
+    #end upstream
+    #begin run
+      wall_angle_deg = 60
+      wall_seed = 2016100300
+      wall_samples = 1000000
+    #end run
+    #begin physics: gas_surface_interaction
+      model = dcll_beam_experimental
+      wall_temperature_k = 675
+      #begin species: O_NRLMSIS
+        beam_energy_ev = 5
+        beam_incidence_deg = 60
+        normal_energy_accommodation = 0.87
+        tangential_energy_accommodation = 0.72
+        d_normal = 4
+        s_normal = 8
+        d_in_plane = 9.57
+        s_in_plane = 2.9
+        d_out_of_plane = 3.9
+        s_out_of_plane = 3.9
+      #end species
+    #end physics
+  #end case
+#end application

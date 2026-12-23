@@ -12,6 +12,7 @@
 
 #include "Surface.h"
 #include "SurfaceVGET.h"
+#include "SurfaceBeam.h"
 
 //the model of each species: initially the compile-time choice of Surface.dfn
 namespace {
@@ -39,6 +40,8 @@ const char* Surface::Model::Name(int model) {
   case CLLPartialSPARTA: return "cll_partial_sparta";
   case CLLPartialFolded: return "cll_partial_folded";
   case VGET: return "vget";
+  case Raw3DBeam: return "raw3d_experimental";
+  case DCLLBeam: return "dcll_beam_experimental";
   }
 
   return "unknown";
@@ -67,6 +70,7 @@ bool Surface::Model::Set(int spec,int model,std::string *error) {
 bool Surface::Model::UsesWallTemperature(int spec) {
   switch (Selected[spec]) {
   case Diffuse: case CLL: case QuasiSpecularCLL: case CLLPartialSPARTA: case CLLPartialFolded: case VGET:
+  case Raw3DBeam: case DCLLBeam:
     return true;
   case Maxwell:
     return MaxwellReflection::AccommodationCoefficient[spec]>0.0;
@@ -121,6 +125,12 @@ bool Surface::CheckParameters(int spec,int model,std::string *error) {
     break;
   }
 
+  case Model::Raw3DBeam: case Model::DCLLBeam: {
+    const char *reason=model==Model::Raw3DBeam ? Beam::Check(Beam::RawSettings[spec])
+                                              : Beam::Check(Beam::DCLLSettings[spec]);
+    if (reason) return Fail(error,reason);
+    break;
+  }
   case Model::VGET: {
     std::string reason;
     if (!SurfaceVGET::Check(VGET::Coefficients[spec],&reason))
@@ -189,6 +199,9 @@ int Surface::ParticleInteractionProcessor(long int ptr,double* xInit,double* vIn
     break;
   case Model::VGET:
     res=VGET::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);
+    break;
+  case Model::Raw3DBeam: case Model::DCLLBeam:
+    res=Beam::Processor(ptr,vInit,TriangleCutFace,startNode);
     break;
   case Model::Maxwell:
     res=MaxwellReflection::Processor(ptr,xInit,vInit,TriangleCutFace,startNode);

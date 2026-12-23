@@ -3584,3 +3584,146 @@ The original V2 and mixed V4 failures remain recorded. The archival
 GOCE/SPARTA comparison and independent flight scoring remain skipped.
 [Integration index](../test_output/srcOrbiter/goce-phase3-integration-20261222/integration-index.json)
 · [Build and report reproduction](GOCE_PHASE3_REPORT.md#phase-3-integration-round).
+
+### Linked experimental oxygen beams, 22 December 2026
+
+The experiment starts at `e3438d1`. It uses the existing CEA plate, one
+O_NRLMSIS species, Mersenne Twister, the force-free mover and native
+surface callback on four single-threaded ranks per case. The new models
+require monoenergetic plate input. The material coefficients come from
+the archived Figure 14 and Table 3 fits. For 3D-RAW use the explicit
+microscopic chain with a fixed plate tangent and follow each history to
+escape. An exhausted computational budget invalidates the run. Figure 8
+uses the folded diffuse normal with independent phases. Neither experiment
+assigns a material to GOCE.
+
+Before comparison, require the exact planned case, beam and parameter
+settings, no absorbed, missing or nonoutward events, and closure of
+production impulse and energy against the velocity list using the existing
+plate tolerances. Test the rigid smooth limit analytically. Compare
+diffuse–CLL first and second component moments against the independent
+Rice/Gaussian calculation and its energy tail against quadrature using the
+existing five-standard-error plate screen. Compare the rough-wall
+normal-incidence means to the archived fully escaped AMPS samples as a
+reproducibility check. Report discrepancies from the published plots
+separately. The 3D-RAW oblique directions are prescribed sensitivity
+cases. No equilibrium, flight or material validation follows from these
+numerical checks.
+
+**23 December 2026, linked results.** Both experimental models are
+available in the single-species AMPS plate build. The [manual](MANUAL.md#experimental-oxygen-beams)
+lists the selectors, physical inputs and units, exact build steps,
+single-case examples, batch execution and plotting. The [runtime deck](../input/test/beam-oxygen.in)
+keeps all four selections in one file. No GOCE deck, reference,
+spacecraft material or flight coefficient was changed.
+
+The build used the source changes over `e3438d1`, GCC 9.4.0, Open MPI
+4.0.3, the oxygen version of `flat-plate-scattering.input` and the shared
+`input/species.input`. The laboratory executable SHA-256 was
+`678c19fef10a7a1336fa7d11fc238673a8e802ba3b43840927cd78b73c4d2c9e`.
+The [run plan](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/beams/plan.json)
+records the executable, mesh and deck digests, disjoint base seeds, angles
+and counts. The [runner](test/experimental_beams.py) used `--jobs 5` and
+four single-threaded MPI ranks per case. Individual `run.json` files
+record commands, elapsed seconds, return codes and native output hashes.
+Laboratory inputs remain under
+`/data/vtenishe/goce/processed/gas-surface-interaction`.
+
+All 12 runs finished with 1,045,056 outgoing atoms, zero absorbed and
+zero missing. The [comparison](tool/compare_experimental_beams.py)
+passed 238 of 238 numerical checks, including component momentum,
+translational power and the independent distribution tests. The
+largest smooth-control velocity component error divided by speed was
+`2.42e-16`. Regenerating the analysis gave byte-identical CSV, JSON and
+PNG outputs. The standalone silica command in the manual reproduced
+the million-shot event file and all three native summary files exactly.
+
+| Incidence from normal | FEP AMPS ± 1 MC SE | AMPS − published model | Alodine AMPS ± 1 MC SE | AMPS − published model |
+| ---: | ---: | ---: | ---: | ---: |
+| 0° | 0.80796 ± 0.00193 | +0.02308 | 0.83888 ± 0.00191 | +0.01310 |
+| 15° | 0.80380 ± 0.00208 | +0.02238 | 0.83589 ± 0.00202 | +0.01506 |
+| 30° | 0.77324 ± 0.00253 | +0.02154 | 0.80811 ± 0.00228 | +0.00621 |
+| 45° | 0.72071 ± 0.00290 | +0.01859 | 0.76676 ± 0.00265 | +0.00588 |
+| 60° | 0.64861 ± 0.00312 | +0.02397 | 0.69295 ± 0.00295 | +0.00315 |
+
+These dimensionless 3D-RAW energy accommodation estimates use 4,096
+atoms per row and material, 451.9 kJ/mol and 373.15 K. The differences
+refer to the digitized [Jorge et al. Figure 14](https://doi.org/10.1021/acs.jpcc.5c01627)
+**model** markers. The digitization bound is 0.000551, and the original
+sampling errors are unknown. AMPS gives higher values at all ten points.
+The cause remains unresolved. The oblique comparisons use one prescribed
+specimen azimuth. The exact authors' treatment of long-lived trajectories
+is unknown. AMPS followed every trajectory to physical escape without a
+collision-count re-emission rule.
+
+The diffuse–CLL run used one million 5 eV oxygen atoms on silica at
+60° and 675 K. The six component moments were within 0.81 standard
+errors of their analytical values. The full fraction with `Eout > Ein`
+was 0.200266 (binomial SE about 0.000400), 0.75 SE above the midpoint
+of the independent quadrature interval [0.19988156, 0.20005395].
+All events enter the statistics, including 1,652 outside the energy
+histogram. Peak-scaled RMS differences from the published diffuse–CLL
+curves were 0.0106, 0.0111, 0.0075 and 0.0222 for the normal, in-plane,
+transverse and energy panels. These are descriptive comparisons with
+[Appar and Poovathingal Figure 8](https://doi.org/10.1016/j.ast.2025.111550),
+which informed the choice of sampler.
+
+**Equilibrium extrapolation failed.** Applying the silica coefficients
+algebraically to incident equilibrium flux gives normal and total
+tangential energy ratios of 10.756 and 28.5325, respectively, where
+both should be one. A separate 200,000-draw C++ diagnostic with seed
+2016100400 gave 10.7625 ± 0.0260 and 28.544 ± 0.0781. Only this diagnostic
+extends the algebra beyond the beam. The runtime rejects a mismatched
+incident energy or angle. Both laws remain experimental. Independent
+material and GOCE flight validation are skipped.
+
+[3D-RAW figure](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/report/raw3d-accommodation.pdf)
+· [Diffuse–CLL figure](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/report/dcll-figure8.pdf)
+· [Beam table](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/report/beam-summary.csv)
+· [Numerical checks](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/report/numerical-checks.csv)
+· [Results and reference hashes](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/report/results.json).
+
+**Additional checks.** The 16 four-rank input checks passed, including
+valid selections, malformed settings, an inconsistent CLI angle,
+epoch-042 preflight and rejection of both experimental models by the
+flight executable. Reducing `raw-fep` to one microscopic collision and
+requesting 64 impacts produced the expected [unresolved-history error](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/limit/amps.log)
+with exit code 1 and no sample or force file. The existing oxygen
+`dria-45` plate case passed [59/59 checks](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/previous-dria/checks.csv)
+at 8,192 impacts using the same executable. The two new offline tests
+verify independent rank seed blocks, the full case matrix, specimen
+axes, gas mass and the per-particle energies implied by the deck.
+The complete [Python suite](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/python-tests-final.log)
+passed 97/97. The manual's two physics blocks matched the resolved MPI
+input, and all three Bash examples passed syntax checks.
+
+Reproduce the standalone C++ checks from the repository root. Both
+passed with undefined-behavior sanitization enabled. The
+[adapter test](test/test_surface_beam.cpp) uses prescribed draws,
+specimen rotation, a trapped-history limit and a separate equilibrium
+diagnostic. The [microscopic tests](test/test_raw3d.cpp) include the
+equilibrium, potential-step and projected-slope controls.
+
+```bash
+checks=$(mktemp -d)
+for test in test_surface_beam test_raw3d
+do
+  g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic \
+    -fsanitize=undefined -fno-sanitize-recover=all -Isrc/models/surface \
+    "srcOrbiter/test/$test.cpp" -o "$checks/$test" && "$checks/$test" || exit
+done
+/usr/bin/python3 -B -m unittest discover -s srcOrbiter/test -p 'test_*.py'
+```
+
+**23 December 2026, 00:45 CST.** Both original GOCE Table regressions
+passed on four ranks. The first attempt ended on SIGTERM during iteration
+463 of epoch 042. Its [partial log](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/flight/nightly-tree/run_test_GOCE-flight-epoch-042/epoch-042/amps.log)
+is retained. A fresh run directory used the same flight executable
+(SHA-256 `5ca2b8a6d07c1d02f831b2d425de0ba16a2e654fecc1329cc3d73d0550e7a0ef`)
+with `srcOrbiter/test/goce_nightly_integration.py` and `--cpus 4-7`.
+Epoch 042 reported `Cd = 3.341895` with statistical standard deviation
+`0.01254371`. Both its difference file and the one for the four
+wall/epoch selections were empty. These checks establish regression
+compatibility with the existing references.
+[Nightly results](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/flight-retry/nightly-results.json)
+· [Beam figures, tables, result metadata, run plan and input deck](../test_output/srcOrbiter/goce-experimental-walls-9Sw5nwct/beam-comparisons.zip).
