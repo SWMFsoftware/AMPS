@@ -197,10 +197,100 @@ public:
     return nodal;
   }
 
+  // The physical leaves whose b enters the interface totals at the corners
+  // of the given leaves: the closure total -> virtual centre -> parent ->
+  // eight leaves of the rows above. Ascending, without duplicates. Used by
+  // the owned field layout (bounded_owned_layout.h) to find ghost leaves.
+  std::vector<std::size_t> InterfaceDonorLeaves(const std::vector<std::size_t>& leaves) const {
+    std::vector<std::size_t> donors;
+    if(cornerSlot.empty()) return donors;
+    std::vector<char> seen(rows.size());
+    std::vector<std::size_t> pending;
+    for(auto leaf:leaves) for(unsigned c=0;c<8;++c)
+      if(const auto slot=cornerSlot[leaf][c])
+        pending.insert(pending.end(),nodeCentres[slot-1].begin(),nodeCentres[slot-1].end());
+    while(!pending.empty()) {
+      const auto id=pending.back();
+      pending.pop_back();
+      if(id<physical) {donors.push_back(id); continue;}
+      if(seen[id-physical]) continue;
+      seen[id-physical]=1;
+      pending.insert(pending.end(),rows[id-physical].donor.begin(),rows[id-physical].donor.end());
+    }
+    std::sort(donors.begin(),donors.end());
+    donors.erase(std::unique(donors.begin(),donors.end()),donors.end());
+    return donors;
+  }
+
   const Vec* InterfaceField(std::size_t leaf,unsigned corner) const {
     if(cornerSlot.empty()) return nullptr;
     const auto slot=cornerSlot[leaf][corner];
     return slot ? &total[slot-1] : nullptr;
   }
+
+  // ---- owned field layout (stage 3, bounded_owned_layout.h) ---------------
+  // The interface work that the corners of a set of leaves read: the node
+  // totals at their interface corners (total index = slot-1) and the closure
+  // of virtual-centre rows behind them. Both ascending. Ascending row index
+  // is a valid evaluation order: a row's virtual donors are always created,
+  // and so numbered, before the row itself (Coarse and Fine above).
+  struct Subset {std::vector<std::size_t> rows,totals;};
+  Subset InterfaceSubset(const std::vector<std::size_t>& leaves) const {
+    Subset subset;
+    if(cornerSlot.empty()) return subset;
+    std::vector<char> seenTotal(total.size()),seenRow(rows.size());
+    std::vector<std::size_t> pending;
+    for(auto leaf:leaves) for(unsigned c=0;c<8;++c)
+      if(const auto slot=cornerSlot[leaf][c]) if(!seenTotal[slot-1]) {
+        seenTotal[slot-1]=1;
+        pending.insert(pending.end(),nodeCentres[slot-1].begin(),nodeCentres[slot-1].end());
+      }
+    while(!pending.empty()) {
+      const auto id=pending.back();
+      pending.pop_back();
+      if(id<physical || seenRow[id-physical]) continue;
+      seenRow[id-physical]=1;
+      pending.insert(pending.end(),rows[id-physical].donor.begin(),rows[id-physical].donor.end());
+    }
+    for(std::size_t i=0;i<seenTotal.size();++i) if(seenTotal[i]) subset.totals.push_back(i);
+    for(std::size_t i=0;i<seenRow.size();++i) if(seenRow[i]) subset.rows.push_back(i);
+    return subset;
+  }
+
+  // The rows and totals of a subset, with the expressions and term orders
+  // of Prepare, into caller storage sized as this plan's (CentreCount and
+  // InterfaceCount). b is read at the physical donors of the subset only;
+  // virtual centres are read from centresOut. Entries outside the subset
+  // are not written.
+  void EvaluateInterface(const Subset& subset,const N::Values& b,const Vec& background,
+                         std::vector<Vec>& centresOut,std::vector<Vec>& totalOut) const {
+    const auto value=[&](std::size_t id,int d) {
+      return id<physical ? b[3*id+d] : centresOut[id-physical][d];
+    };
+    for(auto i:subset.rows) {
+      centresOut[i]={};
+      for(unsigned k=0;k<8;++k) for(int d=0;d<3;++d)
+        centresOut[i][d]+=rows[i].weight[k]*value(rows[i].donor[k],d);
+    }
+    for(auto i:subset.totals) {
+      totalOut[i]=background;
+      for(auto id:nodeCentres[i]) for(int d=0;d<3;++d) totalOut[i][d]+=value(id,d)/8.;
+    }
+  }
+  // The same into this plan's own storage (the owned prepare, step 3.4).
+  void PrepareInterface(const Subset& subset,const N::Values& b,const Vec& background) {
+    EvaluateInterface(subset,b,background,centres,total);
+  }
+  // Witness runs of the owned step: NaN in every virtual centre and total,
+  // so a read outside the subset evaluated next shows as NaN.
+  void PoisonInterface() {
+    const double nan=std::numeric_limits<double>::quiet_NaN();
+    std::fill(centres.begin(),centres.end(),Vec{nan,nan,nan});
+    std::fill(total.begin(),total.end(),Vec{nan,nan,nan});
+  }
+  std::size_t CentreCount() const {return centres.size();}
+  const Vec& Total(std::size_t index) const {return total[index];}
+  // The pinned masters, ascending (Prepare zeroes their perturbation).
+  const std::vector<std::size_t>& Pinned() const {return pinned;}
 };
 }

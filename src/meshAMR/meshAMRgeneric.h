@@ -12791,11 +12791,14 @@ if (TmpAllocationCounter==2437) {
     //compare the checksums of the domain decompositions
     int GlobalTotalBlocksTable[nTotalThreads];
     unsigned long CheckSumVector[nTotalThreads];
-    unsigned long GlobalCheckSumTable[nTotalThreads*nTotalThreads];
+    //The gathered table holds nTotalThreads^2 checksums (8*nTotalThreads^2 bytes, 8 MiB at 1024 MPI processes):
+    //it is kept on the heap, and only rank 0, the root of the gather and the only reader, allocates it. As a stack
+    //array it would exceed the default 8 MiB stack from 1024 processes.
+    std::vector<unsigned long> GlobalCheckSumTable((ThisThread==0) ? static_cast<std::size_t>(nTotalThreads)*nTotalThreads : 0);
 
     for (thread=0;thread<nTotalThreads;thread++) CheckSumVector[thread]=checksum[thread].checksum();
 
-    MPI_Gather(&CheckSumVector,nTotalThreads,MPI_UNSIGNED_LONG,GlobalCheckSumTable,nTotalThreads,MPI_UNSIGNED_LONG,0,MPI_GLOBAL_COMMUNICATOR);
+    MPI_Gather(&CheckSumVector,nTotalThreads,MPI_UNSIGNED_LONG,GlobalCheckSumTable.data(),nTotalThreads,MPI_UNSIGNED_LONG,0,MPI_GLOBAL_COMMUNICATOR);
 
     if (ThisThread==0) {
       if (msg!=NULL) {
@@ -14520,38 +14523,42 @@ if (TmpAllocationCounter==2437) {
         }
 
         //exchange ParallelBlockDataExchangeData.SendCenterNodePackingTable:
-        MPI_Request RecvInternalBlockRequestTable[2*nTotalThreads*nTotalThreads],SendInternalBlockRequestTable[2*nTotalThreads*nTotalThreads];
+        //At most two receives and two sends are posted per peer (the center and the corner node masks), so each
+        //request table needs 2*nTotalThreads entries. The tables are on the heap: the former stack arrays of
+        //2*nTotalThreads^2 requests each (32*nTotalThreads^2 bytes together) overflowed the default 8 MiB stack from
+        //512 MPI processes (SIGSEGV in CreateNewParallelDistributionLists).
+        std::vector<MPI_Request> RecvInternalBlockRequestTable(2*nTotalThreads),SendInternalBlockRequestTable(2*nTotalThreads);
         int RecvInternalBlockRequestTableLength=0,SendInternalBlockRequestTableLength=0;
 
         for (From=0;From<nTotalThreads;From++) if (ParallelBlockDataExchangeData.GlobalSendTable[ThisThread+From*nTotalThreads]>0) {
           ParallelBlockDataExchangeData.RecvCenterNodePackingTable[From]=new unsigned char [BlockCenterNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[ThisThread+From*nTotalThreads]];
           ParallelBlockDataExchangeData.RecvCornerNodePackingTable[From]=new unsigned char [BlockCornerNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[ThisThread+From*nTotalThreads]];
 
-          MPI_Irecv(ParallelBlockDataExchangeData.RecvCenterNodePackingTable[From],BlockCenterNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[ThisThread+From*nTotalThreads],MPI_UNSIGNED_CHAR,From,1,MPI_GLOBAL_COMMUNICATOR,RecvInternalBlockRequestTable+RecvInternalBlockRequestTableLength);
+          MPI_Irecv(ParallelBlockDataExchangeData.RecvCenterNodePackingTable[From],BlockCenterNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[ThisThread+From*nTotalThreads],MPI_UNSIGNED_CHAR,From,1,MPI_GLOBAL_COMMUNICATOR,RecvInternalBlockRequestTable.data()+RecvInternalBlockRequestTableLength);
           RecvInternalBlockRequestTableLength++;
 
-          MPI_Irecv(ParallelBlockDataExchangeData.RecvCornerNodePackingTable[From],BlockCornerNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[ThisThread+From*nTotalThreads],MPI_UNSIGNED_CHAR,From,2,MPI_GLOBAL_COMMUNICATOR,RecvInternalBlockRequestTable+RecvInternalBlockRequestTableLength);
+          MPI_Irecv(ParallelBlockDataExchangeData.RecvCornerNodePackingTable[From],BlockCornerNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[ThisThread+From*nTotalThreads],MPI_UNSIGNED_CHAR,From,2,MPI_GLOBAL_COMMUNICATOR,RecvInternalBlockRequestTable.data()+RecvInternalBlockRequestTableLength);
           RecvInternalBlockRequestTableLength++;
         }
 
         for (int To=0;To<nTotalThreads;To++) if (ParallelBlockDataExchangeData.GlobalSendTable[To+ThisThread*nTotalThreads]>0) {
-          MPI_Isend(ParallelBlockDataExchangeData.SendCenterNodePackingTable[To],BlockCenterNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[To+ThisThread*nTotalThreads],MPI_UNSIGNED_CHAR,To,1,MPI_GLOBAL_COMMUNICATOR,SendInternalBlockRequestTable+SendInternalBlockRequestTableLength);
+          MPI_Isend(ParallelBlockDataExchangeData.SendCenterNodePackingTable[To],BlockCenterNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[To+ThisThread*nTotalThreads],MPI_UNSIGNED_CHAR,To,1,MPI_GLOBAL_COMMUNICATOR,SendInternalBlockRequestTable.data()+SendInternalBlockRequestTableLength);
           SendInternalBlockRequestTableLength++;
 
-          MPI_Isend(ParallelBlockDataExchangeData.SendCornerNodePackingTable[To],BlockCornerNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[To+ThisThread*nTotalThreads],MPI_UNSIGNED_CHAR,To,2,MPI_GLOBAL_COMMUNICATOR,SendInternalBlockRequestTable+SendInternalBlockRequestTableLength);
+          MPI_Isend(ParallelBlockDataExchangeData.SendCornerNodePackingTable[To],BlockCornerNodeSendMaskLength*ParallelBlockDataExchangeData.GlobalSendTable[To+ThisThread*nTotalThreads],MPI_UNSIGNED_CHAR,To,2,MPI_GLOBAL_COMMUNICATOR,SendInternalBlockRequestTable.data()+SendInternalBlockRequestTableLength);
           SendInternalBlockRequestTableLength++;
         }
 
         if (RecvInternalBlockRequestTableLength!=0) {
           MPI_Status StatusTable[RecvInternalBlockRequestTableLength];
 
-          MPI_Waitall(RecvInternalBlockRequestTableLength,RecvInternalBlockRequestTable,StatusTable);
+          MPI_Waitall(RecvInternalBlockRequestTableLength,RecvInternalBlockRequestTable.data(),StatusTable);
         }
 
         if (SendInternalBlockRequestTableLength!=0) {
           MPI_Status StatusTable[SendInternalBlockRequestTableLength];
 
-          MPI_Waitall(SendInternalBlockRequestTableLength,SendInternalBlockRequestTable,StatusTable);
+          MPI_Waitall(SendInternalBlockRequestTableLength,SendInternalBlockRequestTable.data(),StatusTable);
         }
       }
     };

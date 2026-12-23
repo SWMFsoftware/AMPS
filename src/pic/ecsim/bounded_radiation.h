@@ -70,6 +70,36 @@ public:
     for(auto& work:result) work*=dtOverFourPi;
     return result;
   }
+
+  // The sums of Work over the listed nodes only (ascending), before the
+  // factor dt/4pi: the same term expression and, within each face, the
+  // same node and component order. field_sums = owner adds these partials
+  // over the ranks in rank order and then applies the factor.
+  std::array<long double,6> WorkPartial(const Values& e,const std::vector<std::size_t>& nodes) const {
+    std::array<long double,6> result{};
+    for(int face=0;face<6;++face)
+      for(auto n:nodes)
+        for(int d=0;d<3;++d) if(d!=face/2) {
+          const long double tangent=e[3*n+d];
+          result[face]+=faceMass[face][n]*tangent*tangent;
+        }
+    return result;
+  }
+
+  // For the rounding bound of the owner-sum self-tests: the sum of |term| of
+  // Work over all nodes before the factor dt/4pi, and the number of terms
+  // on each face.
+  std::array<long double,6> WorkAbsolute(const Values& e) const {
+    std::array<long double,6> result{};
+    for(int face=0;face<6;++face)
+      for(std::size_t n=0;n<faceMass[face].size();++n)
+        for(int d=0;d<3;++d) if(d!=face/2) {
+          const long double tangent=e[3*n+d];
+          result[face]+=std::abs(faceMass[face][n]*tangent*tangent);
+        }
+    return result;
+  }
+  std::size_t TermsPerFace() const {return 2*faceMass[0].size();}
 };
 
 }

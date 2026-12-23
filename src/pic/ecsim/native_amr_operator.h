@@ -85,6 +85,9 @@ class ElectricRows {
   Exchange assemblyOut{nTotalThreads},assemblyIn{nTotalThreads};
   Exchange haloOut{nTotalThreads},haloIn{nTotalThreads};
   std::vector<int> masters,rowPointers,columns,haloSend,haloReceive;
+  // Owner rank of every master (the rule below), kept for the owned field
+  // layout of field_sums = owner (bounded_owned_layout.h). Read only.
+  std::vector<int> masterOwner;
   std::vector<double> sqrtVolume;
   std::vector<std::size_t> localTargets,remoteTargets;
   std::vector<std::vector<Contribution>> leafResponse;
@@ -142,6 +145,7 @@ public:
     for(std::size_t l=0;l<owners.size();++l)
       for(const auto& corner:op.CornerTrace(l)) for(const auto& [i,p]:corner)
         if(p!=0. && owner[i]<0) owner[i]=owners[l];
+    masterOwner=owner;
     for(int i=0;i<count;++i) {
       Require(owner[i]>=0 && owner[i]<nTotalThreads,"ECSIM_NATIVE_AMR_MISSING_OWNER");
       if(free[i] && owner[i]==ThisThread) {
@@ -451,6 +455,14 @@ public:
   }
 
   int Actions() const {return actions;}
+  // The owner of each master: the owner of the first leaf, in catalogue
+  // order, whose corner trace includes the master with a nonzero weight.
+  const std::vector<int>& MasterOwners() const {return masterOwner;}
+  // This rank's free owned masters (its rows), ascending.
+  const std::vector<int>& OwnedRows() const {return masters;}
+  // sqrt(master volume), per master: the scaling of Restrict and
+  // ExpandOwned (the owned midpoint of field_partition = owned). Read only.
+  const std::vector<double>& SqrtVolume() const {return sqrtVolume;}
   std::size_t Blocks() const {return columns.size();}
   std::size_t Rows() const {return 3*masters.size();}
 };

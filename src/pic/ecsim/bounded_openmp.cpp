@@ -39,8 +39,8 @@ AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& selecti
      (shape && shape->value!="ordered-map" && shape->value!="compact") ||
      (curl && curl->value!="ordered-map" && curl->value!="packed") ||
      (order && order->value!="exchange" && order->value!="sorted") ||
-     (partition && partition->value!="replicated" && partition->value!="distributed") ||
-     (sums && sums->value!="allreduce" && sums->value!="ordered"))
+     (partition && partition->value!="replicated" && partition->value!="distributed" && partition->value!="owned") ||
+     (sums && sums->value!="allreduce" && sums->value!="ordered" && sums->value!="owner"))
     return In::ErrorAt(block.begin,"unsupported bounded_openmp: ecsim settings");
   Settings parsed{mode->value=="hybrid" ? Mode::Hybrid : Mode::Reference,
       field->value=="threaded",deposit->value=="cells",mover->value=="cells",
@@ -59,10 +59,41 @@ AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& selecti
       return In::ErrorAt(fieldThreads->where,"field_threads requires a positive decimal integer",fieldThreads->text);
   }
   parsed.sortedParticles=order && order->value=="sorted";
-  parsed.distributedField=partition && partition->value=="distributed";
-  parsed.orderedSums=sums && sums->value=="ordered";
+  // field_partition = owned keeps the distributed partition objects (the
+  // reference path and the parts of the step not yet owned).
+  parsed.ownedField=partition && partition->value=="owned";
+  parsed.distributedField=partition && (partition->value=="distributed" || parsed.ownedField);
+  // field_sums = owner keeps the ordered vector sums and adds owner-blocked
+  // scalar sums (Settings::ownerSums).
+  parsed.ownerSums=sums && sums->value=="owner";
+  parsed.orderedSums=sums && (sums->value=="ordered" || parsed.ownerSums);
   if(parsed.orderedSums && !parsed.distributedField)
-    return In::ErrorAt(sums->where,"field_sums = ordered requires field_partition = distributed",sums->text);
+    return In::ErrorAt(sums->where,"field_sums = ordered or owner requires field_partition = distributed or owned",
+                       sums->text);
+  if(parsed.ownedField && !parsed.ownerSums)
+    return In::ErrorAt(partition->where,"field_partition = owned requires field_sums = owner",partition->text);
+  if(parsed.ownedField) {
+    // Stage 3 (design section 9): field_partition = owned admits only the
+    // configuration that is tested. Each refusal names its key; a key that
+    // may be absent is refused only when present with another value.
+    const auto require=[&](const In::Assignment* key,bool ok,const char* message) -> In::Status {
+      if(ok) return {};
+      return key ? In::ErrorAt(key->where,message,key->text) : In::ErrorAt(partition->where,message,partition->text);
+    };
+    const In::Status checks[]{
+      require(mode,mode->value=="reference","field_partition = owned requires mode = reference"),
+      require(field,field->value=="serial","field_partition = owned requires operator = serial"),
+      require(deposit,deposit->value=="serial","field_partition = owned requires deposit = serial"),
+      require(gather,!gather || gather->value=="serial","field_partition = owned requires gather absent or serial"),
+      require(assembly,!assembly || assembly->value=="serial",
+               "field_partition = owned requires assembly absent or serial"),
+      require(mover,mover->value=="blocks","field_partition = owned requires mover = blocks"),
+      require(chunks,!chunks || chunks->value=="serial",
+               "field_partition = owned requires krylov_vectors absent or serial"),
+      require(shape,shape && shape->value=="compact","field_partition = owned requires shape = compact"),
+      require(curl,curl && curl->value=="packed","field_partition = owned requires curl = packed")};
+    for(const auto& check:checks) if(!check.ok()) return check;
+  }
   selection=parsed;
   return {};
 }
@@ -75,16 +106,20 @@ void BroadcastSettings(Settings& selection) {
       selection.threadedOperator,selection.cellDeposit,selection.cellMover,
       selection.fixedChunks,selection.compactShape,selection.packedCurl,
       selection.gatherSamples,selection.threadedAssembly,selection.sortedParticles,
-      selection.fieldThreads,selection.distributedField,selection.orderedSums};
+      // field_partition: 0 replicated, 1 distributed, 2 owned.
+      selection.fieldThreads,selection.ownedField ? 2 : int(selection.distributedField),
+      // field_sums: 0 allreduce, 1 ordered, 2 owner.
+      selection.ownerSums ? 2 : int(selection.orderedSums)};
   MPI_Bcast(wire,14,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   if(wire[0]<0 || wire[0]>static_cast<int>(Mode::Hybrid) ||
      wire[1]<0 || wire[1]>static_cast<int>(Diagnostics::Witness) ||
      std::any_of(wire+2,wire+11,[](int flag){return flag!=0 && flag!=1;}) || wire[11]<0 ||
-     (wire[12]!=0 && wire[12]!=1) || (wire[13]!=0 && wire[13]!=1) || (wire[13] && !wire[12]))
+     wire[12]<0 || wire[12]>2 || wire[13]<0 || wire[13]>2 || (wire[13] && !wire[12]) ||
+     (wire[12]==2 && wire[13]!=2))
     exit(__LINE__,__FILE__,"ECSIM_BOUNDED_OPENMP_INVALID_SELECTION");
   selection={static_cast<Mode>(wire[0]),bool(wire[2]),bool(wire[3]),bool(wire[4]),
       static_cast<Diagnostics>(wire[1]),bool(wire[5]),bool(wire[6]),bool(wire[7]),
-      bool(wire[8]),bool(wire[9]),wire[11],bool(wire[10]),bool(wire[12]),bool(wire[13])};
+      bool(wire[8]),bool(wire[9]),wire[11],bool(wire[10]),wire[12]!=0,wire[13]!=0,wire[13]==2,wire[12]==2};
 }
 
 void Configure(const Settings& selection) {
@@ -150,8 +185,8 @@ void Configure(const Settings& selection) {
               selection.cellDeposit ? "cells" : "serial",selection.compactShape ? "compact" : "ordered-map",
               selection.packedCurl ? "packed" : "ordered-map",selection.gatherSamples ? "samples" : "serial",
               selection.threadedAssembly ? "threaded" : "serial",settings.fieldThreads,
-              selection.distributedField ? "distributed" : "replicated",
-              selection.orderedSums ? "ordered" : "allreduce",length,library);
+              selection.ownedField ? "owned" : selection.distributedField ? "distributed" : "replicated",
+              selection.ownerSums ? "owner" : selection.orderedSums ? "ordered" : "allreduce",length,library);
 }
 
 }

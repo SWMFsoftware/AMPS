@@ -3231,6 +3231,73 @@ initiating thread. Shape scratch is rank-local and has a single writer.
 The fixed-layout check covers topology, owner and timestep changes before
 a cached plan is used.
 
+**Particle interpolation.** If $P$ maps independent electric masters to
+the eight corners of a leaf and $S_p$ contains trilinear CIC weights at the
+marker position, the marker gather is $H_p=S_pP$. The compact plan stores
+the sorted master keys and a corner-to-slot list for each leaf. At each
+evaluation it recomputes all eight values of $S_p$. It accumulates
+$\sum_c(S_p)_cP_{ci}$ in the same corner and trace order as the map. It
+visits the resulting master slots in their original sorted order. The
+plan sizes its scratch from the maximum support in the actual geometry.
+Hanging corners can share a master slot. Wall keys and zero-weight terms
+are included.
+
+The old-position drift moments add $m_pW_pH_{pi}$ and
+$m_pW_pH_{pi}\mathbf v_p$ to the same masters as before. Each marker's
+represented weight $W_p$ includes its individual weight correction.
+MPI sums the four raw moments before velocity division and smoothing.
+The later midpoint force gather uses the same shape and adds the prescribed
+electric lift after gathering the perturbation. Shapes are evaluated again
+at the positions supplied to each pass. Current and response deposition
+retain their original eight-corner gathers, particle rotation and 36
+unordered corner pairs.
+
+**Curl and transpose.** Each stored leaf row contains the already folded
+coefficients of $L=CP$, where $C$ is the corner-to-centre curl. Packing
+copies those coefficients and scalar master indices to contiguous arrays,
+with one offset per row plus the end offset. It preserves leaf, component
+and index order. If $V_B$ contains the physical leaf volumes, forward
+traversal applies $Le$ and transpose traversal adds
+$(L_{ri}V_{B,r})b_r$ to master $i$ in the original order and precision.
+The midpoint Faraday and Ampère terms thus use the same pair in the
+identity $b^TV_BLe=e^TL^TV_Bb$.
+
+In Gaussian NORM with $s=\Delta t/2$, the free midpoint electric equation
+is $(D+s^2L^TV_BL+4\pi sK)e_{1/2}=D e^n+sL^TV_Bb^n-4\pi s j_0$.
+$D$ is the electric volume and $K$ the particle response built from the
+same force gather and transpose scatter. Composite uses the packed curl
+within its factored action when selected. It still sums only the local
+particle response across ranks. Native continues to assemble and solve
+its distributed block rows, including the same halo and dot reductions.
+It uses the packed curl for the RHS, factored residual evaluation and
+Faraday update. Neither storage option changes the number of unknowns,
+the wall lift, the scaled residual target, particle absorption or the
+physical old and new magnetic time levels.
+
+**Verification and profiling.** The `BOUNDED_OPENMP` receipt includes
+the effective storage choices. In `diagnostics = witness`, each selected
+shape and curl traversal is compared bitwise with the original on that
+same state. The fixture also records particle counts and ordered
+phase-space digests, the physical field slots and charge store. Set
+`particle_order = sorted` in both arms when comparing complete histories
+bit for bit. This selects the existing AMPS exchange sorter and incurs its
+normal cost. With the default `particle_order = exchange`, incoming MPI
+messages can change list order and the last bits of later deposits.
+`diagnostics = trace` measures the inclusive cost of preparation, moment
+scatter, drift completion, curl, particle deposition, MPI source sum,
+native assembly, the native initial multiplication, GMRES and
+post-solve work. Nested clocks such as curl within the factored action
+share elapsed time. Compare phase totals on the same rank.
+`diagnostics = summary` disables the extra comparisons and phase clocks
+for elapsed-time measurements. Requalify bitwise claims after a change of
+compiler, instruction target, contraction policy or collective ordering.
+Open MPI with Mellanox hcoll does not fix the collective ordering: its
+reduced values change in the last bits with the process memory layout,
+so two launches of one executable can differ. Launch both arms with
+`--mca coll ^hcoll` (or `OMPI_MCA_coll=^hcoll`) for a bitwise comparison.
+
+[Implementation and verification proposal](BOUNDED_ECSIM_FIELD_OPTIMIZATION_PROPOSAL.md)
+
 #### Partitioned field operators
 
 Without `field_partition`, every MPI rank applies the packed curl $L$,
@@ -3252,7 +3319,8 @@ $[\lfloor Nr/P\rfloor,\lfloor N(r+1)/P\rfloor)$. One `MPI_Allgatherv`
 per call rebuilds the full vector on every rank. The option also
 distributes the comoving drift filter and reuses the midpoint curl and
 response (below). The remaining vector
-algebra of the step still reads full vectors.
+algebra of the step still reads full vectors; `field_partition = owned`
+(see [Owned field step](#owned-field-step)) removes it.
 
 At setup each rank stores only the terms of its own transpose and
 projection outputs. Each list keeps the original summation order. A
@@ -3336,72 +3404,236 @@ outside $T_r$ (`ECSIM_BOUNDED_ORDERED_SUM_SUPPORT`). Without
 after the solve. `field_gather` counts every gather, including those of
 the drift charts and of `field_sums = ordered`.
 
-**Particle interpolation.** If $P$ maps independent electric masters to
-the eight corners of a leaf and $S_p$ contains trilinear CIC weights at the
-marker position, the marker gather is $H_p=S_pP$. The compact plan stores
-the sorted master keys and a corner-to-slot list for each leaf. At each
-evaluation it recomputes all eight values of $S_p$. It accumulates
-$\sum_c(S_p)_cP_{ci}$ in the same corner and trace order as the map. It
-visits the resulting master slots in their original sorted order. The
-plan sizes its scratch from the maximum support in the actual geometry.
-Hanging corners can share a master slot. Wall keys and zero-weight terms
-are included.
+**Owner scalar sums (`field_sums = owner`).** `owner` does everything
+`ordered` does and also replaces the six scalar sums of the field step by
+owner-blocked sums: the norms of the scaled right-hand side and of the
+final residual, the field work $\Delta t\,e_m\cdot j_m$, the residual
+work, the field-energy change and the six outgoing face works. Each rank
+adds, in long double and in ascending index, the terms of the entries it
+owns: free rows by row owner, electric masters by the `ElectricRows`
+owner, leaves by leaf owner. An `MPI_Allgather` of the raw partials then
+lets every rank add them in rank order, so all ranks hold the same bits.
+The terms are formed by the same expressions as in the sequential sums,
+and each total is rounded to double exactly where the sequential sum is
+(the two norms, the two works); the energy change and the face works stay
+in long double. Reruns are bitwise identical. Against `ordered`, the
+scalars differ at rounding level. Because the right-hand-side norm sets
+the GMRES stopping target, a solve can rarely end one column earlier or
+later.
 
-The old-position drift moments add $m_pW_pH_{pi}$ and
-$m_pW_pH_{pi}\mathbf v_p$ to the same masters as before. Each marker's
-represented weight $W_p$ includes its individual weight correction.
-MPI sums the four raw moments before velocity division and smoothing.
-The later midpoint force gather uses the same shape and adds the prescribed
-electric lift after gathering the perturbation. Shapes are evaluated again
-at the positions supplied to each pass. Current and response deposition
-retain their original eight-corner gathers, particle rotation and 36
-unordered corner pairs.
+`owner` also builds the owned field layout used by the owned step: the
+owned leaves, masters and free rows, the masters touched by owned leaves,
+the ghost masters and leaves, and the routes of the master fold, the
+midpoint and curl halos, the raw-ratio exchange and the two drift-chart
+exchanges. Startup checks it:
+- **routes:** integer folds equal `MPI_Allreduce`; every route delivers
+  the sender's global index; every index an owned curl or transpose term
+  reads, zero weights included, is held (`ECSIM_OWNED_LAYOUT_COVERAGE`);
+- **signed zeros:** the midpoint halo and the fold give the same bits as
+  `ExpandOwned` with `MPI_Allreduce` and as the ordered sum;
+- **scalar sums:** each owner sum agrees with the code's sequential sum on
+  synthetic sign-mixed data within the rounding bound
+  $2(n-1)u_{ld}\sum|t_i| + 2u_{ld}(|S|+|D|)$, plus $u_d(|S|+|D|)$ where
+  rounded ($u_{ld}=2^{-64}$, $u_d=2^{-53}$); and each partial is unchanged
+  when every non-owned entry is NaN, so it reads owned entries only.
 
-**Curl and transpose.** Each stored leaf row contains the already folded
-coefficients of $L=CP$, where $C$ is the corner-to-centre curl. Packing
-copies those coefficients and scalar master indices to contiguous arrays,
-with one offset per row plus the end offset. It preserves leaf, component
-and index order. If $V_B$ contains the physical leaf volumes, forward
-traversal applies $Le$ and transpose traversal adds
-$(L_{ri}V_{B,r})b_r$ to master $i$ in the original order and precision.
-The midpoint Faraday and Ampère terms thus use the same pair in the
-identity $b^TV_BLe=e^TL^TV_Bb$.
+Startup prints `ECSIM_BOUNDED_OWNED_LAYOUT_V1` (set sizes, maximum and
+mean over ranks, `selftest=exact`), `ECSIM_BOUNDED_OWNED_ROUTE_V1` per
+route (links, items and bytes) and `ECSIM_BOUNDED_OWNER_SUMS_V1`. With
+`diagnostics = trace` each exchange is also timed on synthetic data over
+the real routes (`ECSIM_BOUNDED_OWNED_BENCH_V1`, 20 calls, minimum, mean
+and maximum over ranks). With `field_partition = distributed` and
+`diagnostics = witness`, every step also runs the exchanges in shadow on
+the real data (the `j0`, `Kmid` and moment
+folds, the `mid` and `curlMid` halos, the raw ratio and both charts),
+compares them bit for bit with the vectors the step uses, checks the
+scalar sums against the sequential sums within the bound, and prints
+`ECSIM_BOUNDED_OWNED_SHADOW_V1`. Failures stop with an `ECSIM_OWNED_*` or
+`ECSIM_OWNER_SUM_*` message. The extra phases `scalar_sum`,
+`owned_setup` and `owned_shadow` time the new work, and `drift_begin` and
+`source_clear` time two parts of the prepare that were unlabelled.
+Requires `field_partition = distributed` or `owned`.
 
-In Gaussian NORM with $s=\Delta t/2$, the free midpoint electric equation
-is $(D+s^2L^TV_BL+4\pi sK)e_{1/2}=D e^n+sL^TV_Bb^n-4\pi s j_0$.
-$D$ is the electric volume and $K$ the particle response built from the
-same force gather and transpose scatter. Composite uses the packed curl
-within its factored action when selected. It still sums only the local
-particle response across ranks. Native continues to assemble and solve
-its distributed block rows, including the same halo and dot reductions.
-It uses the packed curl for the RHS, factored residual evaluation and
-Faraday update. Neither storage option changes the number of unknowns,
-the wall lift, the scaled residual target, particle absorption or the
-physical old and new magnetic time levels.
+#### Owned field step
 
-**Verification and profiling.** The `BOUNDED_OPENMP` receipt includes
-the effective storage choices. In `diagnostics = witness`, each selected
-shape and curl traversal is compared bitwise with the original on that
-same state. The fixture also records particle counts and ordered
-phase-space digests, the physical field slots and charge store. Set
-`particle_order = sorted` in both arms when comparing complete histories
-bit for bit. This selects the existing AMPS exchange sorter and incurs its
-normal cost. With the default `particle_order = exchange`, incoming MPI
-messages can change list order and the last bits of later deposits.
-`diagnostics = trace` measures the inclusive cost of preparation, moment
-scatter, drift completion, curl, particle deposition, MPI source sum,
-native assembly, the native initial multiplication, GMRES and
-post-solve work. Nested clocks such as curl within the factored action
-share elapsed time. Compare phase totals on the same rank.
-`diagnostics = summary` disables the extra comparisons and phase clocks
-for elapsed-time measurements. Requalify bitwise claims after a change of
-compiler, instruction target, contraction policy or collective ordering.
-Open MPI with Mellanox hcoll does not fix the collective ordering: its
-reduced values change in the last bits with the process memory layout,
-so two launches of one executable can differ. Launch both arms with
-`--mca coll ^hcoll` (or `OMPI_MCA_coll=^hcoll`) for a bitwise comparison.
+With `field_sums = owner`, `field_partition = owned` runs the whole field
+step on owned entries:
 
-[Implementation and verification proposal](BOUNDED_ECSIM_FIELD_OPTIMIZATION_PROPOSAL.md)
+```text
+  curl = packed
+  operator = serial
+  field_partition = owned
+  field_sums = owner
+```
+
+`distributed` still keeps every field vector at full length on every rank.
+It splits the operators but gathers their outputs, and the vector algebra
+around the solve reads the whole mesh. `owned` stores and updates on rank
+$r$ only the entries it owns and the ghosts its own work reads. The
+owners are unchanged: leaves by the AMPS block owner, electric masters
+and free rows by the native row owner. Let:
+- $L_r$, $M_r$ and $F_r$ be the leaves, masters and free rows the rank
+  owns;
+- $T_r$ be the masters in the corner traces of $L_r$, and
+  $G_r=T_r\setminus M_r$ the ghost masters;
+- $H_r$ be the other leaves whose $b$ the rank's transpose and nodal
+  outputs read.
+
+One step then runs as follows.
+
+1. **Prepare.** $j_0$ is cleared on $T_r$, and the deposit adds into it.
+   The fold sends the $G_r$ entries to their owners, which add them in
+   ascending source rank, the order of `field_sums = ordered`; the summed
+   $j_0$ lives on $M_r$. Nodal $\mathbf B$ is formed on $T_r$ from $b$ on
+   $L_r\cup H_r$. The interface closure is formed only for the interface
+   rows that the rank's leaves touch.
+2. **Drift.** The comoving moments are cleared and accumulated on $T_r$,
+   then folded. The validity check and the raw ratio are formed on $M_r$,
+   and the raw ratio goes to the ranks whose drift boxes read it. Each
+   rank filters its coarse halo box, receives the coarse nodes its fine
+   filter reads, filters its fine halo box and receives the chart nodes
+   behind its outputs. Only own-box chart nodes are sent, because a box
+   filter leaves its halo margin invalid. The drift and the motional
+   field are written on $T_r$.
+3. **Right-hand side.** $f$ is formed on $M_r$ and $f/\sqrt V$ on $F_r$.
+   Its norm, which sets the GMRES target, is an owner sum.
+4. **Solve.** The native solve is unchanged: its block rows were already
+   distributed by row owner. It returns the midpoint on $F_r$.
+5. **Midpoint, curl and response.** $e_m$ is formed on $M_r$ by the
+   expression of `ExpandOwned` and sent to the ghosts $G_r$. The curl
+   rows of $L_r$ are applied and sent to $H_r$. The response $Ke_m$ of
+   the rank's markers is scattered into $T_r$ and folded onto $M_r$.
+6. **Residual and update.**
+   - The applied operator and the residual are formed on $M_r$. The
+     residual norm is an owner sum and is checked against the certificate
+     as before.
+   - $e^{n+1}$ is written on $T_r$, $b^{n+1}$ on $L_r\cup H_r$ and
+     $j_{mid}$ on $M_r$.
+   - The field and residual works, the energy change and the face works
+     are owner sums, from one `MPI_Allgather` of nine partials. The field
+     maxima use `MPI_MAX`.
+
+No operation in this path touches a full-length vector. Each step makes:
+- three folds (source, moments, response);
+- two master halos (midpoint, raw ratio) and one leaf halo (curl);
+- two chart exchanges and one validity flag;
+- three scalar-sum gathers and one `MPI_MAX`.
+
+Each value is formed from the same terms in the same order as in
+`distributed`. The results are therefore bitwise identical to
+`field_partition = distributed` with `field_sums = owner` on the same
+rank count. They agree with `field_sums = ordered` to rounding level.
+
+**Requirements.** The owned step implements the production lunar wind
+configuration only. The parser refuses `field_partition = owned` unless
+all of these hold:
+- `field_sums = owner`;
+- `mode = reference`, `operator = serial`, `deposit = serial` and
+  `mover = blocks`;
+- `shape = compact` and `curl = packed`;
+- `gather`, `assembly` and `krylov_vectors` absent or `serial`.
+
+Setup refuses it unless all of these hold:
+- `method = native-constrained-amr`, with `current = bounded-relative`
+  and `compare_reference` off;
+- `reconstruction = level-local` and `boundary = prescribed` in
+  `bounded_magnetic`;
+- `field_boundary = characteristic` and `refined_width_km > 0`, the mixed
+  2:1 drift chart;
+- `gmres_diagnostics` off;
+- at least two MPI ranks;
+- a build that does not define `AMPS_B1_PRESCRIBED_PULSE`.
+
+Each refusal names the missing setting (`field_partition = owned requires
+...`). The solver options `gmres_implementation = amps`,
+`native_preconditioner = none` and `initial_guess = zero_perturbation`
+are admitted. Each was checked bitwise against `distributed`.
+
+**Diagnostics.** Startup prints two receipts:
+- `ECSIM_BOUNDED_OWNED_OPERATORS_V1`: owned term counts, interface rows,
+  held leaves and bytes, as maximum and mean over ranks;
+- `ECSIM_BOUNDED_OWNED_STEP_V1 step=3.4 drift=owned nodal_b=owned
+  deposit_sum=owned field=owned operators=owned witness=off`.
+
+Setup also builds the `distributed` partitions and an ordered sum, which
+the self-tests and the witness use, so their receipts appear as well.
+
+`diagnostics = trace` times the halos, the chart exchanges and the
+validity flag as `owned_exchange`, the folds as `drift_sum`, `source_sum`
+and `response_sum`, and the scalar sums as `scalar_sum`. The compute
+phases contain no communication: `magnetic_projection`, `source_clear`,
+`drift_begin`, `drift_smooth`, `rhs`, `midpoint_sum`, `curl`, `response`,
+`physical_residual`, `residual_norm` and `field_update`.
+
+In `diagnostics = witness`, every step also gathers $e$ and $b$ from their
+owners. It recomputes each stage on that state with the full-vector
+operators of `distributed` and compares the owned result bit for bit, in
+27 checks per step:
+- nodal $\mathbf B$ and the interface;
+- the folded source and the drift;
+- the right-hand side and the midpoint;
+- the curl and the response;
+- the applied operator and the residual;
+- the update with its partial sums;
+- the maxima.
+
+Before each stage the witness fills every entry outside the held sets with
+NaN, so that any read outside them shows. Before each consumer it checks
+every ghost against its owner's value. A difference stops the run with
+`ECSIM_OWNED_OPERATOR_MISMATCH` or `ECSIM_OWNED_DRIFT_MISMATCH`. Each step
+prints `ECSIM_BOUNDED_OWNED_SHADOW_V1 step=k shadow_checks=27k ...`. The
+witness keeps full-length copies, about 0.2 GiB more per rank at 128
+ranks, and reports its time as `owned_shadow`. It is for verification
+only.
+
+**Performance.** These were measured on the full lunar mesh (491,520
+leaves) with the 50-step test deck and 128 ranks per node. That deck uses
+the block-Jacobi preconditioner, `initial_guess = previous_field` and 60
+GMRES columns per call. The table gives seconds per step over steps 5–49,
+good to about ±0.023 s; the 2- and 3-node values are the mean of three
+runs:
+
+| Nodes | EPYC 7763 `owned` | EPYC 7763 `distributed` + `ordered` | EPYC 9554 `owned` | EPYC 9554 `distributed` + `ordered` |
+|---|---|---|---|---|
+| 1 | 1.136 | 1.864 | 0.727 | 1.068 |
+| 2 | 0.674 | 1.447 | 0.470 | 0.780 |
+| 3 | 0.614 | 1.341 | 0.379 | 0.742 |
+| 4 | 0.591 | 1.295 | 0.318 | 0.682 |
+| 6 | 0.591 | 1.432 | 0.250 | 0.636 |
+| 8 | 0.591 | 1.568 | 0.250 | 0.614 |
+
+`owned` is 1.5–2.7 times faster than `distributed` with ordered sums.
+`distributed` with `field_sums = owner` runs at about the speed of ordered
+sums, so the gain comes from the owned step.
+
+Steps 5–49 of a 50-step run are not a steady state, so the rates above
+flatten at 4–8 nodes largely for reasons that are not scaling. The slow
+steps follow the wall clock, not the step count, and the GMRES solve
+takes the same 83 columns in each of them:
+- All ranks pause for 1–5 s every 30 s, counted from the start of the job
+  or of the MPI launch: 88 of the 91 slow episodes, with 93 % of the
+  excess solve time. The cluster's Slurm accounting poll has this period
+  (`JobAcctGatherFrequency = 30` with `UsePss`). That the poll is the
+  cause is inferred from the timing and has not been tested.
+- On EPYC 9554 at 8 nodes, the solve takes 0.08 s per step until about
+  19 s after launch, 0.2–0.9 s until about 30 s, and 0.08 s again in the
+  two runs that last longer. The cause is unknown. Before the slow window
+  the rate is 0.167 s/step, 4.4 times faster than one node.
+
+Rates of long runs have not been measured. Inside the solve:
+- The rank with the most field rows has 4.24 times the mean at every rank
+  count, because AMPS balances ranks by particles. The other ranks wait
+  for it at every reduction.
+- The SHARE GMRES (modified Gram–Schmidt) makes about 2,200 reductions per
+  step, each 13–17 µs at 8 nodes: about 0.03 s of the 0.08 s solve on
+  EPYC 9554. The AMPS backend (`gmres_implementation = amps`,
+  `cgs2_block4`, about 250 reductions per solve) does more arithmetic
+  instead: its solve is 3–7 % shorter at 8 nodes and 24–37 % longer at
+  one node.
+
+Memory is unchanged by the owned step: about 3.1–3.5 GiB per rank on the
+full lunar mesh (3.5 GiB at 128 ranks, 3.2 GiB at 1,024), because the
+geometry and the particle structures are still replicated.
 
 ## ECSIM preconditioner manual
 

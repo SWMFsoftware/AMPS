@@ -42,7 +42,25 @@ struct Settings {
   // and comoving-moment sums are reduced in a fixed order by the owners of
   // contiguous master ranges (BoundedFieldStorage::OrderedSum) instead of
   // MPI_Allreduce. Reproducible, but not bitwise equal to the Allreduce.
+  // Also true for field_sums = owner, which keeps these vector sums.
   bool orderedSums=false;
+  // field_sums = owner (stage 3; requires distributedField, implies
+  // orderedSums): the scalar sums of the advance (the RHS scale, the
+  // residual norm, the field and residual work, the field-energy change and
+  // the six radiation face works) become owner-blocked sums. Each rank adds
+  // its owned entries in ascending index in long double, with the code's
+  // own term expression; one MPI_Allgather of the partials follows, and
+  // every rank adds them in rank order (bounded_owned_layout.h). A fixed,
+  // reproducible order that differs from the sequential sum by rounding.
+  bool ownerSums=false;
+  // field_partition = owned (stage 3; requires field_sums = owner and sets
+  // distributedField as well): each rank computes the field work of the
+  // entries it owns and exchanges halos point to point
+  // (bounded_owned_layout.h). Bitwise equal to field_partition =
+  // distributed with field_sums = owner on the same rank count. Step 3.2
+  // (development): only the comoving drift takes the owned path; the rest of
+  // the step keeps the distributed path.
+  bool ownedField=false;
 };
 
 // Parse the optional runtime block on rank zero. The application owns the
@@ -118,14 +136,25 @@ enum class Phase : std::size_t {
   // (moment Allreduce; ratio, smoothing and motional field). rhs, the
   // residual norm and field_update time the full-vector work of advance
   // around the solve. field_gather also counts the drift-chart gathers.
-  DriftSum, DriftSmooth, RightHandSide, ResidualNorm, FieldUpdate, Count
+  DriftSum, DriftSmooth, RightHandSide, ResidualNorm, FieldUpdate,
+  // Stage-3 attribution. drift_begin is the full-length moment clear inside
+  // drift; source_clear the full-length source clear inside prepare (both
+  // were unlabelled in stage 2). scalar_sum times the owner-sum Allgathers
+  // (field_sums = owner); owned_setup the owned layout and its self-tests;
+  // owned_shadow the witness-mode route and fold checks. owned_exchange
+  // (field_partition = owned) the point-to-point halos P1, P3 and P5 and
+  // the drift validity flag; in that path the compute phases contain no
+  // communication, and the folds (P2) are timed by drift_sum, source_sum
+  // and response_sum.
+  DriftBegin, SourceClear, ScalarSum, OwnedSetup, OwnedShadow, OwnedExchange, Count
 };
 inline constexpr std::array<const char*,static_cast<std::size_t>(Phase::Count)> phaseNames{
     "prepare","drift","advance","krylov","action","dot","response_sum","publish",
     "move","charge_complete","setup","storage_setup","moment","drift_finish","magnetic_projection",
     "particle_deposit","source_sum","assembly","native_initial_action","midpoint_sum","physical_residual",
     "curl","curl_transpose","response","mover_fields","field_gather",
-    "drift_sum","drift_smooth","rhs","residual_norm","field_update"};
+    "drift_sum","drift_smooth","rhs","residual_norm","field_update",
+    "drift_begin","source_clear","scalar_sum","owned_setup","owned_shadow","owned_exchange"};
 
 struct PhaseTotal {
   double seconds=0.;
