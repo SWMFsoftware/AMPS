@@ -51,10 +51,14 @@ particle_population = none
 #end amr
 
 ! Per-call Arnoldi column limit and number of additional correction calls.
+! The 3x3 block-Jacobi right preconditioner and the previous field as the
+! initial guess keep a solve at 76-127 columns, inside the first call.
 #begin linear_solver: ecsim
 gmres_implementation = share
-max_iter_per_call = 120
-max_restarts = 4
+max_iter_per_call = 60
+max_restarts = 19
+native_preconditioner = block_jacobi_full
+initial_guess = previous_field
 #end linear_solver
 
 #begin gauss_relocation: ecsim
@@ -75,6 +79,9 @@ reconstruction = level-local
 #end bounded_magnetic
 
 ! MPI-only execution with compact particle shapes and packed curl rows.
+! The field step runs on the entries each rank owns, with owner-blocked
+! scalar sums; bitwise equal to field_partition = distributed with
+! field_sums = owner on the same rank count.
 #begin bounded_openmp: ecsim
 mode = reference
 deposit = serial
@@ -83,5 +90,7 @@ mover = blocks
 diagnostics = summary
 shape = compact
 curl = packed
+field_partition = owned
+field_sums = owner
 particle_order = sorted
 #end bounded_openmp
