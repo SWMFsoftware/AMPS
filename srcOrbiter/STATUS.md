@@ -3863,3 +3863,138 @@ The laboratory manuscript section and GOCE archive requests are
 available above. The 30 October eligibility gate remains skipped
 with zero qualified epochs. No AMPS or MPI processes were active at
 this checkpoint.
+
+### Publication preparation, Round 1
+
+**23 December 2026, 11:54 CST.** Three concurrent workstreams started
+from `6ac1bb53154f3e0f03f36db6e18504cc51fa3baf`. Round 1 addresses the
+following questions before selecting a numerical configuration for
+the six-wall comparison.
+
+| Stream | Question | Evidence to retain |
+| --- | --- | --- |
+| A | How much could startup affect the five fixed states, and how reliable are the precision estimates? | Reopen both eight-seed N500 campaigns. Separate slow first arrivals from repeated impacts, examine paired shifts and seed variance, and measure the cost of longer runs. |
+| B | Which finite-temperature slab differences can startup or sampling explain? | Reconstruct time-dependent V2 forces and check mixed-gas V4 counts and impulses against independent expectations. Retain all historical verdicts. |
+| C | Can AMPS and SPARTA ingest the same GOCE spacecraft surface? | Test the 300-triangle flight BDF, export the identical geometry and verify both native readers. The TU Delft table remains a separate comparison. |
+
+The [extended startup pilot](../test_output/srcOrbiter/goce-round1a-startup-pilot-20261223-6ac1bb5/burn-in-plan.json)
+uses the earlier corrected normal-flux Mersenne Twister executable and
+one new six-rank trajectory at each of 013 and 038, pinned to cores
+0–5 and 6–11 respectively. Two additional 1,000-move windows extend
+each trajectory through move 7,574. The pilot measures cost and tests
+the longer sampling schedule. It cannot establish repeatability at
+either state. This round does not use the candidate 30 October
+accelerations or change the production precision criteria.
+
+**Timing diagnostic chosen after the five-state analysis.** Investigate
+first arrivals and repeated hits separately. A deterministic estimate
+bounds the missing direct flux using the three simultaneous displacement
+limits of a backward ray in the source box. For a separate check of
+delayed returns, replay the first archived N500 trajectory at 038, where
+the mean hit rate shifted between windows. Record the injection move,
+impact move, first or later impact, species and native momentum transfer
+in a private build. Require unchanged particle layout, byte-identical
+force histories and closure of counts and forces against the original
+outputs. Compare delays to the 1,574 and 2,574 prior moves of the two
+windows. The finite observation time censors long flights. A same-seed
+replay diagnoses sampled histories only.
+
+**Readback and restart, 12:18 CST.** The three local MPI launch
+sessions ended with status 143 on the first attempts, with no
+completed native run records. Both longer pilots had finished the
+first additional window. Preserved those attempts and restarted from
+empty with the same executable, decks and rank seeds. The timing
+replay already reproduces the first seven outputs byte for byte.
+Incomplete trajectories add no independent seeds.
+
+* **A**. [Eight-seed estimates and power calculations](GOCE_STARTUP_AND_SCATTER.md)
+  preserve the two flagged matched-window and two flagged variance
+  screens. [First-arrival bounds and repeated-impact method](GOCE_IMPACT_DELAYS.md)
+  exclude direct ballistic startup as a systematic explanation for
+  the observed sizes of the two matched-window differences under the
+  archived inflow and DRIA assumptions.
+* **B**. [Slab analysis and figures](GOCE_SLAB_DISCREPANCIES.md)
+  cover 98 previously linked runs and 1,552 window rows after checking
+  1,173 file digests. Modeling the empty-box start changes the early
+  V2 RMS from 1.680 to 1.048 native standard errors on the original
+  grid and 2.903 to 1.128 on repeats. Count fluctuations dominate
+  predicted variance in the nine mixed-gas V4 drag misses. All four
+  original misses occurred at oxygen speed ratio 5. That concentration
+  remains open because the follow-up repeated only those four states.
+  A balanced independent speed comparison needs a predefined contrast.
+  The original V2 and V4 criteria and verdicts are unchanged. Rendered
+  the EPS files and fixed missing negative tick signs in the slab EPS
+  by embedding outlines. The regenerated CSVs and PNG match the
+  earlier calculation.
+* **C**. [Common geometry](GOCE_COMMON_GEOMETRY.md) passed the exact
+  triangle and native-reader checks. AMPS and SPARTA preserve all 300
+  ordered triangles in the original metre frame. The linked initialized
+  outward normals agree to 1.11 × 10⁻¹⁶ per component and the SPARTA
+  exterior volume to 4.80 × 10⁻¹² m³. No repairs were needed. A common
+  force calculation remains pending. The separate TU Delft coefficient
+  comparison remains skipped.
+
+The [Orbiter Python suite](../test_output/srcOrbiter/goce-publication-round1-mZFHOOae/python-suite-final.log)
+passed 128 tests after correcting the timing reader's handling of a
+one-slot initial window. This is offline test evidence. The archived
+GOCE wall parameters and the candidate production configuration
+remain unqualified for independent flight validation.
+
+**Round 1 completed, 23 December 2026, 12:34 CST.** Both six-rank
+[extended pilots](../test_output/srcOrbiter/goce-round1a-startup-pilot-20261223-6ac1bb5/verified-report/pilot.json)
+completed all 7,574 moves and passed the native audit. For each pilot
+all 11 previously completed force records and all 11 component records
+reproduced byte for byte. Comparing the two new 1,000-move windows
+with the preceding three of equal length gives the following results.
+
+| Epoch | W1–W3 mean deceleration (µm/s²) | W4–W5 mean deceleration (µm/s²) | Change | Wall seconds including audit |
+| --- | ---: | ---: | ---: | ---: |
+| 013 | 11.342107 | 11.356515 | +0.127% | 1,045.1 |
+| 038 | 11.219677 | 11.181523 | −0.340% | 945.5 |
+
+One new realization per state tests the schedule and estimates runtime.
+It cannot establish the population shift or qualify the production
+window. In particular the two intervals are disjoint samples in a
+single trajectory at each state.
+
+The [six-rank timing replay](../test_output/srcOrbiter/goce-publication-round1-mZFHOOae/impact-clock-replay/report/result.json)
+completed in 700.5 s. The two histories and final force record match
+the original N500 realization at 038 byte for byte. All 70 species and
+window counts agree. Of 1,495,536 sampled impacts, only six had delays
+in the range affecting W1−W0. All were returns and none involved
+helium. The estimated startup contribution was +0.0008634 hits/move,
+compared with +0.698 hits/move observed on this trajectory and
++0.290375 averaged over the original eight seeds. A single replay
+leaves the population of rare returns unresolved.
+[Delay figure](../test_output/srcOrbiter/goce-publication-round1-mZFHOOae/impact-clock-replay/report/impact-delays.png)
+· [Analysis and reproduction](GOCE_IMPACT_DELAYS.md).
+
+**Reproduce all Round 1 tables and plots.** Use a fresh output path
+from the AMPS root. The [driver](tool/goce_publication_round1.py)
+uses the local December 23 archives, archived executable and source
+trees, the existing Python helpers in `studies/spacecraft_drag/flight`
+and the pinned source STL in `/data/vtenishe/goce/raw/aerodynamics-geometry`.
+The large native records and study helpers are local dependencies
+outside the tracked AMPS sources. The command only reopens solver
+outputs. The three linked reports above list the native run commands.
+
+```bash
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B srcOrbiter/tool/goce_publication_round1.py test_output/srcOrbiter/goce-round1-regeneration
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B -m unittest discover -s srcOrbiter/test -p 'test*.py' -v
+```
+
+The [integrated manifest](../test_output/srcOrbiter/goce-publication-round1-mZFHOOae/regenerated/manifest.json)
+contains 49 verified file digests. All 24 CSVs and three 300 dpi PNGs
+reproduced byte for byte. Ghostscript rendered the EPS partners and
+slab PDF. The maximum normal component error in the Python 3.8
+[readback](../test_output/srcOrbiter/goce-publication-round1-mZFHOOae/regenerated/geometry/native.json)
+was 2.22 × 10⁻¹⁶. The Python 3.11 check gave 1.11 × 10⁻¹⁶. Both
+pass the unchanged 10⁻¹² limit using identical native file hashes.
+[Integrated test log](../test_output/srcOrbiter/goce-publication-round1-mZFHOOae/python-suite-integrated.log)
+records 128 tests passing.
+
+**Remaining decisions.** Prespecify the fresh-seed test of the flagged
+GOCE windows and variances, the balanced slab speed comparison and
+the common-geometry force benchmark with matched flow and wall inputs.
+The 64-run power scenario is a proposal. No confirmatory cohort,
+six-wall production campaign or independent flight score was launched.

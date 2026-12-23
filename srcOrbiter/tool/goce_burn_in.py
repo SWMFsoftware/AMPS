@@ -204,9 +204,10 @@ def audit(plan, job, path, receipt):
     audit_native(point, conditions, wall=plan["wall"],
                  deck_path=path / "flight.in", deck_sha256=job["deck_sha256"],
                  mesh_sha256=plan["mesh_sha256"], characteristic_speed_m_s=characteristic_speed,
-                 iterations_requested=REQUEST, sample_windows=SCHEDULE)
+                 iterations_requested=plan["iterations_requested"],
+                 sample_windows=tuple(plan["windows_iterations"]))
     rows = read_windows(plots, np.asarray(conditions["along_grf"]), conditions["mass_kg"],
-                        job["seed"], next(iter(dt.values())), sample_windows=SCHEDULE)
+                        job["seed"], next(iter(dt.values())), sample_windows=tuple(plan["windows_iterations"]))
     return plots, rows
 
 
@@ -312,6 +313,8 @@ def report(root, output, allow_incomplete):
     """Re-audit every completed run before describing the frozen contrasts."""
     plan_path = root / "burn-in-plan.json"
     plan = read_json(plan_path)
+    if tuple(plan["windows_iterations"]) != SCHEDULE or plan["iterations_requested"] != REQUEST:
+        raise ValueError("The legacy burn-in report requires the original four matched windows")
     check_hash(Path(plan["parent_plan"]), plan["parent_plan_sha256"])
     output.mkdir()
     states, windows, contrasts, summaries = [], [], [], []

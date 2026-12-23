@@ -21,6 +21,12 @@ Five of six V2 misses occurred at oxygen speed ratio 2 after 174 completed start
 
 The four V4 mixture misses all occurred at oxygen speed ratio 5, with 1,000 scored slots after 1,574 or 2,574 startup moves. They missed a pointwise drag interval only. The signed residuals were −2.021 and −2.157 standard errors for atomic O in DRIA at 45° and 0°, and +2.311 and −2.228 standard errors for total CLL drag at 0° and 75°. The largest conservative incoming-particle startup deficit bound among these four states was 0.002682% of its drag reference. The mixed residual signs, longer startup, absence of Cartesian misses and successful pure-O replication do not establish a shared cause with the low-speed V2 pattern. V6 is a separate additivity result for the matched 45° state. The integration check leaves both sets of historical V2 and V4 outcomes unchanged. [Slab verification and physical scope](GOCE_SLAB_VERIFICATION.md)
 
+The [finite-time and particle-count analysis](GOCE_SLAB_DISCREPANCIES.md)
+quantifies the V2 startup effect from the recorded domain and time step.
+It checks the original V4 outcomes and 32 additional independent repeats
+against the expected count and impulse scatter. It also reports the
+unusual concentration of the four original misses at one speed.
+
 ## Linked native replay and reproduction
 
 The replay uses the audited original production binaries, exact input decks, same seed and one MPI rank. It covers the V6 direct DRIA mixture and both the instrumented and uninstrumented V7 diffuse 60° pair. All three reproduced the force and force-component histories byte for byte and matched the original global time-step echoes. The V7 observer also reproduced its final and previous later-hit partitions and its terminal inventory. These are practical execution and reproducibility checks using a fresh output directory. Their shared seeds contribute zero independent physical realizations to the original studies. [Replay receipts](../test_output/srcOrbiter/goce-slab-integration-replay-20261222/report.json)
