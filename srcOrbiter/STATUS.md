@@ -3998,3 +3998,143 @@ GOCE windows and variances, the balanced slab speed comparison and
 the common-geometry force benchmark with matched flow and wall inputs.
 The 64-run power scenario is a proposal. No confirmatory cohort,
 six-wall production campaign or independent flight score was launched.
+
+### Publication preparation, Round 2
+
+**23 December 2026, 12:50 CST.** The three concurrent workstreams
+started from `75c7fa247267e033244bde0abf4bb1f5ee601c16`. The scope is
+numerical verification on fixed GOCE states and controlled benchmarks.
+The candidate October 30 flight residuals remain outside this round.
+
+| Stream | Registered comparison to implement | Initial execution allocation |
+| --- | --- | --- |
+| [A](GOCE_PUBLICATION_ROUND2A.md) | Independent confirmation of the two earlier mean shifts and two pooled variance flags. Use the Round 1 planning scenario of 28 trajectories at 013, 24 at 038 and 12 at 025. Exclude pilot and historical trajectories. | Two concurrent six-rank AMPS jobs on cores 0–5 and 6–11 |
+| [B](GOCE_PUBLICATION_ROUND2_SLAB.md) | Compare oxygen speed ratio 5 with ratios 2 and 10 across DRIA and CLL at four angles, with eight new trajectories per cell. Separate the location and dispersion contrasts. Retain pointwise failures as completed scientific outcomes. | Three one-rank AMPS jobs on cores 12–14 |
+| [C](GOCE_COMMON_FORCE.md) | Compare signed Cartesian forces and drag on the common 300-triangle spacecraft under the verified pure O CLL slab-control gas and wall conditions. Retain repeated impacts. Use eight fresh trajectories per solver. | Three single-process jobs on cores 15–17 |
+
+This design assigns 592 numeric seed identifiers to 272 trajectories.
+Before launch, a cross-check found none of the proposed identifiers
+in the 56 earlier GOCE JSON plan files checked through three levels
+under the local `test_output/srcOrbiter/goce-*` directories. Distinct
+seed identifiers establish disjoint allocations. They do not test RNG
+quality. The C geometry-only smoke run used the matched half-span
+box, with 94 cut cells and zero cells with unmarked corners. Both
+SPARTA exterior volume calculations agreed with box volume minus the
+Round 1 mesh volume within 4.41 × 10⁻¹² m³. This check does not
+compare spacecraft forces.
+
+**Launch evidence, 13:01 CST.** All three launchers started before
+12:58 CST. They run in separate sessions on the same host. The
+[launch inventory](../test_output/srcOrbiter/goce-publication-r2-20261223/launch.json)
+verified the three plan digests, exact cohort membership, all 592 seed
+IDs and 616 input file hashes. This includes a deck, conditions and epoch
+ledger per A job, a deck and BDF per B job and all C solver inputs.
+The 64 A decks differ from their archived templates only in seed and
+stop request. The 192 B decks differ only in seed. Within each C solver
+the eight input decks differ only in seed.
+
+| Stream | Frozen execution plan and SHA-256 | Launch evidence |
+| --- | --- | --- |
+| A | [64 trajectories](../test_output/srcOrbiter/goce-publication-r2a-20261223/plan.json) `47cc2ef223c33b501dab60ad45453071efa9bd3786922f75ea62c430c37fccac` | [Supervisors](../test_output/srcOrbiter/goce-publication-r2a-20261223/supervisors/) and [native launch checks](../test_output/srcOrbiter/goce-publication-r2a-20261223/launch-readback.json). The optional third worker remains off because its assigned cores overlap B and C. |
+| B | [192 slab trials](../test_output/srcOrbiter/goce-publication-r2b-20261223/plan.json) `c1e11e6c14f4ac1646c9cb77019c6328f87dead9b15690a8f50eae69fe7643e2` | [Native workers](../test_output/srcOrbiter/goce-publication-r2b-20261223/workers/) and [reporting process](../test_output/srcOrbiter/goce-publication-r2b-20261223/finalizer/). |
+| C | [16 spacecraft trials](../test_output/srcOrbiter/goce-publication-r2c-20261223/plan.json) `fe61e4fe58d923e937aa11209ba96480b478c2dd3c8e883b0d177e1e448cd5f8` | [Solver log](../test_output/srcOrbiter/goce-publication-r2c-20261223/supervisor.log) and [first SPARTA receipt](../test_output/srcOrbiter/goce-publication-r2c-20261223/sparta-01/receipt.json). |
+
+A native AMPS time step of 4.809761 × 10⁻⁶ s and particle weight of
+8.513768 × 10¹⁰ molecules per model particle agree with the C controls
+at printed precision. The first SPARTA trajectory completed its three
+scored windows. These execution checks leave the force comparison
+pending until both solvers have eight complete audited trajectories.
+
+The B renderer's registered `layout` argument is incompatible with
+Matplotlib 3.1.2 on this host. The [report-only process](test/goce_publication_r2b_finalize.py)
+requires an exact single replacement with `constrained_layout=True`,
+then uses the same registered analysis. It waits for the native
+worker exit and cannot launch AMPS. The original worker may log an
+error at figure generation after the native jobs finish. Check
+`final-report.json` in the B directory for the compatible report
+and keep the original exit record. No trajectory is discarded or
+repeated for this plotting issue.
+
+From the AMPS root, the [progress reader](tool/goce_publication_round2.py)
+inspects the current receipts without computing outcome statistics.
+
+```bash
+/usr/bin/python3 -B srcOrbiter/tool/goce_publication_round2.py
+/usr/bin/python3 -B srcOrbiter/tool/goce_publication_round2.py --json --check-inputs
+```
+
+Started indicates that a native log exists without a terminal receipt.
+Compare iterations and log ages over time to check for interruptions.
+Finished means an audited A run, a B native verdict of either sign or
+a C solver exit of zero. The full checks in each stream remain
+necessary before interpretation. Reports are intended under
+`complete-report/` in A, the location indexed by `final-report.json`
+in B and `report/` in C. No partial cohort supplies a scientific result.
+
+**Integration check, 13:03:48 CST.** Two trajectories finished, eight
+were advancing and 262 were queued, with no execution errors. A had
+two active trajectories, B and C had three each. The first B trajectory
+passed its [independent readback](../test_output/srcOrbiter/goce-publication-r2b-20261223/audit-first-native/report.json).
+The [C reporting service](../test_output/srcOrbiter/goce-publication-r2c-20261223/report.log)
+was waiting for the native supervisor to finish. The A supervisors
+share the final audit and the B report process waits for the native
+exit record. All [158 Python tests](../test_output/srcOrbiter/goce-publication-r2-20261223/orbiter-suite-final.log)
+passed, including 30 tests for the new campaigns and progress reader.
+Reproduce the suite from the AMPS root with
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 nice -n 12 taskset -c 29 \
+  /usr/bin/python3 -B -m unittest discover -s srcOrbiter/test -p 'test*.py' -v
+```
+
+**23 December 2026, 13:46 CST. Stream C completed.** All 16 trajectories
+passed the native audit. The [controlled pure O CLL comparison](GOCE_COMMON_FORCE.md)
+passed the four prespecified force checks. AMPS mean drag was 44.4114 µN
+and SPARTA mean drag was 44.5215 µN. AMPS minus SPARTA was −0.1100 µN
+(−0.247% relative to SPARTA), with a pointwise 95% Welch interval of
+−0.2917 to +0.0716 µN. The signed differences in combined standard errors
+were +1.300, −0.681 and −0.629 for X, Y and Z and −1.300 for drag.
+An independent recalculation from the [48 windows](../test_output/srcOrbiter/goce-publication-r2c-20261223/report/windows.csv)
+averaged the three windows per seed before comparing eight seeds per solver
+and reproduced the [force estimates and intervals](../test_output/srcOrbiter/goce-publication-r2c-20261223/report/contrasts.csv).
+The [report](../test_output/srcOrbiter/goce-publication-r2c-20261223/report/comparison.json)
+and [figure](../test_output/srcOrbiter/goce-publication-r2c-20261223/report/force-comparison.png)
+cover one controlled condition. Equivalence, convergence and flight
+validation remain separate questions. A and B were still running.
+
+**23 December 2026, 20:39 CST. Stream A completed.** The
+[report](../test_output/srcOrbiter/goce-publication-r2a-20261223/complete-report/report.json)
+records 64 successful native audits. Recalculation from the
+[sampling windows](../test_output/srcOrbiter/goce-publication-r2a-20261223/complete-report/windows.csv)
+using paired Student tests and the conditional chi-square model reproduced
+all four adjusted p-values. Of the four historical findings, only the low
+pooled deceleration variance at 025 recurred. Its estimated variance was
+0.247 times the prediction assuming independent windows (97.5% interval
+0.113–0.845, adjusted p = 0.0243). Negative cross-window covariance
+contributed to the reduced scatter. The [038 variance](../test_output/srcOrbiter/goce-publication-r2a-20261223/complete-report/scatter.csv)
+and the [two primary mean shifts](../test_output/srcOrbiter/goce-publication-r2a-20261223/complete-report/means.csv)
+remain unresolved. A separate [pointwise check](../test_output/srcOrbiter/goce-publication-r2a-20261223/complete-report/legacy_matched.csv)
+flagged W1 minus W0 deceleration at 013 (−0.0268 µm/s²). The registered
+primary comparison at 013 used W2 minus W0. Keep these findings separate.
+
+**24 December 2026, 01:10 CST. Stream B completed.** All 272 Round 2
+trajectories finished. The 192 mixed-gas slab runs yielded 182 passes
+and 10 failures under the original per-run checks, with zero solver
+errors. DRIA had four failures in 96 runs and CLL had six in 96. The
+[speed summary](../test_output/srcOrbiter/goce-publication-r2b-20261223/finalizer/20261223T185952496170Z/audit/speed-summary.csv)
+records 2, 3 and 5 failures in 64 runs each at oxygen speed ratios 2, 5
+and 10, respectively. All 192 runs contributed to the registered tests.
+
+The [final analysis](../test_output/srcOrbiter/goce-publication-r2b-20261223/finalizer/20261223T185952496170Z/audit/report.json)
+found no significant shift in signed residuals at speed ratio 5 relative
+to the average of ratios 2 and 10 (Holm-adjusted p = 0.80930) and no
+evidence of excess dispersion there (adjusted p = 0.84223). These tests
+leave the proposed speed effect unresolved. They do not establish
+equivalence across speeds or remove the individual failures.
+
+The [exit record](../test_output/srcOrbiter/goce-publication-r2b-20261223/final-report.json)
+preserves the original Matplotlib error after the solver jobs finished.
+The reporting process changed only the layout keyword and wrote the
+[figure](../test_output/srcOrbiter/goce-publication-r2b-20261223/finalizer/20261223T185952496170Z/audit/v4-speed-contrast.png)
+and tables. All 192 result hashes and five output hashes matched the
+report, and the worker log agreed with every recorded verdict.
