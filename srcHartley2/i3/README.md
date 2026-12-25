@@ -848,7 +848,9 @@ effect). Within +-20 km/s it is lowest at -0.3 km/s, 1.49e-15 erg s^-1 at 1 AU. 
 
 "Applied / bulk" is the Effective Photon g Factor of the comparison runs (`i3_qfit_campaign_20261123`,
 output 4) divided by the g at `rdot`. In case 5 the comet sits at the minimum of the g curve, so the spread
-of OH velocities raises the applied g-factor by 9% at 1e5 km and 21% at 1e6 km.
+of OH velocities raises the applied g-factor by 9% at 1e5 km and 21% at 1e6 km. The values of the converged
+runs, including the applied g at the IUVS points, are in "OH and H: the g-factors applied in the converged
+runs" below.
 
 #### H Lyman-alpha, 121.6 nm (`H_LYA_IKL2020`)
 
@@ -884,13 +886,116 @@ g(1 AU) = mu * (G M_sun m_H / AU^2) / (h nu / c),     g(r_h) = g(1 AU) * (1 AU /
 | 6 | +7.1 | 5.45e11 | 2.55e-3 | 1.36e-3 | 1.03 | 1.03 |
 
 At 1 AU the g-factor is highest in cases 1--3, despite their lower flux. At -30 to -40 km/s the comet sees
-the brighter part of the solar line instead of its self-reversed centre.
+the brighter part of the solar line instead of its self-reversed centre. The applied ratios above are from
+output 4; the converged values follow in "OH and H: the g-factors applied in the converged runs".
 
 The H output stays optically thin. A conservative line-centre cross section (9.5e-18 m^2: b = 8 km/s,
 f = 0.4164) flags where tau > 0.1, but the result is not attenuated.
 
 The radiation-pressure acceleration that defines `mu` is not applied to the H trajectories: in exact
 spherical symmetry a Sun-directed force cannot be represented.
+
+#### OH and H: the g-factors applied in the converged runs
+
+Added 2026-12-18. The two tables above give the g at the comet's `rdot` and the applied / bulk ratio of
+output 4. This subsection gives the values of the converged comparison runs. These are the
+`i3_qfit_campaign_20261123` runs: `SA1982_VH`, with Q(H2O) fitted to the IUVS OH. The last output of each
+run is used:
+
+- output 6 for cases 1, 2, 3 and 5;
+- output 8 for case 4;
+- output 9 for case 6.
+
+Three values are given per case. All are photons s^-1 per OH molecule or H atom at the case's r_h.
+
+- **g at `rdot`.** This is the g of a molecule or atom at rest in the comet frame. It sees the solar line
+  shifted only by the comet's own `rdot`.
+  - OH: the Lowell energy g divided by hc / 308.5 nm.
+  - H: IKL2020 with the case's Lyman-alpha flux.
+  - Both are multiplied by (1 AU / r_h)^2.
+- **Applied, at the IUVS points.** AMPS evaluates g for every particle at its own heliocentric radial
+  velocity: `rdot` plus the particle's velocity along the Sun direction. Each brightness table records the
+  column-weighted mean along each line of sight (brightness x 1e10 / column, the "Effective Photon g
+  Factor"). The table below gives that mean at the MAVEN/IUVS impact parameters of the case. All IUVS points
+  lie inside the domain.
+- **Applied, whole domain.** This is `1e10 * integral(B b db) / integral(N b db)` over the tabulated b. It
+  equals all photons per second of the sampled particles divided by their number. It covers only the
+  simulated domain, whose outer radius is 4e9 m in this campaign.
+
+Parentheses give the ratio to the g at `rdot`. The last column gives the number of IUVS points and their
+range of impact parameter, in 1e5 km.
+
+OH A-X (0-0):
+
+| Case | r_h (AU) | rdot (km/s) | g at `rdot`, 1 AU | g at `rdot`, r_h | applied, IUVS points | applied, whole domain | IUVS points |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| 1 | 1.75 | -39.7 | 5.513e-4 | 1.800e-4 | 1.782--1.783e-4 (0.990--0.991) | 1.784e-4 (0.991) | 4 (0.39--1.56) |
+| 2 | 1.66 | -36.2 | 5.187e-4 | 1.882e-4 | 1.906--1.916e-4 (1.013--1.018) | 1.920e-4 (1.020) | 8 (0.28--2.24) |
+| 3 | 1.54 | -29.6 | 4.768e-4 | 2.010e-4 | 1.930--1.964e-4 (0.960--0.977) | 1.921e-4 (0.956) | 5 (0.53--2.65) |
+| 4 | 1.36 | -5.8 | 2.656e-4 | 1.436e-4 | 1.451--1.452e-4 (1.011) | 1.450e-4 (1.010) | 3 (1.60--4.80) |
+| 5 | 1.36 | +0.4 | 2.330e-4 | 1.259e-4 | 1.404--1.446e-4 (1.115--1.148) | 1.442e-4 (1.145) | 2 (1.80--3.60) |
+| 6 | 1.37 | +7.1 | 4.209e-4 | 2.242e-4 | 2.289--2.311e-4 (1.021--1.030) | 2.311e-4 (1.031) | 2 (2.10--4.20) |
+
+H Lyman-alpha:
+
+| Case | r_h (AU) | rdot (km/s) | g at `rdot`, 1 AU | g at `rdot`, r_h | applied, IUVS points | applied, whole domain | IUVS points |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| 1 | 1.75 | -39.7 | 2.958e-3 | 9.659e-4 | 9.263--9.340e-4 (0.959--0.967) | 9.166e-4 (0.949) | 11 (0.39--4.29) |
+| 2 | 1.66 | -36.2 | 2.954e-3 | 1.072e-3 | 1.028--1.045e-3 (0.959--0.975) | 1.013e-3 (0.945) | 14 (0.28--3.92) |
+| 3 | 1.54 | -29.6 | 2.852e-3 | 1.202e-3 | 1.144--1.173e-3 (0.952--0.975) | 1.136e-3 (0.944) | 14 (0.53--7.42) |
+| 4 | 1.36 | -5.8 | 2.419e-3 | 1.308e-3 | 1.314--1.315e-3 (1.005) | 1.316e-3 (1.006) | 7 (1.60--11.2) |
+| 5 | 1.36 | +0.4 | 2.535e-3 | 1.371e-3 | 1.389--1.394e-3 (1.014--1.017) | 1.395e-3 (1.018) | 8 (1.80--14.4) |
+| 6 | 1.37 | +7.1 | 2.548e-3 | 1.357e-3 | 1.395--1.408e-3 (1.028--1.037) | 1.406e-3 (1.035) | 9 (2.10--18.9) |
+
+**Why the applied g differs from the g at `rdot`.**
+
+- **OH, case 5: +12 to +15% at the IUVS points.** `rdot` = +0.4 km/s lies at the minimum of the OH g curve
+  (-0.3 km/s), so any spread of OH velocities raises the mean. The effect grows with distance: +3% at 1e3 km
+  and +21% at 1e6 km.
+- **OH, other cases: -4% to +3%.**
+- **H, cases 1--3: 2.5--5% lower at the IUVS points, 5--6% over the whole domain.** The H atoms move at
+  tens of km/s. They sample the solar line far on both
+  sides of `rdot`, and averaged over that range the line is fainter than at -30 to -40 km/s.
+- **H, cases 4--6: 0.5--3.5% higher.** `rdot` is near the self-reversed centre of the line, so the same
+  spread raises the mean.
+
+At 1e5 and 1e6 km the converged ratios agree within 0.01 with the output-4 ratios in the two tables above.
+The edge-corrected
+comparison curves assume the applied g of each ray for the atoms beyond the domain (section "What does
+'corrected for the 3e9-m edge (collisionless reference)' mean?").
+
+**How it was computed.** The script is
+`validation_runs/i3_qfit_campaign_20261123/report_20261124/scripts/make_oh_h_gfactor_figure.py`, outside git.
+Run it from the AMPS root; it takes about 1 minute:
+
+```sh
+python3 validation_runs/i3_qfit_campaign_20261123/report_20261124/scripts/make_oh_h_gfactor_figure.py
+```
+
+It works as follows:
+
+- **g at `rdot`.** It compiles `scripts/gfactor_oh_h_driver.cpp` with
+  `src/models/resonance_fluorescence/resonance_fluorescence.cpp` and calls the same `Evaluate()` that
+  `CometBrightness.cpp` calls. The OH photon conversion is the same as `EnergyRateToPhotonRate`. The results
+  agree with `reference/i3_cases.csv` within 0.35% for OH and 0.01% for H. That file's OH values were made
+  from the energy g rounded to three digits.
+- **Applied g.** It reads the converged brightness tables.
+- **Checks.**
+  - The "Effective Photon g Factor" column equals brightness x 1e10 / column to 1e-9.
+  - No particle lies outside a model's velocity range: the excluded column fraction is 0 everywhere.
+
+Outputs, in `validation_runs/i3_qfit_campaign_20261123/report_20261124/`:
+
+- `plots/oh_h_gfactor_final.png` (log distance) and `plots/oh_h_gfactor_final_linear.png` (linear distance).
+  Each figure shows:
+  - g at 1 AU against radial velocity, with the cases marked;
+  - the three values of each case;
+  - applied g / g at `rdot` against impact parameter, with the IUVS points marked.
+- `data/oh_h_gfactor_cases_final.csv`: one row per case.
+- `data/oh_h_gfactor_final.json`: also the g at every IUVS point, the run paths and the SHA-256 of the
+  brightness tables and of the fluorescence code.
+- `data/oh_h_gfactor_profiles_final.csv`: applied g against b.
+- `data/oh_h_gfactor_1au_curves.csv`: the g curves at 1 AU.
 
 #### O I 130.4-nm triplet (`O_I_1304_KVB2022_DIRECT_J2` + `O_I_1304_SUMER2001_LYB_BOWEN_J2`)
 
@@ -956,10 +1061,11 @@ the KVB2022 value for cases 1, 2 and 3. Within |v| < 10 km/s the two shapes agre
 | Ly-alpha flux and bulk OH/H g at r_h | `reference/i3_cases.csv` | `prepare_i3_cases.py` inputs |
 | O triplet and Ly-beta fluxes | `reference/solar_fuv_lines.csv` | `derive_solar_fuv_lines.py` |
 | applied g-factor | "Effective Photon g Factor" columns of the brightness tables | AMPS |
+| OH and H g at `rdot` and applied g of the converged runs | `data/oh_h_gfactor_*` of the report below | `scripts/make_oh_h_gfactor_figure.py` of the report below |
 
 The "applied / bulk" ratios and the O table come from the comparison runs; that figure and its data are
 in `validation_runs/i3_qfit_campaign_20261123/report_20261124/` (`plots/o1304_gfactor_out4.png`), which is
-not in git.
+not in git. The OH and H g-factor figures, data and script of the converged runs are in the same folder.
 
 ## What does "corrected for the 3e9-m edge (collisionless reference)" mean?
 

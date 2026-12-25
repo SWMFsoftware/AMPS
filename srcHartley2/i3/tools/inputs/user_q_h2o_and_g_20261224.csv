@@ -1,0 +1,19 @@
+# Version 20261224 of user_q_h2o_and_g_20261219.csv: identical except the case-3 O I g (last column), added for the
+#   user request of 2026-12-24 "in addition to that scale to case 3 O brightness to g-factor of 1.05e-06 s^-1"
+#   (formula chosen by the user: "g x column, like case 5"). This is the table of the current comparison figures.
+# Q(H2O) and effective g-factors given by the user on 2026-12-19 (chat), copied verbatim; not derived here.
+# "Table 2: Water Production Rates of 3I/ATLAS": time relative to perihelion (days), QH2O and its uncertainty (1e28 s^-1).
+#   The value "18 .9" of the source text is read as 18.9.
+# "OH(0,0)" and "H Ly-a": r (AU), V (km/s), g (photons s^-1); the (r, V) pairs are those of I3 cases 1-6.
+# O I 130.4 nm effective g (photons s^-1, at r_h): second request of 2026-12-19, "using effective g-factor for O in case 6
+#   of 5E-6 instead of the used in the calculations"; request of 2026-12-21, "apply g=5e-6 to case 5 O as well".
+#   Given for cases 5 and 6; case 3: 1.05e-06 (2026-12-24, see the first line). Empty = AMPS O I g-factors kept.
+# The case of each Table 2 row is assigned by order; make_scaled_comparison.py checks that the row intervals agree with
+# the intervals between the mid-times of the case observations (srcHartley2/i3/reference/i3_cases.csv).
+case,t_minus_perihelion_d,q_h2o_1e28_s-1,q_h2o_sigma_1e28_s-1,r_au,v_km_s,g_oh00_s-1,g_h_lya_s-1,g_oi1304_s-1
+1,-30.4,1.07,0.082,1.75,-39.7,1.79e-04,9.61e-04,
+2,-26.2,2.40,0.098,1.66,-36.2,1.89e-04,9.96e-04,
+3,-19.8,6.69,0.142,1.54,-29.6,2.02e-04,1.00e-03,1.05e-06
+4,-3.4,23.9,0.890,1.36,-5.8,1.43e-04,1.07e-03,
+5,0.3,18.9,0.784,1.36,0.4,1.28e-04,1.06e-03,5e-06
+6,4.2,19.6,0.779,1.37,7.1,2.26e-04,1.05e-03,5e-06
