@@ -4138,3 +4138,250 @@ The reporting process changed only the layout keyword and wrote the
 [figure](../test_output/srcOrbiter/goce-publication-r2b-20261223/finalizer/20261223T185952496170Z/audit/v4-speed-contrast.png)
 and tables. All 192 result hashes and five output hashes matched the
 report, and the worker log agreed with every recorded verdict.
+
+### Publication preparation, Round 3
+
+**24 December 2026, 12:04 CST.** Started three concurrent workstreams
+from `a0034b622722f39660dea53c66b19b259c7da0bf` after verifying all 272
+Round 2 receipts and 616 registered input hashes. The Round 2 results
+motivate the following numerical follow-up.
+
+| Stream | Work started | Evidence required |
+| --- | --- | --- |
+| A | Reassess GOCE sampling uncertainty at the three fixed states. | Use independent trajectory means, quantify covariance between disjoint windows and compare the resulting precision with the native hit-based estimate. Identify which historical cohorts have matching conditions and independent seeds. |
+| B | Diagnose the ten mixed-gas slab misses in the complete balanced cohort. | Audit every verdict and compare observed variation with the independent count and impulse predictions. Keep these post hoc diagnostics separate from the prespecified speed-ratio tests. |
+| C | Extend the matched AMPS–SPARTA spacecraft force comparison. | Check feasibility of refining only the time step at identical particle weight, grid, physical exposure and gas and wall inputs. Require a registered protocol and native readback before interpreting any new force contrast. Use a second documented control if the time step cannot be isolated. |
+
+This work uses the archived simulation states and verification controls.
+The existing acceptance criteria remain in force. Independent flight
+validation still requires a qualified arc and documented reductions.
+
+**Initial readback.** Stream A is verifying that the historical and
+Round 2 decks share the same physical and numerical settings and have
+disjoint rank seeds. Stream B reopened all 192 native attempts and
+reproduced 182 passes and 10 failures with zero audit errors.
+[Stream B readback](../test_output/srcOrbiter/goce-publication-r3b-20261224/r2-readback/report.json).
+
+Stream C selected the documented pure-oxygen CLL control with speed
+ratio 10 after finding that halving the time step in the archived AMPS
+build would also halve the particle weight at fixed reference
+injections per move. The native output schedule would also prevent
+matching the coarse run's physical burn-in and sampling windows
+through a deck change alone. The original pure-oxygen AMPS slab at
+ratio 10 and 45° passed its analytical force check. Its gas velocity is
+twice the Round 2 vector in the same signed axes, with identical gas
+and wall temperatures, mass, density and CLL coefficients. Stream C
+will qualify the SPARTA slab at those conditions before comparing
+forces on the common 300-triangle spacecraft.
+[Pure-oxygen reference report](../test_output/srcOrbiter/goce-v4-pure-o-round2-20261222/report.json).
+
+**Archive analyses.** Stream A reopened and reproduced all 744
+Round 2 native sampling windows. Its comparison includes 64 fresh
+Round 2 and 24 earlier matched trajectories, with 528 distinct rank
+seeds. Relative to the native independent-hit variance, the estimated
+W1–W3 pooled variance at 025 was 0.247 in Round 2 and 0.212 in the
+earlier cohort. The covariance contribution was negative in both
+cohorts at 025 and changed sign at 038. Use seed means to estimate
+precision for these states. A fixed correction across states lacks
+support from these results.
+[Stream A summary](../test_output/srcOrbiter/goce-publication-r3a-20261224/results/summary.json).
+
+Stream B reproduced the registered speed contrasts and three tables
+from the complete native data. The new exploratory analysis found
+that all ten original misses were drag checks and that all ten count
+residuals had the same sign as the drag residuals. Count variation can
+explain the direction of these excursions. The saved impact records
+do not locate the source of the count deviations in the injection
+process. Keep the recorded failures and the original inference.
+[Stream B diagnostics](../test_output/srcOrbiter/goce-publication-r3b-20261224/final/report.json).
+
+The [Stream C plan](../test_output/srcOrbiter/goce-publication-r3c-20261224/plan.json)
+registers four SPARTA slab trials and eight spacecraft trajectories
+per solver. Independently calculated the common nominal particle
+weight as 1.5299657347 × 10¹¹ molecules per model particle from the
+Maxwellian inward flux on all six faces. It agrees with the plan.
+The 20 planned seeds are distinct, with no overlaps in the 21 earlier
+top-level GOCE plan files checked. The spacecraft ensemble requires the
+new slab result to pass both numerical comparisons.
+
+**24 December 2026, 12:08 CST.** All four SPARTA slab trials completed
+with zero execution errors. The signed cross-code slab differences
+passed the four numerical checks against the archived AMPS result.
+SPARTA's mean drag was 243.6893 µN and the analytical value was
+243.4971 µN. The 0.0789% drag excess was 25.01 combined standard errors
+and the X force difference was −22.27. Both exceeded the prespecified
+limits. The [slab qualification](../test_output/srcOrbiter/goce-publication-r3c-20261224/slab-comparison.json)
+failed, so all 16 spacecraft runs remain held. The four SPARTA
+trajectory means gave a drag standard error of 0.00768 µN. The
+small estimated error and the difference require a separate diagnosis.
+
+**24 December 2026, 12:11 CST.** The separate 16-run SPARTA slab
+[diagnosis](../test_output/srcOrbiter/goce-publication-r3c-speed-diagnosis-20261224/diagnosis.json)
+completed. It used four fresh nominal runs and four per control
+for the half time step, larger box at fixed cell width, and cyclic
+axis permutation. The fresh nominal drag differed from the analytical
+value by +0.0062%, with a standard error of 0.160 µN. The pointwise
+95% drag intervals for all four groups included the analytical value.
+The exploratory results show the sensitivity of the original
+four-seed standard error and leave the source of the discrepancy
+unresolved. The original FAIL and the spacecraft hold still apply.
+Reproduction commands are recorded in the
+[speed benchmark protocol](GOCE_COMMON_FORCE_SPEED.md).
+
+The [integration suite](../test_output/srcOrbiter/goce-publication-r3-integration-20261224-piKz7F/python-suite-final.log)
+passed all 166 Orbiter Python tests.
+
+**24 December 2026, 12:57 CST. Stream C failure diagnosis.** At AMPS
+`a0034b622722f39660dea53c66b19b259c7da0bf` the speed-ratio-five
+[slab](GOCE_SPARTA_CONTROL.md) and [spacecraft](GOCE_COMMON_FORCE.md)
+AMPS–SPARTA drag differences were 1.341 and 1.300 combined SE in
+magnitude. The new speed-ratio-ten slab difference also passed at
+0.657 combined SE. The registered failure was between SPARTA and the
+panel integral. All four runs had high counts, accounting for 87.75%
+of the original drag excess. The count and per-hit impulse terms
+had a sample correlation of −0.967. Their cancellation made the SE
+estimate unusually small. A separate 128-run exploration and a fixed
+512-run repeat found smaller positive drag differences. The repeat
+gave +0.01225% with a pointwise 95% interval of +0.00671 to +0.05295 µN
+for the dimensional difference.
+
+Replayed the four original and 512 repeat cases with velocity tallies.
+All 516 force-block files matched byte for byte. The native 512-run
+incoming contribution after accounting for counts was +0.01298 µN.
+The conditional CLL recoil residual was +0.00183 µN with a 95% interval
+including zero. In 512 additional diagnostic runs changing only the
+inlet random stream, the incoming contribution fell to +0.00227 µN.
+The between-stream difference in this component excludes zero. The
+total drag contrast remains unresolved at 95%. The next isolation
+test should vary emitter seed initialization and draw ordering
+separately in the pinned SPARTA build. No production solver,
+acceptance limit or reference was changed. The original **FAIL**
+and the hold on all 16 spacecraft trajectories remain in effect.
+
+[Methods, launch commands and numerical checks](GOCE_COMMON_FORCE_SPEED.md#why-the-four-seed-control-failed)
+· [Seed results](../test_output/srcOrbiter/goce-s10-seed-repeat-20261224/analysis/spread.json)
+· [Inlet and recoil figure](../test_output/srcOrbiter/goce-s10-inlet-control-20261224/analysis/inlet-diagnosis.pdf)
+· [Attribution](../test_output/srcOrbiter/goce-s10-inlet-control-20261224/analysis/attribution.json)
+· [169 passing Python tests](../test_output/srcOrbiter/goce-s10-slab-replay-20261224/suite-final.log).
+The two JSON analyses and PNG figure reproduced byte for byte.
+
+### S=10 parallel inlet and force investigations, 24 December 2026
+
+**13:05 CST.** Started the [fixed AMPS campaign](../test_output/srcOrbiter/goce-s10-amps-20261224/plan.json)
+under user service `goce-s10-amps-20261224`. Plan SHA-256
+`914d20d988c87870b2f839990d6824f5625900d26a0dc0fb0889159e6b81c44d`.
+At checkout `a0034b622722f39660dea53c66b19b259c7da0bf` the driver
+reuses the same archived pure-O executable from
+`079617526077489cacb81b1ac7ac6034b56f854c`, GCC 9.4.0, Open MPI 4.0.3,
+one rank and one thread per trajectory. AMPS uses the force-free
+cut-surface mover, normal-flux inlet, Mersenne Twister, no gas collisions
+and the native CLL kernel. Only run.seed and run.iterations change from
+`cll-s10-a45-o-pure`. Every trajectory discards the six startup windows
+through move 1,574 and averages 17 subsequent windows of 1,000 moves.
+
+The target is the signed gas-on-body drag in newtons along the inflow,
+relative to the full Maxwellian integral at 45° on the closed slab.
+AMPS uses Poisson particle births and SPARTA uses stochastic rounding.
+Matching estimated precision therefore calls for different particle
+counts. The model predicts 51.87222 hits per AMPS move and an ensemble
+SE of 0.01152 µN over 512 seeds, comparable to the measured 0.01177 µN
+for the 512 unmodified SPARTA runs. The [analysis](test/goce_s10_amps_report.py)
+checks the original inputs, native momentum, energy, force and count
+ledgers for every window. It computes pointwise Student intervals over
+trajectory means and Welch intervals between codes after all 512
+trajectories complete. No spacecraft runs are released by this diagnostic.
+
+**13:08 CST.** In parallel the [AMPS inlet test](test/goce_s10_amps_inlet.py)
+linked the frozen sampling and RNG objects. For 128 independent streams
+and 268,435,456 injected velocities, all 12 pointwise 95% intervals for
+first and second moment residuals contained zero. The analytical
+conditional drag residuals were +0.00273 µN for consecutive calls and
++0.00061 µN with three additional uniform draws per call. These
+[isolated results](../test_output/srcOrbiter/goce-s10-amps-inlet-20261224/report.json)
+exclude the actual mover, random wall draws and injection counts.
+The [SPARTA emitter study](test/goce_s10_emitter.py) was launched on
+a separate set of CPU lanes with 512 common seed identifiers crossed
+with two initialization methods and four draw schedules.
+
+**13:22 CST.** All [4,096 SPARTA inlet runs](GOCE_S10_EMITTER.md)
+completed. The 54 comparisons retained both identifiers for one
+shared generator state and used 511 groups. The independent
+[seed audit](../test_output/srcOrbiter/goce-s10-seed-identity-20261224/audit.json)
+found 1,159 distinct initial states in 1,160 decks. The shared state
+involves only the new inlet experiment. The 648 earlier nominal
+trajectories, including the original four and the 512 used for
+comparison with AMPS, have distinct initial states.
+
+Changing the scalar seed source gave no detectable velocity change
+at fixed draw order in the 12 comparisons after Holm adjustment.
+Exchanging the angle and radius draws shifted the mean tangential
+components by 0.22–0.28 m/s. Counts, proposal totals and normal
+velocity means remained exactly equal in every pair. Reversing
+the order of the rejection test draw and proposal also changed
+tangential means. These effects occur before any wall interaction.
+
+At 13:19 CST a [controlled generator comparison](test/goce_s10_rng_control.py)
+started with the original reset integers, discrete uniform grid and
+100 discarded draws, using the same 512 decks and four schedules.
+The [plan](../test_output/srcOrbiter/goce-s10-rng-control-20261224/plan.json)
+sets 42 comparisons and preserves the shared-state grouping. All
+four inlet-only replays reproduced the transported inlet ledgers.
+The first 54 AMPS trajectories passed the independent window checks.
+The [182 Python tests](../test_output/srcOrbiter/goce-s10-rng-control-20261224/checks/suite.log)
+passed. The AMPS drag estimate requires the full roster.
+
+**13:27 CST.** Completed the [generator control](GOCE_S10_EMITTER.md#results-of-the-controlled-generator-change)
+with 2,048 additional SPARTA inlet runs and 3,527,082,973 X-high
+insertions. At the same reset integers, uniform grid, 100-draw warmup
+and original ordering, the native minus alternate mean velocity was
+(−0.08007, −0.11404, −0.06760) m/s. All three differences remain
+significant after Holm adjustment. All 12 alternate-generator
+intervals against theory include zero. The effect of exchanging the
+tangent draws differs by generator by +0.2723 m/s in Y and +0.2410 m/s
+in Z. These differences occur at injection and identify sensitivity
+to how the SPARTA one-pass emitter uses the native random sequence.
+The evidence does not single out a specific recurrence lag or
+demonstrate a problem with the CLL scattering equation.
+
+The [independent arithmetic check](../test_output/srcOrbiter/goce-s10-rng-control-20261224/checks/arithmetic.log)
+reproduced all 42 means, standard errors and decisions. The shared
+state changed no decisions. A second read of the archives reproduced
+the [results](../test_output/srcOrbiter/goce-s10-rng-control-20261224/analysis/report.json)
+and [plot](../test_output/srcOrbiter/goce-s10-rng-control-20261224/analysis/inlet-engines.png)
+byte for byte. The comparison is diagnostic. The earlier registered
+gate and production solvers are unchanged.
+
+**14:52 CST. Both parallel diagnostics are complete.** The 512 AMPS
+trajectories finished at 14:50:43 CST with 451,500,651 scored
+surface hits. All 11,776 output windows passed the native ledger
+audit. Independent reconstruction recovered all 1,024 AMPS and
+SPARTA trajectory forces and counts. Repeating the reader produced
+identical JSON, CSV and PNG files. The archived AMPS executable,
+surface and CLL parameters remain unchanged.
+
+| S=10 oxygen slab at 45° | Mean drag (µN) | Difference from theory (%) | Difference from theory (µN), pointwise 95% interval |
+|---|---:|---:|---:|
+| Panel integral | 243.497132 | — | — |
+| AMPS, 512 runs | 243.498660 | +0.00063 | +0.00153 [−0.02180, +0.02485] |
+| Native SPARTA, 512 runs | 243.526964 | +0.01225 | +0.02983 [+0.00671, +0.05295] |
+
+The AMPS drag and Cartesian force residual intervals include zero.
+AMPS minus SPARTA drag is −0.02830 [−0.06110, +0.00450] µN.
+The secondary Z difference excludes zero at pointwise 95%.
+An exploratory comparison of the impulse terms after removing
+count variation gives −0.01590 [−0.02138, −0.01042] µN.
+This is consistent with the SPARTA inlet effect seen before wall
+contact. The full magnitude of the total drag difference remains
+uncertain. The projected-area raster discrepancy of +0.19055%
+does not enter the momentum-based force calculation.
+
+The registered four-seed SPARTA control remains **FAIL**. All
+16 S=10 spacecraft cases remain held. The results apply to this
+specific collisionless slab and provide no flight validation.
+
+[Methods and results](GOCE_COMMON_FORCE_SPEED.md#completed-high-statistics-comparison-24-december-2026)
+· [AMPS inlet check](GOCE_S10_AMPS_INLET.md)
+· [SPARTA inlet check](GOCE_S10_EMITTER.md)
+· [Force figure](../test_output/srcOrbiter/goce-s10-amps-20261224/analysis/force-differences.png)
+· [Comparison JSON](../test_output/srcOrbiter/goce-s10-amps-20261224/analysis/comparison.json)
+· [Independent readback](../test_output/srcOrbiter/goce-s10-amps-20261224/checks/readback-final.log).

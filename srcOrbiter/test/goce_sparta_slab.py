@@ -94,9 +94,9 @@ run {WINDOWS*window}
 """
 
 
-def read_amps(amps, build):
+def read_amps(amps, build, case=CASE):
     """Freeze the completed production-case native data, not summary percentages."""
-    run = amps / CASE
+    run = amps / case
     paths = {name: path for name, path in (
         ("native_force", run / "PT/plots/force.json"), ("input", run / "slab.in"),
         ("geometry", run / "goce.bdf"), ("plan", amps / "plan.json"),
@@ -105,7 +105,7 @@ def read_amps(amps, build):
     plan = json.loads(paths["plan"].read_text())
     result = json.loads(paths["result"].read_text())
     native = json.loads(paths["native_force"].read_text())
-    layout = plan["jobs"][CASE]
+    layout = plan["jobs"][case]
     receipt = json.loads(build.read_text())
     # Historical test results already identified the reference conditions
     # and production path. Retain those identities and reject extra gases.

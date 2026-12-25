@@ -32,9 +32,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def validate_design(plan):
+def validate_design(plan, seed_starts=(2016200100, 216210100)):
     expected = {f"{engine}-{i+1:02d}": (engine, start+100*i)
-                for engine, start in zip(ENGINES, (2016200100, 216210100))
+                for engine, start in zip(ENGINES, seed_starts)
                 for i in range(8)}
     actual = {key: (v["engine"], v["seed"]) for key, v in plan["jobs"].items()}
     require(actual == expected and all(
@@ -259,9 +259,9 @@ def plot(path, q, groups, contrast):
     plt.close(fig)
 
 
-def report(root, dest=None):
+def report(root, dest=None, seed_starts=(2016200100, 216210100)):
     plan = run.verified_plan(root)
-    validate_design(plan)
+    validate_design(plan, seed_starts)
     plan_sha = run.digest(root/"plan.json")
     run.check(Path(run.__file__), plan["frozen_sha256"]["goce_common_force.py"])
     mesh, _ = geometry.canonical_source((root/"amps-01/goce.bdf").read_bytes())
