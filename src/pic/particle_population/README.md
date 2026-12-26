@@ -1,0 +1,140 @@
+# Particle population control on a fixed mesh
+
+**Status after Phase 2.** The original list entry points use the shared AMPS kernels. The existing coarse-side presplit uses the same-piece helper. Adaptive selection is experimental and available to the isolated owner fixture and replay tests. Both live lunar solvers still require `particle_population = none`. They refuse adaptive settings before the field solve. The new code does not change the comoving current, enable Gauss relocation or alter an inlet, absorber or field solver.
+
+## Observing an unchanged run and replaying a possible edit
+
+1. Enable the [wind recorder](../../../test/particle_population/wind_observer.md) in the lunar setup. Start with three pushes and compare against the same deck with the observer omitted. A separate ID stream follows MPI transfers without changing the particle sort key. The audit reconstructs the physical event ledger, mask coverage, weighted thermal moments and field-line exclusions.
+2. Use the [response checks](../../../test/particle_population/response.md) to reproduce the old-field rotation, constrained shape, relative source and operator actions before moving any marker. One comparison measures the effect of a proposed edit at fixed fields. Another recomputes the drift. Neither feeds an edited source back into a live solver.
+3. Use the [ensemble tests](../../../test/particle_population/ensemble.md) for activity, statistical weight, pressure and shape-product response. Holding the initial records fixed tests repeated selection. Remixing tests continued exposure. A one-sweep replay on a transported list is a different experiment again.
+4. Use the [charge replay](../../../test/particle_population/charge_replay.md) to measure cumulative signed changes and the unedited laboratory-current continuity defect per cell. Propagate survivor weights and deletions through later recorded trajectories. A successful conservation test for a velocity tuple cannot certify its spatial charge distribution.
+
+**Live merging stays disabled.** In the three-push C16 smoke experiment both downstream ion scopes exceeded the provisional per-cell charge allowance for both solvers, with and without the absorber. The ratio-four fast merge also missed one 400-cell response screen. The longer baseline, the charge allocation and live intervention tests remain open. These numerical tests do not establish lunar accuracy, sustained memory savings or runtime gains.
+
+## Choosing a method for an isolated test
+
+The complete [fast group input](../../../test/particle_population/owner-fast.in) and [AMPS triplet input](../../../test/particle_population/owner-amps.in) drive the same bounded, body-free AMPS lists. Build the ordinary 200,000-slot test configuration in a private checkout. The build regenerates the working tree for that application.
+
+```sh
+./Config.pl -application=test/gc-coupled-amr-norm -openmp=off -spice-path=nospice -spice-kernels=nospice
+make -j6 amps
+out=$(mktemp -d "$PWD/test_output/gc_pic/population.XXXXXXXX")
+bash test/particle_population/run_policy.sh "$out/local"
+bash test/particle_population/run_policy_mpi.sh "$PWD" "$out/wire"
+bash test/particle_population/run_selected.sh "$PWD/amps" "$out/selected"
+```
+
+The last command runs `--population-policy` with each file at one and four ranks. It reads a single block on rank zero, broadcasts it, builds the same plan twice, checks that shadow has no side effects, and commits once. This is a single operation on real owner lists, with no field advance. The test uses the diagnostic coarse scope because its patch is a refined octant. Passing a downstream deck here would silently assume the wrong geometry, so the fixture refuses it.
+
+```ini
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = adaptive
+population_backend = phase-space
+population_action = merge-only
+population_species = ions
+population_scope = coarse
+base_particles_per_cell = 27
+merge_method = fast
+merge_old = 16
+merge_new = 10
+merge_tries = 3
+merge_ratio_max = 4
+#end amr
+```
+
+To use the other isolated test, select `population_backend = amps`, remove the five `merge_*` lines above and set `amps_merge_locality = legacy`. Keep the base, action, scope and species fixed. A target of 27 triggers merging at 41 eligible markers. The fast algorithm makes a single sweep, so 27 is not a promised final count. The older AMPS search may use progressively coarser velocity bins to reach its goal.
+
+### Input reference
+
+[ParseBlock](../ecsim/amr_policy_input.h) handles the existing keys. [The adaptive reader](../ecsim/amr_population_input.h) resolves the mode before checking presence and ranges. [The typed validator](population_policy.h) is shared with direct API calls. Reject unknown, duplicate, invalid and unused assignments, including a default value written for an inactive method.
+
+| Key | Values and effect |
+|---|---|
+| `weight_transport` | The adaptive block requires explicit `conservative`. Transport updates the statistical correction on a block change before population control. |
+| `weight_exchange` | `collective` by default or `neighbors`. Selects the publication of block weights. |
+| `particle_population` | Omission or `none` leaves the lists alone. `interface-presplit` is the existing restricted stage. `adaptive` selects the development policy described here. |
+| `population_backend` | `amps` by default or `phase-space`. Dispatches the local tuple algorithm. |
+| `population_action` | Required. `merge-only` disables both split passes. `split-only` disables merges. `both` recounts after each stage. |
+| `population_species` | Required. `ions`, `electrons` or `both`. Pass explicit species IDs. The two signs never share one tuple. Restricted electron operations are shadow forecasts only. |
+| `population_scope` | Required. `downstream-coarse` and `downstream-lateral-coarse` require a central patch and negative x flow. `coarse` and `all` are diagnostic. |
+| `amps_merge_locality` | AMPS merging only. `local` by default, with two velocity partitions and eight spatial octants, or `legacy` to reproduce the broad search. |
+| `base_particles_per_cell` | Required positive integer per species. A perfect cube for phase-space and constant-volume policies. |
+| `target_policy` | `level` by default, `constant-volume` or `interface`. Affects count thresholds and split distance, leaving the initial distribution intact. |
+| `level_ratio` | Level map only. Finite positive multiplier, default 1.2. |
+| `min_per_axis` | Constant volume only. Integer 1 through the cube root of the base, default 1. |
+| `collar_cells` | Interface map or legacy presplit. Use 1 or 2 coarse cells, default 2. Include face, edge and corner neighbors. |
+| `split_limit`, `merge_limit` | Enabled directions only. Split fraction in (0,1], default 0.8. Merge fraction at least 1, default 1.5. |
+| `split_density_floor_cm3` | Any enabled split. Finite nonnegative species number density in cm⁻³. Default 0. A value below the floor suppresses both split passes. |
+| `split_method` | Phase-space splitting only. `spatial` by default or `velocity`. |
+| `max_weight_ratio` | Phase-space splitting only. Default 1 disables the heavy pass. Values greater than 1 set its threshold relative to mean weight. |
+| `merge_method` | Required for phase-space merging. `accurate` uses a six-to-five solve. `fast` selects a group and a constrained least-change solve. |
+| `merge_old`, `merge_new`, `merge_tries`, `merge_ratio_max` | All four required for fast merging. The old count exceeds the new count, which is 5–16. Attempts are positive integers. The ratio is finite and at least 1. |
+| `merge_light`, `light_ratio_max` | Fast only. `off` by default. `on` restricts selection to a light subset with a maximum weight spread, default 10 and minimum 1. |
+
+The wire consists of 29 explicitly ordered 64-bit integers. Floating-point entries carry their binary64 bit patterns. The digest uses SHA-256 of the words in big-endian order. The first word is the format version and the last identifies the draw algorithm. The receiver validates and re-encodes the entire value. The typed configuration path requires agreement on every word even when a rank owns no eligible cells. A malformed input or mismatched rank is an error. The digest identifies the policy. Record the solver, units, seed, mesh and executable separately. Integer enum fields in `ECSIM_ADAPTIVE_V2` follow declaration order from zero in [population_types.h](population_types.h). `merge_method` uses 0 for unset, 1 for accurate and 2 for fast. Each target entry gives the nominal count, last splitting count, last nonmerging count and count-split goal.
+
+## From owner lists to a candidate plan
+
+[The owner controller](population_controller.cpp) requires completed particle exchange, completed claims, a common step, a stable owner generation, local mesh revision and policy identity. An insertion is ineligible on its arrival push, even if it reuses a deleted slot or exactly matches an older marker. Arrival tags in the isolated fixture are explicit test inputs. The real wind driver has no authorized adaptive callback.
+
+The [selection layer](population_selection.h) resolves the scope and species. For a central patch of half-width $a$ and coarse spacing $h_c$, use $b=a+2h_c$. Select a downstream leaf only when $x_{max}\le-b$. The lateral extension also admits leaves with $x_{max}\le a$ whose entire y or z interval lies at or beyond $\pm b$. Count their union once. [Geometry checks](population_geometry.cpp) use a closed-box intersection for electron connectivity. Expand each half-width by half the corresponding cell width and trace the infinite line through its centre. Either a local or imposed field line touching this box vetoes the cell. Zero, nonfinite or ambiguous directions cannot authorize an electron edit. A body requires additional signed-charge and field-support exclusions, so the current controller refuses bodies.
+
+[Plan](population_dispatch.cpp) receives a read-only view. Positions are half-open in each coordinate. Velocities are in the stored simulation frame. For each species use the positive represented number $w_i=W_{block,s} c_i$ rather than signed charge. If `numberUnit` is the physical particle count per solver weight and $V$ is in m³, then the eligible density is $10^{-6}\,\mathrm{numberUnit}\sum_i w_i/V$ in cm⁻³. A stored correction must be finite and at least $10^{-50}$. Relative weights are converted back through the actual binary64 storage convention before a later edit consumes them. The comparison velocity scale converts stored units to the units of the selector's small-speed tests.
+
+Adaptive order uses positions, velocities, weights and indistinguishable occurrence keys. The caller can preserve original order for a trace replay. [Keyed draws](population_draws.h) use seed, global cell, species, push, stage, group, attempt and ordinal. Their upper 53 bits yield a uniform variate in $[0,1)$. No rank or slot number enters that key. A recorded tape must finish exactly. A missing draw, wrong order or unused tail invalidates the plan. Original list calls retain their original process RNG.
+
+### Targets and pass order
+
+For relative level $\ell=0,1$, base $N_0$, ratio $r$ and limits $s,u$, split for $0<N\le L$ and merge for $N>U$. The production arithmetic of the level map is
+
+$$
+T=N_0r^\ell,\quad L=\lfloor (N_0s)r^\ell\rfloor,\quad
+U=\lfloor(N_0u)r^\ell\rfloor,\quad G=\max(N_0,L).
+$$
+
+The parentheses matter at integer boundaries. The constant-volume target is $T=\max(k_{min},\lfloor k/2^\ell\rfloor)^3$ for $N_0=k^3$. The interface map uses $8N_0$ on a coarse collar and $N_0$ elsewhere. Both integer maps take $G=T$ and apply one multiplication by each enabled limit. Empty cells stay empty.
+
+When enabled, the heavy pass selects weights at least `max_weight_ratio` times $W/\min(N,\max(1,T))$ for the level map or $W/T$ otherwise, with $W=\sum w_i$. Recount, attempt one count-split pass, then recount for one permitted merge sweep. The phase-space count pass selects at most $\min(N,\max(0,G-N))$ parents. Splitting and merging on the same push are separate edits. A later edit may consume only the current version of a marker.
+
+## Reconstruction and conservation
+
+For a fixed species the five scalar constraints are the sums of $w_i(1,v_x,v_y,v_z,|v|^2/2)$. Multiplication by species charge or mass gives physical charge, momentum and kinetic energy in consistent units. [The stored-state check](population_weights.cpp) uses the absolute difference in each row divided by the gross absolute contributions before and after, with a limit of $2\times10^{-13}$. Zero gross scale permits only zero change. A failed proposed tuple leaves the original markers in place.
+
+**AMPS.** [The original list adapters](../pic_particle_spliting.cpp) share [the kernel](population_amps.cpp) with the adaptive planner. They retain AMPS allocation, list order, random draws and internal-state handling. Pair splitting searches 10, 8, 6, 4, 2 and 1 velocity bins per axis. Exclude weights below $10^{-4}$ of the maximum and reject a pair with $2|\mathbf u|/(|\mathbf v_1|+|\mathbf v_2|)<0.2$, where $\mathbf u$ is the weighted mean. Adaptive mode declines an undefined ratio. Scale the two velocity deviations by $\sqrt{3/2}$, retain two thirds of each weight and put the remaining third at $\mathbf u$. All outputs occupy the weighted mean position.
+
+The triplet merge returns two half-total weights at the weighted mean position with velocities $\mathbf u\pm a\mathbf e$, where $a^2=\sum_i w_i |\mathbf v_i-\mathbf u|^2/W$ and $\mathbf e$ is an isotropic unit direction for a full orbit. Legacy partitions have 10, 5, 2 and 1 velocity bins per axis and permit survivor reuse. The local variant stops after 10 and 5, separates spatial octants and uses an original at most once. This can greatly reduce activity. The separate [legacy presplit](population_presplit.h) halves one correction and keeps both velocities. It uses a symmetric one-axis displacement bounded by $h/16$ and half the clearance to a face or centre knot. It preserves a linear shape along that piece. The rank-local buffer check uses signed local occupancy before converting the difference to a slot count.
+
+**Phase-space splits.** [Spatial halving](population_phase_space.cpp) offsets the copies along the velocity and clamps positions just inside the cell. The ordinary distance is $0.1h/k$, halved for count splits on a raised collar. Constant volume uses $0.1h/\max(1,\sqrt[3]{T})$. The interface heavy pass uses $4h/\sqrt T$. Clipping may change the first spatial moment. Clones alone do not create independent velocities. The velocity method pairs neighbors in Morton order on an eight-bin-per-axis velocity grid. With $p_i=w_i/W$, set $a=\sqrt{p_1p_2}|\mathbf v_1-\mathbf v_2|$. Give each child $W/4$. Assign two opposite deviations along the relative velocity and two along a sampled direction, all of magnitude $a$. Directly computing this variance avoids cancellation of the bulk drift energy. The centered cold check accounts separately for the rounding of each stored velocity.
+
+**Phase-space merges.** An unweighted velocity mean and RMS spread define a randomly shifted, overlapping velocity grid. Accurate selection uses a compact six-particle neighborhood and the 0.6 normalized proximity test, then removes the lighter of the closest pair. Fast selection samples a bounded group, possibly smaller than the requested old count. A survivor's position and velocity remain fixed. A group cannot be consumed twice. The limited retry count and validity gates can leave excess particles.
+
+With $A$ the five-row survivor matrix, $b$ the pre-merge sums for the entire group, and $D=\mathrm{diag}(w_i)$ for the retained inputs, solve
+
+$$
+\min_{Aw'=b}\sum_i (w'_i-w_i)^2/w_i,\qquad
+B=AD^{1/2},\qquad By=b-Aw,\qquad w'=w+D^{1/2}y.
+$$
+
+Five independent survivor columns determine the accurate solution uniquely. For the fast method choose the minimum-norm $y$. Shift the velocity origin to the first survivor and scale every constraint by its survivor norm. Use long-double column-pivoted Householder QR on $B^T$, solve the triangular transpose system, set all free coordinates to zero, and apply the reflectors in reverse. Reject unresolved directions at $64p\epsilon_{64}$ for $p$ survivors. No constraint is dropped. Require positive stored weights and, for fast groups of actual input size $m$, reciprocal weight changes bounded by $(m/p)$ times `merge_ratio_max`. Recheck all original unshifted equations after storage conversion. The reported pivot spread is a diagnostic, not a singular-value estimate.
+
+Conservation of these five rows alone cannot guarantee an unchanged electric response. One exact witness reduces 16 unit markers to 10, reaches objective 6 and conserves energy, while the pressure diagonal changes from $(8,2,2)$ to $(4,4,4)$ and the alternating-y response falls from 3.84 to zero. Bias, sampling noise and cumulative charge need their own assessment.
+
+## Ownership and evidence
+
+[Owner preparation](population_owner.cpp) checks versions, species, protected arrivals, topology, links, weights, tuple moments and the maximum cumulative excess of allocations over guaranteed earlier releases. It checks each rank against its own capacity, including the worker pools available after a hybrid join. One collective refusal prevents every rank from committing. Shadow leaves the lists, allocator, fields and process RNG alone. A post-commit inconsistency terminates the run. Development preflight temporarily snapshots the entire local particle buffer. This is a material memory cost on a large mesh.
+
+The [replay guide](../../../test/particle_population/phase_space_replay.md) covers the independent high-precision comparison, tied bin orders and selector traces. The [owner test guide](../../../test/particle_population/owner.md) covers reservations, failure injection, MPI and OpenMP. Successful isolated tests do not qualify field-response accuracy, steady-wake statistics, collection, performance or observational agreement. Those decisions require later phases.
+
+### Checking the unchanged lunar tests
+
+After the normal Table checks have completed, pass one or more directories containing the actual `run.in`, `stdout.log` and plasma files to the [independent balance audit](../../../test/particle_population/audit_disabled.py).
+
+```sh
+python3 -B test/particle_population/audit_disabled.py "$native_wake" "$nodal_wake"
+```
+
+The audit requires the fixed, centred 2:1 sphere case with population control off. It enumerates the cells geometrically at each saved step and checks for missing ranks, covered parents, duplicate leaves and incomplete face records. It integrates each species density over leaf volume in SI units. Every incoming face adds its represented number and every outgoing face subtracts it, including particles that enter and exit on the same push. The face table uses solver weights, so the audit multiplies by the logged marker weight unit once. The surface fluence integral and the full speed histogram already use physical counts.
+
+For each species the expected inventory is the initial inventory plus net inward transport minus cumulative collection. Divide the absolute discrepancy by the initial inventory plus gross transport and collection. The limit is `2e-13`. The independent histogram limit is `1e-12`. Six in-memory rejection checks exercise duplicate leaves, missing ranks or steps, schema corruption, species sign and weight units. The audit uses the common launch weight only as a consistency check on the disabled case. A future adaptive observer must follow each marker's actual weight, births, deletions and transfers.

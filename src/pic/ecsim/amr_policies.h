@@ -1,11 +1,12 @@
 #pragma once
 
 #include <string>
+#include "../particle_population/population_types.h"
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::AMRPolicies {
 enum class Weight { BuildDefault, Legacy, Conservative };
 enum class Exchange { Collective, Neighbors };
-enum class Population { None, InterfacePresplit };
+enum class Population { None, InterfacePresplit, Adaptive };
 
 struct Settings {
   Weight weight=Weight::BuildDefault;
@@ -13,6 +14,7 @@ struct Settings {
   Population population=Population::None;
   int baseParticlesPerCell=0;
   int collarCells=2;
+  ParticlePopulation::Policy adaptive{};
 };
 
 // Call collectively after PIC::InitMPI and before the first particle sweep.
@@ -23,6 +25,12 @@ void BroadcastSettings(Settings& settings);
 bool Configured();
 bool PresplitEnabled();
 void CheckBeforeStep();
+
+// Optional read-only witness of the generation used for the next deposit.
+// The bounded wind driver registers it only for a disabled population
+// policy. The observer may inspect lists but cannot change their order,
+// sample the application RNG, move markers or alter the field state.
+inline void (*observeBeforeControl)()=nullptr;
 
 // The normal ECSIM step calls this on its owner lists, after exchange and
 // before the next response assembly. It also supports applications that

@@ -454,6 +454,28 @@
       "gaps": ["full particle-orbit integration", "adiabatic scale separation", "spatially varying-field magnetic-moment invariant", "convergence", "mover-level terminal handling", "linked ECSIM deposit/push use of the implicit GC response (GCV-03/04/05)", "db/dt term of E* (Phase 2)", "implicit-response Status classification of NaN dt/theta/m/mu and of |B|^2 overflow (K1 FAIL pending the kernel owner's decision)"]
     },
     {
+      "area_id": "utilities-gmres",
+      "component": "src/utilities/gmres",
+      "path": "src/utilities/gmres",
+      "status": "planned",
+      "suite_ids": [],
+      "case_ids": [],
+      "local_registries": [],
+      "reason": "The shared header-only solver and SHARE adapter have their own public contracts outside src/pic.",
+      "gaps": ["registered direct Krylov, restart and solver selection tests"]
+    },
+    {
+      "area_id": "pic-particle-population",
+      "component": "src/pic/particle_population",
+      "path": "src/pic/particle_population",
+      "status": "partial",
+      "suite_ids": ["CORE-PIC-SPLIT-MERGE-001", "CORE-PIC-PBUFFER-LAYOUT-ALIGNED-INDIVIDUAL-001"],
+      "case_ids": ["PIC-SPLIT-MERGE-EQUAL-WEIGHT-001", "PIC-SPLIT-MERGE-VARIABLE-WEIGHT-001", "PIC-SPLIT-EXTENDED-STATE-001", "PIC-MERGE-EXTENDED-STATE-001"],
+      "local_registries": [],
+      "reason": "The original AMPS particle-list APIs now delegate tuple arithmetic and selection to the shared population library.",
+      "gaps": ["adaptive field-response and live admission", "registered coverage of phase-space and collective transaction modes"]
+    },
+    {
       "area_id": "pic-mesh",
       "component": "src/pic/mesh",
       "path": "src/pic/mesh",

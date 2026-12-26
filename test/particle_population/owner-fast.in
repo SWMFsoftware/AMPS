@@ -1,0 +1,16 @@
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = adaptive
+population_backend = phase-space
+population_action = merge-only
+population_species = ions
+population_scope = coarse
+target_policy = level
+base_particles_per_cell = 27
+merge_method = fast
+merge_old = 16
+merge_new = 10
+merge_tries = 3
+merge_ratio_max = 4
+#end amr

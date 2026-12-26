@@ -271,7 +271,7 @@ def discover_components(repo_root: Path) -> Set[str]:
     components.update(
         component for component in _APPLICATION_COMPONENTS
         if (repo_root / component).is_dir())
-    for parent in (src / "general", src / "pic", src / "models"):
+    for parent in (src / "general", src / "pic", src / "models", src / "utilities"):
         if parent.is_dir():
             for child in parent.iterdir():
                 if child.is_dir() and child.name not in {"build", "test", "__pycache__"}:

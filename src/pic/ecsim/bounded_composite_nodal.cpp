@@ -40,6 +40,7 @@ const StepReport& LastStep() {return report;}
 #include "magnetic_diffusion.h"
 #include "native_amr_operator.h"
 #include "particle_units.h"
+#include "particle_population/population_response.h"
 #include "particle_weight_transport.h"
 #include "spatial_filter.h"
 #include "sphere_material.h"
@@ -65,6 +66,7 @@ namespace C=LinkedCochainAMR;
 namespace V=C::LinkedVacuum;
 namespace P=LinkedCochainParticleWork;
 namespace PB=PIC::ParticleBuffer;
+namespace Audit=PIC::ParticlePopulation::Response;
 using Vec=N::Vector;
 using Index=N::Point;
 using Block=ParticleWeightTransport::Block;
@@ -976,6 +978,7 @@ class Advance {
     });
     const Values& nodalB=ownedDrift ? store.nodal : projected;
     if(comoving) PrepareDrift(nodalB);
+    SaveResponseInputs(nodalB);
     {
       BoundedOpenMP::Timer deposition(BoundedOpenMP::Phase::ParticleDeposit);
       samples.clear();
@@ -1330,6 +1333,10 @@ class Advance {
     if(comoving) MPI_Allreduce(MPI_IN_PLACE,currentAudit.data(),Count,MPI_LONG_DOUBLE,MPI_SUM,
                               MPI_GLOBAL_COMMUNICATOR);
   }
+
+  // Read-only, opt-in check on the particle response and the assembled
+  // native rows. The production default does no copies or extra solves.
+#include "particle_population/population_response_driver.h"
 
   // Identity right preconditioner: the composite-nodal path and
   // native_preconditioner = none. It is never applied (preconditioned=false).
@@ -2073,6 +2080,7 @@ public:
       Check(std::isfinite(sourceError) && std::abs(sourceError)<=2e-11,
             "relative current: mover samples disagree with the field-visible work");
     }
+    AuditResponse(current);
     // en and bn now hold the old fields; Publish reads them only with
     // compare_reference, which field_partition = owned refuses.
     Publish(store.en,store.bn);
@@ -2355,6 +2363,7 @@ public:
       Check(std::isfinite(sourceError) && std::abs(sourceError)<=2e-11,
             "relative current: mover samples disagree with the field-visible work");
     }
+    AuditResponse(jmid);
     Publish(en,bn);
     if(gmres.diagnostics) diagnosticPreviousE=std::move(en);
     if(ownedLayout && StorageWitness() && !ThisThread)

@@ -7,6 +7,7 @@
 
 #include <map>
 #include "pic.h"
+#include "particle_population/population_migration.h"
 
 long int PIC::Parallel::sendParticleCounter=0,PIC::Parallel::recvParticleCounter=0,PIC::Parallel::IterationNumberAfterRebalancing=0;
 double PIC::Parallel::RebalancingTime=0.0,PIC::Parallel::CumulativeLatency=0.0;
@@ -155,6 +156,8 @@ void PIC::Parallel::ExchangeParticleData_unbuffered() {
             SendSellNumber++;
 
             while (Particle!=-1) {
+              // Retain the same peer order as the payload, without modifying it.
+              if(auto observe=PIC::ParticlePopulation::observeMigration) observe(To,Particle,true);
               MPI_Get_address(PIC::ParticleBuffer::ParticleDataBuffer+PIC::ParticleBuffer::GetParticleDataOffset(Particle),&particle_data); 
               SendParticleList->push_back(particle_data);
 
@@ -233,7 +236,7 @@ void PIC::Parallel::ExchangeParticleData_unbuffered() {
     }
   };
 
-  auto InitNewParticles = [&] (int nTotalSendCells,cMessageDescriptorList *MessageDescriptorTable,list<MPI_Aint> *RecvParticleList) {
+  auto InitNewParticles = [&] (int peer,int nTotalSendCells,cMessageDescriptorList *MessageDescriptorTable,list<MPI_Aint> *RecvParticleList) {
     int icell,i,j,k;
     int ptr_cnt,new_particle;
     cTreeNodeAMR<PIC::Mesh::cDataBlockAMR> *node=NULL;
@@ -254,6 +257,7 @@ void PIC::Parallel::ExchangeParticleData_unbuffered() {
 
       for (ptr_cnt=0;ptr_cnt<p->nTotalParticles;ptr_cnt++) {  
         new_particle=PIC::ParticleBuffer::GetNewParticle(node->block->FirstCellParticleTable[p->iCell+_BLOCK_CELLS_X_*(p->jCell+_BLOCK_CELLS_Y_*p->kCell)],true);  
+        if(auto observe=PIC::ParticlePopulation::observeMigration) observe(peer,new_particle,false);
 
         MPI_Get_address(PIC::ParticleBuffer::ParticleDataBuffer+PIC::ParticleBuffer::GetParticleDataOffset(new_particle),&particle_data);
         RecvParticleList->push_back(particle_data);
@@ -385,7 +389,7 @@ void PIC::Parallel::ExchangeParticleData_unbuffered() {
 
         MessageDescriptorWaiting--;
 
-        InitNewParticles(RecvDataInfo[From].nTotalSendCells,RecvMessageDescriptorTable[From],&RecvParticleList);  
+        InitNewParticles(From,RecvDataInfo[From].nTotalSendCells,RecvMessageDescriptorTable[From],&RecvParticleList);
 
         MPI_Aint *offset_table=new MPI_Aint [RecvDataInfo[From].nTotalSendParticles];
         int iptr;
@@ -581,6 +585,8 @@ void PIC::Parallel::ExchangeParticleData_buffered() {
             SendParticleList->push_back(Particle);
 
             while (Particle!=-1) {
+              // Retain the same peer order as the payload, without modifying it.
+              if(auto observe=PIC::ParticlePopulation::observeMigration) observe(To,Particle,true);
               p.nTotalParticles++;
               nTotalSendParticles++;
 
@@ -626,7 +632,7 @@ void PIC::Parallel::ExchangeParticleData_buffered() {
   };
 
   
-  auto RecvParticles = [&] (PIC::ParticleBuffer::byte* buffer,int nTotalSendCells,cMessageDescriptorList *MessageDescriptorTable) {
+  auto RecvParticles = [&] (int peer,PIC::ParticleBuffer::byte* buffer,int nTotalSendCells,cMessageDescriptorList *MessageDescriptorTable) {
     int icell,ptr_cnt=0;
     unsigned long int offset=0;
     long int new_particle;
@@ -648,6 +654,7 @@ void PIC::Parallel::ExchangeParticleData_buffered() {
 
       for (ptr_cnt=0;ptr_cnt<p->nTotalParticles;ptr_cnt++) {  
         new_particle=PIC::ParticleBuffer::GetNewParticle(node->block->FirstCellParticleTable[p->iCell+_BLOCK_CELLS_X_*(p->jCell+_BLOCK_CELLS_Y_*p->kCell)],true);  
+        if(auto observe=PIC::ParticlePopulation::observeMigration) observe(peer,new_particle,false);
         new_particle_ptr=PIC::ParticleBuffer::GetParticleDataPointer(new_particle);
         
         PIC::ParticleBuffer::CloneParticle(new_particle_ptr,buffer+offset);
@@ -865,7 +872,7 @@ void PIC::Parallel::ExchangeParticleData_buffered() {
             RecvMessageDescriptorTable=(cMessageDescriptorList*)RecvBuffer[From];
             RecvParticleData=RecvBuffer[From]+RecvDataInfo[From].nTotalSendCells*sizeof(cMessageDescriptorList);   
                        
-            RecvParticles(RecvParticleData,RecvDataInfo[From].nTotalSendCells,RecvMessageDescriptorTable);
+            RecvParticles(From,RecvParticleData,RecvDataInfo[From].nTotalSendCells,RecvMessageDescriptorTable);
           }
           
           //exclude the request from the list of requests, and release memory allocated by MPI

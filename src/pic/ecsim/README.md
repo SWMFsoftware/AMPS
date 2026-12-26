@@ -3962,14 +3962,17 @@ The payload contains one nominal weight per species for each requested block. Pa
 
 - `none` keeps the existing marker population through transport. The inlet and physical losses still add and remove markers in their normal stages. This is the only value qualified for bounded wind.
 - `interface-presplit` is accepted by the shared AMR parser. In drivers that support it, after particle exchange and before the next deposit, AMPS splits eligible markers in nearby coarse cells. The daughter weights sum to the parent weight. This increases the sample count without increasing represented charge or mass. The children inherit the parent's velocity. This mode requires conservative transport and the qualified fixed two-level population fixture. Bounded wind and the linked field crossing reject it at startup.
+- `adaptive` is reserved for development. The [particle population library](../particle_population/README.md) provides the AMPS and phase-space kernels, target maps, keyed random draws and isolated MPI owner transactions. See its [complete key list](../particle_population/README.md#input-reference) for required and inactive keys. The live application rejects this selection before the first field solve. A successful isolated test gives no authorization to resample ions or electrons near a charged surface.
+
+The presplit admission check measures **rank-local** free slots before summing any counts across ranks. The most demanding owner sets the limit. With OpenMP, the serial allocator after the worker join can use another worker's free list. A failure on one rank stops the presplit before any rank changes a list.
 
 #### `base_particles_per_cell`
 
-**Default unset.** Required only when `particle_population = interface-presplit` is enabled by a supporting driver. A positive integer up to `INT_MAX / 8` sets the nominal fine-cell marker target **per species**. At a 2:1 interface a coarse cell has eight fine-cell volumes, so a value of `8` gives the presplit coarse cell a target of `64` markers of that species. This is a target for splitting existing eligible markers, subject to their availability. Bounded wind uses its established unsplit loading.
+**Default unset.** Required for `interface-presplit` and for the isolated adaptive planner. For presplitting, a positive integer up to `INT_MAX / 8` sets the nominal fine-cell marker target **per species**. At a 2:1 interface a coarse cell has eight fine-cell volumes, so a value of `8` gives the presplit coarse cell a target of `64` markers of that species. This is a target for splitting existing eligible markers, subject to their availability. Bounded wind uses its established unsplit loading.
 
 #### `collar_cells`
 
-**Default `2` for presplitting.** Allowed values are `1` and `2` when `particle_population = interface-presplit`. The number is the search distance in coarse-cell widths used at mesh setup to mark coarse cells near a finer leaf. Only the marked owner cells participate when the presplit stage runs. Omit this key with the bounded wind's `particle_population = none`.
+**Default `2` for presplitting.** Allowed values are `1` and `2` for `interface-presplit` and for the isolated adaptive interface target. The number is the search distance in coarse-cell widths used at mesh setup to mark coarse cells near a finer leaf. Only the marked owner cells participate when the presplit stage runs. Omit this key with the bounded wind's `particle_population = none`.
 
 [AMR parser](amr_policy_input.h) · [Presplit and transport policies](amr_policies.cpp)
 

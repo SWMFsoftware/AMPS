@@ -1,4 +1,6 @@
 #include "amr_policy_input.h"
+#include "../particle_population/population_presplit.h"
+#include "../particle_population/population_owner.h"
 #include "particle_weight_transport.h"
 #include "gauss_correction.h"
 #include "pic.h"
@@ -16,11 +18,6 @@ bool configured=false;
 
 void Require(bool condition,const char* reason) {
   if (!condition) exit(__LINE__,__FILE__,reason);
-}
-
-using Wire=std::array<int,5>;
-Wire Encode(const Settings& s) {
-  return {int(s.weight),int(s.exchange),int(s.population),s.baseParticlesPerCell,s.collarCells};
 }
 
 #if _MESH_DIMENSION_ == 3
@@ -105,33 +102,9 @@ struct Split {
 };
 
 bool MakeSplit(const Cell& cell,const Candidate& parent,Split& split) {
-  // x_± = x ± δ e_d, v_± = v, and w_± = w/2. Both children remain
-  // in the same AMPS block, so their represented numbers W_block*w/2
-  // add to W_block*w. Charge, momentum, kinetic energy and the first
-  // position moment are identical in exact arithmetic. Displacing along
-  // only one coordinate also preserves every shape affine in that
-  // coordinate on the containing piece: [S(x_+) + S(x_-)]/2 = S(x).
-  // Pick the axis of largest |v| first. Bound δ by half the distance to
-  // a cell face or centre knot, with an additional h/16 spatial cap.
-  // Staying inside the piece is essential for the identity; clipping two
-  // children independently would also lose the first position moment.
-  const double half=parent.weight/2;
-  if (!(half>0) || half+half!=parent.weight) return false;
-  std::array<int,3> axes{0,1,2};
-  std::stable_sort(axes.begin(),axes.end(),[&](int a,int b){return std::abs(parent.v[a])>std::abs(parent.v[b]);});
-  for(int d:axes) {
-    const double width=cell.high[d]-cell.low[d];
-    const double centre=cell.low[d]+width/2;
-    const double clearance=std::min({parent.x[d]-cell.low[d],cell.high[d]-parent.x[d],std::abs(parent.x[d]-centre)});
-    const double distance=std::min(width/16,clearance/2);
-    split={cell.head,parent.parent,half,parent.x,parent.x};
-    split.minus[d]-=distance;
-    split.plus[d]+=distance;
-    if (split.minus[d]<parent.x[d] && parent.x[d]<split.plus[d] &&
-        cell.low[d]<split.minus[d] && split.plus[d]<cell.high[d] &&
-        (split.plus[d]<centre || split.minus[d]>centre)) return true;
-  }
-  return false;
+  split={cell.head,parent.parent,parent.weight/2,parent.x,parent.x};
+  return ParticlePopulation::SamePieceSplit(cell.low,cell.high,parent.x,parent.v,parent.weight,
+                                             split.minus,split.plus);
 }
 
 void PlanCell(const Cell& cell,std::vector<Split>& plan,std::vector<Candidate>& candidates) {
@@ -172,26 +145,30 @@ void PlanCell(const Cell& cell,std::vector<Split>& plan,std::vector<Candidate>& 
 }
 
 void BroadcastSettings(Settings& settings) {
-  auto values=Encode(settings);
-  MPI_Bcast(values.data(),values.size(),MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
-  settings={Weight(values[0]),Exchange(values[1]),Population(values[2]),values[3],values[4]};
+  auto values=EncodePopulation(settings);
+  MPI_Bcast(values.data(),values.size(),MPI_UINT64_T,0,MPI_GLOBAL_COMMUNICATOR);
+  int invalid=!DecodePopulation(values,settings);
+  MPI_Allreduce(MPI_IN_PLACE,&invalid,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  Require(!invalid,"ECSIM_AMR_INVALID_SETTINGS");
 }
 
 void Configure(const Settings& settings) {
   Require(!configured,"ECSIM_AMR_POLICY_ALREADY_CONFIGURED");
-  const auto local=Encode(settings);
+  const auto local=EncodePopulation(settings);
   auto root=local;
-  MPI_Bcast(root.data(),root.size(),MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(root.data(),root.size(),MPI_UINT64_T,0,MPI_GLOBAL_COMMUNICATOR);
   int different=root!=local;
   MPI_Allreduce(MPI_IN_PLACE,&different,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
   Require(!different,"ECSIM_AMR_INCONSISTENT_SETTINGS");
-  Require(settings.weight>=Weight::BuildDefault && settings.weight<=Weight::Conservative &&
-          settings.exchange>=Exchange::Collective && settings.exchange<=Exchange::Neighbors &&
-          settings.population>=Population::None && settings.population<=Population::InterfacePresplit &&
-          settings.collarCells>=1 && settings.collarCells<=2 &&
-          (settings.population==Population::None ? settings.baseParticlesPerCell==0 :
-           settings.baseParticlesPerCell>0 && settings.baseParticlesPerCell<=std::numeric_limits<int>::max()/8),
-          "ECSIM_AMR_INVALID_SETTINGS");
+  Settings decoded;
+  Require(DecodePopulation(local,decoded),"ECSIM_AMR_INVALID_SETTINGS");
+  // The development planner runs only on frozen records and isolated
+  // owner lists. Enabling it in a live step before support masks, event
+  // accounting and field-response gates are qualified is unsafe.
+  if(settings.population==Population::Adaptive) {
+    if(!ThisThread) std::fprintf(stderr,"%s\n",PopulationReceipt(settings).c_str());
+    Require(false,"ECSIM_ADAPTIVE_REQUIRES_ISOLATED_DEVELOPMENT_DRIVER");
+  }
   const bool conservative=settings.weight==Weight::Conservative ||
       (settings.weight==Weight::BuildDefault && ParticleWeightTransport::Enabled());
   if (settings.weight!=Weight::BuildDefault || settings.exchange==Exchange::Neighbors)
@@ -272,6 +249,10 @@ void CheckBeforeStep() {
 }
 
 long AfterExchange() {
+  // Both field backends have finished transport, owner exchange and
+  // surface accounting. Native prepares Jhat and M immediately after
+  // this call. The matrix-free solver prepares them on the next step.
+  if (observeBeforeControl) observeBeforeControl();
   if (!PresplitEnabled()) return 0;
   CheckBeforeStep();
 #if _MESH_DIMENSION_ == 3
@@ -279,11 +260,17 @@ long AfterExchange() {
   std::vector<Split> plan;
   std::vector<Candidate> candidates;
   for(const auto& cell:collar) if (*cell.head!=-1) PlanCell(cell,plan,candidates);
-  int overflow=plan.size()>size_t(PB::GetMaxNPart()-PB::GetTotalParticleNumber());
+  // The allocator serves a single rank. A global stock subtracted from
+  // that rank's capacity can both refuse a feasible plan and wrap a
+  // negative difference into a huge size_t. Check the signed local count
+  // first and admit every rank together before the first list insertion.
+  long used=0,maximum=0;
+  int overflow=!ParticlePopulation::LocalCapacity(used,maximum) ||
+               plan.size()>static_cast<size_t>(maximum-used);
   MPI_Allreduce(MPI_IN_PLACE,&overflow,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
   Require(!overflow,"ECSIM_AMR_PRESPLIT_PARTICLE_CAPACITY");
   for(auto& split:plan) {
-    const long child=PB::GetNewParticle(*split.head);
+    const long child=PB::GetNewParticle(*split.head,true);
     PB::CloneParticle(child,split.parent);
     auto* parent=PB::GetParticleDataPointer(split.parent);
     auto* daughter=PB::GetParticleDataPointer(child);

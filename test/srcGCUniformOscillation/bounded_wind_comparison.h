@@ -12,12 +12,15 @@
 #include "ecsim/bounded_full_orbit_fields.h"
 #include "ecsim/comoving_current.h"
 #include "ecsim/insulating_body_charge.h"
+#include "ecsim/gauss_correction.h"
 #include "ecsim/linked_particle_fields.h"
 #include "ecsim/rectangular_reservoir.h"
 #include "ecsim/sphere_material_input.h"
 #include "p3_wind_null.h"
 #include "../../srcMoonPlasma/lunar_wind_parameters.h"
 #include "../../srcMoonPlasma/lunar_wind_sampling.h"
+#include "../../srcMoonPlasma/population_observer.h"
+#include "particle_population/population_response.h"
 #if defined(_OPENMP)
 #include <omp.h>
 #endif
@@ -26,6 +29,7 @@ namespace BoundedWindComparison {
 using namespace ApplicationScreen;
 namespace Sphere=FS::SphereParticleBoundary;
 namespace Hybrid=FS::BoundedOpenMP;
+namespace Recorder=MoonPlasma::PopulationObserver;
 
 // Gaussian solver units. Scale length by 3,396 km and speed by 3,000 km/s.
 // q_i/m_i = 1, B_y = 1.5 nT, E_z = -u_x B_y/c in code units. The numeric
@@ -188,6 +192,40 @@ double Width(const Block* block) {return (block->xmax[0]-block->xmin[0])/blockCe
 
 bool EndpointAbsorption() {return Sphere::Geometry()==Sphere::GeometryModel::Endpoint;}
 
+// The launch is generation zero. Each later generation is seen once,
+// at Task 8 after removal, MPI handoff and reservoir replenishment, while
+// the list order and block-local corrections for the next solve are final.
+// No sampling operation here consumes random draws or asks AMPS to gather
+// particle lists onto a single rank.
+void RecordPopulation() {
+  if(!Recorder::Recording(cycle)) return;
+  Recorder::Snapshot snapshot(cycle);
+  namespace Store=FS::InsulatingBodyCharge;
+  ForOwnedCells([&](Block* block,int i,int j,int k,const Index&) {
+    const double width=Width(block);
+    const Vec low{block->xmin[0]+i*width,block->xmin[1]+j*width,block->xmin[2]+k*width};
+    const double base[]{block->block->GetLocalParticleWeight(species[0]),
+                        block->block->GetLocalParticleWeight(species[1])};
+    double retained=0.;
+    if(Store::Enabled() && Store::OverlapsRegion(block))
+      retained=Store::Density(block->block->GetCenterNode(_getCenterNodeLocalNumber(i,j,k)),false);
+    snapshot.Leaf(low,width,Centre(block,i,j,k)+FS::CurrentBOffset/sizeof(double),
+        backgroundB,base[0],base[1],body ? sphereRadius : 0.,
+        mixed ? patchUpper[0]-2. : 0.,4./pilotConfig->baseCells,retained);
+    const int bin=i+blockCells[0]*(j+blockCells[1]*k);
+    for(long slot=block->block->FirstCellParticleTable[bin];slot!=-1;slot=PB::GetNext(slot)) {
+      const int sp=PB::GetI(slot);
+      Check(sp==species[0] || sp==species[1],"observer: unexpected particle species");
+      const int index=sp==species[1];
+      snapshot.Marker(slot,index,base[index]);
+    }
+  });
+  snapshot.Finish();
+  // Bound storage and callback lifetimes by the declared observation
+  // window. The remainder of a longer run must not record partial pushes.
+  if(cycle==Recorder::last) Store::observeTap=nullptr;
+}
+
 bool InSphere(const double* x) {return DistanceSquared(x)<=sphereRadius*sphereRadius;}
 
 bool MaskedCell(const double* centre) {
@@ -234,7 +272,13 @@ int Collect(int sp,long slot,double* x,double* v,double& duration,void* block,vo
   Check(launch && launch->block && (sp==species[0] || sp==species[1]),"wind sphere: bad launch weight");
   const auto q=FS::Units::ParticleChargeMass(sp).qGaussian;
   const auto w=launch->block->GetLocalParticleWeight(sp)*PB::GetIndividualStatWeightCorrection(slot);
+  if(Recorder::Recording(cycle)) {
+    Recorder::currentHit=Recorder::Retire(slot);
+    Recorder::Event(cycle,"hit",sp==species[1],x,v,w,Recorder::currentHit,-1,
+        Recorder::ContactFraction(PB::GetX(slot),x,v,duration),PIC::ThisThread,-1);
+  }
   const int result=CollectAtSphere(sp,slot,x,v,duration,block,surface);
+  if(Recorder::Recording(cycle)) Recorder::currentHit=0;
   Check(result==_PARTICLE_DELETED_ON_THE_FACE_,"wind sphere: absorption policy did not absorb");
   collectedCharge[sp==species[1]]+=static_cast<long double>(q)*w;
   if(sampleSurface) pilotSurface.Add(sp==species[1],w,x,sphereCenter);
@@ -297,7 +341,7 @@ struct Entry { Vec x,v,face; double weight,age; int species,owner; };
 inline long enrichedIdOffset=-1;
 inline std::uint64_t nextEnrichedId=0;
 
-void Put(int s,Vec x,Vec v,double weight,bool inlet=false,const Entry* event=nullptr) {
+void Put(int s,Vec x,Vec v,double weight,bool inlet=false,const Entry* event=nullptr,int source=-1) {
   auto* node=PIC::Mesh::mesh->findTreeNode(x.data());
   Check(node && node->Thread==PIC::ThisThread,"wind fixture: incorrect marker owner");
   const double blockWeight=node->block->GetLocalParticleWeight(species[s]);
@@ -311,6 +355,14 @@ void Put(int s,Vec x,Vec v,double weight,bool inlet=false,const Entry* event=nul
   PB::GetX(actualX.data(),slot);
   PB::GetV(actualV.data(),slot);
   Check(PB::GetI(slot)==sp && actualX==x && actualV==v,"wind fixture: incorrect inserted tuple");
+  if(Recorder::Recording(cycle)) {
+    const auto id=Recorder::Insert(slot,inlet);
+    if(inlet) {
+      Check(event && source>=0,"population observer: missing source-side arrival");
+      Recorder::Event(cycle,"in",s,event->face.data(),v.data(),weight,id,
+          Recorder::InletFace(event->face,v),1.-event->age/dt,source,PIC::ThisThread);
+    }
+  }
   if(enrichedIdOffset>=0) {
     // The enriched marker ID migrates unchanged with the particle. Reserve
     // one high bit for the launch/injected cohort in S0 diagnostics only.
@@ -454,7 +506,13 @@ void Deliver() {
   const auto count=std::count_if(entries.begin(),entries.end(),
       [](const auto& e){return e.owner==PIC::ThisThread;});
   Check(count<=PB::GetMaxNPart()-PB::GetAllPartNum(),"wind fixture: inlet capacity exceeded");
-  for(const auto& e:entries) if(e.owner==PIC::ThisThread) Put(e.species,e.x,e.v,e.weight,true,&e);
+  // MPI_Allgatherv returns sender-major order. Preserve it exactly, even
+  // on a zero-inlet rank, and identify the face owner of each arrival.
+  for(int sender=0;sender<PIC::nTotalThreads;++sender)
+    for(std::size_t i=offsets[sender]/sizeof(Entry);i<(offsets[sender]+sizes[sender])/sizeof(Entry);++i) {
+      const auto& e=entries[i];
+      if(e.owner==PIC::ThisThread) Put(e.species,e.x,e.v,e.weight,true,&e,sender);
+    }
   Check(GlobalCounts(delivered)==expected,"wind fixture: lost or duplicate inlet tuple");
   PrintCounts("inlet",expected);
   pending.clear();
@@ -503,6 +561,8 @@ void ObservePilotDomainLoss(long slot,const double* start,const double* end,
   const int s=sp==species[0] ? 0 : (sp==species[1] ? 1 : -1);
   const auto* mesh=PIC::Mesh::mesh;
   const int face=Reservoir::ExitFace(start,end,mesh->xGlobalMin,mesh->xGlobalMax);
+  if(Recorder::Recording(cycle))
+    Recorder::Exit(cycle,s,face,start,end,velocity,weight,Recorder::Retire(slot));
   AccumulateFlux(workerFlux.at(worker),face,s,true,weight,velocity);
 }
 
@@ -612,6 +672,14 @@ long PilotInflow() {
                                                   mesh->xGlobalMin,mesh->xGlobalMax);
             AccumulateFlux(workerFlux.front(),face,s,false,weight,v.data());
             if(beyond>=0) {
+              if(Recorder::Recording(cycle)) {
+                // Two signed face impulses, but no stored marker and no
+                // extra injection. A shared key pairs them in replay.
+                const auto id=Recorder::NewId();
+                Recorder::Event(cycle,"in",s,contact.data(),v.data(),weight,id,face,
+                                1.-age/dt,PIC::ThisThread,-1);
+                Recorder::Exit(cycle,s,beyond,contact.data(),x.data(),v.data(),weight,id,1.-age/dt);
+              }
               AccumulateFlux(workerFlux.front(),beyond,s,true,weight,v.data());
               ++rimExits[s];
               continue;
@@ -1187,6 +1255,9 @@ WindPolicy ReadWindPolicy(const char* path) {
       else status=In::ErrorAt(block.begin,"unknown or duplicate bounded wind block");
       if(!status.ok()) break;
     }
+    if(status.ok() && config.amr.population==FS::AMRPolicies::Population::Adaptive)
+      status=In::Status::Error("ECSIM_ADAPTIVE_REQUIRES_ISOLATED_DEVELOPMENT_DRIVER "+
+                               FS::AMRPolicies::PopulationReceipt(config.amr));
     if(status.ok() && (!method || (config.constrainedNative ? !source : source) ||
        config.amr.weight!=FS::AMRPolicies::Weight::Conservative ||
        config.amr.population!=FS::AMRPolicies::Population::None))
@@ -1296,6 +1367,13 @@ int Run(int argc,char** argv,bool standalone=false) {
   Check(!policy.materialSpecified || body,"wind fixture: material: sphere requires the body scenario");
   const int n=pilotConfig ? pilotConfig->baseCells : std::stoi(argv[3+shift]);
   const int steps=pilotConfig ? pilotConfig->steps : std::stoi(argv[4+shift]);
+  if(pilotConfig && pilotConfig->populationObserverSteps) {
+    // This observer writes serial rank-local files. Refuse concurrent
+    // callbacks and endpoint absorption, which has no physical contact.
+    Check(!Hybrid::Hybrid() && (!body || policy.material.particleGeometry==
+          Sphere::GeometryModel::Trajectory),"population observer requires MPI and trajectory contacts");
+    Recorder::Reserve(pilotConfig->populationObserverSteps);
+  }
   boundaryComparison=argc==10;
   if(boundaryComparison) {
     const std::string scale=argv[9];
@@ -1480,6 +1558,14 @@ int Run(int argc,char** argv,bool standalone=false) {
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
   PIC::Mover::RequireECSIMFullOrbitMover();
   Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
+  if(Recorder::Recording(0)) {
+    Check(!FS::DoDivECorrection && !FS::GaussCorrection::Enabled(),
+          "population observer requires relocation off");
+    Recorder::Start(*pilotConfig,method,dt,species[0],species[1]);
+    PIC::ParticlePopulation::Response::Enable(Recorder::last);
+    FS::AMRPolicies::observeBeforeControl=RecordPopulation;
+    if(body) FS::InsulatingBodyCharge::observeTap=Recorder::Contact;
+  }
   if(!constrainedNative) FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
   if(enriched) {
     using Current=FS::BoundedCompositeNodal::Current;
@@ -1556,6 +1642,7 @@ int Run(int argc,char** argv,bool standalone=false) {
     }
   };
   Load();
+  RecordPopulation();
   ObserveS0();
   sample(true);
   if(body) ObserveSphere();

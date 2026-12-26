@@ -329,6 +329,8 @@ void CheckMeshOnly(bool refined) {
 #if _PIC_GC_BM_PAIR_MODE_ == _PIC_GC_BM_PAIR_MODE__S2_CENTRE_
 #include "linked_amr_particle_crossing.h"
 #include "linked_amr_population.h"
+#include "linked_population_owner.h"
+#include "linked_population_policy.h"
 #ifdef AMPS_LINKED_COCHAIN_PUSH
 #include "linked_cochain_crossing.h"
 #include "linked_nodal_crossing.h"
@@ -341,7 +343,9 @@ void CheckMeshOnly(bool refined) {
 int main(int argc, char** argv) {
   PIC::InitMPI();
   const std::string_view mode = argc>=2 ? argv[1] : "";
-  const bool population=argc==3 && (mode=="--amr-population" || mode=="--amr-population-uniform");
+  const bool owner=argc==2 && mode=="--population-owner";
+  const bool policyFixture=argc==3 && mode=="--population-policy";
+  const bool population=owner || policyFixture || (argc==3 && (mode=="--amr-population" || mode=="--amr-population-uniform"));
   const bool weightInput=argc==3 && mode=="--amr-weight-input";
   if (argc>2 && !population && !weightInput && !(argc==3 && mode=="-i"))
     Fail("unexpected centre halo arguments");
@@ -427,7 +431,7 @@ int main(int argc, char** argv) {
   if(cochain) amr_probe=mode=="--linked-cochain-amr" || mode=="--linked-vacuum-amr" ||
                        mode=="--linked-particle-work-amr" || mode=="--linked-charge-cavity-amr" ||
                        mode=="--linked-charge-shell-amr";
-  if(crossing || population) amr_probe=weightInput || mode=="--amr-crossing-mixed" || mode=="--amr-population";
+  if(crossing || population) amr_probe=owner || policyFixture || weightInput || mode=="--amr-crossing-mixed" || mode=="--amr-population";
   if(coupled) {
     amr_probe=mode=="--linked-coupled-mixed";
     uniform_fine=mode=="--linked-coupled-fine";
@@ -592,7 +596,9 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (population) {
-    LinkedAMRPopulation::Run(argv[2],amr_probe);
+    if (policyFixture) LinkedPopulationPolicy::Run(argv[2]);
+    else if (owner) LinkedPopulationOwner::Run();
+    else LinkedAMRPopulation::Run(argv[2],amr_probe);
     MPI_Finalize();
     return 0;
   }

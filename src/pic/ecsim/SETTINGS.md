@@ -2974,9 +2974,18 @@ collar_cells = 2
 |---|---|
 | `weight_transport` | `build-default` retains the configured AMPS choice. `legacy` selects the original mover bookkeeping. `conservative` converts the individual correction once when a marker changes blocks and the species bases differ. |
 | `weight_exchange` | `collective` uses the existing owner-weight exchange and is the default. `neighbors` sends the same owner weights through cached peer requests and requires conservative transport. The communication changes, while the physical number used in the push and deposit is identical. |
-| `particle_population` | `none` is the default. `interface-presplit` adds spatial samples in coarse cells within the declared collar of a fine leaf. Requires conservative transport. |
+| `particle_population` | `none` is the default. `interface-presplit` adds spatial samples in coarse cells within the declared collar of a fine leaf. Requires conservative transport. The isolated owner tests also accept `adaptive`. Both live lunar solvers reject this value. |
 | `base_particles_per_cell` | Positive nominal marker count per cell **per species**. Required for pre-splitting. A 2:1 coarse collar cell targets eight times this count. Use the nominal loading of the application. The value `1` is for the small verification case. |
-| `collar_cells` | Width of the coarse-side search in coarse cells in each Cartesian direction. `1` and `2` are supported. The default is `2`. Valid only with pre-splitting. |
+| `collar_cells` | Width of the coarse-side search in coarse cells in each Cartesian direction. `1` and `2` are supported. The default is `2`. Used for pre-splitting or an adaptive interface target. |
+
+For the isolated adaptive tests, see the [particle population input reference](../particle_population/README.md#input-reference).
+Each file selects one algorithm, species, scope, action and nominal count.
+The [fast group example](../../../test/particle_population/owner-fast.in) and
+[AMPS triplet example](../../../test/particle_population/owner-amps.in) both
+target 27 markers per species. They use a body-free mesh and perform a
+shadow calculation followed by one isolated owner-list update. They cannot
+be substituted for the lunar deck. Keep `particle_population = none` for
+bounded wind and omit all population tuning keys in that mode.
 
 The SW-1 parser accepts this block alongside existing options in a runtime
 `-i` document or a named case. An application that uses a dedicated AMR

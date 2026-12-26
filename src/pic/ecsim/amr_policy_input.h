@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../general/input/amps_input.h"
-#include "amr_policies.h"
+#include "amr_population_input.h"
 #include <charconv>
 
 namespace PIC::FieldSolver::Electromagnetic::ECSIM::AMRPolicies {
@@ -11,6 +11,8 @@ inline AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& 
     return In::ErrorAt(block.begin,"expected nonempty #begin amr: ecsim block");
 
   Settings value;
+  const auto* mode=block.Find("particle_population");
+  const bool adaptive=mode && mode->value=="adaptive";
   for (const auto& a:block.assignments) {
     if (a.key=="weight_transport") {
       if (a.value=="build-default") value.weight=Weight::BuildDefault;
@@ -24,7 +26,8 @@ inline AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& 
     } else if (a.key=="particle_population") {
       if (a.value=="none") value.population=Population::None;
       else if (a.value=="interface-presplit") value.population=Population::InterfacePresplit;
-      else return In::ErrorAt(a.where,"expected particle_population = none or interface-presplit",a.text);
+      else if (adaptive) value.population=Population::Adaptive;
+      else return In::ErrorAt(a.where,"expected particle_population = none, interface-presplit or adaptive",a.text);
     } else if (a.key=="base_particles_per_cell" || a.key=="collar_cells") {
       int number=0;
       const auto* end=a.value.data()+a.value.size();
@@ -33,7 +36,11 @@ inline AMPS::Input::Status ParseBlock(const AMPS::Input::Block& block,Settings& 
         return In::ErrorAt(a.where,"expected a positive integer",a.text);
       if (a.key=="base_particles_per_cell") value.baseParticlesPerCell=number;
       else value.collarCells=number;
-    } else return In::ErrorAt(a.where,"unknown ECSIM AMR setting '"+a.key+"'",a.text);
+    } else if(!adaptive) return In::ErrorAt(a.where,"unknown ECSIM AMR setting '"+a.key+"'",a.text);
+  }
+  if(adaptive) {
+    const auto status=PopulationInput::Read(block,value);
+    if(!status.ok()) return status;
   }
   if (value.population==Population::InterfacePresplit && value.baseParticlesPerCell==0)
     return In::ErrorAt(block.begin,"interface-presplit requires base_particles_per_cell");

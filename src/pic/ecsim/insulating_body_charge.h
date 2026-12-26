@@ -31,6 +31,10 @@ inline double volume=0;
 inline std::vector<double> increments;
 inline long meshGeneration=-1;
 inline std::mutex contacts;
+// Optional development witness. The indicated position is the actual
+// receiving centre, including a remote centre reached through a halo.
+// signedPartial is integrated charge, before dividing by cell volume.
+inline void (*observeTap)(const std::array<double,3>&,double)=nullptr;
 inline void Require(bool condition,const char* reason) {
   if (!condition) exit(__LINE__,__FILE__,reason);
 }
@@ -228,7 +232,9 @@ inline void DepositRepresentedCharge(double q,double* contact,Block* contactBloc
     if (weight>0.) {
       int i,j,k;
       Mesh::mesh->convertCenterNodeLocalNumber2LocalCoordinates(localCell,i,j,k);
-      increments[CentreKey(Location(contactBlock,i,j,k))]+=signedPartial/volume;
+      const auto target=Location(contactBlock,i,j,k);
+      increments[CentreKey(target)]+=signedPartial/volume;
+      if(observeTap) observeTap(target,signedPartial);
     }
     shapeSum+=weight;
   });

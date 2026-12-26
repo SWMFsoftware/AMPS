@@ -1,10 +1,10 @@
 
 
 
-#include <list>
 #include <algorithm> 
 
 #include "pic.h"
+#include "particle_population/population_amps.h"
 
 
 int PIC::ParticleSplitting::particle_num_limit_min=100;
@@ -1881,42 +1881,26 @@ PIC::ParticleBuffer::SetX(x0,pnew);*/
 
 namespace {
 
-/**
- * Reconstruct the physical per-particle state shared by the generic Cartesian
- * split/merge kernels.
- *
- * Statistical weights are dimensionless counts of represented physical
- * particles.  Therefore a per-particle quantity q (Cartesian position in m,
- * rotational energy in J, or one vibrational-mode energy in J) has the
- * conserved ensemble moment sum_i(w_i q_i).  The resampler assigns every
- * output the weighted mean q_bar=sum_i(w_i q_i)/sum_i(w_i).  Since the split
- * and merge velocity kernels separately conserve sum(w), momentum and
- * translational kinetic energy, this convex reconstruction additionally
- * conserves weighted position and every enabled LB internal-energy reservoir.
- *
- * A convex position mean stays inside a convex Cartesian cell when every
- * input belongs to that cell, so the routine does not invalidate the caller's
- * intrusive cell-list ownership.  Application-requested opaque extension
- * bytes retain the documented CloneParticle/survivor policy; the core cannot
- * infer whether an arbitrary byte sequence is an intensive variable, an
- * extensive moment, or a unique identifier.
- *
- * The routine is intentionally host-only: MergeParticleList and
- * SplitParticleList are host list controllers.  Invalid weights are rejected
- * by the individual-weight API in debug builds and are not converted into a
- * nonphysical fallback state here.
- */
-void ReconstructConservedParticleState(const long int* input,
-                                       const double* inputWeight,
-                                       int nInput,
-                                       const long int* output,
-                                       int nOutput) {
-  namespace PB = PIC::ParticleBuffer;
+namespace PB=PIC::ParticleBuffer;
+namespace Population=PIC::ParticlePopulation;
 
+/**
+ * Apply intensive core state to the legacy list outputs. For a Cartesian
+ * position (m) or an internal energy per physical particle (J), conserving
+ * sum(w*q) requires assigning the weighted input mean to all outputs.
+ * All records are of the requested species and share the legacy correction
+ * convention, so the common block weight cancels in this mean.
+ *
+ * Internal energies are read before deleting any source record. A split
+ * copies opaque fields from its first survivor using CloneParticle before
+ * setting the physical state of all three outputs.
+ */
+void ReconstructConservedParticleState(const Population::AmpsTuple& input,
+    const Population::AmpsTuple& output) {
+  auto positions=input;
   double totalWeight=0.0;
-  double weightedPosition[3]={0.0,0.0,0.0};
   double weightedRotationalEnergy=0.0;
-  const int species=PB::GetI(input[0]);
+  const int species=PB::GetI(static_cast<long int>(input.records[0].key));
   const bool hasRotationalEnergy=
       PIC::IDF::LB::_ROTATIONAL_ENERGY_OFFSET_>=0 &&
       species>=0 && species<PIC::nTotalSpecies &&
@@ -1929,795 +1913,104 @@ void ReconstructConservedParticleState(const long int* input,
       PIC::IDF::nTotalVibtationalModes[species] : 0;
   std::vector<double> weightedVibrationalEnergy(nVibrationalModes,0.0);
 
-  for (int i=0;i<nInput;i++) {
-    const double weight=inputWeight[i];
-    double position[3]={0.0,0.0,0.0};
-    PB::byte* data=PB::GetParticleDataPointer(input[i]);
+  for (std::size_t i=0;i<input.size;++i) {
+    const auto& particle=input.records[i];
+    const double weight=particle.w;
+    auto* data=PB::GetParticleDataPointer(static_cast<long int>(particle.key));
 
     totalWeight+=weight;
-    PB::GetX(position,data);
-    for (int d=0;d<DIM;d++) weightedPosition[d]+=weight*position[d];
-
+    PB::GetX(positions.records[i].x.data(),data);
     if (hasRotationalEnergy)
       weightedRotationalEnergy+=weight*PIC::IDF::LB::GetRotE(data);
-    for (int mode=0;mode<nVibrationalModes;mode++)
-      weightedVibrationalEnergy[mode]+=
-          weight*PIC::IDF::LB::GetVibE(mode,data);
+    for (int mode=0;mode<nVibrationalModes;++mode)
+      weightedVibrationalEnergy[mode]+=weight*PIC::IDF::LB::GetVibE(mode,data);
   }
 
-  double meanPosition[3];
-  for (int d=0;d<DIM;d++) meanPosition[d]=weightedPosition[d]/totalWeight;
+  auto meanPosition=Population::AmpsMeanPosition(positions);
   const double meanRotationalEnergy=
       hasRotationalEnergy ? weightedRotationalEnergy/totalWeight : 0.0;
-
-  for (int i=0;i<nOutput;i++) {
-    PB::byte* data=PB::GetParticleDataPointer(output[i]);
-    PB::SetX(meanPosition,data);
+  for (std::size_t i=0;i<output.size;++i) {
+    auto* data=PB::GetParticleDataPointer(static_cast<long int>(output.records[i].key));
+    PB::SetX(meanPosition.data(),data);
     if (hasRotationalEnergy)
       PIC::IDF::LB::SetRotE(meanRotationalEnergy,data);
-    for (int mode=0;mode<nVibrationalModes;mode++)
-      PIC::IDF::LB::SetVibE(
-          weightedVibrationalEnergy[mode]/totalWeight,mode,data);
+    for (int mode=0;mode<nVibrationalModes;++mode)
+      PIC::IDF::LB::SetVibE(weightedVibrationalEnergy[mode]/totalWeight,mode,data);
   }
 }
 
-}  // namespace
+Population::Record ReadLegacyParticle(long int slot) {
+  Population::Record record;
+  record.key=slot;
+  PB::GetV(record.v.data(),slot);
+  record.w=PB::GetIndividualStatWeightCorrection(slot);
+  return record;
+}
 
-//===============================================================================================
-/**
- * PIC::ParticleSplitting::MergeParticleList(): 
- * Merges three low-weight particles into two within the same species.
- * 1. **Conservation Laws:** Ensures that weight, momentum, and energy are conserved during the merging process.
- * 
- * 2. **Merging Strategy:** 
- *    - Prioritizes merging smaller (lower-weight) particles first to efficiently reduce particle count.
- *    - Merges three particles into two, conserving statistical weight, momentum, and energy.
- * 
- * 3. **Velocity Space Binning:**
- *    - Utilizes a binned velocity space to organize particles, enhancing the efficiency of locating suitable candidates for merging.
- *    - Prioritizes merging within overpopulated bins to maintain an even distribution of particles across velocity space.
- * 
- * 4. **Operational Workflow:**
- *    - Identifies overpopulated bins based on the defined thresholds.
- *    - Selects the smallest particles within these bins for merging.
- *    - Ensures that the closest particles in velocity space are chosen to maintain physical realism.
- */
-void PIC::ParticleSplitting::MergeParticleList(int spec,long int& FirstParticle,int nRequestedParticleNumber) { 
-namespace PB = PIC::ParticleBuffer;
+void WriteLegacyVelocityWeight(Population::Record& record,PB::byte* data) {
+  PB::SetV(record.v.data(),data);
+  PB::SetIndividualStatWeightCorrection(record.w,data);
+}
 
-  // A non-positive target has no meaningful conservative merge operation.
-  // Guard it before traversing the intrusive particle list so callers cannot
-  // turn an invalid control request into an empty-vector or iterator access.
-  if (nRequestedParticleNumber < 1) return;
+} // namespace
 
-  // Structure to hold particle information
-  struct ParticleInfo {
-    long int index;
-    double v[3];
-    double weight;
-    bool active;
-  };
-
-  // Structure to represent a bin in the linked list
-  struct BinNode {
-    int binIndex;
-    int binSize;
-    std::list<ParticleInfo*>* particlePtrs;
-  };
-
-  // Step 1: Collect all particles of the specified species in the cell
-  std::vector<ParticleInfo> particles;
-  long int particleIndex = FirstParticle;
-
-  // Reserve memory for the particles vector now that we know the total number of particles
+void PIC::ParticleSplitting::MergeParticleList(int spec,long int& FirstParticle,
+    int nRequestedParticleNumber) {
+  if (nRequestedParticleNumber<1) return;
+  Population::Work particles;
   particles.reserve(2000);
-
-  while (particleIndex != -1) {
-    if (PB::GetI(particleIndex) == spec) {
-      ParticleInfo p;
-      p.index = particleIndex;
-      PB::GetV(p.v, particleIndex);
-      p.weight = PB::GetIndividualStatWeightCorrection(particleIndex);
-	    p.active = true;
-      particles.emplace_back(std::move(p));
-    }
-    particleIndex = PB::GetNext(particleIndex);
+  for (long int slot=FirstParticle;slot!=-1;slot=PB::GetNext(slot)) {
+    if (PB::GetI(slot)==spec) particles.push_back(ReadLegacyParticle(slot));
   }
 
-  // The empty-list part is intentionally explicit even though it is implied
-  // by the size comparison.  It documents and protects the precondition for
-  // particles[0] below if the target/no-op logic is changed independently.
-  if (particles.empty() || particles.size() <=
-          static_cast<std::size_t>(nRequestedParticleNumber)) return;
-
-  // The conservative kernel is a three-to-two merge.  A one- or two-particle
-  // population can be above a target of one, but cannot form a valid tuple;
-  // leave it unchanged rather than dereferencing a missing third record.
-  if (particles.size() < 3) return;
-
-  int nTotalActiveParticles=particles.size();
-
-  // Step 2: Determine velocity range (calculate vMin and vMax once)
-  double vMin[3] = {particles[0].v[0], particles[0].v[1], particles[0].v[2]};
-  double vMax[3] = {particles[0].v[0], particles[0].v[1], particles[0].v[2]};
-  
-  for (const auto &p : particles) {
-    for (int d = 0; d < 3; ++d) {
-      if (p.v[d] < vMin[d]) vMin[d] = p.v[d];
-      if (p.v[d] > vMax[d]) vMax[d] = p.v[d];
+  Population::AmpsSweep sweep;
+  sweep.search=Population::AmpsSearch::LegacyTriplet;
+  sweep.goal=nRequestedParticleNumber;
+  sweep.fieldLine=_PIC_FIELD_LINE_MODE_!=_PIC_MODE_OFF_;
+  const auto draw=[](std::uint64_t,std::uint64_t) {
+    return std::array<double,2>{rnd(),rnd()};
+  };
+  const auto accept=[&](const Population::AmpsTuple& input,Population::AmpsTuple& output) {
+    ReconstructConservedParticleState(input,output);
+    PB::DeleteParticle(static_cast<long int>(input.records[2].key),FirstParticle);
+    for (std::size_t i=0;i<output.size;++i) {
+      auto& record=output.records[i];
+      auto* data=PB::GetParticleDataPointer(static_cast<long int>(record.key));
+      WriteLegacyVelocityWeight(record,data);
     }
-  }
-
-  // Add safety margin to vMin and vMax
-  for (int d = 0; d < 3; ++d) {
-    double velocityRange = vMax[d] - vMin[d];
-    double safetyMargin = 0.01 * velocityRange; // 1% of the velocity range
-  
-    vMin[d] -= safetyMargin;
-    vMax[d] += safetyMargin;
-  }
-
-  // Define initial number of bins per dimension
-  int nBinsPerDimension = 10; // Starting value; adjust as needed
-  const int minBinsPerDimension = 1; // Minimum allowed value
-
-  while (nBinsPerDimension >= minBinsPerDimension && nTotalActiveParticles > nRequestedParticleNumber ) {
-    // Step 3: Define velocity bins using vMin and vMax with safety margin
-    double dv[3];
-   
-    for (int d = 0; d < 3; ++d) {
-      dv[d] = (vMax[d] - vMin[d]) / nBinsPerDimension;
-      if (dv[d] == 0.0) dv[d] = 1e-6; // Prevent division by zero
-    }
-
-    // Compute total number of bins
-    int totalBins = nBinsPerDimension * nBinsPerDimension * nBinsPerDimension;
-
-    // Create bins: a vector of lists 
-    std::vector<std::list<ParticleInfo*>> bins(totalBins);
-
-    // Step 4: Assign particles to bins using flat indices
-    for (auto &p : particles) if (p.active==true) {
-      int binIndex[3];
-
-      for (int d = 0; d < 3; ++d) {
-        binIndex[d] = static_cast<int>((p.v[d] - vMin[d]) / dv[d]);
-        if (binIndex[d] >= nBinsPerDimension) binIndex[d] = nBinsPerDimension - 1;
-        if (binIndex[d] < 0) binIndex[d] = 0; // Clamp to 0
-      }
-	    
-      int flatIndex = binIndex[0]
-                    + nBinsPerDimension * (binIndex[1]
-                    + nBinsPerDimension * binIndex[2]);
-
-      bins[flatIndex].push_back(&p);
-    }
-
-    // Step 5: Sort particles within each bin by ascending weight
-    for (auto &bin : bins) {
-      if (bin.size() >= 3) {
-        bin.sort([](const ParticleInfo* a, const ParticleInfo* b) {
-          return a->weight < b->weight;
-        });
-      }
-    }
-
-    // Step 6: Create a sorted linked list of bins sorted by bin size descending
-    std::list<BinNode> binList;
-
-    for (int i = 0; i < totalBins; ++i) {
-      int binSize = bins[i].size();
-
-      if (binSize >= 3) {
-        BinNode node = {i, binSize, &bins[i]};
-        binList.emplace_back(std::move(node));
-      }
-    }
-
-    // Sort the binList in descending order of binSize
-    binList.sort([](const BinNode& a, const BinNode& b) {
-      return a.binSize > b.binSize;
-    });
-
-    // No bin contains a complete merge tuple at this resolution.  Refine the
-    // binning decision before constructing or advancing an end iterator.
-    if (binList.empty()) {
-      nBinsPerDimension = nBinsPerDimension / 2;
-      continue;
-    }
-
-    // Step 7: Merge particles in bins while conserving weight, momentum, and energy
-    auto currentBinIt = binList.begin();
-    int nextBinSize=-1; 
-
-    if (std::next(currentBinIt)!=binList.end()) nextBinSize=std::next(currentBinIt)->binSize;
-
-    while (!binList.empty() && nTotalActiveParticles > nRequestedParticleNumber && currentBinIt != binList.end()) {
-      BinNode& binNode = *currentBinIt;
-      std::list<ParticleInfo*>& particlePtrs = *(binNode.particlePtrs);
-
-      if (particlePtrs.size()<3) {
-      //There is not more bins with the number of particles > 3 => break the current loop and repeat with smaller number if bins
-        break;
-      }
-
-      // While there are at least three particles to merge in the bin
-      while (particlePtrs.size() >= 3 && nTotalActiveParticles > nRequestedParticleNumber) {
-        // Select the first three particles (smallest weights)
-        auto it1 = particlePtrs.begin();
-        auto it2 = std::next(it1);
-        auto it3 = std::next(it2);
-	
-        ParticleInfo* p1 = *it1;
-        ParticleInfo* p2 = *it2;
-        ParticleInfo* p3 = *it3;
-
-        particlePtrs.erase(it1,std::next(it3));
-
-        // Compute total weight and set new weights
-        double W_total = p1->weight + p2->weight + p3->weight;
-        double W_new = W_total * 0.5;
-
-        // Compute total momentum.  Statistical weight is the represented
-        // physical-particle count; molecular mass cancels from the velocity
-        // mean because all three records have the requested species.
-        double momentum_total[3] = {0.0, 0.0, 0.0};
-
-        for (int d = 0; d < 3; ++d) {
-          momentum_total[d] = p1->weight * p1->v[d]
-                            + p2->weight * p2->v[d]
-                            + p3->weight * p3->v[d];
-        }
-
-        // Compute mean velocity
-        double v_mean[3];
-
-        for (int d = 0; d < 3; ++d) {
-          v_mean[d] = momentum_total[d] / W_total;
-        }
-
-        // Compute the central second moment directly.  The algebraically
-        // equivalent expression sum(w|v|^2)/W-|v_mean|^2 suffers catastrophic
-        // cancellation when a cold population rides on a large bulk speed.
-        // With equal output weights W/2 and velocities v_mean +/- delta_v,
-        // choosing |delta_v|^2=sum(w|v-v_mean|^2)/W conserves translational
-        // kinetic energy (the common factor molecular_mass/2 cancels).
-        double delta_v_magnitude2=0.0;
-        for (int d=0;d<3;d++) {
-          const double dv1=p1->v[d]-v_mean[d];
-          const double dv2=p2->v[d]-v_mean[d];
-          const double dv3=p3->v[d]-v_mean[d];
-          delta_v_magnitude2+=
-              (p1->weight*dv1*dv1+p2->weight*dv2*dv2+
-               p3->weight*dv3*dv3)/W_total;
-        }
-        const double delta_v_magnitude=sqrt(delta_v_magnitude2);
-	
-        // Generate random direction for delta_v
-        double theta = acos(1.0 - 2.0 * rnd()); // theta in [0, pi]
-        double phi = 2.0 * M_PI * rnd();        // phi in [0, 2*pi]
-
-        double sin_theta = sin(theta);
-        double delta_v[3];
-
-        if (_PIC_FIELD_LINE_MODE_==_PIC_MODE_OFF_) { 
-          delta_v[0] = delta_v_magnitude * sin_theta * cos(phi);
-          delta_v[1] = delta_v_magnitude * sin_theta * sin(phi);
-          delta_v[2] = delta_v_magnitude * cos(theta);
-    	}
-        else {
-          delta_v[0] = delta_v_magnitude * cos(phi);
-          delta_v[1] = delta_v_magnitude * sin(phi);
-          delta_v[2] = 0.0;
-        } 
-
-        // Compute new velocities
-        double vA[3], vB[3];
-       
-        for (int d = 0; d < 3; ++d) {
-          vA[d] = v_mean[d] + delta_v[d];
-          vB[d] = v_mean[d] - delta_v[d];
-        }
-
-        // Reconstruct position and enabled LB internal energies before p3 is
-        // deleted.  The input weights are the pre-merge weights; both output
-        // records represent W_total/2 after the velocity update below.
-        const long int inputState[3]={p1->index,p2->index,p3->index};
-        const double inputStateWeight[3]={p1->weight,p2->weight,p3->weight};
-        const long int outputState[2]={p1->index,p2->index};
-        ReconstructConservedParticleState(
-            inputState,inputStateWeight,3,outputState,2);
-
-        // Remove the original third particle from PB
-        PB::DeleteParticle(p3->index,FirstParticle);
-	      p3->active=false;
-
-        // Update weight ang velocity in the first two particles 
-        // Particle A
-        auto* dataA = PB::GetParticleDataPointer(p1->index);
-        PB::SetV(vA,dataA);
-        PB::SetIndividualStatWeightCorrection(W_new,dataA);
-
-        p1->weight = W_new;
-        p1->v[0] = vA[0]; p1->v[1] = vA[1]; p1->v[2] = vA[2];
-
-        // Particle B
-        auto* dataB = PB::GetParticleDataPointer(p2->index);
-        PB::SetV(vB,dataB);
-        PB::SetIndividualStatWeightCorrection(W_new,dataB);
-
-        p2->weight = W_new;
-        p2->v[0] = vB[0]; p2->v[1] = vB[1]; p2->v[2] = vB[2];
-
-        //Place p1 anps p2 in the appropriate locations in particlePtrs 
-        auto pos = std::find_if(particlePtrs.begin(), particlePtrs.end(),
-                  [&p1](ParticleInfo* elem) { return elem->weight > p1->weight; });
-
-        if (pos !=particlePtrs.end()) {
-          particlePtrs.emplace(pos,std::move(p1));
-          particlePtrs.emplace(pos,std::move(p2));
-        }
-        else {
-          particlePtrs.emplace_back(std::move(p1));
-          particlePtrs.emplace_back(std::move(p2)); 
-        }
-
-        // Update bin size
-        binNode.binSize--;
-        nTotalActiveParticles--;
-
-        // Check if the bin needs to be repositioned in the list
-        if (binNode.binSize < nextBinSize) {
-          // Remove current bin from its position
-          auto currentBinCopy = binNode;
-		      binList.pop_front();
-
-          // Find the appropriate position to insert the current bin
-          auto insertIt = binList.begin();
-          
-          while (insertIt != binList.end() && insertIt->binSize > currentBinCopy.binSize) {
-            ++insertIt;
-          }
-
-          // Insert the current bin at the correct position
-          if (insertIt != binList.end()) { 
-            currentBinIt = binList.emplace(insertIt, std::move(currentBinCopy));
-          }
-          else {
-            binList.emplace_back(std::move(currentBinCopy)); 
-          }
-
-          // Continue with the new most populated bin
-          currentBinIt = binList.begin();
-		      nextBinSize = (std::next(currentBinIt)!=binList.end()) ? std::next(currentBinIt)->binSize : -1; 
-          break;
-        }
-
-        // If the bin still has enough particles, continue merging within it
-      }
-    }
-
-    // If the merging was successful, exit the while loop
-    // Decrease nBinsPerDimension and retry
-    nBinsPerDimension = nBinsPerDimension / 2;
-    
-    if (nBinsPerDimension < minBinsPerDimension) {
-      break;
-    }     
-  }
+    return true;
+  };
+  Population::SweepAmps(particles,sweep,accept,draw);
 }
 
-
-//===============================================================================================
-/*
-    // Particle Splitting Procedure (Detailed Explanation)
-    //
-    // This procedure splits two initial particles (with masses w1 and w2, and velocities v1 and v2)
-    // into three particles. The resulting three-particle configuration conserves total mass, total 
-    // momentum, and total kinetic energy when a specific scaling factor is used.
-    //
-    // Steps:
-    //
-    // 1. Compute Total Mass and Center-of-Mass (CM) Velocity:
-    //    Given two particles of mass w1, w2 and velocities v1, v2:
-    //      - Total mass: W_total = w1 + w2
-    //      - Center-of-mass velocity: vCM = (w1*v1 + w2*v2) / (w1 + w2)
-    //
-    //    The center-of-mass frame simplifies the analysis. In the CM frame, the total momentum is zero.
-    //
-    // 2. Compute Relative Velocities in the CM Frame:
-    //    Transform to the CM frame by defining:
-    //      u1 = v1 - vCM
-    //      u2 = v2 - vCM
-    //
-    //    In this frame, the initial kinetic energy can be broken down into a "relative" part 
-    //    that depends on u1 and u2.
-    //
-    // 3. Mass Splitting:
-    //    We want to produce three particles with masses:
-    //      w1' = (2/3)*w1
-    //      w2' = (2/3)*w2
-    //      w3  = (1/3)*(w1 + w2)
-    //
-    //    This ensures total mass is conserved:
-    //      w1' + w2' + w3 = w1 + w2
-    //
-    //    At this point we have assigned the masses, but not the final velocities. Our goal is to choose 
-    //    final velocities that also conserve momentum and energy.
-    //
-    // 4. Ensuring Momentum Conservation:
-    //    We choose the final configuration such that the third particle is stationary in the CM frame:
-    //      u3' = 0
-    //
-    //    Thus, the final CM velocities become:
-    //      u1' = α * u1
-    //      u2' = α * u2
-    //      u3' = 0
-    //
-    //    We will determine α to ensure energy conservation. The choice of u3' = 0 simplifies momentum 
-    //    conservation since w1'u1' + w2'u2' + w3*u3' must be zero. Given w1'u1 + w2'u2 = constant 
-    //    and originally equals zero in the CM frame, scaling both u1 and u2 by the same factor α 
-    //    keeps that relationship intact (because u3' = 0).
-    //
-    // 5. Energy Conservation:
-    //    The initial relative kinetic energy in the CM frame is:
-    //      E_rel_initial = 0.5*(w1*u1² + w2*u2²)
-    //
-    //    After splitting:
-    //      E_rel_final = 0.5*(w1'*u1'² + w2'*u2'² + w3*u3'²)
-    //                   = 0.5*(w1'*(α² u1²) + w2'*(α² u2²))
-    //    Since u3' = 0, there's no contribution from the third particle here.
-    //
-    //    Substitute w1' = (2/3)*w1 and w2' = (2/3)*w2:
-    //      E_rel_final = 0.5 * α² * (2/3) * (w1*u1² + w2*u2²)
-    //                    = α² * (2/3) * E_rel_initial
-    //
-    //    For energy conservation, E_rel_final = E_rel_initial, hence:
-    //      α² * (2/3) = 1  =>  α² = 3/2  =>  α = sqrt(3/2)
-    //
-    // 6. Applying the Scaling:
-    //    Once α is known, we scale:
-    //      u1' = sqrt(3/2)*u1
-    //      u2' = sqrt(3/2)*u2
-    //
-    //    and set:
-    //      u3' = 0
-    //
-    //    Converting back to the lab frame by adding vCM:
-    //      v1' = vCM + u1'
-    //      v2' = vCM + u2'
-    //      v3' = vCM
-    //
-    //    Now we have final masses (w1', w2', w3) and final velocities (v1', v2', v3') that conserve 
-    //    total mass, total momentum, and total kinetic energy.
-    //
-    // Summary:
-    //    - Split the mass into w1' = 2/3 w1, w2' = 2/3 w2, and w3 = (w1 + w2)/3.
-    //    - Shift to CM frame, scale relative velocities by α = sqrt(3/2), set the third particle’s 
-    //      relative velocity to zero.
-    //    - Transform back to the lab frame.
-    //    - This ensures momentum and energy are both conserved.
-    //
-    // This comment should help in understanding the reasoning behind each step and verifying 
-    // that the implementation follows the theory.
-*/
-void PIC::ParticleSplitting::SplitParticleList(int spec,long int& FirstParticle,int nRequestedParticleNumber) { 
-namespace PB = PIC::ParticleBuffer;
-
-  // Reject invalid control requests before reserve(), whose signed-to-size_t
-  // conversion would otherwise turn a negative target into a huge allocation.
-  if (nRequestedParticleNumber < 1) return;
-
-  // Structure to hold particle information
-  struct ParticleInfo {
-    long int index;
-    double v[3];
-    double weight;
-	  bool active;
-  };
-
-  // Structure to represent a bin in the linked list
-  struct BinNode {
-    int binIndex;
-    int binSize;
-   std::list<ParticleInfo*>* particlePtrs;
-  };
-
-  // Step 1: Collect all particles of the specified species in the cell
-  std::vector<ParticleInfo> particles;
-  long int particleIndex = FirstParticle;
-  double WeightMin=-1.0,WeightMax=-1.0;
-  int nTotalActiveParticles=0;
-
-  // Reserve memory for the particles vector now that we know the total number of particles
+void PIC::ParticleSplitting::SplitParticleList(int spec,long int& FirstParticle,
+    int nRequestedParticleNumber) {
+  if (nRequestedParticleNumber<1) return;
+  Population::Work particles;
   particles.reserve(nRequestedParticleNumber);
-
-  while (particleIndex != -1) {
-    if (PB::GetI(particleIndex) == spec) {
-      ParticleInfo p;
-  
-      p.index = particleIndex;
-      PB::GetV(p.v, particleIndex);
-      p.weight = PB::GetIndividualStatWeightCorrection(particleIndex);
-      p.active = true;
-      particles.emplace_back(std::move(p));
-
-      if ((WeightMin<0.0)||(WeightMin>p.weight)) WeightMin=p.weight;
-      if (WeightMax<p.weight) WeightMax=p.weight;
-
-	    // Early exit if no splitting is needed
-      if (++nTotalActiveParticles>=nRequestedParticleNumber) return;
-    }
-  
-    particleIndex = PB::GetNext(particleIndex);
+  for (long int slot=FirstParticle;slot!=-1;slot=PB::GetNext(slot)) {
+    if (PB::GetI(slot)!=spec) continue;
+    particles.push_back(ReadLegacyParticle(slot));
+    if (particles.size()>=static_cast<std::size_t>(nRequestedParticleNumber)) return;
   }
 
-  // The conservative kernel is a two-to-three split.  Empty and singleton
-  // populations cannot supply the required pair and must return before the
-  // velocity-range initialization reads particles[0].
-  if (particles.size() < 2) return;
+  Population::AmpsSweep sweep;
+  sweep.goal=nRequestedParticleNumber;
+  sweep.legacyZeroSpeed=true;
+  const auto accept=[&](const Population::AmpsTuple& input,Population::AmpsTuple& output) {
+    auto* first=PB::GetParticleDataPointer(static_cast<long int>(output.records[0].key));
+    auto* second=PB::GetParticleDataPointer(static_cast<long int>(output.records[1].key));
+    WriteLegacyVelocityWeight(output.records[0],first);
+    WriteLegacyVelocityWeight(output.records[1],second);
 
-  // Set the minimum value of the particle weigh below which no splitting is done
-  double SplitWeightThrehold=1.0E-4*WeightMax;
+    const long int child=PB::GetNewParticle(FirstParticle);
+    auto* childData=PB::GetParticleDataPointer(child);
+    PB::CloneParticle(childData,first);
+    output.records[2].key=child;
+    WriteLegacyVelocityWeight(output.records[2],childData);
 
-  // Step 2: Determine velocity range (calculate vMin and vMax once)
-  double vMin[3] = {particles[0].v[0], particles[0].v[1], particles[0].v[2]};
-  double vMax[3] = {particles[0].v[0], particles[0].v[1], particles[0].v[2]};
- 
-  for (const auto &p : particles) {
-    for (int d = 0; d < 3; ++d) {
-      if (p.v[d] < vMin[d]) vMin[d] = p.v[d];
-      if (p.v[d] > vMax[d]) vMax[d] = p.v[d];
-    }
-  }
-
-  // Add safety margin to vMin and vMax
-  for (int d = 0; d < 3; ++d) {
-    double velocityRange = vMax[d] - vMin[d];
-    double safetyMargin = 0.01 * velocityRange; // 1% of the velocity range
-  
-    vMin[d] -= safetyMargin;
-    vMax[d] += safetyMargin;
-  }
-
-  // Define initial number of bins per dimension
-  int nBinsPerDimension = 10; // Starting value; adjust as needed
-  // Pairs are sought in the finest velocity partition that has any, but the partition is coarsened
-  // down to a single bin: the 2->3 split conserves weight, momentum and energy for any pair, and a
-  // minimum of 6 bins per dimension left small populations (e.g. 20 particles) unsplit whenever no two
-  // of them happened to share one of 1000 bins (unit test ParticleSplitTest, field lines). The merge
-  // routine above coarsens down to 1 as well.
-  const int minBinsPerDimension = 1; // Minimum allowed value
-  auto CoarserPartition = [](int n) {return (n>2) ? n-2 : n-1;}; // 10, 8, 6, 4, 2, 1
-
-  while (nBinsPerDimension >= minBinsPerDimension && nTotalActiveParticles < nRequestedParticleNumber ) {
-    // Step 3: Define velocity bins using vMin and vMax with safety margin
-    double dv[3];
-  
-    for (int d = 0; d < 3; ++d) {
-      dv[d] = (vMax[d] - vMin[d]) / nBinsPerDimension;
-      if (dv[d] == 0.0) dv[d] = 1e-6; // Prevent division by zero
-    }
-
-    // Compute total number of bins
-    int totalBins = nBinsPerDimension * nBinsPerDimension * nBinsPerDimension;
-  
-    // Create bins: a vector of lists 
-    std::vector<std::list<ParticleInfo*>> bins(totalBins);
-
-    // Step 4: Assign particles to bins using flat indices
-    for (auto &p : particles) if (p.active==true) {
-      int binIndex[3];
-
-      if (p.weight<SplitWeightThrehold) continue;
-
-      for (int d = 0; d < 3; ++d) {
-        binIndex[d] = static_cast<int>((p.v[d] - vMin[d]) / dv[d]);
-        if (binIndex[d] >= nBinsPerDimension) binIndex[d] = nBinsPerDimension - 1;
-        if (binIndex[d] < 0) binIndex[d] = 0; // Clamp to 0
-      }
-	    
-      int flatIndex = binIndex[0]
-                    + nBinsPerDimension * (binIndex[1]
-                    + nBinsPerDimension * binIndex[2]);
-
-      bins[flatIndex].push_back(&p);
-    }
-
-    // Step 5: Sort particles within each bin by descending weight
-    for (auto &bin : bins) {
-      if (bin.size() >= 3) {
-        bin.sort([](const ParticleInfo* a, const ParticleInfo* b) {
-          return a->weight > b->weight;
-        });
-      }
-    }
-
-    // Step 6: Create a sorted linked list of bins sorted by bin size ascending
-    std::list<BinNode> binList;
-
-    for (int i = 0; i < totalBins; ++i) {
-      int binSize = bins[i].size();
-
-      if (binSize >= 2) {
-        BinNode node = {i, binSize, &bins[i]};
-        binList.emplace_back(std::move(node));
-      }
-    }
-
-    // Sort the binList in descending order of binSize
-    binList.sort([](const BinNode& a, const BinNode& b) {
-      return a.binSize < b.binSize;
-    });
-
-    // No bin contains a valid pair.  Do not call std::next(end()); retry only
-    // if the next coarser velocity partition can join a pair.
-    if (binList.empty()) {
-      nBinsPerDimension = CoarserPartition(nBinsPerDimension);
-      continue;
-    }
-
-    // Step 7: Split particles in bins while conserving weight, momentum, and energy
-    auto currentBinIt = binList.begin();
-    int nextBinSize=-1; 
-
-    if (std::next(currentBinIt)!=binList.end()) nextBinSize=std::next(currentBinIt)->binSize;
-
-    while (!binList.empty() && nTotalActiveParticles < nRequestedParticleNumber && currentBinIt != binList.end()) {
-      BinNode& binNode = *currentBinIt;
-      std::list<ParticleInfo*>& particlePtrs = *(binNode.particlePtrs);
-
-      if (particlePtrs.size()<2) {
-        //No pair is left in this bin: drop it and continue with the next one (ending the whole pass here
-        //skipped every other bin of the partition). currentBinIt is always binList.begin().
-        currentBinIt = binList.erase(currentBinIt);
-        nextBinSize = (currentBinIt!=binList.end() && std::next(currentBinIt)!=binList.end()) ? std::next(currentBinIt)->binSize : -1;
-        continue;
-      }
-
-      // While there are at least three particles to merge in the bin
-      while (particlePtrs.size() >= 2 && nTotalActiveParticles < nRequestedParticleNumber) {
-        // Select the first three particles (smallest weights)
-        auto it1 = particlePtrs.begin();
-        auto it2 = std::next(it1);
-                	
-        ParticleInfo* p1 = *it1;
-        ParticleInfo* p2 = *it2;   
-        ParticleInfo p3;
-                
-        // Compute the center of mass velocity
-        double *v1=p1->v,*v2=p2->v,*v3=p3.v;
-        double w1=p1->weight,w2=p2->weight; 
-        double w1p=2.0/3.0*w1,w2p=2.0/3.0*w2,w3p=1.0/3.0*(w1+w2);
-        double vCM[3],u1[3],u2[3],momentum_total[3];
-  		  double W_total=w1+w2;
-
-        Vector3D::AddWeighted(momentum_total,w1,v1,w2,v2);
-        for (int d=0;d<3;d++) vCM[d]=momentum_total[d]/W_total;
-
-        if (2.0*Vector3D::Length(vCM)/(Vector3D::Length(v1)+Vector3D::Length(v2))<0.2) {
-          //cannot do splitting -> the resulting particle has a too small velocity 
-          particlePtrs.pop_front();
-          continue;
-        }
-
-        //particles can be split -> remove them from particlePtrs
-        particlePtrs.erase(it1,std::next(it2));
-
-        //energy_total=0.5*(w1*Vector3D::DotProduct(v1,v1)+w2*Vector3D::DotProduct(v2,v2));
-        for (int d=0;d<3;d++) v3[d]=vCM[d]; 
-
-        //scaling factor  
-        double alpha=sqrt(3.0/2.0);
-
-        Vector3D::Substract(u1,v1,vCM);
-        Vector3D::Substract(u2,v2,vCM);
-
-        Vector3D::MultiplyScalar(alpha,u1);
-        Vector3D::MultiplyScalar(alpha,u2);
-
-        Vector3D::Add(v1,u1,vCM);
-        Vector3D::Add(v2,u2,vCM);
-
-        // Update weight ang velocity in the first two particles 
-        // Particle A
-        p1->weight=w1p;
-
-        auto* dataA = PB::GetParticleDataPointer(p1->index);
-        PB::SetV(p1->v,dataA);
-        PB::SetIndividualStatWeightCorrection(p1->weight,dataA);
-
-        // Particle B
-        p2->weight=w2p; 
-
-        auto* dataB = PB::GetParticleDataPointer(p2->index);
-        PB::SetV(p2->v,dataB);
-        PB::SetIndividualStatWeightCorrection(p2->weight,dataB);
-
-        // Create Particle C
-        p3.weight=w3p;
-
-        long int newPtr=PB::GetNewParticle(FirstParticle);
-        auto* dataC = PB::GetParticleDataPointer(newPtr);
-        PB::CloneParticle(dataC,dataA);
-
-        p3.index=newPtr;
-        PB::SetV(p3.v,dataC);
-        PB::SetIndividualStatWeightCorrection(w3p,dataC);
-
-        // CloneParticle supplies a deterministic default for opaque extension
-        // bytes.  For physical core fields, reconstruct the weighted position
-        // and each enabled LB energy reservoir from the two pre-split inputs.
-        // The velocity kernel has already conserved weight, momentum, and
-        // translational energy independently.
-        const long int inputState[2]={p1->index,p2->index};
-        const double inputStateWeight[2]={w1,w2};
-        const long int outputState[3]={p1->index,p2->index,newPtr};
-        ReconstructConservedParticleState(
-            inputState,inputStateWeight,2,outputState,3);
-
-	      //Place p1 anps p2 in the appropriate locations in particlePtrs 
-        auto InsertParticlePtr = [&](ParticleInfo* p) {
-          auto pos = std::find_if(particlePtrs.begin(), particlePtrs.end(),
-                     [&p](const ParticleInfo* elem) { 
-                        return elem->weight < p->weight; 
-                     });
-    
-          if (pos != particlePtrs.end()) {
-            particlePtrs.emplace(pos, std::move(p));
-          } else {
-            particlePtrs.emplace_back(std::move(p));
-          }
-        };
-
-        InsertParticlePtr(p1);
-        InsertParticlePtr(p2);
-
-        //Place p3 in the appropriate locations in particlePtrs 
-        particles.emplace_back(std::move(p3));
-        ParticleInfo* p3_ptr=particles.data()+particles.size()-1;
-        InsertParticlePtr(p3_ptr);              
-
-        // Update bin size
-        binNode.binSize++;
-    		nTotalActiveParticles++;
-
-        // Check if the bin needs to be repositioned in the list
-		    if (binNode.binSize > nextBinSize) {
-          // Remove current bin from its position
-          auto currentBinCopy = binNode;
-		      binList.pop_front();
-
-          // Find the appropriate position to insert the current bin
-          auto insertIt = binList.begin();
-          
-          while (insertIt != binList.end() && insertIt->binSize < currentBinCopy.binSize) {
-            ++insertIt;
-          }
-
-          // Insert the current bin at the correct position
-		      if (insertIt != binList.end()) { 
-            currentBinIt = binList.emplace(insertIt, std::move(currentBinCopy));
-		      }
-		      else {
-            binList.emplace_back(std::move(currentBinCopy)); 
-		      }
-
-          // Continue with the new most populated bin
-          currentBinIt = binList.begin();
-  		    nextBinSize = (std::next(currentBinIt)!=binList.end()) ? std::next(currentBinIt)->binSize : -1; 
-          break;
-        }
-      // If the bin still has enough particles, continue merging within it
-      }
-	  }
-
-    // If the merging was successful, exit the while loop
-    // Decrease nBinsPerDimension and retry
-    nBinsPerDimension = CoarserPartition(nBinsPerDimension);
-    if (nBinsPerDimension < minBinsPerDimension) {
-      break;
-    }      
-  }
+    ReconstructConservedParticleState(input,output);
+    return true;
+  };
+  Population::SweepAmps(particles,sweep,accept);
 }
-

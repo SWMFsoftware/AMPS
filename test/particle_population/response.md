@@ -1,0 +1,68 @@
+# Bounded particle response checks
+
+These are numerical development tests of the existing constrained native and composite-nodal full-orbit solvers. They check the response to the particle population used by a real field solve and quantify changes caused by replaying an edit offline. Population changes and Gauss relocation remain disabled during the linked checks. The tests use no observational data.
+
+## Which state the solver sees
+
+The [wind driver](../srcGCUniformOscillation/bounded_wind_comparison.h) calls `PIC::ParticlePopulation::Response::Enable(steps)` collectively before the first field preparation. A normal run leaves the observation window at zero. The [bounded driver](../../src/pic/ecsim/bounded_composite_nodal.cpp) saves old magnetic inputs after drift preparation and checks the response after gathering mover fields, before publication and motion. The native driver's end-of-step preparation belongs to the next push. Each solve numbered k consumes exactly one preparation of particle state k−1. An extra native look-ahead after the last observed push does not count as a solve.
+
+Use the solver's Cartesian frame and Gaussian NORM units with c = 1. Each physical leaf uses trilinear interpolation S and the actual trace P from independent master nodes to corners. The particle shape in the solver is H = SP. A hanging corner generally receives more than one master contribution. The [reference](../../src/pic/particle_population/population_response.h) uses a long-double elimination of the three unsquared Lorentz equations, with
+
+\[
+a_p = \frac{q_p \Delta t}{2m_p},\quad
+R_p = [I-a_p(\cdot\times B_p^n)]^{-1},\quad
+\bar v_p = R_p(v_p^n + a_p E_p^{n+1/2}).
+\]
+
+The electric field includes the prescribed lift exactly once. For the comoving current subtract the gap velocity
+
+\[
+g_p = R_p(H_p U + a_p S_p E_{m,\mathrm{corner}}).
+\]
+
+Here the motional term is the trace of \(B^n\times U\) computed on masters. At a level-local override, form the cross product from the overridden old magnetic field and the traced velocity on that side. The particle push uses the full laboratory velocity. Only the field source subtracts the gap. This order matters when the drift and magnetic field vary across the interface.
+
+The [driver checks](../../src/pic/particle_population/population_response_driver.h) compare live gathered samples, the signed current and the plasma response to independent particle sums
+
+\[
+J = \sum_p H_p^T q_p w_p(\bar v_p-g_p),\qquad
+K z = \sum_p H_p^T q_p w_p a_p R_p H_p z.
+\]
+
+Three master probes exercise a constant, an affine field and a parity pattern on both spacings. Test the per-leaf action for both solvers. For native, also multiply the assembled scaled rows and undo the row scaling. For \(s=\Delta t/2\) the reference action includes electric volume, \(s^2 L^T V_B L\), characteristic wall impedance and \(4\pi s K\). The scale for the curl term uses absolute contributions before cancellation, \(s^2 |L|^T V_B |L| |z|\). A constant field can have zero curl after large terms cancel.
+
+The maximum numerical discrepancy is bounded by 2e−11 times the gross absolute contributions. Zero scale requires exact zero difference. The true relative residual limit is 1e−10 and each absolute normalized work defect is bounded by 2e−11. Numerical disagreement is FAIL. Missing or corrupted inputs and bad generation or ownership are ERROR. A missing predecessor is SKIPPED. Only the specified numerical checks can pass.
+
+## Files and independent replay
+
+All rank tables use the prefix `population_` and suffix `_v1-rN.tsv`. The observer serializes physical owner leaves once. Shared master IDs are global. The linked files carry full precision with no interpolation in time.
+
+| Table | Contents |
+|---|---|
+| `nodes`, `trace` | Global master coordinates, leaf bounds in integer ticks, corner bit order x/y/z and every positive trace coefficient. |
+| `vertices` | Old total B, drift U, motional field, midpoint perturbation and level override flag by leaf and corner. |
+| `current` | Integrated \(\sum_p S_{pc} q_p w_p \bar v_p\) and \(\sum_p S_{pc} q_p w_p g_p\) per corner and raw species. These precede trace transpose, volume division and time integration. Use the first vector for physical transport. |
+| `response` | Push, particle state, solver, step size, counts, maximum defects, electric lift and signed represented charge by raw species. Sparse-row columns are NA for composite nodal. |
+
+`check_response.py` joins owner snapshots by physical cell bounds. It checks completeness, master identity, affine trace reproduction and solve records, then uses a closed-form magnetic inverse in NumPy to recompute all laboratory and gap currents. Recorded vertex fields are its inputs. Binary snapshot species 0 and 1 mean electron and ion. The current table uses compiled species IDs. Read `species_e` and `species_i` from `population_config` when joining. The post-transaction replay separately rebuilds old magnetic fields and the mass-weighted smoothed drift with the production two-chart routines.
+
+## Reproduction
+
+Run from the repository root. Set `tree` to a configured, built lunar source copy containing the current headers. Set `linked` to a folder containing the four native/nodal, wind/sphere observer directories, and `post` to the four edited owner binaries for native body-free state 1. Use a new output directory. The Python commands require NumPy.
+
+```bash
+t=test/particle_population
+out=$(mktemp -d)
+g++ -O3 -Isrc/pic -std=c++17 -Wall -Wextra -pedantic "$t/response_cases.cpp" -o "$out/local"
+"$out/local"
+bash "$t/run_response.sh" "$tree" "$out/mpi"
+export OPENBLAS_NUM_THREADS=1
+/usr/bin/python3 -B "$t/check_response.py" "$linked"/*-wind/observer
+/usr/bin/python3 -B "$t/check_response.py" "$linked"/*-sphere/observer
+/usr/bin/python3 -B "$t/test_response_faults.py" "$linked/native-wind/observer"
+bash "$t/run_response_shadow.sh" "$tree" "$linked/native-wind/observer" "$post" 1 "$out/shadow"
+```
+
+The standalone examples cover the Hall sign, interpolation order, stale clock, a nonzero pressure and alternating-response disturbance at constant energy, and a 2:1 interface. The linked one- and four-rank fixture builds real sparse rows before and after a manufactured split. It must detect the stale rows and accept the rebuilt rows. Five additional faults in private copies check generation, sparse action, trace, lab and gap records.
+
+The body-free shadow requires prescribed, level-local magnetic reconstruction, the comoving current and a two-level box. It checks that only eligible downstream ions disappear or change weight. At a common midpoint E and old B it replays the edited population first with frozen drift, then with reconstructed drift. The original vertex fields must reproduce before scoring. The laboratory charge, laboratory current and plasma response of the edited list must be identical between the two drift treatments. The reported changes use global Euclidean norms of integrated nodal quantities and absolute component peaks. A small change relative to ion density can be large relative to the nearly cancelled net charge. These disturbances have no acceptance threshold here. They supply no live feedback, cumulative charge allowance, wake bias assessment or production qualification.

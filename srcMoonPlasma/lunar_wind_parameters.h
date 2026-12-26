@@ -37,6 +37,10 @@ struct Parameters {
   unsigned reservoirFaces=1u<<1;
   bool openFields=false;
   int sampleEvery=10;
+  // Independent clock for the development observer. A value of N records
+  // the launch and N complete pushes, irrespective of the science cadence.
+  // Zero leaves particle record size and all observer outputs unchanged.
+  int populationObserverSteps=0;
   bool samplePlanes=true;
   std::string probeFile;
   double histogramMaxKmS=0.;
@@ -125,6 +129,7 @@ inline AMPS::Input::Status ParseParameters(const AMPS::Input::Block& block,Param
       {"ion_temperature_k",&p.ionTemperatureK}, {"ion_electron_mass_ratio",&p.massRatio},
       {"histogram_max_km_s",&p.histogramMaxKmS}};
   const std::map<std::string,int*> integer{
+      {"population_observer_steps",&p.populationObserverSteps},
       {"base_cells",&p.baseCells}, {"steps",&p.steps},
       {"markers_per_fine_cell",&p.markersPerFineCell}, {"sample_every",&p.sampleEvery}};
   const std::map<std::string,bool*> switches{{"body",&p.body},{"sample_planes",&p.samplePlanes}};
@@ -151,6 +156,8 @@ inline AMPS::Input::Status ParseParameters(const AMPS::Input::Block& block,Param
      p.steps==std::numeric_limits<int>::max() || p.markersPerFineCell<=0 || p.sampleEvery<=0)
     return In::ErrorAt(block.begin,"base_cells must be a power of two from 16 through 512. "
         "steps, markers_per_fine_cell and sample_every must be positive");
+  if(p.populationObserverSteps<0 || p.populationObserverSteps>p.steps)
+    return In::ErrorAt(block.begin,"population_observer_steps must be between 0 and steps");
   if(p.boxWidthKm<=0 || p.radiusKm<=0 || p.stepS<=0 || p.densityCm3<=0 ||
      p.lightSpeedKmS<=0 || p.lightSpeedKmS>SpeedOfLight/1000. ||
      p.electronTemperatureK<0 || p.ionTemperatureK<0 || p.massRatio<1 ||

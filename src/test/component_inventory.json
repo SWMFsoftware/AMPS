@@ -134,6 +134,18 @@
       "remaining": "The public field-local guiding-center RHS is checked against analytic E-cross-B, grad-B, curvature, and parallel-force equations plus neutral, zero-B, negative-mu, and non-finite typed rejection. CORE-GYRO-IMPLICIT-RESPONSE-001 (K1 v2, Phase 2 WI-1) checks the stand-alone implicit GC response against a truncation-free Jacobian, its energy identity and exact remainder to ECSIM's full-orbit alpha, analytic and complex-step field geometry, the uniform-B limit including theta=1, Evaluate, and typed rejection. Kernel verification and linked snapshot and push verification have separate gates. Phase 2 results for linked ECSIM runs are recorded in src/pic/gyro/STATUS.md."
     },
     {
+      "component": "src/utilities/gmres",
+      "status": "planned",
+      "test_ids": [],
+      "remaining": "Register direct solver utility coverage. Field-solver application tests alone do not establish the general GMRES API contract."
+    },
+    {
+      "component": "src/pic/particle_population",
+      "status": "partial",
+      "test_ids": ["CORE-PIC-SPLIT-MERGE-001", "CORE-PIC-PBUFFER-LAYOUT-ALIGNED-INDIVIDUAL-001"],
+      "remaining": "The list adapters call the shared AMPS kernels. Adaptive owner and phase-space checks are development tests. Field-response and live admission remain open."
+    },
+    {
       "component": "src/pic/mesh",
       "status": "partial",
       "test_ids": ["CORE-MESH-MPI-OWNERSHIP-001"],

@@ -1,0 +1,11 @@
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = adaptive
+population_backend = amps
+population_action = merge-only
+population_species = ions
+population_scope = coarse
+base_particles_per_cell = 27
+amps_merge_locality = legacy
+#end amr

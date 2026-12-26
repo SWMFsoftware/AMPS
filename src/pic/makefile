@@ -24,6 +24,13 @@ ECSIM_HALO_SYNC_OBJ = ecsim/halo_sync_ecsim.o
 # implementation as the Maxwell solve (including a disabled filter build).
 # Keep it in the PIC archive so a solver receipt reflects this executable.
 PICOBJ = pic.o \
+	particle_population/population_amps.o \
+	particle_population/population_controller.o \
+	particle_population/population_dispatch.o \
+	particle_population/population_geometry.o \
+	particle_population/population_owner.o \
+	particle_population/population_phase_space.o \
+	particle_population/population_weights.o \
 	field_line_parallel.o \
 	field_line_particle_split.o \
 	pic_time_step.o \
