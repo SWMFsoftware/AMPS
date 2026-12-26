@@ -319,7 +319,7 @@ Runner order is shortest first, so most results exist even if the night runs lon
 The Moon regression (4 h, 8 ranks) and the Enceladus native/E3 runs stay off. They are long
 qualification runs, available through the `src/test` campaign `application-smoke`/`extended`.
 
-On passion, the runners start in sequence at 20:00 and share a 22-hour overall
+On passion, the runners start in sequence at 20:00 and share a 23.5-hour overall
 limit. Each runner also has its own limit in `runners.json`. The Saturday long
 routine keeps its separate 32-hour budget and shares the host lock with the
 nightly.

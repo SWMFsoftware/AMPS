@@ -164,7 +164,7 @@ class Machines(unittest.TestCase):
                 parse_start(bad)
 
     def test_repository_passion_routines(self):
-        """Passion gives the nightly 22 hours and the Saturday long routine its own 32 hours."""
+        """Passion gives the nightly 23.5 hours and the Saturday long routine its own 32 hours."""
         raw = json.loads((Path(__file__).resolve().parents[1] / "machines" / "passion.json").read_text())
         # MPI rank counts and source replica workers are separate resources.
         # Only the single-lane long routine on this host reserves eight CPU
@@ -174,7 +174,7 @@ class Machines(unittest.TestCase):
         machines, _ = load_machines()
         passion = find_machine(machines, hostname="passion")
         long_routine = passion.for_routine("long")
-        self.assertEqual((passion.start, passion.night_limit_h, passion.cores), ("20:00", 22, 36))
+        self.assertEqual((passion.start, passion.night_limit_h, passion.cores), ("20:00", 23.5, 36))
         self.assertEqual((long_routine.start, long_routine.night_limit_h), ("Sat 10:00", 32))
         self.assertEqual([c["column"] for c in declared_routines(machines)["long"]], ["passion-gnu"])
 

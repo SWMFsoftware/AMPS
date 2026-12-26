@@ -77,8 +77,8 @@ REPOSITORY=${REPOSITORY:-git@github.com:SWMFsoftware/AMPS.git}
 SWMF_DATA_REPOSITORY=${SWMF_DATA_REPOSITORY:-git@github.com:SWMFsoftware/SWMF_data.git}
 SWMF_DATA_BRANCH=${SWMF_DATA_BRANCH:-master}
 KEEP_LOG_DAYS=${KEEP_LOG_DAYS:-60}
-# The Saturday 10:00 routine may wait until the Friday nightly's 22 h cutoff
-# around Saturday 18:00. Allow time for checkout overhead and publishing results.
+# The Saturday 10:00 routine may wait until the Friday nightly's 23.5 h cutoff
+# around Saturday 19:30. The default wait expires at 20:00.
 LOCK_WAIT_H=${LOCK_WAIT_H:-10}
 PATH=/usr/local/bin:/usr/bin:/bin:$PATH          # cron's PATH is only /usr/bin:/bin
 AMPS_NIGHTLY_PYTHON=$PYTHON                     # used by nightly_run.sh, nightly_pack.sh, nightly_update.sh

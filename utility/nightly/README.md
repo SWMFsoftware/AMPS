@@ -275,7 +275,7 @@ Each night the script
 1. takes a lock (one night at a time, of any routine: two routines never run at once on a machine). The
    nightly gives up when the lock is taken; another routine (`--routine long`) waits for it up to
    `LOCK_WAIT_H` hours (default 10), then gives up. Both log what happened.
-   On passion, the nightly starts at 20:00 with a 22-hour overall cutoff.
+   On passion, the nightly starts at 20:00 with a 23.5-hour overall cutoff, around 19:30 the next day.
    The Saturday 10:00 long routine can wait for Friday's nightly and then
    gets its full 32-hour budget. A delayed long run can still hold the lock
    when Sunday's nightly is due.
