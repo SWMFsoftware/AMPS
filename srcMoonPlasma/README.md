@@ -87,7 +87,8 @@ centre. The defaults represent the reduced numerical benchmark.
 | `refined_width_km` | 6,792 | Side length of the central 2:1 patch in km. Zero selects a uniform grid. A patch side must span an even number of whole coarse blocks and leave coarse cells at the walls. A sphere in the patch needs clearance for the charge deposition stencil. |
 | `base_cells` | 16 | Coarse cells per axis. Must be a power of two from 16 through 512 and fit the shared signed-index range after refinement. Larger runs require enough memory for fields and particles. |
 | `steps` | 20 | Number of complete field and particle advances. |
-| `population_observer_steps` | 0 | Read-only particle and field replay in an MPI-only development run. Integer 0 through `steps`. A positive N writes the launch, the first N owner snapshots and N solver records. Keep population control and charge relocation off. Use trajectory absorption for a sphere. See the [recorder and audit guide](../test/particle_population/wind_observer.md) for file sizes, limits and checks. |
+| `population_observer_steps` | 0 | Last physical push recorded by the read-only particle and field replay in an MPI-only development run. Use an integer from 0 through `steps`. Zero disables the observer. Keep population control and charge relocation off. Use trajectory absorption for a sphere. See the [recorder and audit guide](../test/particle_population/wind_observer.md) for file sizes, limits and checks. |
+| `population_observer_start_state` | 0 | Completed physical state used as the first snapshot. Zero records from launch. A positive value requires a body-free run and must precede `population_observer_steps`. The late tape numbers its initial state zero and records the physical bounds in each rank's `population_window_v1` receipt. |
 | `step_s` | 0.1 | Fixed global timestep in seconds. |
 | `density_cm3` | 0.00020027698558307638 | Upstream number density per species in cm⁻³. Protons and electrons start with equal represented number. |
 | `wind_km_s` | `-300 0 0` | Common bulk solar-wind velocity in km/s. |
@@ -277,3 +278,9 @@ three consecutive 20 s means and cumulative impacts against the
 [rank-specific reference](test/reference/README.md). These references
 track a numerical regression for the reduced benchmark. Observational
 validation requires its own evidence.
+
+## Experimental control of the body-free ion population
+
+Keep `particle_population = none` for lunar runs. The [Phase 5 comparison](../test/particle_population/phase5.md) uses this application with the sphere disabled, fixed central refinement, both field solvers, conservative AMR weight transport, a relative current and prescribed boundary data. Only an explicit `population_experiment: ecsim` block can authorize the restricted live ion operation. The run records both physical boundary flux and controller activity. Changing the number of markers can leave the represented density unchanged. Read [the runtime instructions](../src/pic/ecsim/SETTINGS.md#7-body-free-wind-experiment) before changing a deck.
+
+A late OFF recording takes its first snapshot after the selected physical push. For example `population_observer_start_state = 400` and `population_observer_steps = 401` in the setup block save state 400, one full transport interval, and state 401. The replay numbers the two states 0 and 1. Check `population_window_v1-rN.tsv` on each rank to recover their physical labels. Sampling, solver clocks, seed keys and the dynamics continue from launch with no restart.

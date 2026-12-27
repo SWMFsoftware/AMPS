@@ -3962,7 +3962,7 @@ The payload contains one nominal weight per species for each requested block. Pa
 
 - `none` keeps the existing marker population through transport. The inlet and physical losses still add and remove markers in their normal stages. This is the only value qualified for bounded wind.
 - `interface-presplit` is accepted by the shared AMR parser. In drivers that support it, after particle exchange and before the next deposit, AMPS splits eligible markers in nearby coarse cells. The daughter weights sum to the parent weight. This increases the sample count without increasing represented charge or mass. The children inherit the parent's velocity. This mode requires conservative transport and the qualified fixed two-level population fixture. Bounded wind and the linked field crossing reject it at startup.
-- `adaptive` is reserved for development. The [particle population library](../particle_population/README.md) provides the AMPS and phase-space kernels, target maps, keyed random draws and isolated MPI owner transactions. See its [complete key list](../particle_population/README.md#input-reference) for required and inactive keys. The live application rejects this selection before the first field solve. A successful isolated test gives no authorization to resample ions or electrons near a charged surface.
+- `adaptive` is reserved for development. The [particle population library](../particle_population/README.md) provides the AMPS and phase-space kernels, target maps, keyed random draws and isolated MPI owner transactions. See its [complete key list](../particle_population/README.md#input-reference) for required and inactive keys. The normal application rejects adaptive selection. Only the explicit [body-free numerical experiment](SETTINGS.md#7-body-free-wind-experiment) can authorize the tested downstream ion method. A successful isolated test gives no authorization to resample ions or electrons near a charged surface.
 
 In the isolated fixture the [charge-constrained policies](../particle_population/README.md#charge-constrained-merging)
 eliminate one of sixteen markers at a time. They preserve each species'
@@ -3977,7 +3977,7 @@ The presplit admission check measures **rank-local** free slots before summing a
 
 #### `base_particles_per_cell`
 
-**Default unset.** Required for `interface-presplit` and for the isolated adaptive planner. For presplitting, a positive integer up to `INT_MAX / 8` sets the nominal fine-cell marker target **per species**. At a 2:1 interface a coarse cell has eight fine-cell volumes, so a value of `8` gives the presplit coarse cell a target of `64` markers of that species. This is a target for splitting existing eligible markers, subject to their availability. Bounded wind uses its established unsplit loading.
+**Default unset.** Required for `interface-presplit` and for the adaptive planner. For presplitting, a positive integer up to `INT_MAX / 8` sets the nominal fine-cell marker target **per species**. At a 2:1 interface a coarse cell has eight fine-cell volumes, so a value of `8` gives the presplit coarse cell a target of `64` markers of that species. This is a target for splitting existing eligible markers, subject to their availability. Bounded wind uses its established unsplit loading.
 
 #### `collar_cells`
 
@@ -4108,3 +4108,17 @@ The traditional `.input` build deck and FLUID `PARAM.in` select some of the valu
 | FLUID `PARAM.in`, `#DIVE` | Particle Gauss correction defaults to off. `F` turns it off. The reader enables it for other `divECleanType` tokens. | Selects the legacy coupled particle position correction after the push and particle exchange. |
 
 [Build-deck parser](../../../ampsConfig.pl) · [FLUID command reader](../pic_fluid.cpp) · [Native solve controls](SETTINGS.md#setting-the-gmres-iteration-budget)
+
+## Post-exchange ion merging in the bounded AMR experiment
+
+[The owner controller](../particle_population/population_wind.h) acts at the end of the physical particle step, after the reservoir and MPI exchange. Let $p$ be a marker and $S_{pi}$ its constrained shape at electric master $i$. The represented ion population has positive weights $w_p$. The edited contribution to master charge is
+
+$$
+\Delta Q_i=e W_0 \sum_p (w'_p-w_p) S_{pi}.
+$$
+
+For a deleted marker take $w'_p=0$. The selected coarse cells have no hanging corners. Constraining the eight corner sums fixes the assembled charge to storage precision. Leaving the positions and velocities of survivors unchanged also allows a direct check of their post-commit weights. The three components of $\sum_p w_p \mathbf v_p$ and the three Cartesian sums $\sum_p w_p v_{p,d}^2$ are additional constraints. There is no constraint fixing all $\sum_p w_p S_{pi}S_{pj}$ or $\sum_p w_p S_{pi}\mathbf v_p$. The response and subsequent trajectories may change.
+
+The cache used for push $k+1$ must therefore be prepared from committed generation $k$. Constrained native prepares the new deposit and assembled rows immediately, even after the last push. Composite nodal rebuilds the factored action at the next solve. [The independent response calculation](../particle_population/population_response_driver.h) compares the actual gather, relative-current affine source, drift moments and three operator probes against a second pass over the committed lists. Native also checks the assembled sparse action. Both paths check the generation on consumption. The solve history and inlet clocks remain unchanged.
+
+Use the [runtime instructions](SETTINGS.md#7-body-free-wind-experiment) and [paired verification procedure](../../../test/particle_population/phase5.md). These checks apply to the fixed, body-free numerical deck only. Keep the absorber, observational comparisons and any performance or memory decision separate.

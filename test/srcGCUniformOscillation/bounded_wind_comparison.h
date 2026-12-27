@@ -21,6 +21,7 @@
 #include "../../srcMoonPlasma/lunar_wind_sampling.h"
 #include "../../srcMoonPlasma/population_observer.h"
 #include "particle_population/population_response.h"
+#include "particle_population/population_wind.h"
 #if defined(_OPENMP)
 #include <omp.h>
 #endif
@@ -68,6 +69,43 @@ inline S0Mode s0Mode=S0Mode::Absent;
 inline constexpr std::uint64_t cohortBit=std::uint64_t{1}<<62;
 inline std::ofstream s0Tuples;
 inline unsigned binsWithPerturbation=0;
+
+// This is a separate opt-in numerical experiment, not a change of the
+// scientific defaults.  Baseline instruments M0, continuous tries a sweep
+// every push, and impulse stops after the first *global* nonempty sweep.
+// The latter measures transmission through the plasma with no subsequent
+// edits. A failed tuple is not an impulse. The field solver, transport,
+// inlet, post-step sampling and the normalization stay common to all arms.
+enum class PopulationStudy { Absent, Baseline, Continuous, Impulse, UniformControl };
+inline PopulationStudy populationStudy=PopulationStudy::Absent;
+// This control changes only the order of floating point additions in
+// the uniform inlet. There is no adaptive transaction on a uniform grid.
+inline bool matchCoarseInlet=false;
+inline PIC::ParticlePopulation::Policy populationPolicy;
+inline std::vector<long> windBirthSlots;
+inline bool impulseDelivered=false;
+inline double deliverySeconds=0.;
+
+void FinishWindPopulation(std::uint64_t push) {
+  Check(push==static_cast<std::uint64_t>(cycle) && push>0,
+        "population wind: missing or duplicate post-exchange generation");
+  static PIC::ParticlePopulation::Wind::Controller controller;
+  const bool edit=populationStudy==PopulationStudy::Continuous ||
+                  (populationStudy==PopulationStudy::Impulse && !impulseDelivered);
+  const double start=MPI_Wtime();
+  // The census uses final owners. No rescaling by a second block weight
+  // is allowed. Injected markers contribute to physical inventory and the
+  // next response, but are ineligible for editing until the next push.
+  const auto r=controller.Run(populationPolicy,seed,push,species[1],species[0],windBirthSlots,edit);
+  if(populationStudy==PopulationStudy::Impulse && r.global.removed) impulseDelivered=true;
+  windBirthSlots.clear();
+  double times[]{deliverySeconds,MPI_Wtime()-start};
+  MPI_Allreduce(MPI_IN_PLACE,times,2,MPI_DOUBLE,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
+  if(!PIC::ThisThread)
+    std::printf("WIND_POPULATION_COST step=%llu delivery_s=%.9g transaction_s=%.9g\n",
+                static_cast<unsigned long long>(push),times[0],times[1]);
+  deliverySeconds=0.;
+}
 
 const char* S0ModeName() {
   switch(s0Mode) {
@@ -197,8 +235,7 @@ bool EndpointAbsorption() {return Sphere::Geometry()==Sphere::GeometryModel::End
 // the list order and block-local corrections for the next solve are final.
 // No sampling operation here consumes random draws or asks AMPS to gather
 // particle lists onto a single rank.
-void RecordPopulation() {
-  if(!Recorder::Recording(cycle)) return;
+void WritePopulationSnapshot() {
   Recorder::Snapshot snapshot(cycle);
   namespace Store=FS::InsulatingBodyCharge;
   ForOwnedCells([&](Block* block,int i,int j,int k,const Index&) {
@@ -224,6 +261,10 @@ void RecordPopulation() {
   // Bound storage and callback lifetimes by the declared observation
   // window. The remainder of a longer run must not record partial pushes.
   if(cycle==Recorder::last) Store::observeTap=nullptr;
+}
+
+void RecordPopulation() {
+  if(Recorder::Recording(cycle)) WritePopulationSnapshot();
 }
 
 bool InSphere(const double* x) {return DistanceSquared(x)<=sphereRadius*sphereRadius;}
@@ -355,6 +396,9 @@ void Put(int s,Vec x,Vec v,double weight,bool inlet=false,const Entry* event=nul
   PB::GetX(actualX.data(),slot);
   PB::GetV(actualV.data(),slot);
   Check(PB::GetI(slot)==sp && actualX==x && actualV==v,"wind fixture: incorrect inserted tuple");
+  // Only successful reservoir insertions acquire a birth tag. In
+  // particular a rim-to-rim transit that misses all lists has no slot.
+  if(inlet && populationStudy!=PopulationStudy::Absent) windBirthSlots.push_back(slot);
   if(Recorder::Recording(cycle)) {
     const auto id=Recorder::Insert(slot,inlet);
     if(inlet) {
@@ -484,6 +528,7 @@ double Cdf(double z) {return .5*std::erfc(-z/std::sqrt(2.));}
 // whole particle state is communicated by this adapter.
 std::vector<Entry> pending;
 void Deliver() {
+  const double start=populationStudy==PopulationStudy::Absent ? 0. : MPI_Wtime();
   static_assert(std::is_trivially_copyable_v<Entry>);
   Check(pending.size()<=static_cast<std::size_t>(std::numeric_limits<int>::max())/sizeof(Entry),
         "wind reservoir: local arrival messages exceed MPI count limit");
@@ -516,6 +561,7 @@ void Deliver() {
   Check(GlobalCounts(delivered)==expected,"wind fixture: lost or duplicate inlet tuple");
   PrintCounts("inlet",expected);
   pending.clear();
+  if(populationStudy!=PopulationStudy::Absent) deliverySeconds+=MPI_Wtime()-start;
 }
 
 namespace Reservoir=FS::RectangularReservoir;
@@ -653,8 +699,23 @@ long PilotInflow() {
             v[b]+=sigma[s]*thermal(rng);
             Vec contact=lower;
             contact[d]=boundary;
-            contact[a]+=side*(j+Uniform(rng));
-            contact[b]+=side*(k+Uniform(rng));
+            // A coarse exterior leaf consists of 2 by 2 source tiles.
+            // Computing the uniform coordinate from its own tile origin
+            // and the same random fraction is mathematically equivalent,
+            // but can round differently. The U32 comparison alone uses
+            // exactly the C16 parent origin and offset. The tile number,
+            // count, normal flux, tangential velocities, age and draw
+            // order are independent of this grouping. Never snap x to a
+            // lattice or round a stored trajectory to make hashes match.
+            if(matchCoarseInlet) {
+              contact[a]=mesh->xGlobalMin[a]+side*(tileA-tileA%2);
+              contact[b]=mesh->xGlobalMin[b]+side*(tileB-tileB%2);
+              contact[a]+=side*(tileA%2+Uniform(rng));
+              contact[b]+=side*(tileB%2+Uniform(rng));
+            } else {
+              contact[a]+=side*(j+Uniform(rng));
+              contact[b]+=side*(k+Uniform(rng));
+            }
             const double age=dt*Uniform(rng);
             Vec x{};
             for(int coord=0;coord<3;++coord) x[coord]=contact[coord]+age*v[coord];
@@ -1157,6 +1218,7 @@ namespace BoundedWindComparison {
 // numerical method/current, its iteration budget, marker weight policy
 // and absorbing geometry. Both methods use the shared sphere parser.
 struct WindPolicy {
+  PopulationStudy study=PopulationStudy::Absent;
   bool relative=false,shadow=false;
   bool constrainedNative=true,materialSpecified=false;
   enum class Enriched { Absent, Relative, Laboratory, Split } enriched=Enriched::Absent;
@@ -1170,7 +1232,7 @@ struct WindPolicy {
 
 WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
-  int wire[10]{};
+  int wire[11]{};
   WindPolicy config;
   std::string pilotBlockText;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
@@ -1210,6 +1272,16 @@ WindPolicy ReadWindPolicy(const char* path) {
       } else if(block.Label()=="amr: ecsim" && !amr) {
         amr=true;
         status=FS::AMRPolicies::ParseBlock(block,config.amr);
+      } else if(block.Label()=="population_experiment: ecsim" && pilotConfig &&
+                config.study==PopulationStudy::Absent) {
+        const auto* mode=block.Find("mode");
+        if(!mode || block.assignments.size()!=1 || !block.blocks.empty())
+          status=In::ErrorAt(block.begin,"population_experiment requires exactly one mode");
+        else if(mode->value=="baseline") config.study=PopulationStudy::Baseline;
+        else if(mode->value=="continuous") config.study=PopulationStudy::Continuous;
+        else if(mode->value=="impulse") config.study=PopulationStudy::Impulse;
+        else if(mode->value=="uniform-control") config.study=PopulationStudy::UniformControl;
+        else status=In::ErrorAt(block.begin,"unknown population_experiment mode");
       } else if(block.Label()=="bounded_magnetic: ecsim" && !magnetic) {
         magnetic=true;
         status=FS::BoundedMagnetic::ParseBlock(block,config.magnetic);
@@ -1255,13 +1327,30 @@ WindPolicy ReadWindPolicy(const char* path) {
       else status=In::ErrorAt(block.begin,"unknown or duplicate bounded wind block");
       if(!status.ok()) break;
     }
-    if(status.ok() && config.amr.population==FS::AMRPolicies::Population::Adaptive)
+    const bool experiment=config.study!=PopulationStudy::Absent;
+    const bool uniformControl=config.study==PopulationStudy::UniformControl;
+    const bool edit=config.study==PopulationStudy::Continuous || config.study==PopulationStudy::Impulse;
+    if(status.ok() && !edit && config.amr.population==FS::AMRPolicies::Population::Adaptive)
       status=In::Status::Error("ECSIM_ADAPTIVE_REQUIRES_ISOLATED_DEVELOPMENT_DRIVER "+
                                FS::AMRPolicies::PopulationReceipt(config.amr));
     if(status.ok() && (!method || (config.constrainedNative ? !source : source) ||
        config.amr.weight!=FS::AMRPolicies::Weight::Conservative ||
-       config.amr.population!=FS::AMRPolicies::Population::None))
-      status=In::Status::Error("bounded wind: invalid method or controls, require conservative unsplit markers");
+       config.amr.population!=(edit ? FS::AMRPolicies::Population::Adaptive :
+                                       FS::AMRPolicies::Population::None)))
+      status=In::Status::Error("bounded wind: inconsistent method, conservative transport or population mode");
+    // Freeze the C16 body-free envelope before building a mesh or
+    // registering callbacks. In particular, omitting a sphere block does
+    // not disable a body requested in the application setup.
+    if(status.ok() && experiment &&
+       (!amr || pilotParameters.body || config.materialSpecified || Hybrid::Hybrid() ||
+        pilotParameters.populationObserverSteps || config.shadow ||
+        (config.constrainedNative && !config.relative) ||
+        pilotParameters.baseCells!=(uniformControl ? 32 : 16) ||
+        pilotParameters.refinedWidthKm!=(uniformControl ? 0. : 6792.) ||
+        pilotParameters.boxWidthKm!=13584. || pilotParameters.markersPerFineCell!=8 ||
+        pilotParameters.reservoirFaces!=63 || !pilotParameters.openFields ||
+        pilotParameters.windKmS!=MoonPlasma::Vector{-300.,0.,0.} || pilotParameters.stepS!=.1))
+      status=In::Status::Error("population_experiment requires MPI-only body-free C16 relative wind (U32 for uniform-control), all reservoirs, no recorder");
     if(status.ok() && !config.constrainedNative &&
        (config.execution.threadedAssembly ||
         (config.execution.threadedOperator && !config.execution.packedCurl)))
@@ -1296,8 +1385,9 @@ WindPolicy ReadWindPolicy(const char* path) {
     // these values collectively for callers using the typed API too.
     wire[8]=static_cast<int>(config.magnetic.prescribedFaces);
     wire[9]=static_cast<int>(config.magnetic.reconstruction);
+    wire[10]=static_cast<int>(config.study);
   }
-  MPI_Bcast(wire,10,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,11,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   Check(wire[0],wire[3] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
   if(pilotConfig) {
     // Rank zero reads all includes exactly once. Broadcast canonical
@@ -1328,6 +1418,7 @@ WindPolicy ReadWindPolicy(const char* path) {
   config.s0=static_cast<S0Mode>(wire[7]);
   config.magnetic.prescribedFaces=static_cast<unsigned>(wire[8]);
   config.magnetic.reconstruction=static_cast<FS::BoundedMagnetic::Reconstruction>(wire[9]);
+  config.study=static_cast<PopulationStudy>(wire[10]);
   return config;
 }
 
@@ -1372,7 +1463,10 @@ int Run(int argc,char** argv,bool standalone=false) {
     // callbacks and endpoint absorption, which has no physical contact.
     Check(!Hybrid::Hybrid() && (!body || policy.material.particleGeometry==
           Sphere::GeometryModel::Trajectory),"population observer requires MPI and trajectory contacts");
-    Recorder::Reserve(pilotConfig->populationObserverSteps);
+    Check(!pilotConfig->populationObserverStart ||
+          policy.amr.population==FS::AMRPolicies::Population::None,
+          "late population observer requires population control off");
+    Recorder::Reserve(pilotConfig->populationObserverStart,pilotConfig->populationObserverSteps);
   }
   boundaryComparison=argc==10;
   if(boundaryComparison) {
@@ -1436,7 +1530,23 @@ int Run(int argc,char** argv,bool standalone=false) {
   // With constant physical weight the injection and initialized density
   // agree even when a coarse leaf receives eight times more samples.
   baseCells=(finePopulation && !mixed) ? n/2 : n;
-  FS::AMRPolicies::Configure(policy.amr);
+  matchCoarseInlet=policy.study==PopulationStudy::UniformControl;
+  populationStudy=matchCoarseInlet ? PopulationStudy::Absent : policy.study;
+  if(populationStudy!=PopulationStudy::Absent) {
+    if(populationStudy==PopulationStudy::Baseline) {
+      // Count on the identical geometric masks without enabling an edit
+      // or accidentally exposing adaptive settings in an ordinary deck.
+      namespace PP=PIC::ParticlePopulation;
+      populationPolicy.backend=PP::Backend::PhaseSpace;
+      populationPolicy.mergeMethod=PP::MergeMethod::ChargeDiagonal;
+      populationPolicy.mergeOld=16;
+      populationPolicy.mergeNew=15;
+      populationPolicy.mergeTries=3;
+      populationPolicy.mergeRatioMax=4.;
+      populationPolicy.baseParticlesPerCell=27;
+    } else populationPolicy=policy.amr.adaptive;
+    FS::AMRPolicies::ConfigureWindExperiment(policy.amr,FinishWindPopulation);
+  } else FS::AMRPolicies::Configure(policy.amr);
   const auto partition=+[](Block* block){
     return finePopulation && mixed && Width(block)==h ? 8. : 1.;
   };
@@ -1558,11 +1668,13 @@ int Run(int argc,char** argv,bool standalone=false) {
   FS::LinearSolverSettings.ResidualPolicy=FS::LinearSolverResidualPolicy::Error;
   PIC::Mover::RequireECSIMFullOrbitMover();
   Check(blockCells==Index{4,4,4} && !periodicScreen,"wind fixture: wrong bounded build");
-  if(Recorder::Recording(0)) {
+  if(Recorder::last) {
     Check(!FS::DoDivECorrection && !FS::GaussCorrection::Enabled(),
           "population observer requires relocation off");
-    Recorder::Start(*pilotConfig,method,dt,species[0],species[1]);
-    PIC::ParticlePopulation::Response::Enable(Recorder::last);
+    if(!Recorder::first) Recorder::Start(*pilotConfig,method,dt,species[0],species[1]);
+    // Native prepares the following push at the previous Task 8. Activate
+    // the field audit by physical clock before starting any particle tape.
+    PIC::ParticlePopulation::Response::Enable(Recorder::last,Recorder::first);
     FS::AMRPolicies::observeBeforeControl=RecordPopulation;
     if(body) FS::InsulatingBodyCharge::observeTap=Recorder::Contact;
   }
@@ -1648,6 +1760,13 @@ int Run(int argc,char** argv,bool standalone=false) {
   if(body) ObserveSphere();
   for(cycle=1;cycle<=steps;++cycle) {
     PIC::TimeStep();
+    if(Recorder::first>0 && cycle==Recorder::first) {
+      Recorder::Start(*pilotConfig,method,dt,species[0],species[1]);
+      WritePopulationSnapshot();
+    }
+    if(populationStudy!=PopulationStudy::Absent)
+      Check(FS::AMRPolicies::PopulationGeneration()==static_cast<std::uint64_t>(cycle),
+            "population wind: missing owner transaction before sampling");
     if(pilotConfig)
       PublishPilotBoundaryBudget(constrainedNative ? FS::NativeAMR::LastStep() :
                                                      FS::BoundedCompositeNodal::LastStep());

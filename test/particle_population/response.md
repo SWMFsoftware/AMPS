@@ -1,6 +1,6 @@
 # Bounded particle response checks
 
-These are numerical development tests of the existing constrained native and composite-nodal full-orbit solvers. They check the response to the particle population used by a real field solve and quantify changes caused by replaying an edit offline. Population changes and Gauss relocation remain disabled during the linked checks. The tests use no observational data.
+These numerical development tests check populations used by the constrained native and composite-nodal full-orbit solvers. Phase 3 checks the population at field solve and measures changes from offline edit replay. Phase 5 also checks the preparation after a live owner transaction in the fixed body-free experiment.
 
 ## Which state the solver sees
 
@@ -32,6 +32,12 @@ K z = \sum_p H_p^T q_p w_p a_p R_p H_p z.
 Three master probes exercise a constant, an affine field and a parity pattern on both spacings. Test the per-leaf action for both solvers. For native, also multiply the assembled scaled rows and undo the row scaling. For \(s=\Delta t/2\) the reference action includes electric volume, \(s^2 L^T V_B L\), characteristic wall impedance and \(4\pi s K\). The scale for the curl term uses absolute contributions before cancellation, \(s^2 |L|^T V_B |L| |z|\). A constant field can have zero curl after large terms cancel.
 
 The maximum numerical discrepancy is bounded by 2e−11 times the gross absolute contributions. Zero scale requires exact zero difference. The true relative residual limit is 1e−10 and each absolute normalized work defect is bounded by 2e−11. Numerical disagreement is FAIL. Missing or corrupted inputs and bad generation or ownership are ERROR. A missing predecessor is SKIPPED. Only the specified numerical checks can pass.
+
+## Phase 5 preparation check
+
+The fixed body-free wind experiment checks the actual deposit before each solve. Both experiment arms advance the owner transaction generation after every push, including pushes with zero accepted edits. Preparation and solve independently compare that generation with the expected push clock. The check rereads the committed owner records and uses zero midpoint perturbation for the affine current source J0, with the prescribed electric lift retained. It checks the raw drift mass and momentum deposited by the production drift pass using the independently evaluated particle shapes and the master trace. The source reference then uses the resulting smoothed drift and old magnetic field, including the leaf-specific interface overrides.
+
+In this experiment the native solver assembles the CSR in `Prepare` and reuses those exact rows for GMRES. The preparation probe actions do not enter the solve action count. This checks the native cache after the final push as well as each consumed cache. Composite nodal prepares on entry to each solve. The experiment writes `population_next_response_v1-rN.tsv` with one row per preparation on every rank. It includes the target push, the committed generation, marker coverage, and normalized gather, affine source, plasma, CSR and drift-moment discrepancies. The existing per-solve wind records carry actual residual and work defects.
 
 ## Files and independent replay
 
@@ -76,3 +82,75 @@ conservation at the recorded position fixes the corresponding instantaneous
 master charge. The held-field laboratory and comoving currents and the
 constant, affine and alternating response metrics still measure the effect
 of changed quadrature weights on velocity- and field-dependent quantities.
+
+## Live C16 charge-diagonal response
+
+Run the live verification with the body-free mixed C16 deck and the shared
+constrained-native or composite-nodal solver. The compact response observer
+checks each preparation by reading the current committed owner lists and
+applying the same independent magnetic inverse and master probes described
+above. Each rank writes `population_next_response_v1-r<N>.tsv`, including
+ranks with no work. The generation for preparation `k` is `k−1`. Native
+prepares generation `N` after the last completed push, while the nodal path
+prepares when it enters the next solve.
+
+The reader joins each preparation to the committed marker census and checks
+the total against the following mover count when that solve exists. It uses
+the gross-normalized response and drift-moment limit of `2e-11`, the scaled
+true residual limit of `1e-10` and the two normalized work limits of `2e-11`.
+The transaction receipt gives removal counts, both species' total solver
+weights and the local corner and diagonal moment checks at the `2e-13`
+relative limit. It also carries the signed corner-prefix storage envelopes.
+The result records which edit pushes had a subsequent audited preparation.
+An enabled run without that exposure has a `SKIPPED` live-edit exposure
+result. Threshold violations are `FAIL`. Missing or malformed receipts and
+unexpected solver or generation keys are `ERROR`.
+
+The negative controls copy only the mutated receipt into a private
+directory. They check stale generations, response actions, census, missing
+ranks, each solver/work limit and the native-only terminal preparation.
+
+```bash
+/usr/bin/python3 -B test/particle_population/phase5_response.py "$case"
+/usr/bin/python3 -B test/particle_population/phase5_response_faults.py "$case"
+```
+
+Generate controller-off charge anchors with the archived ordinary wind
+executable using the command below. Each solver runs one warm push per seed
+on four MPI ranks. The command builds and runs the independent charge replay
+in diagonal mode and preserves the build, input, observer, and replay logs.
+Each case contains `observer/` and `replay/charge-cells-from-1.tsv` with the
+one-push lower and upper defect bounds in coulombs. These are startup
+diagnostics. A multi-push charge comparison requires its declared paired
+history and scoring window.
+
+```bash
+/usr/bin/python3 -B test/particle_population/phase5_anchors.py \
+    --binary "$ordinary_amps" --out "$new_anchor_dir"
+```
+
+For a late-window lower bound, record only the two states surrounding its
+first push. The ordinary wind still advances from launch with the same seed
+and rank layout. `population_observer_start_state` activates owner identity
+tracking after the declared completed state. The field observer starts at
+the next physical preparation so that the first native audit uses the same
+generation. The tape rebases physical state 400 and push 401 to state zero
+and push one. The `population_window_v1` receipts preserve the physical clock.
+
+The existing charge replay measures the first actual baseline prefix of the
+401–600 window. Its lower interval endpoint bounds the maximum absolute
+prefix over that window from below. Use the late form with an executable
+built from the documented observer sources and the existing replay binary.
+Omit the optional ordinary parity arm for the long baseline prefix.
+
+```bash
+/usr/bin/python3 -B test/particle_population/phase5_late_anchors.py \
+    --binary "$wind_with_range_observer" --replay "$charge_replay" \
+    --out "$new_anchor_dir" --start-state 400
+```
+
+For a short parity test, use state 2 and one seed. Supply the ordinary
+executable with `--verify-ordinary`. The launcher also records a full
+three-push tape. It requires matching solve, random-stream, and sampled
+outputs, and checks the complete compact OFF map against the physical
+third-push window in that full tape.

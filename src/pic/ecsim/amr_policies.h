@@ -32,6 +32,16 @@ void CheckBeforeStep();
 // sample the application RNG, move markers or alter the field state.
 inline void (*observeBeforeControl)()=nullptr;
 
+// A fixed, body-free wind experiment is the sole client allowed to attach
+// this owner-list transaction. Normal Configure() still rejects adaptive
+// decks. A baseline also consumes one generation per physical push, so a
+// cached response cannot silently skip the census on a zero-removal step.
+// Return only after collective admission, mutation (if any) and verification.
+using WindOperation=void(*)(std::uint64_t);
+void ConfigureWindExperiment(const Settings&,WindOperation);
+bool WindExperimentEnabled();
+std::uint64_t PopulationGeneration();
+
 // The normal ECSIM step calls this on its owner lists, after exchange and
 // before the next response assembly. It also supports applications that
 // explicitly drive those same stages. Returns this rank's added markers.

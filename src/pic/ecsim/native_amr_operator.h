@@ -362,8 +362,10 @@ public:
       for(int d=0;d<9;++d) matrix[remoteTargets[k]][d]+=scale*incoming[9*k+d];
   }
 
-  Values Multiply(const Values& x) const {
-    ++actions;
+  Values Multiply(const Values& x,bool countAction=true) const {
+    // Development probes exercise the same stored operator without
+    // counting as actions taken by the linear solver.
+    if(countAction) ++actions;
     for(std::size_t k=0;k<haloSend.size();++k)
       std::copy_n(x.data()+3*haloSend[k],3,haloSendValues.data()+3*k);
     Transfer(haloSendValues,haloOut,haloReceiveValues,haloIn,MPI_DOUBLE,174);

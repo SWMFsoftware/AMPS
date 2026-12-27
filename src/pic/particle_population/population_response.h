@@ -24,15 +24,17 @@ using Triple=std::array<Real,3>;
 using Shape=std::array<Real,8>;
 inline constexpr Real tolerance=2.e-11L;
 inline constexpr unsigned probeCount=3;
-inline Clock lastStep=0;
+inline Clock firstState=0,lastStep=0;
 
-inline void Enable(Clock steps) {
+inline void Enable(Clock steps,Clock start=0) {
   // A repeated registration could otherwise silently change the window
   // or truncate the trace after the first call to the field solver.
-  if(!steps || lastStep) throw std::invalid_argument("population response: invalid observation window");
+  if(steps<=start || lastStep) throw std::invalid_argument("population response: invalid observation window");
+  firstState=start;
   lastStep=steps;
 }
-inline bool Active(Clock step) {return step && step<=lastStep;}
+inline bool Active(Clock step) {return step>firstState && step<=lastStep;}
+inline Clock ObservationStep(Clock physical) {return physical-firstState;}
 
 inline void Require(bool pass,const char* why) {
   if(!pass) throw std::runtime_error(why);
@@ -51,6 +53,23 @@ struct ClockCheck {
   void Solve(Clock push) {
     Require(push==prepared && push==solved+1,"population response: stale sample generation");
     solved=push;
+  }
+};
+
+// Bind preparation and consumption to the actual AfterExchange sequence,
+// independently of the push counter. A native look-ahead is allowed to
+// remain prepared after the last solve.
+struct CommittedClock {
+  ClockCheck clock;
+  Clock generation=0;
+  void Prepare(Clock push,Clock committed) {
+    Require(push>0 && committed==push-1,"population response: wrong committed generation at deposit");
+    clock.Prepare(push);
+    generation=committed;
+  }
+  void Solve(Clock push,Clock committed) {
+    Require(committed==generation,"population response: wrong committed generation at solve");
+    clock.Solve(push);
   }
 };
 

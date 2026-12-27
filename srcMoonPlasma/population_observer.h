@@ -19,7 +19,7 @@ using Id=std::uint64_t;
 inline std::vector<Id> bySlot;
 inline std::vector<std::vector<Id>> outbound;
 inline std::vector<std::vector<long>> receiving;
-inline int last=0,previous=-1;
+inline int first=0,last=0,previous=-1;
 inline Id issued=0,events=0,currentHit=0;
 inline std::unordered_set<Id> arrivals;
 inline std::ofstream transport,contacts,summary;
@@ -31,15 +31,19 @@ inline void Require(bool ok,const char* reason) {
   if(!ok) exit(__LINE__,__FILE__,reason);
 }
 
-inline bool Recording(int k) {return last>0 && k<=last;}
+// Before a rebased tape's initial snapshot there are no active IDs.
+// The solver can already capture its next native preparation, but the
+// transport hooks start only after the owner list has been labelled.
+inline bool Recording(int k) {return last>0 && k>=first && k<=last && (first==0 || previous>=0);}
 
-inline void Reserve(int count) {
-  if(!count) return;
+inline void Reserve(int begin,int end) {
+  if(!end) return;
   // Never put the ID into the particle record. GetParticleSignature hashes
   // every non-link byte when sorting after exchange. Even a passive label
   // would then change summation order, affecting subsequent fields.
-  Require(!last && count>0,"population observer registered twice");
-  last=count;
+  Require(!last && begin>=0 && end>begin,"invalid population observer registration");
+  first=begin;
+  last=end;
 }
 
 inline Id NewId() {
@@ -127,7 +131,7 @@ inline void Start(const Parameters& p,const std::string& solver,double dt,int el
   cfg<<"rank\tranks\tsteps\tdt\tmarker_weight_unit\tbase_cells\tseed\tmethod\tbody"
        "\tradius\tpatch_half\tlength_m\tspeed_m_s\tstep_s\timf_x\timf_y\timf_z"
        "\tcharge_C\tmass_e_kg\tmass_i_kg\tB_T\trun_steps\tmarker_bytes\tspecies_e\tspecies_i\n"
-     <<std::setprecision(17)<<PIC::ThisThread<<'\t'<<PIC::nTotalThreads<<'\t'<<last
+     <<std::setprecision(17)<<PIC::ThisThread<<'\t'<<PIC::nTotalThreads<<'\t'<<last-first
      <<'\t'<<dt<<'\t'<<units.representedWeight()<<'\t'<<p.baseCells<<'\t'<<p.seed
      <<'\t'<<solver<<'\t'<<p.body<<'\t'<<p.radiusKm*1000./units.lengthM
      <<'\t'<<2.*p.refinedWidthKm/p.boxWidthKm<<'\t'<<units.lengthM<<'\t'<<units.speedMps
@@ -136,6 +140,13 @@ inline void Start(const Parameters& p,const std::string& solver,double dt,int el
   cfg<<'\t'<<ElectronCharge<<'\t'<<p.massKg(0)<<'\t'<<p.massKg(1)<<'\t'<<units.magneticTesla
      <<'\t'<<p.steps<<"\t80\t"<<electron<<'\t'<<ion<<'\n';
   cfg.close();
+  if(first>0) {
+    std::ofstream window("population_window_v1"+rankTag+".tsv");
+    window<<"rank\tphysical_start_state\tphysical_final_push\n"
+          <<PIC::ThisThread<<'\t'<<first<<'\t'<<last<<'\n';
+    window.close();
+    Require(bool(window),"cannot record physical population window");
+  }
   transport.open("population_transport_v1"+rankTag+".tsv");
   transport<<"step\tevent\tkind\tspecies\tx\ty\tz\tvx\tvy\tvz\tweight\tid\tface\tfraction\tfrom_rank\tto_rank\n"
            <<std::setprecision(17);
@@ -162,8 +173,9 @@ inline double ContactFraction(const double* start,const double* x,const double* 
   return std::clamp(theta,0.,1.);
 }
 
-inline void Event(int step,const char* kind,int s,const double* x,const double* v,
+inline void Event(int push,const char* kind,int s,const double* x,const double* v,
                   double w,Id id,int face,double fraction,int from,int to) {
+  const int step=push-first;
   Require(step==previous+1 && s>=0 && s<2 && id && w>0. && std::isfinite(w) &&
           fraction>=0. && fraction<=1.,"invalid population event");
   transport<<step<<'\t'<<++events<<'\t'<<kind<<'\t'<<s;
@@ -222,12 +234,12 @@ class Snapshot {
   std::array<long double,2> weights{},born{};
   int step;
 public:
-  explicit Snapshot(int k):step(k) {
+  explicit Snapshot(int k):step(k-first) {
     std::uint16_t endian=1;
     Require(*reinterpret_cast<unsigned char*>(&endian)==1 && std::numeric_limits<double>::is_iec559,
             "population v1 requires little-endian IEEE binary64");
-    Require(k==previous+1,"missing or duplicate population generation");
-    if(k) Settle();
+    Require(k>=first && k<=last && step==previous+1,"missing or duplicate population generation");
+    if(step) Settle();
     const std::string tag=rankTag+"-s"+std::to_string(step);
     markers.open("population_particles_v1"+tag+".bin",std::ios::binary);
     ids.open("population_ids_v1"+tag+".bin",std::ios::binary);
@@ -276,7 +288,9 @@ public:
 
   void Marker(long slot,int s,double base) {
     Record r{};
-    const auto id=Identity(slot);
+    // A completed late state supplies the initial owners. Birth labels
+    // from earlier pushes have no role in the first scored transport.
+    const auto id=first>0 && step==0 ? Insert(slot,false) : Identity(slot);
     r.cell=serial-1;
     r.slot=slot;
     r.species=s;
@@ -301,7 +315,7 @@ public:
     transport.flush(); contacts.flush(); summary.flush();
     Require(markers && ids && cells && transport && contacts && summary,"incomplete population snapshot");
     previous=step;
-    if(step==last) Population::observeMigration=nullptr;
+    if(step==last-first) Population::observeMigration=nullptr;
   }
 };
 } // namespace MoonPlasma::PopulationObserver

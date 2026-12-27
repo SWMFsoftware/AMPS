@@ -15,6 +15,8 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::AMRPolicies {
 namespace {
 Settings selection;
 bool configured=false;
+WindOperation windOperation=nullptr;
+std::uint64_t populationStep=0;
 
 void Require(bool condition,const char* reason) {
   if (!condition) exit(__LINE__,__FILE__,reason);
@@ -152,34 +154,52 @@ void BroadcastSettings(Settings& settings) {
   Require(!invalid,"ECSIM_AMR_INVALID_SETTINGS");
 }
 
-void Configure(const Settings& settings) {
+static void ConfigureImpl(const Settings& settings,WindOperation operation) {
   Require(!configured,"ECSIM_AMR_POLICY_ALREADY_CONFIGURED");
   const auto local=EncodePopulation(settings);
   auto root=local;
   MPI_Bcast(root.data(),root.size(),MPI_UINT64_T,0,MPI_GLOBAL_COMMUNICATOR);
-  int different=root!=local;
+  // The callback address is process-local. Compare its presence, never
+  // pointer bits. An OFF experiment must execute the same collectives on
+  // every rank, including ranks that own no downstream leaves.
+  int enabled=operation!=nullptr;
+  MPI_Bcast(&enabled,1,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  int different=root!=local || enabled!=int(operation!=nullptr);
   MPI_Allreduce(MPI_IN_PLACE,&different,1,MPI_INT,MPI_MAX,MPI_GLOBAL_COMMUNICATOR);
   Require(!different,"ECSIM_AMR_INCONSISTENT_SETTINGS");
   Settings decoded;
   Require(DecodePopulation(local,decoded),"ECSIM_AMR_INVALID_SETTINGS");
-  // The development planner runs only on frozen records and isolated
-  // owner lists. Enabling it in a live step before support masks, event
-  // accounting and field-response gates are qualified is unsafe.
+  // Keep the ordinary API closed to all adaptive policies. The opt-in
+  // driver additionally checks geometry, solver, clock and injection.
   if(settings.population==Population::Adaptive) {
     if(!ThisThread) std::fprintf(stderr,"%s\n",PopulationReceipt(settings).c_str());
-    Require(false,"ECSIM_ADAPTIVE_REQUIRES_ISOLATED_DEVELOPMENT_DRIVER");
+    Require(operation!=nullptr,"ECSIM_ADAPTIVE_REQUIRES_ISOLATED_DEVELOPMENT_DRIVER");
+    Require(PIC::ParticlePopulation::Wind::SupportedPolicy(settings.adaptive),
+            "ECSIM_WIND_EXPERIMENT_UNSUPPORTED_POLICY");
   }
+  if(operation) Require(settings.population!=Population::InterfacePresplit &&
+                         settings.weight==Weight::Conservative,"ECSIM_WIND_EXPERIMENT_TRANSPORT");
   const bool conservative=settings.weight==Weight::Conservative ||
       (settings.weight==Weight::BuildDefault && ParticleWeightTransport::Enabled());
   if (settings.weight!=Weight::BuildDefault || settings.exchange==Exchange::Neighbors)
     ParticleWeightTransport::Select(conservative,settings.exchange==Exchange::Neighbors);
   Require(settings.population==Population::None || conservative,"ECSIM_AMR_PRESPLIT_REQUIRES_CONSERVATIVE_TRANSPORT");
   selection=settings;
+  windOperation=operation;
   configured=true;
   if (!ThisThread) std::printf("ECSIM_AMR_POLICY_V1 weight_transport=%s weight_exchange=%s particle_population=%s base_particles_per_cell=%d collar_cells=%d\n",
       conservative ? "conservative" : "legacy",settings.exchange==Exchange::Neighbors ? "neighbors" : "collective",
-      PresplitEnabled() ? "interface-presplit" : "none",settings.baseParticlesPerCell,settings.collarCells);
+      PresplitEnabled() ? "interface-presplit" :
+      settings.population==Population::Adaptive ? "adaptive" : "none",settings.baseParticlesPerCell,settings.collarCells);
 }
+
+void Configure(const Settings& settings) {ConfigureImpl(settings,nullptr);}
+void ConfigureWindExperiment(const Settings& settings,WindOperation operation) {
+  Require(operation!=nullptr,"ECSIM_WIND_EXPERIMENT_MISSING_TRANSACTION");
+  ConfigureImpl(settings,operation);
+}
+bool WindExperimentEnabled() {return windOperation!=nullptr;}
+std::uint64_t PopulationGeneration() {return populationStep;}
 
 void ConfigureFromFile(const std::string& path) {
   namespace In=AMPS::Input;
@@ -253,6 +273,15 @@ long AfterExchange() {
   // surface accounting. Native prepares Jhat and M immediately after
   // this call. The matrix-free solver prepares them on the next step.
   if (observeBeforeControl) observeBeforeControl();
+  if (windOperation) {
+    Require(!observeBeforeControl && !DoDivECorrection && !GaussCorrection::Enabled(),
+            "ECSIM_WIND_EXPERIMENT_CONFLICT");
+    windOperation(populationStep+1);
+    ++populationStep;
+    // The historical return value counts allocations. A merge frees
+    // slots, which are reported separately in the transaction census.
+    return 0;
+  }
   if (!PresplitEnabled()) return 0;
   CheckBeforeStep();
 #if _MESH_DIMENSION_ == 3

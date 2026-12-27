@@ -91,6 +91,20 @@ inline std::string ValidatePolicy(const Policy& p) {
     if(!PolicyDetail::target(p,l,collar,t)) return "population count overflow";
   return {};
 }
+namespace Wind {
+// No general adaptive runtime is implied by this experiment. Freeze the
+// exact Phase 4 charge-diagonal policy apart from the two approved masks.
+// The normal parser also validates inactive keys and numerical ranges.
+inline bool SupportedPolicy(const Policy& p) {
+  return ValidatePolicy(p).empty() && p.backend==Backend::PhaseSpace &&
+      p.action==Action::MergeOnly && p.species==Species::Ions &&
+      (p.scope==Scope::DownstreamCoarse || p.scope==Scope::DownstreamLateralCoarse) &&
+      p.targetPolicy==TargetPolicy::Level && p.baseParticlesPerCell==27 &&
+      p.mergeLimit==1.5 && p.levelRatio==1.2 && p.mergeMethod==MergeMethod::ChargeDiagonal &&
+      p.mergeOld==16 && p.mergeNew==15 && p.mergeTries==3 && p.mergeRatioMax==4;
+}
+}
+
 inline Target BuildTarget(const Policy& p,int level,bool collar) {
   const auto error=ValidatePolicy(p);
   if(!error.empty()) throw std::invalid_argument(error);

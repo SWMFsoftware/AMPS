@@ -2970,12 +2970,13 @@ are **per species** unless explicitly summed.
 | Change the number of markers in a solar wind–Moon run | `markers_per_fine_cell` in `lunar_wind: setup`, with `particle_population = none` in `amr: ecsim` | Live constrained native ECSIM and composite nodal, with or without the sphere |
 | Allocate more particle slots | `RequestedParticleBufferLength` in the application's compile-time `.input` file | Reconfigure and rebuild. This sets capacity per MPI rank and creates no particles. |
 | Add spatial samples before particles enter a refined region | `particle_population = interface-presplit` | Supported bounded, body-free full-orbit driver only |
-| Compare ways to reduce an overpopulated cell | `particle_population = adaptive` with `population_action = merge-only` | Isolated owner-list tests and offline replay |
+| Compare ways to reduce an overpopulated cell | `particle_population = adaptive` with `population_action = merge-only` | Isolated owner-list tests, offline replay and the [restricted body-free experiment](#7-body-free-wind-experiment) |
 | Study splitting in underpopulated cells, or both actions | Adaptive library with `split-only` or `both` | Local planner tests. The linked merge fixture has a narrower input contract. |
 
-**Both live bounded wind solvers require conservative transport and
-`particle_population = none`.** The wind driver checks this even with
-`body = off`. Switching field methods does not enable adaptive merging.
+**Use conservative transport and `particle_population = none` in lunar
+runs.** Both live wind solvers enforce that combination for an absorbing
+body. Only the explicit body-free experiment below can enable merging.
+Switching field methods alone leaves the population policy unchanged.
 The [driver checks](../../../test/srcGCUniformOscillation/bounded_wind_comparison.h)
 run after the [AMR block parser](amr_policy_input.h), so a syntactically
 valid policy can still be rejected by the selected application.
@@ -3017,6 +3018,13 @@ particle_population = none
   records the launch and that many pushes for
   [offline replay](../../../test/particle_population/wind_observer.md).
   The observer does not split or merge particles. It can write large files.
+- `population_observer_start_state` defaults to 0. An integer greater
+  than zero requires `body = off` and must be smaller than
+  `population_observer_steps`. For a narrow window from state 400
+  through push 401 enter 400 and 401 respectively. The solver advances
+  from launch. The short tape uses local states 0 and 1. Its separate
+  rank receipts give the actual physical window. Keep the experiment
+  block absent and use `particle_population = none` for this recorder.
 - `particle_population = none` disables list edits by this controller.
   Motion, MPI migration, injection, escape and absorption still change the
   count in each cell. Omit `base_particles_per_cell`, `collar_cells` and
@@ -3083,7 +3091,7 @@ have no effect on the 16-marker launch.
 |---|---|---|
 | `weight_transport` | `build-default` | Follow the compiled policy. `legacy` selects the original mover bookkeeping. `conservative` converts the individual correction on a change of block with unequal species base weights. Select it explicitly for the examples here. |
 | `weight_exchange` | `collective` | Publish owner weights collectively. `neighbors` uses cached peer requests with conservative transport. Both deliver the owner values needed for the same conversion. |
-| `particle_population` | `none` | Leave the transported list intact, add samples with `interface-presplit`, or select the isolated `adaptive` planner. |
+| `particle_population` | `none` | Leave the transported list intact, add samples with `interface-presplit`, or select the experimental `adaptive` planner. |
 
 If $W_s$ is the block's base weight and $c_p$ the individual marker
 correction, the deposit uses $w_p=W_s c_p$. On crossing, conservative
@@ -3295,11 +3303,84 @@ bash test/particle_population/run_policy.sh "$out/local"
   and split policies that the linked merge test cannot execute.
 
 If the log contains `ECSIM_ADAPTIVE_REQUIRES_ISOLATED_DEVELOPMENT_DRIVER`,
-the selected executable cannot commit an adaptive policy in a live step.
+the ordinary application path has refused the adaptive policy.
 Restore the [unsplit wind block](#1-set-the-live-lunar-particle-count) or use the isolated test.
 For an unused-key error, remove the inactive setting entirely. For an
 unexpectedly low removal count, check scope, species, arrivals, thresholds
 and feasible group size before changing the weight bounds.
+
+#### 7. Body-free wind experiment
+
+**Development only.** The comparison uses the bounded full-orbit
+`native-constrained-amr` or `composite-nodal` solver, four MPI ranks,
+one fixed central refinement patch, and an empty box filled with solar
+wind. There is no sphere. Keep the existing comoving current, prescribed
+magnetic boundary, characteristic field closure, all six reservoir faces
+and Gauss particle relocation off. The [case generator](../../../test/particle_population/phase5_cases.py)
+writes complete paired inputs. Use a normal MPI-only lunar executable.
+
+```sh
+out=$(mktemp -d "$PWD/test_output/gc_pic/pc5-decks.XXXXXXXX")
+/usr/bin/python3 -B test/particle_population/phase5_cases.py "$PWD/amps" "$out" \
+    --steps 2 --thermal warm cold --arms baseline downstream --dry-run
+cat "$out/native-warm-8301-downstream/run.in"
+```
+
+For a continuous intervention use the following two blocks together.
+Replace any previous AMR block. Set `body = off`, `base_cells = 16`,
+`box_width_km = 13584`, `refined_width_km = 6792`,
+`markers_per_fine_cell = 8`, `step_s = 0.1` and
+`wind_km_s = -300 0 0` in the lunar setup. Omit any sphere material
+block and leave the offline particle recorder disabled.
+
+```ini
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = adaptive
+population_backend = phase-space
+population_action = merge-only
+population_species = ions
+population_scope = downstream-coarse
+target_policy = level
+base_particles_per_cell = 27
+merge_method = charge-diagonal
+merge_old = 16
+merge_new = 15
+merge_tries = 3
+merge_ratio_max = 4
+#end amr
+
+#begin population_experiment: ecsim
+mode = continuous
+#end population_experiment
+```
+
+Omitting the experiment block selects ordinary operation. If present
+it requires exactly one `mode` assignment, with no implicit value.
+
+| Mode | AMR policy | Effect |
+|---|---|---|
+| `baseline` | `none` and only the two weight keys | Observe owner counts, physical weights and the next field response on C16. Make no edits or population draws. |
+| `continuous` | Adaptive block above | Attempt a merge after every completed exchange, before the next field preparation. |
+| `impulse` | Same adaptive block | Stop editing after the first push that removed any ion anywhere. Continue the baseline census to measure propagation. |
+| `uniform-control` | `none` and only the two weight keys | Use `base_cells = 32` and `refined_width_km = 0`. Reproduce the C16 order of floating-point additions when positioning incoming markers. Do not register the adaptive callback. |
+
+The only wider live mask is `population_scope = downstream-lateral-coarse`.
+It adds 1,120 lateral cells to the 512 downstream cells. A newly injected
+ion counts toward the local inventory immediately but cannot enter a
+merge until the next push. The trigger uses more than 40 eligible ions.
+The 27-marker target sets this threshold, without forcing the controller
+to attain 27. The physical launch still uses 64 ions per coarse cell and
+eight per fine cell. Changing the method, species, group size, ratio or
+these targets is outside this restricted comparison.
+
+Inspect `population_wind_v1.tsv` for removals and inventory,
+`population_wind_layers_v1.tsv` for the geographic distribution and
+`population_next_response_v1-rN.tsv` for the deposit and operator
+checks. The [paired procedure](../../../test/particle_population/phase5.md)
+checks safety against an unchanged run. Neither the transaction count nor
+the number of removed markers measures wall-time savings.
 
 **Integrating another driver.** SW-1 can read the runtime AMR block
 alongside its other options. A driver with a dedicated file calls

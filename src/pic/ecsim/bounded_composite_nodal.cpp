@@ -24,6 +24,7 @@ const StepReport& LastStep() {return report;}
 
 #if defined(AMPS_LINKED_COCHAIN_PUSH) && _MESH_DIMENSION_ == 3
 #include "composite_nodal.h"
+#include "amr_policies.h"
 #include "bounded_magnetic.h"
 #include "bounded_radiation.h"
 #include "bounded_openmp.h"
@@ -1793,6 +1794,14 @@ public:
       else for(auto i:ownedLayout->touched) std::fill_n(preparedSource.data()+3*i,3,0.);
     });
     Deposit(preparedSource);
+    if(AMRPolicies::WindExperimentEnabled()) {
+      // The native solve must use precisely the CSR assembled from the
+      // lists just deposited above. Assemble it here in the instrumented
+      // experiment so the final Task 8 look-ahead is also checked against
+      // the committed lists, even though that cache never enters GMRES.
+      if(rows) Measure(BoundedOpenMP::Phase::Assembly,[&]{rows->Assemble(owned,fourPi*half);});
+      AuditResponse(preparedSource,true);
+    }
     prepared=true;
   }
 
@@ -1927,7 +1936,8 @@ public:
   // previous + increment, the midpoint on the owned free rows scaled by
   // D^(1/2). Reads e and f on the owned free rows only. Collective.
   Values SolveNative(const Values& f,double rhsScale) {
-    Measure(BoundedOpenMP::Phase::Assembly,[&]{rows->Assemble(owned,fourPi*half);});
+    if(!AMRPolicies::WindExperimentEnabled())
+      Measure(BoundedOpenMP::Phase::Assembly,[&]{rows->Assemble(owned,fourPi*half);});
     // Solve for D^(1/2)(e_mid-e_old). A restart corrects the
     // accumulated increment. The midpoint RHS sets the residual scale.
     const auto previous=rows->Restrict(e,1);
@@ -2106,6 +2116,7 @@ public:
 #endif
     if(!prepared) Prepare();
     else CheckLayout();
+    RequireCommittedResponseForSolve();
     if(ownedDrift) return StepOwned();
     BoundedOpenMP::Timer timing(BoundedOpenMP::Phase::Advance);
     auto j0=std::move(preparedSource);

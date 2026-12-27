@@ -137,6 +137,16 @@ void Clocks() {
   c.Prepare(2);
   Require(rejected([&]{c.Solve(1);}),"repeated solve accepted");
   c.Solve(2);
+  A::CommittedClock committed;
+  Require(rejected([&]{committed.Prepare(1,1);}),"wrong launch generation accepted");
+  committed.Prepare(1,0);
+  committed.Solve(1,0);
+  Require(rejected([&]{committed.Prepare(2,0);}),"missed transaction accepted at deposit");
+  committed.Prepare(2,1);
+  Require(rejected([&]{committed.Solve(2,2);}),"stale native sample generation accepted at solve");
+  committed.Solve(2,1);
+  committed.Prepare(3,2);
+  Require(committed.clock.solved==2 && committed.generation==2,"look-ahead invented a solve");
   A::Error error;
   error.Compare(0,0,0);
   Require(error.Pass(),"quiet rank refused");
@@ -228,7 +238,9 @@ void Sparse(const Interface& geometry) {
     A::Error error;
     for(unsigned l=0;l<A::probeCount;++l) {
       const auto& u=geometry.tests[l];
-      const auto observed=rows.Multiply(rows.Restrict(u,1));
+      const int actions=rows.Actions();
+      const auto observed=rows.Multiply(rows.Restrict(u,1),false);
+      Require(rows.Actions()==actions,"development probe counted as a solve action");
       const auto magnetic=mesh.CurlTranspose(mesh.Curl(u));
       const auto magneticGross=A::CurlGross(mesh,geometry.leaves.size(),u);
       std::vector<Real> k(u.size()),gross(u.size());

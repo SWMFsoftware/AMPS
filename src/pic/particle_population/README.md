@@ -1,6 +1,6 @@
 # Particle population control on a fixed mesh
 
-**Phase 3 development status.** The original list entry points use the shared AMPS kernels. The existing coarse-side presplit uses the same-piece helper. Adaptive selection is experimental and available to the isolated owner fixture and replay tests. Both live lunar solvers still require `particle_population = none`. They refuse adaptive settings before the field solve. The new code does not change the comoving current, enable Gauss relocation or alter an inlet, absorber or field solver.
+**Phase 5 development status.** The default wind configuration keeps the initial and incoming fine-weight sampling with `particle_population = none`. [The body-free comparison](../../../test/particle_population/phase5.md) explicitly enables a restricted ion merge in both the constrained native and composite nodal solvers. A sphere, electron editing and production use remain outside that experiment. Legacy calls, interface presplitting and the ordinary adaptive guard retain their original behavior.
 
 ## Observing an unchanged run and replaying a possible edit
 
@@ -9,7 +9,7 @@
 3. Use the [ensemble tests](../../../test/particle_population/ensemble.md) for activity, statistical weight, pressure and shape-product response. Holding the initial records fixed tests repeated selection. Remixing tests continued exposure. A one-sweep replay on a transported list is a different experiment again.
 4. Use the [charge replay](../../../test/particle_population/charge_replay.md) to measure cumulative signed changes and the unedited laboratory-current continuity defect per cell. Propagate survivor weights and deletions through later recorded trajectories. A successful conservation test for a velocity tuple cannot certify its spatial charge distribution.
 
-**Live merging stays disabled.** In the Phase 2 three-push C16 smoke experiment the fast method in both downstream ion scopes exceeded the provisional per-cell charge allowance for both solvers, with and without the absorber. The ratio-four fast merge also missed one 400-cell response screen. In Phase 3 both [charge-constrained methods](#charge-constrained-merging) passed the corresponding short charge checks. The scalar-energy method missed two anisotropy screens. The diagonal variant passed all 136 local screens and the same 136 on a second seed. The longer baseline, the charge allocation and live intervention tests remain open. These numerical tests do not establish lunar accuracy, sustained memory savings or runtime gains.
+**Why the live experiment uses charge-diagonal.** In the Phase 2 three-push C16 smoke experiment the fast method in both downstream ion scopes exceeded the provisional per-cell charge allowance for both solvers, with and without the absorber. The ratio-four fast merge also missed one 400-cell response screen. In Phase 3 both [charge-constrained methods](#charge-constrained-merging) passed the corresponding short charge checks. The scalar-energy method missed two anisotropy screens. The diagonal variant passed all 136 local screens and the same 136 on a second seed. Phase 4 measured the unedited baseline. Phase 5 checks the actual update on the changing plasma against the paired unedited history. These numerical tests do not establish lunar accuracy, sustained memory savings or runtime gains.
 
 ## Choosing a method for an isolated test
 
@@ -77,7 +77,7 @@ The wire consists of 29 explicitly ordered 64-bit integers. Floating-point entri
 
 ## From owner lists to a candidate plan
 
-[The owner controller](population_controller.cpp) requires completed particle exchange, completed claims, a common step, a stable owner generation, local mesh revision and policy identity. An insertion is ineligible on its arrival push, even if it reuses a deleted slot or exactly matches an older marker. Arrival tags in the isolated fixture are explicit test inputs. The real wind driver has no authorized adaptive callback.
+[The owner controller](population_controller.cpp) requires completed particle exchange, completed claims, a common step, a stable owner generation, local mesh revision and policy identity. An insertion is ineligible on its arrival push, even if it reuses a deleted slot or exactly matches an older marker. Arrival tags in the isolated fixture are explicit test inputs. The Phase 5 driver records newly inserted slots on the receiving owner and clears those tags immediately after the post-exchange transaction.
 
 The [selection layer](population_selection.h) resolves the scope and species. For a central patch of half-width $a$ and coarse spacing $h_c$, use $b=a+2h_c$. Select a downstream leaf only when $x_{max}\le-b$. The lateral extension also admits leaves with $x_{max}\le a$ whose entire y or z interval lies at or beyond $\pm b$. Count their union once. [Geometry checks](population_geometry.cpp) use a closed-box intersection for electron connectivity. Expand each half-width by half the corresponding cell width and trace the infinite line through its centre. Either a local or imposed field line touching this box vetoes the cell. Zero, nonfinite or ambiguous directions cannot authorize an electron edit. A body requires additional signed-charge and field-support exclusions, so the current controller refuses bodies.
 
@@ -264,3 +264,30 @@ For each species the expected inventory is the initial inventory plus net inward
 ## Phase 4 · long wind histories
 
 The [four-stream campaign](../../../test/particle_population/phase4.md) runs the ordinary C16 application for 60 physical seconds with the population controller disabled. The two field solvers use the same launch and reservoir draws in the body-free and trajectory-absorbing geometries. A separate observer-off repeat checks that saving phase-space records leaves the numerical trajectory unchanged. See the [wind metrics](../../../test/particle_population/phase4_metrics.md) for the one-second regional and flux measurements and the [charge replay](../../../test/particle_population/phase4_charge.md) for the per-push diagnostic. The diagonal planner operates on copies. Its predicted changes do not affect the live field or plasma evolution.
+
+## Phase 5 · body-free numerical experiment
+
+After the 600-push single-sweep study, run
+`/usr/bin/python3 -B test/particle_population/wind_impulse.py "$out/long/gate-impulse.json" --workers 4 > components.json`
+from the repository root. Use the path to the actual impulse gate in the
+campaign directory. The [component diagnostic](../../../test/particle_population/wind_impulse.py)
+reads each seed's paired three-dimensional fields on the same leaves.
+For each geographic region it saves signed spatial means, pointwise
+maxima for x, y and z, and the peak and volume-weighted RMS of the vector
+difference. Magnetic field is in nT, electric field in mV/m and laboratory
+current density in A/m². The maximum vector norm is computed on one leaf
+before taking the maximum over the region. Independent component maxima
+can occur on different leaves.
+
+Each component history uses the saved one-second times. A first nonzero
+sample can reflect roundoff. Equal maxima retain the earliest sample and
+an entirely zero series has no reported peak time. The diagnostic leaves
+the physical detection floor unqualified. Establishing a propagation
+speed or a null-transmission limit requires separate reproducibility and
+sensitivity controls.
+
+The [wind adapter](population_wind.h) registers one post-exchange transaction per push through `ConfigureWindExperiment`. The [policy restriction](population_policy.h) is shared by configuration and execution. The transaction waits for the mover, exchange and successful boundary insertion. Each owner reads its final physical lists. New arrivals contribute to diagnostics and to the next field solve but cannot be merged until the next push. The [storage audit](population_wind_audit.h) reads the surviving positions, velocities and rounded weights from those lists. The controller keeps no persistent clone of the plasma.
+
+The diagonal merge conserves the eight trilinear corner charges locally and the three components each of momentum and diagonal velocity second moment. It can change a velocity-weighted corner current, a pressure cross term and the two-shape plasma response. The [independent verification](../../../test/particle_population/response.md#phase-5-preparation-check) therefore reads the edited plasma at the next preparation. A match proves that the solver used the edited population correctly. The difference between edited and untouched wind solutions remains a scientific measurement.
+
+See the [input manual](../ecsim/SETTINGS.md#7-body-free-wind-experiment), [rank and layer checks](../../../test/particle_population/phase5_wind_ledger.md) and [paired fields and moments](../../../test/particle_population/phase5_metrics.md).
