@@ -4385,3 +4385,316 @@ specific collisionless slab and provide no flight validation.
 · [Force figure](../test_output/srcOrbiter/goce-s10-amps-20261224/analysis/force-differences.png)
 · [Comparison JSON](../test_output/srcOrbiter/goce-s10-amps-20261224/analysis/comparison.json)
 · [Independent readback](../test_output/srcOrbiter/goce-s10-amps-20261224/checks/readback-final.log).
+
+### Round 3 Stream C repeat with the alternate SPARTA inlet
+
+**24 December 2026, 21:13 CST.** Froze a [separate Stream C attempt](GOCE_COMMON_FORCE_SPEED.md#second-attempt-with-the-tested-sparta-inlet-generator)
+at AMPS `34139f5`. The plan has SHA-256
+`44776bba4dc33da93440e217a9a8b03eaca49840f6ae3f584d92c6eb873bd32d`.
+The private serial SPARTA build uses the previously tested
+`mt19937_64` inlet generator. It reproduced the original-order
+alternate-generator transport fixture's force history byte for byte.
+An independent deck check reproduced all 528 qualification and
+spacecraft inputs from the original setup by changing only the seeds.
+The 512-run slab qualification compares against the panel integral
+and the archived high-statistics AMPS ensemble. The 16 spacecraft
+runs follow the new gate. The original registered slab is still
+recorded as FAIL.
+
+**21:16 CST.** The alternate-inlet SPARTA slab qualification
+passed all eight checks after auditing 512 distinct effective
+seeds and 101,150,756 scored hits. The mean drag was
+243.491465 µN. Its difference from the independent integral was
+−0.005666 µN [−0.027772, +0.016439] at pointwise 95%. SPARTA
+minus the independent AMPS ensemble was −0.007194 µN
+[−0.039291, +0.024902]. All 16 new spacecraft runs launched.
+The [182 Orbiter Python tests](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/checks/python-suite.log)
+pass.
+
+**21:26 CST. Stream C complete through the new qualified attempt.**
+All eight AMPS and eight alternate-inlet SPARTA spacecraft runs
+finished, and all four force checks passed. Mean drag was
+155.02266 µN in AMPS and 155.19384 µN in SPARTA. AMPS minus SPARTA
+was −0.17119 µN, or −0.1103% of the SPARTA mean, with a pointwise
+95% Welch interval of [−0.71973, +0.37736] µN. All Cartesian force
+contrast intervals also include zero. Independent reconstruction
+reproduced all 48 scored windows, 1,953,281 surface hits and all
+four force contrasts. The original separate four-run attempt
+retains its recorded FAIL. Round 3 now has completed results for
+all three streams.
+
+[Results and reproduction](GOCE_COMMON_FORCE_SPEED.md#spacecraft-comparison-result)
+· [Comparison figure](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/report/force-comparison.png)
+· [Force and coefficient contrasts](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/report/contrasts.csv).
+
+### Publication preparation, Round 4
+
+**24 December 2026, 21:45 CST.** Round 4 uses the schedule supplied
+by the study owner. The 50 two-orbit epochs and six prescribed wall
+settings are the 300-case matrix. The approved development configuration
+uses normal-flux boundary injection, MT random streams, the N500 particle
+reference, six MPI ranks, 2,574 burn moves and 3,000 scored moves. This
+exposure follows the previous corrected fixed-state study. Production
+qualification is open pending an independent bound on startup drift.
+
+| Stream | Executing scope |
+| --- | --- |
+| A | Seal and execute the corrected 300-case development matrix. Check modern startup evidence and exactly replay the first Round 2 epoch 025 seed through a complete later reference. |
+| B | Execute physical sensitivities with controlled, documented conditions. Re-evaluate density and composition using the corrected seven-species cohort and the existing orbital mixtures. Complete the supplemental matched time-step sensitivity on the GOCE spacecraft with both codes. |
+| C | Prepare exact-epoch observation reduction and comparison on the two-orbit development grid. Audit October 30 metadata, provenance and availability separately. |
+
+The [numerical readback](GOCE_PUBLICATION_ROUND4A.md) reproduced 744
+native windows from the earlier 64 independent trajectories. The
+three-state cohort lacks a complete late reference at every state.
+The 025 engineering replay started on six cores at 21:40 CST.
+That single earlier seed checks reproducibility, later exposure and
+cost. Its longer history supplies no independent replicate.
+
+The Round 4 time-step sensitivity holds the physical burn at
+0.012380324935648845 s and each scored window at
+0.0048097610472606234 s. It compares the qualified Round 3 coarse
+ensembles with eight fresh fine runs per solver. The [SPARTA plan](../test_output/srcOrbiter/goce-publication-r4c-sparta-half-20261224/plan.json)
+uses the same qualified MT inlet executable, grid and fnum. All eight
+SPARTA fine jobs completed and passed native audit. The [AMPS plan](../test_output/srcOrbiter/goce-publication-r4c-amps-half-20261224/plan.json)
+uses a private relink that sets the injection target to 250 and sets
+sample windows at the same physical ends after halving the time step.
+The no-op relink was byte-identical to the archive. The eight AMPS
+startup audits verified the same realized mesh and particle weight.
+Force contrasts require both complete fine cohorts.
+
+The [flight-readiness result](GOCE_PUBLICATION_ROUND4_OBSERVATIONS.md)
+verified all 104 core archives and the 86,400 candidate CCD clocks.
+ESA lists six DFACS files and two EGG status packet products spanning
+the candidate day. The accessible records do not resolve the dated
+pair calibration, axis-specific quality mask, signed GRF corrections
+or joint uncertainty. Independent October 30 scoring is **SKIPPED**
+with zero qualified epochs. The [development replay](../test_output/srcOrbiter/goce-publication-r4c-development-20261224/reduction/manifest.json)
+recomputed the two-orbit raw CCD projections from the archived
+source products. The new [comparison pipeline](tool/goce_round4_comparison.py)
+reproduced all 12 historical windowed summary rows for the six laws
+and two pairs, using the exact fixed grid. It will accept the complete
+audited 300-case outputs when available.
+
+**21:50 CST.** The [approved 300-case campaign](../test_output/srcOrbiter/goce-publication-r4a-300-20261224/plan.json)
+started on the existing corrected-inflow MT N500 build. The sealed
+plan SHA-256 is
+`f2bf7e66012939a20a451ed2fdf0ea6db4ee509f62ca9de3d60058b0c8b81d14`.
+The linked parser checked all 300 selections and the 1,800 distinct
+rank seeds from 2016400000 through 2016401799. Separate linked receipts
+verify all six resolved wall models at 025. The first selection
+is 001/DRIA on a temporary six-rank lane that shares two of four
+physical cores. Normal scheduling uses three nonoverlapping six-core
+lanes as the pilot and half-step workloads finish. The estimated
+full-throughput runtime from comparable archives is 18–20 hours.
+
+The [development finalizer](tool/goce_round4_finalize.py) is waiting
+for the complete native audit. It verifies case and output hashes,
+exports the 300 force rows, and writes the development comparison
+under `development-final/comparison/`. The status record is
+[here](../test_output/srcOrbiter/goce-publication-r4a-300-20261224/development-final/status.json).
+No partial cohort is used for model ranking or comparison figures.
+
+The [corrected density and composition study](GOCE_PUBLICATION_ROUND4B.md)
+passed readback on all 64 reference trajectories. At 013, 025 and
+038 the fixed-density composition-only deceleration ranges span
+1.84%, 2.05% and 1.75% of the respective reference. With composition
+held fixed, density changes deceleration by −24.49% to +57.87%,
+−0.88% to +107.23%, and −22.62% to +61.77%. Uniform density scaling
+cancels from the effective drag area in this collisionless fixed-wall
+model. These are modeled-atmosphere sensitivities with no flight
+parameter calibration.
+
+**22:02 CST.** Started a [direct gas-temperature control](../test_output/srcOrbiter/goce-publication-r4b-f2-temperature-20261224/plan.json)
+on the corrected reference state 013. It substitutes the archived
+025 gas temperature, 1,028.3333 K, for 932.4411 K. The deck keeps
+number densities, flow, shape and DRIA wall fixed. It reuses the
+archived nominal case's rank seed identifiers. This change alters
+the N500 flux-based statistical weight as well as the physical
+distribution. Readback records both. One realization provides
+a direct mechanism check.
+
+The [CPU handoff](../test_output/srcOrbiter/goce-publication-r4a-300-20261224/handoff-status.json)
+will start the three distinct physical campaign groups as the
+overlapping pilot and transition launches exit. The one
+low-priority temperature control uses sibling hardware threads
+of some of these cores. Its timing and the transition worker's
+timing are excluded from the campaign throughput estimate. The
+first campaign case has passed 2,574 burn moves and is collecting
+its first scored window. Independently verified all 300 sealed mass,
+epoch and GRF direction inputs against the archived conditions.
+
+**22:06 CST.** The [matched time-step experiment](GOCE_TIME_STEP_REFINEMENT.md#results)
+completed and passed all 12 registered force checks. AMPS drag
+changed by −0.01518 µN [−0.60134, +0.57097] and SPARTA drag
+changed by −0.23959 µN [−0.61172, +0.13254] at the half step.
+The fine AMPS-minus-SPARTA difference was +0.05322 µN
+[−0.38670, +0.49315], or +0.0343% of the fine SPARTA mean.
+Intervals are pointwise 95%. Independent readback reproduced all
+32 trajectory means, 96 contributing windows, force contrasts
+and hit totals. All 201 Orbiter Python tests passed.
+
+The first dedicated six-core worker for the 300-case campaign
+started on cores 0–5 after the eight AMPS half-step cases released
+their lane. The initial 001/DRIA case continues on the transition
+lane. The 025 engineering replay reproduced all ten native force
+and component records through the original W3 endpoint before
+starting the extended sampling windows.
+
+**22:11 CST.** The extended 025 replay passed its audit at move
+8,574. The ten-record force and component prefix matched the
+archived trajectory byte for byte. The W1–W3 and W4–W6 means
+were 8.610453 and 8.618088 µm/s², a difference of +0.007635
+µm/s² (+0.0887%). The two intervals contained 829,405 and
+828,504 model impacts. The replay took 1,824.62 s while other
+round jobs were active. It adds a later sample for one previously
+used seed. The numerical qualification of a production window
+remains open.
+
+The first 300-case receipt, 001/DRIA, passed with 827,340
+scored impacts. Independent GRF readback reproduced its projection
+from the three native window means and the sealed epoch mass and
+flight direction. All three dedicated six-core groups started
+after the preceding native jobs released their cores. The
+campaign and automatic development comparison continue under
+the existing sealed plans.
+
+**23:26 CST.** The 300-case campaign has 19 audited cases,
+three active and 278 queued, with zero recorded run errors.
+All six wall laws are audited through epoch 003. The development
+comparison finalizer is waiting for the full grid. The first
+17 completed jobs on dedicated lanes averaged 761 s per case.
+Throughput at this early rate would leave roughly 20 hours.
+
+The corrected gas-temperature mechanism test finished at 22:28 CST
+and passed its native audit. The documented 932.4411 to 1,028.3333 K
+perturbation raised W1–W3 mean deceleration from 11.38806 to
+11.54487 µm/s² (+1.377%) for the single matched realization. Its
+report and paired-window CSV reproduced byte for byte.
+[Temperature result](GOCE_PUBLICATION_ROUND4B.md#completed-temperature-result).
+
+**25 December 2026, 13:20 CST.** The 300-case campaign has 188
+audited cases, three active and 109 queued, with zero recorded
+run errors. All six wall laws are audited through epoch 031.
+All three workers are advancing on epoch 032. The recent mean
+case time across the three lanes is approximately 1,015 s.
+At that rate the remaining 112 cases take about 10.5 hours,
+putting completion near midnight CST. The development comparison
+finalizer is active and waiting for the full grid. The independent
+October 30 comparison has zero eligible epochs.
+
+**25 December 2026, 13:54 CST.** The 300-case campaign has 193
+audited cases, three active and 104 queued. No run errors are
+recorded. All six wall laws passed their native audits through
+epoch 032. The three active workers are advancing on epoch 033.
+The recent mean case time is approximately 1,085 s per lane.
+At that rate the remaining work takes about 10.75 hours, putting
+completion near 00:40 CST on 26 December. The automatic development
+comparison is waiting for the completed grid.
+
+**25 December 2026, 21:54 CST.** All 300 GOCE cases passed their
+native audits with zero run errors. The [force table](../test_output/srcOrbiter/goce-publication-r4a-300-20261224/development-final/audited-model-forces.csv)
+contains all 50 epochs for each of the six wall laws. The finalizer
+produced 600 epoch comparisons and 12 summary rows against the two
+raw CCD accelerometer pairs. Readback verified the four comparison
+output hashes. The [figure with relative residuals](../test_output/srcOrbiter/goce-publication-r4a-300-20261224/development-final/comparison/development-comparison.pdf)
+and [summary table](../test_output/srcOrbiter/goce-publication-r4a-300-20261224/development-final/comparison/development-summary.csv)
+cover the October 28–29 development arc. Production sampling-window
+qualification remains open. Independent October 30 scoring remains
+SKIPPED with zero eligible epochs.
+
+## 26 December 2026 — Round 5 GOCE numerical audit, mechanisms and manuscript
+
+**01:21 CST.** The three streams used analysis checkout
+`8eb29ac20101ee57abd47bb876aa2a664a1d0a7d` with working changes.
+The [journal project](../spacecraft_drag/README.md) contains the
+[manuscript](../spacecraft_drag/main.tex), [review PDF](../spacecraft_drag/main.pdf),
+[figures](../spacecraft_drag/figures/), [tables](../spacecraft_drag/tables/)
+and [reduced evidence hashes](../spacecraft_drag/inputs.json). The author
+supplied Valeriy Tenishev, MSFC, Research Astrophysicist. No AIAA grade or
+funding statement was supplied. The new project preserves the original
+`spacecraft_drag.zip` and uses its journal class and bibliography style.
+This work changed no AMPS production solver code.
+
+### Independent numerical audit
+
+The [independent reader](tool/goce_publication_round5a.py) reconstructed
+the 300 Round 4 trajectories from species momentum records. It checked
+3,000 file digests, 1,800 distinct rank seeds, a common mesh and 900 scored
+windows containing 244,249,419 model impacts. All 600 diagnostic residuals
+and 12 summaries were reproduced. The greatest discrepancies in exported
+mean force and deceleration were 8.33 × 10⁻¹⁷ N and 7.82 × 10⁻¹⁴ µm/s².
+These numbers measure arithmetic reproducibility. The [audit report](GOCE_PUBLICATION_ROUND5A.md)
+records the independent checks, native inputs and replay commands.
+
+The [late-window pilot](tool/goce_publication_round5a_pilot.py) used the
+archived normal-flux executable, MT generator, N500, six MPI ranks and one
+OpenMP thread per rank. The six new DRIA trajectories ran in three
+low-priority groups. A concurrent second start was rejected by all three
+worker locks before launching duplicate simulations. All six native records
+passed the pilot audit. Mean deceleration for moves 5,575–8,574 exceeded
+that for moves 2,575–5,574 in all six runs. The mean increases at 013, 025
+and 038 were 0.01433, 0.01035 and 0.03486 µm/s². Two starts per state
+provide one variance degree of freedom each. The startup-bias tolerance
+remains open pending review of the error budget. The 0.2% statistical
+precision goal remains separate. Production-window qualification is open.
+
+| Receipt | SHA-256 |
+|---|---|
+| Archived AMPS executable | `12ca82934945d2f2a37c17ece90d2cc41383f6d630b0594cdd213689cbeafdde` |
+| 300-case plan | `f2bf7e66012939a20a451ed2fdf0ea6db4ee509f62ca9de3d60058b0c8b81d14` |
+| Six-start plan | `8d568b15c25b257f6b162cbddab4be2e94d144e3adae22d1abd3f5bf5c5b1c62` |
+| Manuscript input manifest | `d0689267c5e155d664b62c5aa43128cf41bd8b018401896ba0e9e858720c028d` |
+
+### Aerodynamic mechanisms and verification
+
+The [force decomposition](tool/goce_publication_round5b.py) and
+[mechanism report](GOCE_PUBLICATION_ROUND5B.md) compare six 400 K
+scattering laws at 50 matched states from 28 October 2013 at 21:02:20.192835
+through 29 October at 00:00 UTC. At energy accommodation 0.76, changing
+from CLL to folded cosine reflection preserved the conditional outgoing
+speed distribution and raised the time-weighted mean deceleration by
+19.56%. The tangential contribution to effective drag area rose 0.875 m²
+and the normal contribution fell 0.233 m². Changing folded eccentricity
+from 0 to 0.5 lowered mean deceleration 3.06%. Each law has one realization
+per state. The controls have prescribed parameters and uniform surfaces.
+
+The [benchmark report](GOCE_PUBLICATION_ROUND5_VERIFICATION.md) retains
+182 passing and 10 failing pointwise slab checks. For the pure-O spacecraft
+control with the modified SPARTA inlet, fine-step AMPS minus SPARTA drag
+was +0.05322 µN with pointwise 95% interval [−0.38670, +0.49315] µN.
+The original inlet discrepancy remains documented. The nitrogen forces
+and experimental 3D-RAW and diffuse–CLL oxygen comparisons are included.
+The raw GOCE Level 1b pair projections share components and retain
+calibration and non-drag terms. Their mean difference was 0.5190 µm/s².
+They support diagnostic comparison only. Independent 30 October flight
+scoring remains **SKIPPED**, with zero candidate epochs inspected.
+
+### Journal project and tests
+
+The [reproduction script](../spacecraft_drag/reproduce.py) checks the
+reduced inputs, recomputes the plotted quantities, generates five table
+definitions, renders ten figures in EPS, vector PDF and 600 dpi PNG
+(3,900 pixels wide), checks the EPS files with Ghostscript, and typesets
+the paper for the AIAA Journal of Spacecraft and Rockets. The default
+rebuild uses the packaged evidence. The optional `--refresh` reads the
+original local archives. The ZIP includes the four plotting modules
+needed to rebuild independently of AMPS. Commands from the repository root
+were as follows.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/python3 -B -m unittest discover -s srcOrbiter/test -p 'test_*.py'
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B spacecraft_drag/test_reproduce.py
+OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B spacecraft_drag/reproduce.py --bundle
+```
+
+All 210 Orbiter Python tests and seven portable manuscript checks passed.
+The review draft has 25 pages and 19 references. It has not been submitted.
+
+**01:22 CST.** The [portable ZIP](../spacecraft_drag_round5.zip)
+has SHA-256 `067e94e1f39ba69af1674ce9b28191d646e9a4edc7851376f842ca483d363b2b`.
+All 82 members passed CRC verification. The class and bibliography style
+match the original template byte for byte. In a fresh extraction outside
+the checkout, all seven portable tests passed. Running
+`OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B reproduce.py` reproduced
+all 30 figure files and five LaTeX tables byte for byte. The only change
+in the rebuilt manuscript PDF was the document identifier.

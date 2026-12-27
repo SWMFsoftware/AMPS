@@ -468,3 +468,133 @@ its FAIL and the 16 S=10 spacecraft runs remain on hold.
 · [Per-trajectory table](../test_output/srcOrbiter/goce-s10-amps-20261224/analysis/trajectories.csv)
 · [Independent readback](../test_output/srcOrbiter/goce-s10-amps-20261224/checks/readback.py)
 · [Readback log](../test_output/srcOrbiter/goce-s10-amps-20261224/checks/readback-final.log).
+
+## Second attempt with the tested SPARTA inlet generator
+
+The 24 December 2026 follow-up uses the same signed velocity,
+collisionless pure oxygen, CLL coefficients, and 300-facet GOCE
+surface as the held Round 3 attempt. The original attempt is
+archived with its failed slab result and its own unexecuted decks.
+The follow-up uses new seed identifiers and its own qualification.
+
+The [follow-up launcher](test/goce_common_force_mt.py) builds a
+private serial SPARTA executable from the pinned revision
+`d45cd118e48c77190e32be8163a63e692d91a3e0`. It recompiles only the
+emitter constructor, the face-emitter translation unit and the
+replacement generator. It uses the native scalar-derived rank-zero
+seed, the same discrete uniform grid on (0,1), and 100 discarded
+uniforms. Only the source of the draws in the one-pass face loop
+changes. The wall generator, CLL scattering, time integration and
+surface tally are the same as in the pinned solver. The tool limits
+the build to one emitter and the sealed monatomic oxygen decks.
+
+Before collecting new statistics, the executable must reproduce the
+previous [native-order alternate-generator transport check](GOCE_S10_EMITTER.md#results-of-the-controlled-generator-change)
+byte for byte in the force history and reproduce its logged reset
+integer. The archived check contributes no sample to the new result.
+
+The [new plan](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/plan.json)
+was frozen before any new force result. Its SHA-256 is
+`44776bba4dc33da93440e217a9a8b03eaca49840f6ae3f584d92c6eb873bd32d`.
+It prescribes 512 fresh SPARTA slab seeds, 800 burn moves and five
+scored windows of 400 moves. It retains the original component and
+drag screens of four and 1.96 combined standard errors, applied
+against both the independent analytical force and the archived
+512-run AMPS ensemble estimate. The latter has a measured drag
+standard error of 0.01187 µN. The gate uses trajectory means.
+Readback verifies the physical deck and force files, counts actual
+wall hits from SPARTA's direct counters and checks that the effective
+emitter states are distinct. The qualification assesses agreement
+at this slab state and numerical setup.
+
+The spacecraft phase uses eight fresh trajectories per solver, one
+MPI rank and one thread per trajectory. It keeps the earlier time
+step of 4.8097610472606235 × 10⁻⁶ s, the 2,574-move burn and three
+1,000-move windows. The launches bind each trajectory to a different
+physical core on the test host. The existing report checks the
+native meshes, repeated-impact tally, inflow, momentum ledger and
+sampling windows. Report signed Cartesian forces and drag along
+the bulk velocity, the corresponding coefficients using 1 m², and
+pointwise 95% Welch intervals for AMPS minus SPARTA. The original
+spacecraft comparison screens apply to the new results.
+
+Reopen the existing attempt using the sealed digest to reproduce
+the report in a new output directory.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+driver=srcOrbiter/test/goce_common_force_mt.py
+out=test_output/srcOrbiter/goce-publication-r3c-mt-20261224
+digest=$(cut -d' ' -f1 "$out/plan.sha256")
+/usr/bin/python3 -B "$driver" report "$out" --plan-sha256 "$digest" --output "$out/reproduction"
+```
+
+A new attempt uses `prepare` with an unused destination to register
+its seed roster. Run `qualify` with the resulting plan digest,
+then use `spacecraft` with the same digest after qualification.
+The latter command needs a working local MPI launcher. The archived
+AMPS reference ensemble, historical decks and original SPARTA build
+remain dependencies of these commands.
+
+### Qualification result
+
+All 512 SPARTA slab trajectories finished on 24 December 2026 at
+21:16 CST with 101,150,756 scored surface hits. Every effective
+inlet seed was distinct. Mean drag was 243.491465 µN and its
+standard error was 0.011252 µN. The difference from the analytical
+integral was −0.005666 µN, or −0.002327%. The pointwise 95%
+Student interval was [−0.027772, +0.016439] µN. Relative to the
+independent AMPS slab ensemble, SPARTA minus AMPS drag was
+−0.007194 µN with a pointwise 95% Welch interval of
+[−0.039291, +0.024902] µN. The largest absolute standardized
+Cartesian residual was 0.477 against the integral and 0.427
+against AMPS. Drag residuals were −0.504 and −0.440 combined
+standard errors, respectively.
+
+The new slab passed all eight screens. The spacecraft campaign
+started on separate physical cores at 21:16:28 CST.
+
+[Qualification results](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/slab-comparison.json)
+· [Per-seed force and hit data](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/slab-trajectories.csv).
+
+### Spacecraft comparison result
+
+All 16 new spacecraft trajectories completed at 21:26 CST on
+24 December 2026. The sealed comparison passed all four force
+screens. The table reports signed gas-on-body forces in the common
+mesh frame. Drag projects onto the signed bulk gas velocity.
+The intervals are pointwise two-sided 95% Welch intervals across
+eight independent trajectory means per solver.
+
+| Quantity | AMPS (µN) | SPARTA with alternate inlet (µN) | AMPS minus SPARTA (µN) | 95% interval (µN) |
+|---|---:|---:|---:|---:|
+| X | −152.01858 | −152.18926 | +0.17067 | [−0.37099, +0.71234] |
+| Y | +29.46031 | +29.46388 | −0.00357 | [−0.11510, +0.10796] |
+| Z | +14.12897 | +14.15046 | −0.02150 | [−0.10429, +0.06130] |
+| Drag | +155.02266 | +155.19384 | −0.17119 | [−0.71973, +0.37736] |
+
+The AMPS mean drag is 0.1103% lower than the SPARTA mean. With
+dynamic pressure 4.045305379 × 10⁻⁵ Pa and a 1 m² reference area,
+the drag coefficients are 3.83216 and 3.83639, respectively.
+Their difference is −0.004232 with interval [−0.017792, +0.009328].
+The drag contrast is −0.679 combined standard errors. The
+Cartesian contrasts all have magnitude below 0.686 combined SE.
+
+The two solvers record 976,613 and 976,668 scored impacts,
+respectively. Readback confirmed the mesh geometry and volume,
+the AMPS momentum and force ledgers, SPARTA sampling and hit
+counters, and all 48 native scored windows. A separate calculation
+recovered the forces, counts and Welch statistics from the native
+files. A second report reproduced the CSV and PNG files byte for
+byte. The EPS output differs only in its embedded path and creation
+timestamp, which change the EPS hash recorded in the JSON.
+The comparison establishes numerical consistency
+at this fixed simulated state within the reported sampling
+uncertainty. Flight accuracy and other gas or wall settings
+remain outside this benchmark.
+
+[Spacecraft comparison](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/report/comparison.json)
+· [Force and coefficient table](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/report/estimates.csv)
+· [Contrast table](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/report/contrasts.csv)
+· [Comparison figure](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/report/force-comparison.png)
+· [Independent readback](../test_output/srcOrbiter/goce-publication-r3c-mt-20261224/checks/spacecraft-readback.log).
