@@ -17,7 +17,7 @@ model. OH (0,0) gets no correction, because it is optically thin (section 7).
 
 The code was written and run on 2026-12-23 and 2026-12-24 in `validation_runs/i3_figure4_122326_20261223/scripts/`,
 outside git. The files here are its repository copies. They differ only in paths and options, and the repository
-chain reproduces the original outputs exactly (section 11.4).
+chain reproduces the original outputs exactly on the CPU type they were made on (section 11.4).
 
 ---
 
@@ -37,6 +37,7 @@ chain reproduces the original outputs exactly (section 11.4).
 12. [Results (cases 3 and 5)](#12-results-cases-3-and-5)
 13. [Limitations](#13-limitations)
 14. [Provenance](#14-provenance)
+15. [Proposal-physics RT (`rt_full.py`, 2026-12-26)](#15-proposal-physics-rt-rt_fullpy-2026-12-26)
 
 ---
 
@@ -53,6 +54,13 @@ chain reproduces the original outputs exactly (section 11.4).
 | `reference/rt_correction_20261223.json` | Output of the production run of 2026-12-23 (job 248338); the default C of `make_figure4_rt.py` |
 | `tests/test_rt_kernels.py` | Unit tests of the kernels against analytic oracles (8 tests) |
 | `MANUAL.md` | How to run the scripts, their options, outputs, run times and problems |
+| `rt_full.py`, `rt_physics_data.py`, `rt_o_populations.py` | The proposal-physics RT of 2026-12-26 (section 15): switchable physics options, atomic and solar data, O level populations |
+| `make_rt_reference.py`, `regime_check.py`, `audit_photolysis_shielding.py` | Production checks and the new reference JSON; regime check; photolysis-shielding audit (section 15) |
+| `make_figure4_rt_compare.py` | Figure-4 plots with the thin model, the 12-23 RT and the 12-26 RT |
+| `run_rt_postprocessing.sh` | Batch job: both RT models, checks, reference JSON, figures, regime check and audit for any campaign of the q-fit layout (MANUAL.md, sections 4.12 and 5.5) |
+| `reference/rt_correction_20261226.json` | Full-physics C of `rt_full.py` (production 2026-12-26); the "new RT" of `make_figure4_rt_compare.py` |
+| `reference/physics_data/` | NIST ASD, Leiden and FISM2 files used by section 15, with `SHA256SUMS` (named `proposal_data/` until 2026-12-27) |
+| `tests/test_rt_full.py`, `tests/ikl_driver.cpp` | Unit tests of section 15 (10 tests; 3 recorded FAILs, section 15.5) |
 
 The scripts import, from `../tools/`:
 
@@ -71,6 +79,10 @@ The scripts import, from `../tools/`:
 | Brightness tables | `pic.{H,O,OH}.brightness.s=*.out=K.dat` | thin model (column density, edge correction), Bowen fraction β |
 | Q(H2O) and g-factors | `../tools/inputs/user_q_h2o_and_g_20261224.csv` (option `--user-table`) | Q_user/Q_run scaling of n; thin model |
 | IUVS profiles | `../tools/inputs/iuvs_archive122326_digitized.csv` (option `--obs`) | bin edges and model/obs |
+| 12-26 RT only: profiles of H₂O, OH and CO₂ | `pic.{H2O,OH,CO2}.s=*.out=K.dat` | continuum opacity; O sources and collision frequencies (populations) |
+| 12-26 RT only: case parameters | the `#begin case:` block of `<run>/i3.in` | r_h, heliocentric velocity, solar Ly-α, Ly-β and O I triplet fluxes, chemistry rates |
+| 12-26 RT only: installed SA1982 OH rate | `<run>/case<c>.run.log` | OH → O + H rate of the O sources |
+| 12-26 RT only: atomic, cross-section and solar data | `reference/physics_data/` (NIST ASD, Leiden, FISM2) and `src/models/resonance_fluorescence/reference/g_factors/` (AMPS tables) | section 15.2 |
 
 The IUVS profiles are a raster digitization of the archive plots (122326.zip, Figure 4). They are not
 higher-precision source data.
@@ -79,6 +91,21 @@ The q-fit runs are `validation_runs/i3_qfit_campaign_20261123/sa1982_vh/caseN_np
 and decks are in `../campaigns/qfit_20261123/`. With the default reference check, the loader stops unless each run's
 last output is the campaign's converged output (6 for cases 3 and 5). It also stops unless the model/obs ratios equal
 those of `../campaigns/qfit_20261123/expected_results.json` to 1e-9.
+
+**How the inputs are found.**
+
+- **AMPS root.** It is located from the scripts' own paths, so the working directory does not matter.
+- **Run directories.** They are `<--campaign>/sa1982_vh/case{1..6}_np<--np>/production`; the default campaign is
+  the one above.
+- **Output index.** It is the last output of each run. It is checked against the reference unless
+  `--no-reference-check` is given.
+- **Every run** must be a converged SA1982_VH run, or the script stops.
+- **Data files** sit at fixed places relative to the scripts and to the AMPS root (table above).
+- **Provenance.** Each output JSON records the path and SHA-256 of every input.
+- **No fallback.** A missing or ambiguous file stops the script; nothing falls back to another file.
+
+**After an AMPS rerun**, both RT models run on the new runs with `--campaign DIR --no-reference-check`, plus `--np`
+and `--user-table` when they differ. `run_rt_postprocessing.sh` runs the whole chain (MANUAL.md, section 5.5).
 
 ## 3. Physical model
 
@@ -532,6 +559,14 @@ The random-number generator is `numpy.random.default_rng(seed)` per job. The seq
 job therefore gives the same tallies whatever the number of processes. This is used by the decomposition (section
 6) and by the reproduction test (section 11.4).
 
+The tallies do depend on the CPU type. numpy selects vectorized kernels at run time (AVX2 on the EPYC 7763 nodes
+node001–024, AVX-512 on the EPYC 9554 nodes node025–032), which differ in the last bits of `exp`, `log` and
+similar functions. In the batched propagation, a photon whose fate flips at a threshold changes the number of live
+photons, so every later draw of the batch and job shifts. The result is another realization of the same Monte
+Carlo: case 3 H bin-1 RT/thin 0.777 on node030 vs 0.795 on node019. That difference, 0.018, is of the size of the
+bin-1 spread between independent random streams (±0.015 for case 5, section 11.2), slightly larger. The stored
+products were made on node019; they are reproduced exactly on node001–024.
+
 ### 9.2 Other scripts
 
 - `optical_depth.py`:
@@ -551,8 +586,10 @@ job therefore gives the same tallies whatever the number of processes. This is u
 ### 9.3 Common options and output safety
 
 Every script takes the options of `../tools/make_qfit_comparison_linlog.py` (`--campaign`, `--np`, `--reference`,
-`--no-reference-check`, `--out`, `--force`), `--user-table`, and `--obs`. Outputs go below `--out`. A script
-refuses to overwrite an existing file unless `--force` is given. Each JSON records its inputs (paths and SHA-256 of
+`--no-reference-check`, `--out`, `--force`), `--user-table`, and `--obs`. This includes the scripts of section 15.
+Outputs go below `--out`. A script refuses to overwrite an existing file unless `--force` is given. The exception
+is `rt_full.py`, `make_rt_reference.py`, `regime_check.py` and `audit_photolysis_shielding.py`: they never
+overwrite. Each JSON records its inputs (paths and SHA-256 of
 the table, the observations, the RT JSON, the scripts).
 
 ## 10. Output formats
@@ -625,8 +662,15 @@ number without a criterion stated before it was seen.
 
 `validation_runs/i3_repo_postprocess_check_20261224/` (outside git) runs every script of this directory and of
 `../tools` and compares the outputs with the original products. The criteria were stated in `compare.py` before the
-run: byte-identical CSV, or every number equal in the listed JSON sections. The result is recorded in that
-directory's `README.md` and `result.json`; see also [MANUAL.md](MANUAL.md), section 8.
+run: byte-identical CSV, or every number equal in the listed JSON sections.
+
+- **node019** (EPYC 7763, the CPU type of the originals; job 257302): **16 PASS / 0 FAIL / 0 ERROR.** Every number
+  of the RT run, decomposition, pixel average, optical depth and Figure-4 values is equal; CSV and PNG files are
+  byte-identical.
+- **node030** (EPYC 9554; job 257282): **4 PASS / 12 FAIL / 0 ERROR.** CSV and PNG files are byte-identical, but
+  JSON numbers differ in the last bits and the H Monte Carlo realizations differ (section 9.1).
+
+The record is in that directory's `README.md`; see also [MANUAL.md](MANUAL.md), section 8.
 
 ## 12. Results (cases 3 and 5)
 
@@ -699,3 +743,229 @@ variant 1 is −0.017 to −0.033 in bin 1, −0.005 to −0.010 in bin 2, and w
 | O profiles | case 3 `pic.O.s=2.out=6.dat` SHA-256 `a86d0d90…`; case 5 `bdff845b…` |
 | Software | Python 3.12.9, numpy 2.3.2, matplotlib 3.10.5 |
 | Word manual | `validation_runs/i3_figure4_122326_20261223/RT_MODEL_MANUAL_122326.docx` (29 equations, 23 tables, 9 figures; outside git) |
+
+## 15. Proposal-physics RT (`rt_full.py`, 2026-12-26)
+
+This section covers the physics taken from `Comet_Radiative_Transfer_Proposal_v7.md` (AMPS root, outside git), as
+accepted by the user on 2026-12-26. It is implemented in a separate module; `rt_thick_correction.py` and
+`reference/rt_correction_20261223.json` are unchanged.
+
+The campaign record is `validation_runs/i3_rt_proposal_physics_20261226/PROPOSAL_PHYSICS.md` (outside git). It
+holds all tables, logs, and the production and check outputs.
+
+### 15.1 Model
+
+Every option has the 12-23 behaviour as its legacy value. The full set (`FULL` in `rt_full.py`) is:
+
+- **atomic:** NIST ASD f, λ and A of each O I triplet line. Koskinen et al. (2010) is a sensitivity case.
+- **pump:** the per-atom solar rate g_J(ṙ + u·k_in) of each absorbing level, from the AMPS resonance-fluorescence
+  tables:
+  - KVB2022 direct, per J;
+  - SUMER Ly-β Bowen, per J;
+  - IKL2020 H Ly-α (`rt_physics_data.ikl2020_rate`, equal to the AMPS C++ to 1e-12).
+- **pops:** O(³P2, ³P1, ³P0, ¹D2, ¹S0) populations along the flow (`rt_o_populations.py`), from the radial flux
+  equation dF/dr = r² P + M F / V_r with exact exponential steps. Its ingredients:
+  - nascent split by channel: H₂O → H₂ + O gives O(¹D); H₂O → 2H + O gives O(³P) 5:3:1; OH → O + H is split over
+    ³P/¹D/¹S in proportion to the run's state-resolved rates;
+  - NIST radiative rates;
+  - pumping redistribution;
+  - no collisions (collisions are a bracket).
+- **phase:** p(μ) = 1 + W(3μ² − 1)/4. Ly-α uses W = 1/3. O I uses W_ij = w_i w_j with w = (0.1, −0.5, 1) for lower
+  J = 2, 1, 0; for the NIST branches the blend is nearly isotropic.
+- **bowen:** the Ly-β pump is attenuated by:
+  - O, through its pump lines;
+  - H Ly-β, with the line offset c(λ_O − λ_Lyβ)/λ_Lyβ = +11.6 km/s;
+  - the continuum.
+  It is also shadowed by the nucleus.
+- **continuum:** H₂O + OH + CO₂ photoabsorption (Leiden database) on every ray. A photon interacting in the line is
+  absorbed with probability κ_c/(κ_line + κ_c). H₂O and OH are scaled by Q_user/Q_run; CO₂ is not.
+- **sunflux:** a point Sun.
+- **illum:** directional; the spherical average is a bracket.
+- **hmix:** one Gaussian; the two-Gaussian H is a bracket.
+
+The correction is C = thick / thin_full: thin_full uses the same atoms, pumps, populations and phase function, with
+no attenuation. The thin-model factors are written to the JSON (`systematics`); they are not part of C:
+
+- P, the Ly-α phase factor: 0.9214 in case 3, 0.9504 in case 5;
+- the O population/pump factor: bin 1 0.936 in case 3, 1.032 in case 5.
+
+Until 2026-12-26 they were not applied to the figures. Since 2026-12-27 (user decision) `make_figure4_rt_compare.py`
+multiplies the new-RT curve by them (section 15.10); `--no-thin-factors` gives the 12-26 figures.
+
+The estimator, the 88 ρ bins and the four sectors are those of section 4. The weight budget closes exactly:
+injected = escaped + nucleus + continuum-absorbed + left.
+
+### 15.2 Data (`reference/physics_data/`, downloaded 2026-12-27T02:00Z, manifest in the campaign `raw/`)
+
+The folder was named `proposal_data/` until 2026-12-27; it was renamed because the proposal is not in git. The
+files and their SHA-256 are unchanged. The campaign records and the 12-26 `rt_full` outputs (key `proposal_data`
+of their `inputs`) use the old name; `rt_full.py` now writes the key `physics_data`.
+
+- **NIST ASD:**
+  - O I 60–150 µm (³P fine-structure A values);
+  - O I 295–298, 557–559 and 629–640 nm (¹D and ¹S decays);
+  - H I Ly-α and Ly-β.
+- **Leiden photodissociation database** (Heays et al. 2017): H₂O, CO₂ and OH 0.1-nm files. The CO file is kept but
+  not used, because CO absorbs in discrete bands.
+- **LISIRD FISM2 daily high-resolution spectra:** 2025-10-20..21 (case 3) and 2025-10-15..19 (case 5); used by the
+  shielding audit only.
+
+### 15.3 Production (2026-12-26, node001–024)
+
+- Three jobs (261257–261259): `runs/prod1/run_prod.sh` in the campaign.
+- Samples: 2.56 M per entry; 64 (H) or 32 (O) sub-jobs; seed 20261226.
+- 27 feature sets: each option alone, the full set, the brackets, and the checks.
+- Wall time: 8, 21 and 15 min with 128 processes.
+
+### 15.4 Checks of the production (criteria fixed before the results were read)
+
+| Check | Result |
+|---|---|
+| K1 budget closure ≤ 1e-12 | PASS (2.1e-15) |
+| K2 thin limit (opacities × 1e-6): \|C − 1\| ≤ 3σ + 1e-3, bins 1–3 | PASS (C = 0.9998–1.0000) |
+| K3 512 vs 256 ray nodes: \|ΔC\| ≤ 3σ, bins 1–3 | PASS |
+| K4 legacy options vs `rt_correction_20261223.json`: \|ΔC\| ≤ 3σ, bins 1–3 | PASS (bin 1: −0.0051, −0.0025, +0.0008, −0.0005) |
+
+- **K4 old bins.** The old bin values are now recomputed from the old C with the current runs and Q table. In the
+  first build the case 3 O value was the stored 0.8674; with the 20261224 table it is 0.8670. ΔC moved from −0.0030
+  to −0.0025, and K4 passes either way (regression build, `runs/reference3_regression` of the campaign).
+- **K4 baseline.** It is an option (`--old-reference`). K4 is SKIPPED when the baseline was made from other runs or
+  another Q table.
+
+### 15.5 Unit tests (`tests/test_rt_full.py`): 7 PASS / 3 FAIL / 0 ERROR
+
+The three FAILs are kept as recorded; their criteria were not changed:
+
+- **T4(c):** the declared fast-decay limit "³P2 ≥ 0.999" ignored the atoms born in ³P1/³P0 (min 0.9987).
+- **T4d:** the node-value oracle vs the step-averaged solver gives 5 % at the noisy inner AMPS nodes.
+- **T8:** the Ly-α rate vs `i3_cases.csv` differs by 4.5e-5; the case table was made with rounded constants. The
+  exact comparison with the compiled AMPS C++ (T8b) passes to 1e-12.
+
+The full list is in the test docstring and in the campaign record, section 4.1.
+
+### 15.6 Regime check and photolysis audit
+
+- **Regime check** (`regime_check.py`):
+  - The damping-wing bound a τ0 is < 1 except case 5 H (1.17; an upper bound).
+  - Stimulated emission is negligible (occupation number ≤ 3e-7).
+  - Upper-level quenching is negligible (ν/A ≤ 2e-5).
+  - O(³P) fine-structure collisions exceed A(³P1→³P2) inside about 5,000 km. There are no rate coefficients with
+    H₂O, so they enter as a bracket.
+- **Photolysis audit** (`audit_photolysis_shielding.py`, FISM2 × Leiden):
+  - The thin H₂O rate agrees with the run's rate within 1–2 %.
+  - Share of events where τ_J > 0.05: < 1 % except case 5 H₂O (1.12 %, FAIL by the declared rule; event deficit
+    0.34 %).
+  - No change is applied.
+
+### 15.7 Result: RT/thin in the IUVS bins, 12-23 → 12-26 (azimuthal average, 1-D bin means)
+
+The new values in this table are C alone, without the thin-model factors; section 15.10 gives them with the factors.
+
+| Case, line | Bin 1 | Bin 2 | Bin 3 | Geometric-mean RT/obs |
+|---|---|---|---|---|
+| 3 H | 0.7949 → 0.7880 ± 0.0025 | 0.9597 → 0.9628 | 0.9724 → 0.9763 | 0.769 → 0.769 |
+| 3 O | 0.8670 → 0.8826 ± 0.0030 | 0.9237 → 0.9247 | 0.9417 → 0.9438 | 0.730 → 0.733 |
+| 5 H | 0.7268 → 0.7291 ± 0.0022 | 0.9411 → 0.9428 | 0.9650 → 0.9663 | 0.807 → 0.808 |
+| 5 O | 0.7272 → 0.7730 ± 0.0020 | 0.8590 → 0.8742 | 0.9138 → 0.9233 | 1.213 → 1.232 |
+
+- Case 5 O is the only change well beyond the noise. Almost all of it comes from the evolved O populations
+  (ΔC +0.043 in bin 1): ³P1, ³P0 and O(¹D) atoms see less optical depth than all-³P2.
+- Brackets of the full bin-1 C:
+
+  | Bracket | Case 3 O | Case 5 O |
+  |---|---|---|
+  | all ³P2 | 0.855 | 0.721 |
+  | 5:3:1 nascent | 0.881 | 0.779 |
+  | collisions | 0.880 | 0.764 |
+  | Koskinen | 0.879 | 0.782 |
+
+  | Bracket | Case 3 H | Case 5 H |
+  |---|---|---|
+  | spherical illumination | 0.778 | 0.716 |
+  | two-Gaussian H | 0.779 | 0.719 |
+- A few inner nodes (ρ = 41–97 km) of the O curves are noisy (C > 1 ± 1–10). Clipping them would change case 3 O
+  bin 1 by −0.0035. The stored C is unchanged.
+
+### 15.8 Code versions and reruns
+
+- **Installed vs production.** The installed `rt_full.py` differs from the production copy (campaign
+  `runs/prod1/rt_full_as_run.py`, SHA-256 `ae01ee04…`) in two ways:
+  - the docstring;
+  - the sub-jobs of an entry are now summed in sub-job order, where the production summed them in completion order.
+
+  A rerun is therefore bit-identical whatever the process count, and it reproduces the production to rounding
+  (about 1e-16 relative).
+- **Helper scripts.** `make_rt_reference.py`, `regime_check.py` and `audit_photolysis_shielding.py` take the common
+  run options since 2026-12-26 (they used only the default campaign before).
+  - `make_rt_reference.py` also gained `--old-reference`, `--install-dir` and a default date of today.
+  - The reference built with the new version on the production output has the same feature table, thin-model
+    factors and K1–K3 as the stored build. Only the K4 case 3 O old bin differs, as described in 15.4.
+- **After an AMPS rerun.** Use `run_rt_postprocessing.sh` (MANUAL.md, sections 4.12 and 5.5). It runs both models
+  on the new runs and checks the new code's legacy mode against the old code on those same runs (K4).
+
+### 15.9 Limitations specific to section 15
+
+- **Populations:** O populations come from a 1-D flux model of the AMPS moments, not from J-tagged particles.
+- **H velocities:** the H velocity distribution is the single drifting Gaussian of section 3.3. The two-Gaussian
+  mixture is a model bracket.
+- **Collisions:** fine-structure collisional relaxation has no rate coefficients.
+- **Damping wings:** these are not modelled (case 5 H bound 1.17).
+- **Photolysis rates:** shielded photolysis rates would need an AMPS rerun.
+
+### 15.10 Thin-model factors applied to the figures (2026-12-27)
+
+On 2026-12-27 the user decided to apply the thin-model factors of the new physics to the comparison figures.
+`make_figure4_rt_compare.py` now plots the new RT as thin × Φ(ρ) × C_new(ρ); the red curves are unchanged.
+
+- **Definition.** Φ(ρ) = excitation_per_atom × phase_factor_P / g_ref = thin_full / thin_ref / g_ref (azimuthal
+  average of the reference JSON; g_ref = `systematics.g_ref_s-1`).
+  - The numerator is the optically thin brightness per atom of the full excitation physics:
+    - H: the Ly-α phase function and the IKL2020 solar line over the H velocity distribution;
+    - O: the evolved level populations, the solar line shapes, the phase function and the unattenuated Bowen pump;
+    - both: the point-Sun flux variation.
+  - The denominator g_ref is the direct + Bowen rate of one atom at rest in the comet frame at the heliocentric
+    velocity ṙ: H in 1s, O in ³P2.
+  - The user's g (Q table) is therefore read as the g of such an atom. For O, a g that already assumes another
+    J distribution would make Φ count the population effect twice or wrongly.
+- **Interpolation.** Φ is interpolated log-log in ρ like C. The log-log interpolation of Φ × C equals the product of
+  the two interpolations.
+- **Option.** `--no-thin-factors` sets Φ = 1 and reproduces the 12-26 figures.
+- **Values file.** `figure4_rt_compare_values.json` has three new-RT columns per bin:
+  - `new_thin_factor` (Φ);
+  - `new_C_over_thin` (C alone; its Monte Carlo error is `new_C_over_thin_err_mc`);
+  - `new_rt_over_thin` (Φ × C, the plotted curve).
+
+  In the 12-26 file, `new_rt_over_thin` was C alone and its error was `new_rt_over_thin_err_mc`.
+
+**Values per IUVS bin** (bin means over the thin model; `validation_runs/i3_rt_thin_factors_20261227/runs/
+figure4_thin_factors/figure4_rt_compare_values.json`):
+
+| Case, line | Bin 1: Φ, C, Φ × C (old) | Bin 2: Φ × C (old) | Bin 3: Φ × C (old) | Geometric-mean RT/obs: old, new C only, new Φ × C |
+|---|---|---|---|---|
+| 3 H | 0.9282, 0.7880, 0.7318 (0.7949) | 0.8945 (0.9597) | 0.9065 (0.9724) | 0.769, 0.769, 0.714 |
+| 3 O | 0.9358, 0.8826, 0.8267 (0.8670) | 0.9027 (0.9237) | 0.9348 (0.9417) | 0.730, 0.733, 0.718 |
+| 5 H | 0.9561, 0.7291, 0.6975 (0.7268) | 0.9017 (0.9411) | 0.9236 (0.9650) | 0.807, 0.808, 0.773 |
+| 5 O | 1.0322, 0.7730, 0.7979 (0.7272) | 0.8970 (0.8590) | 0.9470 (0.9138) | 1.213, 1.232, 1.266 |
+
+- **Size of Φ.** For H, Φ is nearly flat: 0.928–0.929 (case 3) and 0.956 (case 5) in all bins. It shifts the whole
+  profile down by 7 % and 4 %, so it is a change of the thin model rather than a transfer effect.
+- **O.** Case 3 O, Φ is 0.936 in bin 1 and rises to 1.00 by bin 5. Case 5 O, it is 1.026–1.032.
+- **Combined effect on case 5 O.** Its new RT curve is now 0.071 above the old one in bin 1 (0.0458 from C, the rest
+  from Φ).
+- **Checks** (criteria in the campaign `logs/criteria.txt`, fixed before the runs):
+  - R1: run with `--no-thin-factors`, against the 12-26 figure values: 490 numbers identical, and 14 of 14 PNGs
+    byte-identical. PASS.
+  - R2: the bin means of Φ in bins 1–3, recomputed by the figure script, equal `systematics.thin_level_factor_bins`
+    to ≤ 1e-6; they are equal to the last bit. PASS.
+  - R3: visual check of the combined and individual figures. The combined figure's legend needed two lines; it
+    was fixed and checked again.
+  - R4: `make_rt_reference.py` after the note-text edit, rebuilt on the production output: 2108 values identical
+    to `runs/reference3_regression`, apart from the note. PASS on the second run. The first run gave the input
+    paths as absolute paths, so the `production_files` keys differed, with the same SHA-256; by the literal
+    criterion that run was a FAIL.
+- **Note text.** In the 12-26 reference JSON the `systematics` note says "not applied to the figures". For O it
+  also says "attenuated Bowen pump", which is wrong: the thin tally has no attenuation. The JSON is kept unchanged.
+  `make_rt_reference.py` writes the corrected note in new builds.
+- **Figures.** They are in `validation_runs/i3_rt_thin_factors_20261227/runs/figure4_thin_factors/`, with the
+  same names as the 12-26 set. The 12-26 figures in `i3_rt_proposal_physics_20261226/runs/figure4_compare/` are
+  unchanged.
