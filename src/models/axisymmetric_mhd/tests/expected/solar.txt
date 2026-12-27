@@ -1,0 +1,274 @@
+# Independent expected inventory for the CTest group 'solar' (part 2, stage B).
+# Format: <row-name> <required status>  |  <row-name> LIMITATION
+#         |  prefix <row-prefix> DIAGNOSTIC
+# Written on 20 December 2026 from the row list of DECISIONS.md item 30,
+# which the owner approved that day at 13:37 CST.  When this file was
+# written the library contained no stage B code: no gravity, no heating,
+# no inflow, outflow or reflecting boundary, no quiet-state interface, no
+# column mode, no tracker, and no pack 'wind' or 'cap'.  No stage B
+# quantity had been computed.
+# Every named row is expected PASS; none is entered as a limitation in
+# advance.  The group receipt fails on any missing, duplicated,
+# unexpected, stale, rebuilt or differently-classified row.  A row whose
+# capability does not exist yet is therefore a failure of the group, not
+# a silent omission.  A change of any row needs a versioned decision.
+#
+# Extended on 22 December 2026 from the row table of DECISIONS.md item 35
+# (the shock-front switch), which the owner approved that day at 02:02
+# CST: 17 named rows and the diagnostic prefix 'cap.switch.' were added,
+# for 123 named rows and 7 prefixes.  When they were added the library
+# contained no code of the switch (code digest 9b26cb66...a20453e7, the
+# source of the formal jobs amhd-stage-b.npw2OynC and
+# amhd-review.ENNQAC3i) and no solver run had been made for it.  The 106
+# rows and 6 prefixes above that date are unchanged.
+#
+# Extended on 22 December 2026 from the row table of DECISIONS.md item 38
+# (the finer comparison of the cap, 1,024x256 against 2,048x512), whose
+# approval by the owner was recorded that day at 20:15 CST: 11 named rows
+# and the diagnostic prefixes 'cap.angle.' and 'cap.order.' were added,
+# for 134 named rows and 9 prefixes.  When they were added the source
+# tree contained no code of the comparison (code digest
+# 10bf4cca...8b1e58a0, the source of the formal jobs
+# amhd-stage-b.usqtPnL3 and amhd-review.w3VQrGmb) and no solver run had
+# been made on 2,048x512.  The 123 rows and 7 prefixes above that date
+# are unchanged.
+#
+# Extended on 24 December 2026 from the row tables of DECISIONS.md item 40
+# (a second reading of the front's normal and of the compression), whose
+# approval by the owner was recorded that day at 14:37 CST: 25 named rows
+# (8 on the manufactured field, 6 on the plane shock, 11 of the campaign)
+# and the diagnostic prefixes 'track.r2.first.', 'incline.first.',
+# 'incline.order.' and 'cap.r2.' were added, for 159 named rows and 13
+# prefixes.  When they were added the source tree contained no code of
+# the second reading (code digest 9bac9141...7b88ea6f, the source of the
+# formal jobs amhd-stage-b.kVHLOclh and amhd-review.UyV8T8Ux) and nothing
+# had been run for it.  The 134 rows and 9 prefixes above that date are
+# unchanged.
+#
+# Changed on 25 December 2026 from DECISIONS.md item 44 (the replacement
+# of the known-answer test of item 40, part D: a plane shock that leaves
+# the reflecting equatorial plane), whose approval by the owner was
+# recorded that day at 22:36 CST with the first of its two choices each:
+# the six rows incline.* and the diagnostic prefixes 'incline.first.' and
+# 'incline.order.' left this inventory, and the six rows wall.* and the
+# diagnostic prefixes 'wall.first.', 'wall.order.', 'wall.missing.',
+# 'wall.upstream.' and 'wall.start.' were added, for 159 named rows and
+# 16 prefixes.  The record of the six rows incline.* (FAIL in the
+# development run of 25 December 2026) stays in DECISIONS.md item 42; a
+# row name is not used for another test.  When this change was made, at
+# 22:36 CST, the source tree contained no code of the replacement and
+# nothing had been run for it.  The other 153 rows and 11 prefixes are
+# unchanged.
+#
+# --- reference --------------------------------------------------------------
+pulse.reference_qualified.wind PASS
+pulse.reference_qualified.hydrostatic PASS
+#
+# --- inputs -----------------------------------------------------------------
+wind.constants PASS
+wind.initial.cell_integrals PASS
+wind.initial.radial_flux PASS
+wind.potential_moments PASS
+wind.heating.cell_integrals PASS
+hydrostatic.initial.cell_integrals PASS
+#
+# --- boundaries -------------------------------------------------------------
+boundary.inflow.prescribed_state PASS
+boundary.inflow.subfast_refused PASS
+boundary.outflow.incoming_rejected PASS
+boundary.equator.mirror PASS
+boundary.open_flux PASS
+boundary.outer_extension PASS
+boundary.fault.equator_parity PASS
+#
+# --- quiet state ------------------------------------------------------------
+quiet.wind.preserved PASS
+quiet.hydrostatic.preserved.zero_field PASS
+quiet.hydrostatic.preserved.radial_field PASS
+quiet.ledgers.agree PASS
+quiet.ledger.effective_equilibrium_zero PASS
+quiet.energy.work_form PASS
+quiet.restart.reference_rebuilt PASS
+quiet.pulse.injected_energy PASS
+quiet.tag.uniform_fractions PASS
+quiet.tag.donor_one_face PASS
+quiet.tag.refused_without_reference_flux PASS
+quiet.audit.boundary_entries PASS
+quiet.fault.perturbed_reference PASS
+quiet.fault.gravity_twice PASS
+quiet.fault.mass_correction_twice PASS
+quiet.fault.donor_by_numerical_flux PASS
+quiet.fault.face_omitted PASS
+#
+# --- steady state and pulse -------------------------------------------------
+wind.plain.order PASS
+hydrostatic.plain.order PASS
+pulse.wind.response.subtracted PASS
+pulse.wind.response.plain PASS
+pulse.wind.order.subtracted PASS
+pulse.wind.order.plain PASS
+pulse.hydrostatic.response.subtracted PASS
+pulse.hydrostatic.response.plain PASS
+pulse.hydrostatic.order.subtracted PASS
+pulse.hydrostatic.order.plain PASS
+#
+# --- material ---------------------------------------------------------------
+material.tracer.speed PASS
+material.tracer.bounds PASS
+material.tracer.mass PASS
+material.contact.position PASS
+#
+# --- cap inputs -------------------------------------------------------------
+cap.deck.card PASS
+cap.deck.obsolete_key_refused PASS
+cap.deck.peak_ratios PASS
+cap.driver.profile PASS
+cap.driver.tag_rule PASS
+cap.driver.zero_voltage PASS
+cap.boundary.excess_mass PASS
+cap.boundary.excess_energy PASS
+cap.boundary.parcel_mass PASS
+#
+# --- columns ----------------------------------------------------------------
+columns.suppression PASS
+columns.lockstep PASS
+columns.uniform_null.smooth PASS
+columns.uniform_null.shock PASS
+columns.fault.polar_source_kept PASS
+#
+# --- cap invariants ---------------------------------------------------------
+cap.zero_drive.preserved PASS
+cap.zero_drive.no_tag PASS
+cap.ledger PASS
+cap.ct_drift PASS
+cap.heating.integral PASS
+cap.tag.bounds PASS
+cap.restart.bitwise PASS
+cap.ordering PASS
+cap.sector35.ledger PASS
+cap.sheath.moving_volume PASS
+cap.outflow.no_incoming PASS
+cap.zero_drive.no_switch PASS
+cap.front.odd_even PASS
+#
+# --- shock-front switch (DECISIONS.md item 35) --------------------------------
+switch.sensor.definition PASS
+switch.sensor.columns PASS
+switch.sensor.quiet_wind PASS
+switch.face.two_wave PASS
+switch.edge.two_wave PASS
+switch.off.identity PASS
+switch.quiet.preserved PASS
+switch.planar.symmetry PASS
+switch.quirk.hydro PASS
+switch.quirk.parallel PASS
+switch.quirk.ledger PASS
+switch.quirk.ct_drift PASS
+switch.restart.bitwise PASS
+switch.fault.off PASS
+switch.configuration PASS
+#
+# --- tracker ----------------------------------------------------------------
+track.shock.position PASS
+track.shock.normal PASS
+track.shock.speed PASS
+track.shock.compression PASS
+track.shock.obliquity PASS
+track.contact.position PASS
+track.contact.speed PASS
+track.jump.roots PASS
+track.jump.conservation PASS
+track.admission.classes PASS
+track.refused.missing_side PASS
+track.refused.folded_front PASS
+track.fault.through_jump PASS
+track.fault.same_plateau PASS
+#
+# --- second reading on the manufactured field (DECISIONS.md item 40, part C) --
+track.r2.normal PASS
+track.r2.speed PASS
+track.r2.compression PASS
+track.r2.obliquity PASS
+track.r2.inclined.normal PASS
+track.r2.inclined.speed PASS
+track.r2.inclined.compression PASS
+track.r2.inclined.obliquity PASS
+#
+# --- second reading on a plane shock of the solver (DECISIONS.md item 44) ------
+wall.512x128.front_radius PASS
+wall.512x128.normal_speed PASS
+wall.512x128.compression PASS
+wall.1024x256.front_radius PASS
+wall.1024x256.normal_speed PASS
+wall.1024x256.compression PASS
+#
+# --- §16 --------------------------------------------------------------------
+cap.u16.front_radius PASS
+cap.u16.contact_radius PASS
+cap.u16.normal_speed PASS
+cap.u16.compression PASS
+cap.u16.obliquity PASS
+cap.u16.sheath_inventory PASS
+cap.u16.separation PASS
+cap.u16.thickness PASS
+cap.u16.face_phase PASS
+cap.u16.timestep PASS
+cap.u16.cadence PASS
+cap.u16.outer_extension PASS
+#
+# --- finer comparison of the cap (DECISIONS.md item 38) -----------------------
+cap.finer.front_radius PASS
+cap.finer.contact_radius PASS
+cap.finer.normal_speed PASS
+cap.finer.compression PASS
+cap.finer.obliquity PASS
+cap.finer.sheath_inventory PASS
+cap.finer.thickness PASS
+cap.finer.separation PASS
+cap.finer.core_samples PASS
+cap.finer.core PASS
+cap.finer.odd_even PASS
+#
+# --- second reading in the cap campaign (DECISIONS.md item 40, part B) --------
+cap.u16.normal_speed.r2 PASS
+cap.u16.compression.r2 PASS
+cap.u16.obliquity.r2 PASS
+cap.u16.face_phase.r2 PASS
+cap.u16.timestep.r2 PASS
+cap.u16.cadence.r2 PASS
+cap.u16.outer_extension.r2 PASS
+cap.finer.normal_speed.r2 PASS
+cap.finer.compression.r2 PASS
+cap.finer.obliquity.r2 PASS
+cap.finer.core.r2 PASS
+#
+# --- archive ----------------------------------------------------------------
+archive.solver.roundtrip PASS
+archive.solver.replay PASS
+archive.solver.complete_epochs PASS
+archive.solver.psi_paths PASS
+archive.solver.energy_convention PASS
+archive.fault.rejected_state PASS
+#
+# --- scope ------------------------------------------------------------------
+scope.solar_disabled PASS
+scope.run_labels PASS
+scope.shock_layer_off PASS
+#
+# --- diagnostic prefixes (no vote) ------------------------------------------
+prefix pulse.difference. DIAGNOSTIC
+prefix cap.pilot. DIAGNOSTIC
+prefix cap.control. DIAGNOSTIC
+prefix cap.lateral. DIAGNOSTIC
+prefix cap.layer. DIAGNOSTIC
+prefix cap.unresolved. DIAGNOSTIC
+prefix cap.switch. DIAGNOSTIC
+prefix cap.angle. DIAGNOSTIC
+prefix cap.order. DIAGNOSTIC
+prefix track.r2.first. DIAGNOSTIC
+prefix wall.first. DIAGNOSTIC
+prefix wall.order. DIAGNOSTIC
+prefix wall.missing. DIAGNOSTIC
+prefix wall.upstream. DIAGNOSTIC
+prefix wall.start. DIAGNOSTIC
+prefix cap.r2. DIAGNOSTIC

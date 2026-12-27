@@ -1,0 +1,129 @@
+# Independent expected inventory for the CTest group 'meridian' (part 2, stage A).
+# Format: <row-name> <required status>  |  <row-name> LIMITATION
+#         |  prefix <row-prefix> DIAGNOSTIC
+# Written on 18 December 2026 from DECISIONS item 21 (gates) and the proposal
+# (sections 5-7, 11, 12, A2, A4, B2, C5, E4), BEFORE any two-dimensional
+# solver output existed: the solver had only been compiled and smoke-run
+# (constructs and steps; no physical quantity compared with a limit).
+# STATE: approved by the owner on 20 December 2026 with DECISIONS item 21,
+# before any test that drives the two-dimensional solver was run.  The rows
+# below are unchanged by the approval (only this comment was edited).
+# The group receipt fails on any missing, duplicated, unexpected, stale,
+# rebuilt or differently-classified row.  A row whose capability does not
+# exist yet is therefore a failure of the group, not a silent omission.
+#
+# REVISED by the owner decision DECISIONS.md item 29 (20 December 2026),
+# after the formal run amhd-stage-a.pc6z8c7c (71 PASS, 6 FAIL, receipt FAIL).
+# Two changes, both marked where they occur below:
+#   1. ACCEPTED LIMITATIONS.  The six rows that failed are of class
+#      LIMITATION.  They are still scored against their unchanged gates and
+#      stay FAIL on record.  The receipt lists them and reads "PASS WITH 6
+#      ACCEPTED LIMITATIONS", never a plain PASS; it FAILS if any of them
+#      stops failing, so this inventory cannot silently go stale.
+#   2. One row is added: wave.torsional.polar_regularity.
+# No gate and no other row is changed.
+#
+# --- geometry (independent quadrature oracle, reference/geometry) ------------
+mesh.volume PASS
+mesh.area_r PASS
+mesh.area_theta PASS
+mesh.ring_length PASS
+mesh.area_phi PASS
+mesh.axis_exact_zero PASS
+mesh.sum_volume PASS
+mesh.sum_solid_angle PASS
+mesh.centroids PASS
+mesh.lever_arm_moments PASS
+mesh.pressure_identity_r PASS
+mesh.pressure_identity_theta PASS
+# Added on 19 December 2026, before any two-dimensional solver result and
+# before this row's test was first run: the cell means of the poloidal field
+# from the face fluxes (A2 item 2) had no row of their own.
+mesh.cell_field_means PASS
+mesh.mirror_symmetry PASS
+mesh.curl_divergence_exact PASS
+mesh.slab_measures PASS
+mesh.refusals PASS
+# --- staggered fluxes and Faraday update --------------------------------------
+induction.psi_initial_imbalance PASS
+induction.psi_face_flux_quadrature PASS
+induction.stokes_arbitrary_voltages PASS
+induction.divergence_unchanged PASS
+induction.reversed_orientation PASS
+induction.axis_voltage_refused PASS
+induction.axis_gauge_refused PASS
+# --- shared edge voltage: constant state, one-dimensional limits, corner -----
+edge.constant_state PASS
+edge.limit_x.hlld.order1 PASS
+edge.limit_x.hlld.order2 PASS
+edge.limit_x.hll.order1 PASS
+edge.limit_x.hll.order2 PASS
+edge.limit_y.hlld.order1 PASS
+edge.limit_y.hlld.order2 PASS
+edge.limit_y.hll.order1 PASS
+edge.limit_y.hll.order2 PASS
+edge.four_state_corner.hll PASS
+edge.four_state_corner.hlld PASS
+limit.fluid_rates_x PASS
+limit.fluid_rates_y PASS
+# --- balance --------------------------------------------------------------------
+balance.constant_pressure PASS
+balance.constant_pressure.ledger PASS
+balance.axial_field_preserving PASS
+balance.axial_field_preserving.ct_drift PASS
+balance.axial_field_residual_order PASS
+balance.fault.omit_curvature PASS
+balance.fault.omit_tension PASS
+# --- smooth waves ---------------------------------------------------------------
+# Item 29, accepted limitations.  Order of accuracy on the coarsest mesh pair
+# (64x128 to 128x256) with the limiter that the proposal prescribes: 1.758
+# (torsional), 1.676 and 1.753 (loop) against the unchanged gate 1.8; the two
+# fault controls fail only through that clean order (each fault is caught).
+# Total angular momentum of the torsional wave on 256x512: 7.0e-3 of the
+# exact amplitude against the unchanged gate 1e-3.
+wave.torsional.order LIMITATION
+wave.torsional.nonlinear_contamination PASS
+wave.torsional.angular_momentum LIMITATION
+wave.torsional.ledger PASS
+wave.torsional.ct_drift PASS
+# Item 29, added row.  Its measure was recorded without a vote by every
+# earlier run; its gate (at most 1) was set after those values were known
+# (0.29, 0.27, 0.26; and 7, 20, 58 before the correction of item 27).
+wave.torsional.polar_regularity PASS
+wave.loop.order.plus LIMITATION
+wave.loop.order.minus LIMITATION
+wave.loop.ct_drift PASS
+wave.fault.wrong_emf_sign LIMITATION
+wave.fault.no_lever_arm LIMITATION
+# Added on 19 December 2026, before any two-dimensional solver result: the E4
+# fault "independently updated poloidal cell field" (item 21, fault row) had
+# no row of its own.
+wave.fault.independent_cell_field PASS
+prefix wave.torsional.temporal. DIAGNOSTIC
+prefix wave.loop.temporal. DIAGNOSTIC
+# --- magnetic ring (independent cylindrical reference, reference/cylindrical) ---
+ring.reference_qualified PASS
+ring.512x1024.pressure PASS
+ring.512x1024.momentum_R PASS
+ring.512x1024.momentum_z PASS
+ring.512x1024.B_R PASS
+ring.512x1024.B_z PASS
+ring.flank_energy_flux.inner PASS
+ring.flank_energy_flux.outer PASS
+ring.mutant_radial_only PASS
+ring.ledger PASS
+ring.ct_drift PASS
+ring.solar_disabled_build PASS
+prefix ring.trend. DIAGNOSTIC
+# --- degeneracy replay on parallel faces at the pole and the equator -----------
+degeneracy.meridian.pole PASS
+degeneracy.meridian.equator PASS
+# --- remaining fault controls, rejection, restart, material --------------------
+fault.reversed_face PASS
+fault.doubled_edge PASS
+rejection.parent_unchanged PASS
+rejection.halvings_bounded PASS
+restart.bitwise_replay PASS
+restart.after_rejection PASS
+tag.bounds PASS
+tag.inert_unchanged PASS

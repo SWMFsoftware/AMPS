@@ -1,0 +1,6 @@
+schema=amhd-run-1
+problem=magnetic-ring-1
+geometry=spherical-axisymmetric
+frame=controlled-inertial
+nr=256
+ntheta=512

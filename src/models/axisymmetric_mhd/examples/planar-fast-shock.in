@@ -1,0 +1,40 @@
+# Plane fast shock of the frozen section-10 case BDAY-PMHD01 (B_n = 0.57 B*),
+# 400 cells, with the opt-in shock-layer flux correction.  The two states are
+# the exact Rankine-Hugoniot pair of the independent reference (17 digits);
+# the shock moves toward +x at 2600 km/s from x = 7e8 m.
+# A demonstration of the flux_correction key (not a release test): the
+# manifest reports the correction's name and the number of corrected layers.
+# Set flux_correction=none (or delete the key) for the base scheme.
+schema=amhd-run-1
+problem=planar-step
+geometry=planar
+frame=controlled-inertial
+cells=400
+length_m=2e9
+gamma=1.6666666666666667
+solver=hlld
+flux_correction=shock-layer
+reconstruction=mc
+integrator=ssprk2
+timestep=cellwise
+cfl=0.35
+max_halvings=8
+start_s=0
+stop_s=180
+output_stride_s=90
+jump_m=7e8
+bx_T=2.0205973905822702e-06
+left_rho_kg_m3=2.4023259037158261e-17
+left_p_Pa=1.8523954753842269e-05
+left_vx_m_s=1517715.5372722663
+left_vy_m_s=-178050.33079280535
+left_vz_m_s=-189025.16539640268
+left_by_T=7.3319317313535313e-06
+left_bz_T=3.6659658656767656e-06
+right_rho_kg_m3=1.0000000000000001e-17
+right_p_Pa=1.8000000000000001e-06
+right_vx_m_s=0
+right_vy_m_s=100000
+right_vz_m_s=-50000
+right_by_T=2.8359261622207305e-06
+right_bz_T=1.4179630811103652e-06

@@ -1,0 +1,23 @@
+# Proposal §9.3 smoothly driven piston (B_n = 0 case), 1,600 cells.
+# Gas at rest: rho1 = d = 1e-17 kg/m3, a1 = U = 1400 km/s, p1 = rho1 a1^2/gamma.
+schema=amhd-run-1
+problem=planar-piston
+geometry=planar
+frame=controlled-inertial
+cells=1600
+length_m=2e9
+gamma=1.6666666666666667
+solver=hlld
+reconstruction=mc
+integrator=ssprk2
+timestep=cellwise
+cfl=0.35
+max_halvings=8
+start_s=0
+stop_s=180
+output_stride_s=45
+rho1_kg_m3=1e-17
+a1_m_s=1400000
+piston_speed_m_s=1400000
+bn_T=0
+ramp_s=40

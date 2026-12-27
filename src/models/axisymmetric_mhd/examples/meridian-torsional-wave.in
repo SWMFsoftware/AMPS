@@ -1,0 +1,32 @@
+# Pack axial_wave: the linear torsional Alfven wave of proposal section 12 in
+# a uniform axial field, on the full shell 1 m .. 2 m (both axes).
+# rho = 1 kg/m3, v_A = 1 m/s, a = 1.5 m/s, gamma = 5/3;
+# v_phi = wave_amplitude * v_A * (R / r_max) * cos[k (z - v_A t)] with
+# k = 2 pi rad/m, so the period is 1 s.  The run covers a quarter period with
+# outputs at 0.125 s and 0.25 s.
+# A non-solar demonstration of the stage A solver (EXPERIMENTAL; not a release test).
+schema=amhd-run-1
+problem=axial_wave/torsional-wave
+geometry=spherical-axisymmetric
+frame=controlled-inertial
+r_min_m=1
+r_max_m=2
+r_spacing=uniform
+theta_min_rad=0
+theta_max_rad=3.1415926535897931
+nr=32
+ntheta=64
+gamma=1.6666666666666667
+solver=hlld
+reconstruction=mc
+integrator=ssprk2
+cfl=0.35
+max_halvings=8
+start_s=0
+stop_s=0.25
+output_stride_s=0.125
+rho_kg_m3=1
+sound_m_s=1.5
+alfven_m_s=1
+wave_amplitude=1e-4
+wavenumber_rad_m=6.283185307179586

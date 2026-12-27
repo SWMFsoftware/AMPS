@@ -1,0 +1,65 @@
+# Independent expected inventory for the CTest group 'planar-release'.
+# Format: <row-name> <required status>  |  <row-name> LIMITATION
+#         |  prefix <row-prefix> DIAGNOSTIC
+# Written from the proposal's required checks (E2/E4, §§7, 9.2, 9.3, 10) as
+# revised by the owner decision DECISIONS.md item 19 (18 December 2026).
+# The group receipt fails on any missing, duplicated, unexpected, stale,
+# rebuilt or differently-classified row.
+# Release requires every mandatory row to PASS (wall heating has no vote).
+#
+# ACCEPTED LIMITATIONS (item 19).  The qualified scope is smoothly driven
+# shocks and contacts.  The 0.015 local gate of the two step-started shocks,
+# PMHD01 and PMHD02, was removed from the mandatory set after both rows
+# failed in the formal runs amhd-review.1Y49iRIw and amhd-review.YrvHQs0S
+# (0.0814 and 0.0326).  The rows are still scored against the unchanged
+# 0.015 gate and stay FAIL on record.  The receipt lists them and reads
+# "PASS WITH 2 ACCEPTED LIMITATIONS", never a plain PASS; it FAILS if either
+# row stops failing, so this inventory cannot silently go stale.
+hlld2.PMHD01.bounded.convergence PASS
+hlld2.PMHD01.bounded.position PASS
+hlld2.PMHD01.bounded.conservation PASS
+hlld2.PMHD01.bounded.boundary PASS
+hlld2.PMHD02.bounded.convergence PASS
+hlld2.PMHD02.bounded.position PASS
+hlld2.PMHD02.bounded.conservation PASS
+hlld2.PMHD02.bounded.boundary PASS
+hlld2.PMHD03.bounded.convergence PASS
+hlld2.PMHD03.bounded.position PASS
+hlld2.PMHD03.bounded.conservation PASS
+hlld2.PMHD03.bounded.boundary PASS
+hlld2.PMHD03.bounded.contact_pressure PASS
+hlld2.PMHD04.refusal PASS
+hlld2.PMHD01.deep.convergence PASS
+hlld2.PMHD01.deep.position PASS
+hlld2.PMHD01.deep.conservation PASS
+hlld2.PMHD01.deep.boundary PASS
+hlld2.PMHD01.deep.local LIMITATION
+hlld2.PMHD02.deep.convergence PASS
+hlld2.PMHD02.deep.position PASS
+hlld2.PMHD02.deep.conservation PASS
+hlld2.PMHD02.deep.boundary PASS
+hlld2.PMHD02.deep.local LIMITATION
+hlld2.PMHD03.deep.convergence PASS
+hlld2.PMHD03.deep.position PASS
+hlld2.PMHD03.deep.conservation PASS
+hlld2.PMHD03.deep.boundary PASS
+hlld2.PMHD03.deep.contact_pressure PASS
+hlld2.PMHD03.deep.local PASS
+hlld2.piston_sudden.bn0.speed PASS
+hlld2.piston_sudden.bn0.work PASS
+hlld2.piston_sudden.bn0.conservation PASS
+hlld2.piston_sudden.bn0.boundary PASS
+hlld2.piston_sudden.bn0.wall_heating DIAGNOSTIC
+hlld2.piston_sudden.bn01.speed PASS
+hlld2.piston_sudden.bn01.work PASS
+hlld2.piston_sudden.bn01.conservation PASS
+hlld2.piston_sudden.bn01.boundary PASS
+hlld2.piston_sudden.bn01.wall_heating DIAGNOSTIC
+lagrangian_sudden_verification PASS
+hlld2.piston_ramp.reference PASS
+hlld2.piston_ramp.bn0.speed PASS
+hlld2.piston_ramp.bn0.work PASS
+hlld2.piston_ramp.bn0.local PASS
+hlld2.piston_ramp.bn01.speed PASS
+hlld2.piston_ramp.bn01.work PASS
+hlld2.piston_ramp.bn01.local PASS

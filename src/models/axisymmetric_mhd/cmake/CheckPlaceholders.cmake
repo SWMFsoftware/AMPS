@@ -1,0 +1,28 @@
+# cmake/CheckPlaceholders.cmake -- fail if any library file contains one of
+# the two placeholder tokens that ampsConfig.pl rewrites in every file it
+# copies from src/ into the AMPS build tree.  The tokens are assembled from
+# pieces so that this script does not itself contain them.
+if(NOT ROOT)
+  message(FATAL_ERROR "ROOT not set")
+endif()
+set(tok_a "$")
+string(APPEND tok_a "PREFIX:")
+set(tok_b "$")
+string(APPEND tok_b "ERRORLOG")
+file(GLOB_RECURSE files LIST_DIRECTORIES false "${ROOT}/*")
+set(bad 0)
+foreach(f ${files})
+  file(READ "${f}" content)
+  foreach(tok "${tok_a}" "${tok_b}")
+    string(FIND "${content}" "${tok}" pos)
+    if(NOT pos EQUAL -1)
+      message(SEND_ERROR "placeholder token found in ${f}")
+      set(bad 1)
+    endif()
+  endforeach()
+endforeach()
+list(LENGTH files n)
+if(bad)
+  message(FATAL_ERROR "FAIL: AMPS placeholder tokens present")
+endif()
+message(STATUS "PASS: ${n} files free of AMPS placeholder tokens")

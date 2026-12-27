@@ -1,0 +1,14 @@
+# Pack magnetic_ring: the named profile magnetic-ring-1 of proposal Appendix B2
+# on a small mesh (the B2 refinement series uses 128x256, 256x512, 512x1024).
+# A Gaussian overpressure ring in a uniform axial field; shell 1 m .. 2 m,
+# both axes.  The named problem supplies every physical constant, the domain
+# and the stop time 0.1 r0 / sqrt(a^2 + v_A^2) = 0.0555 s; resolved.txt of the
+# run lists them.  Outputs at 0.02 s, 0.04 s and the stop time.
+# A non-solar demonstration of the stage A solver (EXPERIMENTAL; not a release test).
+schema=amhd-run-1
+problem=magnetic-ring-1
+geometry=spherical-axisymmetric
+frame=controlled-inertial
+nr=32
+ntheta=64
+output_stride_s=0.02

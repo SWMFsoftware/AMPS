@@ -1,0 +1,72 @@
+# Independent expected inventory for the CTest group 'bounded'.
+# Format: <row-name> <required status>  |  prefix <row-prefix> DIAGNOSTIC
+# Written from the proposal's required checks (E2/E4, §§7, 9.2, 9.3, 10),
+# not from any run output.  The group receipt fails on any missing,
+# duplicated, unexpected, stale, rebuilt or differently-classified row.
+face_kernel PASS
+degeneracy PASS
+solver_registry PASS
+uct PASS
+config PASS
+column.gcl_uniform_translation PASS
+column.galilean_column PASS
+column.mirror_symmetry PASS
+column.stationary_contact_hlld PASS
+column.conservation_closure PASS
+column.wall_mass_and_work_bn0 PASS
+column.wall_mass_and_work_bn01 PASS
+column.exact_landing PASS
+column.ramp_wall_position_180s PASS
+column.halving_retry PASS
+column.config_refusals PASS
+column.characteristic_projection PASS
+# Stage-flux correction (DECISIONS.md item 17): interface contract, the
+# built-in shock-layer correction and its negative controls.
+correction.registry PASS
+correction.relative_flux_identity PASS
+correction.fast_eigenvector PASS
+correction.frame_map PASS
+correction.projected_layer_on_line PASS
+correction.refuses_non_shock_layers PASS
+correction.weight_continuity PASS
+correction.end_faces_untouched PASS
+correction.inactive_uniform PASS
+correction.inactive_contact PASS
+correction.inactive_smooth_compression PASS
+correction.inactive_formed_shock PASS
+correction.galilean_column PASS
+correction.mirror_symmetry PASS
+correction.conservation_closure PASS
+correction.wall_mass_and_work PASS
+correction.startup_emission_control PASS
+correction.startup_emission PASS
+hlld2.PMHD01.bounded.convergence PASS
+hlld2.PMHD01.bounded.position PASS
+hlld2.PMHD01.bounded.conservation PASS
+hlld2.PMHD01.bounded.boundary PASS
+hlld2.PMHD02.bounded.convergence PASS
+hlld2.PMHD02.bounded.position PASS
+hlld2.PMHD02.bounded.conservation PASS
+hlld2.PMHD02.bounded.boundary PASS
+hlld2.PMHD03.bounded.convergence PASS
+hlld2.PMHD03.bounded.position PASS
+hlld2.PMHD03.bounded.conservation PASS
+hlld2.PMHD03.bounded.boundary PASS
+hlld2.PMHD03.bounded.contact_pressure PASS
+hlld2.PMHD04.refusal PASS
+historical.PMHD01.bounded.convergence PASS
+historical.PMHD01.bounded.position PASS
+historical.PMHD01.bounded.conservation PASS
+historical.PMHD01.bounded.boundary PASS
+historical.PMHD02.bounded.convergence PASS
+historical.PMHD02.bounded.position PASS
+historical.PMHD02.bounded.conservation PASS
+historical.PMHD02.bounded.boundary PASS
+historical.PMHD03.bounded.convergence PASS
+historical.PMHD03.bounded.position PASS
+historical.PMHD03.bounded.conservation PASS
+historical.PMHD03.bounded.boundary PASS
+historical.PMHD03.bounded.contact_pressure PASS
+historical.PMHD04.refusal PASS
+piston.uniform_translation.bn0 PASS
+piston.uniform_translation.bn01 PASS

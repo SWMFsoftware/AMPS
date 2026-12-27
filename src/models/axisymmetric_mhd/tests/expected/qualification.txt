@@ -1,0 +1,87 @@
+# Independent expected inventory for the CTest group 'qualification'.
+# Format: <row-name> <required status>  |  prefix <row-prefix> DIAGNOSTIC
+# Historical rows: the archived fixture result of 18 Dec 2026 (proposal E1;
+# test_output/srcSEP/planar-baseline.*/deep.log): integral gates met for all
+# three cases, the 0.015 local gate FAILED for PMHD01 and PMHD02 and was met
+# for PMHD03.  "The historical failures stand": the receipt requires the
+# replay on the new library to reproduce exactly that classification and
+# the two published local maxima (reproduction rows).
+# Diagnostic matrix rows (§10 "diagnose before choosing a repair", §9.2
+# piston controls) carry no release vote.
+prefix matrix. DIAGNOSTIC
+historical.PMHD01.deep.convergence PASS
+historical.PMHD01.deep.position PASS
+historical.PMHD01.deep.conservation PASS
+historical.PMHD01.deep.boundary PASS
+historical.PMHD01.deep.local FAIL
+historical.PMHD02.deep.convergence PASS
+historical.PMHD02.deep.position PASS
+historical.PMHD02.deep.conservation PASS
+historical.PMHD02.deep.boundary PASS
+historical.PMHD02.deep.local FAIL
+historical.PMHD03.deep.convergence PASS
+historical.PMHD03.deep.position PASS
+historical.PMHD03.deep.conservation PASS
+historical.PMHD03.deep.boundary PASS
+historical.PMHD03.deep.contact_pressure PASS
+historical.PMHD03.deep.local PASS
+historical.PMHD01.deep.reproduction PASS
+historical.PMHD02.deep.reproduction PASS
+# Experimental method: hlld2 with the opt-in shock-layer flux correction
+# (DECISIONS.md items 17-19).  It is NOT a release candidate and its rows
+# carry no release vote; they were moved here from 'planar-release' by item
+# 19.  The rows are scored against the same frozen gates as hlld2.  The
+# statuses below are those of the formal run amhd-review.YrvHQs0S: every
+# voting row PASS except the two bounded convergence-ratio rows, which FAIL
+# (ratios 1.026 and 1.039 against < 0.95).  The receipt requires exactly this
+# classification, so a change of the method's behaviour is noticed.
+# The ramp rows read the Lagrangian reference written by the
+# 'planar-release' group of the same build tree; without it they are SKIP
+# and this receipt fails.
+hlld2+shock-layer.PMHD01.bounded.convergence FAIL
+hlld2+shock-layer.PMHD01.bounded.position PASS
+hlld2+shock-layer.PMHD01.bounded.conservation PASS
+hlld2+shock-layer.PMHD01.bounded.boundary PASS
+hlld2+shock-layer.PMHD02.bounded.convergence FAIL
+hlld2+shock-layer.PMHD02.bounded.position PASS
+hlld2+shock-layer.PMHD02.bounded.conservation PASS
+hlld2+shock-layer.PMHD02.bounded.boundary PASS
+hlld2+shock-layer.PMHD03.bounded.convergence PASS
+hlld2+shock-layer.PMHD03.bounded.position PASS
+hlld2+shock-layer.PMHD03.bounded.conservation PASS
+hlld2+shock-layer.PMHD03.bounded.boundary PASS
+hlld2+shock-layer.PMHD03.bounded.contact_pressure PASS
+hlld2+shock-layer.PMHD04.refusal PASS
+hlld2+shock-layer.PMHD01.deep.convergence PASS
+hlld2+shock-layer.PMHD01.deep.position PASS
+hlld2+shock-layer.PMHD01.deep.conservation PASS
+hlld2+shock-layer.PMHD01.deep.boundary PASS
+hlld2+shock-layer.PMHD01.deep.local PASS
+hlld2+shock-layer.PMHD02.deep.convergence PASS
+hlld2+shock-layer.PMHD02.deep.position PASS
+hlld2+shock-layer.PMHD02.deep.conservation PASS
+hlld2+shock-layer.PMHD02.deep.boundary PASS
+hlld2+shock-layer.PMHD02.deep.local PASS
+hlld2+shock-layer.PMHD03.deep.convergence PASS
+hlld2+shock-layer.PMHD03.deep.position PASS
+hlld2+shock-layer.PMHD03.deep.conservation PASS
+hlld2+shock-layer.PMHD03.deep.boundary PASS
+hlld2+shock-layer.PMHD03.deep.contact_pressure PASS
+hlld2+shock-layer.PMHD03.deep.local PASS
+hlld2+shock-layer.piston_sudden.bn0.speed PASS
+hlld2+shock-layer.piston_sudden.bn0.work PASS
+hlld2+shock-layer.piston_sudden.bn0.conservation PASS
+hlld2+shock-layer.piston_sudden.bn0.boundary PASS
+hlld2+shock-layer.piston_sudden.bn0.wall_heating DIAGNOSTIC
+hlld2+shock-layer.piston_sudden.bn01.speed PASS
+hlld2+shock-layer.piston_sudden.bn01.work PASS
+hlld2+shock-layer.piston_sudden.bn01.conservation PASS
+hlld2+shock-layer.piston_sudden.bn01.boundary PASS
+hlld2+shock-layer.piston_sudden.bn01.wall_heating DIAGNOSTIC
+hlld2+shock-layer.piston_ramp.reference PASS
+hlld2+shock-layer.piston_ramp.bn0.speed PASS
+hlld2+shock-layer.piston_ramp.bn0.work PASS
+hlld2+shock-layer.piston_ramp.bn0.local PASS
+hlld2+shock-layer.piston_ramp.bn01.speed PASS
+hlld2+shock-layer.piston_ramp.bn01.work PASS
+hlld2+shock-layer.piston_ramp.bn01.local PASS

@@ -1,0 +1,45 @@
+# Independent expected inventory for the CTest group 'general'.
+# Format: <row-name> <required status>  |  prefix <row-prefix> DIAGNOSTIC
+# Written from the proposal's required checks (E2/E4, §§7, 9.2, 9.3, 10),
+# not from any run output.  The group receipt fails on any missing,
+# duplicated, unexpected, stale, rebuilt or differently-classified row.
+face_kernel PASS
+degeneracy PASS
+solver_registry PASS
+uct PASS
+config PASS
+reference_planar_jump PASS
+reference_leading_front PASS
+reference_gas_riemann PASS
+column.gcl_uniform_translation PASS
+column.galilean_column PASS
+column.mirror_symmetry PASS
+column.stationary_contact_hlld PASS
+column.conservation_closure PASS
+column.wall_mass_and_work_bn0 PASS
+column.wall_mass_and_work_bn01 PASS
+column.exact_landing PASS
+column.ramp_wall_position_180s PASS
+column.halving_retry PASS
+column.config_refusals PASS
+column.characteristic_projection PASS
+# Stage-flux correction (DECISIONS.md item 17): interface contract, the
+# built-in shock-layer correction and its negative controls.
+correction.registry PASS
+correction.relative_flux_identity PASS
+correction.fast_eigenvector PASS
+correction.frame_map PASS
+correction.projected_layer_on_line PASS
+correction.refuses_non_shock_layers PASS
+correction.weight_continuity PASS
+correction.end_faces_untouched PASS
+correction.inactive_uniform PASS
+correction.inactive_contact PASS
+correction.inactive_smooth_compression PASS
+correction.inactive_formed_shock PASS
+correction.galilean_column PASS
+correction.mirror_symmetry PASS
+correction.conservation_closure PASS
+correction.wall_mass_and_work PASS
+correction.startup_emission_control PASS
+correction.startup_emission PASS

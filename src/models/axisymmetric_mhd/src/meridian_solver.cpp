@@ -1,0 +1,3014 @@
+// src/meridian_solver.cpp -- unsplit finite-volume ideal-MHD update on the
+// meridian mesh with upwind constrained transport.  The method, the stored
+// unknowns, the boundary kinds and the recorded deviations from the
+// proposal's wording are described in include/amps_mhd/meridian_solver.hpp.
+//
+// Layout of this file
+//   1. padded work arrays and index helpers
+//   2. Impl: ghost geometry, potential moments, recovery, ghost fill, slopes
+//   3. Impl::Evaluate: the spatial operator (raw fluxes, then the effective
+//      fluxes of the quiet-reference mode, then cell rates and ledger rates)
+//   4. initial data and the quiet reference
+//   5. time stepping (plan, attempt, commit; lockstep), ledgers and accessors
+//
+// Local frames handed to the face solver (right-handed, (n, t1, t2)):
+//   radial face   (r, theta, phi)
+//   conical face  (theta, phi, r)
+// so that, with FaceFlux::induction_t1/t2 the fluxes of B_t1/B_t2 across the
+// face (A4: F_r(B_theta) = -E_phi, F_theta(B_r) = +E_phi, F_r(B_phi) =
+// E_theta, F_theta(B_phi) = -E_r):
+//   radial face:   induction_t2 = flux of B_phi across r
+//   conical face:  induction_t1 = flux of B_phi across theta
+// The poloidal induction fluxes of the faces are not used: the poloidal field
+// changes only through the shared edge voltage.
+//
+// Raw, quiet and effective quantities (stage B; design A, N11)
+// ------------------------------------------------------------
+// "Raw" is the flux, voltage or source of the live state alone.  "Quiet" is
+// the same quantity of the problem's quiet state, evaluated once at creation
+// (and once more with the two-wave face flux, for faces on which the live
+// solve falls back).  "Effective" is what the update applies:
+//   without a quiet reference:  effective = raw (the energy flux of a face
+//       plus the face potential times its mass flux when gravity is on);
+//   with a quiet reference:     effective = raw - quiet (+ the problem's
+//       reference mass flux for mass), the energy flux again with the face
+//       potential times (raw - quiet) mass flux.
+// A tag flux is the donor fraction, chosen by the sign of the effective mass
+// flux, times that flux.  The effective ledger books effective quantities;
+// the raw ledger books raw ones and the cell-summed difference.
+#include "amps_mhd/meridian_solver.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <utility>
+
+#include "amps_mhd/meridian_audit.hpp"
+
+namespace AMPS::MHD {
+
+const char* MeridianBoundaryName(MeridianBoundary b) {
+  switch (b) {
+    case MeridianBoundary::axis: return "axis";
+    case MeridianBoundary::exterior: return "exterior";
+    case MeridianBoundary::copy: return "copy";
+    case MeridianBoundary::periodic: return "periodic";
+    case MeridianBoundary::inflow: return "inflow";
+    case MeridianBoundary::outflow: return "outflow";
+    case MeridianBoundary::reflect: return "reflect";
+  }
+  return "unknown";
+}
+
+const char* MeridianTransportName(MeridianTransport t) {
+  switch (t) {
+    case MeridianTransport::full: return "full";
+    case MeridianTransport::columns: return "columns";
+  }
+  return "unknown";
+}
+
+const char* MeridianShockSwitchName(MeridianShockSwitch s) {
+  switch (s) {
+    case MeridianShockSwitch::none: return "none";
+    case MeridianShockSwitch::pressure_jump_1: return "pressure-jump-1";
+  }
+  return "unknown";
+}
+
+// Default inflow state: the point state at the centroid of the face.
+Result<MeridianState> MeridianProblem::InflowState(const MeridianBoundaryFace& face) const {
+  MeridianPoint at;
+  at.time_s = face.time_s;
+  at.x1 = face.x1;
+  at.x2 = face.x2_centroid;
+  at.R_m = face.x1 * std::sin(face.x2_centroid);
+  at.z_m = face.x1 * std::cos(face.x2_centroid);
+  return face.quiet ? QuietState(at) : State(at);
+}
+
+namespace {
+
+constexpr int G = 2;  // ghost layers (A2)
+
+// Primitive variables of a cell, in the order used by every work array.
+enum Var : int {
+  kRho = 0,  // kg m^-3
+  kVr = 1,   // m s^-1
+  kVt = 2,   // m s^-1
+  kOm = 3,   // v_phi / R, s^-1 (m s^-1 on the slab, where R = 1)
+  kP = 4,    // Pa
+  kBr = 5,   // T
+  kBt = 6,   // T
+  kBe = 7,   // B_phi / R, T m^-1 (T on the slab)
+  kFirstTag = 8
+};
+
+// The boundary audit reads the padded work arrays in this order.
+static_assert(kRho == MeridianPrimitiveIndex::rho && kVr == MeridianPrimitiveIndex::v_r && kVt == MeridianPrimitiveIndex::v_theta &&
+                  kOm == MeridianPrimitiveIndex::omega && kP == MeridianPrimitiveIndex::p && kBr == MeridianPrimitiveIndex::B_r &&
+                  kBt == MeridianPrimitiveIndex::B_theta && kBe == MeridianPrimitiveIndex::beta &&
+                  kFirstTag == MeridianPrimitiveIndex::first_tag,
+              "the audit's primitive order must be the solver's");
+
+// Ledger quantities.
+enum Quantity : int { qMass = 0, qPr = 1, qPt = 2, qLz = 3, qE = 4, qFphi = 5, qFirstTag = 6 };
+constexpr int kQuantities = qFirstTag + kMeridianMaxTags;
+static_assert(kQuantities == kMeridianLedgerQuantities, "the restart record and the ledger must agree");
+
+// Boundary sides, in the order of MeridianBoundaryTotals.
+enum Side : int { sInner = 0, sOuter = 1, sLower = 2, sUpper = 3 };
+
+// Gauss-Legendre rules on [0, 1].  The three-point rule is the stage A rule
+// and is kept digit for digit; the five-point rule serves the stage B packs,
+// whose cell integrals are compared with closed forms at 1e-12.
+const double kGauss3X[3] = {0.5 - 0.5 * 0.7745966692414834, 0.5, 0.5 + 0.5 * 0.7745966692414834};
+const double kGauss3W[3] = {5.0 / 18.0, 8.0 / 18.0, 5.0 / 18.0};
+const double kGauss5X[5] = {0.5 - 0.5 * 0.9061798459386640, 0.5 - 0.5 * 0.5384693101056831, 0.5,
+                            0.5 + 0.5 * 0.5384693101056831, 0.5 + 0.5 * 0.9061798459386640};
+const double kGauss5W[5] = {0.5 * 0.2369268850561891, 0.5 * 0.4786286704993665, 0.5 * 0.5688888888888889,
+                            0.5 * 0.4786286704993665, 0.5 * 0.2369268850561891};
+
+Error Fail(Code code, const char* op, const std::string& detail, std::int64_t index = -1) {
+  return MakeError(code, std::string("MeridianSolver::") + op, detail, index);
+}
+
+// Limited slope of q about x0 (monotonized central, header comment): zero at
+// an extremum; otherwise the smallest in magnitude of the central secant and
+// the two one-sided differences scaled so that the face values at xfm and xfp
+// stay between the neighbouring means (factor 2 on a uniform mesh).
+inline double LimitedSlope(double qm, double q0, double qp, double xm, double x0, double xp, double xfm, double xfp) {
+  const double dl = (q0 - qm) / (x0 - xm), dr = (qp - q0) / (xp - x0);
+  if (!(dl * dr > 0.0)) return 0.0;
+  const double dc = (qp - qm) / (xp - xm);
+  const double a = dl * ((x0 - xm) / (x0 - xfm)), b = dr * ((xp - x0) / (xfp - x0));
+  double s = std::fabs(a) < std::fabs(b) ? a : b;
+  if (std::fabs(dc) < std::fabs(s)) s = dc;
+  return s;
+}
+
+// Fast magnetosonic speed [m/s] along a direction in which the field
+// component is bn [T], for a state of density rho, pressure p and field
+// magnitude squared b2 [T^2]:
+//   c_f^2 = ( a^2 + b^2 + sqrt((a^2 + b^2)^2 - 4 a^2 b_n^2) ) / 2,
+// a^2 = gamma p / rho, b^2 = B^2/(mu0 rho), b_n^2 = B_n^2/(mu0 rho).
+inline double NormalFastSpeed(double rho, double p, double bn, double b2, double gamma, double mu0) {
+  const double a2 = gamma * p / rho, bb = b2 / (mu0 * rho), bn2 = bn * bn / (mu0 * rho);
+  const double disc = std::max(0.0, (a2 + bb) * (a2 + bb) - 4.0 * a2 * bn2);
+  return std::sqrt(0.5 * (a2 + bb + std::sqrt(disc)));
+}
+
+// Rates of change and the by-products of one operator evaluation.
+struct Rates {
+  // Applied rates (what the update uses).
+  std::vector<double> dmass, dpr, dpt, dlz, de, dfphi;        // per cell
+  std::array<std::vector<double>, kMeridianMaxTags> dtag;     // per cell
+  std::vector<double> emf;                                    // per edge, V (applied)
+  std::vector<double> dfr, dft;                               // per face, Wb/s
+  // Rates of the unsubtracted operator, kept apart only with a quiet
+  // reference (otherwise the applied arrays are the raw ones).
+  std::vector<double> raw_dmass, raw_dpr, raw_dpt, raw_dlz, raw_de, raw_dfphi, raw_emf;
+  // Ledger rates of the effective ledger: inflow through the non-axis
+  // boundaries and the applied sources; and each with every operand taken by
+  // absolute value before it is summed (each boundary face, each cell
+  // source): the scale of the ledger line (DECISIONS.md item 25).
+  std::array<double, kQuantities> boundary{}, source{};
+  std::array<double, kQuantities> boundary_abs{}, source_abs{};
+  // Raw ledger: boundary and source of the live state alone, and the
+  // correction, the sum over the cells of (applied rate - raw rate).
+  std::array<double, kQuantities> raw_boundary{}, raw_source{}, correction{};
+  std::array<double, kQuantities> raw_boundary_abs{}, raw_source_abs{}, correction_abs{};
+  // Per side (Side), effective and raw.
+  std::array<std::array<double, kQuantities>, 4> side_eff{}, side_raw{};
+  // Fixed sector (effective).
+  std::array<double, kQuantities> sector_boundary{}, sector_source{};
+  std::array<double, kQuantities> sector_boundary_abs{}, sector_source_abs{};
+  // Step record (MeridianStepFluxes), as rates; filled when requested.
+  std::vector<double> rec_mass_r, rec_mass_t, rec_ref_r, rec_ref_t, rec_e_r, rec_e_t;
+  // Audit taps: the transfer rate into the domain that the cell update
+  // consumed, per side, quantity and position along the side; filled when
+  // the boundary audit is on.
+  std::array<std::array<std::vector<double>, kQuantities>, 4> applied;
+  double dt_unit = 0.0;                                       // min over cells of 2V / sum(A alpha), s
+  double dt_cfl = 0.0;                                        // cfl * dt_unit
+  std::uint64_t face_solves = 0, fallbacks = 0, degenerate = 0, hll_edges = 0, slope_reductions = 0;
+  // Shock-front switch: cells the sensor marked and faces switched to the
+  // two-wave flux in this evaluation (zero without the switch).
+  std::uint64_t shock_cells = 0, shock_faces = 0;
+  double min_rho = 0.0, min_p = 0.0, min_frac = 1.0;
+};
+
+// What a stored evaluation of the quiet state keeps (design A, N11): the
+// face-integrated fluxes with the configured face solver and with the
+// two-wave flux, the toroidal induction fluxes, the edge voltages in the
+// default and in the two-wave composition, and the cell sources.
+struct QuietOperator {
+  std::vector<double> IR[5], IT[5];        // default stencil
+  std::vector<double> IRh[5], ITh[5];      // two-wave flux at every face
+  std::vector<double> FbR, FbT, FbRh, FbTh;
+  std::vector<double> emf, emf_h;          // per edge, V
+  std::vector<double> src_r, src_t;        // geometric sources per cell (N)
+  std::vector<double> raw_dmass;           // unsubtracted mass rate per cell (fault control only)
+  // Quiet primitives and slopes (padded), kept for the boundary audit.
+  std::vector<double> W, Sr, St;
+};
+
+}  // namespace
+
+struct MeridianSolver::Impl {
+  Impl(MeridianMesh m, std::shared_ptr<const MeridianProblem> p, MeridianOptions o)
+      : mesh(std::move(m)), problem(std::move(p)), opt(std::move(o)) {}
+
+  MeridianMesh mesh;
+  std::shared_ptr<const MeridianProblem> problem;
+  MeridianOptions opt;
+  MeridianSolution sol;
+  MeridianSolution quiet;  // the quiet state (cell integrals and fluxes)
+  MeridianCounters counters;
+  double start_s = 0.0;  // start time of the run (kept for the restart identity)
+  int nr = 0, nt = 0, nv = 0, ntag = 0;
+  bool columns = false;   // MeridianTransport::columns
+  bool gravity = false;   // gm_m3_s2 > 0
+
+  // Padded coordinates: faces rf[i_f + G], i_f = -G .. nr + G; cell centroids
+  // rc[i + G] and conical-face centroids rcf[i + G], i = -G .. nr + G - 1;
+  // the same for theta (the centroid of a radial face in theta is the cell's).
+  std::vector<double> rf, rc, rcf, tf, tc;
+
+  // Potential moments (zero without gravity).  ONE set of numbers serves the
+  // initial data, the recovery, the face flux and the restart identity:
+  //   phi_cell[i]   exact volume mean of -GM/r over a cell of radial index i,
+  //                 -GM (3/2)(a + b)/(a^2 + a b + b^2)            [J/kg]
+  //   phi_rface[i]  exact area mean over the radial face i, -GM/r_i
+  //   phi_cface[i]  exact area mean over a conical face of radial index i
+  //                 (weight r dr), -2 GM/(a + b)
+  //   grav_cell[i]  volume mean of GM/r^2, 3 GM/(a^2 + a b + b^2)  [m/s^2]
+  std::vector<double> phi_cell, phi_rface, phi_cface, grav_cell;
+
+  // Problem data fixed at creation: the reference mass flux of every face
+  // [kg/s] (zero if the problem has none) and the heating of every cell [W].
+  std::vector<double> FrefR, FrefT;
+  bool has_fref = false;
+  std::vector<double> heatW;
+  double heat_total_W = 0.0, heat_abs_W = 0.0;
+
+  // Work arrays of one evaluation.
+  std::vector<double> W, Sr, St;                       // padded cells x nv
+  std::vector<double> IR[5], IT[5];                    // RAW face-integrated fluxes: mass, pr, pt, lz, e
+  std::vector<double> IRe[5], ITe[5];                  // EFFECTIVE fluxes (see the file comment)
+  std::array<std::vector<double>, kMeridianMaxTags> IRtag, ITtag;   // tag fluxes (effective)
+  std::array<std::vector<double>, kMeridianMaxTags> tagRm, tagRp, tagTm, tagTp;  // donor fractions per face side
+  std::vector<double> FbR, FbT;                        // raw flux of B_phi across the face, T m/s
+  std::vector<double> FbRe, FbTe;                      // effective
+  std::vector<double> alphaR, alphaT;                  // bounding signal speed per face
+  // Face data for the edge voltage; radial faces padded in theta, conical
+  // faces padded in r: transverse upwind velocity, face-normal field, the
+  // solver's coefficients, the two-wave coefficients, fallback flag.
+  // (uR_vh, uT_vh: the same transverse velocity formed with the two-wave
+  // weights, for edges that are rebuilt as a two-wave stencil.)
+  std::vector<double> uR_v, uR_vh, uR_b, uR_am, uR_ap, uR_dm, uR_dp, uR_hm, uR_hp, uR_hd;
+  std::vector<double> uT_v, uT_vh, uT_b, uT_am, uT_ap, uT_dm, uT_dp, uT_hm, uT_hp, uT_hd;
+  std::vector<unsigned char> uR_fb, uT_fb;
+  std::vector<unsigned char> edge_hll;                 // per edge: rebuilt as a two-wave stencil in this evaluation
+  // Shock-front switch (MeridianOptions::shock_switch), of the evaluation in
+  // progress: per cell, 1 where the sensor (or the test list) marks the cell;
+  // per radial and per conical face, 1 where the face took the two-wave flux
+  // because of a marked cell.  All zero without the switch and in a quiet
+  // pass.  Nothing of this is kept between evaluations.
+  std::vector<std::uint8_t> shock_cell, swR, swT;
+  // What the face solver reported per face (diagnostics; SampleOperator).
+  std::vector<std::uint8_t> repR_branch, repR_reason, repR_deg, repT_branch, repT_reason, repT_deg;
+  SolverOptions two_wave;                              // the registered two-wave face solver ("hll")
+
+  Rates k0, k1;
+  bool has_quiet = false;   // equilibrium-preserving mode
+  QuietOperator kq;
+  std::array<double, kQuantities> initial_total{};
+  std::array<double, kQuantities> initial_gross{};  // sum over the cells of |initial integral|
+  std::array<double, kQuantities> quiet_total{};
+  std::array<double, kQuantities> sector_initial_total{}, sector_initial_gross{};
+  // Effective ledger (acc_eq is never added to: its line must stay zero).
+  std::array<CompensatedSum, kQuantities> acc_boundary, acc_source, acc_eq;
+  // Raw ledger.
+  std::array<CompensatedSum, kQuantities> acc_raw_boundary, acc_raw_source, acc_corr;
+  // Sector ledger, per-side totals, heating integral.
+  std::array<CompensatedSum, kQuantities> acc_sec_boundary, acc_sec_source;
+  std::array<std::array<CompensatedSum, kQuantities>, 4> acc_side_eff, acc_side_raw;
+  CompensatedSum acc_heating;
+  // Drift of the flux imbalance by the normalization of proposal section 11
+  // (MeridianCounters::max_flux_drift; DECISIONS.md item 26).
+  std::vector<double> edge_abs_Wb;     // per edge: sum over accepted steps of 0.5 dt (|V0| + |V1|) [Wb]
+  std::vector<double> cell_sum0_Wb;    // per cell: signed flux sum of the start state [Wb]
+  std::vector<double> cell_scale0_Wb;  // per cell: sum of |face flux| of the start state [Wb]
+  double MeasureFluxDrift() const;
+  MeridianSolution stageY, stageZ;
+  // Candidate of the attempt in progress (between Attempt and Commit).
+  Rates check;                 // only the minima are used
+  MeridianStepFluxes last_step;
+  bool last_step_valid = false;
+  MeridianBoundaryAudit audit;
+
+  // ---- index helpers ---------------------------------------------------------
+  std::size_t pc(int i, int j) const { return (static_cast<std::size_t>(i + G) * (nt + 2 * G) + (j + G)) * nv; }
+  std::size_t ru(int i_face, int j) const { return static_cast<std::size_t>(i_face) * (nt + 2 * G) + (j + G); }
+  std::size_t cu(int i, int j_face) const { return static_cast<std::size_t>(i + G) * (nt + 1) + j_face; }
+  bool sph() const { return mesh.spherical(); }
+  bool axis_face(int j_face) const { return mesh.axis_face(j_face); }
+  // A conical face that is a mirror wall (kind `reflect`).
+  bool wall_face(int j_face) const {
+    return (j_face == 0 && opt.lower == MeridianBoundary::reflect) || (j_face == nt && opt.upper == MeridianBoundary::reflect);
+  }
+
+  MeridianPoint Point(double t, double x1, double x2) const {
+    MeridianPoint p;
+    p.time_s = t;
+    p.x1 = x1;
+    p.x2 = x2;
+    if (sph()) {
+      p.R_m = x1 * std::sin(x2);
+      p.z_m = x1 * std::cos(x2);
+    } else {
+      p.R_m = 1.0;
+      p.z_m = 0.0;
+    }
+    return p;
+  }
+  // Corner ring (i_f, j_f) of the physical mesh, with the exact sine and
+  // cosine of the face so that R is exactly zero on the axis.
+  MeridianPoint Corner(double t, int i_face, int j_face) const {
+    MeridianPoint p;
+    p.time_s = t;
+    p.x1 = mesh.r_face_m()[i_face];
+    p.x2 = mesh.theta_face_rad()[j_face];
+    if (sph()) {
+      p.R_m = p.x1 * mesh.sin_face(j_face);
+      p.z_m = p.x1 * mesh.cos_face(j_face);
+    } else {
+      p.R_m = 1.0;
+      p.z_m = 0.0;
+    }
+    return p;
+  }
+  // The face (i_face = 0 or nr, j) of a radial boundary, for InflowState.
+  MeridianBoundaryFace BoundaryFace(double t, bool inner, int j, bool quiet_data) const {
+    MeridianBoundaryFace f;
+    f.time_s = t;
+    f.inner = inner;
+    f.x1 = mesh.r_face_m()[inner ? 0 : nr];
+    f.x2_lo = mesh.theta_face_rad()[j];
+    f.x2_hi = mesh.theta_face_rad()[j + 1];
+    f.x2_centroid = tc[j + G];
+    f.quiet = quiet_data;
+    return f;
+  }
+  // Point state of the live or of the quiet data.
+  Result<MeridianState> ProblemState(const MeridianPoint& at, bool quiet_data) const {
+    return quiet_data ? problem->QuietState(at) : problem->State(at);
+  }
+
+  Status Setup();
+  Status Initialize(double start_s);
+  void Allocate(Rates* k) const;
+  // Cell integrals and magnetic fluxes of the initial (quiet_data = false) or
+  // of the quiet state.
+  Status BuildState(bool quiet_data, MeridianSolution* out) const;
+  Status Recover(const MeridianSolution& U, Rates* k);
+  Status FillGhostCells(double t, bool quiet_data);
+  void Slopes(Rates* k);
+  void MarkShockCells(Rates* k);
+  // The spatial operator.  `quiet_pass` evaluates the quiet state with the
+  // quiet boundary data and stores the result in `kq` instead of forming
+  // effective quantities.
+  Status Evaluate(const MeridianSolution& U, double t, Rates* k, bool quiet_pass = false);
+  void Combine(const MeridianSolution& a, double dt, const Rates& k, MeridianSolution* out) const;
+  // One step in three parts, so that several solver objects can be advanced
+  // in lockstep (v3 §2).  Plan evaluates the first stage on the accepted
+  // state and returns the CFL bound.  Attempt tries exactly `dt`: it returns
+  // Ok with *rejected = false when a complete candidate is ready, Ok with
+  // *rejected = true (and the reason in *why) when the attempt must be
+  // retried with a smaller step, and an error for a failure that no retry
+  // cures.  Commit makes the candidate the accepted state and books the
+  // ledgers; NoteRejection records a discarded attempt.
+  Status Plan(double* dt_cfl);
+  Status Attempt(double dt, int attempt, bool* rejected, Error* why);
+  void Commit(double dt, double time_after);
+  void NoteRejection(const Error& why);
+  // One step of at most dt_max.  If the step is limited by dt_max and
+  // `land_s` is finite, the accepted time is set to `land_s` exactly (declared
+  // output and stop times are landed on without rounding drift, A4).
+  Status StepOnce(double dt_max, double land_s);
+  // Fault control stale_cell_field (tests only): the fluxes of the start state.
+  MeridianFluxes stale_fluxes;
+  bool stale_ready = false;
+  std::array<double, kQuantities> Totals(const MeridianSolution& U, int j_end) const;
+  // The same sums with every cell taken by absolute value: the inventory
+  // part of the ledger scale.
+  std::array<double, kQuantities> GrossTotals(const MeridianSolution& U, int j_end) const;
+  MeridianLedger MakeLedger(const std::array<double, kQuantities>& initial, const std::array<double, kQuantities>& initial_abs,
+                            const std::array<CompensatedSum, kQuantities>& boundary,
+                            const std::array<CompensatedSum, kQuantities>& source,
+                            const std::array<CompensatedSum, kQuantities>* extra, int j_end) const;
+  // Discrete kinetic and magnetic energy [J] of a cell and its field values.
+  void CellField(const MeridianFluxes& f, int i, int j, double* br, double* bt, double* be) const {
+    *br = mesh.cell_Br_T(i, j, f.flux_r[mesh.radial_face(i, j)], f.flux_r[mesh.radial_face(i + 1, j)]);
+    *bt = mesh.cell_Btheta_T(i, j, f.flux_theta[mesh.conical_face(i, j)], f.flux_theta[mesh.conical_face(i, j + 1)]);
+    *be = f.flux_phi[mesh.cell(i, j)] / mesh.lever_section_m3(i, j);
+  }
+  // The view of one stage handed to the boundary audit.
+  MeridianAuditStage AuditView(const MeridianSolution& U, double t, const Rates& k) const;
+};
+
+// ---------------------------------------------------------------------------
+// 2. Ghost geometry, potential moments, recovery, ghost cells, slopes
+// ---------------------------------------------------------------------------
+Status MeridianSolver::Impl::Setup() {
+  nr = mesh.nr();
+  nt = mesh.ntheta();
+  ntag = opt.tags;
+  nv = kFirstTag + ntag;
+  columns = opt.transport == MeridianTransport::columns;
+  gravity = opt.gm_m3_s2 > 0.0;
+  has_quiet = opt.subtract_equilibrium;
+  const char* op = "Create";
+  if (nr < 2 || nt < 2) return Fail(Code::invalid_input, op, "at least two cells are needed in each direction");
+  if (!problem) return Fail(Code::invalid_input, op, "no problem supplied");
+  if (!opt.face.solver) return Fail(Code::invalid_input, op, "no face solver selected");
+  if (opt.order != 1 && opt.order != 2) return Fail(Code::invalid_input, op, "order must be 1 or 2");
+  if (!(opt.cfl > 0.0 && opt.cfl <= 1.0)) return Fail(Code::invalid_input, op, "cfl must lie in (0, 1]");
+  if (opt.max_halvings < 0 || opt.max_halvings > 30) return Fail(Code::invalid_input, op, "max_halvings must lie in 0..30");
+  if (ntag < 0 || ntag > kMeridianMaxTags) return Fail(Code::invalid_input, op, "number of tags out of range");
+  if (!(std::isfinite(opt.face.gamma) && opt.face.gamma > 1.0) || !(std::isfinite(opt.face.mu0) && opt.face.mu0 > 0.0))
+    return Fail(Code::invalid_input, op, "gamma must be finite and exceed 1; mu0 finite and positive");
+  if (!std::isfinite(opt.gm_m3_s2) || opt.gm_m3_s2 < 0.0) return Fail(Code::invalid_input, op, "GM must be finite and not negative");
+  if (gravity && !sph()) return Fail(Code::unsupported, op, "point-mass gravity exists on the spherical mesh only");
+  if (opt.quadrature_points != 3 && opt.quadrature_points != 5)
+    return Fail(Code::invalid_input, op, "quadrature_points must be 3 or 5");
+  if (opt.sector_cells < 0 || opt.sector_cells > nt) return Fail(Code::invalid_input, op, "sector_cells must lie in 0..ntheta");
+  if (opt.force_two_wave_radial_face < -1 || opt.force_two_wave_radial_face >= static_cast<std::int64_t>(mesh.radial_faces()))
+    return Fail(Code::invalid_input, op, "force_two_wave_radial_face is not a radial face of the mesh");
+  // Shock-front switch (header, MeridianOptions::shock_switch).
+  if (opt.shock_switch == MeridianShockSwitch::none) {
+    // A NaN threshold is "other than zero" as well.
+    if (!(opt.shock_switch_threshold == 0.0))
+      return Fail(Code::invalid_input, op, "shock_switch_threshold is stated but shock_switch is none");
+    if (opt.shock_switch_test_cells)
+      return Fail(Code::invalid_input, op, "a test list of shock cells needs shock_switch = pressure_jump_1");
+  } else if (opt.shock_switch == MeridianShockSwitch::pressure_jump_1) {
+    if (!(std::isfinite(opt.shock_switch_threshold) && opt.shock_switch_threshold > 0.0))
+      return Fail(Code::invalid_input, op, "shock_switch_threshold must be finite and positive");
+    if (opt.face.solver->Name() == "hll")
+      return Fail(Code::invalid_input, op,
+                  "the shock-front switch replaces the face solver by the two-wave solver 'hll' at marked cells; with the "
+                  "face solver 'hll' there is nothing to switch to");
+    const auto not_rebuilt = [](MeridianBoundary b) {
+      return b == MeridianBoundary::exterior || b == MeridianBoundary::copy || b == MeridianBoundary::periodic;
+    };
+    if (opt.audit_boundary && (not_rebuilt(opt.inner) || not_rebuilt(opt.outer) || not_rebuilt(opt.lower) || not_rebuilt(opt.upper)))
+      return Fail(Code::unsupported, op,
+                  "the boundary audit does not rebuild a boundary face that the shock-front switch may change (boundary "
+                  "kinds exterior, copy and periodic)");
+    if (opt.shock_switch_test_cells)
+      for (std::size_t c : *opt.shock_switch_test_cells)
+        if (c >= mesh.cells())
+          return Fail(Code::invalid_input, op, "the test list of shock cells names an index that is not a cell of the mesh",
+                      static_cast<std::int64_t>(c));
+  } else {
+    return Fail(Code::invalid_input, op, "unknown shock_switch");
+  }
+  // Boundary kinds must fit the mesh.
+  const auto radial_kind = [](MeridianBoundary b) { return b != MeridianBoundary::axis && b != MeridianBoundary::reflect; };
+  const auto angular_kind = [](MeridianBoundary b) { return b != MeridianBoundary::inflow && b != MeridianBoundary::outflow; };
+  if (opt.inner == MeridianBoundary::axis || opt.outer == MeridianBoundary::axis)
+    return Fail(Code::invalid_input, op, "a radial boundary cannot be an axis");
+  if (!radial_kind(opt.inner) || !radial_kind(opt.outer))
+    return Fail(Code::invalid_input, op, "a radial boundary cannot be a mirror wall (kind reflect)");
+  if (!angular_kind(opt.lower) || !angular_kind(opt.upper))
+    return Fail(Code::invalid_input, op, "the kinds inflow and outflow exist on radial boundaries only");
+  const bool lower_on_axis = axis_face(0), upper_on_axis = axis_face(nt);
+  if ((opt.lower == MeridianBoundary::axis) != lower_on_axis || (opt.upper == MeridianBoundary::axis) != upper_on_axis)
+    return Fail(Code::invalid_input, op,
+                "an angular boundary is of kind axis exactly when its face lies on the polar axis");
+  const bool rper = opt.inner == MeridianBoundary::periodic || opt.outer == MeridianBoundary::periodic;
+  const bool tper = opt.lower == MeridianBoundary::periodic || opt.upper == MeridianBoundary::periodic;
+  if ((rper || tper) && sph()) return Fail(Code::invalid_input, op, "periodic boundaries exist on the slab only");
+  if (rper && opt.inner != opt.outer) return Fail(Code::invalid_input, op, "periodic boundaries come in pairs");
+  if (tper && opt.lower != opt.upper) return Fail(Code::invalid_input, op, "periodic boundaries come in pairs");
+  // Design A, N11: "A problem that supplies no F_ref cannot run tags with
+  // subtraction: the run is refused."
+  has_fref = problem->HasReferenceMassFlux();
+  if (has_quiet && ntag > 0 && !has_fref)
+    return Fail(Code::unsupported, op,
+                "tags in the equilibrium-preserving mode need the problem's reference mass flux, and this problem has none");
+  {
+    auto hll = FindFaceSolver("hll");
+    if (!hll.ok()) return Fail(Code::invalid_input, op, "the two-wave face solver 'hll' is not registered");
+    two_wave = opt.face;
+    two_wave.solver = hll.value();
+  }
+
+  // ---- padded radial coordinates ---------------------------------------------
+  const std::vector<double>& r = mesh.r_face_m();
+  rf.assign(nr + 1 + 2 * G, 0.0);
+  for (int i = 0; i <= nr; ++i) rf[i + G] = r[i];
+  for (int k = 1; k <= G; ++k) {
+    if (rper) {
+      rf[G - k] = r[0] - (r[nr] - r[nr - k]);
+      rf[nr + G + k] = r[nr] + (r[k] - r[0]);
+    } else if (sph()) {
+      // Geometric mirror: always positive, and it continues a logarithmic mesh.
+      rf[G - k] = r[0] * (r[0] / r[k]);
+      rf[nr + G + k] = r[nr] * (r[nr] / r[nr - k]);
+    } else {
+      rf[G - k] = 2.0 * r[0] - r[k];
+      rf[nr + G + k] = 2.0 * r[nr] - r[nr - k];
+    }
+  }
+  rc.assign(nr + 2 * G, 0.0);
+  rcf.assign(nr + 2 * G, 0.0);
+  for (int i = -G; i < nr + G; ++i) {
+    if (i >= 0 && i < nr) {
+      rc[i + G] = mesh.centroid_r_m(i);
+      rcf[i + G] = mesh.conical_face_centroid_r_m(i);
+      continue;
+    }
+    const double a = rf[i + G], b = rf[i + G + 1];
+    if (sph()) {
+      const double p2 = b + a, p3 = b * b + b * a + a * a, p4 = (b + a) * (b * b + a * a);
+      rc[i + G] = 0.75 * p4 / p3;           // volume centroid <r>
+      rcf[i + G] = 2.0 * p3 / (3.0 * p2);   // area centroid of the conical face
+    } else {
+      rc[i + G] = rcf[i + G] = 0.5 * (a + b);
+    }
+  }
+  // ---- padded angular coordinates --------------------------------------------
+  const std::vector<double>& th = mesh.theta_face_rad();
+  const double tlen = th[nt] - th[0];
+  tf.assign(nt + 1 + 2 * G, 0.0);
+  tc.assign(nt + 2 * G, 0.0);
+  for (int j = 0; j <= nt; ++j) tf[j + G] = th[j];
+  for (int j = 0; j < nt; ++j) tc[j + G] = mesh.centroid_theta_rad(j);
+  for (int k = 1; k <= G; ++k) {
+    if (tper) {
+      tf[G - k] = th[0] - (th[nt] - th[nt - k]);
+      tf[nt + G + k] = th[nt] + (th[k] - th[0]);
+      tc[G - k] = tc[nt + G - k] - tlen;
+      tc[nt + G + k - 1] = tc[G + k - 1] + tlen;
+    } else {
+      // Mirror image about the boundary face (the reflection through the
+      // axis for an axis boundary, through the wall for a mirror wall).
+      tf[G - k] = 2.0 * th[0] - th[k];
+      tf[nt + G + k] = 2.0 * th[nt] - th[nt - k];
+      tc[G - k] = 2.0 * th[0] - tc[G + k - 1];
+      tc[nt + G + k - 1] = 2.0 * th[nt] - tc[nt + G - k];
+    }
+  }
+
+  // ---- potential moments (A2 items 3 and 5; design A, N11) ---------------------
+  // With a and b the radial faces of a cell:
+  //   volume mean of 1/r    = int r dr / int r^2 dr = (3/2)(a + b)/(a^2 + a b + b^2)
+  //   area mean on r = a    = 1/a
+  //   conical-face mean     = int dr / int r dr     = 2/(a + b)      (area element r dr)
+  //   volume mean of 1/r^2  = int dr / int r^2 dr   = 3/(a^2 + a b + b^2)
+  // These closed forms have no cancellation.  The same arrays are read by the
+  // initial data, the recovery and the face fluxes.
+  phi_cell.assign(nr, 0.0);
+  phi_rface.assign(nr + 1, 0.0);
+  phi_cface.assign(nr, 0.0);
+  grav_cell.assign(nr, 0.0);
+  if (gravity) {
+    const double gm = opt.gm_m3_s2;
+    for (int i = 0; i <= nr; ++i) phi_rface[i] = -gm / r[i];
+    for (int i = 0; i < nr; ++i) {
+      const double a = r[i], b = r[i + 1], p3 = a * a + a * b + b * b;
+      phi_cell[i] = -gm * 1.5 * (a + b) / p3;
+      phi_cface[i] = -2.0 * gm / (a + b);
+      grav_cell[i] = 3.0 * gm / p3;
+    }
+  }
+
+  // ---- reference mass flux and heating (problem data, fixed) ---------------------
+  FrefR.assign(mesh.radial_faces(), 0.0);
+  FrefT.assign(mesh.conical_faces(), 0.0);
+  if (has_fref) {
+    for (int i = 0; i <= nr; ++i)
+      for (int j = 0; j < nt; ++j) {
+        MeridianFaceBox box;
+        box.radial = true;
+        box.x1_lo = box.x1_hi = r[i];
+        box.x2_lo = th[j];
+        box.x2_hi = th[j + 1];
+        const auto v = problem->ReferenceMassFluxKgS(box);
+        if (!v.ok()) return v.error();
+        if (!std::isfinite(v.value())) return Fail(Code::invalid_input, op, "non-finite reference mass flux", static_cast<std::int64_t>(mesh.radial_face(i, j)));
+        FrefR[mesh.radial_face(i, j)] = v.value();
+      }
+    for (int i = 0; i < nr; ++i)
+      for (int j = 0; j <= nt; ++j) {
+        if (axis_face(j) || wall_face(j)) continue;  // no area, or no mass through a wall
+        MeridianFaceBox box;
+        box.radial = false;
+        box.x1_lo = r[i];
+        box.x1_hi = r[i + 1];
+        box.x2_lo = box.x2_hi = th[j];
+        const auto v = problem->ReferenceMassFluxKgS(box);
+        if (!v.ok()) return v.error();
+        if (!std::isfinite(v.value())) return Fail(Code::invalid_input, op, "non-finite reference mass flux", static_cast<std::int64_t>(mesh.conical_face(i, j)));
+        FrefT[mesh.conical_face(i, j)] = v.value();
+      }
+    // Zero discrete divergence, bit for bit: the reference flux must not
+    // change the mass of any cell (design A, N11, "F_ref is a reference face
+    // mass flux with zero discrete divergence in every cell").
+    for (int i = 0; i < nr; ++i)
+      for (int j = 0; j < nt; ++j) {
+        const double d = (FrefR[mesh.radial_face(i, j)] - FrefR[mesh.radial_face(i + 1, j)]) +
+                         (FrefT[mesh.conical_face(i, j)] - FrefT[mesh.conical_face(i, j + 1)]);
+        if (d != 0.0)
+          return Fail(Code::invalid_input, op, "the reference mass flux has a nonzero discrete divergence in a cell",
+                      static_cast<std::int64_t>(mesh.cell(i, j)));
+      }
+    if (columns)
+      for (double x : FrefT)
+        if (x != 0.0) return Fail(Code::invalid_input, op, "column mode admits no reference mass flux across conical faces");
+  }
+  heatW.clear();
+  heat_total_W = heat_abs_W = 0.0;
+  if (opt.heating) {
+    heatW.assign(mesh.cells(), 0.0);
+    CompensatedSum total;
+    for (int i = 0; i < nr; ++i)
+      for (int j = 0; j < nt; ++j) {
+        MeridianCellBox box;
+        box.x1_lo = r[i];
+        box.x1_hi = r[i + 1];
+        box.x2_lo = th[j];
+        box.x2_hi = th[j + 1];
+        const auto v = problem->HeatingW(box);
+        if (!v.ok()) return v.error();
+        if (!std::isfinite(v.value())) return Fail(Code::invalid_input, op, "non-finite heating of a cell", static_cast<std::int64_t>(mesh.cell(i, j)));
+        heatW[mesh.cell(i, j)] = v.value();
+        total.Add(v.value());
+      }
+    heat_total_W = total.Value();
+    heat_abs_W = total.AbsoluteScale();
+  }
+
+  // ---- work arrays -------------------------------------------------------------
+  const std::size_t ncp = static_cast<std::size_t>(nr + 2 * G) * (nt + 2 * G) * nv;
+  W.assign(ncp, 0.0);
+  Sr.assign(ncp, 0.0);
+  St.assign(ncp, 0.0);
+  for (int q = 0; q < 5; ++q) {
+    IR[q].assign(mesh.radial_faces(), 0.0);
+    IT[q].assign(mesh.conical_faces(), 0.0);
+    IRe[q].assign(mesh.radial_faces(), 0.0);
+    ITe[q].assign(mesh.conical_faces(), 0.0);
+  }
+  for (int q = 0; q < ntag; ++q) {
+    IRtag[q].assign(mesh.radial_faces(), 0.0);
+    ITtag[q].assign(mesh.conical_faces(), 0.0);
+    tagRm[q].assign(mesh.radial_faces(), 0.0);
+    tagRp[q].assign(mesh.radial_faces(), 0.0);
+    tagTm[q].assign(mesh.conical_faces(), 0.0);
+    tagTp[q].assign(mesh.conical_faces(), 0.0);
+  }
+  FbR.assign(mesh.radial_faces(), 0.0);
+  FbT.assign(mesh.conical_faces(), 0.0);
+  FbRe.assign(mesh.radial_faces(), 0.0);
+  FbTe.assign(mesh.conical_faces(), 0.0);
+  alphaR.assign(mesh.radial_faces(), 0.0);
+  alphaT.assign(mesh.conical_faces(), 0.0);
+  const std::size_t nru = static_cast<std::size_t>(nr + 1) * (nt + 2 * G), ncu = static_cast<std::size_t>(nr + 2 * G) * (nt + 1);
+  for (std::vector<double>* v : {&uR_v, &uR_vh, &uR_b, &uR_dm, &uR_dp, &uR_hd}) v->assign(nru, 0.0);
+  for (std::vector<double>* v : {&uR_am, &uR_ap, &uR_hm, &uR_hp}) v->assign(nru, 0.5);
+  for (std::vector<double>* v : {&uT_v, &uT_vh, &uT_b, &uT_dm, &uT_dp, &uT_hd}) v->assign(ncu, 0.0);
+  for (std::vector<double>* v : {&uT_am, &uT_ap, &uT_hm, &uT_hp}) v->assign(ncu, 0.5);
+  uR_fb.assign(nru, 0);
+  uT_fb.assign(ncu, 0);
+  edge_hll.assign(mesh.edges(), 0);
+  shock_cell.assign(mesh.cells(), 0);
+  swR.assign(mesh.radial_faces(), 0);
+  swT.assign(mesh.conical_faces(), 0);
+  for (std::vector<std::uint8_t>* v : {&repR_branch, &repR_reason, &repR_deg}) v->assign(mesh.radial_faces(), 0);
+  for (std::vector<std::uint8_t>* v : {&repT_branch, &repT_reason, &repT_deg}) v->assign(mesh.conical_faces(), 0);
+  Allocate(&k0);
+  Allocate(&k1);
+  if (has_quiet) {
+    for (int q = 0; q < 5; ++q) {
+      kq.IR[q].assign(mesh.radial_faces(), 0.0);
+      kq.IT[q].assign(mesh.conical_faces(), 0.0);
+      kq.IRh[q].assign(mesh.radial_faces(), 0.0);
+      kq.ITh[q].assign(mesh.conical_faces(), 0.0);
+    }
+    for (std::vector<double>* v : {&kq.FbR, &kq.FbRh}) v->assign(mesh.radial_faces(), 0.0);
+    for (std::vector<double>* v : {&kq.FbT, &kq.FbTh}) v->assign(mesh.conical_faces(), 0.0);
+    for (std::vector<double>* v : {&kq.emf, &kq.emf_h}) v->assign(mesh.edges(), 0.0);
+    for (std::vector<double>* v : {&kq.src_r, &kq.src_t, &kq.raw_dmass}) v->assign(mesh.cells(), 0.0);
+  }
+  if (opt.record_step_fluxes) {
+    for (std::vector<double>* v : {&last_step.mass_r, &last_step.reference_mass_r, &last_step.fluid_energy_r}) v->assign(mesh.radial_faces(), 0.0);
+    for (std::vector<double>* v : {&last_step.mass_theta, &last_step.reference_mass_theta, &last_step.fluid_energy_theta})
+      v->assign(mesh.conical_faces(), 0.0);
+    last_step.heating_J.assign(mesh.cells(), 0.0);
+  }
+  return Status::Ok();
+}
+
+void MeridianSolver::Impl::Allocate(Rates* k) const {
+  for (std::vector<double>* v : {&k->dmass, &k->dpr, &k->dpt, &k->dlz, &k->de, &k->dfphi}) v->assign(mesh.cells(), 0.0);
+  for (int q = 0; q < ntag; ++q) k->dtag[q].assign(mesh.cells(), 0.0);
+  k->emf.assign(mesh.edges(), 0.0);
+  k->dfr.assign(mesh.radial_faces(), 0.0);
+  k->dft.assign(mesh.conical_faces(), 0.0);
+  if (has_quiet) {
+    for (std::vector<double>* v : {&k->raw_dmass, &k->raw_dpr, &k->raw_dpt, &k->raw_dlz, &k->raw_de, &k->raw_dfphi}) v->assign(mesh.cells(), 0.0);
+    k->raw_emf.assign(mesh.edges(), 0.0);
+  }
+  if (opt.record_step_fluxes) {
+    for (std::vector<double>* v : {&k->rec_mass_r, &k->rec_ref_r, &k->rec_e_r}) v->assign(mesh.radial_faces(), 0.0);
+    for (std::vector<double>* v : {&k->rec_mass_t, &k->rec_ref_t, &k->rec_e_t}) v->assign(mesh.conical_faces(), 0.0);
+  }
+  if (opt.audit_boundary)
+    for (int q = 0; q < kQuantities; ++q) {
+      k->applied[sInner][q].assign(nt, 0.0);
+      k->applied[sOuter][q].assign(nt, 0.0);
+      k->applied[sLower][q].assign(nr, 0.0);
+      k->applied[sUpper][q].assign(nr, 0.0);
+    }
+}
+
+// Cell primitives of the physical cells from the stored integrals (header,
+// step 1).  No floor: a non-positive density or pressure is an error that
+// rejects the stage.  With gravity the stored energy is the combined energy
+// and the fluid energy is  stored - M Phi_cell  (the one potential moment of
+// the cell, the same number the initial data added).
+Status MeridianSolver::Impl::Recover(const MeridianSolution& U, Rates* k) {
+  const double gm1 = opt.face.gamma - 1.0, mu0 = opt.face.mu0;
+  double min_rho = std::numeric_limits<double>::infinity(), min_p = min_rho, min_frac = min_rho;
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j < nt; ++j) {
+      const std::size_t c = mesh.cell(i, j);
+      const double M = U.mass[c], V = mesh.volume_m3(i, j);
+      if (!(M > 0.0) || !std::isfinite(M)) return Fail(Code::nonphysical, "Recover", "non-positive or non-finite cell mass", static_cast<std::int64_t>(c));
+      const double R2 = mesh.mean_lever_arm2_m2(i, j);
+      double br, bt, be;
+      CellField(U.fluxes, i, j, &br, &bt, &be);
+      if (opt.fault == MeridianFault::stale_cell_field && stale_ready) {
+        // Fault control (tests only): a poloidal cell field that is not the
+        // one of the current staggered fluxes.
+        double unused;
+        CellField(stale_fluxes, i, j, &br, &bt, &unused);
+      }
+      const double ke = (U.pr[c] * U.pr[c] + U.ptheta[c] * U.ptheta[c]) / (2.0 * M) + U.lz[c] * U.lz[c] / (2.0 * M * R2);
+      const double me = V * (br * br + bt * bt + be * be * R2) / (2.0 * mu0);
+      // Fluid energy (gas + kinetic + magnetic) of the cell.
+      const double efl = gravity ? U.etot[c] - M * phi_cell[i] : U.etot[c];
+      const double eint = efl - ke - me;
+      const double p = gm1 * eint / V;
+      if (!(p > 0.0) || !std::isfinite(p))
+        return Fail(Code::nonphysical, "Recover", "non-positive thermal pressure from energy recovery", static_cast<std::int64_t>(c));
+      double* w = &W[pc(i, j)];
+      w[kRho] = M / V;
+      w[kVr] = U.pr[c] / M;
+      w[kVt] = U.ptheta[c] / M;
+      w[kOm] = U.lz[c] / (M * R2);
+      w[kP] = p;
+      w[kBr] = br;
+      w[kBt] = bt;
+      w[kBe] = be;
+      for (int q = 0; q < ntag; ++q) {
+        const double f = U.tag_mass[q][c] / M;
+        if (!std::isfinite(f)) return Fail(Code::nonphysical, "Recover", "non-finite tag fraction", static_cast<std::int64_t>(c));
+        w[kFirstTag + q] = f;
+      }
+      min_rho = std::min(min_rho, w[kRho]);
+      min_p = std::min(min_p, p);
+      if (efl > 0.0) min_frac = std::min(min_frac, eint / efl);
+    }
+  if (k) {
+    k->min_rho = min_rho;
+    k->min_p = min_p;
+    k->min_frac = min_frac;
+  }
+  return Status::Ok();
+}
+
+// Two layers of ghost cells.  Radial ghosts first (physical rows), then the
+// angular ghosts of every column including the radial ghost columns, so that
+// the corners follow the angular rule.  `quiet_data` selects the problem's
+// quiet state for the kinds that take their ghost cells from the problem.
+Status MeridianSolver::Impl::FillGhostCells(double t, bool quiet_data) {
+  const auto from_state = [&](int i, int j) -> Status {
+    const MeridianPoint at = Point(t, rc[i + G], tc[j + G]);
+    const auto s = ProblemState(at, quiet_data);
+    if (!s.ok()) return s.error();
+    const MeridianState& q = s.value();
+    if (!(q.rho > 0.0 && q.p > 0.0) || !std::isfinite(q.rho) || !std::isfinite(q.p) || !Finite(q.v) || !Finite(q.B))
+      return Fail(Code::invalid_input, "FillGhostCells", "the exterior state is not admissible");
+    double* w = &W[pc(i, j)];
+    w[kRho] = q.rho;
+    w[kVr] = q.v.x;
+    w[kVt] = q.v.y;
+    w[kOm] = q.v.z / at.R_m;
+    w[kP] = q.p;
+    w[kBr] = q.B.x;
+    w[kBt] = q.B.y;
+    w[kBe] = q.B.z / at.R_m;
+    for (int n = 0; n < ntag; ++n) w[kFirstTag + n] = q.fraction[n];
+    return Status::Ok();
+  };
+  // Copies a cell; `flip_v` and `flip_b` reverse the polar velocity and the
+  // polar field (the odd components of a reflection through the axis or
+  // through a mirror wall).
+  const auto copy_cell = [&](int i, int j, int is, int js, bool flip_v, bool flip_b) {
+    const double* s = &W[pc(is, js)];
+    double* w = &W[pc(i, j)];
+    for (int n = 0; n < nv; ++n) w[n] = s[n];
+    if (flip_v) w[kVt] = -w[kVt];
+    if (flip_b) w[kBt] = -w[kBt];
+  };
+  const auto from_problem = [](MeridianBoundary b) { return b == MeridianBoundary::exterior || b == MeridianBoundary::inflow; };
+  const auto zero_gradient = [](MeridianBoundary b) { return b == MeridianBoundary::copy || b == MeridianBoundary::outflow; };
+  for (int k = 1; k <= G; ++k)
+    for (int j = 0; j < nt; ++j) {
+      // inner
+      if (from_problem(opt.inner)) {
+        const Status st = from_state(-k, j);
+        if (!st.ok()) return st;
+      } else if (zero_gradient(opt.inner)) {
+        copy_cell(-k, j, 0, j, false, false);
+      } else {
+        copy_cell(-k, j, nr - k, j, false, false);  // periodic
+      }
+      // outer
+      if (from_problem(opt.outer)) {
+        const Status st = from_state(nr + k - 1, j);
+        if (!st.ok()) return st;
+      } else if (zero_gradient(opt.outer)) {
+        copy_cell(nr + k - 1, j, nr - 1, j, false, false);
+      } else {
+        copy_cell(nr + k - 1, j, k - 1, j, false, false);
+      }
+    }
+  // Fault control equator_parity (tests only): the mirror wall keeps the sign
+  // of v_theta.
+  const bool wall_flip_v = opt.fault != MeridianFault::equator_parity;
+  for (int k = 1; k <= G; ++k)
+    for (int i = -G; i < nr + G; ++i) {
+      switch (opt.lower) {
+        case MeridianBoundary::axis: copy_cell(i, -k, i, k - 1, true, true); break;
+        case MeridianBoundary::reflect: copy_cell(i, -k, i, k - 1, wall_flip_v, true); break;
+        case MeridianBoundary::copy: copy_cell(i, -k, i, 0, false, false); break;
+        case MeridianBoundary::periodic: copy_cell(i, -k, i, nt - k, false, false); break;
+        case MeridianBoundary::exterior: {
+          const Status st = from_state(i, -k);
+          if (!st.ok()) return st;
+          break;
+        }
+        case MeridianBoundary::inflow:
+        case MeridianBoundary::outflow: break;  // refused by Setup
+      }
+      switch (opt.upper) {
+        case MeridianBoundary::axis: copy_cell(i, nt + k - 1, i, nt - k, true, true); break;
+        case MeridianBoundary::reflect: copy_cell(i, nt + k - 1, i, nt - k, wall_flip_v, true); break;
+        case MeridianBoundary::copy: copy_cell(i, nt + k - 1, i, nt - 1, false, false); break;
+        case MeridianBoundary::periodic: copy_cell(i, nt + k - 1, i, k - 1, false, false); break;
+        case MeridianBoundary::exterior: {
+          const Status st = from_state(i, nt + k - 1);
+          if (!st.ok()) return st;
+          break;
+        }
+        case MeridianBoundary::inflow:
+        case MeridianBoundary::outflow: break;  // refused by Setup
+      }
+    }
+  return Status::Ok();
+}
+
+// Limited slopes in r and theta for the physical cells and one ghost layer.
+// A cell whose reconstructed density or pressure is not positive at one of
+// its four face points keeps its mean (slopes dropped, counted): §7,
+// "reduce the slope toward its valid cell average and record the reduction".
+// In column mode no angular slope exists: a column must not see its
+// neighbours (v3 §2).
+void MeridianSolver::Impl::Slopes(Rates* k) {
+  if (opt.order == 1) {
+    std::fill(Sr.begin(), Sr.end(), 0.0);
+    std::fill(St.begin(), St.end(), 0.0);
+    return;
+  }
+  for (int i = -1; i <= nr; ++i)
+    for (int j = -1; j <= nt; ++j) {
+      const double* w0 = &W[pc(i, j)];
+      const double* wrm = &W[pc(i - 1, j)];
+      const double* wrp = &W[pc(i + 1, j)];
+      const double* wtm = &W[pc(i, j - 1)];
+      const double* wtp = &W[pc(i, j + 1)];
+      double* sr = &Sr[pc(i, j)];
+      double* st = &St[pc(i, j)];
+      const double xm = rc[i - 1 + G], x0 = rc[i + G], xp = rc[i + 1 + G], xfm = rf[i + G], xfp = rf[i + 1 + G];
+      const double ym = tc[j - 1 + G], y0 = tc[j + G], yp = tc[j + 1 + G], yfm = tf[j + G], yfp = tf[j + 1 + G];
+      for (int n = 0; n < nv; ++n) {
+        sr[n] = LimitedSlope(wrm[n], w0[n], wrp[n], xm, x0, xp, xfm, xfp);
+        st[n] = columns ? 0.0 : LimitedSlope(wtm[n], w0[n], wtp[n], ym, y0, yp, yfm, yfp);
+      }
+      // Face points: the two radial faces at the cell's theta centroid and
+      // the two conical faces at their own radial centroid.
+      const double dxc = rcf[i + G] - x0;
+      bool ok = true;
+      for (int n : {static_cast<int>(kRho), static_cast<int>(kP)}) {
+        const double a = w0[n] + sr[n] * (xfm - x0), b = w0[n] + sr[n] * (xfp - x0);
+        const double c = w0[n] + sr[n] * dxc + st[n] * (yfm - y0), d = w0[n] + sr[n] * dxc + st[n] * (yfp - y0);
+        if (!(a > 0.0 && b > 0.0 && c > 0.0 && d > 0.0)) ok = false;
+      }
+      if (!ok) {
+        for (int n = 0; n < nv; ++n) sr[n] = st[n] = 0.0;
+        if (k && i >= 0 && i < nr && j >= 0 && j < nt) ++k->slope_reductions;
+      }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2a. The sensor of the shock-front switch (MeridianOptions::shock_switch;
+//     DECISIONS.md item 35)
+// ---------------------------------------------------------------------------
+// Marks in `shock_cell` the cells of a strong shock, from the primitives W of
+// the evaluation in progress.  W must hold the recovered physical cells and
+// the ghost cells of this evaluation (Recover, FillGhostCells): the stencil
+// reaches one cell beyond every boundary.
+//
+// The criterion is equation (B1) of Mignone et al. (2012, ApJS 198, 7,
+// Appendix B).  A cell (i, j) is marked when both hold:
+//   sigma = |p(i+1,j) - p(i-1,j)| / min(p(i+1,j), p(i-1,j))
+//         + |p(i,j+1) - p(i,j-1)| / min(p(i,j+1), p(i,j-1))  >  threshold
+//   div v < 0.
+// p is the gas pressure [Pa]; sigma is dimensionless.  The differences are
+// those of the two neighbours, not halved (DECISIONS.md item 35, reading of
+// the paper's "standard central difference operator").  Every pressure in W
+// is finite and positive, so the denominators are positive and sigma is
+// finite.  Both comparisons are strict.
+//
+// The divergence [1/s] is the surface sum of the face-normal velocity over
+// the four faces of the cell, divided by the cell volume; the velocity on a
+// face is the mean of the two cells that share it.  It is formed with the
+// operations of the archive array `div_v` (meridian_series.cpp), in the same
+// order, with ghost cells where that formula uses the cell's own value.
+//
+// Column mode (v3 section 2) has no polar transport: the polar term of sigma
+// and the two conical faces of the divergence are left out, so that data
+// which do not depend on theta mark the same cells in both modes.
+//
+// With the test list (MeridianOptions::shock_switch_test_cells) the listed
+// cells are marked instead and the sensor is not evaluated.
+//
+// Nothing is kept between calls: the marks of a stage belong to that stage.
+void MeridianSolver::Impl::MarkShockCells(Rates* k) {
+  std::fill(shock_cell.begin(), shock_cell.end(), static_cast<std::uint8_t>(0));
+  if (opt.shock_switch_test_cells) {
+    for (std::size_t c : *opt.shock_switch_test_cells) shock_cell[c] = 1;  // indices checked in Setup
+  } else {
+    const double threshold = opt.shock_switch_threshold;
+    for (int i = 0; i < nr; ++i)
+      for (int j = 0; j < nt; ++j) {
+        const double* w = &W[pc(i, j)];
+        const double* wrm = &W[pc(i - 1, j)];  // radial neighbours (ghost cells beyond the boundary)
+        const double* wrp = &W[pc(i + 1, j)];
+        double sigma = std::fabs(wrp[kP] - wrm[kP]) / std::min(wrp[kP], wrm[kP]);
+        const double vr_in = 0.5 * (wrm[kVr] + w[kVr]);
+        const double vr_out = 0.5 * (w[kVr] + wrp[kVr]);
+        double outflow;  // surface sum of the face-normal velocity, m^3/s
+        if (columns) {
+          outflow = mesh.area_r_m2(i + 1, j) * vr_out - mesh.area_r_m2(i, j) * vr_in;
+        } else {
+          const double* wtm = &W[pc(i, j - 1)];  // polar neighbours
+          const double* wtp = &W[pc(i, j + 1)];
+          sigma += std::fabs(wtp[kP] - wtm[kP]) / std::min(wtp[kP], wtm[kP]);
+          const double vt_low = 0.5 * (wtm[kVt] + w[kVt]);
+          const double vt_high = 0.5 * (w[kVt] + wtp[kVt]);
+          outflow = mesh.area_r_m2(i + 1, j) * vr_out - mesh.area_r_m2(i, j) * vr_in + mesh.area_theta_m2(i, j + 1) * vt_high -
+                    mesh.area_theta_m2(i, j) * vt_low;
+        }
+        if (sigma > threshold && outflow / mesh.volume_m3(i, j) < 0.0) shock_cell[mesh.cell(i, j)] = 1;
+      }
+  }
+  std::uint64_t marked = 0;
+  for (std::uint8_t m : shock_cell) marked += m;
+  k->shock_cells = marked;
+}
+
+// ---------------------------------------------------------------------------
+// 3. The spatial operator
+// ---------------------------------------------------------------------------
+Status MeridianSolver::Impl::Evaluate(const MeridianSolution& U, double t, Rates* k, bool quiet_pass) {
+  const double mu0 = opt.face.mu0, gamma = opt.face.gamma;
+  const MeridianFault fault = opt.fault;
+  k->face_solves = k->fallbacks = k->degenerate = k->hll_edges = k->slope_reductions = 0;
+  k->shock_cells = k->shock_faces = 0;
+  Status st = Recover(U, k);
+  if (!st.ok()) return st;
+  st = FillGhostCells(t, quiet_pass);
+  if (!st.ok()) return st;
+  Slopes(k);
+
+  // ---- shock-front switch (header, MeridianOptions::shock_switch) ---------------
+  // The sensor runs on the live state only; the quiet pass is never switched
+  // (it stores the two-wave flux and voltage of every face and edge beside
+  // its own, which is what a switched live face or edge subtracts).
+  const bool switch_on = opt.shock_switch != MeridianShockSwitch::none;
+  const bool switching = switch_on && !quiet_pass;
+  if (switching)
+    MarkShockCells(k);
+  else if (switch_on)
+    std::fill(shock_cell.begin(), shock_cell.end(), static_cast<std::uint8_t>(0));
+  // Whether the cell (i, j) is marked.  A cell beyond a periodic boundary is
+  // the image of a cell of the mesh; a cell beyond any other boundary is a
+  // ghost cell and is never marked, so that a face of an `exterior` or `copy`
+  // boundary follows its one interior cell.
+  const auto marked = [&](int i, int j) -> bool {
+    if (i < 0 || i >= nr) {
+      if (opt.inner != MeridianBoundary::periodic) return false;
+      i = i < 0 ? i + nr : i - nr;
+    }
+    if (j < 0 || j >= nt) {
+      if (opt.lower != MeridianBoundary::periodic) return false;
+      j = j < 0 ? j + nt : j - nt;
+    }
+    return shock_cell[mesh.cell(i, j)] != 0;
+  };
+
+  std::vector<double> ql(nv), qr(nv);
+  const auto eval = [&](int i, int j, double dx, double dy, std::vector<double>& q) {
+    const double* w = &W[pc(i, j)];
+    const double* sr = &Sr[pc(i, j)];
+    const double* sth = &St[pc(i, j)];
+    for (int n = 0; n < nv; ++n) q[n] = w[n] + sr[n] * dx + sth[n] * dy;
+  };
+  const auto from_problem = [](MeridianBoundary b) { return b == MeridianBoundary::exterior || b == MeridianBoundary::inflow; };
+
+  // ---- radial faces: frame (n, t1, t2) = (r, theta, phi) -----------------------
+  for (int i = 0; i <= nr; ++i)
+    for (int j = 0; j < nt; ++j) {
+      const std::size_t f = mesh.radial_face(i, j);
+      const double xf = rf[i + G];
+      eval(i - 1, j, xf - rc[i - 1 + G], 0.0, ql);
+      eval(i, j, xf - rc[i + G], 0.0, qr);
+      if (columns) {
+        // Matched columns (v3 §2): no transverse velocity or field exists.
+        ql[kVt] = ql[kOm] = ql[kBt] = ql[kBe] = 0.0;
+        qr[kVt] = qr[kOm] = qr[kBt] = qr[kBe] = 0.0;
+      }
+      const double area = mesh.area_r_m2(i, j);
+      // Lever arms of the toroidal components (DECISIONS.md item 27; v3 A2
+      // item 5: "the flux of azimuthal momentum times face lever arm
+      // integrated with the correct weight").  The face state carries
+      // v_phi = Omega L and B_phi = beta L with L the ROOT-MEAN-SQUARE lever
+      // arm of the face [m].  For face-constant Omega and beta this makes
+      // exact: the angular-momentum flux area L (flux of v_phi), which is
+      // proportional to <R^2>; and every term quadratic in the toroidal
+      // components (total pressure, energy flux).  The toroidal induction
+      // flux is a line integral along the meridian trace, proportional to
+      // the LINE mean of R, and takes the factor `line` (exactly 1 on the
+      // slab).  The area mean used until 20 December 2026 differs from both
+      // by O((cell width / R)^2), which is of order one in the columns next
+      // to the polar axis and does not decrease with the mesh.
+      const double lever = mesh.radial_face_rms_lever_arm_m(i, j);
+      const double line = mesh.radial_face_line_lever_arm_m(i, j) / lever;
+      const double bn = U.fluxes.flux_r[f] / area;
+      const bool at_inner = i == 0, at_outer = i == nr;
+      const bool is_inflow = (at_inner && opt.inner == MeridianBoundary::inflow) || (at_outer && opt.outer == MeridianBoundary::inflow);
+      const bool is_outflow = (at_inner && opt.inner == MeridianBoundary::outflow) || (at_outer && opt.outer == MeridianBoundary::outflow);
+      FaceFlux fl;       // the flux the live (or quiet) state uses
+      FaceFlux fl2;      // quiet pass only: the two-wave flux of the same face problem
+      // Shock-front switch: this face separates the cells (i-1, j) and (i, j).
+      // A face of an inflow or outflow boundary poses no Riemann problem and
+      // is never switched.
+      const bool switched = switching && !(is_inflow || is_outflow) && (marked(i - 1, j) || marked(i, j));
+      if (is_inflow || is_outflow) {
+        // No Riemann problem: every characteristic crosses the face in one
+        // direction, so the flux is the physical flux of the upwind state.
+        Primitive q;
+        if (is_inflow) {
+          // v3 §8: "Use superfast inflow at the inner face."  The upwind
+          // state is the one the problem prescribes for the whole face.
+          const auto s = problem->InflowState(BoundaryFace(t, at_inner, j, quiet_pass));
+          if (!s.ok()) return s.error();
+          const MeridianState& b = s.value();
+          if (!(b.rho > 0.0 && b.p > 0.0) || !std::isfinite(b.rho) || !std::isfinite(b.p) || !Finite(b.v) || !Finite(b.B))
+            return Fail(Code::invalid_input, "Evaluate", "the prescribed inflow state is not admissible", static_cast<std::int64_t>(f));
+          q.rho = b.rho;
+          q.p = b.p;
+          q.v = {b.v.x, b.v.y, b.v.z};
+          q.B = {bn, b.B.y, b.B.z};
+          if (columns) {
+            // Matched columns carry no transverse velocity or field (v3 §2).
+            q.v.y = q.v.z = 0.0;
+            q.B.y = q.B.z = 0.0;
+          }
+          // The upwind side supplies the transverse velocity of the edge
+          // voltage and the donor fractions of the tags.
+          std::vector<double>& up = at_inner ? ql : qr;
+          up[kVt] = columns ? 0.0 : b.v.y;
+          for (int n = 0; n < ntag; ++n) up[kFirstTag + n] = b.fraction[n];
+        } else {
+          // v3 §8: "an outgoing-superfast outer boundary".  The upwind state
+          // is the interior face state; the other side has no data.
+          const std::vector<double>& in_side = at_outer ? ql : qr;
+          q.rho = in_side[kRho];
+          q.p = in_side[kP];
+          q.v = {in_side[kVr], in_side[kVt], in_side[kOm] * lever};
+          q.B = {bn, in_side[kBt], in_side[kBe] * lever};
+          if (!(q.rho > 0.0 && q.p > 0.0) || !std::isfinite(q.rho) || !std::isfinite(q.p))
+            return Fail(Code::nonphysical, "Evaluate", "inadmissible state at an outflow face", static_cast<std::int64_t>(f));
+          if (at_outer)
+            qr = ql;
+          else
+            ql = qr;
+        }
+        const double cf = NormalFastSpeed(q.rho, q.p, bn, bn * bn + q.B.y * q.B.y + q.B.z * q.B.z, gamma, mu0);
+        // Speed of the flow in the direction the boundary kind requires:
+        // into the domain for inflow, out of it for outflow.
+        const double along = (at_inner == is_inflow) ? q.v.x : -q.v.x;
+        if (!(along > cf)) {
+          if (is_inflow)
+            return Fail(Code::unsupported, "Evaluate",
+                        "the prescribed inflow is not faster than the fast speed along the normal (an inflow boundary needs "
+                        "superfast inflow; v3 B3 item 3)",
+                        static_cast<std::int64_t>(f));
+          return Fail(Code::missing_coverage, "Evaluate",
+                      "a characteristic enters through an outflow boundary, for which no external data exist (v3 §8)",
+                      static_cast<std::int64_t>(f));
+        }
+        fl = PhysicalFlux(q, bn, 0.0, gamma, mu0);
+        fl.S_left = q.v.x - cf;
+        fl.S_right = q.v.x + cf;
+        fl.S_contact = q.v.x;
+        fl.max_signal_speed = std::fabs(q.v.x) + cf;
+        const bool upwind_minus = q.v.x > 0.0;
+        fl.branch = upwind_minus ? Branch::left_exterior : Branch::right_exterior;
+        fl.fallback = FallbackReason::none;
+        fl.degenerate_limit = false;
+        fl.uct.a_minus = upwind_minus ? 1.0 : 0.0;
+        fl.uct.a_plus = upwind_minus ? 0.0 : 1.0;
+        fl.uct.d_minus = fl.uct.d_plus = 0.0;
+        fl.uct.provided = true;
+        fl2 = fl;
+      } else {
+        FaceInput in;
+        in.minus.rho = ql[kRho];
+        in.minus.p = ql[kP];
+        in.minus.v = {ql[kVr], ql[kVt], ql[kOm] * lever};
+        in.minus.B = {bn, ql[kBt], ql[kBe] * lever};
+        in.plus.rho = qr[kRho];
+        in.plus.p = qr[kP];
+        in.plus.v = {qr[kVr], qr[kVt], qr[kOm] * lever};
+        in.plus.B = {bn, qr[kBt], qr[kBe] * lever};
+        in.Bn_T = bn;
+        in.face_speed_m_s = 0.0;
+        // Test hook (header): this face takes the two-wave flux and is
+        // flagged as a fallback.  The quiet pass never forces a face; its
+        // two-wave variant below serves the forced live face.
+        const bool forced = !quiet_pass && opt.force_two_wave_radial_face == static_cast<std::int64_t>(f);
+        const auto r = SolveFace(in, (forced || switched) ? two_wave : opt.face);
+        if (!r.ok()) {
+          Error e = r.error();
+          e.index = static_cast<std::int64_t>(f);
+          e.detail += " (radial face)";
+          return e;
+        }
+        fl = r.value();
+        if (forced) fl.fallback = FallbackReason::other;
+        ++k->face_solves;
+        if (quiet_pass) {
+          const auto r2 = SolveFace(in, two_wave);
+          if (!r2.ok()) {
+            Error e = r2.error();
+            e.index = static_cast<std::int64_t>(f);
+            e.detail += " (radial face, two-wave flux of the quiet state)";
+            return e;
+          }
+          fl2 = r2.value();
+        }
+      }
+      if (fl.fallback != FallbackReason::none) ++k->fallbacks;
+      if (fl.degenerate_limit) ++k->degenerate;
+      // A switched face is counted apart: it is not a fallback of the face
+      // solver, and `fl.fallback` stays what the two-wave solver reported.
+      swR[f] = switched ? 1 : 0;
+      if (switched) ++k->shock_faces;
+      repR_branch[f] = static_cast<std::uint8_t>(fl.branch);
+      repR_reason[f] = static_cast<std::uint8_t>(fl.fallback);
+      repR_deg[f] = fl.degenerate_limit ? 1 : 0;
+      const double lz_arm = fault == MeridianFault::no_lever_arm ? 1.0 : lever;
+      IR[qMass][f] = area * fl.mass;
+      IR[qPr][f] = area * fl.momentum.x;
+      IR[qPt][f] = area * fl.momentum.y;
+      IR[qLz][f] = area * lz_arm * fl.momentum.z;
+      IR[qE][f] = area * fl.energy;
+      for (int q = 0; q < ntag; ++q) {
+        tagRm[q][f] = ql[kFirstTag + q];
+        tagRp[q][f] = qr[kFirstTag + q];
+      }
+      FbR[f] = fl.induction_t2 * line;  // times the meridian arc below: int E_theta r d(theta)
+      alphaR[f] = fl.max_signal_speed;
+      const std::size_t u = ru(i, j);
+      const UctCoefficients h = (is_inflow || is_outflow) ? fl.uct : HllUctCoefficients(fl.S_left, fl.S_right);
+      uR_v[u] = fl.uct.a_minus * ql[kVt] + fl.uct.a_plus * qr[kVt];  // transverse (polar) upwind velocity
+      uR_vh[u] = h.a_minus * ql[kVt] + h.a_plus * qr[kVt];           // the same with the two-wave weights
+      uR_b[u] = bn;
+      uR_am[u] = fl.uct.a_minus;
+      uR_ap[u] = fl.uct.a_plus;
+      uR_dm[u] = fl.uct.d_minus;
+      uR_dp[u] = fl.uct.d_plus;
+      uR_hm[u] = h.a_minus;
+      uR_hp[u] = h.a_plus;
+      uR_hd[u] = h.d_minus;
+      // The mark that selects the two-wave stencil of the edges at this face
+      // (A4) and the two-wave quiet counterpart: a fallback of the face
+      // solver or a face switched at a shock.
+      uR_fb[u] = (fl.fallback != FallbackReason::none || switched) ? 1 : 0;
+      if (fault == MeridianFault::radial_only) {
+        uR_v[u] = uR_vh[u] = 0.0;
+        IR[qPt][f] = 0.0;
+      }
+      if (columns) {
+        // No polar or azimuthal momentum, no toroidal induction (v3 §2).
+        IR[qPt][f] = IR[qLz][f] = 0.0;
+        FbR[f] = 0.0;
+        uR_v[u] = uR_vh[u] = 0.0;
+      }
+      if (quiet_pass && has_quiet) {
+        kq.IRh[qMass][f] = area * fl2.mass;
+        kq.IRh[qPr][f] = area * fl2.momentum.x;
+        kq.IRh[qPt][f] = columns ? 0.0 : area * fl2.momentum.y;
+        kq.IRh[qLz][f] = columns ? 0.0 : area * lz_arm * fl2.momentum.z;
+        kq.IRh[qE][f] = area * fl2.energy;
+        kq.FbRh[f] = columns ? 0.0 : fl2.induction_t2 * line;
+      }
+    }
+
+  // ---- conical faces: frame (n, t1, t2) = (theta, phi, r) ----------------------
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j <= nt; ++j) {
+      const std::size_t f = mesh.conical_face(i, j);
+      const std::size_t u = cu(i, j);
+      if (axis_face(j) || columns) {
+        // Collapsed face: zero area, no flux, no Riemann problem (§6).  In
+        // column mode no exchange crosses any conical face (v3 §2).
+        for (int q = 0; q < 5; ++q) IT[q][f] = 0.0;
+        for (int q = 0; q < ntag; ++q) tagTm[q][f] = tagTp[q][f] = 0.0;
+        FbT[f] = 0.0;
+        alphaT[f] = 0.0;
+        repT_branch[f] = static_cast<std::uint8_t>(Branch::unclassified);
+        repT_reason[f] = static_cast<std::uint8_t>(FallbackReason::none);
+        repT_deg[f] = 0;
+        uT_v[u] = uT_vh[u] = uT_b[u] = uT_dm[u] = uT_dp[u] = uT_hd[u] = 0.0;
+        uT_am[u] = uT_ap[u] = uT_hm[u] = uT_hp[u] = 0.5;
+        uT_fb[u] = 0;
+        swT[f] = 0;  // no Riemann problem: never switched
+        if (quiet_pass && has_quiet) {
+          for (int q = 0; q < 5; ++q) kq.ITh[q][f] = 0.0;
+          kq.FbTh[f] = 0.0;
+        }
+        continue;
+      }
+      const double yf = tf[j + G], dxc = rcf[i + G] - rc[i + G];
+      eval(i, j - 1, dxc, yf - tc[j - 1 + G], ql);
+      eval(i, j, dxc, yf - tc[j + G], qr);
+      if (ntag > 0 && dxc != 0.0) {
+        // Tag fractions are taken at the cell's own centroid radius, without
+        // the radial offset to the centroid of the conical face.  The limiter
+        // bounds each slope separately: with the theta slope alone the face
+        // value lies between the means of the two cells that share the face,
+        // which is what keeps a fraction inside [0, 1] (section 7).  With the
+        // offset term added, the face value of a cell next to an untagged
+        // one can fall below zero by (radial slope) x (offset); the untagged
+        // cell then receives a negative tag flux that no shorter time step
+        // removes.  The offset is of second order in the radial cell size, so
+        // the order of the tag flux is unchanged; it is zero on the slab,
+        // where this branch is never taken.  DECISIONS.md item 31, reading o.
+        const double dyl = yf - tc[j - 1 + G], dyr = yf - tc[j + G];
+        const std::size_t cl = pc(i, j - 1), cr = pc(i, j);
+        for (int n = 0; n < ntag; ++n) {
+          ql[kFirstTag + n] = W[cl + kFirstTag + n] + St[cl + kFirstTag + n] * dyl;
+          qr[kFirstTag + n] = W[cr + kFirstTag + n] + St[cr + kFirstTag + n] * dyr;
+        }
+      }
+      const bool wall = wall_face(j);
+      if (wall) {
+        // Mirror wall: the state beyond the wall is the exact mirror image of
+        // the interior face state (v_theta and B_theta odd), formed here so
+        // that the symmetry holds bit for bit and not only to rounding.
+        const bool interior_minus = j == nt;
+        std::vector<double>& in_side = interior_minus ? ql : qr;
+        std::vector<double>& out_side = interior_minus ? qr : ql;
+        out_side = in_side;
+        if (fault != MeridianFault::equator_parity) out_side[kVt] = -in_side[kVt];
+        out_side[kBt] = -in_side[kBt];
+      }
+      const double area = mesh.area_theta_m2(i, j);
+      // Lever arms as on the radial faces (DECISIONS.md item 27): the rms
+      // lever arm for the face state and the angular-momentum flux, and the
+      // line factor for the toroidal induction flux.  An axis face never
+      // reaches this point (handled above), so `lever` is positive.
+      const double lever = mesh.conical_face_rms_lever_arm_m(i, j);
+      const double line = mesh.conical_face_line_lever_arm_m(i, j) / lever;
+      const double bn = U.fluxes.flux_theta[f] / area;
+      FaceInput in;
+      in.minus.rho = ql[kRho];
+      in.minus.p = ql[kP];
+      in.minus.v = {ql[kVt], ql[kOm] * lever, ql[kVr]};
+      in.minus.B = {bn, ql[kBe] * lever, ql[kBr]};
+      in.plus.rho = qr[kRho];
+      in.plus.p = qr[kP];
+      in.plus.v = {qr[kVt], qr[kOm] * lever, qr[kVr]};
+      in.plus.B = {bn, qr[kBe] * lever, qr[kBr]};
+      in.Bn_T = bn;
+      in.face_speed_m_s = 0.0;
+      // Shock-front switch: this face separates the cells (i, j-1) and (i, j).
+      // A mirror wall is never switched: its two sides are mirror images, so
+      // no alternation crosses it.
+      const bool switched = switching && !wall && (marked(i, j - 1) || marked(i, j));
+      const auto r = SolveFace(in, switched ? two_wave : opt.face);
+      if (!r.ok()) {
+        Error e = r.error();
+        e.index = static_cast<std::int64_t>(f);
+        e.detail += " (conical face)";
+        return e;
+      }
+      const FaceFlux& fl = r.value();
+      FaceFlux fl2;
+      if (quiet_pass && has_quiet) {
+        const auto r2 = SolveFace(in, two_wave);
+        if (!r2.ok()) {
+          Error e = r2.error();
+          e.index = static_cast<std::int64_t>(f);
+          e.detail += " (conical face, two-wave flux of the quiet state)";
+          return e;
+        }
+        fl2 = r2.value();
+      }
+      ++k->face_solves;
+      if (fl.fallback != FallbackReason::none) ++k->fallbacks;
+      if (fl.degenerate_limit) ++k->degenerate;
+      swT[f] = switched ? 1 : 0;  // counted apart from the fallbacks, as on the radial faces
+      if (switched) ++k->shock_faces;
+      repT_branch[f] = static_cast<std::uint8_t>(fl.branch);
+      repT_reason[f] = static_cast<std::uint8_t>(fl.fallback);
+      repT_deg[f] = fl.degenerate_limit ? 1 : 0;
+      const double lz_arm = fault == MeridianFault::no_lever_arm ? 1.0 : lever;
+      IT[qMass][f] = area * fl.mass;
+      IT[qPt][f] = area * fl.momentum.x;
+      IT[qLz][f] = area * lz_arm * fl.momentum.y;
+      IT[qPr][f] = area * fl.momentum.z;
+      IT[qE][f] = area * fl.energy;
+      for (int q = 0; q < ntag; ++q) {
+        tagTm[q][f] = ql[kFirstTag + q];
+        tagTp[q][f] = qr[kFirstTag + q];
+      }
+      FbT[f] = fl.induction_t1 * line;  // times dr below: int E_r dr
+      alphaT[f] = fl.max_signal_speed;
+      const UctCoefficients h = HllUctCoefficients(fl.S_left, fl.S_right);
+      uT_v[u] = fl.uct.a_minus * ql[kVr] + fl.uct.a_plus * qr[kVr];  // transverse (radial) upwind velocity
+      uT_vh[u] = h.a_minus * ql[kVr] + h.a_plus * qr[kVr];           // the same with the two-wave weights
+      uT_b[u] = bn;
+      uT_am[u] = fl.uct.a_minus;
+      uT_ap[u] = fl.uct.a_plus;
+      uT_dm[u] = fl.uct.d_minus;
+      uT_dp[u] = fl.uct.d_plus;
+      uT_hm[u] = h.a_minus;
+      uT_hp[u] = h.a_plus;
+      uT_hd[u] = h.d_minus;
+      uT_fb[u] = (fl.fallback != FallbackReason::none || switched) ? 1 : 0;  // as uR_fb
+      if (quiet_pass && has_quiet) {
+        kq.ITh[qMass][f] = area * fl2.mass;
+        kq.ITh[qPt][f] = area * fl2.momentum.x;
+        kq.ITh[qLz][f] = area * lz_arm * fl2.momentum.y;
+        kq.ITh[qPr][f] = area * fl2.momentum.z;
+        kq.ITh[qE][f] = area * fl2.energy;
+        kq.FbTh[f] = fl2.induction_t1 * line;
+      }
+      if (wall && fault != MeridianFault::equator_parity) {
+        // A wall carries the normal momentum flux (the pressure on the wall)
+        // and nothing else: with v_n = 0 and B_n = 0 on it, the fluxes of
+        // mass, energy, tangential momentum and magnetic flux vanish.  They
+        // are set to exact zeros; the mirror Riemann problem gives them only
+        // to rounding.
+        IT[qMass][f] = IT[qLz][f] = IT[qPr][f] = IT[qE][f] = 0.0;
+        FbT[f] = 0.0;
+        if (quiet_pass && has_quiet) {
+          kq.ITh[qMass][f] = kq.ITh[qLz][f] = kq.ITh[qPr][f] = kq.ITh[qE][f] = 0.0;
+          kq.FbTh[f] = 0.0;
+        }
+      }
+      if (fault == MeridianFault::radial_only) {
+        // No transport and no force across the face; the face still supplies
+        // the radial upwind velocity for the edge voltage.
+        for (int q = 0; q < 5; ++q) IT[q][f] = 0.0;
+        FbT[f] = 0.0;
+        uT_dm[u] = uT_dp[u] = uT_hd[u] = 0.0;
+      }
+    }
+
+  // ---- ghost face data for the edge reconstruction -----------------------------
+  // Radial faces beyond the two angular boundaries.
+  const bool wall_odd_v = fault != MeridianFault::equator_parity;
+  for (int i = 0; i <= nr; ++i)
+    for (int kk = 1; kk <= G; ++kk) {
+      const auto fill = [&](int jg, int js, MeridianBoundary kind) -> Status {
+        const std::size_t u = ru(i, jg);
+        if (kind == MeridianBoundary::exterior) {
+          const auto s = ProblemState(Point(t, rf[i + G], tc[jg + G]), quiet_pass);
+          if (!s.ok()) return s.error();
+          uR_v[u] = uR_vh[u] = s.value().v.y;
+          uR_b[u] = s.value().B.x;
+          uR_am[u] = uR_ap[u] = uR_hm[u] = uR_hp[u] = 0.5;
+          uR_dm[u] = uR_dp[u] = uR_hd[u] = 0.0;
+          uR_fb[u] = 0;
+          return Status::Ok();
+        }
+        const std::size_t s = ru(i, js);
+        // v_theta is odd through the axis and through a mirror wall.
+        const bool odd = kind == MeridianBoundary::axis || (kind == MeridianBoundary::reflect && wall_odd_v);
+        uR_v[u] = odd ? -uR_v[s] : uR_v[s];
+        uR_vh[u] = odd ? -uR_vh[s] : uR_vh[s];
+        uR_b[u] = uR_b[s];
+        uR_am[u] = uR_am[s];
+        uR_ap[u] = uR_ap[s];
+        uR_dm[u] = uR_dm[s];
+        uR_dp[u] = uR_dp[s];
+        uR_hm[u] = uR_hm[s];
+        uR_hp[u] = uR_hp[s];
+        uR_hd[u] = uR_hd[s];
+        uR_fb[u] = uR_fb[s];
+        return Status::Ok();
+      };
+      const auto mirror = [](MeridianBoundary b) { return b == MeridianBoundary::axis || b == MeridianBoundary::reflect; };
+      const int lo_src = mirror(opt.lower) ? kk - 1 : opt.lower == MeridianBoundary::periodic ? nt - kk : 0;
+      const int hi_src = mirror(opt.upper) ? nt - kk : opt.upper == MeridianBoundary::periodic ? kk - 1 : nt - 1;
+      Status s1 = fill(-kk, lo_src, opt.lower);
+      if (!s1.ok()) return s1;
+      s1 = fill(nt + kk - 1, hi_src, opt.upper);
+      if (!s1.ok()) return s1;
+    }
+  // Conical faces beyond the two radial boundaries.
+  for (int j = 0; j <= nt; ++j)
+    for (int kk = 1; kk <= G; ++kk) {
+      const auto fill = [&](int ig, int is, MeridianBoundary kind) -> Status {
+        const std::size_t u = cu(ig, j);
+        if (from_problem(kind)) {
+          uT_am[u] = uT_ap[u] = uT_hm[u] = uT_hp[u] = 0.5;
+          uT_dm[u] = uT_dp[u] = uT_hd[u] = 0.0;
+          uT_fb[u] = 0;
+          if (axis_face(j) || columns) {
+            uT_v[u] = uT_vh[u] = uT_b[u] = 0.0;
+            return Status::Ok();
+          }
+          const auto s = ProblemState(Point(t, rcf[ig + G], tf[j + G]), quiet_pass);
+          if (!s.ok()) return s.error();
+          uT_v[u] = uT_vh[u] = s.value().v.x;
+          uT_b[u] = s.value().B.y;
+          return Status::Ok();
+        }
+        const std::size_t s = cu(is, j);
+        uT_v[u] = uT_v[s];
+        uT_vh[u] = uT_vh[s];
+        uT_b[u] = uT_b[s];
+        uT_am[u] = uT_am[s];
+        uT_ap[u] = uT_ap[s];
+        uT_dm[u] = uT_dm[s];
+        uT_dp[u] = uT_dp[s];
+        uT_hm[u] = uT_hm[s];
+        uT_hp[u] = uT_hp[s];
+        uT_hd[u] = uT_hd[s];
+        uT_fb[u] = uT_fb[s];
+        return Status::Ok();
+      };
+      const int lo_src = opt.inner == MeridianBoundary::periodic ? nr - kk : 0;
+      const int hi_src = opt.outer == MeridianBoundary::periodic ? kk - 1 : nr - 1;
+      Status s1 = fill(-kk, lo_src, opt.inner);
+      if (!s1.ok()) return s1;
+      s1 = fill(nr + kk - 1, hi_src, opt.outer);
+      if (!s1.ok()) return s1;
+    }
+
+  // ---- one voltage per edge (A4) ------------------------------------------------
+  // E_phi = -[a_r^W (v_r B_theta)^W + a_r^E (v_r B_theta)^E]
+  //         +[a_th^S (v_theta B_r)^S + a_th^N (v_theta B_r)^N]
+  //         +[d_r^E B_theta^E - d_r^W B_theta^W] - [d_th^N B_r^N - d_th^S B_r^S],
+  // W/E: the two conical faces of the edge, reconstructed in r to the edge;
+  // S/N: the two radial faces, reconstructed in theta.  The weights a and the
+  // dissipation speeds d of each fan are the means over the two faces of that
+  // fan that meet at the edge.  The metric enters only through the ring
+  // length of the assembled voltage.
+  //
+  // The RAW voltage of the evaluated state goes to `raw_emf` (which is the
+  // applied array itself when there is no quiet reference).  The quiet pass
+  // stores two voltages per edge instead: the one of its own stencil and the
+  // one of the two-wave stencil, so that a live edge that is rebuilt as a
+  // two-wave stencil finds its matching quiet counterpart (design A, N11).
+  const bool second = opt.order == 2;
+  std::vector<double>& raw_emf = has_quiet ? k->raw_emf : k->emf;
+  for (int i = 0; i <= nr; ++i)
+    for (int j = 0; j <= nt; ++j) {
+      const std::size_t e = mesh.edge(i, j);
+      if (axis_face(j) || wall_face(j) || columns) {
+        // Exactly zero on the axis, on a mirror wall (v_theta and B_theta
+        // vanish there by symmetry) and everywhere in column mode (no
+        // induction, v3 §2).
+        raw_emf[e] = 0.0;
+        edge_hll[e] = 0;
+        if (quiet_pass) kq.emf[e] = kq.emf_h[e] = 0.0;
+        continue;
+      }
+      const bool prescribed = (i == 0 && from_problem(opt.inner)) || (i == nr && from_problem(opt.outer)) ||
+                              (j == 0 && opt.lower == MeridianBoundary::exterior) ||
+                              (j == nt && opt.upper == MeridianBoundary::exterior);
+      if (prescribed) {
+        const auto v = quiet_pass ? problem->QuietBoundaryVoltageV(Corner(t, i, j)) : problem->BoundaryVoltageV(Corner(t, i, j));
+        if (!v.ok()) return v.error();
+        if (!std::isfinite(v.value())) return Fail(Code::invalid_input, "Evaluate", "non-finite boundary voltage", static_cast<std::int64_t>(e));
+        raw_emf[e] = v.value();
+        edge_hll[e] = 0;
+        if (quiet_pass) kq.emf[e] = kq.emf_h[e] = v.value();
+        continue;
+      }
+      const double xe = rf[i + G], ye = tf[j + G];
+      const std::size_t rs = ru(i, j - 1), rn = ru(i, j), cw = cu(i - 1, j), ce = cu(i, j);
+      // A4: an edge that touches a fallback face is rebuilt as a compatible
+      // two-wave (HLL) stencil: the two-wave weights and dissipation speeds
+      // of all four faces, and transverse velocities upwinded with those same
+      // weights.  Its voltage is then the one the two-wave solver would give.
+      const bool hll = uR_fb[rs] || uR_fb[rn] || uT_fb[cw] || uT_fb[ce];
+      const auto stencil = [&](bool two) -> double {
+        const std::vector<double>& tv = two ? uT_vh : uT_v;  // radial velocity on conical faces
+        const std::vector<double>& rv = two ? uR_vh : uR_v;  // polar velocity on radial faces
+        // W and E states from the conical faces (i-1, j) and (i, j).
+        const auto conical = [&](int ic, double* v, double* b) {
+          const std::size_t u0 = cu(ic, j);
+          double sv = 0.0, sb = 0.0;
+          if (second) {
+            const std::size_t um = cu(ic - 1, j), up = cu(ic + 1, j);
+            const double xm = rcf[ic - 1 + G], x0 = rcf[ic + G], xp = rcf[ic + 1 + G];
+            sv = LimitedSlope(tv[um], tv[u0], tv[up], xm, x0, xp, rf[ic + G], rf[ic + 1 + G]);
+            sb = LimitedSlope(uT_b[um], uT_b[u0], uT_b[up], xm, x0, xp, rf[ic + G], rf[ic + 1 + G]);
+          }
+          *v = tv[u0] + sv * (xe - rcf[ic + G]);
+          *b = uT_b[u0] + sb * (xe - rcf[ic + G]);
+        };
+        // S and N states from the radial faces (i, j-1) and (i, j).
+        const auto radial = [&](int jc, double* v, double* b) {
+          const std::size_t u0 = ru(i, jc);
+          double sv = 0.0, sb = 0.0;
+          if (second) {
+            const std::size_t um = ru(i, jc - 1), up = ru(i, jc + 1);
+            const double ym = tc[jc - 1 + G], y0 = tc[jc + G], yp = tc[jc + 1 + G];
+            sv = LimitedSlope(rv[um], rv[u0], rv[up], ym, y0, yp, tf[jc + G], tf[jc + 1 + G]);
+            sb = LimitedSlope(uR_b[um], uR_b[u0], uR_b[up], ym, y0, yp, tf[jc + G], tf[jc + 1 + G]);
+          }
+          *v = rv[u0] + sv * (ye - tc[jc + G]);
+          *b = uR_b[u0] + sb * (ye - tc[jc + G]);
+        };
+        double vW, bW, vE, bE, vS, bS, vN, bN;
+        conical(i - 1, &vW, &bW);
+        conical(i, &vE, &bE);
+        radial(j - 1, &vS, &bS);
+        radial(j, &vN, &bN);
+        const double arW = 0.5 * (two ? uR_hm[rs] + uR_hm[rn] : uR_am[rs] + uR_am[rn]);
+        const double arE = 0.5 * (two ? uR_hp[rs] + uR_hp[rn] : uR_ap[rs] + uR_ap[rn]);
+        const double drW = 0.5 * (two ? uR_hd[rs] + uR_hd[rn] : uR_dm[rs] + uR_dm[rn]);
+        const double drE = 0.5 * (two ? uR_hd[rs] + uR_hd[rn] : uR_dp[rs] + uR_dp[rn]);
+        const double atS = 0.5 * (two ? uT_hm[cw] + uT_hm[ce] : uT_am[cw] + uT_am[ce]);
+        const double atN = 0.5 * (two ? uT_hp[cw] + uT_hp[ce] : uT_ap[cw] + uT_ap[ce]);
+        const double dtS = 0.5 * (two ? uT_hd[cw] + uT_hd[ce] : uT_dm[cw] + uT_dm[ce]);
+        const double dtN = 0.5 * (two ? uT_hd[cw] + uT_hd[ce] : uT_dp[cw] + uT_dp[ce]);
+        double ephi = -(arW * vW * bW + arE * vE * bE) + (atS * vS * bS + atN * vN * bN) + (drE * bE - drW * bW) -
+                      (dtN * bN - dtS * bS);
+        if (fault == MeridianFault::wrong_emf_sign) ephi = -ephi;
+        return ephi;
+      };
+      if (quiet_pass) {
+        kq.emf[e] = mesh.ring_length_m(i, j) * stencil(hll);
+        kq.emf_h[e] = mesh.ring_length_m(i, j) * stencil(true);
+        raw_emf[e] = kq.emf[e];
+        edge_hll[e] = hll ? 1 : 0;
+      } else {
+        if (hll) ++k->hll_edges;
+        raw_emf[e] = mesh.ring_length_m(i, j) * stencil(hll);
+        edge_hll[e] = hll ? 1 : 0;
+      }
+    }
+
+  // Geometric sources (§5) of one cell: cell-centred stresses times the exact
+  // integrals of 1/r and cot(theta)/r.  Both integrals vanish on the slab.
+  const auto geometric = [&](int i, int j, double* sr, double* sth) {
+    *sr = *sth = 0.0;
+    if (fault == MeridianFault::omit_curvature) return;
+    const double* w = &W[pc(i, j)];
+    const double R2 = mesh.mean_lever_arm2_m2(i, j);
+    const double bphi2 = w[kBe] * w[kBe] * R2;
+    const double ptot = w[kP] + (w[kBr] * w[kBr] + w[kBt] * w[kBt] + bphi2) / (2.0 * mu0);
+    const double tens = fault == MeridianFault::omit_tension ? 0.0 : 1.0 / mu0;
+    const double Ttt = w[kRho] * w[kVt] * w[kVt] + ptot - tens * w[kBt] * w[kBt];
+    const double Tpp = w[kRho] * w[kOm] * w[kOm] * R2 + ptot - tens * bphi2;
+    const double Trt = w[kRho] * w[kVr] * w[kVt] - tens * w[kBr] * w[kBt];
+    const double inv_r = mesh.inv_r_integral_m2(i, j), cot_r = mesh.cot_over_r_integral_m2(i, j);
+    *sr = (Ttt + Tpp) * inv_r;
+    *sth = fault == MeridianFault::radial_only ? 0.0 : Tpp * cot_r - Trt * inv_r;
+    if (opt.polar_source_at_face_centroid && fault != MeridianFault::radial_only) {
+      // The stresses of the polar source at the radius of the centroid of
+      // the cell's conical faces (header, MeridianOptions): the cell values
+      // moved by their limited radial slopes, formed exactly as the state of
+      // a conical face is formed when the data do not depend on theta.
+      const double dxc = rcf[i + G] - rc[i + G];
+      const double* s = &Sr[pc(i, j)];
+      const auto at = [&](int n) { return w[n] + s[n] * dxc; };
+      const double rho_f = at(kRho), vr_f = at(kVr), vt_f = at(kVt), om_f = at(kOm), p_f = at(kP);
+      const double br_f = at(kBr), bt_f = at(kBt), be_f = at(kBe);
+      const double bphi2_f = be_f * be_f * R2;
+      const double ptot_f = p_f + (br_f * br_f + bt_f * bt_f + bphi2_f) / (2.0 * mu0);
+      const double Tpp_f = rho_f * om_f * om_f * R2 + ptot_f - tens * bphi2_f;
+      const double Trt_f = rho_f * vr_f * vt_f - tens * br_f * bt_f;
+      *sth = Tpp_f * cot_r - Trt_f * inv_r;
+    }
+    // Column mode suppresses the whole polar momentum equation (v3 §2); the
+    // radial curvature force with the transverse diagonal stresses stays.
+    if (columns && fault != MeridianFault::column_polar_source) *sth = 0.0;
+  };
+
+  // ---- quiet pass: store the operator of the quiet state and return ------------
+  if (quiet_pass) {
+    for (int q = 0; q < 5; ++q) {
+      kq.IR[q] = IR[q];
+      kq.IT[q] = IT[q];
+    }
+    kq.FbR = FbR;
+    kq.FbT = FbT;
+    for (int i = 0; i < nr; ++i)
+      for (int j = 0; j < nt; ++j) {
+        const std::size_t c = mesh.cell(i, j);
+        geometric(i, j, &kq.src_r[c], &kq.src_t[c]);
+        kq.raw_dmass[c] = (IR[qMass][mesh.radial_face(i, j)] - IR[qMass][mesh.radial_face(i + 1, j)]) +
+                          (IT[qMass][mesh.conical_face(i, j)] - IT[qMass][mesh.conical_face(i, j + 1)]);
+      }
+    kq.W = W;
+    kq.Sr = Sr;
+    kq.St = St;
+    return Status::Ok();
+  }
+
+  // ---- effective fluxes (file comment; design A, N11) ---------------------------
+  // "The quiet counterpart uses the live face's stencil": a live face that
+  // fell back to the two-wave flux subtracts the two-wave flux of the quiet
+  // state, any other face the stored default one.
+  const bool record = opt.record_step_fluxes;
+  for (int i = 0; i <= nr; ++i)
+    for (int j = 0; j < nt; ++j) {
+      const std::size_t f = mesh.radial_face(i, j);
+      double fluid_e;  // applied flux of the fluid and magnetic energy, without the potential part
+      if (!has_quiet) {
+        for (int q = 0; q < 5; ++q) IRe[q][f] = IR[q][f];
+        fluid_e = IR[qE][f];
+        if (gravity) IRe[qE][f] += phi_rface[i] * IR[qMass][f];
+        FbRe[f] = FbR[f];
+      } else {
+        const bool fb = uR_fb[ru(i, j)] != 0;
+        const std::vector<double>* Q = fb ? kq.IRh : kq.IR;
+        const double dm = IR[qMass][f] - Q[qMass][f];
+        IRe[qMass][f] = dm + FrefR[f];
+        IRe[qPr][f] = IR[qPr][f] - Q[qPr][f];
+        IRe[qPt][f] = IR[qPt][f] - Q[qPt][f];
+        IRe[qLz][f] = IR[qLz][f] - Q[qLz][f];
+        fluid_e = IR[qE][f] - Q[qE][f];
+        IRe[qE][f] = gravity ? fluid_e + phi_rface[i] * dm : fluid_e;
+        FbRe[f] = FbR[f] - (fb ? kq.FbRh[f] : kq.FbR[f]);
+      }
+      // Tags: the fraction of the donor, chosen by the sign of the EFFECTIVE
+      // mass flux, times that flux.  Never subtracted.
+      const double donor_sign = fault == MeridianFault::donor_by_numerical_flux ? IR[qMass][f] : IRe[qMass][f];
+      for (int q = 0; q < ntag; ++q) IRtag[q][f] = IRe[qMass][f] * (donor_sign >= 0.0 ? tagRm[q][f] : tagRp[q][f]);
+      if (record) {
+        k->rec_mass_r[f] = IRe[qMass][f];
+        k->rec_ref_r[f] = has_quiet ? FrefR[f] : 0.0;
+        k->rec_e_r[f] = fluid_e;
+      }
+    }
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j <= nt; ++j) {
+      const std::size_t f = mesh.conical_face(i, j);
+      double fluid_e;
+      if (!has_quiet) {
+        for (int q = 0; q < 5; ++q) ITe[q][f] = IT[q][f];
+        fluid_e = IT[qE][f];
+        if (gravity) ITe[qE][f] += phi_cface[i] * IT[qMass][f];
+        FbTe[f] = FbT[f];
+      } else {
+        const bool fb = uT_fb[cu(i, j)] != 0;
+        const std::vector<double>* Q = fb ? kq.ITh : kq.IT;
+        const double dm = IT[qMass][f] - Q[qMass][f];
+        ITe[qMass][f] = dm + FrefT[f];
+        ITe[qPr][f] = IT[qPr][f] - Q[qPr][f];
+        ITe[qPt][f] = IT[qPt][f] - Q[qPt][f];
+        ITe[qLz][f] = IT[qLz][f] - Q[qLz][f];
+        fluid_e = IT[qE][f] - Q[qE][f];
+        ITe[qE][f] = gravity ? fluid_e + phi_cface[i] * dm : fluid_e;
+        FbTe[f] = FbT[f] - (fb ? kq.FbTh[f] : kq.FbT[f]);
+      }
+      const double donor_sign = fault == MeridianFault::donor_by_numerical_flux ? IT[qMass][f] : ITe[qMass][f];
+      for (int q = 0; q < ntag; ++q) ITtag[q][f] = ITe[qMass][f] * (donor_sign >= 0.0 ? tagTm[q][f] : tagTp[q][f]);
+      if (record) {
+        k->rec_mass_t[f] = ITe[qMass][f];
+        k->rec_ref_t[f] = has_quiet ? FrefT[f] : 0.0;
+        k->rec_e_t[f] = fluid_e;
+      }
+    }
+  if (fault == MeridianFault::boundary_face_omitted) {
+    // Fault control (tests only): one face of the inner boundary is left out
+    // of the update and of both ledgers.  Only a check that rebuilds the
+    // boundary transfers from upstream data can see it.
+    const std::size_t f = mesh.radial_face(0, nt / 2);
+    for (int q = 0; q < 5; ++q) IR[q][f] = IRe[q][f] = 0.0;
+    for (int q = 0; q < ntag; ++q) IRtag[q][f] = 0.0;
+    FbR[f] = FbRe[f] = 0.0;
+  }
+  // Applied edge voltage: raw minus the quiet voltage of the same stencil.
+  if (has_quiet)
+    for (std::size_t e = 0; e < k->emf.size(); ++e) k->emf[e] = k->raw_emf[e] - (edge_hll[e] ? kq.emf_h[e] : kq.emf[e]);
+
+  // ---- curl of the edge voltages (Faraday, §6) ----------------------------------
+  for (int i = 0; i <= nr; ++i)
+    for (int j = 0; j < nt; ++j) k->dfr[mesh.radial_face(i, j)] = -(k->emf[mesh.edge(i, j + 1)] - k->emf[mesh.edge(i, j)]);
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j <= nt; ++j) k->dft[mesh.conical_face(i, j)] = k->emf[mesh.edge(i + 1, j)] - k->emf[mesh.edge(i, j)];
+  if (fault == MeridianFault::doubled_edge)
+    k->dfr[mesh.radial_face(nr / 2, nt / 2)] -= k->emf[mesh.edge(nr / 2, nt / 2 + 1)];
+
+  // ---- cell rates: flux differences and sources -----------------------------------
+  double dt_min = std::numeric_limits<double>::infinity();
+  CompensatedSum src_r, src_t, src_e;              // applied sources (effective ledger)
+  CompensatedSum raw_src_r, raw_src_t, raw_src_e;  // sources of the live state alone (raw ledger)
+  std::array<CompensatedSum, kQuantities> corr;    // sum over cells of (applied rate - raw rate)
+  std::array<CompensatedSum, kQuantities> sec_src; // applied sources inside the fixed sector
+  const int sector = opt.sector_cells;
+  const bool tap = opt.audit_boundary;
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j < nt; ++j) {
+      const std::size_t c = mesh.cell(i, j);
+      const std::size_t rm = mesh.radial_face(i, j), rp = mesh.radial_face(i + 1, j);
+      const std::size_t tm = mesh.conical_face(i, j), tp = mesh.conical_face(i, j + 1);
+      const auto diff = [&](int q) { return (IRe[q][rm] - IRe[q][rp]) + (ITe[q][tm] - ITe[q][tp]); };
+      k->dmass[c] = diff(qMass);
+      k->dpr[c] = diff(qPr);
+      k->dpt[c] = diff(qPt);
+      k->dlz[c] = diff(qLz);
+      k->de[c] = diff(qE);
+      for (int q = 0; q < ntag; ++q) k->dtag[q][c] = (IRtag[q][rm] - IRtag[q][rp]) + (ITtag[q][tm] - ITtag[q][tp]);
+      // Toroidal flux: d/dt int B_phi dA = -D_r(len_r F_r) - D_theta(len_theta F_theta).
+      const double lr_m = mesh.meridian_length_r_m(i, j), lr_p = mesh.meridian_length_r_m(i + 1, j), lt = mesh.meridian_length_theta_m(i);
+      k->dfphi[c] = (lr_m * FbRe[rm] - lr_p * FbRe[rp]) + lt * (FbTe[tm] - FbTe[tp]);
+
+      // Sources.  `sr`, `sth`: geometric sources of the live state.  `gr`:
+      // gravitational force on the cell, -M <GM/r^2> (momentum keeps
+      // -rho grad Phi, v3 §4).  Applied: the same minus their quiet values;
+      // the mass difference M - M_quiet times the cell's <GM/r^2> for gravity.
+      double sr, sth;
+      geometric(i, j, &sr, &sth);
+      const double gr = gravity ? -U.mass[c] * grav_cell[i] : 0.0;
+      double ar = sr, at = sth;
+      if (has_quiet) {
+        ar = sr - kq.src_r[c];
+        at = sth - kq.src_t[c];
+        if (gravity) ar += -(U.mass[c] - quiet.mass[c]) * grav_cell[i];
+      } else if (gravity) {
+        ar += gr;
+      }
+      if (fault != MeridianFault::omit_curvature || gravity || has_quiet) {
+        k->dpr[c] += ar;
+        k->dpt[c] += at;
+        src_r.Add(ar);
+        src_t.Add(at);
+      }
+      // Prescribed heating: the same in the live and in the quiet state, so
+      // it drops out of the subtracted mode (design A, N11).
+      const double heat = opt.heating ? heatW[c] : 0.0;
+      const double heat_applied = has_quiet ? 0.0 : heat;
+      if (opt.heating && !has_quiet) {
+        k->de[c] += heat;
+        src_e.Add(heat);
+      }
+      if (sector > 0 && j < sector) {
+        sec_src[qPr].Add(ar);
+        sec_src[qPt].Add(at);
+        sec_src[qE].Add(heat_applied);
+      }
+
+      if (has_quiet) {
+        // The unsubtracted operator of the live state, and the correction of
+        // the raw ledger (A2 item 5: "Store the reference correction as its
+        // own ledger term").
+        const auto rawdiff = [&](int q) { return (IR[q][rm] - IR[q][rp]) + (IT[q][tm] - IT[q][tp]); };
+        k->raw_dmass[c] = rawdiff(qMass);
+        k->raw_dpr[c] = rawdiff(qPr) + (sr + gr);
+        k->raw_dpt[c] = rawdiff(qPt) + sth;
+        k->raw_dlz[c] = rawdiff(qLz);
+        double raw_e = rawdiff(qE);
+        if (gravity)
+          raw_e += (phi_rface[i] * IR[qMass][rm] - phi_rface[i + 1] * IR[qMass][rp]) + phi_cface[i] * (IT[qMass][tm] - IT[qMass][tp]);
+        k->raw_de[c] = raw_e + heat;
+        k->raw_dfphi[c] = (lr_m * FbR[rm] - lr_p * FbR[rp]) + lt * (FbT[tm] - FbT[tp]);
+        corr[qMass].Add(k->dmass[c] - k->raw_dmass[c]);
+        corr[qPr].Add(k->dpr[c] - k->raw_dpr[c]);
+        corr[qPt].Add(k->dpt[c] - k->raw_dpt[c]);
+        corr[qLz].Add(k->dlz[c] - k->raw_dlz[c]);
+        corr[qE].Add(k->de[c] - k->raw_de[c]);
+        corr[qFphi].Add(k->dfphi[c] - k->raw_dfphi[c]);
+        raw_src_r.Add(sr + gr);
+        raw_src_t.Add(sth);
+        raw_src_e.Add(heat);
+      }
+
+      // Fault controls (tests only), applied to the update and booked nowhere.
+      if (fault == MeridianFault::gravity_twice && gravity) {
+        // The gravitational work of the applied mass flux, -sum_f F_f (Phi_f - Phi_i)
+        // with F_f outward, which the face potential flux already contains.
+        k->de[c] += -(IRe[qMass][rp] * (phi_rface[i + 1] - phi_cell[i]) - IRe[qMass][rm] * (phi_rface[i] - phi_cell[i]) +
+                      (ITe[qMass][tp] - ITe[qMass][tm]) * (phi_cface[i] - phi_cell[i]));
+      }
+      if (fault == MeridianFault::mass_correction_twice && has_quiet) k->dmass[c] -= kq.raw_dmass[c];
+
+      // Audit taps: the transfer into the domain that this cell's update just
+      // consumed from each of its boundary faces (amps_mhd/meridian_audit.hpp).
+      if (tap) {
+        if (i == 0) {
+          for (int q = 0; q < 5; ++q) k->applied[sInner][q][j] = IRe[q][rm];
+          k->applied[sInner][qFphi][j] = lr_m * FbRe[rm];
+          for (int q = 0; q < ntag; ++q) k->applied[sInner][qFirstTag + q][j] = IRtag[q][rm];
+        }
+        if (i == nr - 1) {
+          for (int q = 0; q < 5; ++q) k->applied[sOuter][q][j] = -IRe[q][rp];
+          k->applied[sOuter][qFphi][j] = -lr_p * FbRe[rp];
+          for (int q = 0; q < ntag; ++q) k->applied[sOuter][qFirstTag + q][j] = -IRtag[q][rp];
+        }
+        if (j == 0) {
+          for (int q = 0; q < 5; ++q) k->applied[sLower][q][i] = ITe[q][tm];
+          k->applied[sLower][qFphi][i] = lt * FbTe[tm];
+          for (int q = 0; q < ntag; ++q) k->applied[sLower][qFirstTag + q][i] = ITtag[q][tm];
+        }
+        if (j == nt - 1) {
+          for (int q = 0; q < 5; ++q) k->applied[sUpper][q][i] = -ITe[q][tp];
+          k->applied[sUpper][qFphi][i] = -lt * FbTe[tp];
+          for (int q = 0; q < ntag; ++q) k->applied[sUpper][qFirstTag + q][i] = -ITtag[q][tp];
+        }
+      }
+
+      const double sum = mesh.area_r_m2(i, j) * alphaR[rm] + mesh.area_r_m2(i + 1, j) * alphaR[rp] +
+                         mesh.area_theta_m2(i, j) * alphaT[tm] + mesh.area_theta_m2(i, j + 1) * alphaT[tp];
+      if (sum > 0.0) dt_min = std::min(dt_min, 2.0 * mesh.volume_m3(i, j) / sum);
+    }
+  k->dt_unit = dt_min;
+  k->dt_cfl = opt.cfl * dt_min;
+  k->boundary.fill(0.0);
+  k->source.fill(0.0);
+  k->boundary_abs.fill(0.0);
+  k->source_abs.fill(0.0);
+  k->source[qPr] = src_r.Value();
+  k->source[qPt] = src_t.Value();
+  k->source[qE] = src_e.Value();
+  k->source_abs[qPr] = src_r.AbsoluteScale();  // sum over the cells of |source|
+  k->source_abs[qPt] = src_t.AbsoluteScale();
+  k->source_abs[qE] = src_e.AbsoluteScale();
+  for (int q = 0; q < kQuantities; ++q) {
+    k->sector_source[q] = sec_src[q].Value();
+    k->sector_source_abs[q] = sec_src[q].AbsoluteScale();
+    k->correction[q] = corr[q].Value();
+    k->correction_abs[q] = corr[q].AbsoluteScale();
+  }
+  if (fault == MeridianFault::reversed_face) {
+    // The low-index cell of one interior radial face adds the flux it should subtract.
+    const std::size_t f = mesh.radial_face(nr / 2, nt / 2), c = mesh.cell(nr / 2 - 1, nt / 2);
+    k->dmass[c] += 2.0 * IRe[qMass][f];
+    k->dpr[c] += 2.0 * IRe[qPr][f];
+    k->dpt[c] += 2.0 * IRe[qPt][f];
+    k->dlz[c] += 2.0 * IRe[qLz][f];
+    k->de[c] += 2.0 * IRe[qE][f];
+  }
+
+  // ---- ledger rates: inflow through the non-axis boundaries -----------------------
+  // b: effective (applied) fluxes; braw: fluxes of the live state alone, the
+  // energy with its potential part.  A tag has only the effective form.
+  std::array<CompensatedSum, kQuantities> b, braw, bsec;
+  std::array<std::array<CompensatedSum, kQuantities>, 4> bs, bsraw;
+  const auto raw_energy_r = [&](std::size_t f, int i_face) { return gravity ? IR[qE][f] + phi_rface[i_face] * IR[qMass][f] : IR[qE][f]; };
+  const auto raw_energy_t = [&](std::size_t f, int i) { return gravity ? IT[qE][f] + phi_cface[i] * IT[qMass][f] : IT[qE][f]; };
+  const auto book = [&](int side, int q, double eff, double raw, bool in_sector) {
+    b[q].Add(eff);
+    bs[side][q].Add(eff);
+    braw[q].Add(raw);
+    bsraw[side][q].Add(raw);
+    if (in_sector) bsec[q].Add(eff);
+  };
+  for (int j = 0; j < nt; ++j) {
+    const std::size_t f0 = mesh.radial_face(0, j), f1 = mesh.radial_face(nr, j);
+    const bool in_sector = sector > 0 && j < sector;
+    for (int q = 0; q < 5; ++q) {
+      book(sInner, q, IRe[q][f0], q == qE ? raw_energy_r(f0, 0) : IR[q][f0], in_sector);
+      book(sOuter, q, -IRe[q][f1], q == qE ? -raw_energy_r(f1, nr) : -IR[q][f1], in_sector);
+    }
+    for (int q = 0; q < ntag; ++q) {
+      book(sInner, qFirstTag + q, IRtag[q][f0], IRtag[q][f0], in_sector);
+      book(sOuter, qFirstTag + q, -IRtag[q][f1], -IRtag[q][f1], in_sector);
+    }
+    book(sInner, qFphi, mesh.meridian_length_r_m(0, j) * FbRe[f0], mesh.meridian_length_r_m(0, j) * FbR[f0], in_sector);
+    book(sOuter, qFphi, -mesh.meridian_length_r_m(nr, j) * FbRe[f1], -mesh.meridian_length_r_m(nr, j) * FbR[f1], in_sector);
+  }
+  for (int i = 0; i < nr; ++i) {
+    const std::size_t f0 = mesh.conical_face(i, 0), f1 = mesh.conical_face(i, nt);
+    for (int q = 0; q < 5; ++q) {
+      book(sLower, q, ITe[q][f0], q == qE ? raw_energy_t(f0, i) : IT[q][f0], sector > 0);
+      book(sUpper, q, -ITe[q][f1], q == qE ? -raw_energy_t(f1, i) : -IT[q][f1], false);
+    }
+    for (int q = 0; q < ntag; ++q) {
+      book(sLower, qFirstTag + q, ITtag[q][f0], ITtag[q][f0], sector > 0);
+      book(sUpper, qFirstTag + q, -ITtag[q][f1], -ITtag[q][f1], false);
+    }
+    book(sLower, qFphi, mesh.meridian_length_theta_m(i) * FbTe[f0], mesh.meridian_length_theta_m(i) * FbT[f0], sector > 0);
+    book(sUpper, qFphi, -mesh.meridian_length_theta_m(i) * FbTe[f1], -mesh.meridian_length_theta_m(i) * FbT[f1], false);
+    if (sector > 0) {
+      // The conical face that closes the fixed sector (an interior face
+      // unless the sector is the whole domain): outflow toward +theta.
+      const std::size_t fs = mesh.conical_face(i, sector);
+      for (int q = 0; q < 5; ++q) bsec[q].Add(-ITe[q][fs]);
+      for (int q = 0; q < ntag; ++q) bsec[qFirstTag + q].Add(-ITtag[q][fs]);
+      bsec[qFphi].Add(-mesh.meridian_length_theta_m(i) * FbTe[fs]);
+    }
+  }
+  for (int q = 0; q < kQuantities; ++q) {
+    k->boundary[q] = b[q].Value();
+    k->boundary_abs[q] = b[q].AbsoluteScale();  // sum over the boundary faces of |flux|
+    k->sector_boundary[q] = bsec[q].Value();
+    k->sector_boundary_abs[q] = bsec[q].AbsoluteScale();
+    for (int s = 0; s < 4; ++s) {
+      k->side_eff[s][q] = bs[s][q].Value();
+      k->side_raw[s][q] = bsraw[s][q].Value();
+    }
+    if (has_quiet) {
+      k->raw_boundary[q] = braw[q].Value();
+      k->raw_boundary_abs[q] = braw[q].AbsoluteScale();
+    } else {
+      // Without a quiet reference the two ledgers coincide.
+      k->raw_boundary[q] = k->boundary[q];
+      k->raw_boundary_abs[q] = k->boundary_abs[q];
+    }
+  }
+  if (has_quiet) {
+    k->raw_source.fill(0.0);
+    k->raw_source_abs.fill(0.0);
+    k->raw_source[qPr] = raw_src_r.Value();
+    k->raw_source[qPt] = raw_src_t.Value();
+    k->raw_source[qE] = raw_src_e.Value();
+    k->raw_source_abs[qPr] = raw_src_r.AbsoluteScale();
+    k->raw_source_abs[qPt] = raw_src_t.AbsoluteScale();
+    k->raw_source_abs[qE] = raw_src_e.AbsoluteScale();
+  } else {
+    k->raw_source = k->source;
+    k->raw_source_abs = k->source_abs;
+  }
+
+  // ---- kinematic test: the fluid is held fixed ------------------------------------
+  if (opt.freeze_fluid) {
+    for (std::vector<double>* v : {&k->dmass, &k->dpr, &k->dpt, &k->dlz, &k->de}) std::fill(v->begin(), v->end(), 0.0);
+    for (int q = 0; q < ntag; ++q) std::fill(k->dtag[q].begin(), k->dtag[q].end(), 0.0);
+    for (int q = 0; q < kQuantities; ++q)
+      if (q != qFphi) {
+        k->boundary[q] = k->source[q] = k->boundary_abs[q] = k->source_abs[q] = 0.0;
+        k->raw_boundary[q] = k->raw_source[q] = k->raw_boundary_abs[q] = k->raw_source_abs[q] = 0.0;
+        k->correction[q] = k->correction_abs[q] = 0.0;
+        k->sector_boundary[q] = k->sector_source[q] = k->sector_boundary_abs[q] = k->sector_source_abs[q] = 0.0;
+        for (int s = 0; s < 4; ++s) k->side_eff[s][q] = k->side_raw[s][q] = 0.0;
+      }
+  }
+  return Status::Ok();
+}
+
+// ---------------------------------------------------------------------------
+// 4. Initial data and the quiet reference
+// ---------------------------------------------------------------------------
+// Cell integrals and magnetic fluxes of the problem's initial state
+// (quiet_data = false) or of its quiet state: poloidal fluxes from corner
+// values of the flux function, cell integrals by Gauss quadrature in the
+// volume coordinates, the toroidal flux by quadrature over the section, and
+// the stored energy from the mean pressure and the discrete kinetic and
+// magnetic energies that Recover uses (plus M Phi_cell with gravity), so that
+// recovery returns the mean pressure.  Both states go through this one
+// routine, so a problem whose quiet state equals its initial state gets two
+// bitwise identical sets of integrals.
+Status MeridianSolver::Impl::BuildState(bool quiet_data, MeridianSolution* out) const {
+  const char* op = "Create";
+  const double gm1 = opt.face.gamma - 1.0, mu0 = opt.face.mu0;
+  for (std::vector<double>* v : {&out->mass, &out->pr, &out->ptheta, &out->lz, &out->etot}) v->assign(mesh.cells(), 0.0);
+  for (int q = 0; q < ntag; ++q) out->tag_mass[q].assign(mesh.cells(), 0.0);
+  out->fluxes = ZeroFluxes(mesh);
+
+  // ---- poloidal fluxes from corner values of the flux function ------------------
+  std::vector<double> psi(mesh.edges());
+  for (int i = 0; i <= nr; ++i)
+    for (int j = 0; j <= nt; ++j) {
+      const auto v = quiet_data ? problem->QuietPsiWb(Corner(start_s, i, j)) : problem->PsiWb(Corner(start_s, i, j));
+      if (!v.ok()) return v.error();
+      if (!std::isfinite(v.value())) return Fail(Code::invalid_input, op, "the flux function is not finite at a corner", static_cast<std::int64_t>(mesh.edge(i, j)));
+      psi[mesh.edge(i, j)] = v.value();
+    }
+  for (int j = 0; j <= nt; ++j) {
+    if (!axis_face(j)) continue;
+    for (int i = 0; i < nr; ++i)
+      if (psi[mesh.edge(i + 1, j)] != psi[mesh.edge(i, j)])
+        return Fail(Code::invalid_input, op, "the flux function varies along the axis: a collapsed face would carry flux",
+                    static_cast<std::int64_t>(mesh.conical_face(i, j)));
+  }
+  for (int i = 0; i <= nr; ++i)
+    for (int j = 0; j < nt; ++j) out->fluxes.flux_r[mesh.radial_face(i, j)] = psi[mesh.edge(i, j + 1)] - psi[mesh.edge(i, j)];
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j <= nt; ++j) out->fluxes.flux_theta[mesh.conical_face(i, j)] = -(psi[mesh.edge(i + 1, j)] - psi[mesh.edge(i, j)]);
+  // A mirror wall carries no normal magnetic flux (header, kind reflect).
+  for (int j = 0; j <= nt; ++j) {
+    if (!wall_face(j)) continue;
+    for (int i = 0; i < nr; ++i)
+      if (out->fluxes.flux_theta[mesh.conical_face(i, j)] != 0.0)
+        return Fail(Code::invalid_input, op, "magnetic flux crosses a mirror wall (kind reflect needs exactly zero normal flux)",
+                    static_cast<std::int64_t>(mesh.conical_face(i, j)));
+  }
+
+  // ---- cell integrals by n x n Gauss quadrature ---------------------------------
+  // Radially the rule is applied on panels: the whole cell, or its parts
+  // between the breakpoints the problem declares (MeridianProblem::
+  // RadialBreakpoints).  A panel [ra, rb] carries the share of the cell's
+  // volume (r^3 difference; width on the slab) for the volume integrals and
+  // the share of its radial width for the section integral.  A cell without a
+  // breakpoint is one panel with both shares exactly 1, so its sums are the
+  // same operations as without the hook.
+  const int n = opt.quadrature_points;
+  const double* GX = n == 3 ? kGauss3X : kGauss5X;
+  const double* GW = n == 3 ? kGauss3W : kGauss5W;
+  const std::vector<double>& r = mesh.r_face_m();
+  const std::vector<double>& th = mesh.theta_face_rad();
+  std::vector<double> breaks = problem->RadialBreakpoints();
+  for (double x : breaks)
+    if (!std::isfinite(x)) return Fail(Code::invalid_input, op, "a radial breakpoint of the problem is not finite");
+  std::sort(breaks.begin(), breaks.end());
+  std::vector<double> panel;  // panel edges of the current radial cell
+  for (int i = 0; i < nr; ++i) {
+    panel.assign(1, r[i]);
+    for (double x : breaks)
+      if (x > panel.back() && x < r[i + 1]) panel.push_back(x);
+    panel.push_back(r[i + 1]);
+    const int panels = static_cast<int>(panel.size()) - 1;
+    for (int j = 0; j < nt; ++j) {
+      const std::size_t c = mesh.cell(i, j);
+      const double V = mesh.volume_m3(i, j);
+      double mass = 0.0, pr = 0.0, pt = 0.0, lz = 0.0, pbar = 0.0, fphi = 0.0;
+      std::array<double, kMeridianMaxTags> tag{};
+      for (int k = 0; k < panels; ++k) {
+        const double ra = panel[k], rb = panel[k + 1];
+        double vshare = 1.0, sshare = 1.0;
+        if (panels > 1) {
+          sshare = (rb - ra) / (r[i + 1] - r[i]);
+          vshare = sph() ? (rb * rb * rb - ra * ra * ra) / (r[i + 1] * r[i + 1] * r[i + 1] - r[i] * r[i] * r[i]) : sshare;
+        }
+        for (int a = 0; a < n; ++a)
+          for (int b = 0; b < n; ++b) {
+            // (1) Volume-weighted node: uniform in the volume coordinates
+            //     r^3/3 and -cos(theta) (in x and y on the slab).
+            double x1, x2;
+            if (sph()) {
+              const double r3 = ra * ra * ra + GX[a] * (rb * rb * rb - ra * ra * ra);
+              x1 = std::cbrt(r3);
+              // theta from 1 - cos(theta) (northern cells) or 1 + cos(theta)
+              // (southern cells), both formed without cancellation.
+              const double deta = mesh.eta_width(j);
+              if (th[j] + th[j + 1] <= kPi) {
+                const double sh = std::sin(0.5 * th[j]);
+                x2 = 2.0 * std::asin(std::sqrt(0.5 * (2.0 * sh * sh + GX[b] * deta)));
+              } else {
+                const double chh = std::cos(0.5 * th[j + 1]);
+                x2 = kPi - 2.0 * std::asin(std::sqrt(0.5 * (2.0 * chh * chh + (1.0 - GX[b]) * deta)));
+              }
+            } else {
+              x1 = ra + GX[a] * (rb - ra);
+              x2 = th[j] + GX[b] * (th[j + 1] - th[j]);
+            }
+            const MeridianPoint at = Point(start_s, x1, x2);
+            const auto s = ProblemState(at, quiet_data);
+            if (!s.ok()) return s.error();
+            const MeridianState& q = s.value();
+            if (!(q.rho > 0.0 && q.p > 0.0) || !std::isfinite(q.rho) || !std::isfinite(q.p) || !Finite(q.v) || !Finite(q.B))
+              return Fail(Code::invalid_input, op,
+                          quiet_data ? "the quiet state is not admissible (rho, p > 0, finite)"
+                                     : "the initial state is not admissible (rho, p > 0, finite)",
+                          static_cast<std::int64_t>(c));
+            const double w0 = GW[a] * GW[b];
+            const double w = w0 * vshare;  // times exactly 1 in a cell of one panel
+            mass += w * q.rho;
+            pr += w * q.rho * q.v.x;
+            pt += w * q.rho * q.v.y;
+            lz += w * q.rho * at.R_m * q.v.z;
+            pbar += w * q.p;
+            for (int m = 0; m < ntag; ++m) {
+              if (!(q.fraction[m] >= 0.0 && q.fraction[m] <= 1.0))
+                return Fail(Code::invalid_input, op, "a tag fraction lies outside [0, 1]", static_cast<std::int64_t>(c));
+              tag[m] += w * q.rho * q.fraction[m];
+            }
+            // (2) Section node for the toroidal flux, int B_phi dA_phi with
+            //     dA_phi = r dr dtheta (dx dy on the slab): uniform in r and theta.
+            const double y1 = ra + GX[a] * (rb - ra), y2 = th[j] + GX[b] * (th[j + 1] - th[j]);
+            const auto sb = ProblemState(Point(start_s, y1, y2), quiet_data);
+            if (!sb.ok()) return sb.error();
+            if (!std::isfinite(sb.value().B.z)) return Fail(Code::invalid_input, op, "non-finite toroidal field", static_cast<std::int64_t>(c));
+            fphi += w0 * sshare * (sph() ? y1 : 1.0) * sb.value().B.z;
+          }
+      }
+      out->mass[c] = V * mass;
+      out->pr[c] = V * pr;
+      out->ptheta[c] = V * pt;
+      out->lz[c] = V * lz;
+      for (int m = 0; m < ntag; ++m) out->tag_mass[m][c] = V * tag[m];
+      out->fluxes.flux_phi[c] = fphi * (r[i + 1] - r[i]) * (th[j + 1] - th[j]);
+      // Stored energy from the mean pressure and the discrete kinetic and
+      // magnetic energies used by Recover, so that recovery returns `pbar`.
+      double br, bt, be;
+      CellField(out->fluxes, i, j, &br, &bt, &be);
+      const double R2 = mesh.mean_lever_arm2_m2(i, j), M = out->mass[c];
+      const double ke = (out->pr[c] * out->pr[c] + out->ptheta[c] * out->ptheta[c]) / (2.0 * M) + out->lz[c] * out->lz[c] / (2.0 * M * R2);
+      const double me = V * (br * br + bt * bt + be * be * R2) / (2.0 * mu0);
+      out->etot[c] = V * pbar / gm1 + ke + me;
+      // With gravity the stored energy is the combined energy: the potential
+      // energy of the cell is its mass times the ONE cell potential moment.
+      if (gravity) out->etot[c] += M * phi_cell[i];
+    }
+  }
+  return Status::Ok();
+}
+
+Status MeridianSolver::Impl::Initialize(double start) {
+  const char* op = "Create";
+  if (!std::isfinite(start)) return Fail(Code::invalid_input, op, "the start time is not finite");
+  start_s = start;
+  Status st = BuildState(false, &sol);
+  if (!st.ok()) return st;
+  sol.time_s = start_s;
+  sol.generation = 0;
+  st = BuildState(true, &quiet);
+  if (!st.ok()) return st;
+  quiet.time_s = start_s;
+  quiet.generation = 0;
+  if (opt.fault == MeridianFault::quiet_from_perturbed) {
+    // Fault control (tests only): the reference is the initial state, so an
+    // initial perturbation becomes part of what is subtracted.
+    quiet = sol;
+  }
+  if (columns) {
+    // Matched columns carry radial flow and radial field only (v3 §2).
+    const auto all_zero = [](const std::vector<double>& v) {
+      for (double x : v)
+        if (x != 0.0) return false;
+      return true;
+    };
+    for (const MeridianSolution* u : {&sol, &quiet})
+      if (!all_zero(u->ptheta) || !all_zero(u->lz) || !all_zero(u->fluxes.flux_theta) || !all_zero(u->fluxes.flux_phi))
+        return Fail(Code::invalid_input, op,
+                    "column mode needs data with purely radial flow and field (no polar or azimuthal momentum or magnetic flux)");
+  }
+  stageY = sol;
+  stageZ = sol;
+  initial_total = Totals(sol, nt);
+  initial_gross = GrossTotals(sol, nt);
+  quiet_total = Totals(quiet, nt);
+  sector_initial_total.fill(0.0);
+  sector_initial_gross.fill(0.0);
+  if (opt.sector_cells > 0) {
+    sector_initial_total = Totals(sol, opt.sector_cells);
+    sector_initial_gross = GrossTotals(sol, opt.sector_cells);
+  }
+
+  // The operator of the quiet state, evaluated once with the quiet boundary
+  // data (design A, N11: "The reference operator K_q is evaluated from it
+  // once, with those callbacks").  A restart rebuilds it here from the
+  // problem's data, never from the checkpoint's disturbed state.
+  if (has_quiet) {
+    st = Evaluate(quiet, start_s, &k0, true);
+    if (!st.ok()) return st;
+  }
+  // The operator of the initial state: validates it and sets the first CFL
+  // bound.
+  st = Evaluate(sol, start_s, &k0);
+  if (!st.ok()) return st;
+  counters.min_rho = k0.min_rho;
+  counters.min_p = k0.min_p;
+  counters.min_internal_fraction = k0.min_frac;
+  counters.max_flux_imbalance = MeasureFluxImbalance(mesh, sol.fluxes).max_relative;
+  // Reference of the drift measure: the signed flux sum and the unsigned
+  // scale of every cell of the start state.  Both are functions of the
+  // problem's data, so a restart recomputes them here.
+  edge_abs_Wb.assign(mesh.edges(), 0.0);
+  cell_sum0_Wb.assign(mesh.cells(), 0.0);
+  cell_scale0_Wb.assign(mesh.cells(), 0.0);
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j < nt; ++j) {
+      const std::size_t c = mesh.cell(i, j);
+      cell_sum0_Wb[c] = CellFluxSum(mesh, sol.fluxes, i, j);
+      cell_scale0_Wb[c] = std::fabs(sol.fluxes.flux_r[mesh.radial_face(i, j)]) + std::fabs(sol.fluxes.flux_r[mesh.radial_face(i + 1, j)]) +
+                          std::fabs(sol.fluxes.flux_theta[mesh.conical_face(i, j)]) +
+                          std::fabs(sol.fluxes.flux_theta[mesh.conical_face(i, j + 1)]);
+    }
+  counters.max_flux_drift = 0.0;
+  if (opt.fault == MeridianFault::stale_cell_field) {
+    // Fault control (tests only): remember the fluxes of the start state.
+    stale_fluxes = sol.fluxes;
+    stale_ready = true;
+  }
+  audit.Reset(nr, nt, ntag, opt.audit_boundary);
+  last_step_valid = false;
+  return Status::Ok();
+}
+
+// ---------------------------------------------------------------------------
+// 5. Time stepping, ledgers and accessors
+// ---------------------------------------------------------------------------
+// Totals over the cells of the first `j_end` angular columns (all cells for
+// j_end = ntheta), summed in the storage order.
+std::array<double, kQuantities> MeridianSolver::Impl::Totals(const MeridianSolution& U, int j_end) const {
+  std::array<double, kQuantities> out{};
+  const auto total = [&](const std::vector<double>& v) {
+    CompensatedSum s;
+    for (int i = 0; i < nr; ++i)
+      for (int j = 0; j < j_end; ++j) s.Add(v[mesh.cell(i, j)]);
+    return s.Value();
+  };
+  out[qMass] = total(U.mass);
+  out[qPr] = total(U.pr);
+  out[qPt] = total(U.ptheta);
+  out[qLz] = total(U.lz);
+  out[qE] = total(U.etot);
+  out[qFphi] = total(U.fluxes.flux_phi);
+  for (int q = 0; q < ntag; ++q) out[qFirstTag + q] = total(U.tag_mass[q]);
+  return out;
+}
+
+// Largest drift of a cell's signed flux sum of the accepted state, by the
+// normalization of proposal section 11 ("compare the signed flux sum against
+// its initial value, scaled by the initial sum of absolute face fluxes plus
+// cumulative absolute time-integrated edge contributions with incidence
+// multiplicity ... An identically zero scale requires exact zero residual").
+// Every edge of a cell enters two of its faces, hence the factor 2.  The
+// ratio cannot exceed 1 in exact arithmetic; 1 is recorded for a changed sum
+// on a zero scale.
+//
+// Binary64 underflow.  At the outermost reach of the numerical tail of a
+// compact field the fluxes of a cell are subnormal numbers (below the
+// smallest normal number, 2.2e-308).  There binary64 has no relative
+// precision: one rounding is 4.9e-324 whatever the operand, and the scale
+// above can itself round to zero.  Neither a relative gate nor the exact-zero
+// rule can be evaluated on such numbers, so a change of the signed sum below
+// kFluxUnderflowWb is counted as zero.  Any flux of a calculation is hundreds
+// of orders of magnitude larger; the instantaneous gate (imbalance against
+// the mesh scale) is unaffected.  DECISIONS.md item 26.
+constexpr double kFluxUnderflowWb = std::numeric_limits<double>::min();  // smallest normal binary64 number, read as Wb
+
+double MeridianSolver::Impl::MeasureFluxDrift() const {
+  double worst = 0.0;
+  for (int i = 0; i < nr; ++i)
+    for (int j = 0; j < nt; ++j) {
+      const std::size_t c = mesh.cell(i, j);
+      const double change = std::fabs(CellFluxSum(mesh, sol.fluxes, i, j) - cell_sum0_Wb[c]);
+      if (change < kFluxUnderflowWb) continue;  // underflow range: counted as zero (see above)
+      const double scale = cell_scale0_Wb[c] + 2.0 * (edge_abs_Wb[mesh.edge(i, j)] + edge_abs_Wb[mesh.edge(i + 1, j)] +
+                                                     edge_abs_Wb[mesh.edge(i, j + 1)] + edge_abs_Wb[mesh.edge(i + 1, j + 1)]);
+      if (scale > 0.0)
+        worst = std::fmax(worst, change / scale);
+      else if (change != 0.0)
+        worst = std::fmax(worst, 1.0);
+    }
+  return worst;
+}
+
+std::array<double, kQuantities> MeridianSolver::Impl::GrossTotals(const MeridianSolution& U, int j_end) const {
+  std::array<double, kQuantities> out{};
+  const auto gross = [&](const std::vector<double>& v) {
+    CompensatedSum s;
+    for (int i = 0; i < nr; ++i)
+      for (int j = 0; j < j_end; ++j) s.Add(std::fabs(v[mesh.cell(i, j)]));
+    return s.Value();
+  };
+  out[qMass] = gross(U.mass);
+  out[qPr] = gross(U.pr);
+  out[qPt] = gross(U.ptheta);
+  out[qLz] = gross(U.lz);
+  out[qE] = gross(U.etot);
+  out[qFphi] = gross(U.fluxes.flux_phi);
+  for (int q = 0; q < ntag; ++q) out[qFirstTag + q] = gross(U.tag_mass[q]);
+  return out;
+}
+
+// out = a + dt * k, with k the APPLIED rates.  `out` must already have the
+// right shapes.  (Until 20 December 2026 a stored rate was subtracted here,
+// cell by cell; the quiet reference now enters at the faces, in Evaluate.)
+void MeridianSolver::Impl::Combine(const MeridianSolution& a, double dt, const Rates& k, MeridianSolution* out) const {
+  const auto axpy = [&](const std::vector<double>& x, const std::vector<double>& d, std::vector<double>& y) {
+    const std::size_t n = x.size();
+    for (std::size_t m = 0; m < n; ++m) y[m] = x[m] + dt * d[m];
+  };
+  axpy(a.mass, k.dmass, out->mass);
+  axpy(a.pr, k.dpr, out->pr);
+  axpy(a.ptheta, k.dpt, out->ptheta);
+  axpy(a.lz, k.dlz, out->lz);
+  axpy(a.etot, k.de, out->etot);
+  for (int q = 0; q < ntag; ++q) axpy(a.tag_mass[q], k.dtag[q], out->tag_mass[q]);
+  axpy(a.fluxes.flux_r, k.dfr, out->fluxes.flux_r);
+  axpy(a.fluxes.flux_theta, k.dft, out->fluxes.flux_theta);
+  axpy(a.fluxes.flux_phi, k.dfphi, out->fluxes.flux_phi);
+}
+
+// The view of one stage for the boundary audit: the padded primitives and
+// slopes that the stage's faces were built from (they are still in the work
+// arrays right after Evaluate), the stage's magnetic fluxes, and the same of
+// the quiet state.
+MeridianAuditStage MeridianSolver::Impl::AuditView(const MeridianSolution& U, double t, const Rates& /*k*/) const {
+  MeridianAuditStage v;
+  v.mesh = &mesh;
+  v.problem = problem.get();
+  v.options = &opt;
+  v.time_s = t;
+  v.start_s = start_s;
+  v.ghost = G;
+  v.nv = nv;
+  v.tags = ntag;
+  v.W = W.data();
+  v.Sr = Sr.data();
+  v.St = St.data();
+  v.fluxes = &U.fluxes;
+  if (has_quiet) {
+    v.Wq = kq.W.data();
+    v.Srq = kq.Sr.data();
+    v.Stq = kq.St.data();
+    v.quiet_fluxes = &quiet.fluxes;
+  }
+  v.rf = rf.data();
+  v.rc = rc.data();
+  v.rcf = rcf.data();
+  v.tf = tf.data();
+  v.tc = tc.data();
+  v.phi_rface = phi_rface.data();
+  v.phi_cface = phi_cface.data();
+  return v;
+}
+
+Status MeridianSolver::Impl::Plan(double* dt_cfl) {
+  // Stage 1 on the accepted state.  It does not depend on dt, so it is
+  // computed once per step.  A failure here means the accepted state itself
+  // is invalid, which no retry can cure.
+  Status st = Evaluate(sol, sol.time_s, &k0);
+  if (!st.ok()) return st;
+  if (!(k0.dt_cfl > 0.0) || !std::isfinite(k0.dt_cfl)) return Fail(Code::nonphysical, "Step", "no positive time-step bound");
+  if (opt.audit_boundary) {
+    st = audit.Stage(0, AuditView(sol, sol.time_s, k0));
+    if (!st.ok()) return st;
+  }
+  *dt_cfl = k0.dt_cfl;
+  return Status::Ok();
+}
+
+Status MeridianSolver::Impl::Attempt(double dt, int attempt, bool* rejected, Error* why) {
+  const char* op = "Step";
+  *rejected = false;
+  // Planning and admissibility, as in the qualified planar column
+  // (src/planar_column.cpp): the step is planned with the configured CFL
+  // number on the wave speeds of the accepted state; a stage is rejected when
+  // its own cellwise Courant number  dt sum(A alpha) / (2 V)  exceeds the
+  // forward-Euler admissibility limit, 1 for piecewise-constant data and 1/2
+  // for limited linear data.
+  const double stage_limit = opt.order == 1 ? 1.0 : 0.5;
+  const double t1 = sol.time_s + dt;
+  if (!(t1 > sol.time_s)) return Fail(Code::exhausted, op, "the time step has no representable duration");
+  Combine(sol, dt, k0, &stageY);  // Y = U + dt K0
+  Status st = Evaluate(stageY, t1, &k1);
+  if (!st.ok()) {
+    // Invalid input, a missing capability and an incoming characteristic at
+    // an outflow boundary (no external data, v3 §8) are not cured by a
+    // smaller step: they end the step with the accepted state unchanged.
+    const Code c = st.error().code;
+    if (c == Code::invalid_input || c == Code::unsupported || c == Code::missing_coverage) return st;
+    *rejected = true;
+    *why = st.error();
+    return Status::Ok();
+  }
+  if (!(dt <= stage_limit * k1.dt_unit)) {
+    // §7: the bound is rechecked with the wave speeds of the second stage.
+    *rejected = true;
+    *why = Fail(Code::retry_step, op, "the stage Courant number exceeds the admissibility limit in the second stage");
+    return Status::Ok();
+  }
+  if (opt.stage_fault && opt.stage_fault(attempt, dt)) {
+    // Test fixture hook: the trial arrays are written, the parent is not.
+    *rejected = true;
+    *why = Fail(Code::retry_step, op, "injected fault (test hook)");
+    return Status::Ok();
+  }
+  if (opt.audit_boundary) {
+    // The work arrays still hold the second stage: rebuild its boundary
+    // transfers now, before the candidate is recovered into them.
+    st = audit.Stage(1, AuditView(stageY, t1, k1));
+    if (!st.ok()) return st;
+  }
+  // Z = (U + Y + dt K1) / 2.
+  Combine(stageY, dt, k1, &stageZ);
+  const auto half = [](const std::vector<double>& u, std::vector<double>& z) {
+    for (std::size_t m = 0; m < u.size(); ++m) z[m] = 0.5 * (u[m] + z[m]);
+  };
+  half(sol.mass, stageZ.mass);
+  half(sol.pr, stageZ.pr);
+  half(sol.ptheta, stageZ.ptheta);
+  half(sol.lz, stageZ.lz);
+  half(sol.etot, stageZ.etot);
+  for (int q = 0; q < ntag; ++q) half(sol.tag_mass[q], stageZ.tag_mass[q]);
+  half(sol.fluxes.flux_r, stageZ.fluxes.flux_r);
+  half(sol.fluxes.flux_theta, stageZ.fluxes.flux_theta);
+  half(sol.fluxes.flux_phi, stageZ.fluxes.flux_phi);
+  st = Recover(stageZ, &check);
+  if (!st.ok()) {
+    *rejected = true;
+    *why = st.error();
+    return Status::Ok();
+  }
+  // Tag fractions must stay in [0, 1]; nothing is clipped (§7).
+  for (int q = 0; q < ntag; ++q)
+    for (std::size_t m = 0; m < stageZ.mass.size(); ++m) {
+      const double f = stageZ.tag_mass[q][m] / stageZ.mass[m];
+      if (!(f >= -1e-13 && f <= 1.0 + 1e-13)) {
+        *rejected = true;
+        *why = Fail(Code::nonphysical, op, "a tag fraction left [0, 1]", static_cast<std::int64_t>(m));
+        return Status::Ok();
+      }
+    }
+  return Status::Ok();
+}
+
+// Commit: swap, then book the ledgers and the counters.
+void MeridianSolver::Impl::Commit(double dt, double time_after) {
+  std::swap(sol.mass, stageZ.mass);
+  std::swap(sol.pr, stageZ.pr);
+  std::swap(sol.ptheta, stageZ.ptheta);
+  std::swap(sol.lz, stageZ.lz);
+  std::swap(sol.etot, stageZ.etot);
+  for (int q = 0; q < ntag; ++q) std::swap(sol.tag_mass[q], stageZ.tag_mass[q]);
+  std::swap(sol.fluxes.flux_r, stageZ.fluxes.flux_r);
+  std::swap(sol.fluxes.flux_theta, stageZ.fluxes.flux_theta);
+  std::swap(sol.fluxes.flux_phi, stageZ.fluxes.flux_phi);
+  sol.time_s = time_after;
+  ++sol.generation;
+  std::array<double, kQuantities> boundary_increment{};
+  for (int q = 0; q < kQuantities; ++q) {
+    // The net increment of the accepted step, and for the scale the
+    // same combination of the unsigned operands (DECISIONS.md item 25).
+    boundary_increment[q] = 0.5 * dt * (k0.boundary[q] + k1.boundary[q]);
+    acc_boundary[q].AddWithScale(boundary_increment[q], 0.5 * dt * (k0.boundary_abs[q] + k1.boundary_abs[q]));
+    acc_source[q].AddWithScale(0.5 * dt * (k0.source[q] + k1.source[q]), 0.5 * dt * (k0.source_abs[q] + k1.source_abs[q]));
+    acc_raw_boundary[q].AddWithScale(0.5 * dt * (k0.raw_boundary[q] + k1.raw_boundary[q]),
+                                     0.5 * dt * (k0.raw_boundary_abs[q] + k1.raw_boundary_abs[q]));
+    acc_raw_source[q].AddWithScale(0.5 * dt * (k0.raw_source[q] + k1.raw_source[q]), 0.5 * dt * (k0.raw_source_abs[q] + k1.raw_source_abs[q]));
+    acc_corr[q].AddWithScale(0.5 * dt * (k0.correction[q] + k1.correction[q]), 0.5 * dt * (k0.correction_abs[q] + k1.correction_abs[q]));
+    if (opt.sector_cells > 0) {
+      acc_sec_boundary[q].AddWithScale(0.5 * dt * (k0.sector_boundary[q] + k1.sector_boundary[q]),
+                                       0.5 * dt * (k0.sector_boundary_abs[q] + k1.sector_boundary_abs[q]));
+      acc_sec_source[q].AddWithScale(0.5 * dt * (k0.sector_source[q] + k1.sector_source[q]),
+                                     0.5 * dt * (k0.sector_source_abs[q] + k1.sector_source_abs[q]));
+    }
+    for (int s = 0; s < 4; ++s) {
+      acc_side_eff[s][q].Add(0.5 * dt * (k0.side_eff[s][q] + k1.side_eff[s][q]));
+      acc_side_raw[s][q].Add(0.5 * dt * (k0.side_raw[s][q] + k1.side_raw[s][q]));
+    }
+  }
+  // The prescribed heating does not depend on the state or on the stage.
+  if (opt.heating) acc_heating.AddWithScale(dt * heat_total_W, dt * heat_abs_W);
+  // Scale of the flux drift (section 11): the absolute time-integrated
+  // voltage of every edge in this step, with the Runge-Kutta weights.
+  for (std::size_t e = 0; e < edge_abs_Wb.size(); ++e) edge_abs_Wb[e] += 0.5 * dt * (std::fabs(k0.emf[e]) + std::fabs(k1.emf[e]));
+  ++counters.steps;
+  counters.face_solves += k0.face_solves + k1.face_solves;
+  counters.face_fallbacks += k0.fallbacks + k1.fallbacks;
+  counters.degenerate_limits += k0.degenerate + k1.degenerate;
+  counters.compatible_hll_edges += k0.hll_edges + k1.hll_edges;
+  counters.shock_cells += k0.shock_cells + k1.shock_cells;
+  counters.shock_faces += k0.shock_faces + k1.shock_faces;
+  counters.slope_reductions += k0.slope_reductions + k1.slope_reductions;
+  counters.min_rho = std::min(counters.min_rho, check.min_rho);
+  counters.min_p = std::min(counters.min_p, check.min_p);
+  counters.min_internal_fraction = std::min(counters.min_internal_fraction, check.min_frac);
+  counters.max_flux_imbalance = std::max(counters.max_flux_imbalance, MeasureFluxImbalance(mesh, sol.fluxes).max_relative);
+  counters.max_flux_drift = std::max(counters.max_flux_drift, MeasureFluxDrift());
+  counters.last_dt_s = dt;
+  if (opt.record_step_fluxes) {
+    const auto mix = [&](const std::vector<double>& a, const std::vector<double>& b, std::vector<double>& out) {
+      for (std::size_t m = 0; m < out.size(); ++m) out[m] = 0.5 * dt * (a[m] + b[m]);
+    };
+    mix(k0.rec_mass_r, k1.rec_mass_r, last_step.mass_r);
+    mix(k0.rec_mass_t, k1.rec_mass_t, last_step.mass_theta);
+    mix(k0.rec_ref_r, k1.rec_ref_r, last_step.reference_mass_r);
+    mix(k0.rec_ref_t, k1.rec_ref_t, last_step.reference_mass_theta);
+    mix(k0.rec_e_r, k1.rec_e_r, last_step.fluid_energy_r);
+    mix(k0.rec_e_t, k1.rec_e_t, last_step.fluid_energy_theta);
+    for (std::size_t c = 0; c < last_step.heating_J.size(); ++c)
+      last_step.heating_J[c] = (opt.heating && !has_quiet) ? dt * heatW[c] : 0.0;
+    last_step.dt_s = dt;
+    last_step.generation = sol.generation;
+    last_step_valid = true;
+  }
+  if (opt.audit_boundary) audit.Commit(dt, sol.generation, k0.applied, k1.applied, boundary_increment);
+}
+
+// Rejected: the candidate is discarded whole; the parent was not touched.
+// Only the rejection history changes (C5: the reason is preserved without
+// advancing time).
+void MeridianSolver::Impl::NoteRejection(const Error& why) {
+  ++counters.halvings;
+  counters.last_rejection = why.Describe();
+}
+
+Status MeridianSolver::Impl::StepOnce(double dt_max, double land_s) {
+  const char* op = "Step";
+  if (!(dt_max > 0.0) || !std::isfinite(dt_max)) return Fail(Code::invalid_input, op, "the step must have a positive finite duration");
+  double dt_cfl = 0.0;
+  Status st = Plan(&dt_cfl);
+  if (!st.ok()) {
+    if (st.error().code == Code::missing_coverage) counters.last_rejection = st.error().Describe();
+    return st;
+  }
+  double dt = std::min(dt_max, dt_cfl);
+  const bool clipped = dt == dt_max;
+  for (int attempt = 0; attempt <= opt.max_halvings; ++attempt) {
+    bool rejected = false;
+    Error why = Fail(Code::retry_step, op, "stage rejected");
+    st = Attempt(dt, attempt, &rejected, &why);
+    if (!st.ok()) {
+      // v3 §8: "reject the interval": the reason is kept, time does not advance.
+      if (st.error().code == Code::missing_coverage) counters.last_rejection = st.error().Describe();
+      return st;
+    }
+    if (!rejected) {
+      Commit(dt, (clipped && attempt == 0 && std::isfinite(land_s)) ? land_s : sol.time_s + dt);
+      return Status::Ok();
+    }
+    NoteRejection(why);
+    if (attempt == opt.max_halvings) {
+      Error e = Fail(Code::exhausted, op, "retries exhausted; last rejection: " + why.Describe(), why.index);
+      e.epoch = sol.generation;
+      return e;
+    }
+    dt *= 0.5;
+  }
+  return Fail(Code::exhausted, op, "retries exhausted");
+}
+
+// ---- public interface --------------------------------------------------------
+MeridianSolver::MeridianSolver(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+MeridianSolver::~MeridianSolver() = default;
+MeridianSolver::MeridianSolver(MeridianSolver&&) noexcept = default;
+MeridianSolver& MeridianSolver::operator=(MeridianSolver&&) noexcept = default;
+
+Result<MeridianSolver> MeridianSolver::Create(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
+                                              MeridianOptions options, double start_s) {
+  std::unique_ptr<Impl> impl(new Impl(std::move(mesh), std::move(problem), std::move(options)));
+  Status st = impl->Setup();
+  if (!st.ok()) return st.error();
+  st = impl->Initialize(start_s);
+  if (!st.ok()) return st.error();
+  return MeridianSolver(std::move(impl));
+}
+
+Status MeridianSolver::Step(double dt_max_s) {
+  return impl_->StepOnce(dt_max_s, std::numeric_limits<double>::quiet_NaN());
+}
+
+Status MeridianSolver::StepToward(double time_s) {
+  if (!std::isfinite(time_s) || !(time_s > impl_->sol.time_s))
+    return Fail(Code::invalid_input, "StepToward", "the target time must be finite and later than now");
+  return impl_->StepOnce(time_s - impl_->sol.time_s, time_s);
+}
+
+Status MeridianSolver::AdvanceTo(double time_s) {
+  if (!std::isfinite(time_s) || time_s < impl_->sol.time_s)
+    return Fail(Code::invalid_input, "AdvanceTo", "the target time must be finite and not earlier than now");
+  while (impl_->sol.time_s < time_s) {
+    const Status st = impl_->StepOnce(time_s - impl_->sol.time_s, time_s);
+    if (!st.ok()) return st;
+  }
+  return Status::Ok();
+}
+
+// ---- lockstep (v3 §2) ----------------------------------------------------------
+// "Use the common minimum step.  If either arm rejects, both retry."  Every
+// arm plans on its own accepted state; the smallest bound is attempted by
+// all; the first rejection of an attempt discards it for every arm, and each
+// arm records the rejection.  Nothing is committed until every arm has a
+// complete candidate, so on any error no arm has advanced.
+Status MeridianSolver::StepLockstep(const std::vector<MeridianSolver*>& arms, double land_s) {
+  const char* op = "StepLockstep";
+  if (arms.empty()) return Fail(Code::invalid_input, op, "no solver given");
+  for (const MeridianSolver* a : arms)
+    if (!a || !a->impl_) return Fail(Code::invalid_input, op, "a null solver was given");
+  const double now = arms[0]->impl_->sol.time_s;
+  for (const MeridianSolver* a : arms)
+    if (std::memcmp(&a->impl_->sol.time_s, &now, sizeof(double)) != 0)
+      return Fail(Code::invalid_input, op, "the solvers do not stand at the same time");
+  if (!std::isfinite(land_s) || !(land_s > now))
+    return Fail(Code::invalid_input, op, "the target time must be finite and later than now");
+  double dt_cfl = std::numeric_limits<double>::infinity();
+  int max_halvings = arms[0]->impl_->opt.max_halvings;
+  for (MeridianSolver* a : arms) {
+    double bound = 0.0;
+    const Status st = a->impl_->Plan(&bound);
+    if (!st.ok()) {
+      if (st.error().code == Code::missing_coverage) a->impl_->counters.last_rejection = st.error().Describe();
+      return st;
+    }
+    dt_cfl = std::min(dt_cfl, bound);
+    max_halvings = std::min(max_halvings, a->impl_->opt.max_halvings);
+  }
+  const double dt_max = land_s - now;
+  double dt = std::min(dt_max, dt_cfl);
+  const bool clipped = dt == dt_max;
+  for (int attempt = 0; attempt <= max_halvings; ++attempt) {
+    bool any_rejected = false;
+    Error why = Fail(Code::retry_step, op, "stage rejected");
+    for (MeridianSolver* a : arms) {
+      bool rejected = false;
+      Error reason = why;
+      const Status st = a->impl_->Attempt(dt, attempt, &rejected, &reason);
+      if (!st.ok()) {
+        if (st.error().code == Code::missing_coverage) a->impl_->counters.last_rejection = st.error().Describe();
+        return st;
+      }
+      if (rejected) {
+        any_rejected = true;
+        why = reason;
+        break;  // the attempt is void for every arm; the others need not finish it
+      }
+    }
+    if (!any_rejected) {
+      const double after = clipped && attempt == 0 ? land_s : now + dt;
+      for (MeridianSolver* a : arms) a->impl_->Commit(dt, after);
+      return Status::Ok();
+    }
+    for (MeridianSolver* a : arms) a->impl_->NoteRejection(why);
+    if (attempt == max_halvings) {
+      Error e = Fail(Code::exhausted, op, "retries exhausted; last rejection: " + why.Describe(), why.index);
+      e.epoch = arms[0]->impl_->sol.generation;
+      return e;
+    }
+    dt *= 0.5;
+  }
+  return Fail(Code::exhausted, op, "retries exhausted");
+}
+
+Status MeridianSolver::AdvanceLockstep(const std::vector<MeridianSolver*>& arms, double time_s) {
+  if (arms.empty() || !arms[0] || !arms[0]->impl_) return Fail(Code::invalid_input, "AdvanceLockstep", "no solver given");
+  if (!std::isfinite(time_s) || time_s < arms[0]->impl_->sol.time_s)
+    return Fail(Code::invalid_input, "AdvanceLockstep", "the target time must be finite and not earlier than now");
+  while (arms[0]->impl_->sol.time_s < time_s) {
+    const Status st = StepLockstep(arms, time_s);
+    if (!st.ok()) return st;
+  }
+  return Status::Ok();
+}
+
+const MeridianMesh& MeridianSolver::mesh() const { return impl_->mesh; }
+const MeridianOptions& MeridianSolver::options() const { return impl_->opt; }
+const MeridianSolution& MeridianSolver::solution() const { return impl_->sol; }
+const MeridianSolution& MeridianSolver::quiet_solution() const { return impl_->quiet; }
+const MeridianCounters& MeridianSolver::counters() const { return impl_->counters; }
+FluxImbalance MeridianSolver::Imbalance() const { return MeasureFluxImbalance(impl_->mesh, impl_->sol.fluxes); }
+double MeridianSolver::cell_potential_J_kg(int i) const { return impl_->phi_cell[i]; }
+double MeridianSolver::radial_face_potential_J_kg(int i_face) const { return impl_->phi_rface[i_face]; }
+double MeridianSolver::conical_face_potential_J_kg(int i) const { return impl_->phi_cface[i]; }
+const std::vector<double>& MeridianSolver::heating_W() const { return impl_->heatW; }
+MeridianAuditReport MeridianSolver::AuditReport() const { return impl_->audit.Report(); }
+
+Result<MeridianStepFluxes> MeridianSolver::LastStepFluxes() const {
+  if (!impl_->opt.record_step_fluxes)
+    return Fail(Code::unsupported, "LastStepFluxes", "the step fluxes are not recorded (MeridianOptions::record_step_fluxes)");
+  if (!impl_->last_step_valid) return Fail(Code::missing_coverage, "LastStepFluxes", "no step has been accepted yet");
+  return impl_->last_step;
+}
+
+// One ledger from its accumulators.  `extra` is the third term of the
+// identity (the equilibrium term of the effective ledger, which stays zero,
+// or the correction of the raw ledger); null for none.  `j_end` selects the
+// cells that are counted (ntheta: all; fewer: the fixed sector).
+MeridianLedger MeridianSolver::Impl::MakeLedger(const std::array<double, kQuantities>& initial,
+                                                const std::array<double, kQuantities>& initial_abs,
+                                                const std::array<CompensatedSum, kQuantities>& boundary,
+                                                const std::array<CompensatedSum, kQuantities>& source,
+                                                const std::array<CompensatedSum, kQuantities>* extra, int j_end) const {
+  const std::array<double, kQuantities> now = Totals(sol, j_end);
+  const std::array<double, kQuantities> now_gross = GrossTotals(sol, j_end);
+  const auto line = [&](int q) {
+    MeridianLedgerLine l;
+    l.initial = initial[q];
+    l.current = now[q];
+    l.boundary = boundary[q].Value();
+    l.source = source[q].Value();
+    l.equilibrium = extra ? (*extra)[q].Value() : 0.0;
+    l.residual = l.current - l.initial - l.boundary - l.source - l.equilibrium;
+    // Sum of the absolute operands: every cell's integral at the start and
+    // now, and the unsigned boundary, source and third terms.
+    l.scale = now_gross[q] + initial_abs[q] + boundary[q].AbsoluteScale() + source[q].AbsoluteScale() +
+              (extra ? (*extra)[q].AbsoluteScale() : 0.0);
+    return l;
+  };
+  MeridianLedger out;
+  out.mass = line(qMass);
+  out.pr = line(qPr);
+  out.ptheta = line(qPt);
+  out.lz = line(qLz);
+  out.etot = line(qE);
+  out.flux_phi = line(qFphi);
+  for (int q = 0; q < ntag; ++q) out.tag[q] = line(qFirstTag + q);
+  return out;
+}
+
+MeridianLedger MeridianSolver::Ledger() const {
+  const Impl& s = *impl_;
+  return s.MakeLedger(s.initial_total, s.initial_gross, s.acc_boundary, s.acc_source, &s.acc_eq, s.nt);
+}
+
+MeridianLedger MeridianSolver::RawLedger() const {
+  const Impl& s = *impl_;
+  MeridianLedger raw = s.MakeLedger(s.initial_total, s.initial_gross, s.acc_raw_boundary, s.acc_raw_source, &s.acc_corr, s.nt);
+  // A tag has only the effective form (header): its raw line repeats it.
+  const MeridianLedger eff = Ledger();
+  for (int q = 0; q < s.ntag; ++q) raw.tag[q] = eff.tag[q];
+  return raw;
+}
+
+Result<MeridianLedger> MeridianSolver::SectorLedger() const {
+  const Impl& s = *impl_;
+  if (s.opt.sector_cells <= 0) return Fail(Code::unsupported, "SectorLedger", "no fixed sector was requested (MeridianOptions::sector_cells)");
+  return s.MakeLedger(s.sector_initial_total, s.sector_initial_gross, s.acc_sec_boundary, s.acc_sec_source, nullptr, s.opt.sector_cells);
+}
+
+MeridianBoundaryTotals MeridianSolver::BoundaryTotals() const {
+  const Impl& s = *impl_;
+  MeridianBoundaryTotals out;
+  for (int side = 0; side < 4; ++side)
+    for (int q = 0; q < kQuantities; ++q) {
+      out.effective[side][q] = s.acc_side_eff[side][q].Value();
+      out.raw[side][q] = s.acc_side_raw[side][q].Value();
+    }
+  out.heating_J = s.acc_heating.Value();
+  return out;
+}
+
+Result<MeridianPrimitives> MeridianSolver::Primitives() const {
+  Impl& s = *impl_;
+  const Status st = s.Recover(s.sol, nullptr);
+  if (!st.ok()) return st.error();
+  MeridianPrimitives out;
+  const std::size_t n = s.mesh.cells();
+  for (std::vector<double>* v : {&out.rho, &out.p, &out.v_r, &out.v_theta, &out.omega, &out.B_r, &out.B_theta, &out.beta}) v->resize(n);
+  for (int q = 0; q < s.ntag; ++q) out.fraction[q].resize(n);
+  for (int i = 0; i < s.nr; ++i)
+    for (int j = 0; j < s.nt; ++j) {
+      const std::size_t c = s.mesh.cell(i, j);
+      const double* w = &s.W[s.pc(i, j)];
+      out.rho[c] = w[kRho];
+      out.p[c] = w[kP];
+      out.v_r[c] = w[kVr];
+      out.v_theta[c] = w[kVt];
+      out.omega[c] = w[kOm];
+      out.B_r[c] = w[kBr];
+      out.B_theta[c] = w[kBt];
+      out.beta[c] = w[kBe];
+      for (int q = 0; q < s.ntag; ++q) out.fraction[q][c] = w[kFirstTag + q];
+    }
+  return out;
+}
+
+// ---- restart (C5) --------------------------------------------------------------
+MeridianRestart MeridianSolver::Snapshot() const {
+  const Impl& s = *impl_;
+  MeridianRestart out;
+  out.spherical = s.mesh.spherical();
+  out.r_face_m = s.mesh.r_face_m();
+  out.theta_face_rad = s.mesh.theta_face_rad();
+  out.problem = s.problem->Name();
+  out.face_solver = s.opt.face.solver->Name();
+  out.gamma = s.opt.face.gamma;
+  out.mu0 = s.opt.face.mu0;
+  out.order = s.opt.order;
+  out.max_halvings = s.opt.max_halvings;
+  out.tags = s.opt.tags;
+  out.cfl = s.opt.cfl;
+  out.inner = static_cast<int>(s.opt.inner);
+  out.outer = static_cast<int>(s.opt.outer);
+  out.lower = static_cast<int>(s.opt.lower);
+  out.upper = static_cast<int>(s.opt.upper);
+  out.subtract_equilibrium = s.opt.subtract_equilibrium;
+  out.freeze_fluid = s.opt.freeze_fluid;
+  out.fault = static_cast<int>(s.opt.fault);
+  out.start_s = s.start_s;
+  // Stage B identity: the stored-energy convention and its potential moment,
+  // the quiet state, and the options that change the operator.
+  out.gm_m3_s2 = s.opt.gm_m3_s2;
+  out.energy_convention = s.gravity ? 1 : 0;
+  out.heating = s.opt.heating;
+  out.transport = static_cast<int>(s.opt.transport);
+  out.quadrature_points = s.opt.quadrature_points;
+  out.sector_cells = s.opt.sector_cells;
+  out.audit_boundary = s.opt.audit_boundary;
+  out.force_two_wave_radial_face = s.opt.force_two_wave_radial_face;
+  out.polar_source_at_face_centroid = s.opt.polar_source_at_face_centroid;
+  out.shock_switch = static_cast<int>(s.opt.shock_switch);
+  out.shock_switch_threshold = s.opt.shock_switch_threshold;
+  out.quiet = s.problem->QuietName();
+  if (s.gravity) out.potential_cell_J_kg = s.phi_cell;
+  out.quiet_total = s.quiet_total;
+  out.solution = s.sol;
+  for (int q = 0; q < kQuantities; ++q) {
+    out.boundary[q] = s.acc_boundary[q].Raw();
+    out.source[q] = s.acc_source[q].Raw();
+    out.equilibrium[q] = s.acc_eq[q].Raw();
+    out.raw_boundary[q] = s.acc_raw_boundary[q].Raw();
+    out.raw_source[q] = s.acc_raw_source[q].Raw();
+    out.correction[q] = s.acc_corr[q].Raw();
+    out.sector_boundary[q] = s.acc_sec_boundary[q].Raw();
+    out.sector_source[q] = s.acc_sec_source[q].Raw();
+    out.sector_initial_total[q] = s.sector_initial_total[q];
+    for (int side = 0; side < 4; ++side) {
+      out.side_effective[side][q] = s.acc_side_eff[side][q].Raw();
+      out.side_raw[side][q] = s.acc_side_raw[side][q].Raw();
+    }
+    out.initial_total[q] = s.initial_total[q];
+  }
+  out.heating_acc = s.acc_heating.Raw();
+  s.audit.Save(&out);
+  out.edge_abs_Wb = s.edge_abs_Wb;
+  out.counters = s.counters;
+  return out;
+}
+
+Result<MeridianSolver> MeridianSolver::Restore(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
+                                               MeridianOptions options, const MeridianRestart& snap) {
+  const char* op = "Restore";
+  // The run is rebuilt from its identity first: this validates the inputs,
+  // allocates the work arrays and recomputes the quiet state with its stored
+  // operator and the initial totals exactly as the original run did.  The
+  // reference is therefore rebuilt from the quiet identity, never from the
+  // disturbed state of the record (design A, N11).
+  if (!std::isfinite(snap.start_s)) return Fail(Code::corrupt, op, "the recorded start time is not finite");
+  auto made = Create(std::move(mesh), std::move(problem), std::move(options), snap.start_s);
+  if (!made.ok()) return made.error();
+  MeridianSolver solver = std::move(made.value());
+  Impl& s = *solver.impl_;
+
+  // ---- identity: every field must agree (C5: "Reject altered source history
+  // and changed physical parameters") ------------------------------------------
+  const auto differs = [&](const char* what) {
+    return Fail(Code::generation_conflict, op, std::string("the restart was written by a different run: ") + what);
+  };
+  const auto same_bits = [](const std::vector<double>& a, const std::vector<double>& b) {
+    return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0);
+  };
+  if (snap.spherical != s.mesh.spherical()) return differs("geometry");
+  if (!same_bits(snap.r_face_m, s.mesh.r_face_m())) return differs("radial faces");
+  if (!same_bits(snap.theta_face_rad, s.mesh.theta_face_rad())) return differs("angular faces");
+  if (snap.problem != s.problem->Name()) return differs("problem");
+  if (snap.face_solver != s.opt.face.solver->Name()) return differs("face solver");
+  if (!(snap.gamma == s.opt.face.gamma)) return differs("gamma");
+  if (!(snap.mu0 == s.opt.face.mu0)) return differs("mu0");
+  if (snap.order != s.opt.order) return differs("order");
+  if (snap.max_halvings != s.opt.max_halvings) return differs("max_halvings");
+  if (snap.tags != s.opt.tags) return differs("tags");
+  if (!(snap.cfl == s.opt.cfl)) return differs("cfl");
+  if (snap.inner != static_cast<int>(s.opt.inner) || snap.outer != static_cast<int>(s.opt.outer) ||
+      snap.lower != static_cast<int>(s.opt.lower) || snap.upper != static_cast<int>(s.opt.upper))
+    return differs("boundary kinds");
+  if (snap.subtract_equilibrium != s.opt.subtract_equilibrium) return differs("equilibrium subtraction");
+  if (snap.freeze_fluid != s.opt.freeze_fluid) return differs("kinematic mode");
+  if (snap.fault != static_cast<int>(s.opt.fault)) return differs("fault control");
+  // Stage B identity.
+  if (snap.energy_convention != (s.gravity ? 1 : 0))
+    return differs("stored-energy convention (fluid energy against combined energy with the potential)");
+  if (!(snap.gm_m3_s2 == s.opt.gm_m3_s2)) return differs("GM");
+  if (!same_bits(snap.potential_cell_J_kg, s.gravity ? s.phi_cell : std::vector<double>())) return differs("potential moments");
+  if (snap.heating != s.opt.heating) return differs("heating");
+  if (snap.transport != static_cast<int>(s.opt.transport)) return differs("transport (full or columns)");
+  if (snap.quadrature_points != s.opt.quadrature_points) return differs("quadrature of the initial data");
+  if (snap.sector_cells != s.opt.sector_cells) return differs("fixed sector");
+  if (snap.audit_boundary != s.opt.audit_boundary) return differs("boundary audit");
+  if (snap.force_two_wave_radial_face != s.opt.force_two_wave_radial_face) return differs("forced two-wave face (test hook)");
+  if (snap.polar_source_at_face_centroid != s.opt.polar_source_at_face_centroid) return differs("evaluation point of the polar geometric source");
+  if (snap.shock_switch != static_cast<int>(s.opt.shock_switch)) return differs("shock-front switch");
+  if (std::memcmp(&snap.shock_switch_threshold, &s.opt.shock_switch_threshold, sizeof(double)) != 0)
+    return differs("threshold of the shock-front switch");
+  if (snap.quiet != s.problem->QuietName()) return differs("quiet state (name)");
+  for (int q = 0; q < kQuantities; ++q)
+    if (std::memcmp(&snap.quiet_total[q], &s.quiet_total[q], sizeof(double)) != 0) return differs("quiet state (inventory)");
+  // The initial totals are a function of the identity: a difference means
+  // the problem's data changed although its name did not.
+  for (int q = 0; q < kQuantities; ++q)
+    if (std::memcmp(&snap.initial_total[q], &s.initial_total[q], sizeof(double)) != 0) return differs("initial inventory");
+  for (int q = 0; q < kQuantities; ++q)
+    if (std::memcmp(&snap.sector_initial_total[q], &s.sector_initial_total[q], sizeof(double)) != 0)
+      return differs("initial inventory of the fixed sector");
+
+  // ---- accepted state ------------------------------------------------------------
+  const MeridianSolution& u = snap.solution;
+  const std::size_t n = s.mesh.cells();
+  const auto bad = [&](const char* what) { return Fail(Code::corrupt, op, std::string("the restart state is unusable: ") + what); };
+  if (u.mass.size() != n || u.pr.size() != n || u.ptheta.size() != n || u.lz.size() != n || u.etot.size() != n)
+    return bad("cell arrays of the wrong size");
+  for (int q = 0; q < kMeridianMaxTags; ++q)
+    if (u.tag_mass[q].size() != (q < s.ntag ? n : std::size_t{0})) return bad("tag arrays of the wrong size");
+  if (u.fluxes.flux_r.size() != s.mesh.radial_faces() || u.fluxes.flux_theta.size() != s.mesh.conical_faces() ||
+      u.fluxes.flux_phi.size() != n)
+    return bad("flux arrays of the wrong size");
+  if (!std::isfinite(u.time_s) || u.time_s < snap.start_s) return bad("the clock is not finite or precedes the start");
+  if (u.generation != snap.counters.steps) return bad("the generation does not equal the number of accepted steps");
+  const auto finite3 = [](const std::array<double, 3>& a) { return std::isfinite(a[0]) && std::isfinite(a[1]) && std::isfinite(a[2]); };
+  for (int q = 0; q < kQuantities; ++q) {
+    if (!finite3(snap.boundary[q]) || !finite3(snap.source[q]) || !finite3(snap.equilibrium[q]) || !finite3(snap.raw_boundary[q]) ||
+        !finite3(snap.raw_source[q]) || !finite3(snap.correction[q]) || !finite3(snap.sector_boundary[q]) ||
+        !finite3(snap.sector_source[q]) || !finite3(snap.audit_mismatch[q]) || !finite3(snap.audit_expected[q]) ||
+        !finite3(snap.audit_aggregate[q]) || !finite3(snap.audit_operand[q]))
+      return bad("a ledger accumulator is not finite");
+    for (int side = 0; side < 4; ++side)
+      if (!finite3(snap.side_effective[side][q]) || !finite3(snap.side_raw[side][q])) return bad("a boundary total is not finite");
+  }
+  if (!finite3(snap.heating_acc) || !std::isfinite(snap.audit_worst)) return bad("a ledger accumulator is not finite");
+  if (snap.edge_abs_Wb.size() != s.mesh.edges()) return bad("the drift scale does not have the edge shape of the mesh");
+  for (double a : snap.edge_abs_Wb)
+    if (!(a >= 0.0) || !std::isfinite(a)) return bad("a drift scale is negative or not finite");
+  s.sol = u;
+  // Validation of the accepted state through the real operator (positive
+  // density and pressure, finite fluxes, a positive time-step bound).
+  Status st = s.Evaluate(s.sol, s.sol.time_s, &s.k0);
+  if (!st.ok()) return bad(st.error().Describe().c_str());
+  if (!(s.k0.dt_cfl > 0.0) || !std::isfinite(s.k0.dt_cfl)) return bad("no positive time-step bound");
+  for (int q = 0; q < kQuantities; ++q) {
+    s.acc_boundary[q] = CompensatedSum::FromRaw(snap.boundary[q]);
+    s.acc_source[q] = CompensatedSum::FromRaw(snap.source[q]);
+    s.acc_eq[q] = CompensatedSum::FromRaw(snap.equilibrium[q]);
+    s.acc_raw_boundary[q] = CompensatedSum::FromRaw(snap.raw_boundary[q]);
+    s.acc_raw_source[q] = CompensatedSum::FromRaw(snap.raw_source[q]);
+    s.acc_corr[q] = CompensatedSum::FromRaw(snap.correction[q]);
+    s.acc_sec_boundary[q] = CompensatedSum::FromRaw(snap.sector_boundary[q]);
+    s.acc_sec_source[q] = CompensatedSum::FromRaw(snap.sector_source[q]);
+    for (int side = 0; side < 4; ++side) {
+      s.acc_side_eff[side][q] = CompensatedSum::FromRaw(snap.side_effective[side][q]);
+      s.acc_side_raw[side][q] = CompensatedSum::FromRaw(snap.side_raw[side][q]);
+    }
+  }
+  s.acc_heating = CompensatedSum::FromRaw(snap.heating_acc);
+  s.audit.Load(snap);
+  s.edge_abs_Wb = snap.edge_abs_Wb;
+  s.counters = snap.counters;
+  return solver;
+}
+
+Result<MeridianSolver::OperatorSample> MeridianSolver::SampleOperator() const {
+  Impl& s = *impl_;
+  const Status st = s.Evaluate(s.sol, s.sol.time_s, &s.k0);
+  if (!st.ok()) return st.error();
+  OperatorSample out;
+  // The unsubtracted operator: with a quiet reference the raw rates are kept
+  // apart; without one the applied rates are the raw ones.
+  out.dmass = s.has_quiet ? s.k0.raw_dmass : s.k0.dmass;
+  out.dpr = s.has_quiet ? s.k0.raw_dpr : s.k0.dpr;
+  out.dptheta = s.has_quiet ? s.k0.raw_dpt : s.k0.dpt;
+  out.dlz = s.has_quiet ? s.k0.raw_dlz : s.k0.dlz;
+  out.detot = s.has_quiet ? s.k0.raw_de : s.k0.de;
+  out.emf_V = s.has_quiet ? s.k0.raw_emf : s.k0.emf;
+  out.dflux_phi = s.has_quiet ? s.k0.raw_dfphi : s.k0.dfphi;
+  out.dt_cfl_s = s.k0.dt_cfl;
+  for (int q = 0; q < 5; ++q) {
+    out.radial_flux[q] = s.IR[q];
+    out.conical_flux[q] = s.IT[q];
+  }
+  out.radial_induction_phi = s.FbR;
+  out.conical_induction_phi = s.FbT;
+  out.radial_effective_mass = s.IRe[qMass];
+  out.conical_effective_mass = s.ITe[qMass];
+  for (int q = 0; q < s.ntag; ++q) {
+    out.radial_tag_flux[q] = s.IRtag[q];
+    out.conical_tag_flux[q] = s.ITtag[q];
+  }
+  out.radial_branch = s.repR_branch;
+  out.radial_fallback = s.repR_reason;
+  out.radial_degenerate = s.repR_deg;
+  out.conical_branch = s.repT_branch;
+  out.conical_fallback = s.repT_reason;
+  out.conical_degenerate = s.repT_deg;
+  out.shock_cell = s.shock_cell;
+  out.radial_switched = s.swR;
+  out.conical_switched = s.swT;
+  return out;
+}
+
+}  // namespace AMPS::MHD

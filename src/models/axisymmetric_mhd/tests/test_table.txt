@@ -1,0 +1,1766 @@
+# tests/test_table.txt -- the stand-alone tests of the library, for the make
+# build.
+#
+# What it is
+#   The list of tests that the runner of the AMPS test application
+#   test/axisymmetric-mhd reads (test/srcAxisymmetricMHD/main.cpp, the
+#   executable `amps`).  For every test it holds what CTest holds for the
+#   CMake build: the group, the working directory, the time limit, the
+#   fixtures, the predecessors and the command.  The runner applies CTest's
+#   rules to them (see the head of main.cpp).
+#
+#   Until CMake is retired this table and the CMake files (cmake/AmhdTests.cmake
+#   and the CMakeLists.txt of reference/ and archive/) describe the same
+#   tests, and a change of a test is made in both.  No test, row, gate or
+#   inventory is defined here: the test programs and tests/expected/ do that.
+#   DECISIONS.md items 49, 50, 52.
+#
+# Form
+#   A line that begins with '#' and an empty line are ignored.
+#
+#   variable <name> <value>    a name for use in braces and in conditions;
+#                              `amps --set <name>=<value>` gives it another value
+#   directory <path>           a directory that the tests write into.  The
+#                              runner makes it, with its parents, before it
+#                              starts the first test of a run.  It must lie
+#                              below {build}.  The line stands before the
+#                              first test and may carry a condition.  (CMake
+#                              makes the same directories when a build is
+#                              configured: file(MAKE_DIRECTORY ...) in the
+#                              CMakeLists.txt of reference/.)
+#   test <name>                begins the entry of a test; the entry ends at
+#                              the next `test`
+#     group <name>             the group of the test (CTest: LABELS)
+#     dir <directory>          its working directory (WORKING_DIRECTORY)
+#     limit <seconds>|none     its time limit (TIMEOUT); none: no limit of its
+#                              own, and CTest's default of 10,000,000 s applies
+#     sets-up <fixture> ...    it sets up these fixtures (FIXTURES_SETUP)
+#     needs <fixture> ...      it runs only after the tests that set these up
+#                              have passed (FIXTURES_REQUIRED)
+#     cleans-up <fixture> ...  it runs after every test that sets up or needs
+#                              these fixtures, and always (FIXTURES_CLEANUP)
+#     after <test> ...         it starts after these tests have ended (DEPENDS)
+#     alone yes                it runs while no other test runs (RUN_SERIAL)
+#     exit <status>|any        the exit status it must end with; 0 when the
+#                              line is absent; any: not judged
+#     output-has <text>        a text its output must hold; the text is the
+#                              rest of the line, taken as it stands
+#     only <condition> ...     the test exists only in a build for which every
+#                              condition holds
+#     run <program> <argument> ...
+#                              the command.  It is started without a shell,
+#                              and a word cannot hold a blank.
+#     args <argument> ...      further arguments of the command
+#   [<condition> ...] <line>   a line of an entry that counts only in a build
+#                              for which every condition holds
+#
+#   A condition is <name>=<value> or <name>!=<value>.
+#   Names, in conditions and in braces:
+#     {build}    the build directory        {source}   the library
+#     {runner}   the runner itself          {table}    this file
+#     the keys of <build>/identity/build_config.txt, which the library's
+#     makefile writes: solar (1 or 0), build_type (Release or Debug),
+#     sanitize (0 or 1), compiler_command, and the others
+#     the variables declared below
+#
+# Tests that are run differently from CTest (the checks are the same)
+#   CTest runs 17 tests through CMake scripts and lets 2 tests call CMake.
+#   Here:
+#   - general.no_amps_placeholders, the four planar-release.lagrangian_reference_*
+#     tests, archive.reader_independence and archive.source_hygiene call a shell
+#     script that does what the CMake script does;
+#   - the ten amhd_reference_cylindrical.cli_* tests name their exit status and
+#     their text in `exit` and `output-has`, where CTest uses expect_exit.cmake;
+#   - meridian.ring_solar_off_build and solar.scope_solar_off_build build their
+#     second tree with the library's makefile.
+#   amhd_reference.piston_refuses_short_domain and
+#   amhd_reference.piston_refuses_overwrite have `exit any`: CTest judges them
+#   by their output alone, and so does this table.
+#
+# First form generated on 27 December 2026 from CTest's own lists of five
+# builds (step N2); kept by hand since.  The `directory` lines were added by
+# hand on the same day (DECISIONS.md item 52, amendment of 03:43 CST).
+
+# The make program, for the two tests that build a second tree.
+variable make make
+# The program that lists symbols, for archive.reader_independence.
+variable nm nm
+
+# The directories that the tests of the reference programs write into.
+# reference/CMakeLists.txt: the runs of the Lagrangian piston.
+directory {build}/reference/reference_runs
+# reference/cylindrical/CMakeLists.txt: the runs of the cylindrical ring.
+directory {build}/reference/cylindrical/cylindrical_runs
+# reference/radial/CMakeLists.txt, only in a build with the solar part: the
+# scratch files of the quick tests of the radial reference.
+[solar=1] directory {build}/reference/radial/radial_test_scratch
+
+# ---------------------------------------------------------------------------
+# group planar-release: 11 tests
+# ---------------------------------------------------------------------------
+test planar-release.begin
+  group planar-release
+  dir {build}
+  limit none
+  sets-up amhd_planar-release
+  run {build}/amhd-receipt --begin --group-dir {build}/results/planar-release/current
+
+test planar-release.receipt
+  group planar-release
+  dir {build}
+  limit none
+  cleans-up amhd_planar-release
+  run {build}/amhd-receipt --check --group-dir {build}/results/planar-release/current
+  args --expected {source}/tests/expected/planar-release.txt
+
+test planar-release.pmhd_bounded
+  group planar-release
+  dir {build}
+  limit 1800
+  needs amhd_planar-release
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/planar-release/current --group planar-release
+  args --test-name pmhd_bounded --role release --scheme hlld2 --mesh bounded --cases PMHD01,PMHD02,PMHD03,PMHD04
+
+test planar-release.pmhd_deep
+  group planar-release
+  dir {build}
+  limit 3600
+  needs amhd_planar-release
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/planar-release/current --group planar-release
+  args --test-name pmhd_deep --role release --scheme hlld2 --mesh deep --cases PMHD01,PMHD02,PMHD03
+  args --expected-fail hlld2.PMHD01.deep.local,hlld2.PMHD02.deep.local
+
+test planar-release.piston_sudden
+  group planar-release
+  dir {build}
+  limit 3600
+  needs amhd_planar-release
+  run {build}/amhd-piston --group-dir {build}/results/planar-release/current --group planar-release
+  args --test-name piston_sudden --role sudden --scheme hlld2
+
+test planar-release.lagrangian_reference_25600_dt1
+  group planar-release
+  dir {build}
+  limit 1800
+  sets-up amhd_lagrangian_reference
+  run /bin/sh {source}/tests/run_lagrangian_reference.sh {build}/reference/amhd-lagrangian-piston
+  args {build}/results/lagrangian-reference 25600 1
+
+test planar-release.lagrangian_reference_51200_dt1
+  group planar-release
+  dir {build}
+  limit 3600
+  sets-up amhd_lagrangian_reference
+  run /bin/sh {source}/tests/run_lagrangian_reference.sh {build}/reference/amhd-lagrangian-piston
+  args {build}/results/lagrangian-reference 51200 1
+
+test planar-release.lagrangian_reference_102400_dt1
+  group planar-release
+  dir {build}
+  limit 14400
+  sets-up amhd_lagrangian_reference
+  run /bin/sh {source}/tests/run_lagrangian_reference.sh {build}/reference/amhd-lagrangian-piston
+  args {build}/results/lagrangian-reference 102400 1
+
+test planar-release.lagrangian_reference_102400_dt0p5
+  group planar-release
+  dir {build}
+  limit 28800
+  sets-up amhd_lagrangian_reference
+  run /bin/sh {source}/tests/run_lagrangian_reference.sh {build}/reference/amhd-lagrangian-piston
+  args {build}/results/lagrangian-reference 102400 0.5
+
+test planar-release.lagrangian_sudden_verification
+  group planar-release
+  dir {build}
+  limit 1800
+  sets-up amhd_lagrangian_reference
+  needs amhd_planar-release
+  run {build}/amhd-receipt --wrap lagrangian_sudden_verification --group-dir {build}/results/planar-release/current
+  args --group planar-release -- /bin/sh {source}/tests/verify_lagrangian_sudden.sh
+  args {build}/reference/amhd-lagrangian-piston {build}/reference/amhd-reference-check-piston
+  args {build}/results/lagrangian-reference
+
+test planar-release.piston_ramp
+  group planar-release
+  dir {build}
+  limit 3600
+  needs amhd_lagrangian_reference amhd_planar-release
+  run {build}/amhd-piston --group-dir {build}/results/planar-release/current --group planar-release
+  args --test-name piston_ramp --role ramp --scheme hlld2 --reference-dir {build}/results/lagrangian-reference
+
+# ---------------------------------------------------------------------------
+# group bounded: 12 tests
+# ---------------------------------------------------------------------------
+test bounded.begin
+  group bounded
+  dir {build}
+  limit none
+  sets-up amhd_bounded
+  run {build}/amhd-receipt --begin --group-dir {build}/results/bounded/current
+
+test bounded.receipt
+  group bounded
+  dir {build}
+  limit none
+  cleans-up amhd_bounded
+  run {build}/amhd-receipt --check --group-dir {build}/results/bounded/current
+  args --expected {source}/tests/expected/bounded.txt
+
+test bounded.face_kernel
+  group bounded
+  dir {build}
+  limit 300
+  needs amhd_bounded
+  run {build}/amhd-receipt --wrap face_kernel --group-dir {build}/results/bounded/current --group bounded
+  args -- {build}/amhd-test-face-kernel
+
+test bounded.degeneracy
+  group bounded
+  dir {build}
+  limit 300
+  needs amhd_bounded
+  run {build}/amhd-receipt --wrap degeneracy --group-dir {build}/results/bounded/current --group bounded
+  args -- {build}/amhd-test-degeneracy
+
+test bounded.solver_registry
+  group bounded
+  dir {build}
+  limit 300
+  needs amhd_bounded
+  run {build}/amhd-receipt --wrap solver_registry --group-dir {build}/results/bounded/current --group bounded
+  args -- {build}/amhd-test-solver-registry
+
+test bounded.uct
+  group bounded
+  dir {build}
+  limit 300
+  needs amhd_bounded
+  run {build}/amhd-receipt --wrap uct --group-dir {build}/results/bounded/current --group bounded
+  args -- {build}/amhd-test-uct
+
+test bounded.config
+  group bounded
+  dir {build}
+  limit 300
+  needs amhd_bounded
+  run {build}/amhd-receipt --wrap config --group-dir {build}/results/bounded/current --group bounded
+  args -- {build}/amhd-test-config
+
+test bounded.column
+  group bounded
+  dir {build}
+  limit 600
+  needs amhd_bounded
+  run {build}/amhd-test-column --group-dir {build}/results/bounded/current --group bounded --test-name column
+
+test bounded.flux_correction
+  group bounded
+  dir {build}
+  limit 3600
+  needs amhd_bounded
+  run {build}/amhd-test-flux-correction --group-dir {build}/results/bounded/current --group bounded
+  args --test-name flux_correction
+
+test bounded.pmhd_hlld2
+  group bounded
+  dir {build}
+  limit 1800
+  needs amhd_bounded
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/bounded/current --group bounded --test-name pmhd_hlld2
+  args --role release --scheme hlld2 --mesh bounded --cases PMHD01,PMHD02,PMHD03,PMHD04
+
+test bounded.pmhd_historical
+  group bounded
+  dir {build}
+  limit 1800
+  needs amhd_bounded
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/bounded/current --group bounded
+  args --test-name pmhd_historical --role historical --mesh bounded --cases PMHD01,PMHD02,PMHD03,PMHD04
+
+test bounded.piston_uniform
+  group bounded
+  dir {build}
+  limit 600
+  needs amhd_bounded
+  run {build}/amhd-piston --group-dir {build}/results/bounded/current --group bounded --test-name piston_uniform
+  args --role uniform
+
+# ---------------------------------------------------------------------------
+# group qualification: 13 tests
+# ---------------------------------------------------------------------------
+test qualification.begin
+  group qualification
+  dir {build}
+  limit none
+  sets-up amhd_qualification
+  run {build}/amhd-receipt --begin --group-dir {build}/results/qualification/current
+
+test qualification.receipt
+  group qualification
+  dir {build}
+  limit none
+  cleans-up amhd_qualification
+  run {build}/amhd-receipt --check --group-dir {build}/results/qualification/current
+  args --expected {source}/tests/expected/qualification.txt
+
+test qualification.pmhd_historical_deep
+  group qualification
+  dir {build}
+  limit 3600
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name pmhd_historical_deep --role historical --mesh deep --cases PMHD01,PMHD02,PMHD03
+
+test qualification.matrix_hll1
+  group qualification
+  dir {build}
+  limit 7200
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name matrix_hll1 --role matrix --scheme hll1 --cases PMHD01,PMHD02,PMHD03
+
+test qualification.matrix_hlld1
+  group qualification
+  dir {build}
+  limit 7200
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name matrix_hlld1 --role matrix --scheme hlld1 --cases PMHD01,PMHD02,PMHD03
+
+test qualification.matrix_hll2
+  group qualification
+  dir {build}
+  limit 7200
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name matrix_hll2 --role matrix --scheme hll2 --cases PMHD01,PMHD02,PMHD03
+
+test qualification.matrix_hlld2
+  group qualification
+  dir {build}
+  limit 7200
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name matrix_hlld2 --role matrix --scheme hlld2 --cases PMHD01,PMHD02,PMHD03
+
+test qualification.piston_matrix
+  group qualification
+  dir {build}
+  limit 7200
+  needs amhd_qualification
+  run {build}/amhd-piston --group-dir {build}/results/qualification/current --group qualification
+  args --test-name piston_matrix --role sudden-matrix
+
+test qualification.matrix_hlld2_shock_layer
+  group qualification
+  dir {build}
+  limit 7200
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name matrix_hlld2_shock_layer --role matrix --scheme hlld2+shock-layer --cases PMHD01,PMHD02,PMHD03
+
+test qualification.pmhd_bounded_shock_layer
+  group qualification
+  dir {build}
+  limit 1800
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name pmhd_bounded_shock_layer --role release --scheme hlld2+shock-layer --mesh bounded
+  args --cases PMHD01,PMHD02,PMHD03,PMHD04
+  args --expected-fail hlld2+shock-layer.PMHD01.bounded.convergence,hlld2+shock-layer.PMHD02.bounded.convergence
+
+test qualification.pmhd_deep_shock_layer
+  group qualification
+  dir {build}
+  limit 3600
+  needs amhd_qualification
+  run {build}/amhd-planar-benchmark --group-dir {build}/results/qualification/current --group qualification
+  args --test-name pmhd_deep_shock_layer --role release --scheme hlld2+shock-layer --mesh deep
+  args --cases PMHD01,PMHD02,PMHD03
+
+test qualification.piston_sudden_shock_layer
+  group qualification
+  dir {build}
+  limit 3600
+  needs amhd_qualification
+  run {build}/amhd-piston --group-dir {build}/results/qualification/current --group qualification
+  args --test-name piston_sudden_shock_layer --role sudden --scheme hlld2+shock-layer
+
+test qualification.piston_ramp_shock_layer
+  group qualification
+  dir {build}
+  limit 3600
+  needs amhd_qualification
+  after planar-release.lagrangian_reference_25600_dt1 planar-release.lagrangian_reference_51200_dt1 planar-release.lagrangian_reference_102400_dt1 planar-release.lagrangian_reference_102400_dt0p5
+  after planar-release.lagrangian_sudden_verification
+  run {build}/amhd-piston --group-dir {build}/results/qualification/current --group qualification
+  args --test-name piston_ramp_shock_layer --role ramp --scheme hlld2+shock-layer
+  args --reference-dir {build}/results/lagrangian-reference
+
+# ---------------------------------------------------------------------------
+# group general: 14 tests
+# ---------------------------------------------------------------------------
+test general.begin
+  group general
+  dir {build}
+  limit none
+  sets-up amhd_general
+  run {build}/amhd-receipt --begin --group-dir {build}/results/general/current
+
+test general.receipt
+  group general
+  dir {build}
+  limit none
+  cleans-up amhd_general
+  run {build}/amhd-receipt --check --group-dir {build}/results/general/current
+  args --expected {source}/tests/expected/general.txt
+
+test general.face_kernel
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap face_kernel --group-dir {build}/results/general/current --group general
+  args -- {build}/amhd-test-face-kernel
+
+test general.degeneracy
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap degeneracy --group-dir {build}/results/general/current --group general
+  args -- {build}/amhd-test-degeneracy
+
+test general.solver_registry
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap solver_registry --group-dir {build}/results/general/current --group general
+  args -- {build}/amhd-test-solver-registry
+
+test general.uct
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap uct --group-dir {build}/results/general/current --group general
+  args -- {build}/amhd-test-uct
+
+test general.config
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap config --group-dir {build}/results/general/current --group general
+  args -- {build}/amhd-test-config
+
+test general.column
+  group general
+  dir {build}
+  limit 600
+  needs amhd_general
+  run {build}/amhd-test-column --group-dir {build}/results/general/current --group general --test-name column
+
+test general.flux_correction
+  group general
+  dir {build}
+  limit 3600
+  needs amhd_general
+  run {build}/amhd-test-flux-correction --group-dir {build}/results/general/current --group general
+  args --test-name flux_correction
+
+test general.reference_planar_jump
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap reference_planar_jump --group-dir {build}/results/general/current --group general
+  args -- {build}/reference/amhd_reference_test_planar_jump
+
+test general.reference_leading_front
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap reference_leading_front --group-dir {build}/results/general/current --group general
+  args -- {build}/reference/amhd_reference_test_leading_front
+
+test general.reference_gas_riemann
+  group general
+  dir {build}
+  limit 300
+  needs amhd_general
+  run {build}/amhd-receipt --wrap reference_gas_riemann --group-dir {build}/results/general/current --group general
+  args -- {build}/reference/amhd_reference_test_gas_riemann
+
+test general.receipt_self_test
+  group general
+  dir {build}
+  limit none
+  run {build}/amhd-receipt --self-test --scratch {build}/results/receipt-self-test/current
+
+test general.no_amps_placeholders
+  group general
+  dir {build}
+  limit none
+  run /bin/sh {source}/tests/check_placeholders.sh {source}
+
+# ---------------------------------------------------------------------------
+# group meridian: 9 tests
+# ---------------------------------------------------------------------------
+test meridian.begin
+  group meridian
+  dir {build}
+  limit none
+  sets-up amhd_meridian
+  run {build}/amhd-receipt --begin --group-dir {build}/results/meridian/current
+
+test meridian.receipt
+  group meridian
+  dir {build}
+  limit none
+  cleans-up amhd_meridian
+  run {build}/amhd-receipt --check --group-dir {build}/results/meridian/current
+  args --expected {source}/tests/expected/meridian.txt
+
+test meridian.kernel
+  group meridian
+  dir {build}
+  limit 1800
+  needs amhd_meridian
+  run {build}/amhd-test-meridian-kernel --group-dir {build}/results/meridian/current --group meridian
+  args --test-name kernel
+
+test meridian.solver
+  group meridian
+  dir {build}
+  limit 1800
+  needs amhd_meridian
+  run {build}/amhd-test-meridian-solver --group-dir {build}/results/meridian/current --group meridian
+  args --test-name solver
+
+test meridian.balance
+  group meridian
+  dir {build}
+  limit 3600
+  needs amhd_meridian
+  run {build}/amhd-test-meridian-runs --group-dir {build}/results/meridian/current --group meridian
+  args --test-name balance --only balance
+
+test meridian.torsional
+  group meridian
+  dir {build}
+  limit 21600
+  needs amhd_meridian
+  run {build}/amhd-test-meridian-runs --group-dir {build}/results/meridian/current --group meridian
+  args --test-name torsional --only torsional
+  args --expected-fail wave.torsional.order,wave.torsional.angular_momentum,wave.fault.no_lever_arm
+
+test meridian.loop
+  group meridian
+  dir {build}
+  limit 14400
+  needs amhd_meridian
+  run {build}/amhd-test-meridian-runs --group-dir {build}/results/meridian/current --group meridian --test-name loop
+  args --only loop --expected-fail wave.loop.order.plus,wave.loop.order.minus,wave.fault.wrong_emf_sign
+
+test meridian.ring_solar_off_build
+  group meridian
+  dir {build}
+  limit 3600
+  sets-up amhd_ring_solar_off
+  run /bin/sh {source}/tests/ring_solar_off_digest_make.sh {make} {source} {build}/ring-solar-off
+  args {build}/ring-solar-off.digest {build_type} {compiler_command}
+
+test meridian.ring
+  group meridian
+  dir {build}
+  limit 28800
+  needs amhd_meridian amhd_ring_solar_off
+  [build_type!=Debug] needs amhd_cyl_ladder
+  run {build}/amhd-test-meridian-runs --group-dir {build}/results/meridian/current --group meridian --test-name ring
+  args --only ring --ring-reference {build}/reference/cylindrical/cylindrical_runs/ladder_1024.txt
+  args --ring-reference-coarse {build}/reference/cylindrical/cylindrical_runs/ladder_512.txt
+  args --ring-reference-domain {build}/reference/cylindrical/cylindrical_runs/ladder_512_large.txt
+  args --ring-digest-expect {build}/ring-solar-off.digest
+
+# ---------------------------------------------------------------------------
+# group solar: 49 tests
+# ---------------------------------------------------------------------------
+test solar.begin
+  group solar
+  only solar=1
+  dir {build}
+  limit none
+  sets-up amhd_solar
+  run {build}/amhd-receipt --begin --group-dir {build}/results/solar/current
+
+test solar.receipt
+  group solar
+  only solar=1
+  dir {build}
+  limit none
+  cleans-up amhd_solar
+  run {build}/amhd-receipt --check --group-dir {build}/results/solar/current
+  args --expected {source}/tests/expected/solar.txt
+
+test solar.quiet-preserved
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-quiet --group-dir {build}/results/solar/current --group solar
+  args --test-name quiet-preserved --only preserved
+
+test solar.quiet-ledger
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-quiet --group-dir {build}/results/solar/current --group solar --test-name quiet-ledger
+  args --only ledger
+
+test solar.quiet-restart
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-quiet --group-dir {build}/results/solar/current --group solar --test-name quiet-restart
+  args --only restart
+
+test solar.quiet-tags
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-quiet --group-dir {build}/results/solar/current --group solar --test-name quiet-tags
+  args --only tags
+
+test solar.quiet-donor
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-quiet --group-dir {build}/results/solar/current --group solar --test-name quiet-donor
+  args --only donor
+
+test solar.quiet-audit
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-quiet --group-dir {build}/results/solar/current --group solar --test-name quiet-audit
+  args --only audit
+
+test solar.quiet-gravity
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-quiet --group-dir {build}/results/solar/current --group solar --test-name quiet-gravity
+  args --only gravity
+
+test solar.inputs
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-inputs --group-dir {build}/results/solar/current --group solar --test-name inputs
+
+test solar.boundary
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-boundary --group-dir {build}/results/solar/current --group solar --test-name boundary
+
+test solar.cap-inputs-deck
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-cap-inputs --group-dir {build}/results/solar/current --group solar
+  args --test-name cap-inputs-deck --only deck --proposal {source}/AXISYMMETRIC_MHD_IMPLEMENTATION_PROPOSAL_v3.md
+  args --examples {source}/examples
+
+test solar.cap-inputs-driver
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-cap-inputs --group-dir {build}/results/solar/current --group solar
+  args --test-name cap-inputs-driver --only driver --proposal {source}/AXISYMMETRIC_MHD_IMPLEMENTATION_PROPOSAL_v3.md
+  args --examples {source}/examples
+
+test solar.cap-inputs-voltage
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-cap-inputs --group-dir {build}/results/solar/current --group solar
+  args --test-name cap-inputs-voltage --only voltage
+  args --proposal {source}/AXISYMMETRIC_MHD_IMPLEMENTATION_PROPOSAL_v3.md --examples {source}/examples
+
+test solar.cap-inputs-boundary
+  group solar
+  only solar=1
+  dir {build}
+  limit 28800
+  needs amhd_solar
+  run {build}/amhd-test-solar-cap-inputs --group-dir {build}/results/solar/current --group solar
+  args --test-name cap-inputs-boundary --only boundary
+  args --proposal {source}/AXISYMMETRIC_MHD_IMPLEMENTATION_PROPOSAL_v3.md --examples {source}/examples
+
+test solar.material
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-material --group-dir {build}/results/solar/current --group solar --test-name material
+
+test solar.tracker-accuracy
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-tracker --group-dir {build}/results/solar/current --group solar
+  args --test-name tracker-accuracy --only accuracy
+
+test solar.tracker-roots
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-tracker --group-dir {build}/results/solar/current --group solar
+  args --test-name tracker-roots --only roots
+
+test solar.tracker-admission
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-tracker --group-dir {build}/results/solar/current --group solar
+  args --test-name tracker-admission --only admission
+
+test solar.tracker-refused
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-tracker --group-dir {build}/results/solar/current --group solar
+  args --test-name tracker-refused --only refused
+
+test solar.tracker-fault
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-tracker --group-dir {build}/results/solar/current --group solar
+  args --test-name tracker-fault --only fault
+
+test solar.tracker-second
+  group solar
+  only solar=1
+  dir {build}
+  limit 7200
+  needs amhd_solar
+  run {build}/amhd-test-solar-tracker --group-dir {build}/results/solar/current --group solar
+  args --test-name tracker-second --only second
+
+test solar.tracker-inclined
+  group solar
+  only solar=1
+  dir {build}
+  limit 14400
+  needs amhd_solar
+  run {build}/amhd-test-solar-tracker --group-dir {build}/results/solar/current --group solar
+  args --test-name tracker-inclined --only inclined
+
+test solar.wall-512x128
+  group solar
+  only solar=1
+  dir {build}
+  limit 21600
+  needs amhd_solar
+  run {build}/amhd-test-solar-wall --group-dir {build}/results/solar/current --group solar --test-name wall-512x128
+  args --only 512x128 --examples {source}/examples
+
+test solar.wall-1024x256
+  group solar
+  only solar=1
+  dir {build}
+  limit 86400
+  needs amhd_solar
+  run {build}/amhd-test-solar-wall --group-dir {build}/results/solar/current --group solar --test-name wall-1024x256
+  args --only 1024x256 --examples {source}/examples
+
+test solar.wall-order
+  group solar
+  only solar=1
+  dir {build}
+  limit 600
+  needs amhd_solar
+  after solar.wall-512x128 solar.wall-1024x256
+  run {build}/amhd-test-solar-wall --group-dir {build}/results/solar/current --group solar --test-name wall-order
+  args --only order --examples {source}/examples
+
+test solar.pulse-reference
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-pulse --group-dir {build}/results/solar/current --group solar
+  args --test-name pulse-reference --only reference
+
+test solar.pulse-energy
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-pulse --group-dir {build}/results/solar/current --group solar --test-name pulse-energy
+  args --only energy
+
+test solar.pulse-wind-subtracted
+  group solar
+  only solar=1
+  dir {build}
+  limit 28800
+  needs amhd_solar
+  run {build}/amhd-test-solar-pulse --group-dir {build}/results/solar/current --group solar
+  args --test-name pulse-wind-subtracted --only wind-subtracted
+
+test solar.pulse-wind-plain
+  group solar
+  only solar=1
+  dir {build}
+  limit 28800
+  needs amhd_solar
+  run {build}/amhd-test-solar-pulse --group-dir {build}/results/solar/current --group solar
+  args --test-name pulse-wind-plain --only wind-plain
+
+test solar.pulse-hydrostatic-subtracted
+  group solar
+  only solar=1
+  dir {build}
+  limit 28800
+  needs amhd_solar
+  run {build}/amhd-test-solar-pulse --group-dir {build}/results/solar/current --group solar
+  args --test-name pulse-hydrostatic-subtracted --only hydrostatic-subtracted
+
+test solar.pulse-hydrostatic-plain
+  group solar
+  only solar=1
+  dir {build}
+  limit 28800
+  needs amhd_solar
+  run {build}/amhd-test-solar-pulse --group-dir {build}/results/solar/current --group solar
+  args --test-name pulse-hydrostatic-plain --only hydrostatic-plain
+
+test solar.pulse-difference
+  group solar
+  only solar=1
+  dir {build}
+  limit 600
+  needs amhd_solar
+  after solar.pulse-wind-subtracted solar.pulse-wind-plain solar.pulse-hydrostatic-subtracted solar.pulse-hydrostatic-plain
+  run {build}/amhd-test-solar-pulse --group-dir {build}/results/solar/current --group solar
+  args --test-name pulse-difference --only difference
+
+test solar.columns
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-columns --group-dir {build}/results/solar/current --group solar --test-name columns
+
+test solar.scope_solar_off_build
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  sets-up amhd_scope_solar_off
+  run /bin/sh {source}/tests/scope_solar_off_build_make.sh {make} {runner} {source} {build}/scope-solar-off
+  args {build_type} {compiler_command}
+
+test solar.scope-labels
+  group solar
+  only solar=1
+  dir {build}
+  limit 1800
+  needs amhd_solar
+  run {build}/amhd-test-solar-scope --group-dir {build}/results/solar/current --group solar --test-name scope-labels
+  args --only labels --amhd-run {build}/amhd-run --examples {source}/examples
+
+test solar.scope-disabled
+  group solar
+  only solar=1
+  dir {build}
+  limit 1800
+  needs amhd_scope_solar_off amhd_solar
+  run {build}/amhd-test-solar-scope --group-dir {build}/results/solar/current --group solar --test-name scope-disabled
+  args --only disabled --amhd-run {build}/amhd-run --examples {source}/examples
+  args --solar-off-build {build}/scope-solar-off
+
+test solar.archive-solver
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-archive --group-dir {build}/results/solar/current --group solar
+  args --test-name archive-solver --only solver --amhd-run {build}/amhd-run
+  args --amhd-inspect {build}/archive/amhd-inspect --examples {source}/examples
+
+test solar.archive-epochs
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-archive --group-dir {build}/results/solar/current --group solar
+  args --test-name archive-epochs --only epochs --amhd-run {build}/amhd-run
+  args --amhd-inspect {build}/archive/amhd-inspect --examples {source}/examples
+
+test solar.archive-fault
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-archive --group-dir {build}/results/solar/current --group solar
+  args --test-name archive-fault --only fault --amhd-run {build}/amhd-run --amhd-inspect {build}/archive/amhd-inspect
+  args --examples {source}/examples
+
+test solar.cap-restart
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-restart --group-dir {build}/results/solar/current --group solar --test-name cap-restart
+  args --examples {source}/examples
+
+test solar.switch-sensor
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-switch --group-dir {build}/results/solar/current --group solar --test-name switch-sensor
+  args --only sensor --examples {source}/examples
+
+test solar.switch-identity
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-switch --group-dir {build}/results/solar/current --group solar
+  args --test-name switch-identity --only identity --examples {source}/examples
+
+test solar.switch-configuration
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-switch --group-dir {build}/results/solar/current --group solar
+  args --test-name switch-configuration --only configuration --examples {source}/examples
+
+test solar.switch-faces
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-switch --group-dir {build}/results/solar/current --group solar --test-name switch-faces
+  args --only faces
+
+test solar.switch-quirk
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  run {build}/amhd-test-solar-switch --group-dir {build}/results/solar/current --group solar --test-name switch-quirk
+  args --only quirk
+
+test solar.cap-pilot
+  group solar
+  only solar=1
+  dir {build}
+  limit 3600
+  needs amhd_solar
+  alone yes
+  run {build}/amhd-test-solar-pilot --group-dir {build}/results/solar/current --group solar --test-name cap-pilot
+  args --examples {source}/examples
+
+test solar.cap-campaign-run
+  group solar
+  only solar=1
+  dir {build}
+  limit 864000
+  needs amhd_solar
+  after solar.archive-epochs solar.archive-fault solar.archive-solver solar.boundary
+  after solar.cap-inputs-boundary solar.cap-inputs-deck solar.cap-inputs-driver solar.cap-inputs-voltage
+  after solar.cap-pilot solar.cap-restart solar.columns solar.inputs
+  after solar.material solar.pulse-difference solar.pulse-energy solar.pulse-hydrostatic-plain
+  after solar.pulse-hydrostatic-subtracted solar.pulse-reference solar.pulse-wind-plain solar.pulse-wind-subtracted
+  after solar.quiet-audit solar.quiet-donor solar.quiet-gravity solar.quiet-ledger
+  after solar.quiet-preserved solar.quiet-restart solar.quiet-tags solar.scope-disabled
+  after solar.scope-labels solar.scope_solar_off_build solar.switch-configuration solar.switch-faces
+  after solar.switch-identity solar.switch-quirk solar.switch-sensor solar.tracker-accuracy
+  after solar.tracker-admission solar.tracker-fault solar.tracker-inclined solar.tracker-refused
+  after solar.tracker-roots solar.tracker-second solar.wall-1024x256 solar.wall-512x128
+  after solar.wall-order
+  run {build}/amhd-test-solar-campaign --run --group-dir {build}/results/solar/current --group solar
+  args --campaign {build}/results/solar/campaign --expected {source}/tests/expected/solar.txt
+  args --examples {source}/examples --amhd-run {build}/amhd-run --script {source}/tests/run_cap_campaign.sh --cores 0
+
+test solar.cap-campaign
+  group solar
+  only solar=1
+  dir {build}
+  limit 14400
+  needs amhd_solar
+  after solar.archive-epochs solar.archive-fault solar.archive-solver solar.boundary
+  after solar.cap-inputs-boundary solar.cap-inputs-deck solar.cap-inputs-driver solar.cap-inputs-voltage
+  after solar.cap-pilot solar.cap-restart solar.columns solar.inputs
+  after solar.material solar.pulse-difference solar.pulse-energy solar.pulse-hydrostatic-plain
+  after solar.pulse-hydrostatic-subtracted solar.pulse-reference solar.pulse-wind-plain solar.pulse-wind-subtracted
+  after solar.quiet-audit solar.quiet-donor solar.quiet-gravity solar.quiet-ledger
+  after solar.quiet-preserved solar.quiet-restart solar.quiet-tags solar.scope-disabled
+  after solar.scope-labels solar.scope_solar_off_build solar.switch-configuration solar.switch-faces
+  after solar.switch-identity solar.switch-quirk solar.switch-sensor solar.tracker-accuracy
+  after solar.tracker-admission solar.tracker-fault solar.tracker-inclined solar.tracker-refused
+  after solar.tracker-roots solar.tracker-second solar.wall-1024x256 solar.wall-512x128
+  after solar.wall-order solar.cap-campaign-run
+  run {build}/amhd-test-solar-campaign --group-dir {build}/results/solar/current --group solar
+  args --test-name cap-campaign --campaign {build}/results/solar/campaign --expected {source}/tests/expected/solar.txt
+  args --amhd-inspect {build}/archive/amhd-inspect
+
+# ---------------------------------------------------------------------------
+# group analysis: 2 tests
+# ---------------------------------------------------------------------------
+test analysis.region_map
+  group analysis
+  dir {build}
+  limit 300
+  run {build}/amhd-test-region-map
+
+test analysis.cap_metrics
+  group analysis
+  dir {build}
+  limit 300
+  run {build}/amhd-test-cap-metrics
+
+# ---------------------------------------------------------------------------
+# group run2d: 5 tests
+# ---------------------------------------------------------------------------
+test run2d.deck
+  group run2d
+  dir {build}
+  limit 600
+  run {build}/amhd-test-run-meridian --amhd-run {build}/amhd-run --examples {source}/examples
+  args --scratch {build}/run2d-scratch --only deck
+
+test run2d.manifest
+  group run2d
+  dir {build}
+  limit 600
+  run {build}/amhd-test-run-meridian --amhd-run {build}/amhd-run --examples {source}/examples
+  args --scratch {build}/run2d-scratch --only manifest
+
+test run2d.restart
+  group run2d
+  dir {build}
+  limit 600
+  run {build}/amhd-test-run-meridian --amhd-run {build}/amhd-run --examples {source}/examples
+  args --scratch {build}/run2d-scratch --only restart
+
+test run2d.payload
+  group run2d
+  dir {build}
+  limit 600
+  run {build}/amhd-test-run-meridian --amhd-run {build}/amhd-run --examples {source}/examples
+  args --scratch {build}/run2d-scratch --only payload
+
+test run2d.examples
+  group run2d
+  dir {build}
+  limit 600
+  run {build}/amhd-test-run-meridian --amhd-run {build}/amhd-run --examples {source}/examples
+  args --scratch {build}/run2d-scratch --only examples
+
+# ---------------------------------------------------------------------------
+# group reference: 55 tests
+# ---------------------------------------------------------------------------
+test amhd_reference.planar_jump
+  group reference
+  dir {build}/reference
+  limit 120
+  run {build}/reference/amhd_reference_test_planar_jump
+
+test amhd_reference.leading_front
+  group reference
+  dir {build}/reference
+  limit 120
+  run {build}/reference/amhd_reference_test_leading_front
+
+test amhd_reference.gas_riemann
+  group reference
+  dir {build}/reference
+  limit 120
+  run {build}/reference/amhd_reference_test_gas_riemann
+
+test amhd_reference.piston_refuses_short_domain
+  group reference
+  dir {build}/reference
+  limit 120
+  exit any
+  output-has CAUSAL_BUFFER_CONSUMED
+  run {build}/reference/amhd-lagrangian-piston --ramp-s 0 --intervals-per-2e9 2560 --domain-m 2e8
+  args --output {build}/reference/reference_runs/short_domain.txt --overwrite
+
+test amhd_reference.piston_coarse_result
+  group reference
+  dir {build}/reference
+  limit 120
+  sets-up amhd_reference_coarse_2560
+  run {build}/reference/amhd-lagrangian-piston --ramp-s 40 --intervals-per-2e9 2560
+  args --output {build}/reference/reference_runs/coarse_2560.txt --overwrite
+
+test amhd_reference.piston_refuses_overwrite
+  group reference
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_coarse_2560
+  exit any
+  output-has refusing to overwrite
+  run {build}/reference/amhd-lagrangian-piston --ramp-s 40 --intervals-per-2e9 2560
+  args --output {build}/reference/reference_runs/coarse_2560.txt
+
+test amhd_reference.piston_sudden_25600.run
+  group reference
+  dir {build}/reference
+  limit 900
+  sets-up amhd_reference_piston_sudden_25600
+  run {build}/reference/amhd-lagrangian-piston --intervals-per-2e9 25600 --dt-factor 1 --ramp-s 0
+  args --output {build}/reference/reference_runs/piston_sudden_25600.txt --overwrite
+
+test amhd_reference.piston_sudden_25600.check
+  group reference
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_piston_sudden_25600
+  run {build}/reference/amhd-reference-check-piston --input {build}/reference/reference_runs/piston_sudden_25600.txt
+  args --mode sudden
+
+test amhd_reference.piston_ramp_25600.run
+  group reference
+  dir {build}/reference
+  limit 900
+  sets-up amhd_reference_piston_ramp_25600
+  run {build}/reference/amhd-lagrangian-piston --intervals-per-2e9 25600 --dt-factor 1 --ramp-s 40
+  args --output {build}/reference/reference_runs/piston_ramp_25600.txt --overwrite
+
+test amhd_reference.piston_ramp_25600.check
+  group reference
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_piston_ramp_25600
+  run {build}/reference/amhd-reference-check-piston --input {build}/reference/reference_runs/piston_ramp_25600.txt
+  args --mode ramp --expect-wall-position-m 2.24e8
+
+test amhd_reference_cylindrical.operators
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_operators
+  [build_type=Debug] args --quick
+
+test amhd_reference_cylindrical.background
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_background
+  [build_type=Debug] args --quick
+
+test amhd_reference_cylindrical.conservation
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_conservation
+  [build_type=Debug] args --quick
+
+test amhd_reference_cylindrical.homologous
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_homologous
+  [build_type=Debug] args --quick
+
+test amhd_reference_cylindrical.bessel_mode
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_bessel_mode
+  [build_type=Debug] args --quick
+
+test amhd_reference_cylindrical.linear_ring
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_linear_ring
+  [build_type=Debug] args --quick
+
+test amhd_reference_cylindrical.ring
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_ring
+  [build_type=Debug] args --quick
+
+test amhd_reference_cylindrical.cli_requires_output
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  exit 1
+  output-has --output is required
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 64
+
+test amhd_reference_cylindrical.cli_rejects_unknown_option
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  exit 1
+  output-has unknown option
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --no-such-option
+
+test amhd_reference_cylindrical.cli_refuses_misaligned_mesh
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  exit 1
+  output-has not a whole number of cells
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 100
+  args --output {build}/reference/cylindrical/cylindrical_runs/misaligned.txt --overwrite
+
+test amhd_reference_cylindrical.cli_run_64
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  sets-up amhd_cyl_ring_64
+  output-has self-checks: OK
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 64
+  args --output {build}/reference/cylindrical/cylindrical_runs/ring_64.txt --overwrite
+
+test amhd_reference_cylindrical.cli_refuses_overwrite
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  needs amhd_cyl_ring_64
+  exit 1
+  output-has refusing to overwrite
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 64
+  args --output {build}/reference/cylindrical/cylindrical_runs/ring_64.txt
+
+test amhd_reference_cylindrical.cli_run_128
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  sets-up amhd_cyl_ring_128
+  output-has self-checks: OK
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 128
+  args --output {build}/reference/cylindrical/cylindrical_runs/ring_128.txt --overwrite
+
+test amhd_reference_cylindrical.cli_small_domain_fails_self_check
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  exit 3
+  output-has boundary_max_rel_perturbation
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 64 --r-min 1.0875 --r-max 1.7125
+  args --z-min 0.1875 --z-max 0.8125 --output {build}/reference/cylindrical/cylindrical_runs/ring_64_too_small.txt
+  args --overwrite
+
+test amhd_reference_cylindrical.cli_compare
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  needs amhd_cyl_ring_128 amhd_cyl_ring_64
+  output-has gates: PASS
+  run {build}/reference/cylindrical/amhd-cylindrical-ring-compare
+  args {build}/reference/cylindrical/cylindrical_runs/ring_64.txt
+  args {build}/reference/cylindrical/cylindrical_runs/ring_128.txt
+
+test amhd_reference_cylindrical.cli_compare_gate_trips
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  needs amhd_cyl_ring_128 amhd_cyl_ring_64
+  exit 3
+  output-has gates: FAIL
+  run {build}/reference/cylindrical/amhd-cylindrical-ring-compare
+  args {build}/reference/cylindrical/cylindrical_runs/ring_64.txt
+  args {build}/reference/cylindrical/cylindrical_runs/ring_128.txt --max-refinement 1e-6
+
+test amhd_reference_cylindrical.cli_compare_missing_file
+  group reference
+  dir {build}/reference/cylindrical
+  limit 1800
+  needs amhd_cyl_ring_128 amhd_cyl_ring_64
+  exit 2
+  output-has cannot open
+  run {build}/reference/cylindrical/amhd-cylindrical-ring-compare
+  args {build}/reference/cylindrical/cylindrical_runs/ring_64.txt
+  args {build}/reference/cylindrical/cylindrical_runs/no_such_file.txt
+
+test amhd_reference.geometry.quadrature_engine
+  group reference
+  dir {build}/reference/geometry
+  limit 120
+  run {build}/reference/geometry/amhd_reference_geometry_test_quadrature_engine
+
+test amhd_reference.geometry.ring_measures
+  group reference
+  dir {build}/reference/geometry
+  limit 120
+  run {build}/reference/geometry/amhd_reference_geometry_test_ring_measures
+
+test amhd_reference.geometry.ring_sums
+  group reference
+  dir {build}/reference/geometry
+  limit 120
+  run {build}/reference/geometry/amhd_reference_geometry_test_ring_sums
+
+test amhd_reference.geometry.ring_integrals
+  group reference
+  dir {build}/reference/geometry
+  limit 120
+  run {build}/reference/geometry/amhd_reference_geometry_test_ring_integrals
+
+test amhd_reference.geometry.flux_function
+  group reference
+  dir {build}/reference/geometry
+  limit 120
+  run {build}/reference/geometry/amhd_reference_geometry_test_flux_function
+
+test amhd_reference.geometry.torsional_wave
+  group reference
+  dir {build}/reference/geometry
+  limit 120
+  run {build}/reference/geometry/amhd_reference_geometry_test_torsional_wave
+
+test amhd_reference.radial.model
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_model
+
+test amhd_reference.radial.differences
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_differences
+
+test amhd_reference.radial.equilibrium_drift
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_equilibrium_drift
+
+test amhd_reference.radial.closed_form
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_closed_form
+
+test amhd_reference.radial.convergence
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_convergence
+
+test amhd_reference.radial.evaluator
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_evaluator
+
+test amhd_reference.radial.pulse_diagnostics
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_pulse_diagnostics
+
+test amhd_reference.radial.response_file
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_response_file {build}/reference/radial/radial_test_scratch
+
+test amhd_reference.radial.program
+  group reference
+  only solar=1
+  dir {build}/reference/radial
+  limit 900
+  run {build}/reference/radial/amhd_reference_radial_test_program {build}/reference/radial/amhd-radial-pulse
+  args {build}/reference/radial/radial_test_scratch
+
+test amhd_reference.solar.quadrature
+  group reference
+  only solar=1
+  dir {build}/reference/solar
+  limit 120
+  run {build}/reference/solar/amhd_reference_solar_test_quadrature
+
+test amhd_reference.solar.constants_profiles
+  group reference
+  only solar=1
+  dir {build}/reference/solar
+  limit 120
+  run {build}/reference/solar/amhd_reference_solar_test_constants_profiles
+
+test amhd_reference.solar.wind_cells
+  group reference
+  only solar=1
+  dir {build}/reference/solar
+  limit 120
+  run {build}/reference/solar/amhd_reference_solar_test_wind_cells
+
+test amhd_reference.solar.static_cells
+  group reference
+  only solar=1
+  dir {build}/reference/solar
+  limit 120
+  run {build}/reference/solar/amhd_reference_solar_test_static_cells
+
+test amhd_reference.solar.pulse
+  group reference
+  only solar=1
+  dir {build}/reference/solar
+  limit 120
+  run {build}/reference/solar/amhd_reference_solar_test_pulse
+
+test amhd_reference.solar.cap_window
+  group reference
+  only solar=1
+  dir {build}/reference/solar
+  limit 120
+  run {build}/reference/solar/amhd_reference_solar_test_cap_window
+
+test amhd_reference.solar.cap_fluxes
+  group reference
+  only solar=1
+  dir {build}/reference/solar
+  limit 120
+  run {build}/reference/solar/amhd_reference_solar_test_cap_fluxes
+
+test amhd_reference.manufactured.jump
+  group reference
+  only solar=1
+  dir {build}/reference/manufactured
+  [sanitize=1] limit 1800
+  [sanitize!=1] limit 300
+  run {build}/reference/manufactured/amhd_reference_manufactured_test_jump
+
+test amhd_reference.manufactured.geometry
+  group reference
+  only solar=1
+  dir {build}/reference/manufactured
+  [sanitize=1] limit 1800
+  [sanitize!=1] limit 300
+  run {build}/reference/manufactured/amhd_reference_manufactured_test_geometry
+
+test amhd_reference.manufactured.field
+  group reference
+  only solar=1
+  dir {build}/reference/manufactured
+  [sanitize=1] limit 1800
+  [sanitize!=1] limit 300
+  run {build}/reference/manufactured/amhd_reference_manufactured_test_field
+
+test amhd_reference.manufactured.quadrature
+  group reference
+  only solar=1
+  dir {build}/reference/manufactured
+  [sanitize=1] limit 1800
+  [sanitize!=1] limit 300
+  run {build}/reference/manufactured/amhd_reference_manufactured_test_quadrature
+
+test amhd_reference.manufactured.variants
+  group reference
+  only solar=1
+  dir {build}/reference/manufactured
+  [sanitize=1] limit 1800
+  [sanitize!=1] limit 300
+  run {build}/reference/manufactured/amhd_reference_manufactured_test_variants
+
+test amhd_reference.manufactured.cuts
+  group reference
+  only solar=1
+  dir {build}/reference/manufactured
+  [sanitize=1] limit 1800
+  [sanitize!=1] limit 300
+  run {build}/reference/manufactured/amhd_reference_manufactured_test_cuts
+
+# ---------------------------------------------------------------------------
+# group reference-ladder: 18 tests
+# ---------------------------------------------------------------------------
+test amhd_reference.piston_ramp_51200.run
+  group reference-ladder
+  dir {build}/reference
+  limit 7200
+  sets-up amhd_reference_piston_ramp_51200
+  run {build}/reference/amhd-lagrangian-piston --intervals-per-2e9 51200 --dt-factor 1 --ramp-s 40
+  args --output {build}/reference/reference_runs/piston_ramp_51200.txt --overwrite
+
+test amhd_reference.piston_ramp_51200.check
+  group reference-ladder
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_piston_ramp_51200
+  run {build}/reference/amhd-reference-check-piston --input {build}/reference/reference_runs/piston_ramp_51200.txt
+  args --mode ramp --expect-wall-position-m 2.24e8
+
+test amhd_reference.piston_ramp_102400.run
+  group reference-ladder
+  dir {build}/reference
+  limit 14400
+  sets-up amhd_reference_piston_ramp_102400
+  run {build}/reference/amhd-lagrangian-piston --intervals-per-2e9 102400 --dt-factor 1 --ramp-s 40
+  args --output {build}/reference/reference_runs/piston_ramp_102400.txt --overwrite
+
+test amhd_reference.piston_ramp_102400.check
+  group reference-ladder
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_piston_ramp_102400
+  run {build}/reference/amhd-reference-check-piston --input {build}/reference/reference_runs/piston_ramp_102400.txt
+  args --mode ramp --expect-wall-position-m 2.24e8
+
+test amhd_reference.piston_ramp_25600_dt05.run
+  group reference-ladder
+  dir {build}/reference
+  limit 3600
+  sets-up amhd_reference_piston_ramp_25600_dt05
+  run {build}/reference/amhd-lagrangian-piston --intervals-per-2e9 25600 --dt-factor 0.5 --ramp-s 40
+  args --output {build}/reference/reference_runs/piston_ramp_25600_dt05.txt --overwrite
+
+test amhd_reference.piston_ramp_25600_dt05.check
+  group reference-ladder
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_piston_ramp_25600_dt05
+  run {build}/reference/amhd-reference-check-piston
+  args --input {build}/reference/reference_runs/piston_ramp_25600_dt05.txt --mode ramp --expect-wall-position-m 2.24e8
+
+test amhd_reference.piston_ramp_102400_dt05.run
+  group reference-ladder
+  dir {build}/reference
+  limit 28800
+  sets-up amhd_reference_piston_ramp_102400_dt05
+  run {build}/reference/amhd-lagrangian-piston --intervals-per-2e9 102400 --dt-factor 0.5 --ramp-s 40
+  args --output {build}/reference/reference_runs/piston_ramp_102400_dt05.txt --overwrite
+
+test amhd_reference.piston_ramp_102400_dt05.check
+  group reference-ladder
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_piston_ramp_102400_dt05
+  run {build}/reference/amhd-reference-check-piston
+  args --input {build}/reference/reference_runs/piston_ramp_102400_dt05.txt --mode ramp
+  args --expect-wall-position-m 2.24e8
+
+test amhd_reference.piston_sudden_102400.run
+  group reference-ladder
+  dir {build}/reference
+  limit 14400
+  sets-up amhd_reference_piston_sudden_102400
+  run {build}/reference/amhd-lagrangian-piston --intervals-per-2e9 102400 --dt-factor 1 --ramp-s 0
+  args --output {build}/reference/reference_runs/piston_sudden_102400.txt --overwrite
+
+test amhd_reference.piston_sudden_102400.check
+  group reference-ladder
+  dir {build}/reference
+  limit 120
+  needs amhd_reference_piston_sudden_102400
+  run {build}/reference/amhd-reference-check-piston --input {build}/reference/reference_runs/piston_sudden_102400.txt
+  args --mode sudden
+
+test amhd_reference_cylindrical.ladder_256
+  group reference-ladder
+  only build_type!=Debug
+  dir {build}/reference/cylindrical
+  limit 3600
+  sets-up amhd_cyl_ladder
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 256
+  args --output {build}/reference/cylindrical/cylindrical_runs/ladder_256.txt --overwrite
+
+test amhd_reference_cylindrical.ladder_512
+  group reference-ladder
+  only build_type!=Debug
+  dir {build}/reference/cylindrical
+  limit 3600
+  sets-up amhd_cyl_ladder
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 512
+  args --output {build}/reference/cylindrical/cylindrical_runs/ladder_512.txt --overwrite
+
+test amhd_reference_cylindrical.ladder_1024
+  group reference-ladder
+  only build_type!=Debug
+  dir {build}/reference/cylindrical
+  limit 3600
+  sets-up amhd_cyl_ladder
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 1024
+  args --output {build}/reference/cylindrical/cylindrical_runs/ladder_1024.txt --overwrite
+
+test amhd_reference_cylindrical.ladder_512_large
+  group reference-ladder
+  only build_type!=Debug
+  dir {build}/reference/cylindrical
+  limit 3600
+  sets-up amhd_cyl_ladder
+  run {build}/reference/cylindrical/amhd-cylindrical-ring --cells-per-r0 512 --r-min 0.65 --r-max 2.15 --z-min -0.25
+  args --z-max 1.25 --output {build}/reference/cylindrical/cylindrical_runs/ladder_512_large.txt --overwrite
+
+test amhd_reference_cylindrical.ladder_refinement_gate
+  group reference-ladder
+  only build_type!=Debug
+  dir {build}/reference/cylindrical
+  limit 120
+  needs amhd_cyl_ladder
+  run {build}/reference/cylindrical/amhd-cylindrical-ring-compare
+  args {build}/reference/cylindrical/cylindrical_runs/ladder_256.txt
+  args {build}/reference/cylindrical/cylindrical_runs/ladder_512.txt
+  args {build}/reference/cylindrical/cylindrical_runs/ladder_1024.txt
+
+test amhd_reference_cylindrical.ladder_domain_gate
+  group reference-ladder
+  only build_type!=Debug
+  dir {build}/reference/cylindrical
+  limit 120
+  needs amhd_cyl_ladder
+  run {build}/reference/cylindrical/amhd-cylindrical-ring-compare
+  args {build}/reference/cylindrical/cylindrical_runs/ladder_512.txt
+  args {build}/reference/cylindrical/cylindrical_runs/ladder_512_large.txt
+
+test amhd_reference_cylindrical.ladder_linear_ring_512
+  group reference-ladder
+  only build_type!=Debug
+  dir {build}/reference/cylindrical
+  limit 3600
+  run {build}/reference/cylindrical/amhd_reference_cylindrical_test_linear_ring --fine
+
+test amhd_reference.radial.production_ladder
+  group reference-ladder
+  only solar=1
+  dir {build}/reference/radial
+  limit 3600
+  run {build}/reference/radial/amhd_reference_radial_test_production_ladder {build}/radial_runs
+
+# ---------------------------------------------------------------------------
+# group archive: 11 tests
+# ---------------------------------------------------------------------------
+test archive.sha256
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-sha256
+
+test archive.codec
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-codec
+
+test archive.roundtrip
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-roundtrip --scratch {build}/archive/scratch/roundtrip
+
+test archive.negative
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-negative --scratch {build}/archive/scratch/negative
+
+test archive.coverage
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-coverage --scratch {build}/archive/scratch/coverage
+
+test archive.transaction
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-transaction --scratch {build}/archive/scratch/transaction
+
+test archive.reader_only
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-reader-only --scratch {build}/archive/scratch/reader_only
+  args --fixture-tool {build}/archive/amhd-archive-make-fixture
+
+test archive.inspect
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-inspect --scratch {build}/archive/scratch/inspect
+  args --inspect {build}/archive/amhd-inspect
+
+test archive.replay_ledger
+  group archive
+  dir {build}/archive
+  limit 600
+  run {build}/archive/amhd-test-archive-replay-ledger --scratch {build}/archive/scratch/replay_ledger
+  args --inspect {build}/archive/amhd-inspect
+
+test archive.reader_independence
+  group archive
+  dir {build}/archive
+  limit 600
+  run /bin/sh {source}/archive/tests/check_reader_independence.sh {nm} {build}/archive/libamhd_archive_codec.a
+  args {build}/archive/libamhd_reader.a {build}/archive/libamhd_writer.a {build}/archive/amhd-inspect
+  args {build}/archive/amhd-test-archive-reader-only {build}/archive/amhd-archive-make-fixture
+
+test archive.source_hygiene
+  group archive
+  dir {build}/archive
+  limit 600
+  run /bin/sh {source}/archive/tests/check_sources.sh {source}/archive

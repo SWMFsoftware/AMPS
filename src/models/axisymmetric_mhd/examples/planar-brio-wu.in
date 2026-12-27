@@ -1,0 +1,37 @@
+# Brio & Wu (1988, J. Comput. Phys. 75, 400) MHD shock tube in SI units.
+# Normalized values rho = 1 / 0.125, p = 1 / 0.1, b_x = 0.75, b_y = 1 / -1,
+# gamma = 2, with b = B / sqrt(mu0): B[T] = b * sqrt(1.25663706212e-6 H/m)
+# = b * 1.1209982435847077e-3 T; rho in kg/m3, p in Pa, x in m, t in s.
+# A non-solar demonstration of the generic planar pack (not a release test).
+schema=amhd-run-1
+problem=planar-step
+geometry=planar
+frame=controlled-inertial
+cells=800
+length_m=1
+gamma=2
+solver=hlld
+reconstruction=mc
+integrator=ssprk2
+timestep=cellwise
+cfl=0.35
+max_halvings=8
+start_s=0
+stop_s=0.1
+output_stride_s=0.05
+bx_T=8.407486826885308e-4
+jump_m=0.5
+left_rho_kg_m3=1
+left_p_Pa=1
+left_vx_m_s=0
+left_vy_m_s=0
+left_vz_m_s=0
+left_by_T=1.1209982435847077e-3
+left_bz_T=0
+right_rho_kg_m3=0.125
+right_p_Pa=0.1
+right_vx_m_s=0
+right_vy_m_s=0
+right_vz_m_s=0
+right_by_T=-1.1209982435847077e-3
+right_bz_T=0
