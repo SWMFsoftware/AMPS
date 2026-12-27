@@ -158,10 +158,33 @@ POPULATION_RESPONSE_EXPORT="$out/post" "$out/ensemble_shadow" "$observer" 1 > "$
 python3 -B "$t/verify_ensemble_export.py" "$observer" "$out/post" 1
 ```
 
-The optional export requires one body-free transported state, a fresh
-directory, and the FAST downstream **ion** selection. It contains just the
-reweighted survivors and untouched markers. The separate verifier checks
-unchanged slots, positions, velocities and arrivals, exclusion masks and all
-five moments by cell. It supplies tuples for a field-response calculation.
-It cannot restart AMPS or measure feedback. Keep the split studies,
-evolving replay, statistical calibration and linked admission separate.
+The optional export requires one body-free transported state and a fresh
+directory. It defaults to FAST downstream **ions** and contains the
+reweighted survivors and untouched markers. The independent verifier checks
+the original slots, positions, velocities and arrivals, exclusion masks and
+all five moments by cell. Use the exported tuples for a held-field response
+calculation through `run_response_shadow.sh`.
+
+## Charge-constrained comparison
+
+Use `--methods fast charge diagonal` in the bank runner to compare the
+production fast, charge and charge-plus-diagonal planners. The candidates
+remove one marker from each accepted 16-record group at ratio bound 4.
+They preserve survivor phase-space positions and the eight trilinear
+corner deposits of a physical cell. The diagonal variant also preserves
+all three diagonal kinetic moments. A candidate's reordered input keys
+identify its retained slots exactly as in the ordinary production plan.
+The remix and independent redraw streams still use the original bank keys.
+
+The original 5% thresholds, 400-cell minimum and 200-initially-active
+cohort minimum apply to the new methods. Run `verify_ensemble_charge_inputs.py`
+against the Phase 2 source archive to verify all 34 common initial banks.
+`--charge` and `--diagonal` add the corresponding method and count
+histograms to the one-pass replay. To export that candidate, also set
+`POPULATION_RESPONSE_EXPORT_METHOD=charge` or `diagonal` for the C++
+adapter. The export verifier accepts the matching flag and checks the
+additional conserved quantities independently. `POPULATION_SHADOW_TIMING=1`
+prints triggered-cell `Plan` call counts, removals and summed steady-clock
+nanoseconds to stderr, grouped by method, species and region. These
+measurements exclude edit application and file I/O. The tests replay
+detached copies with fixed history and supply no live performance estimate.

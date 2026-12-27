@@ -42,7 +42,12 @@ enum class Scope { DownstreamCoarse, DownstreamLateralCoarse, Coarse, All };
 enum class Locality { Local, Legacy };
 enum class TargetPolicy { Level, ConstantVolume, Interface };
 enum class SplitMethod { Spatial, Velocity };
-enum class MergeMethod { Unset, Accurate, Fast };
+// These ordinals travel on the existing population wire. Charge is an
+// independent experimental selector. Preserve the first three wire values.
+enum class MergeMethod { Unset, Accurate, Fast, Charge, ChargeDiagonal };
+inline bool ChargeConstrained(MergeMethod method) {
+  return method==MergeMethod::Charge || method==MergeMethod::ChargeDiagonal;
+}
 enum class Stage { Heavy, Split, Merge };
 struct Policy {
   Backend backend=Backend::Amps;

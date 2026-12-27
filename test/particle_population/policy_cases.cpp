@@ -39,6 +39,7 @@ void parser() {
   const auto merge=required+"population_action=merge-only\n";
   const auto port=merge+"population_backend=phase-space\n";
   const auto fast=port+"merge_method=fast\nmerge_old=16\nmerge_new=10\nmerge_tries=3\nmerge_ratio_max=4\n";
+  const auto charge=port+"merge_method=charge\nmerge_old=16\nmerge_new=15\nmerge_tries=3\nmerge_ratio_max=4\n";
   const auto split=required+"population_action=split-only\npopulation_backend=phase-space\n";
   auto one=parse(merge);
   require(one.adaptive.backend==Backend::Amps && one.adaptive.locality==Locality::Local,"AMPS defaults");
@@ -49,6 +50,15 @@ void parser() {
               "target_policy=interface\ncollar_cells=1");
   parse(fast+"merge_light=on\nlight_ratio_max=1.5");
   auto parsed=parse(fast);
+  auto balanced=parse(charge);
+  const auto diagonal=port+"merge_method=charge-diagonal\nmerge_old=16\nmerge_new=15\nmerge_tries=3\nmerge_ratio_max=4\n";
+  auto directional=parse(diagonal);
+  require(directional.adaptive.mergeMethod==MergeMethod::ChargeDiagonal &&
+          A::EncodePopulation(directional)[13]==4 &&
+          A::PopulationDigest(directional)!=A::PopulationDigest(balanced),"charge-diagonal wire identity");
+  require(balanced.adaptive.mergeMethod==MergeMethod::Charge &&
+          A::EncodePopulation(balanced)[13]==3 &&
+          A::PopulationDigest(balanced)!=A::PopulationDigest(parsed),"charge wire identity");
   const auto wire=A::EncodePopulation(parsed);
   for(std::size_t i=0;i<wire.size();++i) {
     auto invalid=wire;
@@ -61,6 +71,16 @@ void parser() {
     a.erase(i,a.find('\n',i)-i+1);
     return a;
   };
+  // The geometric kernel has one elimination, twelve rows and four free
+  // directions. Never treat the old fast deck as a valid charge policy or
+  // accept a split that would change a surviving marker's trajectory.
+  for(auto a:{"merge_old=15","merge_new=10","merge_tries=0","merge_ratio_max=0.99",
+              "population_action=both","population_backend=amps","merge_method=unknown"})
+    parse(remove(charge,std::string(a).substr(0,std::string(a).find('=')))+a,false);
+  for(auto k:{"merge_old","merge_new","merge_tries","merge_ratio_max"}) parse(remove(charge,k),false);
+  parse(charge+"merge_light=off",false);
+  parse(charge+"merge_light=on\nlight_ratio_max=1.5",false);
+  parse(charge+"light_ratio_max=4",false);
   for(auto k:{"population_scope","population_species","population_action","base_particles_per_cell",
               "weight_transport","population_backend","particle_population","merge_method","merge_old",
               "merge_new","merge_tries","merge_ratio_max"}) parse(remove(fast,k),false);
@@ -222,11 +242,25 @@ void order() {
   c.high.fill(1); c.records=w.data(); c.size=w.size();
   Policy p; p.baseParticlesPerCell=27; p.locality=Locality::Legacy;
   const Step step{7,1,2,3};
-  for(auto backend:{Backend::Amps,Backend::PhaseSpace}) {
+  for(auto method:{MergeMethod::Unset,MergeMethod::Fast,MergeMethod::Charge,MergeMethod::ChargeDiagonal}) {
+    const auto backend=method==MergeMethod::Unset ? Backend::Amps : Backend::PhaseSpace;
     p.backend=backend;
     if(backend==Backend::PhaseSpace) {
-      p.locality=Locality::Local; p.mergeMethod=MergeMethod::Fast;
+      p.locality=Locality::Local; p.mergeMethod=method;
       p.mergeOld=16; p.mergeNew=10; p.mergeTries=3; p.mergeRatioMax=4;
+    }
+    if(ChargeConstrained(method)) {
+      p.mergeNew=15;
+      for(auto& member:w) { member.x[1]=.375; member.x[2]=.25; }
+      // The earlier fixed-y,z fixture has deficient corner rank. Verify
+      // rejection before exercising order independence with a 3-D cloud.
+      KeyedDraws cold(8054,c.cell,1,step);
+      const auto skipped=Plan(p,BuildTarget(p,0,false),c,1,step,cold);
+      require(skipped.error.empty() && skipped.edits.empty() && skipped.afterMerge==64 &&
+              skipped.refusals.at("rank deficient charge constraints")==12,"coplanar charge merge");
+      KeyedDraws sites(8055,c.cell,1,step);
+      for(auto& member:w) for(int d=0;d<3;++d)
+        member.x[d]=sites.Uniform(Stage::Merge,member.key,1,d);
     }
     KeyedDraws first(8054,c.cell,1,step),second(8054,c.cell,1,step);
     auto t=BuildTarget(p,0,false);

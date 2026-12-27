@@ -21,6 +21,19 @@ A new full record can be scored without rebuilding. For 600 advances at 0.1 s, u
 "$out/linked/charge_replay" "$native" "$out/native60" 401
 ```
 
+An optional fourth argument selects `fast` (the default), `charge`, or
+`diagonal` after the window start. Run the methods on a common tape to
+compare against the same OFF defect. The fast tables retain their original
+schema. For the Phase 2 smoke tapes, use window start `2` and a fresh output
+directory for each method.
+
+```sh
+"$out/linked/charge_replay" "$native" "$out/native-fast" 2 fast
+"$out/linked/charge_replay" "$native" "$out/native-charge" 2 charge
+"$out/linked/charge_replay" "$native" "$out/native-diagonal" 2 diagonal
+python3 -B test/particle_population/charge_faults.py "$out/linked/charge_replay" "$native" --method charge
+```
+
 An explicitly shorter diagnostic interval, such as pushes 2–3 of a three-push smoke, exercises prefix restart only. It cannot replace a 60 s history. Store the executable, input and source digests, the worker layout, solver, disabled policy, seed and per-case run logs.
 
 ## Weak charge and current
@@ -48,12 +61,12 @@ For the pair of corners $a$ and $b$ differing only in direction $d$, with $a$ th
 
 The frozen denominator increment is $D_i^0=Q_i^{0,-}(k)-Q_i^{0,+}(k-1)-T_i^{lab}(k)-F_i(k)$. The candidate numerator increment is $\delta_i=Q_i^+(k)-Q_i^-(k)$ at zero elapsed time. The signs $-$ and $+$ label pre- and post-operation populations. Both are on the same completed physical push. A numerical deletion has no physical contact or boundary event. This diagnostic measures the mixed-mesh weak residual. It makes no exact Gauss-law or downstream force claim.
 
-## Two fast-merge forecasts
+## Reset and evolving forecasts
 
-[Transport replay](replay_transport.h) and the [offline adapter](charge_replay.cpp) call the actual keyed AMPS `Plan` path for each eligible coarse ion cell. The policy uses target 27, merge trigger 41, 16 old, 10 new, three attempts and weight-ratio factor 4. Velocities use the NORM solver units and a reference factor of one. M1b selects downstream cells, M2b adds lateral cells once. Both exclude the recorded protected cells and the current arrivals. Electron edits and fine-cell edits are forbidden. The measured surface mask and body ledger need their separate driver checks.
+[Transport replay](replay_transport.h) and the [offline adapter](charge_replay.cpp) call the actual keyed AMPS `Plan` path for each eligible coarse ion cell. The policy uses target 27, merge trigger 41, 16 old, three attempts and weight-ratio factor 4. The fast method retains 10 markers per full group. The charge and diagonal methods each retain 15. The diagonal version enforces the three separate diagonal kinetic moments. Velocities use the NORM solver units and a reference factor of one. M1b selects downstream cells, M2b adds lateral cells once. Both exclude the recorded protected cells and the current arrivals. Electron edits and fine-cell edits are forbidden. The measured surface mask and body ledger need their separate driver checks.
 
 1. **Reset.** Each sweep starts from the current OFF list. Earlier accepted edits are discarded. This can overestimate repeated exposure.
-2. **Evolving.** The fast method retains a subset of the original positions and velocities. The prescribed electromagnetic acceleration depends on the species charge-to-mass ratio, without dependence on marker weight. Each survivor therefore follows its OFF trajectory under these recorded fields. Carry edited weights as storage corrections, rescaling them once on a final destination base change. A deleted marker remains absent, including on later disabled contact records. Follow the ID through changes of rank and slot. Reject edits that alter a trajectory, non-dyadic changing bases, duplicate lineages, missing exits, mismatched weights and stale arrivals. Recheck every original marker or physical boundary event on the disabled tape. A missing inlet slot is valid only when the same marker also exits in that push.
+2. **Evolving.** All three methods retain a subset of the original positions and velocities. The prescribed electromagnetic acceleration depends on the species charge-to-mass ratio, without dependence on marker weight. Each survivor therefore follows its OFF trajectory under these recorded fields. Bind the output to its corresponding input slot, which can have a different order from the original work list. Carry edited weights as storage corrections, rescaling them once on a final destination base change. A deleted marker remains absent, including on later disabled contact records. Follow the ID through changes of rank and slot. Reject edits that alter a trajectory, non-dyadic changing bases, duplicate lineages, missing exits, mismatched weights and stale arrivals. Recheck every original marker or physical boundary event on the disabled tape. A missing inlet slot is valid only when the same marker also exits in that push.
 
 This replay uses actual production transport records. It does not run a second mover or change the fields, boundary reservoir or wall potential. Its scope excludes splitting, new velocities or positions, collisions, feedback-regulated inlets and self-consistent field changes. Those cases need a separate linked replay.
 
@@ -70,7 +83,10 @@ Outward long-double intervals propagate the stored inputs through charge evaluat
 | `charge-masters-from-*.tsv` | Signed endpoint, sum of absolute increments, peak and arithmetic enclosure for every master in the window |
 | `charge-cells-from-*.tsv` | Per-leaf peak and master/time witnesses, absolute sums at those masters, allowance and diagnostic outcome |
 | `charge-summary.tsv` | Median, 95th, 99th and maximum ratios and exceedance counts across all cells of each window |
+| `charge-activity.tsv` | Per-eligible-leaf attempts, accepted groups, removals, draws, refusals and counts for the charge and diagonal methods |
 
 Channels are 0 electron, 1 proton, 2 signed total. The positive-denominator diagnostic is $\max(0,P-u)/D$. Zero-denominator cells are separate. A `WITHIN` requires the upper endpoint of $P$ to lie within the lower endpoint of $D/10$, or an exact structural no-op. `EXCESS` means the nominal $P$ exceeds $D/10+u$. Otherwise the decision is `UNRESOLVED`. The 10% ceiling remains provisional. No per-application allocation is approved by this runner.
+
+A charge-method cell map includes the lower and upper endpoints of $P$, $D$ and $D/10$. A within-ceiling result can contain a nonzero impulse from stored-weight rounding. For the four Phase 2 tapes, [campaign verification](charge_campaign.py) compares all seven fast tables to their archived versions, checks the common OFF master rows and independently checks each candidate cell against the exported intervals.
 
 A successful replay process means records were complete and consistent. **Always inspect the charge summary separately.** An evolving excess or persistent zero-denominator excess stops that scope for investigation. Missing evidence leaves the qualification SKIPPED. Never raise the threshold to clear an observed excess. Exit codes 0, 1, 2 and 77 mean successful data processing, a laboratory-current discrepancy, malformed data or another execution error, and unavailable input, respectively. [Fault checks](charge_faults.py) verify the expected failure reasons on private copies.

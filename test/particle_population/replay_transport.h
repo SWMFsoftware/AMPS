@@ -2,7 +2,7 @@
 
 // Offline particle-only replay. In the prescribed-field limit an ion's
 // acceleration depends on q/m, x and v, not its statistical weight. A
-// fast merge *only* reweights and removes existing particles. Thus every
+// orbit-preserving merge only reweights and removes existing particles. Thus every
 // trajectory needed for this particular counterfactual already occurs
 // on the OFF tape. Follow the exact production mover and exchange records
 // by persistent ID, including trajectories leaving a rank or terminating.
@@ -117,14 +117,16 @@ public:
   }
 };
 
-inline Policy FastPolicy(Scope scope) {
+inline Policy ReplayPolicy(Scope scope,MergeMethod method) {
+  Require(method==MergeMethod::Fast || method==MergeMethod::Charge || method==MergeMethod::ChargeDiagonal,
+          "unsupported tape merge method");
   Policy p;
   p.backend=Backend::PhaseSpace;
   p.scope=scope;
   p.baseParticlesPerCell=27;
-  p.mergeMethod=MergeMethod::Fast;
+  p.mergeMethod=method;
   p.mergeOld=16;
-  p.mergeNew=10;
+  p.mergeNew=method==MergeMethod::Fast?10:15;
   p.mergeTries=3;
   p.mergeRatioMax=4;
   Require(ValidatePolicy(p).empty(),"invalid audit policy");
@@ -136,7 +138,19 @@ struct Counts {
   Real weight=0;
 };
 
-class FastTape {
+// The commit path binds output j to input j's slot. Apply that same
+// pairing to persistent IDs and reject trajectory changes before using
+// an OFF orbit for a survivor. Charge can choose a different input to
+// remove by ordering survivors ahead of it in the edit.
+inline double OrbitCorrection(const Record& old,const Record& output,double base) {
+  Require(output.x==old.x && output.v==old.v && output.species==old.species && !output.arrival,
+          "orbit-changing edit cannot use fixed-field tape");
+  const double correction=output.w/base;
+  Require(correction>=1.e-50 && std::isfinite(correction),"unsafe storage conversion");
+  return correction;
+}
+
+class MergeTape {
   struct State { double correction; double base; };
   // A zero correction is a tombstone until the OFF orbit terminates. This
   // is a scratch map only. No zero-weight marker can reach the planner.
@@ -150,8 +164,10 @@ class FastTape {
   // order. Reusing the adapter index here would change every merge.
   const int ion;
 public:
-  FastTape(Scope scope,bool evolves,std::uint64_t seed,int actualIon):
-    policy(FastPolicy(scope)),target(BuildTarget(policy,0,false)),evolving(evolves),randomSeed(seed),ion(actualIon) {Require(ion>=0,"unmapped PIC ion");}
+  MergeTape(Scope scope,bool evolves,std::uint64_t seed,int actualIon,
+            MergeMethod method=MergeMethod::Fast):
+    policy(ReplayPolicy(scope,method)),target(BuildTarget(policy,0,false)),
+    evolving(evolves),randomSeed(seed),ion(actualIon) {Require(ion>=0,"unmapped PIC ion");}
   bool combined() const {return policy.scope==Scope::DownstreamLateralCoarse;}
   std::size_t modified() const {return changed.size();}
   // A tombstoned orbit contributes no later physical contact. Record this
@@ -218,23 +234,18 @@ public:
       ++counts.groups;
       Work before;
       for(auto key:edit.inputs) {
-        Require(key>0 && key<=cell.size && !consumed[key-1],"reused or stale fast input");
+        Require(key>0 && key<=cell.size && !consumed[key-1],"reused or stale merge input");
         consumed[key-1]=true;
         before.push_back(candidates[key-1]);
       }
-      Require(CheckTuple(before,edit.outputs,cell.base).empty(),"unbalanced fast tuple");
+      Require(CheckTuple(before,edit.outputs,cell.base).empty(),"unbalanced merge tuple");
       for(std::size_t j=0;j<before.size();++j) {
         const auto& old=before[j];
         Require(!old.arrival,"arrival edited");
         const auto id=lineage[old.key-1];
         double correction=0;
-        if(j<edit.outputs.size()) {
-          const auto& output=edit.outputs[j];
-          Require(output.x==old.x && output.v==old.v && output.species==ion && !output.arrival,
-                  "orbit-changing edit cannot use fixed-field tape");
-          correction=output.w/cell.base;
-          Require(correction>=1.e-50 && std::isfinite(correction),"unsafe storage conversion");
-        } else ++removed;
+        if(j<edit.outputs.size()) correction=OrbitCorrection(old,edit.outputs[j],cell.base);
+        else ++removed;
         if(evolving) changed[id]={correction,cell.base};
         // The OFF drop cancels every unchanged marker analytically. For
         // survivors with the same trajectory use (w_new-w_old) * S(x),
@@ -246,7 +257,7 @@ public:
         if(weight!=old.w) leaf.Deposit(increment,old.x,(Bound(weight)-Bound(old.w))*chargeUnit);
       }
     }
-    Require(edits.afterMerge+removed==edits.before,"fast census mismatch");
+    Require(edits.afterMerge+removed==edits.before,"merge census mismatch");
     counts.removed+=removed;
     counts.ions-=removed;
     leaf.Scatter(delta,1,increment);

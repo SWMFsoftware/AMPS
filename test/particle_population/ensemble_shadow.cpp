@@ -6,12 +6,14 @@
 #include "population_statistics.h"
 #include "population_policy.h"
 #include "population_weights.h"
+#include <chrono>
 #include <fstream>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
+#include <tuple>
 #include <unordered_set>
 #include <set>
 
@@ -73,8 +75,10 @@ Policy policy(int species,const std::string& method) {
   p.baseParticlesPerCell=27;
   if(method=="local") return p;
   p.backend=Backend::PhaseSpace;
-  p.mergeMethod=MergeMethod::Fast;
-  p.mergeOld=16; p.mergeNew=10; p.mergeTries=3; p.mergeRatioMax=4.;
+  if(method=="charge") p.mergeMethod=MergeMethod::Charge;
+  else if(method=="diagonal") p.mergeMethod=MergeMethod::ChargeDiagonal;
+  else p.mergeMethod=MergeMethod::Fast;
+  p.mergeOld=16; p.mergeNew=method=="fast" ? 10 : 15; p.mergeTries=3; p.mergeRatioMax=4.;
   return p;
 }
 
@@ -83,8 +87,16 @@ Policy policy(int species,const std::string& method) {
 // replacement weight is keyed by the solver marker identity, independent
 // of local list order or a coincident position.
 using WeightEdits=std::map<RecordKey,double>;
+using Clock=std::chrono::steady_clock;
+struct PlanCost {
+  Clock::duration duration{};
+  std::size_t calls=0,removed=0;
+};
+using Costs=std::map<std::tuple<std::string,int,bool>,PlanCost>;
+
 void shadow(const Cell& cell,int species,int rank,int push,std::uint64_t seed,
-            WeightEdits* exportWeights) {
+            const std::vector<std::string>& methods,const std::string& exportMethod,
+            WeightEdits* exportWeights,Costs* costs) {
   // Derive region membership from the frozen mask before inspecting the
   // count. Inactive regions remain in the denominator. Feeder and wake
   // rows are unmodified geographical controls, not extra action scopes.
@@ -99,14 +111,26 @@ void shadow(const Cell& cell,int species,int rank,int push,std::uint64_t seed,
   const int ownerSpecies=cell.speciesId.at(species);
   const auto before=measure(box);
   const auto arrivals=std::count_if(old.begin(),old.end(),[](const Record& r){return r.arrival;});
-  for(const auto& method:{"fast","local"}) {
+  for(const auto& method:methods) {
     const Policy p=policy(species,method);
     const auto target=BuildTarget(p,box.cell.level,false);
     const auto step=Step{std::uint64_t(push)};
     KeyedDraws draws(seed,box.cell,ownerSpecies,step);
     CellPlan plan;
     if(eligible) {
+      // Compare costs only on identical triggered cells. Include the
+      // complete production planner, excluding target and draw setup,
+      // statistics, tuple application, I/O and the timing aggregation.
+      const bool timed=costs && old.size()-arrivals>std::size_t(target.mergeMax);
+      const auto start=timed ? Clock::now() : Clock::time_point{};
       plan=Plan(p,target,box,ownerSpecies,step,draws);
+      if(timed) {
+        const auto duration=Clock::now()-start;
+        auto& cost=(*costs)[{method,species,cell.downstream}];
+        cost.duration+=duration;
+        ++cost.calls;
+        cost.removed+=plan.before-plan.afterMerge;
+      }
       require(plan.error.empty() && std::size_t(plan.before+arrivals)==old.size(),"eligibility");
     }
     Work result;
@@ -116,7 +140,7 @@ void shadow(const Cell& cell,int species,int rank,int push,std::uint64_t seed,
       for(const auto& r:old) require(live.emplace(r.key,r).second,"duplicate key");
       for(const auto& e:plan.edits) {
         require(e.stage==Stage::Merge && e.inputs.size()>e.outputs.size(),"invalid edit kind");
-        if(exportWeights && species==1 && cell.downstream && p.mergeMethod==MergeMethod::Fast) {
+        if(exportWeights && species==1 && cell.downstream && method==exportMethod) {
           for(std::size_t j=0;j<e.inputs.size();++j) {
             const auto id=e.inputs[j];
             const auto& original=live.at(id);
@@ -124,10 +148,10 @@ void shadow(const Cell& cell,int species,int rank,int push,std::uint64_t seed,
             if(j<e.outputs.size()) {
               const auto& post=e.outputs[j];
               require(post.x==original.x && post.v==original.v && post.w>0,
-                      "fast response export requires unmoved survivors");
+                      "response export requires unmoved survivors");
               weight=post.w;
             }
-            require(exportWeights->emplace(id,weight).second,"overlapping fast edits");
+            require(exportWeights->emplace(id,weight).second,"overlapping response edits");
           }
         }
         for(const auto id:e.inputs)
@@ -157,12 +181,18 @@ void shadow(const Cell& cell,int species,int rank,int push,std::uint64_t seed,
   }
 }
 
-void run(const std::string& path,int push,std::array<int,2> speciesId) {
+void run(const std::string& path,int push,std::array<int,2> speciesId,const std::string& candidate) {
   std::uint16_t one=1;
   require(*reinterpret_cast<unsigned char*>(&one)==1 && std::numeric_limits<double>::is_iec559,
           "little-endian binary64 required");
   const auto config=table(path+"/population_config_v1-r0.tsv").at(0);
+  std::vector<std::string> methods{"fast","local"};
+  if(!candidate.empty()) methods.push_back(candidate);
   const auto* exportDir=std::getenv("POPULATION_RESPONSE_EXPORT");
+  const auto* selectedExport=std::getenv("POPULATION_RESPONSE_EXPORT_METHOD");
+  const std::string exportMethod=selectedExport ? selectedExport : "fast";
+  require(exportMethod=="fast" || (!candidate.empty() && exportMethod==candidate),
+          "unavailable response export method");
   if(exportDir) {
     require(!bit(config,"body") && push>0,"response export requires transported body-free state");
     require(std::filesystem::create_directory(exportDir),"response export requires a new directory");
@@ -179,6 +209,8 @@ void run(const std::string& path,int push,std::array<int,2> speciesId) {
   }
   require(speciesId[0]>=0 && speciesId[1]>=0 && speciesId[0]!=speciesId[1],"missing species mapping");
   const double h=4./n;
+  Costs costs;
+  const bool reportCost=std::getenv("POPULATION_SHADOW_TIMING")!=nullptr;
   std::set<std::array<unsigned,4>> leaves;
   std::unordered_set<std::uint64_t> identities;
   std::cout<<"step\trank\tlevel\ti\tj\tk\tspecies\tmethod\tdownstream\tlateral\tupstream\twake"
@@ -252,7 +284,8 @@ void run(const std::string& path,int push,std::array<int,2> speciesId) {
     require(unique.size()==2,"missing species");
     WeightEdits edits;
     for(const auto& cell:cells) for(int s:{0,1})
-      shadow(cell,s,rank,push,seed,exportDir ? &edits : nullptr);
+      shadow(cell,s,rank,push,seed,methods,exportMethod,exportDir ? &edits : nullptr,
+             reportCost ? &costs : nullptr);
     if(exportDir) {
       // Replay the original stream in order for an independent field
       // oracle. Preserve its decomposition, AMPS slots, positions, saved
@@ -294,14 +327,32 @@ void run(const std::string& path,int push,std::array<int,2> speciesId) {
     const auto inside=[&](unsigned d) {return std::abs((leaf[d]+.5)*width-2)<patch;};
     require((inside(1)&&inside(2)&&inside(3))==bool(leaf[0]),"wrong leaf level");
   }
+  if(reportCost) {
+    std::cerr<<"method\tspecies\tregion\tcalls\tremoved\tplan_ns\n";
+    for(const auto& [key,cost]:costs) {
+      const auto& [method,species,downstream]=key;
+      std::cerr<<method<<'\t'<<species<<'\t'<<(downstream ? "downstream" : "lateral_only")
+               <<'\t'<<cost.calls<<'\t'<<cost.removed<<'\t'
+               <<std::chrono::duration_cast<std::chrono::nanoseconds>(cost.duration).count()<<'\n';
+    }
+  }
 }
 } // namespace
 int main(int argc,char** argv) {
   try {
-    require(argc==3 || argc==5,"usage: ensemble_shadow observer-directory step [AMPS-e-id AMPS-i-id]");
+    std::string candidate;
+    if(argc>3) {
+      const std::string mode=argv[argc-1];
+      if(mode=="--charge" || mode=="--diagonal") {
+        candidate=mode.substr(2);
+        --argc;
+      }
+    }
+    require(argc==3 || argc==5,
+            "usage: ensemble_shadow observer-directory step [AMPS-e-id AMPS-i-id] [--charge|--diagonal]");
     std::array<int,2> ids{-1,-1};
     if(argc==5) ids={std::stoi(argv[3]),std::stoi(argv[4])};
-    run(argv[1],std::stoi(argv[2]),ids);
+    run(argv[1],std::stoi(argv[2]),ids,candidate);
     require(std::cout.good(),"output failure");
   } catch(const std::exception& e) {
     std::cerr<<"ERROR "<<e.what()<<'\n';

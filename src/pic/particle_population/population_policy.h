@@ -49,7 +49,7 @@ inline bool target(const Policy& p,int level,bool collar,Target& t) {
 inline std::string ValidatePolicy(const Policy& p) {
   if(unsigned(p.backend)>1 || unsigned(p.action)>2 || unsigned(p.species)>2 ||
      unsigned(p.scope)>3 || unsigned(p.locality)>1 || unsigned(p.targetPolicy)>2 ||
-     unsigned(p.splitMethod)>1 || unsigned(p.mergeMethod)>2) return "invalid population enum";
+     unsigned(p.splitMethod)>1 || unsigned(p.mergeMethod)>unsigned(MergeMethod::ChargeDiagonal)) return "invalid population enum";
   const bool port=p.backend==Backend::PhaseSpace, fast=p.mergeMethod==MergeMethod::Fast;
   if(p.baseParticlesPerCell<1) return "adaptive requires positive base_particles_per_cell";
   if(port || p.targetPolicy==TargetPolicy::ConstantVolume) {
@@ -71,12 +71,19 @@ inline std::string ValidatePolicy(const Policy& p) {
     return "unused population action parameter";
   if((port && p.merging())!=(p.mergeMethod!=MergeMethod::Unset))
     return "merge_method required only for phase-space merging";
-  if(fast) {
+  if(ChargeConstrained(p.mergeMethod)) {
+    // The 12- and 14-row kernels have fixed-size null-space bases.
+    // Mixing it with a split in the same transaction would also invalidate
+    // the frozen-trajectory replay, which requires unchanged positions.
+    if(p.mergeOld!=16 || p.mergeNew!=15 || p.mergeTries<1 || p.mergeLight ||
+       p.action!=Action::MergeOnly || !std::isfinite(p.mergeRatioMax) || p.mergeRatioMax<1 ||
+       !std::isfinite(p.mergeRatioMax*16/15)) return "charge requires merge-only, 16 to 15 and valid attempts and ratio";
+  } else if(fast) {
     if(p.mergeNew<5 || p.mergeNew>16 || p.mergeOld<=p.mergeNew || p.mergeTries<1 ||
        !std::isfinite(p.mergeRatioMax) || p.mergeRatioMax<1 ||
        !std::isfinite(p.mergeRatioMax*p.mergeOld/p.mergeNew)) return "invalid fast merge parameters";
   } else if(p.mergeOld || p.mergeNew || p.mergeTries || p.mergeRatioMax!=0 || p.mergeLight)
-    return "fast parameters require merge_method = fast";
+    return "group parameters require fast or charge merging";
   if(!std::isfinite(p.lightRatioMax) || p.lightRatioMax<1 || (!p.mergeLight && p.lightRatioMax!=10))
     return "invalid or unused light_ratio_max";
   Target t;

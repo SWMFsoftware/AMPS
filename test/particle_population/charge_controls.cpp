@@ -150,6 +150,28 @@ void EventCases() {
   Reject([&]{tape.Marker(46,ion,1);},"missing predecessor");
 }
 
+void OrbitFaults() {
+  const Record old{1,{.25,.5,.75},{.125,0,0},2.,1,false};
+  auto survivor=old;
+  survivor.w=3.;
+  Test(OrbitCorrection(old,survivor,2.5)==3./2.5,"stored weight change keeps the recorded orbit");
+  auto wrong=survivor;
+  wrong.x[0]=std::nextafter(old.x[0],1.);
+  Reject([&]{OrbitCorrection(old,wrong,2.5);},"orbit-changing edit cannot use fixed-field tape");
+  wrong=survivor;
+  wrong.v[0]=std::nextafter(old.v[0],1.);
+  Reject([&]{OrbitCorrection(old,wrong,2.5);},"orbit-changing edit cannot use fixed-field tape");
+  wrong=survivor;
+  wrong.species=0;
+  Reject([&]{OrbitCorrection(old,wrong,2.5);},"orbit-changing edit cannot use fixed-field tape");
+  wrong=survivor;
+  wrong.arrival=true;
+  Reject([&]{OrbitCorrection(old,wrong,2.5);},"orbit-changing edit cannot use fixed-field tape");
+  wrong=survivor;
+  wrong.w=0;
+  Reject([&]{OrbitCorrection(old,wrong,2.5);},"unsafe storage conversion");
+}
+
 // Exercise the actual phase-space selector using the same 64+1-marker
 // coarse fixture as the owner integration test. The tape prescribes
 // stationary paths to isolate population history from physical transport.
@@ -174,7 +196,7 @@ void PersistentEdits() {
   auto leaf=Cube();
   leaf.low.fill(6);
   CellView view{{0,6,6,6},leaf.low,{7,7,7},2.5,1,records.data(),records.size()};
-  FastTape frozen(Scope::DownstreamCoarse,false,seed,0),evolving(Scope::DownstreamCoarse,true,seed,0);
+  MergeTape frozen(Scope::DownstreamCoarse,false,seed,0),evolving(Scope::DownstreamCoarse,true,seed,0);
   std::size_t priorRemoved=0;
   for(int step=1;step<=3;++step) {
     Counts a{},b{};
@@ -247,6 +269,7 @@ int main(int argc,char** argv) {
     Transport();
     PrefixCases();
     EventCases();
+    OrbitFaults();
     PersistentEdits();
     std::cout<<"CHARGE_CONTROLS_PASS "<<checks<<'\n';
     return 0;

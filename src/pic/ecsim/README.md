@@ -3964,6 +3964,15 @@ The payload contains one nominal weight per species for each requested block. Pa
 - `interface-presplit` is accepted by the shared AMR parser. In drivers that support it, after particle exchange and before the next deposit, AMPS splits eligible markers in nearby coarse cells. The daughter weights sum to the parent weight. This increases the sample count without increasing represented charge or mass. The children inherit the parent's velocity. This mode requires conservative transport and the qualified fixed two-level population fixture. Bounded wind and the linked field crossing reject it at startup.
 - `adaptive` is reserved for development. The [particle population library](../particle_population/README.md) provides the AMPS and phase-space kernels, target maps, keyed random draws and isolated MPI owner transactions. See its [complete key list](../particle_population/README.md#input-reference) for required and inactive keys. The live application rejects this selection before the first field solve. A successful isolated test gives no authorization to resample ions or electrons near a charged surface.
 
+In the isolated fixture the [charge-constrained policies](../particle_population/README.md#charge-constrained-merging)
+eliminate one of sixteen markers at a time. They preserve each species'
+trilinear charge on the leaf, hence its contribution through the transpose
+of the hanging-node interpolation. The `charge-diagonal` variant also
+protects the diagonal entries of the Cartesian pressure tensor. Neither
+method fixes the spatial distribution of particle current or the full
+implicit response matrix. Check those separately before interpreting the
+effect of population changes on either AMR field solver.
+
 The presplit admission check measures **rank-local** free slots before summing any counts across ranks. The most demanding owner sets the limit. With OpenMP, the serial allocator after the worker join can use another worker's free list. A failure on one rank stops the presplit before any rank changes a list.
 
 #### `base_particles_per_cell`

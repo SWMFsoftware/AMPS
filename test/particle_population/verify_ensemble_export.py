@@ -4,6 +4,7 @@ import argparse
 import collections
 import csv
 import json
+import math
 from pathlib import Path
 import struct
 
@@ -37,14 +38,26 @@ def terms(p):
     return [weight*x for x in (1., u, v, w, (u*u+v*v+w*w)*.5)]
 
 
-def verify(source, post, step):
+def corner_terms(p, geometry):
+    # Independent trilinear deposits in the frozen owner cell, with x
+    # the low bit, then y and z. The signed charge factor is shared by
+    # these ions and cancels in the normalized residual.
+    low, width = geometry
+    xi = [(p[d] - low[d]) / width for d in range(3)]
+    require(all(0 <= x <= 1 for x in xi), "out-of-cell export coordinate")
+    return [p[6] * math.prod(xi[d] if c & (1 << d) else 1 - xi[d] for d in range(3))
+            for c in range(8)]
+
+
+def verify(source, post, step, require_charge=False, require_diagonal=False):
     with (source / "population_config_v1-r0.tsv").open() as cfg:
         config = next(csv.DictReader(cfg, delimiter="\t"))
     result = collections.Counter()
     require(config["body"] == "0", "body-free only")
     for rank in range(int(config["ranks"])):
         with (source / ("population_cells_v1-r%d-s%d.tsv" % (rank, step))).open() as cells:
-            mask = {int(row["cell"]) for row in csv.DictReader(cells, delimiter="\t")
+            mask = {int(row["cell"]): (tuple(float(row[d + "0"]) for d in "xyz"), float(row["h"]))
+                    for row in csv.DictReader(cells, delimiter="\t")
                     if row["downstream"] == "1" and row["protected"] == "0"}
         after = iter(records(post, rank, step))
         item = next(after, None)
@@ -66,17 +79,34 @@ def verify(source, post, step):
             if local:
                 grouped[p[8]].append((p, q))
         require(item is None, "unexpected survivor or identity")
-        for pairs in grouped.values():
-            from math import fsum
+        for cell, pairs in grouped.items():
             old = list(zip(*(terms(p) for p, q in pairs)))
             new = list(zip(*(terms(q) for p, q in pairs if q is not None)))
             require(len(old) == len(new) == 5, "lost all moments")
             for x, y in zip(old, new):
-                scale = fsum(map(abs, x)) + fsum(map(abs, y))
-                error = abs(fsum(x) - fsum(y))
+                scale = math.fsum(map(abs, x)) + math.fsum(map(abs, y))
+                error = abs(math.fsum(x) - math.fsum(y))
                 require(error <= 2e-13*scale, "five-moment export mismatch")
                 if scale:
                     result["max_error"] = max(result["max_error"], error / scale)
+            if require_charge or require_diagonal:
+                old = zip(*(corner_terms(p, mask[cell]) for p, q in pairs))
+                new = zip(*(corner_terms(q, mask[cell]) for p, q in pairs if q is not None))
+                for x, y in zip(old, new):
+                    scale = math.fsum(x) + math.fsum(y)
+                    error = abs(math.fsum(x) - math.fsum(y))
+                    require(error <= 2e-13*scale, "trilinear charge export mismatch")
+                    if scale:
+                        result["max_charge_error"] = max(result["max_charge_error"], error / scale)
+                    result["max_abs_corner_charge_error"] = max(result["max_abs_corner_charge_error"], error)
+            if require_diagonal:
+                for axis in range(3, 6):
+                    old = math.fsum(p[6] * p[axis] ** 2 for p, q in pairs)
+                    new = math.fsum(q[6] * q[axis] ** 2 for p, q in pairs if q is not None)
+                    error = abs(old - new)
+                    require(error <= 2e-13 * (old + new), "diagonal kinetic moment export mismatch")
+                    if old + new:
+                        result["max_diagonal_error"] = max(result["max_diagonal_error"], error / (old + new))
             result["cells"] += 1
     require(result["removed"] and result["reweighted"], "missing response disturbance")
     return dict(result)
@@ -87,5 +117,8 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("post", type=Path)
     parser.add_argument("step", type=int)
+    parser.add_argument("--charge", action="store_true", help="also require all eight corner charges to agree")
+    parser.add_argument("--diagonal", action="store_true",
+                        help="also require all eight corner charges and three diagonal kinetic moments to agree")
     args = parser.parse_args()
-    print(json.dumps(verify(args.source, args.post, args.step), indent=2, sort_keys=True))
+    print(json.dumps(verify(args.source, args.post, args.step, args.charge, args.diagonal), indent=2, sort_keys=True))

@@ -1,6 +1,7 @@
 #include "population_phase_space.h"
 #include "population_draws.h"
 #include "population_weights.h"
+#include "population_charge_merge.h"
 
 #include <algorithm>
 #include <cmath>
@@ -420,8 +421,75 @@ Indices FastSelection(const Policy& policy,const Work& work,Indices& available,
   return {order.begin(),order.begin()+count};
 }
 
+// Unlike a velocity-bin search this sweep needs sixteen independent sites
+// to span the eight spatial and four or six kinetic constraints. Randomize only
+// within the already validated physical leaf and species. Always shuffle
+// the full eligible set so an initially stratified load does not propose
+// only coplanar tuples. An accepted tuple consumes all sixteen originals
+// for this push. A failed group and any tail can mix again in a later try.
+// No retry depends on which of the two valid directions the draw selected.
+void ChargeSweep(const KernelInput& input,Work& work,RecordKey& nextKey,
+                 DrawSource& draws,CellPlan& plan,PhaseSpaceTrace* trace) {
+  const auto& p=input.policy;
+  const auto count=std::size_t(p.mergeOld);
+  const double ratio=p.mergeRatioMax*p.mergeOld/p.mergeNew;
+  auto available=All(work.size());
+  std::vector<bool> consumed(work.size(),false);
+  Work survivors;
+  for(int attempt=0;attempt<p.mergeTries && available.size()>=count;++attempt) {
+    // Fisher-Yates permits an index to stay put. Group zero is reserved
+    // for these permutation draws. The endpoint variate has a distinct
+    // nonzero group and is independent of slot addresses and MPI owners.
+    for(std::size_t n=available.size();n>1;--n) {
+      const auto j=std::size_t(n*Draw(draws,Stage::Merge,0,attempt,available.size()-n));
+      std::swap(available[n-1],available[j]);
+    }
+    for(std::size_t first=0;first+count<=available.size();first+=count) {
+      const auto group=1+first/count;
+      Work old;
+      old.reserve(count);
+      for(std::size_t k=0;k<count;++k) old.push_back(work[available[first+k]]);
+      if(trace) Trace(trace,Stage::Merge,PhaseSpaceSelection::MergeGroup,group,attempt,
+                      work,Indices(available.begin()+first,available.begin()+first+count));
+      const double draw=Draw(draws,Stage::Merge,group,attempt,0);
+      const auto result=p.mergeMethod==MergeMethod::ChargeDiagonal
+        ? SolveChargeDiagonalWeights(old,input.cell,ratio,draw)
+        : SolveChargeWeights(old,input.cell,ratio,draw);
+      if(trace) trace->MergeDecision(group,attempt,result.error);
+      if(!result) {
+        Refuse(plan,result.error);
+        continue;
+      }
+      Edit edit;
+      edit.stage=Stage::Merge;
+      RecordKey removed=0;
+      // A slot carries history and observation lineage in addition to x,v.
+      // Put the deleted input LAST. Then every output overwrites its own
+      // original slot and no surviving trajectory inherits another ID.
+      for(std::size_t k=0;k<count;++k) {
+        consumed[available[first+k]]=true;
+        if(!result.weights[k]) {removed=old[k].key; continue;}
+        edit.inputs.push_back(old[k].key);
+        Record record=old[k];
+        record.w=result.weights[k];
+        record.key=nextKey++; // Plan has reserved the entire key interval
+        edit.outputs.push_back(record);
+        survivors.push_back(record);
+      }
+      edit.inputs.push_back(removed);
+      plan.edits.push_back(std::move(edit));
+    }
+    available.erase(std::remove_if(available.begin(),available.end(),
+                    [&](auto i){return consumed[i];}),available.end());
+  }
+  for(std::size_t i=0;i<work.size();++i) if(!consumed[i]) survivors.push_back(work[i]);
+  work.swap(survivors);
+}
+
 void Merge(const KernelInput& input,Work& work,RecordKey& nextKey,
            DrawSource& draws,CellPlan& plan,PhaseSpaceTrace* trace) {
+  if(ChargeConstrained(input.policy.mergeMethod))
+    return ChargeSweep(input,work,nextKey,draws,plan,trace);
   const bool fast=input.policy.mergeMethod==MergeMethod::Fast;
   const auto ordered=LocationOrder(work);
   const double radius=fast ? 2 : 1;

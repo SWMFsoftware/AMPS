@@ -21,7 +21,8 @@ objects=()
   uname -sm
   python3 -V
 ) > "$dest/build-info.log"
-sha256sum "$lib"/population_*.{cpp,h} "$here"/charge_* "$here"/replay_transport.h "$here"/run_charge.sh > "$dest/sources.sha256"
+sha256sum "$lib"/population_*.{cpp,h} "$here"/charge_{controls.cpp,replay.cpp,interval.py} \
+  "$here"/replay_transport.h "$here"/run_charge.sh > "$dest/sources.sha256"
 {
   set -x
   for src in "$lib"/population_{dispatch,amps,geometry,phase_space,weights}.cpp; do
@@ -42,6 +43,7 @@ for tape in "$@"; do
   label="$dest/history-$index"
   printf '%s\n' "$(realpath "$tape")" > "$label.input"
   (cd "$tape"; sha256sum population_*_v1-r*) > "$label.sha256"
-  "$dest/charge_replay" "$tape" "$label" "${CHARGE_WINDOW_START:-1}" 2>&1 | tee "$label.log"
+  "$dest/charge_replay" "$tape" "$label" "${CHARGE_WINDOW_START:-1}" "${CHARGE_METHOD:-fast}" \
+    2>&1 | tee "$label.log"
   ((index+=1))
 done

@@ -1,4 +1,4 @@
-// Phase 2 numerical banks. This adapter builds an immutable parent sample,
+// Common numerical banks. This adapter builds an immutable parent sample,
 // calls the same per-species Plan as the owner, and applies versioned edits
 // only to a private vector. No allocator, AMPS list or field is modified.
 #include "population_amps.h"
@@ -82,12 +82,15 @@ Policy rules(const std::string& arm,int species) {
   p.species=species==1 ? Species::Ions : Species::Electrons;
   p.baseParticlesPerCell=arm=="fast8" || arm=="local8" ? 8 : 27;
   if(arm=="legacy") p.locality=Locality::Legacy;
-  else if(arm=="fast" || arm=="strict" || arm=="accurate" || arm=="fast8") {
+  else if(arm=="fast" || arm=="strict" || arm=="accurate" || arm=="fast8" ||
+          arm=="charge" || arm=="diagonal") {
     p.backend=Backend::PhaseSpace;
     if(arm=="accurate") p.mergeMethod=MergeMethod::Accurate;
     else {
-      p.mergeMethod=MergeMethod::Fast;
-      p.mergeOld=16; p.mergeNew=10; p.mergeTries=3;
+      if(arm=="charge") p.mergeMethod=MergeMethod::Charge;
+      else if(arm=="diagonal") p.mergeMethod=MergeMethod::ChargeDiagonal;
+      else p.mergeMethod=MergeMethod::Fast;
+      p.mergeOld=16; p.mergeNew=p.mergeMethod==MergeMethod::Fast ? 10 : 15; p.mergeTries=3;
       p.mergeRatioMax=arm=="strict" ? 1.5 : 4.;
     }
   }
@@ -98,7 +101,7 @@ Policy rules(const std::string& arm,int species) {
 // Preserve the slot ancestry for the remix. A merge's first p inputs own
 // its p output slots. Key aliases are resolved only after the full plan,
 // because an output of one AMPS triplet may be reused by another triplet.
-void applyEdits(Work& w,const CellPlan& plan) {
+void applyEdits(Work& w,const CellPlan& plan,bool fixedSurvivors) {
   if(plan.edits.empty()) return;
   std::map<RecordKey,std::size_t> slots;
   for(std::size_t i=0;i<w.size();++i) slots.emplace(w[i].key,i);
@@ -108,6 +111,10 @@ void applyEdits(Work& w,const CellPlan& plan) {
       const auto index=slots.at(e.inputs[j]);
       slots.erase(e.inputs[j]);
       if(j<e.outputs.size()) {
+        // The charge method may permute its inputs to choose a deletion.
+        // Ensure the retained input carries its own state into the remix.
+        if(fixedSurvivors)
+          check(w[index].x==e.outputs[j].x && w[index].v==e.outputs[j].v,"moved charge survivor");
         const auto lineage=w[index].key;
         w[index]=e.outputs[j];
         check(slots.emplace(w[index].key,index).second,"duplicate survivor");
@@ -166,7 +173,8 @@ void sweep(Work& w,const Policy& p,const std::string& arm,int species,
     auto plan=Plan(p,t,cell,species,step,draws);
     check(plan.error.empty(),plan.error);
     for(const auto& entry:plan.refusals) h.refusal[entry.first]+=entry.second;
-    applyEdits(w,plan);
+    const bool fixed=p.mergeMethod==MergeMethod::Charge || p.mergeMethod==MergeMethod::ChargeDiagonal;
+    applyEdits(w,plan,fixed);
     check(plan.afterMerge+before-eligible==w.size(),"bad output count");
   }
   h.draws+=int(draws.count());

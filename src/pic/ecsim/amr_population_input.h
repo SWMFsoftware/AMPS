@@ -41,13 +41,14 @@ inline In::Status Read(const In::Block& block,Settings& settings) {
      !choice("target_policy",p.targetPolicy,{"level","constant-volume","interface"}) ||
      !choice("amps_merge_locality",p.locality,{"local","legacy"}) ||
      !choice("split_method",p.splitMethod,{"spatial","velocity"}) ||
-     !choice("merge_method",p.mergeMethod,{"","accurate","fast"}) ||
+     !choice("merge_method",p.mergeMethod,{"","accurate","fast","charge","charge-diagonal"}) ||
      !choice("merge_light",p.mergeLight,{"off","on"}))
     return In::ErrorAt(block.begin,"invalid adaptive option or missing population_action, population_species or population_scope");
   if(settings.weight!=Weight::Conservative)
     return In::ErrorAt(block.begin,"adaptive requires weight_transport = conservative");
   const bool port=p.backend==Backend::PhaseSpace;
   const bool fast=p.mergeMethod==MergeMethod::Fast;
+  const bool grouped=fast || ChargeConstrained(p.mergeMethod);
   for(const auto& a:block.assignments) {
     const auto& k=a.key;
     if(k=="particle_population" || k=="weight_transport" || k=="weight_exchange" ||
@@ -77,10 +78,10 @@ inline In::Status Read(const In::Block& block,Settings& settings) {
     else if(k=="max_weight_ratio") valid=port && p.splitting() && number(p.maxWeightRatio);
     else if(k=="split_density_floor_cm3") valid=p.splitting() && number(p.splitDensityFloorCm3);
     else if(k=="merge_method") valid=port && p.merging();
-    else if(k=="merge_old") valid=fast && number(p.mergeOld);
-    else if(k=="merge_new") valid=fast && number(p.mergeNew);
-    else if(k=="merge_tries") valid=fast && number(p.mergeTries);
-    else if(k=="merge_ratio_max") valid=fast && number(p.mergeRatioMax);
+    else if(k=="merge_old") valid=grouped && number(p.mergeOld);
+    else if(k=="merge_new") valid=grouped && number(p.mergeNew);
+    else if(k=="merge_tries") valid=grouped && number(p.mergeTries);
+    else if(k=="merge_ratio_max") valid=grouped && number(p.mergeRatioMax);
     else if(k=="merge_light") valid=fast;
     else if(k=="light_ratio_max") valid=fast && p.mergeLight && number(p.lightRatioMax);
     if(!valid) return In::ErrorAt(a.where,"unknown, invalid or unused adaptive setting '"+k+"'",a.text);

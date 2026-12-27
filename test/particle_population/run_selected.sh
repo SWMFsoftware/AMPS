@@ -7,7 +7,7 @@ exe=$(realpath "$1")
 mkdir -p "$2"
 out=$(realpath "$2")
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-for mode in fast amps; do
+for mode in fast amps charge charge-diagonal; do
     for n in 1 4; do
         path="$out/$mode-np$n"
         mkdir "$path"

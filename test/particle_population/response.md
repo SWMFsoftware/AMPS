@@ -66,3 +66,13 @@ bash "$t/run_response_shadow.sh" "$tree" "$linked/native-wind/observer" "$post" 
 The standalone examples cover the Hall sign, interpolation order, stale clock, a nonzero pressure and alternating-response disturbance at constant energy, and a 2:1 interface. The linked one- and four-rank fixture builds real sparse rows before and after a manufactured split. It must detect the stale rows and accept the rebuilt rows. Five additional faults in private copies check generation, sparse action, trace, lab and gap records.
 
 The body-free shadow requires prescribed, level-local magnetic reconstruction, the comoving current and a two-level box. It checks that only eligible downstream ions disappear or change weight. At a common midpoint E and old B it replays the edited population first with frozen drift, then with reconstructed drift. The original vertex fields must reproduce before scoring. The laboratory charge, laboratory current and plasma response of the edited list must be identical between the two drift treatments. The reported changes use global Euclidean norms of integrated nodal quantities and absolute component peaks. A small change relative to ion density can be large relative to the nearly cancelled net charge. These disturbances have no acceptance threshold here. They supply no live feedback, cumulative charge allowance, wake bias assessment or production qualification.
+
+Phase 3 uses the same replay for the fast, charge-constrained and
+charge-plus-diagonal downstream ion exports. For either charge method,
+`verify_ensemble_export.py` independently checks local corner charge before
+the replay applies the mixed-level trace. The diagonal check also verifies
+the three weighted Cartesian squares of the saved velocities. Charge
+conservation at the recorded position fixes the corresponding instantaneous
+master charge. The held-field laboratory and comoving currents and the
+constant, affine and alternating response metrics still measure the effect
+of changed quadrature weights on velocity- and field-dependent quantities.

@@ -51,6 +51,7 @@ geometries, see [Field solver components and selection](#18-field-solver-compone
     - [Tune GMRES and preconditioning](#183-linear-solvers-and-preconditioners)
     - [Run a controlled tuning comparison](#186-tune-a-run-with-controlled-comparisons)
     - [Configure the bounded native AMR wind](#experimental-fixed-amr-native-assembly)
+    - [Set up particle number control](#setting-up-particle-number-control)
 
 [Optional full-orbit comoving current](#optional-full-orbit-comoving-current)
 
@@ -2956,9 +2957,146 @@ first opportunity. [Runtime parser](gauss_relocation_input.h) · [Pilot input an
 
 ## Fixed-hierarchy AMR policies
 
-The `amr: ecsim` runtime block selects particle weight handling, delivery of
-owner weights and coarse-side pre-splitting independently of the electric
-field solver and boundary choices.
+### Setting up particle number control
+
+A **marker** is one computational particle. Its statistical weight is the
+number of physical particles it represents. Set the physical plasma density
+from the model inputs. Choose the marker count separately to trade sampling
+noise against memory, particle pushing and deposition time. All counts below
+are **per species** unless explicitly summed.
+
+| Goal | Where to set it | Supported use |
+|---|---|---|
+| Change the number of markers in a solar wind–Moon run | `markers_per_fine_cell` in `lunar_wind: setup`, with `particle_population = none` in `amr: ecsim` | Live constrained native ECSIM and composite nodal, with or without the sphere |
+| Allocate more particle slots | `RequestedParticleBufferLength` in the application's compile-time `.input` file | Reconfigure and rebuild. This sets capacity per MPI rank and creates no particles. |
+| Add spatial samples before particles enter a refined region | `particle_population = interface-presplit` | Supported bounded, body-free full-orbit driver only |
+| Compare ways to reduce an overpopulated cell | `particle_population = adaptive` with `population_action = merge-only` | Isolated owner-list tests and offline replay |
+| Study splitting in underpopulated cells, or both actions | Adaptive library with `split-only` or `both` | Local planner tests. The linked merge fixture has a narrower input contract. |
+
+**Both live bounded wind solvers require conservative transport and
+`particle_population = none`.** The wind driver checks this even with
+`body = off`. Switching field methods does not enable adaptive merging.
+The [driver checks](../../../test/srcGCUniformOscillation/bounded_wind_comparison.h)
+run after the [AMR block parser](amr_policy_input.h), so a syntactically
+valid policy can still be rejected by the selected application.
+
+#### 1. Set the live lunar particle count
+
+Start from the [short example](../../../input/moon-plasma.in), the
+[60 s regression](../../../input/test/moon-plasma-nightly.in) or the
+[cluster deck](../../../input/moon-plasma-production.in). Edit these
+assignments **inside the existing** `#begin lunar_wind: setup` block of a
+copy. Keep the physical parameters and the other blocks of that file.
+
+```ini
+markers_per_fine_cell = 8
+population_observer_steps = 0
+```
+
+Use one AMR block in the runtime `.in` file. Replace an existing block
+instead of appending a second copy.
+
+```ini
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = none
+#end amr
+```
+
+- `markers_per_fine_cell` accepts a positive integer and defaults to 8.
+  It sets the initial sampling and the weight used by the incoming
+  reservoir. The loader places a proton and electron at the same initial
+  sample site and draws their thermal velocities separately. Multiples of
+  eight sample each octant of a fine-cell volume equally at launch. Other
+  positive counts sample the entire volume. Positions inside the absorbing
+  body are excluded.
+- `population_observer_steps` defaults to 0. For a short MPI-only
+  diagnostic, set it to 3 with `steps >= 3` and trajectory absorption for
+  a sphere. Keep charge relocation off. A value from 1 through `steps`
+  records the launch and that many pushes for
+  [offline replay](../../../test/particle_population/wind_observer.md).
+  The observer does not split or merge particles. It can write large files.
+- `particle_population = none` disables list edits by this controller.
+  Motion, MPI migration, injection, escape and absorption still change the
+  count in each cell. Omit `base_particles_per_cell`, `collar_cells` and
+  every adaptive tuning key in this mode.
+
+For upstream species density $n_s$ in $\mathrm{m}^{-3}$, fine spacing
+$h_f$ in metres and $P$ markers per fine-cell volume, each incoming marker
+represents $w_s=n_s h_f^3/P$ physical particles. A coarse cell with
+$h_c=2h_f$ contains eight fine-cell volumes. The loader samples all eight
+even on the coarse side so an arriving coarse-region marker has the same
+weight as a fine-region marker. The reservoir samples the incident flux
+using that weight. Neither imposes a fixed count in the evolving wake.
+
+| `markers_per_fine_cell` | Fine leaf per species | Coarse leaf per species | Total planned slots, two species, $16^3$ base with a 2:1 patch |
+|---:|---:|---:|---:|
+| 4 | 4 | 32 | 262,144 |
+| 8 | 8 | 64 | 524,288 |
+| 16 | 16 | 128 | 1,048,576 |
+
+These are full-volume launch counts before sphere exclusions. For a rank
+owning $N_f$ fine and $N_c$ coarse physical leaves, use
+$N_{\rm plan}=2P(N_f+8N_c)$, excluding ghost cells and covered parents.
+Check `LUNAR_PILOT_INPUT` for `markers_per_fine_cell_species`, then
+`LUNAR_PARTITION` on **every rank**. Startup requires
+$1.25 N_{\rm plan} < \mathrm{capacity}$ on each rank. The largest local
+load governs the allocation. Leave room for subsequent arrivals and
+migration. If capacity is insufficient, increase
+`RequestedParticleBufferLength` in the matching
+[local](../../../input/moon-plasma.input) or
+[production](../../../input/moon-plasma-production.input) build deck and
+rebuild. Changing only $P$ within available capacity needs no rebuild.
+
+For example, to double sampling in the short case, change 8 to 16, leave
+`density_cm3` unchanged and run the edited file with the
+[moon-plasma executable](../../../srcMoonPlasma/README.md#build-and-run).
+This halves the represented number per marker and doubles the planned
+launch count. Check the per-rank headroom before committing to a long run.
+The field mesh and number of electric unknowns stay the same. With the
+MPI-only lunar executable already built, run from the repository root
+using a fresh working directory for each case.
+
+```sh
+root=$PWD
+mkdir -p "$root/test_output/gc_pic"
+run=$(mktemp -d "$root/test_output/gc_pic/moon-count.XXXXXXXX")
+sed 's/^markers_per_fine_cell = 8$/markers_per_fine_cell = 16/' \
+    input/moon-plasma.in > "$run/run.in"
+(cd "$run" && mpiexec -n 4 "$root/amps" -i run.in > lunar.log 2>&1)
+grep -E 'LUNAR_PILOT_INPUT|LUNAR_PARTITION|ECSIM_AMR_POLICY_V1' "$run/lunar.log"
+```
+
+In the four-rank native example above, the log reported
+`markers_per_fine_cell_species=16` and the busiest rank reported
+`planned_slots=278528 capacity=600000`. The startup check gives
+$1.25 \times 278528 = 348160 < 600000$. Using the average of 262,144 slots
+would underestimate the busiest rank. Recheck after changing the mesh
+or MPI layout. With `particle_population=none`, the policy log can still
+print `base_particles_per_cell=0 collar_cells=2`. Those inactive defaults
+have no effect on the 16-marker launch.
+
+#### 2. Choose how weights cross an AMR interface
+
+| Key | Default | Effect |
+|---|---|---|
+| `weight_transport` | `build-default` | Follow the compiled policy. `legacy` selects the original mover bookkeeping. `conservative` converts the individual correction on a change of block with unequal species base weights. Select it explicitly for the examples here. |
+| `weight_exchange` | `collective` | Publish owner weights collectively. `neighbors` uses cached peer requests with conservative transport. Both deliver the owner values needed for the same conversion. |
+| `particle_population` | `none` | Leave the transported list intact, add samples with `interface-presplit`, or select the isolated `adaptive` planner. |
+
+If $W_s$ is the block's base weight and $c_p$ the individual marker
+correction, the deposit uses $w_p=W_s c_p$. On crossing, conservative
+transport sets $c_{p,\rm dst}=c_{p,\rm src}W_{s,\rm src}/W_{s,\rm dst}$
+once using the final owner. One marker remains one marker. This preserves
+represented number even if the two block weights differ. A separate
+splitting operation is needed to create additional samples.
+
+#### 3. Pre-split on the coarse side of a fixed interface
+
+Use the [pre-split test input](../../../test/srcGCCenterHalo/amr-presplit.in)
+with a driver that supports this operation. The example deliberately uses
+a base of one to make every addition observable.
 
 ```ini
 #begin amr: ecsim
@@ -2970,45 +3108,208 @@ collar_cells = 2
 #end amr
 ```
 
-| Key | Values and effect |
+`base_particles_per_cell` is a required positive integer in this mode.
+`collar_cells` is 1 or 2, default 2. It measures coarse cells in each
+direction and includes fine neighbours across faces, edges and corners.
+A uniform mesh has no such collar. In each eligible coarse cell the owner
+targets eight times the base per species. It considers heavier originals
+first, at most once per call, after particle exchange and before the next
+field response. One eligible parent can become two samples, so a cell
+starting with one can reach eight in three calls. It never merges a surplus
+or fills an empty cell.
+
+The [split kernel](../particle_population/population_presplit.h) gives the
+two children half the weight each and the parent's velocity. It offsets
+them symmetrically along one axis by at most $h_c/16$ while staying on the
+same linear piece of the deposition shape. This preserves represented
+charge, momentum, kinetic energy and the first spatial moment. The children
+share a velocity. Counting them as independent thermal samples would
+overstate the reduction in noise. Shape products in the implicit response
+can change.
+
+Use a bounded 3-D host MPI full-orbit build with the Lapenta2017 mover,
+a single global step, individual species-local weights and at most one
+fixed 2:1 refinement transition. Disable tracker tags, custom particle
+payloads, bodies, cut surfaces, charge relocation and other splitters.
+The [runtime checks](amr_policies.cpp) reject incompatible configurations
+and insufficient local buffer space.
+
+Check `ECSIM_AMR_POLICY_V1` for the effective selections and
+`ECSIM_AMR_PRESPLIT_V1` for the number added this call and cumulatively.
+For the linked example below, the three selected cells each follow
+$1 \to 2 \to 4 \to 8 \to 8$, giving 21 additions in total.
+
+#### 4. Select a merge method in the isolated owner test
+
+Use a file containing **only** the following block for the
+[charge-diagonal example](../../../test/particle_population/owner-charge-diagonal.in).
+The test loads particles into real AMPS owner lists, plans without writing,
+checks that the lists are unchanged, then commits once and checks the
+stored weights. It does not advance the electromagnetic field.
+
+```ini
+#begin amr: ecsim
+weight_transport = conservative
+weight_exchange = neighbors
+particle_population = adaptive
+population_backend = phase-space
+population_action = merge-only
+population_species = ions
+population_scope = coarse
+target_policy = level
+base_particles_per_cell = 27
+merge_method = charge-diagonal
+merge_old = 16
+merge_new = 15
+merge_tries = 3
+merge_ratio_max = 4
+#end amr
+```
+
+The [linked test driver](../../../test/srcGCCenterHalo/linked_population_policy.h)
+requires the coarse ion scope, level policy, base 27 and merge-only
+action. Its refined octant differs from the central patch in the lunar
+application. Choose one of these four complete inputs. To change the
+example by hand, keep the common settings above and make the edits below.
+
+| Example | Change to the block | What happens to an accepted group |
+|---|---|---|
+| [Charge-diagonal](../../../test/particle_population/owner-charge-diagonal.in) | Use as written. | 16 to 15. Keep survivor positions and velocities. Adjust weights to conserve eight corner charges, momentum and the three diagonal velocity second moments. |
+| [Charge](../../../test/particle_population/owner-charge.in) | Change only `merge_method` to `charge`. | 16 to 15. Preserve corner charge, momentum and total kinetic energy. Energy can move between axes. |
+| [Fast](../../../test/particle_population/owner-fast.in) | Set `merge_method = fast` and `merge_new = 10`. | Select up to 16 originals and adjust ten survivor weights to conserve total number, momentum and kinetic energy. Local corner charge can change. |
+| [AMPS triplet](../../../test/particle_population/owner-amps.in) | Set `population_backend = amps`, remove **all** `merge_*` lines and set `amps_merge_locality = legacy`. | Replace three markers with two at the weighted mean position. Opposite velocity offsets conserve momentum and total kinetic energy. The search can combine spatially separated markers. |
+
+**Worked example.** For 27 nominal markers on a coarse leaf and the
+default `merge_limit = 1.5`, the last count left alone is
+$\lfloor27\times1.5\rfloor=40$. At 41 eligible ions the planner tries a
+merge. Electrons and protected arrivals do not enter this count.
+With 64 eligible ions a charge-constrained sweep can accept at most four
+disjoint groups of 16, leaving at least 60. Three attempts reshuffle
+unused inputs. They do not permit three removals from the same group.
+The count can remain unchanged if no positive, sufficiently well
+conditioned redistribution meets the bounds. The base is a sampling
+target, never a hard cap or a memory reservation.
+
+The charge-constrained methods keep the local trilinear deposit unchanged
+to rounding. Applying the transpose of the hanging-node interpolation
+therefore also preserves the charge on independent nodes. The local
+current and implicit plasma response involve velocity-weighted shapes and
+shape products. They can change even when the charge check passes. See
+[the constraints and numerical refusal rules](../particle_population/README.md#charge-constrained-merging)
+and [the recorded wind replay](../../../test/particle_population/phase4_charge.md).
+A successful replay cannot establish the effect on a subsequent live
+field solve, the wake or the collection flux.
+
+#### 5. Tune the adaptive planner in development tests
+
+The tables below cover the [adaptive reader](amr_population_input.h) and
+[shared policy validator](../particle_population/population_policy.h).
+They describe the library's larger input vocabulary. The linked example
+above deliberately accepts only a subset. Required entries must be written
+explicitly. Omit keys for inactive actions, backends and target policies,
+even when their values equal the defaults. Use finite numbers and keep
+all derived counts within the supported integer range.
+
+| Key | Values, default and effect |
 |---|---|
-| `weight_transport` | `build-default` retains the configured AMPS choice. `legacy` selects the original mover bookkeeping. `conservative` converts the individual correction once when a marker changes blocks and the species bases differ. |
-| `weight_exchange` | `collective` uses the existing owner-weight exchange and is the default. `neighbors` sends the same owner weights through cached peer requests and requires conservative transport. The communication changes, while the physical number used in the push and deposit is identical. |
-| `particle_population` | `none` is the default. `interface-presplit` adds spatial samples in coarse cells within the declared collar of a fine leaf. Requires conservative transport. The isolated owner tests also accept `adaptive`. Both live lunar solvers reject this value. |
-| `base_particles_per_cell` | Positive nominal marker count per cell **per species**. Required for pre-splitting. A 2:1 coarse collar cell targets eight times this count. Use the nominal loading of the application. The value `1` is for the small verification case. |
-| `collar_cells` | Width of the coarse-side search in coarse cells in each Cartesian direction. `1` and `2` are supported. The default is `2`. Used for pre-splitting or an adaptive interface target. |
+| `population_backend` | `amps` (default) uses pair splitting and triplet merging. `phase-space` selects the spatial or velocity split and the named merge algorithms. |
+| `population_action` | Required. `merge-only` reduces excess counts, `split-only` adds samples, `both` tries splitting first and recounts before merging. The two charge methods require `merge-only`. |
+| `population_species` | Required. `ions`, `electrons` or `both`. Each species is counted and edited separately. Electron forecasts are subject to additional field-line exclusions. The linked commit example permits ions only. |
+| `population_scope` | Required. `coarse` selects coarse leaves and `all` includes fine leaves. `downstream-coarse` selects coarse cells beyond the buffered patch. `downstream-lateral-coarse` also includes permitted lateral cells. These last two require a central patch and flow toward negative x. See [selection geometry](../particle_population/README.md#from-owner-lists-to-a-candidate-plan). |
+| `base_particles_per_cell` | Required positive integer $N_0$ per species. Use a perfect cube such as 8, 27 or 64 for `phase-space` or `constant-volume`. It controls thresholds without changing the launch or inlet. |
+| `target_policy` | `level` (default) scales the base with refinement. `constant-volume` reduces the target in smaller cells. `interface` raises the target on the coarse side of the patch. |
+| `level_ratio` | `level` only. Positive multiplier, default 1.2, applied once at the fine level. |
+| `min_per_axis` | `constant-volume` only. Integer from 1 (default) through the cube root of the base. Prevents the fine target from falling below this many markers per axis. |
+| `collar_cells` | `interface` only in adaptive mode. Width in coarse cells, 1 or 2 (default 2). |
+| `split_limit` | Splitting only. Fraction in $(0,1]$, default 0.8. The count test includes the lower threshold. |
+| `merge_limit` | Merging only. Multiplier at least 1, default 1.5. The count must strictly exceed the upper threshold. |
+| `split_density_floor_cm3` | Splitting only. Nonnegative species density in cm⁻³, default 0. Suppress both split passes below the floor. Empty cells always remain empty. |
 
-For the isolated adaptive tests, see the [particle population input reference](../particle_population/README.md#input-reference).
-Each file selects one algorithm, species, scope, action and nominal count.
-The [fast group example](../../../test/particle_population/owner-fast.in) and
-[AMPS triplet example](../../../test/particle_population/owner-amps.in) both
-target 27 markers per species. They use a body-free mesh and perform a
-shadow calculation followed by one isolated owner-list update. They cannot
-be substituted for the lunar deck. Keep `particle_population = none` for
-bounded wind and omit all population tuning keys in that mode.
+For a count $N$ of eligible markers, split a nonempty cell at or below
+$L$ if it is below the split goal $G$. Try a merge when $N>U$.
+The gap prevents immediate back-and-forth changes near the target.
+For `level`, take $r=1$ on coarse leaves and use `level_ratio` for $r$ on
+fine leaves. Denote `split_limit` by $s$ and `merge_limit` by $u$. The order of
+the multiplications matters at integer thresholds.
 
-The SW-1 parser accepts this block alongside existing options in a runtime
-`-i` document or a named case. An application that uses a dedicated AMR
-policy file calls `AMRPolicies::ConfigureFromFile(path)` collectively after
-MPI initialization and before the first mover sweep. An application with
-its own runtime input registry can call `AMRPolicies::ParseBlock`, publish
-the result with `BroadcastSettings`, then call `Configure` before the sweep.
-These controls do not change anything in the compile-time `.input` deck.
-Check `ECSIM_AMR_POLICY_V1` in stdout for the effective choices. With
-pre-splitting, `ECSIM_AMR_PRESPLIT_V1` reports added samples per step and
-their total. [Runtime parser and API](amr_policy_input.h)
+$$
+T=N_0 r,\qquad L=\lfloor(N_0s)r\rfloor,\qquad
+U=\lfloor(N_0u)r\rfloor,\qquad G=\max(N_0,L).
+$$
 
-The population option currently supports bounded, body-free, fixed two-level
-meshes in the 3D host MPI, single-global-step, full-orbit configuration with
-the Lapenta2017 mover and individual species-local weights. Existing
-tracker tags, custom per-marker data, internal boundaries and simultaneous
-charge relocation or resampling require separate qualification. The policy
-refuses an unsupported configuration. Presplitting runs at the end of the
-push and owner exchange and before particles contribute to the next field
-response. It changes the number and location of samples. Its conservative
-weight split preserves represented charge, momentum and kinetic energy.
-It makes no claim about trapped and escaping populations, long-time numerical
-heating or performance. [Numerical derivation and remaining gates](BOUNDARY_AND_AMR_POLICY_DESIGN.md#6-fixed-hierarchy-particle-sampling-and-owner-exchange)
+For `constant-volume`, write $N_0=k^3$. The coarse target is $N_0$ and
+the fine target is $\max(k_{\min},\lfloor k/2\rfloor)^3$. For example,
+64 becomes 8 with the default floor. For `interface`, the coarse collar
+target is $8N_0$ and every other target is $N_0$. Both policies use
+$G=T$, $L=\lfloor Ts\rfloor$ and $U=\lfloor Tu\rfloor$. The scope
+still determines which leaves the planner visits.
+
+| Method-specific key | Values, default and effect |
+|---|---|
+| `amps_merge_locality` | AMPS merging only. `local` (default) searches within spatial octants using 10 and 5 velocity bins per axis and limits reuse. `legacy` broadens the search down to one velocity bin per axis and can reuse survivors. |
+| `split_method` | Phase-space splitting only. `spatial` (default) separates two half-weight children with the same velocity. `velocity` replaces a suitable pair by four children with redistributed velocity deviations, conserving total weight, momentum and kinetic energy. |
+| `max_weight_ratio` | Phase-space splitting only. Default 1 disables the preliminary heavy-marker pass. A value greater than 1 enables that pass before the count test, even if the cell already has enough markers. |
+| `merge_method` | Required for phase-space merging. `accurate` uses a close group of six to retain five and can reject most groups. `fast`, `charge` and `charge-diagonal` use the group controls below. Omit group controls for `accurate`. |
+| `merge_old`, `merge_new` | Required integer input and survivor group sizes for the three grouped methods. For `fast`, use 5–16 survivors and strictly more inputs. Both charge methods require 16 and 15 respectively. |
+| `merge_tries` | Required positive integer for grouped merging. More attempts increase the search work and can find additional feasible groups. |
+| `merge_ratio_max` | Required multiplier at least 1 for grouped merging. For $m$ actual inputs and $p$ survivors the allowed weight-change factor is $R=(m/p)$ times this multiplier. Each survivor must satisfy $1/R\le w'/w\le R$. Larger limits admit greater weight dispersion. |
+| `merge_light` | Fast only, `off` (default) or `on`. Prefer a light subset of the group when enabled. |
+| `light_ratio_max` | Only with `merge_light = on`. Maximum weight spread in that subset, at least 1, default 10. |
+
+For the preliminary split, let $W$ be the eligible weight sum. The
+threshold is `max_weight_ratio` times $W/\min(N,\max(1,T))$ for the
+level policy or $W/T$ otherwise. After this pass the planner recounts,
+tries the count split, then recounts before a permitted merge. A
+split can increase the number of samples without adding independent
+velocity information.
+
+#### 6. Run the examples and check the result
+
+Use a separate AMPS build directory or checkout for the isolated tests.
+The following configuration replaces the active application build.
+Run from the repository root with the usual MPI and SHARE prerequisites.
+
+```sh
+./Config.pl -application=test/gc-coupled-amr-norm -openmp=off -spice-path=nospice -spice-kernels=nospice
+make -j6 amps
+root=$PWD
+mkdir -p "$root/test_output/gc_pic"
+out=$(mktemp -d "$root/test_output/gc_pic/population.XXXXXXXX")
+mkdir -p "$out/presplit/PT/plots"
+(cd "$out/presplit" && mpiexec -n 1 "$root/amps" --amr-population "$root/test/srcGCCenterHalo/amr-presplit.in")
+bash test/particle_population/run_selected.sh "$root/amps" "$out/selected"
+bash test/particle_population/run_policy.sh "$out/local"
+```
+
+- The pre-split test should print `FO_AMR_POPULATION_VALIDATED mixed=1 selected=3 steps=4`.
+- [run_selected.sh](../../../test/particle_population/run_selected.sh)
+  runs all four `--population-policy` files with one and four MPI ranks
+  and compares receipts for each method. Inspect
+  `$out/selected/charge-diagonal-np4/receipt` for `POPULATION_POLICY_PASS`,
+  the `ECSIM_ADAPTIVE_V2` policy digest, eligible cells, protected arrivals
+  and actual removals. The four values in `coarse=27,21,40,27` are the
+  nominal count, last split count, last nonmerging count and split goal.
+  The split values are informational in a merge-only run.
+- [run_policy.sh](../../../test/particle_population/run_policy.sh) compiles
+  the local parser and numerical tests, including invalid combinations
+  and split policies that the linked merge test cannot execute.
+
+If the log contains `ECSIM_ADAPTIVE_REQUIRES_ISOLATED_DEVELOPMENT_DRIVER`,
+the selected executable cannot commit an adaptive policy in a live step.
+Restore the [unsplit wind block](#1-set-the-live-lunar-particle-count) or use the isolated test.
+For an unused-key error, remove the inactive setting entirely. For an
+unexpectedly low removal count, check scope, species, arrivals, thresholds
+and feasible group size before changing the weight bounds.
+
+**Integrating another driver.** SW-1 can read the runtime AMR block
+alongside its other options. A driver with a dedicated file calls
+`AMRPolicies::ConfigureFromFile(path)` collectively after MPI initialization
+and before the first mover sweep. A driver with its own input registry
+can use `ParseBlock`, `BroadcastSettings` and `Configure` in that order.
+The live configuration guard still applies. See the
+[AMR policy API](amr_policies.h) and
+[numerical design](BOUNDARY_AND_AMR_POLICY_DESIGN.md#6-fixed-hierarchy-particle-sampling-and-owner-exchange).
+
 ## Bounded AMR OpenMP development controls
 
 The production ECSIM library provides the bounded execution policy in

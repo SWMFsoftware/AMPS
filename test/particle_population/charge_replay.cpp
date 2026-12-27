@@ -254,17 +254,19 @@ struct Stream {
 };
 struct Trial {
   std::string name;
-  C::FastTape tape;
+  C::MergeTape tape;
   C::Counts counts;
   C::Field jump;
-  Trial(const std::string& label,PP::Scope scope,bool evolving,const Settings& cfg,const Mesh& mesh):
-    name(label),tape(scope,evolving,cfg.seed,cfg.ion),jump(mesh.masters) {}
+  Trial(const std::string& label,PP::Scope scope,bool evolving,const Settings& cfg,const Mesh& mesh,
+        PP::MergeMethod method):
+    name(label),tape(scope,evolving,cfg.seed,cfg.ion,method),jump(mesh.masters) {}
 };
 
 struct Replay {
   const fs::path input;
   const Settings cfg;
   const Mesh mesh;
+  const PP::MergeMethod method;
   std::vector<Stream> streams;
   std::vector<Trial> trials;
   C::OffTape baseline;
@@ -272,7 +274,7 @@ struct Replay {
   C::Field previous,defect;
   Real worstMidpoint=0;
   std::uint64_t events=0;
-  explicit Replay(const fs::path& dir):input(dir),cfg(dir),mesh(dir,cfg),
+  Replay(const fs::path& dir,PP::MergeMethod merge):input(dir),cfg(dir),mesh(dir,cfg),method(merge),
     check(mesh.cells.size()),previous(mesh.masters) {
     const std::uint16_t endian=1;
     Require(*reinterpret_cast<const unsigned char*>(&endian)==1 && std::numeric_limits<double>::is_iec559,
@@ -280,7 +282,7 @@ struct Replay {
     for(int r=0;r<cfg.ranks;++r) streams.emplace_back(dir,r);
     for(bool combined:{false,true}) for(bool evolve:{false,true})
       trials.emplace_back(std::string(combined?"M2b":"M1b")+(evolve?"-evolving":"-reset"),
-          combined?PP::Scope::DownstreamLateralCoarse:PP::Scope::DownstreamCoarse,evolve,cfg,mesh);
+          combined?PP::Scope::DownstreamLateralCoarse:PP::Scope::DownstreamCoarse,evolve,cfg,mesh,method);
   }
   void CheckVelocity(Id id,const Vec& v) {
     if(const auto* old=baseline.Find(id)) check[old->leaf].Add(mesh.cells[old->leaf].leaf,*old,v);
@@ -323,7 +325,7 @@ struct Replay {
       Require(!t.more || t.Integer("step")>step,"out of order transport record");
     }
   }
-  C::Field Snapshot(int step) {
+  C::Field Snapshot(int step,std::ostream* activity) {
     C::Field inventory(mesh.masters);
     std::vector<bool> owned(mesh.cells.size());
     for(int rank=0;rank<cfg.ranks;++rank) {
@@ -396,7 +398,15 @@ struct Replay {
         for(auto& trial:trials) {
           const bool eligible=!protectedCell &&
               (trial.tape.combined()?region.combined():region.downstream);
+          const auto before=trial.counts;
           trial.tape.Sweep(view,lineage,leaf,eligible,step,cfg.charge,trial.counts,trial.jump);
+          if(activity && eligible) {
+            const auto& after=trial.counts;
+            *activity<<step<<'\t'<<trial.name<<'\t'<<l<<'\t'<<ions.size()
+                     <<'\t'<<after.arrivals-before.arrivals<<'\t'<<after.attempts-before.attempts
+                     <<'\t'<<after.groups-before.groups<<'\t'<<after.removed-before.removed
+                     <<'\t'<<after.draws-before.draws<<'\t'<<after.refusals-before.refusals<<'\n';
+          }
         }
       }
       Require(!more && ids.peek()==std::char_traits<char>::eof() && ids.eof(),"extra marker or ID");
@@ -461,7 +471,7 @@ struct Replay {
     }
     return out;
   }
-  void Advance(int step) {
+  void Advance(int step,std::ostream* activity) {
     for(auto& trial:trials) {
       trial.counts={};
       std::fill(trial.jump.begin(),trial.jump.end(),C::Pair{});
@@ -469,7 +479,7 @@ struct Replay {
     std::fill(check.begin(),check.end(),VelocityCheck{});
     C::Field flux(mesh.masters);
     if(step) Events(step,flux);
-    auto current=Snapshot(step);
+    auto current=Snapshot(step,activity);
     if(step) defect=C::Defect(previous,current,Lab(step),flux);
     previous.swap(current);
     if(step==cfg.steps)
@@ -511,7 +521,13 @@ struct Window {
     nodes.close();
     auto map=Output(path/("charge-cells-from-"+std::to_string(first)+".tsv"));
     map<<"trial\tleaf\tchannel\tP_C\tP_master\tP_step\tP_abs_C\tD_C\tD_master\tD_step\tD_abs_C"
-         "\tu_C\tlower_ratio\tdiagnostic\n";
+         "\tu_C\tlower_ratio\tdiagnostic";
+    // Keep the original fast tables byte-compatible with the Phase 2
+    // evidence. Candidate maps additionally expose the interval endpoints
+    // behind every leaf decision, including zero reference denominators.
+    const bool audit=replay.method!=PP::MergeMethod::Fast;
+    if(audit) map<<"\tP_lo_C\tP_hi_C\tD_lo_C\tD_hi_C\tbudget_lo_C\tbudget_hi_C";
+    map<<'\n';
     for(std::size_t t=0;t<edits.size();++t) for(unsigned s=0;s<3;++s) {
       const auto& trial=replay.trials[t];
       const auto& change=edits[t];
@@ -533,7 +549,13 @@ struct Window {
         map<<trial.name<<'\t'<<l<<'\t'<<s<<'\t'<<p.peak.x<<'\t'<<p.master<<'\t'<<p.push<<'\t'
            <<change.At(p.master,s).absoluteSum.x<<'\t'<<d.peak.x<<'\t'<<d.master<<'\t'<<d.push<<'\t'
            <<off.At(d.master,s).absoluteSum.x<<'\t'<<result.u<<'\t'<<result.required<<'\t'
-           <<(uncertain?"UNRESOLVED":over?"EXCESS":"WITHIN")<<'\n';
+           <<(uncertain?"UNRESOLVED":over?"EXCESS":"WITHIN");
+        if(audit) {
+          const auto budget=d.peak.divided(10);
+          map<<'\t'<<p.peak.lo<<'\t'<<p.peak.hi<<'\t'<<d.peak.lo<<'\t'<<d.peak.hi
+             <<'\t'<<budget.lo<<'\t'<<budget.hi;
+        }
+        map<<'\n';
       }
       std::sort(ratios.begin(),ratios.end());
       // Nearest rank quantiles. A zero-D cell is never included in the
@@ -589,13 +611,19 @@ Real MaxSingle(const C::Field& f) {
   for(const auto& node:f) m=std::max(m,std::abs(node[0].x+node[1].x));
   return m;
 }
-void Score(const fs::path& input,const fs::path& output,int window) {
-  Replay replay(input);
+void Score(const fs::path& input,const fs::path& output,int window,PP::MergeMethod method) {
+  Replay replay(input,method);
   Require(window>0 && window<=replay.cfg.steps,"unavailable scoring window");
   Require(fs::create_directories(output),"output already exists");
   auto series=Output(output/"charge-steps.tsv");
   auto summary=Output(output/"charge-summary.tsv");
   auto byPush=Output(output/"charge-single.tsv");
+  std::ofstream activity;
+  const bool audit=method!=PP::MergeMethod::Fast;
+  if(audit) {
+    activity=Output(output/"charge-activity.tsv");
+    activity<<"step\ttrial\tleaf\tions_OFF\tarrivals\tattempts\taccepted_groups\tremoved\tdraws\trefusals\n";
+  }
   byPush<<"step\ttrial\tchannel\texposed_cells\texcess_cells\tzero_D_excess\tunresolved_cells"
           "\tmax_ratio\tleaf\n";
   series<<"step\ttrial\tmarkers_OFF\tions\teligible_cells\tattempts\taccepted_groups\tremoved"
@@ -607,7 +635,7 @@ void Score(const fs::path& input,const fs::path& output,int window) {
   windows.emplace_back(1,replay);
   if(window>1) windows.emplace_back(window,replay);
   for(int step=0;step<=replay.cfg.steps;++step) {
-    replay.Advance(step);
+    replay.Advance(step,audit?&activity:nullptr);
     if(!step) continue;
     for(auto& w:windows) w.Advance(step,replay);
     SinglePush(step,replay,byPush);
@@ -624,18 +652,29 @@ void Score(const fs::path& input,const fs::path& output,int window) {
   byPush.close();
   summary.close();
   series.close();
+  if(audit) activity.close();
   std::cout<<"REPLAY_COMPLETE method="<<replay.cfg.method<<" ranks="<<replay.cfg.ranks
            <<" seed="<<replay.cfg.seed<<" body="<<(replay.cfg.radius>0)
            <<" pushes="<<replay.cfg.steps<<" leaves="<<replay.mesh.cells.size()
            <<" masters="<<replay.mesh.masters<<" events="<<replay.events
-           <<" max_midpoint_error="<<replay.worstMidpoint<<" allocation=PROVISIONAL\n";
+           <<" max_midpoint_error="<<replay.worstMidpoint<<" allocation=PROVISIONAL";
+  if(audit) std::cout<<(method==PP::MergeMethod::Charge?" merge=charge":" merge=diagonal");
+  std::cout<<'\n';
 }
 } // anonymous namespace
 
 int main(int argc,char** argv) {
   try {
-    if(argc<3 || argc>4) throw std::invalid_argument("usage: charge_replay INPUT NEW_OUTPUT [WINDOW_START]");
-    Score(argv[1],argv[2],argc==4?std::stoi(argv[3]):1);
+    if(argc<3 || argc>5)
+      throw std::invalid_argument("usage: charge_replay INPUT NEW_OUTPUT [WINDOW_START [fast|charge|diagonal]]");
+    PP::MergeMethod merge=PP::MergeMethod::Fast;
+    if(argc==5) {
+      const std::string method=argv[4];
+      if(method=="charge") merge=PP::MergeMethod::Charge;
+      else if(method=="diagonal") merge=PP::MergeMethod::ChargeDiagonal;
+      else Require(method=="fast","unsupported tape merge method");
+    }
+    Score(argv[1],argv[2],argc>=4?std::stoi(argv[3]):1,merge);
     return 0;
   } catch(const Missing& e) {std::cerr<<"SKIPPED "<<e.what()<<'\n';return 77;}
     catch(const std::domain_error& e) {std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

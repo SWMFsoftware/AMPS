@@ -75,6 +75,22 @@ are 288 and 608 for C16, and 31,732 and 105,674 for C64.
 
 ## Interpretation and limits
 
+For the separate `--population-policy` comparison use the normal
+200,000-slot deck, without the 17-slot modification above.
+Run `bash test/particle_population/run_selected.sh "$amps" "$out"`
+with a fresh output directory. It checks the AMPS triplet,
+fast, charge and charge-diagonal decks on one and four MPI ranks.
+The initial isolated list has 64 ions, one protected ion arrival and
+64 electrons on each of two sites. Only the coarse ions are eligible.
+The fixture compares a read-only plan against an isolated commit, then
+reads back the packed particle bytes. At the coarse site it integrates
+each trilinear corner charge for both constrained methods and the three
+raw diagonal velocity moments for charge-diagonal. Each change must be
+at most $2\times10^{-13}$ of the sum of the two nonnegative values.
+The two layouts must have identical method, draw and removal receipts.
+The independent [exact reference](charge_merge_oracle.md) covers the
+case where a local corner expands onto several independent AMR nodes.
+
 The controller requires a rank-independent logical mesh epoch and the
 rank's frozen AMPS mesh revision. AMPS updates that counter during local
 block operations, so identical global geometry can have different local

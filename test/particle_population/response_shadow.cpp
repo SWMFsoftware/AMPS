@@ -62,7 +62,7 @@ struct SavedCell {
   N::Leaf leaf{};
   Vec b{};
   std::vector<Record> input,edited;
-  bool downstream=false;
+  bool downstream=false,protectedCell=false;
 };
 struct Snapshot {
   int extent=0,stage=0;
@@ -116,6 +116,7 @@ struct Snapshot {
         }
         c.leaf.width=std::lround(std::stod(row.at("h"))/tick);
         c.downstream=std::stoi(row.at("downstream"));
+        c.protectedCell=std::stoi(row.at("protected"));
       });
       for(int changed=0;changed<=1;++changed) {
         std::ifstream input((changed ? post : pre)+"/population_particles_v1"+tag+".bin",
@@ -139,14 +140,13 @@ struct Snapshot {
     for(const auto& c:cells) {
       leaves.push_back(c.leaf);
       before+=c.input.size(); after+=c.edited.size();
-      // A fast merge deletes or reweights but never creates or moves a
-      // survivor. All arrivals, all electrons and excluded ions are
-      // immutable. Compare exact stored velocities and positions too.
+      // Both response exports delete or reweight fixed phase-space
+      // records. Arrivals, electrons and excluded ions are immutable.
       std::map<std::uint64_t,Record> retained;
       for(const auto& p:c.edited) A::Require(retained.emplace(p.slot,p).second,"duplicate slot");
       for(const auto& p:c.input) {
         const auto it=retained.find(p.slot);
-        const bool allowed=c.downstream && p.s==1 && !p.arrival;
+        const bool allowed=c.downstream && !c.protectedCell && p.s==1 && !p.arrival;
         if(it==retained.end()) A::Require(allowed,"removed protected marker");
         else {
           const auto& q=it->second;

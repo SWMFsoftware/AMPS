@@ -9,8 +9,9 @@ import subprocess
 from run_ensemble import digest
 
 
-def score(data):
+def score(data, histograms=False):
     result = {}
+    counts = {}
     with data.open() as source:
         for row in csv.DictReader(source, delimiter="\t"):
             before = int(row["before"])
@@ -39,6 +40,10 @@ def score(data):
                 sums["removed"] += before - after
                 for field in ("after", "before", "arrivals"):
                     sums[field] += int(row[field])
+                if histograms:
+                    before_hist, after_hist = counts.setdefault(name, (Counter(), Counter()))
+                    before_hist[before] += 1
+                    after_hist[after] += 1
                 for field in ("weight", "neff0", "neff1", "G"):
                     sums[field] += float(row[field])
                 sums["peak_G"] = max(sums["peak_G"], float(row["G"]))
@@ -50,6 +55,8 @@ def score(data):
         if sums["before"]:
             sums["reduction_fraction"] = sums["removed"]/sums["before"]
         sums["mean_G"] = sums["G"]/sums["cells"]
+        if histograms:
+            sums["before_histogram"], sums["after_histogram"] = counts[name]
     return result
 
 
@@ -61,6 +68,11 @@ def main():
     parser.add_argument("steps", type=int, nargs="+")
     parser.add_argument("--species-map", nargs=2, type=int, metavar=("AMPS_E", "AMPS_I"),
                         help="required only for old observer files missing the compiled species IDs")
+    methods = parser.add_mutually_exclusive_group()
+    methods.add_argument("--charge", dest="candidate", action="store_const", const="charge",
+                         help="include the PC3 charge-constrained method")
+    methods.add_argument("--diagonal", dest="candidate", action="store_const", const="diagonal",
+                         help="include the PC3 charge and diagonal kinetic moments method")
     args = parser.parse_args()
     root = args.output
     root.mkdir(parents=True)
@@ -76,12 +88,15 @@ def main():
         command = [str(args.executable), str(args.observer), str(step)]
         if args.species_map is not None:
             command.extend(map(str, args.species_map))
+        if args.candidate:
+            command.append("--" + args.candidate)
         info["commands"].append(command)
         with data.open("xb") as out, data.with_suffix(".log").open("xb") as err:
             subprocess.run(command, stdout=out, stderr=err, check=True)
-        scores[step] = score(data)
+        scores[step] = score(data, histograms=bool(args.candidate))
         info["outputs"][data.name] = digest(data)
-        print(step, json.dumps(scores[step].get("1-fast-downstream")), flush=True)
+        for method in ("fast", args.candidate) if args.candidate else ("fast",):
+            print(step, json.dumps(scores[step].get("1-%s-downstream" % method)), flush=True)
     (root / "run_manifest.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
     (root / "result.json").write_text(json.dumps(scores, indent=2, sort_keys=True, allow_nan=False) + "\n")
 

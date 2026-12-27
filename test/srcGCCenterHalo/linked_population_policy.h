@@ -13,6 +13,39 @@ namespace E=PIC::FieldSolver::Electromagnetic::ECSIM;
 namespace PB=PIC::ParticleBuffer;
 namespace A=E::AMRPolicies;
 
+// Independently redeposit the actual owner bytes on the populated coarse
+// cell [6,7)^3. Include the protected arrival. Unlike the planner's tuple
+// test this also checks the list surgery and the stored weight correction.
+// A species' physical charge and block weight multiply every contribution
+// equally here, so this comparison is in units of one base-weight ion.
+// Rows 8..10 additionally measure the three diagonal raw second moments
+// in solver velocity units. Given conserved mass and bulk momentum these
+// fix the three diagonal thermal pressures for the entire coarse cell.
+inline std::array<long double,11> StoredMoments(const long* head,int ion) {
+  std::array<long double,11> totals{};
+  if(head) for(long slot=*head;slot!=-1;slot=PB::GetNext(slot)) {
+    if(int(PB::GetI(slot))!=ion) continue;
+    P::Vec x{},v{};
+    PB::GetX(x.data(),slot);
+    PB::GetV(v.data(),slot);
+    const auto w=PB::GetIndividualStatWeightCorrection(PB::GetParticleDataPointer(slot));
+    if(!std::isfinite(w) || w<=0) Fail("invalid stored charge weight");
+    for(unsigned c=0;c<8;++c) {
+      long double q=w;
+      for(int d=0;d<3;++d) {
+        if(!(x[d]>=6 && x[d]<7)) Fail("stored charge outside coarse fixture cell");
+        q*=(c&(1u<<d)) ? x[d]-6.L : 7.L-x[d];
+      }
+      totals[c]+=q;
+    }
+    for(int d=0;d<3;++d) {
+      if(!std::isfinite(v[d])) Fail("invalid stored charge velocity");
+      totals[8+d]+=static_cast<long double>(w)*v[d]*v[d];
+    }
+  }
+  return totals;
+}
+
 inline void Run(const char* path) {
   namespace Input=AMPS::Input;
   A::Settings cfg;
@@ -34,7 +67,8 @@ inline void Run(const char* path) {
   if(cfg.population!=A::Population::Adaptive || p.action!=P::Action::MergeOnly ||
      p.species!=P::Species::Ions || p.scope!=P::Scope::Coarse ||
      p.baseParticlesPerCell!=27 || p.targetPolicy!=P::TargetPolicy::Level ||
-     (p.backend==P::Backend::PhaseSpace && p.mergeMethod!=P::MergeMethod::Fast) ||
+     (p.backend==P::Backend::PhaseSpace && p.mergeMethod!=P::MergeMethod::Fast &&
+      !P::ChargeConstrained(p.mergeMethod)) ||
      (p.backend==P::Backend::Amps && p.locality!=P::Locality::Legacy) ||
      PIC::nTotalSpecies!=2 || PB::GetMaxNPart()<400)
     Fail("population policy fixture requires coarse ion merge and at least 400 slots");
@@ -61,6 +95,7 @@ inline void Run(const char* path) {
   request.exchangeComplete=request.claimsComplete=true;
   request.maxOperands=8192;
   constexpr std::uint64_t seed=8054;
+  const long* coarseHead=nullptr;
   // Independent loading stream. Build both sites from global identities
   // in the cube [0,8)^3, with 64 markers per species. The separate 65th
   // proton at each site represents a successful arrival at this push.
@@ -75,6 +110,7 @@ inline void Run(const char* path) {
     int i,j,k;
     if(PIC::Mesh::mesh->FindCellIndex(x.data(),i,j,k,b,false)<0) Fail("invalid fixture cell");
     long& head=b->block->FirstCellParticleTable[i+4*(j+4*k)];
+    if(site==0) coarseHead=&head;
     for(int s=0;s<2;++s) {
       std::mt19937 rng(static_cast<unsigned>(seed+site*2+s));
       auto unit=[&] {return (rng()+.5)*0x1p-32;};
@@ -90,6 +126,7 @@ inline void Run(const char* path) {
       }
     }
   }
+  const auto before=StoredMoments(coarseHead,mapping.ion);
   P::OwnerController controller;
   LinkedPopulationOwner::Snapshot initial;
   P::BodyFreePlanner preview(p,mapping,request,seed);
@@ -103,6 +140,13 @@ inline void Run(const char* path) {
      result.global.arrivals!=2 || result.global.added || !result.global.removed ||
      result.global.removed!=shadow.global.removed || preview.counts().draws!=commit.counts().draws)
     Fail("population policy shadow and commit disagree or missing activity");
+  if(P::ChargeConstrained(p.mergeMethod)) {
+    const auto after=StoredMoments(coarseHead,mapping.ion);
+    const int rows=p.mergeMethod==P::MergeMethod::ChargeDiagonal ? 11 : 8;
+    for(int c=0;c<rows;++c)
+      if(std::abs(before[c]-after[c])>2.e-13L*(before[c]+after[c]))
+        Fail("isolated charge merge changed stored corner deposit or kinetic diagonal");
+  }
   for(int s=0;s<2;++s) {
     const auto& ledger=result.globalSpecies[s];
     const bool ion=s==mapping.ion;
