@@ -1582,6 +1582,14 @@ public:
           settings.magneticGather.prescribedFaces,magneticGather.PinnedCount(),
           settings.magneticGather.reconstruction==BoundedMagnetic::Reconstruction::LevelLocal ?
               "level-local" : "constrained",magneticGather.InterfaceCount());
+    // A separate receipt, printed only when ghost faces are selected, so
+    // the receipt above keeps its form. electric_wall names the Maxwell
+    // closure: a background ghost layer is a solution of Faraday's law
+    // only where the wall electric field is fixed.
+    if(!ThisThread && !periodic && settings.magneticGather.ghostFaces)
+      std::printf("ECSIM_BOUNDED_MAGNETIC_GHOST_V1 ghost_mask=%u ghost_nodes=%zu electric_wall=%s\n",
+          settings.magneticGather.ghostFaces,magneticGather.GhostCount(),
+          !settings.openFields ? "fixed" : settings.openFaces==63u ? "characteristic" : "mixed");
     {
       BoundedOpenMP::Timer storage(BoundedOpenMP::Phase::StorageSetup);
       if(BoundedOpenMP::settings.compactShape)
@@ -1669,25 +1677,47 @@ public:
       }
     }
     if(settings.openFields) {
-      radiation=std::make_unique<BoundedRadiation::Plan>(mesh,leaves,wallTick,tick);
+      radiation=std::make_unique<BoundedRadiation::Plan>(mesh,leaves,wallTick,tick,settings.openFaces);
       const double area=std::pow(tick*wallTick,2);
+      // A selected face is covered exactly once; a face outside the
+      // selection carries no impedance term at all.
       for(int face=0;face<6;++face)
-        Check(std::abs(radiation->FaceArea(face)-area)<=1.e-11*area,
+        Check(((settings.openFaces>>face)&1u) ? std::abs(radiation->FaceArea(face)-area)<=1.e-11*area :
+                                                radiation->FaceArea(face)==0.,
               "ECSIM_BOUNDED_RADIATION_FACE_COVERAGE");
       if(!ThisThread)
         std::printf("ECSIM_BOUNDED_RADIATION_V1 vacuum-impedance incoming_perturbation=zero\n");
     }
+    // Faces whose wall rows stay in the solve. Without the radiation
+    // closure there is none; with it, the selected faces (all six by
+    // default, which keeps every wall row as before).
+    const unsigned openMask=radiation ? settings.openFaces : 0u;
+    std::size_t fixedWallNodes=0;
     for(std::size_t n=0;n<mesh.nodes.size();++n) {
       // Freeze all three electric components, matching the intended
-      // fixed background outer E of the stock uniform companion.
+      // fixed background outer E of the stock uniform companion. A node
+      // is frozen if it lies on at least one outer face that is not
+      // open, so an edge between an open and a fixed face is fixed.
       const auto& at=mesh.nodes[n];
-      if(!periodic && !radiation &&
-         std::any_of(at.begin(),at.end(),[&](int x){return x==0 || x==wallTick;})) continue;
+      unsigned onFaces=0;
+      for(int d=0;d<3;++d) {
+        if(at[d]==0) onFaces|=1u<<(2*d);
+        if(at[d]==wallTick) onFaces|=2u<<(2*d);
+      }
+      if(!periodic && (onFaces&~openMask)) {
+        ++fixedWallNodes;
+        continue;
+      }
       for(int d=0;d<3;++d) {
         free.push_back(3*n+d);
         rootVolume.push_back(std::sqrt(mesh.volume[3*n+d]));
       }
     }
+    // A separate receipt, printed only for a face subset, so the
+    // receipt above keeps its form for the six-face closure.
+    if(!ThisThread && radiation && settings.openFaces!=63u)
+      std::printf("ECSIM_BOUNDED_RADIATION_FACES_V1 open_mask=%u fixed_wall_nodes=%zu\n",
+          settings.openFaces,fixedWallNodes);
     if(native) {
       Sum(ownerPlusOne);
       std::vector<int> owners;
@@ -2521,7 +2551,14 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
           "field_partition = owned requires bounded_magnetic: ecsim reconstruction = level-local");
     Check(settings.magneticGather.prescribedFaces==BoundedMagnetic::AllFaces,
           "field_partition = owned requires bounded_magnetic: ecsim boundary = prescribed");
+    // The owned layout forms its own nodal B and applies the prescribed
+    // masters only (bounded_owned_layout.h); it has no ghost-face scaling.
+    Check(!settings.magneticGather.ghostFaces,
+          "field_partition = owned requires bounded_magnetic: ecsim ghost absent or none");
     Check(settings.openFields,"field_partition = owned requires lunar_wind: setup field_boundary = characteristic");
+    // The owned layout keeps every wall row (bounded_owned_layout.h).
+    Check(settings.openFaces==63u,
+          "field_partition = owned requires lunar_wind: setup characteristic_faces absent or all");
     Check(!SolverConfig::LinearSolverSelection().diagnostics,
           "field_partition = owned requires linear_solver: ecsim gmres_diagnostics absent or off");
     Check(nTotalThreads>=2,"field_partition = owned requires at least 2 MPI ranks");
@@ -2629,11 +2666,14 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
   }
   // Settings values and physical geometry are fixed for the lifetime of
   // this advance. Check all ranks choose the same field and inflow lifts.
-  std::array<double,16> selection{settings.electric[0],settings.electric[1],settings.electric[2],
+  Check(!(settings.openFaces&~63u) && (!settings.openFields || settings.openFaces),
+        "ECSIM_COMPOSITE_NODAL_INVALID_OPEN_FACES");
+  std::array<double,18> selection{settings.electric[0],settings.electric[1],settings.electric[2],
       settings.magnetic[0],settings.magnetic[1],settings.magnetic[2],settings.exteriorDrift[0],
       settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current),double(native),double(shadow),
       double(settings.fieldThroughAbsorbingSphere),double(settings.magneticGather.prescribedFaces),
-      double(settings.magneticGather.reconstruction),double(settings.openFields)};
+      double(settings.magneticGather.reconstruction),double(settings.openFields),
+      double(settings.magneticGather.ghostFaces),double(settings.openFaces)};
   auto master=selection;
   MPI_Bcast(master.data(),master.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&

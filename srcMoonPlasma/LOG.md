@@ -261,3 +261,78 @@ Taken from the Slurm accounting submit lines of jobs 253285 and 253287 to 253289
 Not copied here. See `$C/PRODUCTION_RESULTS.md`, `$C/DIAG_FLUCT_RESULTS.md`, `$C/M150_RESULTS.md` and
 `$C/NOFLOW_RESULTS.md`. The production run passed its technical checks only; it is not a validated wake
 solution (`$C/PRODUCTION_RESULTS.md`).
+
+## 2026-12-27: per-face field closure, ghost-cell wall field, and which boundary set-up to use
+
+- Date: 2026-12-27
+- Commit described: the commit that adds this entry. Its parent is
+  `6881d015e996da1d6f7d51da730393bc849048c2` (branch `master`, "added a log").
+- Paths `R`, `C` and `W` as in the entry of 2026-12-24. Everything under `$C` is not tracked.
+
+### What the commit adds
+
+- Deck key `characteristic_faces` in `lunar_wind: setup`: with `field_boundary = characteristic`, only the
+  listed faces use the characteristic closure and the electric field is fixed on the others
+  (`lunar_wind_parameters.h`; `BoundedCompositeNodal::Settings::openFaces` in `src/pic/ecsim`).
+- Deck key `ghost` in `bounded_magnetic: ecsim`: background ghost cells behind the listed faces for the
+  magnetic field the particles see at the wall (`BoundedMagnetic::Settings::ghostFaces`).
+- Defaults are unchanged: without the two keys a run is byte-identical to the earlier executable in 20-step
+  probes (this code against the MU6 executable: below; the MU6 executable against `$C/bin/amps`:
+  `$C/mixed_build_20261227/regression_Ra.txt` and `regression_Rb.txt`). `field_partition = owned` refuses
+  both keys.
+- Documentation: `BOUNDARIES.md` (keys, equations, "Choosing the set-up"), `README.md`,
+  `../src/pic/ecsim/SETTINGS.md` ("Boundary conditions of a bounded wind: field solver and particles") and
+  `../src/pic/ecsim/README.md` ("Outer electric closures", "Ghost-cell samples at the box boundary").
+
+### Runs that compare the set-ups
+
+Uniform mesh of 64³ cells, sphere, 64 markers per species per cell, 128 ranks on one node, 20,000 steps
+(50 s; MU1 30,000). The table of results is in `BOUNDARIES.md`.
+
+| Run | Deck in `$C/decks` | Executable | Built from |
+|---|---|---|---|
+| MU1 | `diag-moon-uniform-exitfree-30000.in` | `$C/bin/amps` `efb3e7dc5f36` | entry of 2026-12-24 |
+| MU3 | `diag-moon-uniform-sidefree-20000.in` | `$C/bin/amps` `efb3e7dc5f36` | entry of 2026-12-24 |
+| MU4 | `diag-moon-uniform-pinned-20000.in` | `$C/bin/amps` `efb3e7dc5f36` | entry of 2026-12-24 |
+| MU5 | `diag-moon-uniform-pinned-ghost-20000.in` | `$C/bin_ghostb/amps` `c3660f32ab4a` | that code + the `ghost` key |
+| MU6 | `diag-moon-uniform-mixed-20000.in` | `$C/bin_mixed/amps` `35ee8adf9473` | that code + `ghost` + `characteristic_faces` (`$C/mixed_build_20261227/mixed-vs-stage3.diff`) |
+
+Records: `$C/MOON_UNIFORM_MIXED_TESTS.md` and `$C/MOON_UNIFORM_MIXED_RESULTS.md` (MU6),
+`$C/MOON_UNIFORM_PINNED_RESULTS.md` (MU4, MU5), `$C/MOON_UNIFORM_SIDEFREE_RESULTS.md` (MU3),
+`$C/MOON_UNIFORM_RESULTS.md` (MU1), `$C/SIDE_FACE_ANALYSIS.md`, `$C/EXIT_TESTS.md`.
+
+### Check of the code in this commit
+
+The 50-s runs were made with executables built from a scratch tree, not from this commit. The code of this
+commit was therefore built and checked separately on 2026-12-27 (`$C/STAGED_BUILD_TESTS.md`):
+
+- Tree: export of the index with the change staged, plus the untracked build inputs
+  (`/data001/highresolu_vt/MOON/AMPS_staged_20261227`). Build: `$C/jobs/build_staged.sbatch`, job 262841,
+  same configuration as the campaign build. Executable `$C/bin_staged/amps` `4c0e03853271`.
+- Unit checks from that tree: `bounded_magnetic_check.cpp` and `tools/check_boundaries.cpp` exit 0 with the
+  same output as for the MU6 executable (`$C/staged_build_20261227/unit_checks.txt`).
+- Four 20-step probes (`$C/jobs/staged.sbatch`; the default set-up, fixed E, fixed E with ghost cells, and
+  the MU6 set-up): solve lines and 518 output files each are byte-identical to the probes of the MU6
+  executable (`$C/staged_build_20261227/probe_checks.txt`).
+- Not repeated with this executable: the 50-s runs. Not run at all: the two keys on a refined mesh.
+
+### How to run the recommended set-up
+
+Build as in the entry of 2026-12-24 (or `$C/jobs/build_staged.sbatch` for a copy of the tree). Then, from `$C`:
+
+```sh
+DECK=decks/diag-moon-uniform-mixed-20000.in NAME=<new run name> \
+  sbatch --export=ALL --job-name=<new run name> --partition=normal128cores --nodes=1 --ntasks=128 \
+  jobs/staged.sbatch
+```
+
+`jobs/staged.sbatch` uses `$C/bin_staged/amps` and the launcher of `$W/packet`. It refuses an existing run
+directory. Figures: `$C/tools/visualize_run.py` (usage in its docstring; MU6 figures in
+`$C/plots/mu6_visualization_20261227_v2`).
+
+### Open
+
+- MU6 keeps a slow growth of the cell layer touching the side faces; the cause is not identified. MU3 and
+  MU6 were not followed beyond 50 s.
+- The production deck `input/moon-plasma-production.in` uses `field_partition = owned`, which admits only
+  `boundary = prescribed` on the six faces. It is unchanged by this commit.

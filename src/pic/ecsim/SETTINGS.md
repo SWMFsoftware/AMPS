@@ -52,6 +52,7 @@ geometries, see [Field solver components and selection](#18-field-solver-compone
     - [Run a controlled tuning comparison](#186-tune-a-run-with-controlled-comparisons)
     - [Configure the bounded native AMR wind](#experimental-fixed-amr-native-assembly)
     - [Set up particle number control](#setting-up-particle-number-control)
+    - [Set the boundary conditions of a bounded wind: field solver and particles](#boundary-conditions-of-a-bounded-wind-field-solver-and-particles)
 
 [Optional full-orbit comoving current](#optional-full-orbit-comoving-current)
 
@@ -711,6 +712,12 @@ its own boundary nodes:
 **Without callbacks.** A Dirichlet box keeps the static initial fields on its faces; this is what the SW-1 bounded
 runs do. Examples with callbacks: `test/srcGCBoundaryConsistency/main.cpp`, `test/srcCDAP/main.cpp`.
 
+**Bounded wind advances.** The `native-constrained-amr` and `composite-nodal` bounded advances close the outer
+faces themselves. They stop at start-up if one of the four field callbacks above is set
+(`ECSIM_COMPOSITE_NODAL_UNSUPPORTED_EVOLUTION_OR_BOUNDARY_CALLBACK`). Their electric closure (fixed or
+characteristic, per face) and the wall sample of B seen by the particles are selected in their own settings:
+[Boundary conditions of a bounded wind](#boundary-conditions-of-a-bounded-wind-field-solver-and-particles).
+
 ### 7.6 Initial fields
 
 `ECSIM::SetIC` is a `void (*)()` callback that writes four buffers. The default writes zero fields.
@@ -788,6 +795,9 @@ void SetIC() {
 - **No reservoir.** There is no default injection at the faces. Inject through `ECSIM::setParticle_BC`
   (full-orbit), or through the GC inlet (section 12.2).
 - **Load margin.** The SW-1 bounded runs load markers with a half-cell margin at the outer faces.
+- **Bounded wind.** The lunar wind application injects its drifting-Maxwellian reservoir through
+  `ECSIM::setParticle_BC`, on the faces named by `reservoir_faces`:
+  [Boundary conditions of a bounded wind](#boundary-conditions-of-a-bounded-wind-field-solver-and-particles).
 
 ### 7.9 An absorbing internal sphere
 
@@ -1598,7 +1608,7 @@ receipt. The examples illustrate individual selections.
 | Laboratory and comoving current | Laboratory current is the production default. Comoving current uses a smoothed mass-weighted flow and its motional field in the particle response. The baseline `LocalSmoothed` estimator requires positive plasma mass at every corner and a periodic, uniform, standalone full-orbit mesh. The other estimators are development controls with their own gates. | Set `_PIC_ECSIM_COMOVING_CURRENT_` in the build deck or use the collective `ComovingCurrent::Configure(...)` API before the first solve. See [requirements and modes](#optional-full-orbit-comoving-current). |
 | Matched spatial filter | `full-periodic` wraps all filter directions. `flat-seam` cuts filter links across one seam of a periodic mesh. `bounded-body` uses a bounded uniform static-Dirichlet box with an optional stationary sphere. In the supported mixed GC/full-orbit build, the gather and current scatter are paired and the filter participates in the electric operator. | `field_solver: ecsim` with `filter = off`, `full-periodic`, `flat-seam`, or `bounded-body`. Add `seam_axis` for `flat-seam`. Use SW-1 `-i FILE` or the collective `SpatialFilter::Configure` API. See [build constraints and startup order](#102-spatial-filter). |
 | Magnetic diffusion | Adds an EMF inside Faraday's curl. Lagged constant/minmod reconstructions use old B. Midpoint constant diffusion enters the electric solve. Use the supported uniform periodic full-orbit development build to measure front smoothing and wave damping. Default is off. | Call `MagneticDiffusion::ConfigureFromFile` in the driver or use the typed API. The standalone `magnetic_diffusion` block accepts `time`, `space` and `fixed_speed_over_c`. See [supported combinations and example](#runtime-reconstruction-file-and-typed-startup-api). |
-| Outer field and particle boundaries | Periodicity is selected in the build and governs the whole box. Native bounded drivers configure field faces and field callbacks separately from particle exits and injection. Bounded alternative-method fixtures use their own wall rows and lifts. | Use `_PIC_BC__PERIODIC_MODE_` for topology, and `DomainBC`, `ECSIM::set*_BC` and the particle boundary machinery for a native bounded case. See [field faces](#75-field-boundary-conditions-bounded-domain) and [particle exits](#78-particle-exits-at-the-domain-boundary). |
+| Outer field and particle boundaries | Periodicity is selected in the build and governs the whole box. Native bounded drivers configure field faces and field callbacks separately from particle exits and injection. Bounded alternative-method fixtures use their own wall rows and lifts. | Use `_PIC_BC__PERIODIC_MODE_` for topology, and `DomainBC`, `ECSIM::set*_BC` and the particle boundary machinery for a native bounded case. See [field faces](#75-field-boundary-conditions-bounded-domain) and [particle exits](#78-particle-exits-at-the-domain-boundary). For the bounded wind advances (`native-constrained-amr`, `composite-nodal`) the electric closure, the wall sample of B and the reservoirs are chosen per face: see [field solver and particles](#boundary-conditions-of-a-bounded-wind-field-solver-and-particles). |
 | Internal sphere | The particle callback handles absorption, reflection or local charge-limited ambipolar collection. The full-orbit material-policy path supports analytic trajectory contact and its endpoint alternatives. The field-through mesh uses homogeneous Maxwell coefficients with `relative_permittivity = 1`. | In the bounded full-orbit SW-1 driver use `-i FILE` with `material: sphere`, or register the geometry and configure the policy through the API. See [particle geometry, policies and restrictions](#spherical-particle-collection-in-full-orbit-ecsim). |
 | Fixed-hierarchy AMR particle transport | Conservative transport preserves represented particle number when the base weight changes across blocks. `collective` and `neighbors` choose how owner weights arrive. `interface-presplit` adds samples on the supported bounded body-free fixture. These choices affect particle bookkeeping or sampling. Mesh construction determines where refinement occurs. | Use `amr: ecsim` with `weight_transport`, `weight_exchange` and `particle_population` in a supported driver, or call `AMRPolicies::ConfigureFromFile`. See [settings and restrictions](#fixed-hierarchy-amr-policies). |
 | Charge and Gauss controls | The native FLUID correction, experimental full-orbit particle relocation, and periodic projection diagnostics are separate operations. The constrained relocation changes particle positions and has bounded/uniform and periodic test configurations. Per-cell continuity and prescribed-trajectory ledgers measure the error of a selected update. | Use `#DIVE` in coupled mode, or `GaussCorrection::Configure(...)` in the dedicated full-orbit experiments. The face-cloud verification has its own `--fo-charge-cloud` selection. See [coupled mode](#13-coupled-operation-fluid-coupler), [relocation](#time-evolved-constrained-charge-correction) and [charge transport](#selecting-the-full-orbit-charge-transport-experiment). |
@@ -1933,6 +1943,279 @@ Endpoint mode uses the signed impact tally. These fixed-patch runs
 qualify absorption and charge accounting with the surface inside
 the fine region. The collected charge is diagnostic in both modes.
 
+### Boundary conditions of a bounded wind: field solver and particles
+
+This section shows how to close the six outer faces of a bounded wind
+run (`native-constrained-amr` or `composite-nodal` advance, with or
+without an absorbing sphere). Three choices are made separately, each
+per face, and they have to fit each other:
+
+1. the **electric closure of the field solve**: the wall electric field
+   is fixed, or the wall rows stay in the solve with an outgoing
+   (characteristic) condition;
+2. the **wall sample of old B that the particles see**: interior
+   average, prescribed background, or background ghost cells;
+3. the **particle boundaries**: reservoir injection, removal at the
+   faces, absorption at the body.
+
+Faces are named in box coordinates, `x-min x-max y-min y-max z-min
+z-max`, whatever the direction of the flow. In the API a set of faces is
+a bit mask with bit `2*axis+high`: x-min 1, x-max 2, y-min 4, y-max 8,
+z-min 16, z-max 32, all six 63.
+
+#### Where each choice is made
+
+| Choice | Runtime key and block | API field | Default |
+|---|---|---|---|
+| Electric closure | `field_boundary` = `pinned` or `characteristic`, in `lunar_wind: setup` | `BoundedCompositeNodal::Settings::openFields` | `pinned`: E fixed on the six faces |
+| Faces that use the characteristic closure | `characteristic_faces` = `all` or a list of faces, in `lunar_wind: setup` | `BoundedCompositeNodal::Settings::openFaces` | `all` (63) |
+| Faces with prescribed wall B | `boundary` = `interior-average`, `prescribed` or a list of faces, in `bounded_magnetic: ecsim` | `BoundedMagnetic::Settings::prescribedFaces` | `interior-average` (0) |
+| Faces with background ghost cells | `ghost` = `none`, `all` or a list of faces, in `bounded_magnetic: ecsim` | `BoundedMagnetic::Settings::ghostFaces` | `none` (0) |
+| Faces with a particle reservoir | `reservoir_faces` = `x-max`, `all`, `none` or a list of faces, in `lunar_wind: setup` | `MoonPlasma::Parameters::reservoirFaces` | `x-max` |
+| Absorbing body | `particle_boundary`, `particle_geometry` in `material: sphere` | `SphereMaterial::Configure` | no body |
+
+The `lunar_wind: setup` block belongs to the application `srcMoonPlasma`
+([key reference and equations](../../../srcMoonPlasma/BOUNDARIES.md)).
+The `--bounded-wind` verification fixture run without that block always
+fixes E on the six faces. Another application sets the two electric
+fields in the settings it passes to `BoundedCompositeNodal::Enable` or
+`NativeAMR::Enable`, and the magnetic ones in the member
+`magneticGather` of those settings:
+
+```cpp
+namespace FS=PIC::FieldSolver::Electromagnetic::ECSIM;
+FS::BoundedCompositeNodal::Settings s;   // electric, magnetic, exteriorDrift: the uniform background
+s.openFields=true;                       // characteristic closure ...
+s.openFaces=1u;                          // ... on x-min only; E fixed on the other five faces
+s.magneticGather.ghostFaces=62u;         // background ghost cells behind the five fixed faces
+s.magneticGather.reconstruction=FS::BoundedMagnetic::Reconstruction::LevelLocal;
+```
+
+`characteristic_faces` needs `field_boundary = characteristic`; an empty
+set is refused (use `field_boundary = pinned`). `characteristic_faces`
+with a subset of the faces and `ghost` are experimental (added
+2026-12-27).
+
+#### 1. Electric closure of the field solve
+
+The solve is for the midpoint electric field on the corner nodes. Write
+$e=E-E_0$ and $b=B-B_0$ for the departures from the uniform background.
+
+- **Fixed (`pinned`).** On an outer face the three components of E keep
+  $E_0$, so $e=0$ there and those rows are not part of the linear
+  system. A field perturbation that reaches the face is reflected. The
+  boundary-work table `field-boundary-work.tsv` is zero on such a face.
+- **Characteristic.** The wall nodes are unknowns of the solve. The
+  incoming perturbation characteristic $e_t+n\times b$ is set to zero
+  ($n$ the outward normal, $e_t$ the tangential part of $e$). This adds
+  the positive trace term $s\Gamma$ to the matrix, which becomes
+  $D+s^2L^TV_BL+4\pi sK+s\Gamma$ with $s=\Delta t/2$. The condition
+  matches a normally incident vacuum wave. Oblique incidence and the
+  plasma can still give reflection.
+- **Per face.** With a list in `characteristic_faces`, $\Gamma$ is built
+  from the listed faces only. Every node on a face that is not listed is
+  fixed. This includes the nodes on an edge or a corner that the fixed
+  face shares with a listed face.
+
+Both closures take $E_0$ and $B_0$ as the steady incident state. A
+time-dependent incident field is not covered.
+
+#### 2. Wall sample of B seen by the particles
+
+B is stored at the cell centres and the particles interpolate it from
+corner values. A corner on the box wall has cells on one side only, so
+it needs a rule. The rule changes the field used by the deposit and the
+mover. It does not change the Maxwell step or the stored B.
+
+- **`interior-average`.** The volume average of the interior cells at
+  the node.
+- **`prescribed`.** $B_0$ at the node, i.e. a zero perturbation.
+- **`ghost`.** One mirror layer of ghost cells behind the face holds
+  $B_0$. The node averages over its interior cells and their ghost
+  images: the interior average of the perturbation times 1/2 for every
+  ghost face the node lies on. Nothing is stored.
+
+The ghost sample is the one that agrees with the field solve on a face
+where E is fixed: with $e=0$ on the wall, Faraday's law leaves the ghost
+cells at $B_0$, and the divergence of the cell field at the wall nodes,
+counted with the ghost cells, stays zero. In the runs below the
+divergence of the field seen by the particles in the cells touching the
+side walls was below 1e-7 nT with ghost cells on fixed faces (MU5, MU6),
+against 0.09 to 2.6 nT with the other two samples (MU1, MU3, MU4). On a
+characteristic face the wall E changes, so a ghost layer at $B_0$ there
+is an imposed value. The keys, their combinations and the receipt are in
+[Bounded magnetic sampling](#bounded-magnetic-sampling).
+
+#### 3. Particle boundaries
+
+- **Removal.** The Lapenta mover deletes every particle that crosses an
+  outer face. There is no reflection.
+- **Reservoir.** Each face in `reservoir_faces` injects the drifting
+  Maxwellian of the undisturbed wind, with the one-sided flux of that
+  distribution through the face
+  ([formula and sampling](../../../srcMoonPlasma/BOUNDARIES.md#particle-reservoirs-and-budgets)).
+  `x-max` alone feeds only the inflow face of a wind along negative x.
+  `all` adds the thermal influx through the side faces and the exit
+  face. The reservoir is the undisturbed wind everywhere, also where the
+  wake crosses the exit face.
+- **Body.** `material: sphere` with `particle_boundary = absorb`
+  ([sphere set-up](#uniform-bounded-wind-with-an-absorbing-sphere)).
+- **Budget.** `boundary-flux.tsv` lists per step, face, species and
+  direction the particles that crossed.
+
+The reservoir choice is independent of the two field choices. Removing
+the reservoir of the exit face did not change the field at that face in
+a test without a body (run X3 below).
+
+#### How to combine the choices
+
+1. **Use the characteristic closure on the face where the disturbance
+   leaves the box**, i.e. the exit face of the wake. With E fixed there
+   the field piled up once the wake reached the face: 26.5 and 34.9 nT
+   at the exit face at 50 s (MU5, MU4) against 0.35 to 0.36 nT with an
+   open exit (MU3, MU6).
+2. **Fix E only on faces where the solution stays the undisturbed
+   wind**: the inflow face, and the side faces of a box wide enough that
+   the wake disturbance does not reach them. A fixed face reflects what
+   reaches it.
+3. **Select ghost cells on exactly the faces where E is fixed, and keep
+   `interior-average` on a characteristic face.** Do not prescribe B on
+   the exit face: that gave a two-cell pattern normal to the face
+   (correlation of the first two cell layers −0.86 with the exit face
+   prescribed, −0.07 without; runs U1 and X2). Do not prescribe B on the
+   side faces together with the characteristic closure: the field at
+   those faces grew to 5.5 nT in 50 s (MU1).
+4. **Choose the reservoirs separately.** All runs in the table below
+   used `reservoir_faces = all`.
+
+#### Recommended set-up for a wind along negative x past an absorbing body
+
+Open exit face, fixed E and background ghost cells on the other five
+faces (run MU6):
+
+```text
+#begin lunar_wind: setup
+  ...
+  field_boundary = characteristic
+  characteristic_faces = x-min
+  reservoir_faces = all
+#end lunar_wind
+
+#begin material: sphere
+  particle_boundary = absorb
+  particle_geometry = trajectory
+  relative_permittivity = 1
+#end material
+
+#begin bounded_magnetic: ecsim
+  boundary = interior-average
+  ghost = x-max y-min y-max z-min z-max
+  reconstruction = level-local
+#end bounded_magnetic
+```
+
+For a wind along another axis, list the exit face of that wind in
+`characteristic_faces` and the other five faces in `ghost`.
+
+The alternative that needs neither experimental key is the
+characteristic closure on the six faces with B prescribed on the inflow
+face only (run MU3). It was usable for 50 s but has a faster growth of
+the cell layers that touch the side faces:
+
+```text
+#begin lunar_wind: setup
+  ...
+  field_boundary = characteristic
+  reservoir_faces = all
+#end lunar_wind
+
+#begin bounded_magnetic: ecsim
+  boundary = x-max
+  reconstruction = level-local
+#end bounded_magnetic
+```
+
+Both set-ups need `field_partition = distributed` (or no partition key):
+the route `field_partition = owned` refuses them (see the limits below).
+
+#### Tested set-ups
+
+All five runs: uniform mesh of 64³ cells of 212.25 km, absorbing sphere
+of radius 1,737.4 km at the centre, wind 470 km/s along negative x,
+64 markers per species per cell, step 2.5 ms, `native-constrained-amr`,
+`field_partition = distributed`, `reconstruction = level-local`,
+`reservoir_faces = all`, the same seed. Values at step 20,000 (50 s),
+magnetic fluctuation $B-B_0$ in nT.
+
+| Run | `field_boundary` | `characteristic_faces` | `boundary` | `ghost` | Box away from the wake | Exit face | Wall layer / ninth layer, largest of four side faces | Outcome |
+|---|---|---|---|---|---|---|---|---|
+| MU1 | `characteristic` | all | `x-max y-min y-max z-min z-max` | none | 2.858 | 0.482 | 7.78 | Not usable: growth at the side faces (5.5 nT at z-min) |
+| MU3 | `characteristic` | all | `x-max` | none | 0.655 | 0.347 | 2.85 | Usable for 50 s. The cell layers touching two side faces grow |
+| MU4 | `pinned` | — | `x-max y-min y-max z-min z-max` | none | 18.255 | 34.912 | 0.89 | Not usable: pile-up at the exit face |
+| MU5 | `pinned` | — | `interior-average` | all | 15.023 | 26.545 | 0.47 | Not usable: pile-up at the exit face |
+| MU6 | `characteristic` | `x-min` | `interior-average` | `x-max y-min y-max z-min z-max` | 0.574 | 0.363 | 1.51 | Quietest. Slow growth of the cell layer touching the side faces |
+
+Columns: "box away from the wake" is the rms of $|B-B_0|$ over the
+cells farther than 3,000 km from the axis through the sphere along the
+wind; "exit face" and the side-face value quoted for MU1 are the rms per
+component of the field parallel to the face in the four cell layers next
+to it; the ratio compares the rms per component in the cell layer
+touching a side face with that in the ninth layer. The low ratios of
+MU4 and MU5 come from their disturbed interior, not from a quiet wall.
+
+Earlier 4,000-step runs on the same mesh without a body, characteristic
+closure on six faces: U1 (B prescribed on six faces) showed the two-cell
+pattern at the exit face, X2 (exit face not prescribed) did not, and X3
+(as U1 without the reservoir of the exit face) was unchanged from U1.
+
+The records, decks and figures of these runs are in the campaign folder
+`test_output/srcMoonPlasma/production_20261223/`
+(`MOON_UNIFORM_MIXED_RESULTS.md`, `MOON_UNIFORM_PINNED_RESULTS.md`,
+`MOON_UNIFORM_SIDEFREE_RESULTS.md`, `EXIT_TESTS.md`). That folder is not
+tracked in git.
+
+#### Receipts to check at startup
+
+```text
+ECSIM_BOUNDED_RADIATION_V1 vacuum-impedance incoming_perturbation=zero
+ECSIM_BOUNDED_RADIATION_FACES_V1 open_mask=1 fixed_wall_nodes=20609
+ECSIM_BOUNDED_MAGNETIC_V1 prescribed_mask=0 wall_nodes=0 reconstruction=level-local interface_samples=0
+ECSIM_BOUNDED_MAGNETIC_GHOST_V1 ghost_mask=62 ghost_nodes=20609 electric_wall=mixed
+```
+
+These are the lines of MU6. The first appears with the characteristic
+closure and is absent with `pinned`. The second appears only for a
+subset of the faces; `open_mask` is the bit mask of the characteristic
+faces. The fourth appears only with ghost faces; `electric_wall` is
+`fixed`, `characteristic` (six faces) or `mixed` (a subset). During the
+run, `field-boundary-work.tsv` must be zero on every fixed face.
+
+#### Limits
+
+- The per-face closure and the ghost sample were run on the uniform
+  mesh only, for 50 s, on the route `native-constrained-amr` with
+  `field_partition = distributed`. They have not been run on a refined
+  mesh or with `composite-nodal`.
+- `field_partition = owned` admits one boundary set-up only:
+  `field_boundary = characteristic` on the six faces, `boundary =
+  prescribed` on the six faces and `reconstruction = level-local`. It
+  refuses ghost faces, a subset of characteristic faces and a face list
+  in `boundary`. On the uniform mesh that admitted set-up is the one
+  with the two-cell pattern at the exit face (U1); prescribed side faces
+  are also what grew in MU1. Neither MU3 nor MU6 can run on that route.
+- In MU6 the cell layer touching the side faces grows slowly against
+  the interior: the ratio on the four side faces is 0.86 to 0.98 at 5 s
+  and 1.09 to 1.51 at 50 s. The cause is not identified. Neither MU6 nor
+  MU3 was followed to saturation.
+- A fixed face reflects. If the disturbance of the body reaches a side
+  face, widen the box or open that face.
+- The local checks cover the trace term of a face subset (area, work,
+  diagonal) and a one-dimensional vacuum pulse with one open and one
+  fixed wall
+  ([commands](../../../srcMoonPlasma/BOUNDARIES.md#local-verification)),
+  and the ghost weights ([regression checks](#bounded-magnetic-sampling)).
+  They do not cover oblique waves or a loaded wake.
+
 ### Bounded magnetic sampling
 
 Use this optional block in the runtime `.in` read by `--bounded-wind -i`.
@@ -1952,10 +2235,26 @@ the entire block for the historical behavior, or select it explicitly.
 | `boundary` | `interior-average` (default) | At the physical box wall, estimate old B from the incident interior cells. Perturbations can reach the wall even though the wall electric field is fixed. |
 | `boundary` | `prescribed` | Use the application's uniform background vector at all exterior wall nodes. This keeps the sampled magnetic and imposed electric fields consistent with the reference drift when the application supplies a force-balanced pair. |
 | `boundary` | A space-separated selection of `x-min`, `x-max`, `y-min`, `y-max`, `z-min`, `z-max` | Prescribe B on only those faces. An edge or corner shared by several faces is prescribed if any one is selected. Faces refer to Cartesian coordinates regardless of the direction of flow. |
+| `ghost` | `none` (default) | No ghost cells. Wall nodes that are not prescribed keep the interior average. |
+| `ghost` | `all`, or a space-separated selection of `x-min`, `x-max`, `y-min`, `y-max`, `z-min`, `z-max` | Behind each selected face one mirror layer of ghost cells holds the application's uniform background, i.e. a zero perturbation. A wall node of such a face averages over its interior cells and their ghost images: the interior average of the perturbation times 1/2 for every selected face the node lies on (1/2 on a face, 1/4 on an edge of two selected faces, 1/8 at a corner of three). Nothing is stored and the Maxwell step is unchanged. A face cannot be both prescribed and ghost; a node on a prescribed face stays prescribed. Refused by `field_partition = owned`. Experimental (added 2026-12-27). |
 | `reconstruction` | `constrained` (default) | Project the cell perturbations onto the independent electric nodes by volume. Recover hanging corners from the common coarse trace. |
 | `reconstruction` | `level-local` | On a fixed 2:1 interface, average on the particle's own grid level. Covered parent values are means of eight child values. Missing fine neighbours come from trilinear interpolation of coarse centres. There is no change on a uniform mesh. |
 
-Use one block with one or both keys. A missing key takes its own default.
+A background ghost layer is a solution of Faraday's law only where the
+wall electric field is fixed (in `srcMoonPlasma`: `field_boundary =
+pinned`). The wall-node divergence of the cell field, counted with the
+ghost cells, then stays at its initial value of zero and the field the
+particles see in the cells touching the wall is free of divergence. With
+the characteristic closure the wall electric field changes and the ghost
+layer is an imposed sample. When ghost faces are selected the advance
+prints one receipt. Its `electric_wall` is `fixed`, `characteristic`
+(the six faces) or `mixed` (a subset of characteristic faces):
+
+```text
+ECSIM_BOUNDED_MAGNETIC_GHOST_V1 ghost_mask=63 ghost_nodes=24578 electric_wall=fixed
+```
+
+Use one block with one or more keys. A missing key takes its own default.
 An empty block, an unrecognized key, a duplicate face or a mixture such
 as `prescribed x-max` stops initialization. Separate face names by
 spaces. For example, `boundary = x-min x-max` changes both ends of

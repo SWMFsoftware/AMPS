@@ -1238,7 +1238,7 @@ struct WindPolicy {
 
 WindPolicy ReadWindPolicy(const char* path) {
   namespace In=AMPS::Input;
-  int wire[11]{};
+  int wire[12]{};
   WindPolicy config;
   std::string pilotBlockText;
   config.amr.weight=FS::AMRPolicies::Weight::Conservative;
@@ -1410,8 +1410,12 @@ WindPolicy ReadWindPolicy(const char* path) {
     wire[8]=static_cast<int>(config.magnetic.prescribedFaces);
     wire[9]=static_cast<int>(config.magnetic.reconstruction);
     wire[10]=static_cast<int>(config.study);
+    // The ghost-face mask travels with the other two magnetic settings.
+    // Without it only rank zero would hold the mask and the collective
+    // settings check of the bounded advance would stop the run.
+    wire[11]=static_cast<int>(config.magnetic.ghostFaces);
   }
-  MPI_Bcast(wire,11,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
+  MPI_Bcast(wire,12,MPI_INT,0,MPI_GLOBAL_COMMUNICATOR);
   Check(wire[0],wire[3] ? "ECSIM_NATIVE_AMR_INVALID_INPUT" : "ECSIM_BOUNDED_WIND_INVALID_INPUT");
   if(pilotConfig) {
     // Rank zero reads all includes exactly once. Broadcast canonical
@@ -1443,6 +1447,7 @@ WindPolicy ReadWindPolicy(const char* path) {
   config.magnetic.prescribedFaces=static_cast<unsigned>(wire[8]);
   config.magnetic.reconstruction=static_cast<FS::BoundedMagnetic::Reconstruction>(wire[9]);
   config.study=static_cast<PopulationStudy>(wire[10]);
+  config.magnetic.ghostFaces=static_cast<unsigned>(wire[11]);
   return config;
 }
 
@@ -1725,7 +1730,7 @@ int Run(int argc,char** argv,bool standalone=false) {
     using Source=FS::BoundedCompositeNodal::Current;
     FS::NativeAMR::Enable({electric,backgroundB,flow,
         policy.relative ? Source::Comoving : Source::Laboratory,body,policy.magnetic,
-        pilotConfig && pilotConfig->openFields},policy.shadow);
+        pilotConfig && pilotConfig->openFields,pilotConfig ? pilotConfig->openFaces : 63u},policy.shadow);
   } else if(!native) {
     // The lab source isolates the current law within the nodal advance
     // and allows comparisons with the native laboratory arm on equal
@@ -1733,7 +1738,7 @@ int Run(int argc,char** argv,bool standalone=false) {
     using Source=FS::BoundedCompositeNodal::Current;
     FS::BoundedCompositeNodal::Enable({
         electric,backgroundB,flow,nodalLab ? Source::Laboratory : Source::Comoving,body,policy.magnetic,
-        pilotConfig && pilotConfig->openFields});
+        pilotConfig && pilotConfig->openFields,pilotConfig ? pilotConfig->openFaces : 63u});
   }
   if(!PIC::ThisThread && !pilotConfig)
     std::printf("LUNAR_SETUP mesh=%d h=%.17g dt_norm=%.17g dt_s=%.17g c_si=%.17g n0=%.17g q=1 mass_e=.0625 bx=0 by=%.17g ez=%.17g ppc=%d ranks=%d body=%s method=%s\n",

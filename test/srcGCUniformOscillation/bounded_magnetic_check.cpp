@@ -39,6 +39,25 @@ void Inputs() {
             s.reconstruction==M::Reconstruction::Constrained,"invalid or partial setting accepted");
   Require(Parse("boundary = interior-average\nreconstruction = constrained",s) &&
           s.IsDefault(),"explicit defaults");
+
+  // Ghost faces: none, all or a face list, and never a prescribed face.
+  // Face bits: x-min 1, x-max 2, y-min 4, y-max 8, z-min 16, z-max 32.
+  M::Settings g;
+  Require(Parse("ghost = all",g) && g.ghostFaces==63 && !g.prescribedFaces && !g.IsDefault() &&
+          g.reconstruction==M::Reconstruction::Constrained,"ghost all");
+  Require(Parse("boundary = x-max\nghost = y-min z-max",g) && g.prescribedFaces==2 &&
+          g.ghostFaces==36,"ghost face mask");
+  Require(Parse("ghost = none\nreconstruction = level-local",g) && !g.ghostFaces &&
+          !g.prescribedFaces && g.reconstruction==M::Reconstruction::LevelLocal,"ghost none");
+  Require(Parse("boundary = interior-average\nghost = none",g) && g.IsDefault(),
+          "explicit ghost default");
+  Require(Parse("boundary = x-min z-max\nghost = x-max y-min y-max z-min",g) &&
+          g.prescribedFaces==33 && g.ghostFaces==30,"complementary masks");
+  for(auto bad:{"ghost = x-min x-min","ghost = all z-min","ghost = none x-min","ghost = left",
+                "ghost = x-min\nghost = y-min","boundary = x-max\nghost = x-max",
+                "boundary = prescribed\nghost = z-min","boundary = y-min\nghost = all"})
+    Require(!Parse(bad,g) && g.prescribedFaces==33 && g.ghostFaces==30,
+            "invalid ghost setting accepted or partly applied");
 }
 
 struct Box {
@@ -102,6 +121,43 @@ void CheckBox(const Box& box) {
   M::Plan legacy({},mesh,cells,box.extent);
   M::Plan local({1u|8u|16u,M::Reconstruction::LevelLocal},mesh,cells,box.extent);
   M::Plan all({M::AllFaces},mesh,cells,box.extent);
+  // Ghost faces. ghostAll: the six faces. mixed: x-max prescribed, y-min,
+  // z-min and z-max ghost, x-min and y-max left at the interior average,
+  // together with the level-local traces.
+  const unsigned pinMask=2u,ghostMask=4u|16u|32u;
+  M::Plan ghostAll({0u,M::Reconstruction::Constrained,M::AllFaces},mesh,cells,box.extent);
+  M::Plan mixed({pinMask,M::Reconstruction::LevelLocal,ghostMask},mesh,cells,box.extent);
+  // The cells that touch a wall are coarse (width 2) in every box of this
+  // test. lowerCorner -> index, for the dense ghost reference below.
+  std::map<P,std::size_t> coarseCell;
+  for(std::size_t l=0;l<cells.size();++l) if(cells[l].width==2) coarseCell.emplace(cells[l].lower,l);
+  // Dense reference of a wall sample, written without the production
+  // weights: visit the eight cell positions around the node. A position
+  // inside the box contributes its cell value. A position outside counts
+  // as a ghost cell with zero perturbation when every face it lies behind
+  // is a ghost face, and does not exist otherwise. The sample is the sum
+  // over the number of counted positions.
+  const auto dense=[&](const P& p,const N::Values& b,unsigned ghostFaces,int d) {
+    double sum=0.;
+    int count=0;
+    for(unsigned k=0;k<8;++k) {
+      P lower=p;
+      unsigned behind=0;
+      for(int a=0;a<3;++a) {
+        if((k>>a)&1u) lower[a]-=2;
+        if(lower[a]<0) behind|=1u<<(2*a);
+        if(lower[a]>box.extent-2) behind|=1u<<(2*a+1);
+      }
+      if(!behind) {
+        const auto cell=coarseCell.find(lower);
+        Require(cell!=coarseCell.end(),"wall node touches a cell that is not coarse");
+        sum+=b[3*cell->second+d];
+        ++count;
+      } else if(!(behind&~ghostFaces)) ++count;
+    }
+    Require(count>0,"wall node without cells");
+    return sum/count;
+  };
   // Reuse the plan across different fields, including returning to a
   // constant after a curved field, to catch stale virtual-centre values.
   for(int mode:{0,1,2,0}) {
@@ -118,7 +174,52 @@ void CheckBox(const Box& box) {
     const auto initial=b;
     const auto old=mesh.MagneticNodes(b),base=legacy.Prepare(mesh,b,guide);
     const auto masked=local.Prepare(mesh,b,guide),full=all.Prepare(mesh,b,guide);
+    const auto ghosted=ghostAll.Prepare(mesh,b,guide),blend=mixed.Prepare(mesh,b,guide);
     Require(initial==b,"gather wrote to Maxwell field");
+    std::size_t ghostNodes=0,blendPinned=0,blendGhost=0;
+    for(std::size_t n=0;n<mesh.nodes.size();++n) {
+      const P p=mesh.nodes[n];
+      unsigned faces=0;
+      for(int a=0;a<3;++a) {
+        if(p[a]==0) faces|=1u<<(2*a);
+        if(p[a]==box.extent) faces|=1u<<(2*a+1);
+      }
+      ghostNodes+=faces!=0;
+      blendPinned+=(faces&pinMask)!=0;
+      blendGhost+=!(faces&pinMask) && (faces&ghostMask);
+      // The factor of the production rule, written out from the faces.
+      double allFactor=1.,blendFactor=1.;
+      for(int a=0;a<3;++a) {
+        if(faces&(3u<<(2*a))) allFactor*=.5;
+        if(faces&ghostMask&(3u<<(2*a))) blendFactor*=.5;
+      }
+      for(int d=0;d<3;++d) {
+        const double average=old[3*n+d];
+        // Interior nodes keep the legacy sample bit for bit.
+        if(!faces) {
+          Require(ghosted[3*n+d]==base[3*n+d] && blend[3*n+d]==base[3*n+d],"ghost faces changed an interior node");
+          continue;
+        }
+        Require(ghosted[3*n+d]==average*allFactor+guide[d],"ghost factor on all faces");
+        Require(blend[3*n+d]==((faces&pinMask) ? guide[d] : average*blendFactor+guide[d]),
+                "ghost factor with prescribed and free faces");
+        // Against the dense reference, which knows nothing of the factors.
+        Require(ghosted[3*n+d]==dense(p,b,M::AllFaces,d)+guide[d],"ghost sample differs from the dense reference");
+        if(!(faces&pinMask))
+          Require(blend[3*n+d]==dense(p,b,ghostMask,d)+guide[d],"mixed ghost sample differs from the dense reference");
+        // No ghost faces: the dense reference is the interior average itself.
+        Require(base[3*n+d]==dense(p,b,0u,d)+guide[d],"dense reference does not reproduce the interior average");
+      }
+    }
+    Require(ghostAll.GhostCount()==ghostNodes && !ghostAll.PinnedCount() &&
+            mixed.PinnedCount()==blendPinned && mixed.GhostCount()==blendGhost,"ghost node count");
+    // The level traces do not depend on the wall samples.
+    for(std::size_t l=0;l<cells.size();++l) for(unsigned c=0;c<8;++c) {
+      const V* a=local.InterfaceField(l,c);
+      const V* m=mixed.InterfaceField(l,c);
+      Require(bool(a)==bool(m) && (!a || *a==*m) && !ghostAll.InterfaceField(l,c),
+              "ghost faces changed a level trace");
+    }
     std::size_t selected=0,walls=0;
     for(std::size_t n=0;n<mesh.nodes.size();++n) {
       const P p=mesh.nodes[n];
@@ -159,6 +260,8 @@ void CheckBox(const Box& box) {
   }
   std::cout<<"PASS leaves="<<cells.size()<<" selected="<<local.PinnedCount()
            <<" level_samples="<<local.InterfaceCount()<<"\n";
+  std::cout<<"PASS ghost faces: all="<<ghostAll.GhostCount()<<" mixed_ghost="<<mixed.GhostCount()
+           <<" mixed_prescribed="<<mixed.PinnedCount()<<"\n";
 }
 } // namespace
 
@@ -175,6 +278,14 @@ int main() {
       throw std::runtime_error("missing collar accepted");
     } catch(const N::UnsupportedNodalHierarchy& error) {
       Require(std::string(error.what())=="ECSIM_MAGNETIC_REQUIRES_COARSE_COLLAR","wrong refusal");
+    }
+    // A face cannot be both prescribed and ghost, and unknown bits are refused.
+    for(const auto& bad:{M::Settings{1u,M::Reconstruction::Constrained,1u},
+                         M::Settings{0u,M::Reconstruction::Constrained,64u},
+                         M::Settings{M::AllFaces,M::Reconstruction::Constrained,32u}}) {
+      bool refused=false;
+      try {M::Plan invalid(bad,mesh,cells,8);} catch(const std::invalid_argument&) {refused=true;}
+      Require(refused,"overlapping or unknown ghost faces accepted");
     }
     std::cout<<"PASS parser and geometry guards\n";
   } catch(const std::exception& e) {

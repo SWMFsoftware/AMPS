@@ -22,6 +22,13 @@ namespace PIC::FieldSolver::Electromagnetic::ECSIM::BoundedRadiation {
 // constant tangential traces are exact and the weights are positive.
 // An edge or corner receives each incident face's term, counting each
 // physical face once. The enclosed sphere has no outer-face terms.
+//
+// faces selects the outer faces that carry the impedance term (bit
+// 2*axis+high: x-min 1, x-max 2, y-min 4, y-max 8, z-min 16, z-max 32;
+// the layout of BoundedMagnetic::Settings::prescribedFaces). The default
+// is all six. A face that is not selected has zero face mass, zero
+// diagonal contribution and zero work: the caller fixes the electric
+// field of its nodes to the background instead (mixed closure).
 class Plan {
   using Values=CompositeNodal::Values;
   std::array<Values,6> faceMass;
@@ -29,7 +36,7 @@ class Plan {
 
 public:
   Plan(const CompositeNodal::Operator& mesh,const std::vector<CompositeNodal::Leaf>& leaves,
-       int wallTick,double tick):diagonal(mesh.volume.size()) {
+       int wallTick,double tick,unsigned faces=63u):diagonal(mesh.volume.size()) {
     for(auto& weights:faceMass) weights.resize(mesh.nodes.size());
     for(std::size_t l=0;l<leaves.size();++l) {
       const auto& leaf=leaves[l];
@@ -37,6 +44,7 @@ public:
       for(int axis=0;axis<3;++axis) for(unsigned high=0;high<2;++high) {
         const int plane=leaf.lower[axis]+high*leaf.width;
         if(plane!=(high ? wallTick : 0)) continue;
+        if(!((faces>>(2*axis+high))&1u)) continue;
         auto& weights=faceMass[2*axis+high];
         const auto& corners=mesh.CornerTrace(l);
         for(unsigned c=0;c<8;++c) if(((c>>axis)&1u)==high)

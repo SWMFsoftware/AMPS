@@ -1839,14 +1839,43 @@ The advance supports a fixed bounded cube tiled by cubic cells of one
 width or two with ratio 2:1. The comoving estimator on a mixed grid
 requires the central refined cube with faces at one-quarter and
 three-quarters of the box length. The laboratory current uses the
-actual leaf chart without the velocity scratch grids. Both paths pin
-all three electric components on each outer face to the prescribed
-constant vector $E_0$. This is a Dirichlet numerical comparison
-boundary. The initial physical E and B, including their history slots,
-must agree with the declared uniform backgrounds. The solver refuses
-topology, owner or timestep changes, moving material boundaries,
-native Gauss relocation and magnetic diffusion. The linked driver for
-periodic or three-level verification uses a separate entry point.
+actual leaf chart without the velocity scratch grids. By default both
+paths pin all three electric components on each outer face to the
+prescribed constant vector $E_0$. This is a Dirichlet numerical
+comparison boundary. The initial physical E and B, including their
+history slots, must agree with the declared uniform backgrounds. The
+solver refuses topology, owner or timestep changes, moving material
+boundaries, native Gauss relocation and magnetic diffusion. The linked
+driver for periodic or three-level verification uses a separate entry
+point.
+
+**Outer electric closures.** `Settings::openFields` and
+`Settings::openFaces` select the closure of the six outer faces. Write
+$e=E-E_0$ and $b=B-B_0$, and let $n$ be the outward normal.
+
+- *Fixed* (`openFields = false`, the default): $e=0$ on every wall node.
+  The wall rows are not part of the solve. Perturbations that reach the
+  wall are reflected.
+- *Characteristic* (`openFields = true`): the wall nodes stay unknowns
+  and the incoming perturbation characteristic $e_t+n\times b$ is zero.
+  The boundary term of the Ampère curl becomes the positive trace mass
+  $\Gamma$, and the midpoint matrix is
+  $D+s^2L^TV_BL+4\pi sK+s\Gamma$ with $s=\Delta t/2$. The closure
+  matches a normally incident vacuum wave.
+- *Per face* (`openFaces`, a mask with bit `2*axis+high`, default all
+  six): $\Gamma$ is assembled from the selected faces only. A node on a
+  face outside the set is fixed, also where it lies on a selected face
+  as well (edges and corners). At start-up the advance checks for each
+  face that the trace area equals the face area if the face is selected
+  and is zero otherwise, and prints
+  `ECSIM_BOUNDED_RADIATION_FACES_V1 open_mask= fixed_wall_nodes=` for a
+  subset. The route `field_partition = owned` keeps every wall row and
+  refuses a subset.
+
+The closure is independent of the wall sample of B that the particles
+see (next sections), but the two should be chosen together.
+[Derivation and work ledger](../../../srcMoonPlasma/BOUNDARIES.md#electromagnetic-closure) ·
+[how to choose the closure, the wall sample and the particle reservoirs](SETTINGS.md#boundary-conditions-of-a-bounded-wind-field-solver-and-particles)
 
 Either bounded advance can opt into one stationary absorbing sphere
 with `Settings::fieldThroughAbsorbingSphere`. This leaves
@@ -2017,6 +2046,34 @@ cell the change is weighted by the particle's corner shape. The operation
 adds no magnetic damping, changes no particle loss rule and imposes no
 condition on the sphere. A prescribed sample alone does not establish
 a transparent wave boundary.
+
+**Ghost-cell samples at the box boundary.** Behind each selected face
+one mirror layer of ghost cells is taken to hold the background, i.e.
+$b=0$. A wall master $i$ that lies on $m_i$ selected faces
+($m_i=1,2,3$ for a face, an edge and a corner) then averages over its
+interior donors and their ghost images, which are $2^{m_i}$ times as
+many cells of the same volumes:
+
+$$
+\bar b_i^{\rm ghost}=2^{-m_i}\,\bar b_i .
+$$
+
+No ghost value is stored and the Maxwell step is unchanged. A node on a
+prescribed face stays prescribed, and a face cannot be both prescribed
+and ghost. The sample is consistent with the field solve where the wall
+electric field is fixed: with $e=0$ on the wall nodes and on the
+exterior corners of a ghost cell, Faraday's law leaves the ghost cell at
+$b=0$. The discrete divergence of the cell field at a wall node, taken
+over the interior and ghost cells around it, then keeps its initial
+value of zero, so the field interpolated to the particles in the cells
+touching the wall is free of divergence. Neither the interior average
+nor the prescribed sample has this property. On a face with the
+characteristic closure the wall electric field changes and a background
+ghost layer is an imposed sample. When ghost faces are selected the
+advance prints `ECSIM_BOUNDED_MAGNETIC_GHOST_V1 ghost_mask= ghost_nodes=
+electric_wall=`, with `fixed`, `characteristic` or `mixed` for the
+electric closure. The route `field_partition = owned` forms its own
+nodal B without this scaling and refuses ghost faces.
 
 **Level-local magnetic samples at a fixed 2:1 interface.** Build a
 temporary coarse representation by keeping physical coarse values and
@@ -3807,6 +3864,24 @@ A space-separated list drawn from `x-min x-max y-min y-max z-min z-max`
 prescribes just those faces. One selected face suffices at an edge or
 corner. The background comes from the application in solver units.
 This key takes no field strength or units.
+
+#### `ghost`
+
+**Default `none`.** `all` or a space-separated list drawn from
+`x-min x-max y-min y-max z-min z-max` places one mirror layer of ghost
+cells at the application's background behind those faces. A wall node of
+such a face averages over its interior cells and their ghost images:
+the interior average of the perturbation times 1/2 for every selected
+face the node lies on. No ghost value is stored and the Maxwell step is
+unchanged. A face cannot be both prescribed and ghost. A node on a
+prescribed face stays prescribed. `field_partition = owned` refuses
+ghost faces. The ghost layer is a solution of Faraday's law only where
+the wall electric field is fixed; see the
+[equations](#magnetic-sampling-on-the-bounded-mesh), the
+[key table](SETTINGS.md#bounded-magnetic-sampling) and
+[which faces to select](SETTINGS.md#boundary-conditions-of-a-bounded-wind-field-solver-and-particles).
+Experimental (added 2026-12-27). This key takes no field strength or
+units.
 
 #### `reconstruction`
 

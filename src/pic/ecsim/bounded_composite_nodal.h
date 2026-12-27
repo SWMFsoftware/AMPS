@@ -14,9 +14,21 @@ enum class Reconstruction { Constrained, LevelLocal };
 struct Settings {
   unsigned prescribedFaces=0;
   Reconstruction reconstruction=Reconstruction::Constrained;
+  // Faces behind which one layer of ghost cells is taken to hold the
+  // uniform background, i.e. a zero magnetic perturbation (same bit
+  // layout as prescribedFaces). The ghost layer is the mirror image of
+  // the cell layer touching the face. A wall node of such a face then
+  // takes the volume average over its interior cells and their ghost
+  // images. The ghost cells are not stored: their perturbation is zero,
+  // so only the weight of the interior cells changes (1/2 on a face, 1/4
+  // on an edge of two ghost faces, 1/8 at a corner of three). A face
+  // cannot be both prescribed and ghost. Zero keeps the earlier samples.
+  // Declared last so that existing aggregate initializers keep their
+  // meaning.
+  unsigned ghostFaces=0;
 
   bool IsDefault() const {
-    return !prescribedFaces && reconstruction==Reconstruction::Constrained;
+    return !prescribedFaces && !ghostFaces && reconstruction==Reconstruction::Constrained;
   }
 };
 }
@@ -44,6 +56,14 @@ struct Settings {
   // closure keeps the wall rows and sets the incoming perturbation
   // characteristic to zero using the vacuum impedance.
   bool openFields=false;
+  // With openFields: the outer faces that use that closure (bit layout
+  // of BoundedMagnetic::Settings::prescribedFaces; default all six). The
+  // electric field of every node that lies on a face outside this set
+  // is fixed to the background, also where that node lies on a selected
+  // face as well (edges and corners). Ignored without openFields.
+  // Declared last so that existing aggregate initializers keep their
+  // meaning.
+  unsigned openFaces=63u;
 };
 
 struct StepReport {

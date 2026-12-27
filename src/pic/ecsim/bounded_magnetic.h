@@ -19,6 +19,28 @@ namespace N=CompositeNodal;
 // The linked advance already replicates the real leaf catalogue and b.
 // Build interpolation indices once from that catalogue. No MPI images,
 // ghost blocks, new field unknowns or writes to stored B are needed.
+//
+// Wall samples (physical box faces), per face:
+//   interior-average  the volume average of the interior cells at the node
+//                     (4 cells on a face of a uniform mesh, 2 on an edge,
+//                     1 at a corner). Default.
+//   prescribed        zero perturbation at the node (Settings::prescribedFaces).
+//   ghost             the volume average over the interior cells and one
+//                     mirror layer of ghost cells behind the face that
+//                     holds the uniform background, i.e. zero perturbation
+//                     (Settings::ghostFaces). This is the interior average
+//                     times the share of the node's cells that lie inside
+//                     the box: 1/2 per ghost face the node lies on. No ghost
+//                     value is stored. With the electric field fixed on the
+//                     wall (the pinned Maxwell closure) Faraday's law leaves
+//                     such ghost cells at the background, and the discrete
+//                     divergence of the cell field at the wall nodes,
+//                     counted with the ghost cells, stays at its initial
+//                     value of zero. With the characteristic closure the
+//                     wall electric field changes and a background ghost
+//                     layer is an imposed sample, not a solution.
+// A node on a prescribed face is prescribed whatever its other faces are.
+// All three samples are dimensionless weights on b; they carry no units.
 // All scratch is filled before a cell-parallel deposit and read-only
 // until every particle's old B has been cached for the mover.
 class Plan {
@@ -33,6 +55,10 @@ class Plan {
   };
   std::size_t physical=0;
   std::vector<std::size_t> pinned;
+  // Wall masters of ghost faces that are not prescribed, ascending, with
+  // the factor applied to their interior average: 0.5^(number of ghost
+  // faces the node lies on) = interior cells / (interior + ghost cells).
+  std::vector<std::pair<std::size_t,double>> ghost;
   // Indices [0,physical) select real leaf perturbations. Higher indices
   // refer to the topologically ordered virtual-centre rows below. A fine
   // ghost may depend on a restricted parent, never the other way round.
@@ -145,22 +171,31 @@ class Plan {
 public:
   Plan(const Settings& settings,const N::Operator& mesh,const std::vector<N::Leaf>& leaves,
        int extent):physical(leaves.size()) {
-    if((settings.prescribedFaces&~AllFaces) ||
+    if((settings.prescribedFaces&~AllFaces) || (settings.ghostFaces&~AllFaces) ||
+       (settings.prescribedFaces&settings.ghostFaces) ||
        (settings.reconstruction!=Reconstruction::Constrained &&
         settings.reconstruction!=Reconstruction::LevelLocal))
       throw std::invalid_argument("ECSIM_INVALID_BOUNDED_MAGNETIC_SETTINGS");
-    if(settings.prescribedFaces) for(std::size_t i=0;i<mesh.nodes.size();++i) {
+    if(settings.prescribedFaces || settings.ghostFaces) for(std::size_t i=0;i<mesh.nodes.size();++i) {
       unsigned faces=0;
       for(int d=0;d<3;++d) {
         if(mesh.nodes[i][d]==0) faces|=1u<<(2*d);
         if(mesh.nodes[i][d]==extent) faces|=1u<<(2*d+1);
       }
       if(faces&settings.prescribedFaces) pinned.push_back(i);
+      else if(faces&settings.ghostFaces) {
+        // A node lies on at most one of the two faces of an axis. Each
+        // ghost face it lies on doubles the number of cells in its average.
+        double factor=1.;
+        for(int d=0;d<3;++d) if(faces&settings.ghostFaces&(3u<<(2*d))) factor*=.5;
+        ghost.emplace_back(i,factor);
+      }
     }
     if(settings.reconstruction==Reconstruction::LevelLocal) BuildInterface(leaves,extent);
   }
 
   std::size_t PinnedCount() const {return pinned.size();}
+  std::size_t GhostCount() const {return ghost.size();}
   std::size_t InterfaceCount() const {return total.size();}
 
   N::Values Prepare(const N::Operator& mesh,const N::Values& b,const Vec& background) {
@@ -178,6 +213,10 @@ public:
     // for a reference particle at U_0. It is not a condition on the
     // Faraday update of the adjacent cell, nor a conducting body model.
     for(auto i:pinned) std::fill_n(nodal.data()+3*i,3,0.);
+    // Ghost faces: the interior average becomes the average over the
+    // interior cells and their zero-perturbation ghost images. An empty
+    // list (the default) leaves every value and its rounding unchanged.
+    for(const auto& [i,factor]:ghost) for(int d=0;d<3;++d) nodal[3*i+d]*=factor;
     for(std::size_t i=0;i<nodal.size();++i) nodal[i]+=background[i%3];
 
     const auto value=[&](std::size_t id,int d) {
@@ -292,5 +331,9 @@ public:
   const Vec& Total(std::size_t index) const {return total[index];}
   // The pinned masters, ascending (Prepare zeroes their perturbation).
   const std::vector<std::size_t>& Pinned() const {return pinned;}
+  // The ghost-face masters, ascending, with their factors (Prepare scales
+  // their perturbation). The owned field layout does not apply them; the
+  // bounded advance refuses ghost faces on that route.
+  const std::vector<std::pair<std::size_t,double>>& Ghost() const {return ghost;}
 };
 }

@@ -59,8 +59,13 @@ production particle exchange and analytic surface callback.
 
 Use `field_boundary = characteristic` for steady incident fields with
 outgoing perturbations and `reservoir_faces` to select the active particle
-reservoirs. The shipped smoke uses pinned fields and the x-max reservoir.
-[Boundary equations and configuration](BOUNDARIES.md)
+reservoirs. `characteristic_faces` restricts the characteristic closure
+to a list of faces and fixes the electric field on the others. The
+`bounded_magnetic: ecsim` block selects the magnetic field the particles
+see at the box wall (`boundary`, `ghost`). The shipped smoke uses pinned
+fields and the x-max reservoir.
+[Boundary equations and configuration](BOUNDARIES.md) ·
+[which combination to use](BOUNDARIES.md#choosing-the-set-up)
 
 Run the sampling arithmetic checks from the repository root. The checks
 use two marker weights, a large common drift, known surface and histogram

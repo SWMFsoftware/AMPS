@@ -36,6 +36,10 @@ struct Parameters {
   bool body=true;
   unsigned reservoirFaces=1u<<1;
   bool openFields=false;
+  // Faces that use the characteristic closure when field_boundary =
+  // characteristic (bit 2*axis+high as reservoirFaces; default all six).
+  // The electric field is fixed to the background on the other faces.
+  unsigned openFaces=63u;
   int sampleEvery=10;
   // Independent development tape in physical push time. The initial state
   // is the completed state at populationObserverStart. The default starts
@@ -147,9 +151,14 @@ inline AMPS::Input::Status ParseParameters(const AMPS::Input::Block& block,Param
     else if(a.key=="field_boundary") {
       valid=a.value=="pinned" || a.value=="characteristic";
       p.openFields=a.value=="characteristic";
+    } else if(a.key=="characteristic_faces") {
+      // all, or a list of faces. An empty set is field_boundary = pinned.
+      valid=ReadReservoirFaces(a.value,p.openFaces) && p.openFaces!=0;
     } else return In::ErrorAt(a.where,"unknown lunar wind parameter",a.text);
     if(!valid) return In::ErrorAt(a.where,"invalid lunar wind parameter value",a.text);
   }
+  if(!p.openFields && p.openFaces!=63u)
+    return In::ErrorAt(block.begin,"characteristic_faces requires field_boundary = characteristic");
   // The shared implementation uses signed int indices for vectors
   // with three components per cell. A 512^3 base leaves room for
   // a central patch under that bound and the next power does not.
