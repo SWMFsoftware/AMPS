@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare paired, body-free C16 Phase 5 snapshot histories."""
+"""Compare paired C16 body-free or absorbing-sphere snapshot histories."""
 
 import argparse
 import csv
@@ -29,9 +29,14 @@ class Cell(NamedTuple):
     magnetic: tuple
     electric: tuple
     current: tuple
+    # Stored densities are in C/m^3 over the entire Cartesian cell.
+    # The plasma diagnostic excludes solid-centred samples from regional
+    # statistics. Its global conservation audit still needs every cell.
+    retained_charge_C: float = None
+    mobile_charge_C: float = None
 
 
-def case(directory, baseline):
+def case(directory, baseline, sphere=False):
     receipt = directory / "exit.json"
     if not receipt.is_file():
         raise p4.Unavailable(f"{directory}: run completion receipt unavailable")
@@ -50,14 +55,22 @@ def case(directory, baseline):
                             ("box_width_km", "refined_width_km", "radius_km")]
     dt = p4.finite(wind["step_s"])
     mode = deck["population_experiment: ecsim"]["mode"]
+    body, geometry = ("on", "sphere") if sphere else ("off", "wind")
+    if sphere:
+        material = deck['material: sphere']
+        p4.require(mode.startswith('sphere-') and material['particle_boundary'] == 'absorb'
+                   and material['particle_geometry'] == 'trajectory'
+                   and p4.finite(material['relative_permittivity']) == 1.,
+                   'expected trajectory absorption on the insulating sphere')
+        mode = mode[len('sphere-'):]
     amr = deck["amr: ecsim"]
     allowed_modes = {"baseline"} if baseline else {"continuous", "impulse"}
     p4.require(mode in allowed_modes and amr["particle_population"] == ("none" if baseline else "adaptive"),
                f"{directory}: unexpected phase 5 arm")
     p4.require(baseline or amr.get("population_scope") in {"downstream-coarse", "downstream-lateral-coarse"},
                f"{directory}: unsupported intervention scope")
-    p4.require(wind["body"] == "off" and (base, width, patch, radius) ==
-               (16, 13584000., 6792000., 1737400.), f"{directory}: expected body-free fixed central C16")
+    p4.require(wind["body"] == body and (base, width, patch, radius) ==
+               (16, 13584000., 6792000., 1737400.), f"{directory}: expected {geometry} fixed central C16")
     p4.require(steps in STEPS and cadence == (1 if steps == 2 else 10) and dt == .1,
                f"{directory}: unsupported sample clock")
     solver = p4.METHODS[method]
@@ -67,7 +80,7 @@ def case(directory, baseline):
     temps = dict(zip(p4.SPECIES, (p4.nonnegative(wind["electron_temperature_k"]),
                                   p4.nonnegative(wind["ion_temperature_k"]))))
     thermal = "warm" if any(temps.values()) else "cold"
-    for name, value in dict(solver=solver, seed=seed, steps=steps, thermal=thermal, geometry="wind").items():
+    for name, value in dict(solver=solver, seed=seed, steps=steps, thermal=thermal, geometry=geometry).items():
         p4.require(manifest[name] == value, f"{directory}: manifest disagrees on {name}")
     p4.require(not manifest.get("observation_inputs"), f"{directory}: unexpected observation dependencies")
     for name, digits in (("source_revision", 40), ("executable_sha256", 64)):
@@ -81,7 +94,7 @@ def case(directory, baseline):
                             patch_width_m=patch, radius_m=radius, fine_width_m=width / (2 * base)).items():
         p4.require(p4.close(p4.finite(inputs[name]), value), f"{directory}: executed {name} mismatch")
     p4.require(setup["frame"] == "moon-centred" and stats["method"] == method and
-               p4.integer(stats["ranks"]) == ranks and inputs["body"] == "off",
+               p4.integer(stats["ranks"]) == ranks and inputs["body"] == body,
                f"{directory}: unexpected executed solver, geometry, or frame")
     species = list(map(p4.receipt_map, p4.get_lines(log, "LUNAR_PILOT_SCALE")))
     p4.require(len(species) == 2 and {row["species"] for row in species} == set(p4.SPECIES),
@@ -99,7 +112,7 @@ def case(directory, baseline):
                    for name, v in vectors.items()), f"{directory}: executed background mismatch")
     config = dict(base_cells=base, box_width_m=width, patch_width_m=patch, fine_width_m=width / (2 * base),
                   radius_m=radius, step_s=dt, steps=steps, sample_every=cadence, ranks=ranks, seed=seed,
-                  geometry="wind", solver=solver, frame=setup["frame"], density_m3=density,
+                  geometry=geometry, solver=solver, frame=setup["frame"], density_m3=density,
                   imf_nT=vectors["imf_nt"], wind_km_s=vectors["wind_km_s"], c_sim_m_s=light,
                   inlet_temperature_K=temps, mass_kg=masses, thermal=thermal,
                   markers_per_fine_cell=p4.integer(wind["markers_per_fine_cell"]))
@@ -187,10 +200,16 @@ def snapshot(directory, step, config, grid):
             magnetic = tuple(map(p4.finite, raw[4:7]))
             electric = tuple(map(p4.finite, raw[7:10]))
             current = tuple(map(p4.finite, raw[12:15]))
-            p4.require(math.isnan(float(raw[11])), f"{path}: unexpected body charge store")
+            retained = None
+            if config["geometry"] == "sphere":
+                retained = p4.finite(raw[11]) * volume
+            else:
+                p4.require(math.isnan(float(raw[11])), f"{path}: unexpected body charge store")
+            mobile = p4.finite(raw[10]) * volume
             species = [particle_moments(raw[i:i + 8], volume, magnetic, label) for i in (16, 24)]
             cells[key] = Cell(volume, math.dist(tuple(x * 1.e9 for x in magnetic), b0)**2,
-                              (math.dist(electric, e0) * 1.e3)**2, *species, magnetic, electric, current)
+                              (math.dist(electric, e0) * 1.e3)**2, *species, magnetic, electric, current,
+                              retained, mobile)
     p4.require(len(cells) == len(grid), f"{directory}: incomplete leaf tiling at step {step}")
     return cells, owners
 
@@ -246,13 +265,47 @@ def energy_comparison(left, right, initial):
     return dict(baseline=baseline, active=active, active_minus_baseline=delta)
 
 
-def primary_window(history, steps):
+def impacts(directory, config):
+    """Measure physical uptake rather than the number of macro-particles.
+
+    Merging makes weights unequal. Subtract cumulative *represented*
+    particles in solver units before applying the physical weight unit.
+    A sample at push n measures (n-cadence,n], divided by elapsed SI
+    seconds. In particular the 410..600 window covers exactly (40,60].
+    There is no collection-rate estimate at launch. Keep raw impact counts
+    to expose the difference between marker and represented flux.
+    """
+    from phase6_surface import impact_ledger, number
+    lines = (directory/"stdout.log").read_text(errors="replace").splitlines()
+    history = impact_ledger(lines, config["steps"])
+    unit = number(p4.single_receipt(lines, "LUNAR_PILOT_SETUP")["marker_weight_unit"])
+    p4.require(unit > 0, "invalid physical marker weight")
+    cadence = config["sample_every"]
+    duration = cadence * config["step_s"]
+    result = {}
+    for step in sample_steps(config):
+        now = history[step]
+        rates = {key: None for key in p4.PRIMARY[4:]}
+        if step:
+            previous = history[step-cadence]
+            for species in p4.SPECIES:
+                physical = (now.number_norm[species] - previous.number_norm[species])*unit
+                rates[species + "_collection_rate_s"] = p4.nonnegative(float(physical)/duration)
+        result[step] = dict(cumulative_hits=now.counts, represented_particles={
+            sp: float(now.number_norm[sp]*unit) for sp in p4.SPECIES}, rates=rates)
+    return result
+
+
+def primary_window(history, steps, keys=PRIMARY):
     samples = [row for row in history if row["step"] in steps]
     metrics = {}
-    for name in PRIMARY:
-        left, right = ([row["primary"][arm][name] for row in samples] for arm in ("baseline", "active"))
+    for name in keys:
+        # Do not impute zero when a wake sample is empty. The only
+        # structural omission is the rate at t=0, before the first push.
+        selected = [r for r in samples if r["step"] or name not in p4.PRIMARY[4:]]
+        left, right = ([row["primary"][arm][name] for row in selected] for arm in ("baseline", "active"))
         paired = [b - a for a, b in zip(left, right) if a is not None and b is not None]
-        complete = bool(samples) and len(paired) == len(samples)
+        complete = bool(selected) and len(paired) == len(selected)
         if complete:
             size = len(paired)
             metrics[name] = dict(status="PASS", baseline=math.fsum(left) / size, active=math.fsum(right) / size,
@@ -278,7 +331,7 @@ def phase4_margins(statistics, config, late):
             p4.close(config["mass_kg"]["proton"] / config["mass_kg"]["electron"], 16.) and
             config["markers_per_fine_cell"] == 8 and all(t == 60000. for t in config["inlet_temperature_K"].values())):
         return dict(status="SKIPPED", reason="incompatible Phase 4 physical parameters")
-    arm = archived["arms"][f'{config["solver"]}-wind']
+    arm = archived["arms"][f'{config["solver"]}-{config.get("geometry", "wind")}']
     if arm["status"] != "PASS":
         return dict(status="SKIPPED", reason="corresponding Phase 4 arm is unavailable")
     values = {}
@@ -294,9 +347,9 @@ def phase4_margins(statistics, config, late):
                 interpretation="descriptive one-pair differences", metrics=values)
 
 
-def compare(baseline, active, statistics=None):
-    first, manifest_a, deck_a, _ = case(baseline, True)
-    second, manifest_b, deck_b, intervention = case(active, False)
+def compare(baseline, active, statistics=None, sphere=False):
+    first, manifest_a, deck_a, _ = case(baseline, True, sphere)
+    second, manifest_b, deck_b, intervention = case(active, False, sphere)
     p4.require(first == second and deck_a == deck_b, "paired physical inputs, seed or MPI layout differ")
     p4.require(all(manifest_a[k] == manifest_b[k] for k in ("source_revision", "executable_sha256")),
                "paired executable identities differ")
@@ -306,9 +359,16 @@ def compare(baseline, active, statistics=None):
     energy_a, energy_b = (histories(d, first) for d in (baseline, active))
     p4.require(energy_a[0] == energy_b[0], "paired launch energies differ")
     launch_energy = math.fsum(energy_a[0].values())
+    keys_to_score = p4.PRIMARY if sphere else PRIMARY
+    collections = ({arm: impacts(directory, first) for arm, directory in
+                    (("baseline", baseline), ("active", active))} if sphere else {})
     grid = p4.mesh(first)
     region_keys = {name: [] for name in (*p4.REGIONS, "whole_box")}
     for key, (centre, width) in grid.items():
+        # Match the fixed Phase 4 exterior diagnostic. The independent
+        # charge ledger and total energy still integrate the entire grid.
+        if sphere and math.hypot(*centre) <= first["radius_m"]:
+            continue
         for name in (*p4.masks(centre, width, first), "whole_box"):
             region_keys[name].append(key)
     history = []
@@ -320,19 +380,23 @@ def compare(baseline, active, statistics=None):
         p4.require(owner_a == owner_b == owners, f"ownership mismatch across the pair at step {step}")
         regions = {key: regional_comparison(before, after, keys, first) for key, keys in region_keys.items()}
         metrics = {arm: primary(regions, arm) for arm in ("baseline", "active")}
+        for arm, record in collections.items():
+            metrics[arm].update(record[step]["rates"])
         delta = {}
-        for name in PRIMARY:
+        for name in keys_to_score:
             a, b = metrics["baseline"][name], metrics["active"][name]
             delta[name] = b - a if a is not None and b is not None else None
         metrics["active_minus_baseline"] = delta
         history.append(dict(step=step, time_s=step * first["step_s"], regions=regions, primary=metrics,
                             energy=energy_comparison(energy_a[step], energy_b[step], launch_energy)))
-    late = primary_window(history, p4.WINDOW if first["steps"] >= 600 else ())
+        if sphere:
+            history[-1]["impacts"] = {arm: rec[step] for arm, rec in collections.items()}
+    late = primary_window(history, p4.WINDOW if first["steps"] >= 600 else (), keys_to_score)
     return dict(schema_version=1, status="PASS", baseline=str(baseline.resolve()), active=str(active.resolve()),
                 config=first, intervention=intervention, executable_sha256=manifest_a["executable_sha256"],
                 source_revision=manifest_a["source_revision"], history=history,
                 input_sha256=dict(baseline=manifest_a["input_sha256"], active=manifest_b["input_sha256"]),
-                startup=primary_window(history, range(0, 401)), window_41_60_s=late,
+                startup=primary_window(history, range(0, 401), keys_to_score), window_41_60_s=late,
                 phase4_margins=phase4_margins(statistics, first, late))
 
 
@@ -341,9 +405,10 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("active", type=Path)
     parser.add_argument("--statistics", type=Path)
+    parser.add_argument("--sphere", action="store_true")
     args = parser.parse_args()
     try:
-        result = compare(args.baseline, args.active, args.statistics)
+        result = compare(args.baseline, args.active, args.statistics, args.sphere)
         serialized = json.dumps(result, indent=2, allow_nan=False)
     except p4.Unavailable as error:
         result = dict(schema_version=1, status="SKIPPED", reason=str(error))

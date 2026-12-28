@@ -76,7 +76,7 @@ def table(path, required, exact=False):
             yield row
 
 
-def settings(path):
+def settings(path, sphere=False):
     blocks = {}
     block = None
     for line in path.read_text().splitlines():
@@ -92,15 +92,23 @@ def settings(path):
             require(key not in blocks[block], f"duplicate input {block}.{key}")
             blocks[block][key] = value
     wind = blocks["lunar_wind"]
-    require(wind["body"] == "off" and count(wind["base_cells"], "base_cells") == 16
+    require(wind["body"] == ("on" if sphere else "off") and count(wind["base_cells"], "base_cells") == 16
             and finite(wind["refined_width_km"], "refined_width_km") > 0,
-            "expected body-free fixed mixed C16 wind")
+            "incorrect body setting or C16 refinement")
     steps = count(wind["steps"], "steps")
     require(steps > 0, "input declares no pushes")
     solver = METHODS[blocks["ecsim_method"]["method"]]
     thermal = [finite(wind[f"{species}_temperature_k"], species) for species in ("electron", "ion")]
     require(min(thermal) >= 0, "negative input temperature")
     mode = blocks["population_experiment"]["mode"]
+    if sphere:
+        # Strip the prefix only after verifying that both the caller and
+        # the run explicitly opted into the absorbing-body experiment.
+        material = blocks["material"]
+        require(mode.startswith("sphere-") and material["particle_geometry"] == "trajectory" and
+                material["particle_boundary"] == "absorb" and float(material["relative_permittivity"]) == 1.
+                and float(wind["radius_km"]) == 1737.4, "expected the absorbing sphere card")
+        mode = mode[len("sphere-"):]
     require(mode in {"baseline", "continuous", "impulse"}, f"unexpected experiment mode {mode}")
     amr = blocks["amr"]
     require(amr["particle_population"] == ("none" if mode == "baseline" else "adaptive"),
@@ -246,8 +254,8 @@ def preparations(directory, solver, ranks, pushes, states):
     return count_expected, peak
 
 
-def score(directory):
-    steps, solver, thermal, mode, scope = settings(directory / "run.in")
+def score(directory, sphere=False):
+    steps, solver, thermal, mode, scope = settings(directory / "run.in", sphere=sphere)
     exit_receipt = json.loads((directory / "exit.json").read_text())
     output = directory / "stdout.log"
     if exit_receipt["returncode"]:
@@ -274,9 +282,11 @@ def score(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    directory = parser.parse_args().directory
+    parser.add_argument("--sphere", action="store_true")
+    args = parser.parse_args()
+    directory = args.directory
     try:
-        result = score(directory)
+        result = score(directory, sphere=args.sphere)
     except ArithmeticError as error:
         result = dict(status="FAIL", path=str(directory), reason=str(error))
     except (OSError, ValueError, KeyError, IndexError, TypeError, csv.Error) as error:

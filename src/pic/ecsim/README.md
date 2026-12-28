@@ -3962,7 +3962,7 @@ The payload contains one nominal weight per species for each requested block. Pa
 
 - `none` keeps the existing marker population through transport. The inlet and physical losses still add and remove markers in their normal stages. This is the only value qualified for bounded wind.
 - `interface-presplit` is accepted by the shared AMR parser. In drivers that support it, after particle exchange and before the next deposit, AMPS splits eligible markers in nearby coarse cells. The daughter weights sum to the parent weight. This increases the sample count without increasing represented charge or mass. The children inherit the parent's velocity. This mode requires conservative transport and the qualified fixed two-level population fixture. Bounded wind and the linked field crossing reject it at startup.
-- `adaptive` is reserved for development. The [particle population library](../particle_population/README.md) provides the AMPS and phase-space kernels, target maps, keyed random draws and isolated MPI owner transactions. See its [complete key list](../particle_population/README.md#input-reference) for required and inactive keys. The normal application rejects adaptive selection. Only the explicit [body-free numerical experiment](SETTINGS.md#7-body-free-wind-experiment) can authorize the tested downstream ion method. A successful isolated test gives no authorization to resample ions or electrons near a charged surface.
+- `adaptive` is reserved for development. The [particle population library](../particle_population/README.md) provides the AMPS and phase-space kernels, target maps, keyed random draws and isolated MPI owner transactions. See its [complete key list](../particle_population/README.md#input-reference) for required and inactive keys. The normal application rejects adaptive selection. The explicit [body-free](SETTINGS.md#7-body-free-wind-experiment) and [absorbing-sphere](SETTINGS.md#8-absorbing-sphere-experiment) experiments authorize the tested downstream ion method on one fixed geometry. A successful isolated test gives no authorization to resample ions or electrons near a charged surface.
 
 In the isolated fixture the [charge-constrained policies](../particle_population/README.md#charge-constrained-merging)
 eliminate one of sixteen markers at a time. They preserve each species'
@@ -3972,6 +3972,16 @@ protects the diagonal entries of the Cartesian pressure tensor. Neither
 method fixes the spatial distribution of particle current or the full
 implicit response matrix. Check those separately before interpreting the
 effect of population changes on either AMR field solver.
+
+For a cold drifting population the diagonal method first compares
+weighted thermal energy to the raw kinetic energy of the candidate group
+in the solver frame. At or below one binary64 relative spacing
+($2^{-52}$) of the latter it skips the group. This prevents nearly
+identical velocities from producing apparently independent rows just
+because those rows were rescaled to unit norm. The [energy calculation](../particle_population/README.md#resolving-peculiar-energy-in-a-drifting-ion-group)
+uses velocity differences in extended precision. The rejection affects
+the proposed particle edit only. The mover, physical impacts, current
+deposit and field equations continue on their normal schedules.
 
 The presplit admission check measures **rank-local** free slots before summing any counts across ranks. The most demanding owner sets the limit. With OpenMP, the serial allocator after the worker join can use another worker's free list. A failure on one rank stops the presplit before any rank changes a list.
 
@@ -4121,4 +4131,59 @@ For a deleted marker take $w'_p=0$. The selected coarse cells have no hanging co
 
 The cache used for push $k+1$ must therefore be prepared from committed generation $k$. Constrained native prepares the new deposit and assembled rows immediately, even after the last push. Composite nodal rebuilds the factored action at the next solve. [The independent response calculation](../particle_population/population_response_driver.h) compares the actual gather, relative-current affine source, drift moments and three operator probes against a second pass over the committed lists. Native also checks the assembled sparse action. Both paths check the generation on consumption. The solve history and inlet clocks remain unchanged.
 
-Use the [runtime instructions](SETTINGS.md#7-body-free-wind-experiment) and [paired verification procedure](../../../test/particle_population/phase5.md). These checks apply to the fixed, body-free numerical deck only. Keep the absorber, observational comparisons and any performance or memory decision separate.
+Use the [runtime instructions](SETTINGS.md#7-body-free-wind-experiment) and [paired verification procedure](../../../test/particle_population/phase5.md). The [absorbing-sphere experiment](../../../test/particle_population/phase6.md) adds trajectory hits and a local retained-charge ledger to this comparison.
+
+### Population control around the insulating sphere
+
+On the fixed two-level lunar test, the spherical boundary removes a marker
+at its first trajectory intersection. Its charge is booked to the centre
+store before arrival protection and ion population control. A merge is
+a change in sampling. It transfers no represented charge to the sphere.
+If a new inlet marker takes the slot of a deleted particle, that slot
+is ineligible until the next push.
+
+The [sphere mask](../particle_population/population_wind_audit.h) protects
+all fine cells, including empty cells. At setup it maps every fine corner
+through the constrained nodal traces. For each allowed coarse leaf, all
+eight corners must be regular, no corner may use a protected master, and
+enlarging the leaf by two coarse spacings on each side must still leave
+it clear of the sphere. Refuse the experiment if these tests would change
+the prescribed masks. Later, the [owner check](../particle_population/population_owner.cpp)
+requires a single registered absorber, its initialized store and the
+geometry-bound planner. The rule protects the direct deposition stencil.
+Field evolution and subsequent particle motion can still carry differences
+into the wake or to the surface.
+
+For species $s$ let $I_s,O_s,H_s$ count entries, outer exits and hits in
+one push. Let $M_s$ count net removals through merging and write $W(A)$
+for the sum of physical weights of the events in set $A$. The live marker
+count $N_s$, represented population $P_s$ and stored body charge obey
+
+$$
+\begin{aligned}
+\Delta N_s &= I_s-O_s-H_s-M_s, \\
+\Delta P_s &= W(I_s)-W(O_s)-W(H_s), \\
+\Delta Q_{\rm body} &= e\,[W(H_{\rm p})-W(H_{\rm e})].
+\end{aligned}
+$$
+
+Independently integrate the signed stored density over Cartesian leaf
+volumes and the two unsigned fluences over spherical area. Sampled
+plasma regions use exterior cell centres. The global charge balance
+includes the entire contact stencil, even in cells with centres inside
+the body. The sum of mobile and stored charge can change only by net
+charge flux across the six faces. Check each species before forming the
+signed sum because opposite errors can cancel.
+
+For the direct charge check accumulate each edited corner contribution
+at its actual master. For leaf $K$ take the maximum absolute prefix over
+all incident masters and over the time window. Require this value to be
+at most 10% of the corresponding unedited laboratory-current continuity
+defect. Exact zero in the solid is included. A zero direct edit follows
+from disjoint master support, never from a density threshold. The
+[matched checks](../../../test/particle_population/phase6_charge.py)
+include unedited cells sharing a master with a possible edit. Use
+separate unedited trajectories for cold and warm plasmas, and a fresh
+start at physical push 401 for the late window. This diagnostic tests
+the resampling operation. It does not enforce Gauss's law or couple
+the retained charge back into the electric field.

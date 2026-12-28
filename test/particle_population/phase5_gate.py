@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Join the C16 body-free Phase 5 controls and score a complete stage.
+"""Join the C16 body-free or absorbing-sphere controls and score a complete stage.
 
 Numerical safety, exposure to an edit and the population-reduction decision
 are different results. Neither a rejected merge nor a fast run establishes
@@ -39,13 +39,13 @@ def traces(directory):
     return draws, solves
 
 
-def identity(directory, solver, thermal, seed, arm, steps):
+def identity(directory, solver, thermal, seed, arm, steps, sphere=False):
     """Pin the physical card and all receipt bytes before interpreting them."""
     manifest = json.loads((directory/'run_manifest.json').read_text())
     for key, value in dict(solver=solver, thermal=thermal, seed=seed, arm=arm, steps=steps,
-                           geometry='wind', threads=1).items():
+                           geometry='sphere' if sphere else 'wind', threads=1).items():
         require(manifest[key] == value, f'{directory} changed {key}')
-    require((directory/'run.in').read_text() == case(solver, arm, thermal, seed, steps)
+    require((directory/'run.in').read_text() == case(solver, arm, thermal, seed, steps, sphere=sphere)
             and digest(directory/'run.in') == manifest['input_sha256'], 'case input mismatch')
     hashes = {}
     for line in (directory/'SHA256SUMS').read_text().splitlines():
@@ -63,14 +63,21 @@ def identity(directory, solver, thermal, seed, arm, steps):
         parts = line.split()
         require(len(parts) == 6 and parts[1] == ('inlet' if step else 'launch')
                 and int(parts[2]) == step and int(parts[3]) >= 0, 'incorrect random draw sequence')
-    return manifest, hashes, draws, solves
+    events = contacts(directory)
+    require(len(events) == (steps+1 if sphere else 0), 'invalid impact count clock')
+    return manifest, hashes, draws, solves, events
 
 
-def anchor(root, solver, seed, first, off):
-    """Independent laboratory-current reference, from *one* real OFF push.
+def contacts(directory):
+    return [line for line in (directory/'stdout.log').read_text(errors='replace').splitlines()
+            if line.startswith('WIND_SPHERE_STEP ')]
+
+
+def anchor(root, solver, seed, first, off, sphere_arm=None):
+    """Independent laboratory-current reference, from a matched real OFF prefix.
 
     D(K) is a maximum over master nodes and over prefixes of the window.
-    Its first prefix, recomputed on the unedited orbit, gives a lower bound
+    A prefix beginning at the first push, recomputed on the unedited orbit, gives a lower bound
     for each leaf throughout that window. The minimum over *all* leaves is
     conservative even if the worst controller edit is on a different leaf.
     Neither the active solver's continuity error nor the controller's own
@@ -78,11 +85,23 @@ def anchor(root, solver, seed, first, off):
     """
     home = root/f'{solver}-{seed}'
     draws, solves = traces(home/'observer')
-    require(len(solves) == first and len(draws) == first+1, f'incomplete OFF anchor {home}')
-    gate(draws == off[2][:first+1] and solves == off[3][:first], 'anchor history differs from OFF')
+    # For initially cold plasma a longer prefix may be needed before
+    # the absolute signed defect is resolved. The replay gives max over
+    # prefixes, so extending a matching prefix is still a lower bound
+    # on that maximum. Never read beyond the end of the scored window,
+    # or substitute warm trajectories for cold ones. The late observer
+    # only stores its last push, so its physical end must be exactly 401.
+    end = len(solves)
+    require(first <= end <= len(off[3]) and len(draws) == end + 1 and
+            (end == first or (first == 1 and off[0]['thermal'] == 'cold' and end in (2,8,50))),
+            f'incomplete OFF anchor {home}')
+    gate(draws == off[2][:end+1] and solves == off[3][:end], 'anchor history differs from OFF')
+    if sphere_arm:
+        gate(contacts(home/'observer') == off[4][:end+1], 'contact prefix differs from OFF')
     config, = rows(home/'observer/population_config_v1-r0.tsv')
     require(int(config['seed']) == seed and int(config['base_cells']) == 16
-            and int(config['body']) == 0 and int(config['ranks']) == off[0]['ranks']
+            and int(config['steps']) == end-first+1 and int(config['run_steps']) == end
+            and int(config['body']) == int(sphere_arm is not None) and int(config['ranks']) == off[0]['ranks']
             and response.METHODS[config['method']] == solver, 'charge anchor configuration mismatch')
     if first > 1:
         # The tape calls its two snapshots 0 and 1. The physical labels
@@ -104,9 +123,20 @@ def anchor(root, solver, seed, first, off):
         require(leaf not in lower[channel] and math.isfinite(d) and d >= 0, 'invalid leaf interval')
         lower[channel][leaf] = d
     require(all(set(m) == set(range(7680)) for m in lower.values()), 'incomplete OFF denominator')
+    # A hard sphere can empty the central cells completely. Do not floor
+    # their zero denominators. Prove exact zero edit there by constructing
+    # the support of *all* editable cells on the OFF master trace, including
+    # any nonedited neighbor sharing even one master. The bound is applied
+    # on the full domain as before on the body-free path.
+    support = set(range(7680))
+    if sphere_arm:
+        from phase6_charge import affected_leaves
+        support = affected_leaves(home/'observer', off[0]['ranks'], sphere_arm)
     # Keep a guard well above binary64 conversion and product rounding, and
     # below the stored interval precision relevant to this decision.
-    return unit, {name: min(lower[k].values())*(1-1.e-12) for k, name in ((1,'ion'), (2,'signed'))}
+    bounds = {name: min(lower[k][i] for i in support)*(1-1.e-12)
+              for k, name in ((1,'ion'), (2,'signed'))}
+    return unit, bounds, len(support)
 
 
 def corner_envelope(directory, ranks, summary, arm):
@@ -146,19 +176,30 @@ def corner_envelope(directory, ranks, summary, arm):
     return maximum
 
 
-def certify(maximum, first, root, solver, seed, off):
+def certify(maximum, first, root, solver, seed, off, sphere_arm=None, active_dir=None):
     """A failed sufficient bound is inconclusive, not a measured excess."""
     scaled = 8.*math.fsum(maximum[first-1:])
     if not scaled:
         return dict(status='PASS', first=first, P_upper_C=0., reason='exactly zero charge edit')
     if root is None:
         return dict(status='SKIPPED', first=first, reason='missing OFF charge anchor')
-    unit, lower = anchor(root, solver, seed, first, off)
+    unit, lower, support_count = anchor(root, solver, seed, first, off, sphere_arm)
     upper = scaled*unit*(1+1.e-12)
     require(math.isfinite(upper), 'nonfinite prefix envelope')
     resolved = upper <= MAX_CHARGE_FRACTION*min(lower.values())
+    if not resolved and sphere_arm and first == 1 and active_dir is not None:
+        # A cold sphere can remain almost neutral for many pushes, so
+        # using the hottest cell against the quietest is not conclusive.
+        # Retain the same 10% test and use the exact signed support on
+        # both sides whenever we have a full history for this case.
+        from phase6_charge import matched_certificate
+        home = root/f'{solver}-{seed}'
+        config, = rows(home/'observer/population_config_v1-r0.tsv')
+        if int(config['steps']) == len(maximum):
+            return matched_certificate(home, active_dir, off[0]['ranks'], sphere_arm,
+                                       len(maximum), unit, MAX_CHARGE_FRACTION)
     return dict(status='PASS' if resolved else 'SKIPPED', first=first, P_upper_C=upper,
-                P_electron_C=0., D_lower_C=lower, ratio_upper=upper/min(lower.values()) if min(lower.values()) else None,
+                reachable_leaves=support_count, zero_edit_leaves=7680-support_count, P_electron_C=0., D_lower_C=lower, ratio_upper=upper/min(lower.values()) if min(lower.values()) else None,
                 reason='conservative bound' if resolved else 'needs full matched per-master replay')
 
 
@@ -196,18 +237,21 @@ def unchanged(off, control):
         return {k:v for k,v in hashes.items() if k.endswith(('.csv','.tsv')) and not k.startswith('population_')}
     files = science(control[1])
     gate(control[3] == off[3], 'no-edit path changed a solve')
+    gate(control[4:] == off[4:], 'no-edit path changed collection')
     gate(files and files == science(off[1]), 'no-edit path changed physical outputs')
     return len(files)
 
 
-def matched_control(root, solver, thermal, seed, steps, off):
+def matched_control(root, solver, thermal, seed, steps, off, sphere=False):
     """Ordinary C16 must agree bit for bit. U32 shares the launch, not E(t)."""
     def shared(control):
-        record = identity(root/f'{solver}-{thermal}-{seed}-{control}',solver,thermal,seed,control,steps)
+        record = identity(root/f'{solver}-{thermal}-{seed}-{control}',solver,thermal,seed,control,steps,sphere)
         gate(record[2] == off[2], f'{control} launch or inlet draws changed')
         require(record[0]['executable_sha256'] == off[0]['executable_sha256'], 'mixed control build')
         return record
     plain = shared('ordinary')
+    if sphere:
+        return dict(status='PASS', byte_identical_files=unchanged(off,plain))
     uniform = shared('uniform-control')
     return dict(status='PASS', byte_identical_files=unchanged(off,plain), uniform_draws=len(uniform[2]))
 
@@ -217,26 +261,34 @@ def evaluate(args, solver, thermal, seed):
     from phase5_samples import score as samples
     name = f'{solver}-{thermal}-{seed}-'
     off_dir, active_dir = (args.baselines or args.directory)/(name+'baseline'), args.directory/(name+args.arm)
-    active_score, off_score = response.score(active_dir), response.score(off_dir)
-    off = identity(off_dir, solver, thermal, seed, 'baseline', args.steps)
-    active = identity(active_dir, solver, thermal, seed, args.arm, args.steps)
+    sphere_arm = args.arm if args.sphere else None
+    active_score = response.score(active_dir, sphere=args.sphere)
+    off_score = response.score(off_dir, sphere=args.sphere)
+    if args.sphere and args.arm == 'impulse':
+        gate(active_score['edit_pushes'] == active_score['prepared_edit_pushes'] == [1],
+             'downstream perturbation must reach exactly the second solve')
+    off = identity(off_dir, solver, thermal, seed, 'baseline', args.steps, args.sphere)
+    active = identity(active_dir, solver, thermal, seed, args.arm, args.steps, args.sphere)
     require(all(active[0][k] == off[0][k] for k in ('executable_sha256','ranks','source_revision','environment')),
             'different paired build or runtime layout')
     gate(active[2] == off[2] and active[3][0] == off[3][0], 'unmatched initial solve or random streams')
     result = dict(status='PASS', seed=seed, solver=solver, thermal=thermal,
                   baseline=off_score, active=active_score, matched_draws=len(off[2]),
-                  baseline_ledger=ledger(off_dir), active_ledger=ledger(active_dir),
-                  baseline_samples=samples(off_dir), active_samples=samples(active_dir))
+                  baseline_ledger=ledger(off_dir, sphere=args.sphere), active_ledger=ledger(active_dir, sphere=args.sphere),
+                  baseline_samples=samples(off_dir, sphere=args.sphere), active_samples=samples(active_dir, sphere=args.sphere))
     if args.controls:
-        result['control'] = matched_control(args.controls, solver, thermal, seed, args.steps, off)
+        result['control'] = matched_control(args.controls, solver, thermal, seed, args.steps, off, args.sphere)
     if not active_score['removed']:
         result['unchanged_files'] = unchanged(off,active)
     summary = list(rows(active_dir/'population_wind_v1.tsv'))
     maximum = corner_envelope(active_dir, active_score['ranks'], summary, args.arm)
-    windows = [certify(maximum, 1, args.anchors, solver, seed, off)]
+    start_anchor = args.cold_anchors if thermal == 'cold' else args.anchors
+    windows = [certify(maximum, 1, start_anchor, solver, seed, off, sphere_arm, active_dir)]
     if args.steps >= 600:
-        windows.append(certify(maximum, FIRST_LATE, args.late_anchors, solver, seed, off))
+        windows.append(certify(maximum, FIRST_LATE, args.late_anchors, solver, seed, off, sphere_arm))
     result['charge'] = windows
+    if any(window['status'] == 'FAIL' for window in windows):
+        return dict(result, status='FAIL', reason='measured charge excess')
     if any(window['status'] != 'PASS' for window in windows):
         result.update(status='SKIPPED', reason='unresolved charge certificate')
     if thermal == 'warm' and active_score['live_edit_exposure'] != 'PASS':
@@ -274,7 +326,7 @@ def stage(args):
                 whole_box_marker_reduction=math.fsum(r['activity']['whole_box_marker_reduction'] for r in group)/4)
     statuses = {r['status'] for r in (*checks.values(), *decisions.values())}
     status = next((s for s in ('ERROR','FAIL','SKIPPED') if s in statuses), 'PASS')
-    return dict(status=status, steps=args.steps, arm=args.arm, cases=checks, activity=decisions,
+    return dict(status=status, steps=args.steps, arm=args.arm, geometry='sphere' if args.sphere else 'wind', cases=checks, activity=decisions,
                 interpretation='numerical safety and population activity only')
 
 
@@ -282,8 +334,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--baselines', type=Path, help='matched OFF cases for a separate active directory')
+    parser.add_argument('--sphere', action='store_true', help='check the fixed C16 trajectory-absorbing sphere')
     parser.add_argument('--controls', type=Path, help='ordinary and uniform controls at this duration')
     parser.add_argument('--anchors', type=Path)
+    parser.add_argument('--cold-anchors', type=Path, help='temperature-matched independent cold OFF prefix')
     parser.add_argument('--workers', type=int, choices=(1,2,3,4), default=1)
     parser.add_argument('--late-anchors', type=Path)
     parser.add_argument('--arm', choices=('downstream','lateral','impulse'), default='downstream')

@@ -1,14 +1,17 @@
 #pragma once
 
-// Phase 5 body-free C16 experiment. These diagnostics run on the *actual*
+// Fixed C16 wind experiments. These diagnostics run on the *actual*
 // represented weights, including conversion through AMPS binary64 storage.
 // They do not estimate the live continuity defect. The separately recorded
 // charge increments can be compared with a matched OFF history after the
 // distributed assembly of all contributions to each independent master.
 #include "population_charge.h"
 #include "population_selection.h"
+#include "../ecsim/composite_nodal.h"
 #include <array>
+#include <bitset>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 namespace PIC::ParticlePopulation::Wind {
@@ -31,6 +34,70 @@ using Maxima=std::array<Real,NMetrics>;
 inline void Expect(bool valid,const char* reason) {
   if (!valid) throw std::runtime_error(reason);
 }
+
+// All possible positive contact CIC taps lie within one fine spacing
+// of the trajectory sphere in each coordinate. Protect the ENTIRE fine
+// store, even the centres that have never received charge. Trace all
+// eight corners of each such cell through the actual bounded operator's
+// hanging-node map, including masters across rank and patch boundaries.
+// No field or particle values are needed. Integer ticks are h/2 in the
+// solver box [0,4]^3, with the Moon at (2,2,2).
+namespace TraceGrid=PIC::FieldSolver::Electromagnetic::ECSIM::CompositeNodal;
+class SphereMask {
+  std::bitset<baseCells*baseCells*baseCells> allowed;
+public:
+  const double radius;
+  SphereMask(double r,const std::vector<TraceGrid::Leaf>& leaves):radius(r) {
+    constexpr double tick=h/2;
+    Expect(r>0 && r+tick<patch && leaves.size()==7680,"wind: invalid sphere or leaf count");
+    const auto trace=TraceGrid::Detail::BuildTraces(leaves,tick,2,{});
+    std::set<TraceGrid::Point> store;
+    unsigned fine=0,downstream=0;
+    for(const auto& leaf:leaves) {
+      bool inside=true;
+      for(int i:leaf.lower) {
+        Expect(i>=0 && i+leaf.width<=int(2*baseCells),"wind: leaf outside C16");
+        inside=inside && i*tick>=centre-patch && (i+leaf.width)*tick<=centre+patch;
+      }
+      Expect(leaf.width==(inside?1:2),"wind: inconsistent fine contact store");
+      if(!inside) continue;
+      ++fine;
+      for(unsigned c=0;c<8;++c)
+        for(const auto& term:trace.at(TraceGrid::Corner(leaf,c))) store.insert(term.first);
+    }
+    for(const auto& leaf:leaves) if(leaf.width==2) {
+      Vec low{},high{};
+      for(int d=0;d<3;++d) {
+        low[d]=leaf.lower[d]*tick-centre;
+        high[d]=low[d]+h;
+      }
+      const auto region=CoarseRegions(low,high,patch,h);
+      if(!region.combined()) continue;
+      // One coarse spacing covers every centre incident on a regular
+      // corner, also bounding a level-local magnetic gather. Reserve a
+      // second spacing for the contact CIC support and its shared cells.
+      // The chosen masks must need no trimming. Refuse a changed chart
+      // before any owner transaction rather than change its exposure.
+      for(int d=0;d<3;++d) {low[d]-=2*h; high[d]+=2*h;}
+      Expect(!ClosedSphereCell(low,high,r),"wind: sphere support reaches an edit cell");
+      for(unsigned c=0;c<8;++c) {
+        const auto point=TraceGrid::Corner(leaf,c);
+        const auto& row=trace.at(point);
+        Expect(row.size()==1 && row.begin()->first==point && row.begin()->second==1. &&
+               !store.count(point),"wind: contact master reaches an edit cell");
+      }
+      const auto& p=leaf.lower;
+      allowed.set(p[0]/2+baseCells*(p[1]/2+baseCells*(p[2]/2)));
+      downstream+=region.downstream;
+    }
+    Expect(fine==4096 && downstream==512 && allowed.count()==1632,
+           "wind: incomplete sphere or intervention mask");
+  }
+  bool Allows(CellKey c) const {
+    return !c.level && c.i<baseCells && c.j<baseCells && c.k<baseCells &&
+           allowed.test(c.i+baseCells*(c.j+baseCells*c.k));
+  }
+};
 
 // Copy only the changed cells for independent verification after owner
 // commit. For each original preserve its physical phase point and expected
@@ -79,13 +146,17 @@ class Planner final: public OwnerPlanner {
   bool enabled;
   int lastIdleCount;
   BodyFreePlanner live;
+  const SphereMask* sphere;
 public:
   Layers layers{};
   std::vector<EditedCell> changed;
   Planner(const Policy& p,const SelectionContext& geometry,const OwnerRequest& request,
-          Count seed,bool enable)
+          Count seed,bool enable,const SphereMask* mask=nullptr)
     :policy(p),ion(geometry.ion),enabled(enable),lastIdleCount(BuildTarget(p,0,false).mergeMax),
-     live(p,geometry,request,seed) {}
+     live(p,geometry,request,seed),sphere(mask) {}
+  bool SupportsSphere(double radius) const {
+    return enabled && sphere && sphere->radius==radius && SupportedPolicy(policy);
+  }
   Count draws() const {return live.counts().draws;}
   void Census(unsigned i,const Vec& lo,const Vec& hi,Count total,Count eligible,Count removed=0) {
     Vec low{},high{};
@@ -110,6 +181,14 @@ public:
   }
   CellPlan operator()(CellView cell,int species) override {
     Expect(enabled,"wind: the OFF census cannot propose an edit");
+    // Apply the setup mask before drawing a group. In particular a
+    // body cell with many markers and a newly arrived ion stay inert.
+    if(sphere && !sphere->Allows(cell.cell)) {
+      CellPlan skip;
+      for(std::size_t i=0;i<cell.size;++i) skip.before+=!cell.records[i].arrival;
+      skip.afterHeavy=skip.afterSplit=skip.afterMerge=skip.before;
+      return skip;
+    }
     auto plan=live(cell,species);
     if(species!=ion || cell.cell.level) {
       Expect(plan.edits.empty(),"wind: merge outside coarse ions");

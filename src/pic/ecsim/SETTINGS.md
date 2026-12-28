@@ -2970,12 +2970,12 @@ are **per species** unless explicitly summed.
 | Change the number of markers in a solar wind–Moon run | `markers_per_fine_cell` in `lunar_wind: setup`, with `particle_population = none` in `amr: ecsim` | Live constrained native ECSIM and composite nodal, with or without the sphere |
 | Allocate more particle slots | `RequestedParticleBufferLength` in the application's compile-time `.input` file | Reconfigure and rebuild. This sets capacity per MPI rank and creates no particles. |
 | Add spatial samples before particles enter a refined region | `particle_population = interface-presplit` | Supported bounded, body-free full-orbit driver only |
-| Compare ways to reduce an overpopulated cell | `particle_population = adaptive` with `population_action = merge-only` | Isolated owner-list tests, offline replay and the [restricted body-free experiment](#7-body-free-wind-experiment) |
+| Compare ways to reduce an overpopulated cell | `particle_population = adaptive` with `population_action = merge-only` | Isolated owner-list tests, offline replay and restricted [body-free](#7-body-free-wind-experiment) and [sphere](#8-absorbing-sphere-experiment) experiments |
 | Study splitting in underpopulated cells, or both actions | Adaptive library with `split-only` or `both` | Local planner tests. The linked merge fixture has a narrower input contract. |
 
-**Use conservative transport and `particle_population = none` in lunar
-runs.** Both live wind solvers enforce that combination for an absorbing
-body. Only the explicit body-free experiment below can enable merging.
+**Use conservative transport and `particle_population = none` for ordinary
+lunar runs.** Both wind solvers require a separate explicit experiment
+block to attempt an ion merge on the fixed development mesh.
 Switching field methods alone leaves the population policy unchanged.
 The [driver checks](../../../test/srcGCUniformOscillation/bounded_wind_comparison.h)
 run after the [AMR block parser](amr_policy_input.h), so a syntactically
@@ -3019,8 +3019,10 @@ particle_population = none
   [offline replay](../../../test/particle_population/wind_observer.md).
   The observer does not split or merge particles. It can write large files.
 - `population_observer_start_state` defaults to 0. An integer greater
-  than zero requires `body = off` and must be smaller than
-  `population_observer_steps`. For a narrow window from state 400
+  than zero must be smaller than `population_observer_steps`.
+  For a sphere the first saved state includes all previously retained
+  charge. Contact records start on the next physical push and use the
+  particle identities assigned at that first state. For a window from state 400
   through push 401 enter 400 and 401 respectively. The solver advances
   from launch. The short tape uses local states 0 and 1. Its separate
   rank receipts give the actual physical window. Keep the experiment
@@ -3381,6 +3383,74 @@ Inspect `population_wind_v1.tsv` for removals and inventory,
 checks. The [paired procedure](../../../test/particle_population/phase5.md)
 checks safety against an unchanged run. Neither the transaction count nor
 the number of removed markers measures wall-time savings.
+
+#### 8. Absorbing sphere experiment
+
+**Experimental, MPI only.** Start from the [60 s lunar deck](../../../input/test/moon-plasma-nightly.in).
+Use the C16 mesh and field conditions of section 7. Set `body = on` and
+`radius_km = 1737.4` in the existing `lunar_wind: setup` block. Use one
+explicit material block and one experiment block. For a repeated edit,
+replace the existing `amr: ecsim` block with the adaptive block from
+section 7 and use the following settings.
+
+```ini
+#begin material: sphere
+particle_boundary = absorb
+particle_geometry = trajectory
+relative_permittivity = 1
+#end material
+
+#begin population_experiment: ecsim
+mode = sphere-continuous
+#end population_experiment
+```
+
+| `mode` | Required population setting | Effect on each push |
+|---|---|---|
+| Omit the entire experiment block | `none` | Ordinary absorber. Transport and surface collection remain active. |
+| `sphere-baseline` | `none` with conservative neighbor exchange | Count arrivals, hits and live markers and audit the next response without proposing a merge. |
+| `sphere-continuous` | Adaptive block in section 7 | Attempt charge-diagonal ion merging after exchanges on every push. |
+| `sphere-impulse` | Same adaptive block | Stop merging globally after the first push with one or more removals. Keep the census active. |
+
+With the adaptive block use `population_scope = downstream-coarse` for the
+512 outlet cells or `downstream-lateral-coarse` to include the 1,120 side
+cells. The impulse study uses the first scope. The solver rejects a sphere
+with a body-free experiment mode. It also refuses an endpoint absorber,
+a reflecting surface, a different radius, particle recording, hybrid
+OpenMP, native laboratory current, shadow solves or Gauss relocation on
+these cards. The ordinary OFF trajectory can run the separate charge
+recorder. The recorder and live controller must never own a marker at
+the same time.
+
+A cell above the count threshold can still retain all its markers.
+For each candidate group, the diagonal method compares the thermal
+energy about the weighted mean velocity with the total kinetic energy
+in the solver frame. It skips a group at or below a ratio of
+$2^{-52}$, including a beam in which all velocities coincide. This
+fixed numerical guard acts before the weight solve. It has no input
+key and leaves cold populations near rest eligible when their velocity
+spread is resolved. See the [formula and numerical motivation](../particle_population/README.md#resolving-peculiar-energy-in-a-drifting-ion-group).
+
+Generate matched decks for both solvers without launching MPI.
+
+```bash
+out=$(mktemp -d "$PWD/test_output/gc_pic/pc6-decks.XXXXXXXX")
+/usr/bin/python3 -B test/particle_population/phase5_cases.py "$PWD/amps" "$out" \
+    --sphere --steps 2 --seeds 8054 --thermal warm cold \
+    --arms ordinary baseline downstream lateral impulse --dry-run
+cat "$out/nodal-warm-8054-downstream/run.in"
+```
+
+Check for `WIND_POPULATION_SPHERE` reporting 7,680 leaves and 4,096
+protected fine cells. All charge-store cells and their constrained corner
+masters must be disjoint from every edit. A surviving ion can change
+weight. Its later impact contributes that weight to the surface, so a
+count of deleted markers cannot supply a collection rate. Compare
+`WIND_SPHERE_STEP` and `surface-*.csv` with the live counts, weights and
+reservoir fluxes. See the [experiment instructions](../../../test/particle_population/phase6.md)
+for the paired runs and the [surface checks](../../../test/particle_population/phase6_surface.md).
+The retained charge is measured. Its electrostatic feedback remains off
+in this experiment.
 
 **Integrating another driver.** SW-1 can read the runtime AMR block
 alongside its other options. A driver with a dedicated file calls

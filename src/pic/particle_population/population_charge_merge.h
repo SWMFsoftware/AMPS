@@ -71,6 +71,50 @@ inline WeightResult Solve(const Work& old,const CellView& cell,double ratio,doub
     root[i]=std::sqrt(Real(p.w));
   }
 
+  if constexpr(diagonal) {
+    // A cold drifting beam can pick up last-bit velocity differences
+    // in a field solve. Normalizing a momentum row proportional to these
+    // differences, and its square, would give both rows unit norm.
+    // QR can then report full numerical rank for a thermally unresolved
+    // population. Replacing one marker in such a group has no sampling
+    // justification and the rounding of its new weights can dominate
+    // the tiny signed continuity defect of two co-drifting species.
+    //
+    // Compare twice the peculiar and raw kinetic energies per unit mass
+    // in the solver frame, using the original represented weights.
+    // Refuse the entire tuple if the thermal trace lies within one
+    // relative binary64 spacing of the raw second moment. This test is
+    // deliberately relative to the observed beam, with no absolute
+    // velocity cutoff. Scaling all velocities or weights by a common
+    // positive factor leaves the decision unchanged. A slow distribution
+    // centered near zero can still have well resolved thermal structure.
+    // The routine retains the separate pivot tests for cold individual
+    // axes and correlated positions even when the trace is resolved.
+    //
+    // Never form thermal energy as raw energy minus bulk energy. That
+    // subtraction loses precisely the information used in this test.
+    // The shifted momentum rows above already hold v_i - v_first.
+    Real sumW=0,raw=0,thermal=0;
+    std::array<Real,3> mean{};
+    for(int i=0;i<n;++i) {
+      const Real w=old[i].w;
+      sumW+=w;
+      for(int d=0;d<3;++d) {
+        const Real v=old[i].v[d];
+        raw+=w*v*v;
+        mean[d]+=w*physical[8+d][i];
+      }
+    }
+    for(auto& value:mean) value/=sumW;
+    for(int i=0;i<n;++i) for(int d=0;d<3;++d) {
+      const Real peculiar=physical[8+d][i]-mean[d];
+      thermal+=old[i].w*peculiar*peculiar;
+    }
+    constexpr Real energyResolution=std::numeric_limits<double>::epsilon();
+    if(!std::isfinite(raw) || !std::isfinite(thermal) || thermal<=energyResolution*raw)
+      return fail("unresolved thermal energy");
+  }
+
   // Write delta_w = diag(sqrt(w)) y. The Euclidean norm of y measures
   // sum(delta_w^2 / w), the same metric used in the fast five-row solve.
   // Column-pivoted QR of [A diag(sqrt(w))]^T gives a 4- or 2-column orthonormal

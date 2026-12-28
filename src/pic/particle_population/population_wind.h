@@ -1,12 +1,15 @@
 #pragma once
 
-// Explicit development adapter for a *body-free*, fixed C16 wind run.
+// Explicit development adapter for fixed C16 wind runs, optionally with
+// the trajectory sphere and the protected fine contact store.
 // Include after the AMPS configuration headers in the host application.
 // This file registers no callbacks and makes no change to the production
 // policy. The wind adapter controls admission and invokes Run exactly
 // once after delivery, exchange and mover accounting, before either
 // solver prepares the next mass response.
 #include "pic.h"
+#include "ecsim/particle_units.h"
+#include "ecsim/insulating_body_charge.h"
 #include "population_controller.h"
 #include "population_wind_audit.h"
 #include <fstream>
@@ -18,6 +21,7 @@ namespace PB=PIC::ParticleBuffer;
 class Controller {
   OwnerController owners;
   Audit audit;
+  std::unique_ptr<const SphereMask> sphere;
   std::ofstream summary,layers,charge,reasons,rank;
   Count lastPush=0,initialSeed=0;
   int initialIon=-1;
@@ -253,12 +257,49 @@ class Controller {
   }
 
 public:
+  // Called only after the physical sphere and its uniform centre store
+  // have been initialized. Read replicated tree geometry, never a remote
+  // block, field or list. The transient trace map dies before launch.
+  void BindSphere(double radius) {
+    namespace Store=PIC::FieldSolver::Electromagnetic::ECSIM::InsulatingBodyCharge;
+    try {
+      Expect(!sphere && !lastPush && Store::Enabled() && Store::initialized &&
+             Store::regionRequested,"wind: missing or duplicate sphere setup");
+      constexpr int cells[]{_BLOCK_CELLS_X_,_BLOCK_CELLS_Y_,_BLOCK_CELLS_Z_};
+      for(int d=0;d<3;++d)
+        Expect(Store::spacing[d]==h/2 && Store::origin[d]==centre-patch &&
+               Store::regionUpper[d]==centre+patch,"wind: incompatible contact lattice");
+      std::vector<TraceGrid::Leaf> leaves;
+      for(auto* b=PIC::Mesh::mesh->BranchBottomNodeList;b;b=b->nextBranchBottomNode) {
+        if(!b->IsUsedInCalculationFlag || b->IsGhostNodeFlag) continue;
+        const double width=(b->xmax[0]-b->xmin[0])/cells[0];
+        Expect(width==h || width==h/2,"wind: invalid sphere grid width");
+        const int size=width==h?2:1;
+        TraceGrid::Point lower{};
+        for(int d=0;d<3;++d) {
+          Expect(b->xmin[d]>=0 && b->xmax[d]<=4 && b->xmax[d]-b->xmin[d]==width*cells[d],
+                 "wind: invalid sphere grid extent");
+          lower[d]=int(b->xmin[d]/(h/2));
+          Expect(lower[d]*(h/2)==b->xmin[d],"wind: off-grid sphere block");
+        }
+        for(int k=0;k<cells[2];++k) for(int j=0;j<cells[1];++j) for(int i=0;i<cells[0];++i)
+          leaves.push_back({{lower[0]+i*size,lower[1]+j*size,lower[2]+k*size},size});
+      }
+      sphere=std::make_unique<SphereMask>(radius,leaves);
+      revision=PIC::Mesh::mesh->nMeshModificationCounter;
+      if(!PIC::ThisThread)
+        std::puts("WIND_POPULATION_SPHERE cells=7680 protected_store_cells=4096 downstream=512 union=1632");
+    } catch(const std::exception& error) {Fatal(0,error.what());}
+  }
+
   OwnerReport Run(const Policy& policy,Count seed,Count push,int ion,int electron,
                   const std::vector<long>& arrivals,bool enabled) {
     try {
       const double start=MPI_Wtime();
       Expect(SupportedPolicy(policy) && push==lastPush+1 && PIC::nTotalSpecies==2 &&
              ion>=0 && ion<2 && electron==1-ion,"wind: unexpected policy, species or clock");
+      Expect(!sphere || revision==PIC::Mesh::mesh->nMeshModificationCounter,
+             "wind: changed sphere stencil geometry");
       // A fixed policy and geometry define the random experiment. A
       // single-sweep impulse can switch from enabled to census-only. The
       // physical push counter still advances even in OFF. Never
@@ -301,7 +342,7 @@ public:
       mesh.halfWidth=patch;
       mesh.coarseWidth=h;
       mesh.windX=-1; // direction only. The wind adapter checks the physical U_x.
-      Planner planner(policy,mesh,request,seed,enabled);
+      Planner planner(policy,mesh,request,seed,enabled,sphere.get());
       auto report=enabled ? owners.Run(request,planner) : Observe(request,planner,ion);
       if(report.error!=OwnerError::None || report.committed!=enabled) {
         std::fprintf(stderr,"population owner error global=%d local=%d\n",

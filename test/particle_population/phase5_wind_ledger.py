@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check rank receipts, C16 layers, and the body-free two-species wind balance.
+"""Check rank receipts, C16 layers, and the two-species wind balance.
 
 This check uses the independent outer-face event stream and the known launch.
 It complements the charge and next-solve tests. It cannot infer a small change
@@ -9,14 +9,15 @@ in local field response from conservation of total represented number.
 import argparse
 from collections import Counter
 import csv
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, localcontext
 import json
 from pathlib import Path
 
 from phase5_response import WIND_COUNTS, WIND_WEIGHTS, count, finite, gate, require, settings, table
+from phase6_surface import LIMIT, impact_ledger, number
+from phase4_metrics import CHARGE_C, single_receipt
 
 
-LIMIT = Decimal("2e-13")
 RANK_FIELDS = ("push", "enabled", "before", "arrivals", "removed", "refused", "draws",
                "active_cells", "local_maximum", "transient_slots", "seconds")
 LAYER_FIELDS = ("push", "region", "i", "cells", "before", "after", "arrivals", "selected",
@@ -27,22 +28,12 @@ FACES = ("x-min", "x-max", "y-min", "y-max", "z-min", "z-max")
 SPECIES = {"electron": "electron", "proton": "ion"}
 
 
-def number(value):
-    # Preserve the extra digits of the long-double MPI reductions. Calling
-    # float() first can lose meaningful bits when the fluxes nearly cancel.
-    try:
-        x = Decimal(value)
-    except InvalidOperation as exc:
-        raise ValueError(f"invalid represented number {value!r}") from exc
-    require(x.is_finite(), f"nonfinite represented number {value!r}")
-    return x
-
-
-def launch(directory, steps):
+def launch(directory, steps, *, sphere=False):
     # The common launch has 8 particles of EACH species per h_f^3 tile,
-    # even on coarse leaves. Use n (m^-3) times the whole volume (m^3)
-    # in the Moon frame, divided by the reported weight normalization.
-    # No sphere, no initial exclusion, and no fit to the first ledger row.
+    # even on coarse leaves. The sphere rejects paired launch sites in
+    # the solid and leaves the fine marker weight unaffected. Recover
+    # represented launch number from the accepted tuple census and fine
+    # marker weight, not from an effective or analytic exterior volume.
     params = {}
     tuples = {}
     with (directory / "stdout.log").open(errors="replace") as stream:
@@ -58,18 +49,27 @@ def launch(directory, steps):
                 tuples[i] = count(n, "tuple count")
     setup = params["LUNAR_PILOT_SETUP"]
     case = params["LUNAR_PILOT_INPUT"]
-    require(case["body"] == "off" and case["base_cells"] == "16"
+    require(case["body"] == ("on" if sphere else "off") and case["base_cells"] == "16"
             and case["markers_per_fine_cell_species"] == "8"
             and number(case["box_width_m"]) == 13584000 and number(case["patch_width_m"]) == 6792000
             and number(case["fine_width_m"]) == 424500 and count(case["steps"], "steps") == steps,
-            "launch is outside the C16 body-free contract")
+            "launch is outside the C16 geometry contract")
     initial = 8 * 32**3
     require(set(tuples) == set(range(steps + 1)), "missing or extra inlet receipt")
-    gate(tuples[0] == 2 * initial, "incorrect total launch count")
     unit = number(setup["marker_weight_unit"])
     density = number(case["density_m3"])
     dt = number(case["step_s"])
     require(min(density, unit, dt) > 0, "invalid launch normalization")
+    if sphere:
+        require(number(case["radius_m"]) == 1737400 and setup["frame"] == "moon-centred",
+                "unsupported sphere radius or frame")
+        scale = number(setup["n_unit_m3"]) * number(setup["length_unit_m"])**3
+        require(abs(scale - unit) <= LIMIT * unit, "sphere physical number normalization mismatch")
+        gate(0 < tuples[0] < 2 * initial and tuples[0] % 2 == 0, "incorrect paired sphere launch count")
+        initial = tuples[0] // 2
+        fine_weight = density * number(case["fine_width_m"])**3 / (8 * unit)
+        return initial, fine_weight * initial, dt, tuples
+    gate(tuples[0] == 2 * initial, "incorrect total launch count")
     return initial, density * number(case["box_width_m"])**3 / unit, dt, tuples
 
 
@@ -161,17 +161,28 @@ def layers(directory, global_rows, combined):
     return dict(layer_inventory_76_150=dict(inventory) if len(global_rows) >= 150 else None)
 
 
-def boundary(directory, global_rows):
+def boundary(directory, global_rows, *, sphere=False, baseline=False):
     # Launch plus integrated net face flux gives represented number at both
     # sides of every merge. The cumulative marker count additionally loses
     # all earlier accepted eliminations, but never a refused proposal.
-    n0, w0, dt, tuples = launch(directory, len(global_rows))
+    n0, w0, dt, tuples = launch(directory, len(global_rows), sphere=sphere)
     stream = table(directory / "boundary-flux.tsv", FLUX_FIELDS, exact=True)
     markers = dict.fromkeys(SPECIES.values(), n0)
     net = dict.fromkeys(SPECIES.values(), w0)
     scale = net.copy()
     peak = dict.fromkeys(SPECIES.values(), Decimal(0))
     bypass = Counter()
+    surface = []
+    signed_face_sum = Decimal(0)
+    if sphere:
+        log = (directory / "stdout.log").read_text(errors="replace").splitlines()
+        impacts = impact_ledger(log, len(global_rows))
+        unit = number(single_receipt(log, "LUNAR_PILOT_SETUP")["marker_weight_unit"])
+        charge_unit = unit * Decimal(str(CHARGE_C))
+        surface.append(dict(step=0, retained_charge_C=0., total_charge_C=0., boundary_charge_C=0.,
+                            charge_error_C={"before": 0., "after": 0.},
+                            species={s: dict(macro_count=0, interval_macro_count=0, cumulative_number=0.,
+                                             interval_number=0., cumulative_charge_C=0.) for s in SPECIES}))
     for t, g in enumerate(global_rows, 1):
         incoming, outgoing = Counter(), Counter()
         for face in FACES:
@@ -185,8 +196,11 @@ def boundary(directory, global_rows):
                     k = count(row["macro_count"], "face count")
                     w = number(row["represented_number"])
                     require(w >= 0 and bool(k) == bool(w), "invalid face weight")
-                    gate(number(row["charge_norm"]) == (-w if sp == "electron" else w),
+                    charge = number(row["charge_norm"])
+                    gate(charge == (-w if sp == "electron" else w),
                          f"species charge mismatch push {t} {face} {label}")
+                    if sphere:
+                        signed_face_sum += charge if direction == "in" else -charge
                     if direction == "in":
                         incoming[sp] += k
                         net[sp] += w
@@ -198,11 +212,30 @@ def boundary(directory, global_rows):
         # both fluxes and never enters an owner list. The physical net
         # includes those pairs, the protected-arrival census excludes them.
         gate(sum(g[s+"_arrivals"] for s in markers) == tuples[t], f"arrival tuples push {t}")
-        for sp in markers:
+        collections = {}
+        if sphere:
+            hit, previous = impacts[t], impacts[t-1]
+        for label, sp in SPECIES.items():
             rim = incoming[sp] - g[sp+"_arrivals"]
             gate(0 <= rim <= outgoing[sp], f"impossible rim crossing push {t} {sp}")
             bypass[sp] += rim
             markers[sp] += incoming[sp] - outgoing[sp]
+            if sphere:
+                # Collection happens in the production mover, before
+                # any merge. A merge changes ion marker census after the
+                # owner sweep and has no weight or collection delta.
+                k = hit.counts[label] - previous.counts[label]
+                w = hit.number_norm[label] - previous.number_norm[label]
+                if baseline:
+                    gate(abs(w - k * w0 / n0) <= LIMIT * hit.number_norm[label],
+                         f"baseline impact represented weight push {t} {label}")
+                markers[sp] -= k
+                net[sp] -= w
+                scale[sp] += w
+                collections[label] = dict(macro_count=hit.counts[label], interval_macro_count=k,
+                                          cumulative_number=float(hit.number_norm[label] * unit),
+                                          interval_number=float(w * unit),
+                                          cumulative_charge_C=float(hit.signed_norm[label] * charge_unit))
             for phase in ("before", "after"):
                 if sp == "ion" and phase == "after":
                     markers[sp] -= g["removed"]
@@ -210,14 +243,29 @@ def boundary(directory, global_rows):
                 error = abs(g[sp+"_weight_"+phase] - net[sp]) / scale[sp]
                 gate(error <= LIMIT, f"represented balance push {t} {sp} {phase}: {error}")
                 peak[sp] = max(peak[sp], error)
+        if sphere:
+            totals, errors = {}, {}
+            for phase in ("before", "after"):
+                signed_total = g["ion_weight_"+phase] - g["electron_weight_"+phase] + hit.retained_norm
+                error = abs(signed_total - signed_face_sum)
+                gate(error <= LIMIT * sum(scale.values()), f"signed live and surface charge push {t} {phase}")
+                totals[phase] = float(signed_total * charge_unit)
+                errors[phase] = float(error * charge_unit)
+            surface.append(dict(step=t, retained_charge_C=float(hit.retained_norm * charge_unit),
+                                total_charge_C=totals["after"], boundary_charge_C=float(signed_face_sum * charge_unit),
+                                charge_error_C=errors, species=collections))
     require(next(stream, None) is None, "extra flux records")
-    return dict(peak_weight_error=float(max(peak.values())),
-                species_weight_error={s: float(x) for s, x in peak.items()},
-                rim_crossings=dict(bypass), final_markers=markers)
+    result = dict(peak_weight_error=float(max(peak.values())),
+                  species_weight_error={s: float(x) for s, x in peak.items()},
+                  rim_crossings=dict(bypass), final_markers=markers)
+    if sphere:
+        result["surface_history"] = surface
+    return result
 
 
-def score(directory):
-    steps, solver, thermal, mode, scope = settings(directory/"run.in")
+def score(directory, *, sphere=False):
+    directory = Path(directory)
+    steps, solver, thermal, mode, scope = settings(directory/"run.in", sphere=sphere)
     exit_info = json.loads((directory/"exit.json").read_text())
     ranks = exit_info["mpi_processes"]
     require(exit_info["returncode"] == 0 and type(ranks) is int and ranks > 0, "incomplete MPI exit")
@@ -238,16 +286,18 @@ def score(directory):
                     solver=solver, thermal=thermal, mode=mode, scope=scope,
                     **owners(directory, data, ranks),
                     **layers(directory, data, scope == "downstream-lateral-coarse"),
-                    **boundary(directory, data))
+                    **boundary(directory, data, sphere=sphere, baseline=mode == "baseline"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directories", nargs="+", type=Path)
+    parser.add_argument("--sphere", action="store_true")
+    args = parser.parse_args()
     results = []
-    for path in parser.parse_args().directories:
+    for path in args.directories:
         try:
-            results.append(score(path))
+            results.append(score(path, sphere=args.sphere))
         except ArithmeticError as exc:
             results.append(dict(status="FAIL", path=str(path), reason=str(exc)))
         except (OSError, ValueError, KeyError, IndexError, TypeError, csv.Error) as exc:

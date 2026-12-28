@@ -49,12 +49,13 @@ def anchor(args, out, solver, seed):
     start = args.start_state
     case = out / f"{solver}-{seed}"
     case.mkdir()
-    opt = argparse.Namespace(solver=solver, seed=seed, geometry="wind", steps=start + 1,
+    opt = argparse.Namespace(solver=solver, seed=seed, geometry=args.geometry, steps=start + 1,
                              ranks=args.ranks, timeout=args.timeout)
     # Sample only the ordinary cadence and endpoint. The checksummed tape
     # has two snapshots independent of the length of the OFF prefix.
     config = replace_setting(deck(opt), "sample_every", "100")
-    if "particle_population = none" not in config.splitlines():
+    if ("particle_population = none" not in config.splitlines()
+            or (args.geometry == 'sphere' and 'particle_geometry = trajectory' not in config.splitlines())):
         raise ValueError("late anchors require the ordinary controller-off wind template")
     observe = config.replace("#end lunar_wind", f"population_observer_steps = {start + 1}\n#end lunar_wind")
     scoped = observe.replace("#end lunar_wind", f"population_observer_start_state = {start}\n#end lunar_wind")
@@ -97,7 +98,7 @@ def campaign(args):
     executables = {str(path): digest(path) for path in (args.binary, args.replay, args.verify_ordinary) if path}
     record(out / "run_manifest.json", dict(executable_sha256=executables, source_revision=revision,
                                            solvers=args.solvers, seeds=args.seeds, ranks=args.ranks, threads=1,
-                                           physical_start_state=args.start_state,
+                                           geometry=args.geometry, physical_start_state=args.start_state,
                                            physical_final_push=args.start_state + 1, observation_inputs=[]))
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = {pool.submit(anchor, args, out, solver, seed): f"{solver}-{seed}"
@@ -116,6 +117,7 @@ if __name__ == "__main__":
     parser.add_argument("--binary", required=True, type=Path, help="wind executable with the rebased observer")
     parser.add_argument("--replay", required=True, type=Path, help="charge_replay from run_charge.sh")
     parser.add_argument("--out", required=True, type=Path, help="new campaign directory")
+    parser.add_argument("--geometry", choices=('wind','sphere'), default='wind')
     parser.add_argument("--start-state", required=True, type=int, help="physical state before the scored OFF push")
     parser.add_argument("--seeds", type=int, nargs="+", default=list(range(8301, 8305)))
     parser.add_argument("--solvers", choices=("native", "nodal"), nargs="+", default=["native", "nodal"])

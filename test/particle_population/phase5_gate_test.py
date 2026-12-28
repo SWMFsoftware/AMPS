@@ -57,7 +57,7 @@ class GateTests(unittest.TestCase):
         # A long-history underestimate would allow the signed-channel
         # limit to be spent twice. A single push in the late interval
         # must still be checked independently of 400 earlier edits.
-        with patch.object(g,'anchor',return_value=(2.,{'ion':2.,'signed':1.})):
+        with patch.object(g,'anchor',return_value=(2.,{'ion':2.,'signed':1.},7680)):
             history = [1.]*400+[.006]+[0.]*199
             full = g.certify(history, 1, '.', 'native', 8301, None)
             late = g.certify(history, 401, '.', 'native', 8301, None)

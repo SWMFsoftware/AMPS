@@ -77,6 +77,13 @@ is a rejection test only. Require both actual feasible endpoints on a
 coarse and a fine leaf, for both species, in each candidate. Log every
 rank and active planner count. Keep the 12-row and 14-row results separate.
 
+In the diagonal run, evaluate the thermal to raw kinetic energy ratio of
+each cold drifting tuple with rational arithmetic. Check that an unresolved
+tuple returns no weights for either draw. Then translate the velocities
+to a smaller drift while preserving their exact differences and repeat the
+original rank and endpoint comparisons. A zero velocity group must also
+be refused. The scalar method retains the original fixtures unchanged.
+
 ## Reproduction
 
 From the AMPS root, choose a fresh output directory for each invocation.

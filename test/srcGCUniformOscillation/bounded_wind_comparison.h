@@ -86,17 +86,23 @@ inline std::vector<long> windBirthSlots;
 inline bool impulseDelivered=false;
 inline double deliverySeconds=0.;
 
+// Both the setup-time stencil audit and the post-exchange transaction
+// must see the same fixed geometry for the entire experiment.
+PIC::ParticlePopulation::Wind::Controller& WindController() {
+  static PIC::ParticlePopulation::Wind::Controller controller;
+  return controller;
+}
+
 void FinishWindPopulation(std::uint64_t push) {
   Check(push==static_cast<std::uint64_t>(cycle) && push>0,
         "population wind: missing or duplicate post-exchange generation");
-  static PIC::ParticlePopulation::Wind::Controller controller;
   const bool edit=populationStudy==PopulationStudy::Continuous ||
                   (populationStudy==PopulationStudy::Impulse && !impulseDelivered);
   const double start=MPI_Wtime();
   // The census uses final owners. No rescaling by a second block weight
   // is allowed. Injected markers contribute to physical inventory and the
   // next response, but are ineligible for editing until the next push.
-  const auto r=controller.Run(populationPolicy,seed,push,species[1],species[0],windBirthSlots,edit);
+  const auto r=WindController().Run(populationPolicy,seed,push,species[1],species[0],windBirthSlots,edit);
   if(populationStudy==PopulationStudy::Impulse && r.global.removed) impulseDelivered=true;
   windBirthSlots.clear();
   double times[]{deliverySeconds,MPI_Wtime()-start};
@@ -1240,10 +1246,12 @@ WindPolicy ReadWindPolicy(const char* path) {
     In::Document document;
     auto status=In::ParseFile(path,&document);
     bool method=false,source=false,amr=false,solver=false,relocation=false,magnetic=false;
+    bool sphereStudy=false,explicitBody=false,explicitGeometry=false;
     if(status.ok() && !document.root.assignments.empty())
       status=In::Status::Error("bounded wind: unexpected root assignment");
     if(status.ok()) for(const auto& block:document.root.blocks) {
       if(block.Label()=="lunar_wind: setup" && pilotConfig && pilotBlockText.empty()) {
+        explicitBody=block.Find("body")!=nullptr;
         status=MoonPlasma::ParseParameters(block,pilotParameters);
         if(status.ok()) {
           In::Block root;
@@ -1277,11 +1285,18 @@ WindPolicy ReadWindPolicy(const char* path) {
         const auto* mode=block.Find("mode");
         if(!mode || block.assignments.size()!=1 || !block.blocks.empty())
           status=In::ErrorAt(block.begin,"population_experiment requires exactly one mode");
-        else if(mode->value=="baseline") config.study=PopulationStudy::Baseline;
-        else if(mode->value=="continuous") config.study=PopulationStudy::Continuous;
-        else if(mode->value=="impulse") config.study=PopulationStudy::Impulse;
-        else if(mode->value=="uniform-control") config.study=PopulationStudy::UniformControl;
-        else status=In::ErrorAt(block.begin,"unknown population_experiment mode");
+        else {
+          // An ordinary or Phase 5 mode must never acquire a body by
+          // implication. After rank-zero admission the existing mode and
+          // broadcast application geometry fully specify the experiment.
+          const auto& value=mode->value;
+          sphereStudy=value=="sphere-baseline" || value=="sphere-continuous" || value=="sphere-impulse";
+          if(value=="baseline" || value=="sphere-baseline") config.study=PopulationStudy::Baseline;
+          else if(value=="continuous" || value=="sphere-continuous") config.study=PopulationStudy::Continuous;
+          else if(value=="impulse" || value=="sphere-impulse") config.study=PopulationStudy::Impulse;
+          else if(value=="uniform-control") config.study=PopulationStudy::UniformControl;
+          else status=In::ErrorAt(block.begin,"unknown population_experiment mode");
+        }
       } else if(block.Label()=="bounded_magnetic: ecsim" && !magnetic) {
         magnetic=true;
         status=FS::BoundedMagnetic::ParseBlock(block,config.magnetic);
@@ -1318,6 +1333,7 @@ WindPolicy ReadWindPolicy(const char* path) {
         else status=In::ErrorAt(block.begin,"p3_s0a mode must be off, launch, or continual");
       } else if(block.Label()=="material: sphere" && !config.materialSpecified) {
         config.materialSpecified=true;
+        explicitGeometry=block.Find("particle_geometry")!=nullptr;
         status=FS::SphereMaterial::ParseBlock(block,config.material);
         if(status.ok() && (config.material.particleBoundary!=Sphere::Policy::Absorb ||
                           config.material.relativePermittivity!=1.))
@@ -1338,11 +1354,17 @@ WindPolicy ReadWindPolicy(const char* path) {
        config.amr.population!=(edit ? FS::AMRPolicies::Population::Adaptive :
                                        FS::AMRPolicies::Population::None)))
       status=In::Status::Error("bounded wind: inconsistent method, conservative transport or population mode");
-    // Freeze the C16 body-free envelope before building a mesh or
-    // registering callbacks. In particular, omitting a sphere block does
-    // not disable a body requested in the application setup.
+    // Check parsed execution settings here. The global OpenMP policy is
+    // installed only AFTER this collective input check. The sphere's
+    // contact store is defined for a trajectory absorber, never an
+    // endpoint mask. Require an explicit choice even when defaults agree.
+    const bool geometryOK=sphereStudy ?
+        explicitBody && pilotParameters.body && pilotParameters.radiusKm==1737.4 &&
+        config.materialSpecified && explicitGeometry &&
+        config.material.particleGeometry==Sphere::GeometryModel::Trajectory :
+        !pilotParameters.body && !config.materialSpecified;
     if(status.ok() && experiment &&
-       (!amr || pilotParameters.body || config.materialSpecified || Hybrid::Hybrid() ||
+       (!amr || !geometryOK || config.execution.mode==Hybrid::Mode::Hybrid ||
         pilotParameters.populationObserverSteps || config.shadow ||
         (config.constrainedNative && !config.relative) ||
         pilotParameters.baseCells!=(uniformControl ? 32 : 16) ||
@@ -1350,7 +1372,9 @@ WindPolicy ReadWindPolicy(const char* path) {
         pilotParameters.boxWidthKm!=13584. || pilotParameters.markersPerFineCell!=8 ||
         pilotParameters.reservoirFaces!=63 || !pilotParameters.openFields ||
         pilotParameters.windKmS!=MoonPlasma::Vector{-300.,0.,0.} || pilotParameters.stepS!=.1))
-      status=In::Status::Error("population_experiment requires MPI-only body-free C16 relative wind (U32 for uniform-control), all reservoirs, no recorder");
+      status=In::Status::Error(sphereStudy ?
+          "population_experiment requires MPI-only trajectory sphere C16 relative wind, body = on, radius_km = 1737.4, all reservoirs, no recorder" :
+          "population_experiment requires MPI-only body-free C16 relative wind (U32 for uniform-control), all reservoirs, no recorder");
     if(status.ok() && !config.constrainedNative &&
        (config.execution.threadedAssembly ||
         (config.execution.threadedOperator && !config.execution.packedCurl)))
@@ -1600,6 +1624,7 @@ int Run(int argc,char** argv,bool standalone=false) {
       Hybrid::afterMove=ReplayHits;
     }
     if(!EndpointAbsorption()) FS::InsulatingBodyCharge::InitializeFresh();
+    if(populationStudy!=PopulationStudy::Absent) WindController().BindSphere(sphereRadius);
     if(!PIC::ThisThread)
       std::printf("WIND_SPHERE centre=2,2,2 radius=%.17g radius_m=%.17g "
                   "geometry=%s relative_permittivity=1 field_charge_feedback=off contact_store=%s\n",
@@ -1676,7 +1701,7 @@ int Run(int argc,char** argv,bool standalone=false) {
     // the field audit by physical clock before starting any particle tape.
     PIC::ParticlePopulation::Response::Enable(Recorder::last,Recorder::first);
     FS::AMRPolicies::observeBeforeControl=RecordPopulation;
-    if(body) FS::InsulatingBodyCharge::observeTap=Recorder::Contact;
+    if(body && !Recorder::first) FS::InsulatingBodyCharge::observeTap=Recorder::Contact;
   }
   if(!constrainedNative) FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
   if(enriched) {
@@ -1763,6 +1788,9 @@ int Run(int argc,char** argv,bool standalone=false) {
     if(Recorder::first>0 && cycle==Recorder::first) {
       Recorder::Start(*pilotConfig,method,dt,species[0],species[1]);
       WritePopulationSnapshot();
+      // The first saved state includes all earlier retained charge. Its
+      // markers now have IDs, so only subsequent pushes emit contact taps.
+      if(body) FS::InsulatingBodyCharge::observeTap=Recorder::Contact;
     }
     if(populationStudy!=PopulationStudy::Absent)
       Check(FS::AMRPolicies::PopulationGeneration()==static_cast<std::uint64_t>(cycle),

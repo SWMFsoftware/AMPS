@@ -140,7 +140,7 @@ class MetricsTests(unittest.TestCase):
             result = stage.stage_group(Path("lateral"), "native", "warm", [8301], "lateral", None, Path("earlier"))
         self.assertEqual(result["status"], "SKIPPED")
         compare.assert_called_once_with(Path("earlier/native-warm-8301-baseline"),
-                                        Path("lateral/native-warm-8301-lateral"), None)
+                                        Path("lateral/native-warm-8301-lateral"), None, False)
 
     def test_sampled_budget_counts_overflow_and_exact_zero(self):
         result = samples.budget((3, 12.), (3, 12.), [2., 7., 3.], "ion fixture")

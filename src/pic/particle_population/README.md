@@ -1,6 +1,6 @@
 # Particle population control on a fixed mesh
 
-**Phase 5 development status.** The default wind configuration keeps the initial and incoming fine-weight sampling with `particle_population = none`. [The body-free comparison](../../../test/particle_population/phase5.md) explicitly enables a restricted ion merge in both the constrained native and composite nodal solvers. A sphere, electron editing and production use remain outside that experiment. Legacy calls, interface presplitting and the ordinary adaptive guard retain their original behavior.
+**Development status.** The default wind configuration keeps the initial and incoming fine-weight sampling with `particle_population = none`. [The body-free comparison](../../../test/particle_population/phase5.md) and the [trajectory absorber](#phase-6--trajectory-absorber) separately enable a restricted ion merge in the constrained native and composite nodal solvers. Both experiments keep electron editing off. Legacy calls, interface presplitting and the ordinary adaptive guard retain their original behavior.
 
 ## Observing an unchanged run and replaying a possible edit
 
@@ -79,7 +79,7 @@ The wire consists of 29 explicitly ordered 64-bit integers. Floating-point entri
 
 [The owner controller](population_controller.cpp) requires completed particle exchange, completed claims, a common step, a stable owner generation, local mesh revision and policy identity. An insertion is ineligible on its arrival push, even if it reuses a deleted slot or exactly matches an older marker. Arrival tags in the isolated fixture are explicit test inputs. The Phase 5 driver records newly inserted slots on the receiving owner and clears those tags immediately after the post-exchange transaction.
 
-The [selection layer](population_selection.h) resolves the scope and species. For a central patch of half-width $a$ and coarse spacing $h_c$, use $b=a+2h_c$. Select a downstream leaf only when $x_{max}\le-b$. The lateral extension also admits leaves with $x_{max}\le a$ whose entire y or z interval lies at or beyond $\pm b$. Count their union once. [Geometry checks](population_geometry.cpp) use a closed-box intersection for electron connectivity. Expand each half-width by half the corresponding cell width and trace the infinite line through its centre. Either a local or imposed field line touching this box vetoes the cell. Zero, nonfinite or ambiguous directions cannot authorize an electron edit. A body requires additional signed-charge and field-support exclusions, so the current controller refuses bodies.
+The [selection layer](population_selection.h) resolves the scope and species. For a central patch of half-width $a$ and coarse spacing $h_c$, use $b=a+2h_c$. Select a downstream leaf only when $x_{max}\le-b$. The lateral extension also admits leaves with $x_{max}\le a$ whose entire y or z interval lies at or beyond $\pm b$. Count their union once. [Geometry checks](population_geometry.cpp) use a closed-box intersection for electron connectivity. Expand each half-width by half the corresponding cell width and trace the infinite line through its centre. Either a local or imposed field line touching this box vetoes the cell. Zero, nonfinite or ambiguous directions cannot authorize an electron edit. The owner controller refuses bodies outside the dedicated trajectory experiment with its checked contact and field mask.
 
 [Plan](population_dispatch.cpp) receives a read-only view. Positions are half-open in each coordinate. Velocities are in the stored simulation frame. For each species use the positive represented number $w_i=W_{block,s} c_i$ rather than signed charge. If `numberUnit` is the physical particle count per solver weight and $V$ is in m³, then the eligible density is $10^{-6}\,\mathrm{numberUnit}\sum_i w_i/V$ in cm⁻³. A stored correction must be finite and at least $10^{-50}$. Relative weights are converted back through the actual binary64 storage convention before a later edit consumes them. The comparison velocity scale converts stored units to the units of the selector's small-speed tests.
 
@@ -187,6 +187,33 @@ The second method has fewer directions available and can refuse more
 groups. Prescribing only ten survivors would generally leave too few
 weights to satisfy either set of rows.
 
+#### Resolving peculiar energy in a drifting ion group
+
+The diagonal method checks whether the total thermal energy is resolved
+relative to the raw kinetic energy before normalizing the rows. With
+$\bar{\mathbf v}=\sum_p w_p\mathbf v_p/\sum_p w_p$, refuse the tuple if
+
+$$
+\sum_p w_p\lVert\mathbf v_p-\bar{\mathbf v}\rVert^2
+\le 2^{-52}\sum_p w_p\lVert\mathbf v_p\rVert^2.
+$$
+
+Both sums are proportional to energy, with the common factor $m/2$
+removed. The right side uses one binary64 relative spacing at unity.
+Compute the left side in extended precision from velocities relative
+to the first tuple member. Subtracting bulk energy from raw energy
+directly would lose the small difference of interest. The eligibility
+test depends on the simulation frame but is invariant under a common
+change of velocity or weight units. It imposes no minimum temperature.
+
+In a cold beam two almost identical velocities can differ slightly
+after the first field update. Normalizing rows of those differences
+and their squares can make the group appear well conditioned. Tiny
+changes in stored weights can then dominate the signed charge defect
+of co-moving species. A rejected tuple produces no replacement weights.
+Other candidates still have to pass the rank, positivity, ratio and
+moment tests. This rule is specific to the diagonal method.
+
 #### Two admissible endpoints and the draw
 
 The [weight solver](population_charge_merge.h) constructs the row matrix
@@ -291,3 +318,61 @@ The [wind adapter](population_wind.h) registers one post-exchange transaction pe
 The diagonal merge conserves the eight trilinear corner charges locally and the three components each of momentum and diagonal velocity second moment. It can change a velocity-weighted corner current, a pressure cross term and the two-shape plasma response. The [independent verification](../../../test/particle_population/response.md#phase-5-preparation-check) therefore reads the edited plasma at the next preparation. A match proves that the solver used the edited population correctly. The difference between edited and untouched wind solutions remains a scientific measurement.
 
 See the [input manual](../ecsim/SETTINGS.md#7-body-free-wind-experiment), [rank and layer checks](../../../test/particle_population/phase5_wind_ledger.md) and [paired fields and moments](../../../test/particle_population/phase5_metrics.md).
+
+## Phase 6 · trajectory absorber
+
+The [lunar wind application](../../../srcMoonPlasma/README.md#experimental-control-of-the-wind-ion-population)
+accepts `sphere-baseline`, `sphere-continuous` or `sphere-impulse` only for
+the C16 trajectory sphere. The baseline uses the normal `none` policy.
+Both active modes use the same charge-diagonal ion policy and downstream
+or downstream-plus-lateral scope as Phase 5. The ordinary and instrumented
+OFF runs have distinct roles. Use the ordinary run for a replay tape.
+The instrumented baseline records the post-exchange census without
+planning any edits or drawing random numbers.
+
+At setup [the adapter](population_wind.h) checks the uniform contact
+store and reads the replicated AMPS leaf geometry. A contact CIC tap is
+within one fine spacing of the sphere along every axis. The entire
+4,096-cell fine patch is protected. [SphereMask](population_wind_audit.h)
+uses the solver's bounded corner traces to find every master shared with
+that patch, including hanging-node parents. Eligible coarse cells must
+have eight regular corners, share no such master and stay clear of
+the sphere after expansion by two coarse spacings per side. The check
+refuses any change to the 512 downstream or 1,632 combined eligible
+cells. A successful setup prints one `WIND_POPULATION_SPHERE` receipt.
+
+Collection transfers signed weight to the stationary centre store
+before the post-exchange census. Let $H_s$ count trajectory hits during
+a push and $M_s$ count merge deletions. With $I_s$ entries and $O_s$
+exits, the count change is $I_s-O_s-H_s-M_s$. For represented number,
+subtract the sum of the actual incident weights and assign zero physical
+flux to merges. A new arrival that reuses an absorbed marker's slot
+stays protected until the following push. A merge cannot move a survivor
+or produce an impact. Check the cumulative count and signed weights
+in `WIND_SPHERE_STEP`, the retained charge integral and the surface
+fluence independently of the owner and boundary ledgers.
+
+Run the [local geometry and planner controls](../../../test/particle_population/phase6_wind_control.cpp)
+and then the [linked admission tests](../../../test/particle_population/phase5_wind_guard.py)
+from the AMPS root. Supply the normal MPI-only lunar binary. Both output
+directories must be fresh.
+
+```bash
+scratch=$(mktemp -d)
+t=test/particle_population
+bash "$t/run_phase6_wind_control.sh" "$scratch/local"
+python3 -B "$t/phase5_wind_guard.py" "$binary" "$scratch/guards" --sphere
+```
+
+The local controls check the eligible lattice, malformed geometry, a warm
+merge, an arrival, and the observer clock. The linked test uses four MPI
+ranks for each solver and checks baseline, repeated and single-sweep
+behavior over three warm pushes. Each deliberately invalid deck must
+fail for its expected reason before a solve or owner census. These checks
+do not measure long-time plasma changes or observational agreement.
+
+The [Phase 6 results](../../../test/particle_population/sphere_population_results.md)
+give the separate marker reductions, conservative charge checks, wake
+temperature differences, collection rates and instrumented timing for both
+solvers. The wider scope reduced the live inventory most in this test.
+The temperature difference requires independent confirmation.

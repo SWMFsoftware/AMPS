@@ -335,8 +335,10 @@ def rejection_tests(adapter):
         data = fixture(SEED, leaf, 1, 1., kind=kind)
         rank, _ = nullspace(data, leaf, adapter.diagonal)
         check(rank < adapter.rank, "singular fixture has full rank")
-        invalid[kind] = (data, {}, "rank deficient charge constraints" if kind == "plane"
-                         else "singular charge constraint")
+        reason = "rank deficient charge constraints" if kind == "plane" else "singular charge constraint"
+        if kind == "stationary" and adapter.diagonal:
+            reason = "unresolved thermal energy"
+        invalid[kind] = (data, {}, reason)
     # A mathematically full-rank near-planar group falls beneath the
     # declared finite precision rank cutoff. Refusal, rather than a
     # truncated fit, protects weak shape combinations near a face.
@@ -478,6 +480,26 @@ def run(adapter):
         label = "%s_%d_%d" % (kind, leaf, species)
         if (leaf, species, kind) == (26, 1, "unequal"):
             label = "base"
+        if kind == "cold" and adapter.diagonal:
+            # Check the new eligibility condition independently in exact
+            # arithmetic. A large drift makes QR on normalized rows alone
+            # misleading. Here momentum and raw second moment are exact
+            # rationals, so taking their difference loses no precision.
+            total = sum(Q(p[-1]) for p in records)
+            raw = sum(Q(p[-1])*sum(Q(v)**2 for v in p[6:9]) for p in records)
+            bulk = sum(sum(Q(p[-1])*Q(p[d]) for p in records)**2 for d in range(6,9))/total
+            check(0 < raw-bulk <= raw/2**52, "unresolved drifting fixture")
+            for draw in (0., LAST):
+                result = adapter.call(label+"_unresolved_"+str(draw), records, leaf, base, draw=draw)
+                check(result["error"] == "unresolved thermal energy" and not result["weights"],
+                      "unresolved drift was edited")
+            rows.append(dict(test="unresolved", case=label))
+            # A translation leaves the exact constraint space unchanged.
+            # Repeat the original two-endpoint check on the same peculiar
+            # velocities at a drift where thermal energy IS resolvable.
+            for p in records:
+                p[6:9] = [(v-2**30)+1 for v in p[6:9]]
+            label += "_resolved"
         accepted = endpoints(adapter, records, label, leaf, base)
         rows.append(dict(test="projection", case=label, active=accepted))
         if accepted:

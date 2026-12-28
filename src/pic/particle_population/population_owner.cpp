@@ -4,6 +4,13 @@
 #include "ecsim/bounded_openmp.h"
 #include "ecsim/gauss_correction.h"
 #include "ecsim/particle_weight_transport.h"
+#if defined(AMPS_LINKED_COCHAIN_PUSH) && _MESH_DIMENSION_ == 3 && _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
+#include "ecsim/amr_policies.h"
+#include "ecsim/particle_units.h"
+#include "ecsim/insulating_body_charge.h"
+#include "ecsim/sphere_material.h"
+#include "population_wind_audit.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -55,7 +62,8 @@ void Require(bool condition,OwnerError cause) {
 
 bool Positive(double x) { return std::isfinite(x) && x>0; }
 
-bool Supported() {
+bool Supported(const OwnerPlanner& planner) {
+  (void)planner;
   if (!Mesh::mesh || !Mesh::mesh->rootTree || !PB::ParticleDataBuffer ||
       _PIC_BC__PERIODIC_MODE_!=_PIC_BC__PERIODIC_MODE_OFF_ ||
       _PIC_PARTICLE_TRACKER_MODE_!=_PIC_MODE_OFF_ ||
@@ -67,10 +75,28 @@ bool Supported() {
       ECSIM::BoundedOpenMP::pushing || ECSIM::DoDivECorrection || ECSIM::GaussCorrection::Enabled() ||
       ParticleSplitting::Mode!=ParticleSplitting::_disactivated ||
       nTotalSpecies<1 || nTotalSpecies>64 || nTotalSpecies>_TOTAL_SPECIES_NUMBER_) return false;
-  // Until the signed-contact and field-support maps are available, refuse
-  // every body. A distance-only check cannot exclude shared CIC masters.
+  // Ordinary owner tests and arbitrary callbacks cannot authorize a
+  // surface transaction. Only the final C16 planner with the setup-time
+  // contact and field mask may propose edits in the registered wind.
 #if _INTERNAL_BOUNDARY_MODE_ == _INTERNAL_BOUNDARY_MODE_ON_
-  if (!Mesh::mesh->InternalBoundaryList.empty()) return false;
+  const auto& boundaries=Mesh::mesh->InternalBoundaryList;
+  if (!boundaries.empty()) {
+#ifdef AMPS_LINKED_COCHAIN_PUSH
+    namespace Store=ECSIM::InsulatingBodyCharge;
+    namespace Sphere=ECSIM::SphereParticleBoundary;
+    const auto* wind=dynamic_cast<const Wind::Planner*>(&planner);
+    if (!wind || !ECSIM::AMRPolicies::WindExperimentEnabled() || ECSIM::BoundedOpenMP::Hybrid() ||
+        boundaries.size()!=1 || boundaries.front().BondaryType!=_INTERNAL_BOUNDARY_TYPE_SPHERE_ ||
+        Sphere::Geometry()!=Sphere::GeometryModel::Trajectory || Sphere::Selection()!=Sphere::Policy::Absorb ||
+        ECSIM::SphereMaterial::RelativePermittivity()!=1. || !Store::Enabled() ||
+        !Store::initialized || !Store::regionRequested || Store::observeTap) return false;
+    const auto* body=Mover::GetRegisteredInternalSphere();
+    if (!body || !wind->SupportsSphere(body->Radius)) return false;
+    for (int d=0;d<3;++d) if (body->OriginPosition[d]!=Wind::centre) return false;
+#else
+    return false;
+#endif
+  }
 #endif
 #if _AMR__CUT_CELL__MODE_ == _AMR__CUT_CELL__MODE__ON_
   if (CutCell::nBoundaryTriangleFaces) return false;
@@ -331,7 +357,7 @@ class Transaction final : public Detail::PreparedOwner {
 
 public:
   Transaction(const OwnerRequest& request,OwnerPlanner& planner,OwnerReport& report) {
-    Require(Supported(),OwnerError::Unsupported);
+    Require(Supported(planner),OwnerError::Unsupported);
     Require(request.localMeshRevision==Mesh::mesh->nMeshModificationCounter,OwnerError::Stale);
     Require(Positive(request.lengthUnitM) && Positive(request.numberUnit) &&
             Positive(request.referenceVelocityPerUnit),OwnerError::Record);

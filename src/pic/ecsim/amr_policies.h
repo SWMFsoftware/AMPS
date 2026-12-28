@@ -32,7 +32,7 @@ void CheckBeforeStep();
 // sample the application RNG, move markers or alter the field state.
 inline void (*observeBeforeControl)()=nullptr;
 
-// A fixed, body-free wind experiment is the sole client allowed to attach
+// The fixed C16 wind experiment is the sole client allowed to attach
 // this owner-list transaction. Normal Configure() still rejects adaptive
 // decks. A baseline also consumes one generation per physical push, so a
 // cached response cannot silently skip the census on a zero-removal step.

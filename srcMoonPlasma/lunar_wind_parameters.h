@@ -159,9 +159,12 @@ inline AMPS::Input::Status ParseParameters(const AMPS::Input::Block& block,Param
         "steps, markers_per_fine_cell and sample_every must be positive");
   if(p.populationObserverSteps<0 || p.populationObserverSteps>p.steps)
     return In::ErrorAt(block.begin,"population_observer_steps must be between 0 and steps");
+  // The driver separately requires an unedited MPI history with actual
+  // trajectory contacts when a sphere is present. A late first state
+  // retains the accumulated body charge at its physical clock.
   if(p.populationObserverStart<0 || (p.populationObserverStart>0 &&
-     (p.body || p.populationObserverStart>=p.populationObserverSteps)))
-    return In::ErrorAt(block.begin,"late population observer needs a body-free run and a later final observation push");
+     p.populationObserverStart>=p.populationObserverSteps))
+    return In::ErrorAt(block.begin,"late population observer needs a later final observation push");
   if(p.boxWidthKm<=0 || p.radiusKm<=0 || p.stepS<=0 || p.densityCm3<=0 ||
      p.lightSpeedKmS<=0 || p.lightSpeedKmS>SpeedOfLight/1000. ||
      p.electronTemperatureK<0 || p.ionTemperatureK<0 || p.massRatio<1 ||
