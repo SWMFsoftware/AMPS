@@ -188,7 +188,7 @@ def print_directory_tree(directory):
 
 def main():
     # Default file extensions to search for
-    default_extensions = ['h', 'cpp', 'f90', 'c', 'for', 'pl', 'py']
+    default_extensions = ['h', 'hpp', 'cpp', 'f90', 'c', 'for', 'pl', 'py']
     extensions = default_extensions
     recursive = False
 
