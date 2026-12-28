@@ -7,8 +7,12 @@
 # installed tools (recorded in DECISIONS.md / STATUS.md):
 #   * the cap and magnetic-ring decks (solar-cap-1, magnetic-ring-1) belong to
 #     part 2 and are not run; amhd-run is exercised on the three planar decks;
-#   * CMake 3.16 has no `ctest --test-dir`, so ctest runs inside each build;
-#   * every ctest group runs even if an earlier one fails; exit codes are
+#   * the library is built by its own makefile, and the groups are run by the
+#     runner of the AMPS test application (test/srcAxisymmetricMHD/main.cpp,
+#     which reads tests/test_table.txt).  The script compiles the runner into
+#     the job directory; it does not configure AMPS.  Until DECISIONS.md item
+#     59 this script used CMake and CTest; that form is in commit a048540;
+#   * every group runs even if an earlier one fails; exit codes are
 #     recorded.  Since DECISIONS.md item 19 the release receipt is expected to
 #     read "PASS WITH 2 ACCEPTED LIMITATIONS" (the step-start local rows of
 #     hlld2 stay FAIL on record);
@@ -17,9 +21,11 @@
 # A new job directory is created for every invocation; nothing is overwritten.
 set -u
 m=src/models/axisymmetric_mhd
+root=$(pwd)
 mkdir -p test_output/axisymmetric_mhd
 job=$(mktemp -d test_output/axisymmetric_mhd/amhd-review.XXXXXXXX)
 log="$job/review.log"
+runner="$root/$job/amps"
 jobs=${AMHD_JOBS:-2}
 echo "job=$job" | tee "$log"
 {
@@ -29,19 +35,26 @@ echo "job=$job" | tee "$log"
   # do not enter any binary); the per-file list is kept for audit.
   find "$m" -type f ! -name '*.md' -print0 | sort -z | xargs -0 sha256sum > "$job/source-files.sha256"
   echo "library_code_sha256=$(sha256sum < "$job/source-files.sha256" | cut -d' ' -f1)"
+  echo "runner_sha256=$(sha256sum < test/srcAxisymmetricMHD/main.cpp | cut -d' ' -f1)"
+  echo "test_table_sha256=$(sha256sum < "$m/tests/test_table.txt" | cut -d' ' -f1)"
   echo "compiler=$(c++ --version | head -1)"
-  echo "cmake=$(cmake --version | head -1)"
+  echo "make=$(make --version | head -1)"
 } >> "$log"
 
+# The runner ends with 0 when every test of the group passed, with 1 when a
+# test failed, ran over its time limit or was not run, with 2 when the table
+# or the build cannot be used, and with 3 when the group holds no test.
 run_group() {  # build_dir group
-  ( cd "$1" && ctest -L "$2" --no-tests=error --output-on-failure -j "$jobs" ) \
-      > "$1/ctest-$2.log" 2>&1
+  "$runner" --build "$root/$1" --group "$2" --jobs "$jobs" --output-on-failure \
+      > "$1/runner-$2.log" 2>&1
   rc=$?
-  echo "ctest build=$(basename "$1") group=$2 exit=$rc" | tee -a "$log"
-  grep -E '^[0-9]+% tests passed' "$1/ctest-$2.log" | tee -a "$log"
-  # The verdict comes from the receipt file itself: CTest hides the output of
-  # a passing receipt test, so a "PASS WITH n ACCEPTED LIMITATION(S)" line and
-  # the names of the limitation rows would otherwise be missing from this log.
+  echo "runner build=$(basename "$1") group=$2 exit=$rc" | tee -a "$log"
+  # The runner's line of counts: "<n> tests: <p> passed, <f> failed, ...".
+  grep -E '^[0-9]+ tests: ' "$1/runner-$2.log" | tee -a "$log"
+  # The verdict comes from the receipt file itself: the runner prints the
+  # output of a test only when it fails, so a "PASS WITH n ACCEPTED
+  # LIMITATION(S)" line and the names of the limitation rows would otherwise
+  # be missing from this log.
   if [ -f "$1/results/$2/current/receipt.txt" ]; then
     grep -E '^(RECEIPT|  PROBLEM|  LIMITATION)' "$1/results/$2/current/receipt.txt" \
         | sed "s/^/receipt build=$(basename "$1") group=$2: /" | tee -a "$log"
@@ -50,9 +63,15 @@ run_group() {  # build_dir group
   fi
 }
 
-cmake -S "$m" -B "$job/build" -DCMAKE_BUILD_TYPE=Release \
-      -DAMHD_SOLAR=ON -DAMHD_MPI=OFF -DBUILD_TESTING=ON > "$job/configure.log" 2>&1 \
-  && cmake --build "$job/build" --parallel "$jobs" > "$job/build.log" 2>&1
+# The runner, compiled from the source of the test application.  A warning
+# is an error.
+c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -o "$runner" \
+    test/srcAxisymmetricMHD/main.cpp > "$job/runner-build.log" 2>&1
+echo "runner build exit=$?" | tee -a "$log"
+
+# The default build of the library: Release, with the solar part, serial.
+make -f "$m/makefile" AMHD_BUILD="$root/$job/build" AMHD_BUILD_TYPE=Release \
+     AMHD_SOLAR=1 -j "$jobs" > "$job/build.log" 2>&1
 echo "build exit=$?" | tee -a "$log"
 for g in general bounded planar-release qualification; do run_group "$job/build" "$g"; done
 for deck in planar-brio-wu planar-piston-ramp planar-fast-shock; do
@@ -106,15 +125,16 @@ for prefix, group_rows in (("hlld2.", sys.argv[1]), ("hlld2+shock-layer.", sys.a
     print("reproducibility deep rows %s identical=%d different_or_missing=%d %s" % (prefix, same, len(diff), " ".join(diff)))
 PY
 
-cmake -S "$m" -B "$job/no-sun" -DAMHD_SOLAR=OFF -DAMHD_MPI=OFF -DBUILD_TESTING=ON \
-      > "$job/no-sun-configure.log" 2>&1 \
-  && cmake --build "$job/no-sun" --parallel "$jobs" > "$job/no-sun-build.log" 2>&1
+# The build without the solar part: Release, as the default of the build type.
+make -f "$m/makefile" AMHD_BUILD="$root/$job/no-sun" AMHD_BUILD_TYPE=Release \
+     AMHD_SOLAR=0 -j "$jobs" > "$job/no-sun-build.log" 2>&1
 echo "no-sun build exit=$?" | tee -a "$log"
 for g in general planar-release; do run_group "$job/no-sun" "$g"; done
 
-cmake -S "$m" -B "$job/sanitize" -DCMAKE_BUILD_TYPE=Debug -DAMHD_SANITIZE=ON \
-      -DBUILD_TESTING=ON > "$job/sanitize-configure.log" 2>&1 \
-  && cmake --build "$job/sanitize" --parallel "$jobs" > "$job/sanitize-build.log" 2>&1
+# The sanitizer build: Debug, with the address and undefined-behaviour
+# sanitizers, with the solar part.
+make -f "$m/makefile" AMHD_BUILD="$root/$job/sanitize" AMHD_BUILD_TYPE=Debug \
+     AMHD_SANITIZE=1 AMHD_SOLAR=1 -j "$jobs" > "$job/sanitize-build.log" 2>&1
 echo "sanitize build exit=$?" | tee -a "$log"
 for g in general bounded; do run_group "$job/sanitize" "$g"; done
 echo "done job=$job" | tee -a "$log"

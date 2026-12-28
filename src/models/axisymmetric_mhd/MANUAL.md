@@ -44,20 +44,20 @@ This is a standalone C++17 library for ideal, non-relativistic, single-fluid MHD
 - two programs:
   - `amhd-run`, an offline driver for the two planar problems;
   - `amhd-receipt`, which sets up run directories and checks receipts;
-- four CTest groups. Each group has a mandatory receipt check (Appendix E2/E4).
+- four test groups. Each group has a mandatory receipt check (Appendix E2/E4).
 
 ### 1.2 What is not implemented
 
 Part 2 was granted in two stages on 18 December 2026 (DECISIONS item 20). **Stage A meets its gate with six accepted limitations: the receipt of the formal run of 20 December 2026 reads PASS WITH 6 ACCEPTED LIMITATIONS (DECISIONS item 29). That is not a clean pass, and the stage A code keeps the label EXPERIMENTAL.** Chapters 1 to 10 describe the qualified planar library; [Chapter 11](#11-part-2-stage-a-the-spherical-meridian-library-experimental) describes the stage A code, which is experimental. `STATUS.md` lists what exists and what has been run.
 
 - *Stage A, gate met with six accepted limitations:* the meridian mesh, the staggered fluxes, the two-dimensional update with restart, the `axial_wave` and `magnetic_ring` packs, the archive with its reader, writer and `amhd-inspect`, and the two independent references exist and compile. The mesh and the staggered fluxes have been measured against their oracle. **The two-dimensional update does not meet all its gates:** the gates of DECISIONS item 21 were approved on 20 December 2026, the tests were first run that day, and six rows fail: the order of accuracy of smooth waves on the coarsest mesh pair, and the total angular momentum of the torsional wave. The owner accepted the six as limitations, and they stay FAIL on record (DECISIONS item 29; [Section 11.10](#1110-verification-the-group-meridian)). The formal run gives 72 PASS and 6 FAIL of 78 rows (`STATUS.md`). The two-dimensional path of `amhd-run` exists and is experimental ([Section 11.11](#1111-two-dimensional-runs-with-amhd-run)). The stage A path does not write the series archive ([Section 11.12](#1112-not-implemented-in-stage-a)); the cap path of stage B does ([Chapter 12](#12-part-2-stage-b-the-solar-packs-the-cap-run-tracking-and-the-series-archive-experimental)). Do not use any of it for science.
-- *Stage B, in progress:* the verification wind, the cap (`solar-cap-1`), matched columns, and shock and contact tracking. The owner approved its gates on 20 December 2026 (DECISIONS item 30) and the row inventory `tests/expected/solar.txt` is frozen. Stage B is not qualified: its current formal run, on 22 to 23 December 2026, has 129 PASS and 5 FAIL of 134 rows and a receipt that reads FAIL (`STATUS.md`). Eleven of the rows are those of a comparison with a finer mesh (DECISIONS item 38): nine pass, and two fail on the flank of the shock front. It was made with the shock-front switch, the cure of the shock-front instability of the first formal run, which the owner approved on 22 December 2026 (DECISIONS item 35). The switch stays off unless a deck or a caller states it. Its seventeen rows pass in that run; the five rows that fail are comparisons of the shock between meshes. A build with `AMHD_SOLAR=ON` runs the deck `solar-cap-1`; see [Chapter 12](#12-part-2-stage-b-the-solar-packs-the-cap-run-tracking-and-the-series-archive-experimental).
+- *Stage B, in progress:* the verification wind, the cap (`solar-cap-1`), matched columns, and shock and contact tracking. The owner approved its gates on 20 December 2026 (DECISIONS item 30) and the row inventory `tests/expected/solar.txt` is frozen. Stage B is not qualified: its current formal run, on 22 to 23 December 2026, has 129 PASS and 5 FAIL of 134 rows and a receipt that reads FAIL (`STATUS.md`). Eleven of the rows are those of a comparison with a finer mesh (DECISIONS item 38): nine pass, and two fail on the flank of the shock front. It was made with the shock-front switch, the cure of the shock-front instability of the first formal run, which the owner approved on 22 December 2026 (DECISIONS item 35). The switch stays off unless a deck or a caller states it. Its seventeen rows pass in that run; the five rows that fail are comparisons of the shock between meshes. A build with `AMHD_SOLAR=1` runs the deck `solar-cap-1`; see [Chapter 12](#12-part-2-stage-b-the-solar-packs-the-cap-run-tracking-and-the-series-archive-experimental).
 
 The following await separate owner decisions:
 
 - SEP coupling (Appendix D) and any consumer of the archive;
-- MPI or other distributed execution (`AMHD_MPI=ON` is refused at configure time);
-- installation, CMake package export and `find_package` support.
+- MPI or other distributed execution (`AMHD_MPI=1` stops the build);
+- installation and package export.
 
 Do not link this library into an AMPS application. That use is not authorized (§3.5; Appendix F rows 01 and 11). [Section 5.4](#54-linking-from-another-amps-application) describes only the build mechanics, for use after such a decision is made.
 
@@ -92,15 +92,14 @@ Under the §10 disposition, a mandatory FAIL leaves package P4 open and labels t
 | `src/` | Core implementation: `riemann.cpp`, `face_solver.cpp`, `solvers/`, `planar_column.cpp`, `config.cpp`, `sha256.cpp`, `result_row.cpp`. Stage A: `meridian_mesh.cpp`, `meridian_induction.cpp`, `meridian_solver.cpp`, `meridian_restart.cpp`. Stage B: `meridian_audit.cpp`, `meridian_series.cpp`. |
 | `problems/planar/` | The planar pack, `amps_mhd/problems/planar.hpp` (namespace `AMPS::MHD::Planar`). |
 | `problems/meridian/` | Stage A packs `axial_wave` and `magnetic_ring`, `amps_mhd/problems/meridian.hpp` (namespace `AMPS::MHD::Meridian`). |
-| `problems/solar/` | Stage B, only with `AMHD_SOLAR=ON`: the solar packs, `amps_mhd/problems/solar.hpp`, and the deck layer of `solar-cap-1`, `amps_mhd/problems/solar_deck.hpp` (namespace `AMPS::MHD::Solar`). |
-| `archive/` | Stage A: the portable archive `amhd-series-1` (codec, reader, writer, `amhd-inspect`); own `README.md`. Stage B adds the ledger replay of `amhd-inspect` (`apps/replay_ledger.hpp`, `apps/replay_ledger.cpp`). For the make build: `tests/check_sources.sh` and `tests/check_reader_independence.sh`. |
+| `problems/solar/` | Stage B, only with `AMHD_SOLAR=1`: the solar packs, `amps_mhd/problems/solar.hpp`, and the deck layer of `solar-cap-1`, `amps_mhd/problems/solar_deck.hpp` (namespace `AMPS::MHD::Solar`). |
+| `archive/` | Stage A: the portable archive `amhd-series-1` (codec, reader, writer, `amhd-inspect`); own `README.md`. Stage B adds the ledger replay of `amhd-inspect` (`apps/replay_ledger.hpp`, `apps/replay_ledger.cpp`). Its two checks for the test table: `tests/check_sources.sh` and `tests/check_reader_independence.sh`. |
 | `analysis/` | Read-only scoring operators: `planar_metrics.hpp` and `characteristics.hpp` (namespace `AMPS::MHD::Analysis`). Stage B: `ideal_jump.hpp`, `meridian_tracker.hpp`, `region_map.hpp`, `cap_metrics.hpp`. |
-| `reference/` | The independent reference library and its programs. See `reference/README.md`. Stage A adds `reference/geometry/` (quadrature oracle) and `reference/cylindrical/` (ring reference). Stage B adds, only with `AMHD_SOLAR=ON`, `reference/radial/` (R1), `reference/solar/` (R2 and R4) and `reference/manufactured/` (R3). |
-| `apps/` | `run.cpp` (`amhd-run`) and `receipt.cpp` (`amhd-receipt`). Stage B: `run_solar.cpp`, the cap path of `amhd-run` (only with `AMHD_SOLAR=ON`). |
+| `reference/` | The independent reference library and its programs. See `reference/README.md`. Stage A adds `reference/geometry/` (quadrature oracle) and `reference/cylindrical/` (ring reference). Stage B adds, only with `AMHD_SOLAR=1`, `reference/radial/` (R1), `reference/solar/` (R2 and R4) and `reference/manufactured/` (R3). |
+| `apps/` | `run.cpp` (`amhd-run`) and `receipt.cpp` (`amhd-receipt`). Stage B: `run_solar.cpp`, the cap path of `amhd-run` (only with `AMHD_SOLAR=1`). |
 | `examples/` | `planar-brio-wu.in`, `planar-piston-ramp.in` and `planar-fast-shock.in`. Stage B: `solar-cap-1.in`. |
-| `tests/` | Verification programs, `tests/support/`, inventories in `tests/expected/`, and `run_review.sh`. Stage B: `test_solar_*.cpp`, `test_region_map.cpp`, `test_cap_metrics.cpp`, `scope_solar_off_build.sh`, `run_cap_campaign.sh`, `run_stage_b.sh`, the inventory `expected/solar.txt`, and `support/solar_fixtures.hpp` and `support/cap_campaign_matrix.hpp`. For the make build: the test table `test_table.txt` and the shell scripts `check_placeholders.sh`, `run_lagrangian_reference.sh`, `ring_solar_off_digest_make.sh` and `scope_solar_off_build_make.sh` ([Section 7.10](#710-running-the-tests-without-cmake-the-test-table-and-the-runner)). |
-| `cmake/` | `AmhdTests.cmake`, `CheckPlaceholders.cmake` and `RunLagrangianReference.cmake`. Stage B: `AmhdSourceIdentity.cmake`. |
-| `makefile` | The build for GNU make, without CMake: the same libraries and programs ([Section 2.9](#29-building-with-make-without-cmake)). It runs no test. |
+| `tests/` | Verification programs, `tests/support/`, inventories in `tests/expected/`, and `run_review.sh`. Stage B: `test_solar_*.cpp`, `test_region_map.cpp`, `test_cap_metrics.cpp`, `run_cap_campaign.sh`, `run_stage_b.sh`, the inventory `expected/solar.txt`, and `support/solar_fixtures.hpp` and `support/cap_campaign_matrix.hpp`. The test table `test_table.txt` and the shell scripts that it calls: `check_placeholders.sh`, `run_lagrangian_reference.sh`, `ring_solar_off_digest_make.sh` and `scope_solar_off_build_make.sh` ([Section 7.10](#710-the-test-table-and-the-runner)). |
+| `makefile` | The build, for GNU make: every library and program ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). It runs no test. |
 | `README.md`, `STATUS.md`, `DECISIONS.md` | Overview, current results and the decision record. |
 
 ---
@@ -109,65 +108,73 @@ Under the §10 disposition, a mandatory FAIL leaves package P4 open and labels t
 
 ### 2.1 Requirements
 
-- CMake 3.16 or newer. The build was tested with CMake 3.16.3.
+- GNU make 3.81 or newer. The build was tested with GNU Make 4.2.1.
 - A C++17 compiler. The build was tested with GCC 9.4.0. Flags are given in GCC/Clang syntax.
+- A POSIX shell with `find`, `sed`, `sort`, `tr`, `xargs`, `cmp`, `cp`, `printf` and a SHA-256 program (`sha256sum`, or `shasum`).
 - Linux or another POSIX system:
   - result rows record the executable through `/proc/self/exe`;
   - `amhd-receipt --wrap` uses `fork`/`exec`;
   - directory handling uses POSIX calls.
 - No third-party libraries.
 
-### 2.2 Configure, build and test
+CMake is not needed. Until 28 December 2026 the library had a second build, with CMake and CTest. It was retired in step N6 of the nightly-test proposal (DECISIONS items 56, 59 and 60), and its files can be read in commit `a048540`. The runs of record up to that day were made with it; the formal scripts in their make form reproduce them (DECISIONS item 60).
 
-The proposal's E2 configuration uses these commands. Run them from the AMPS root:
+### 2.2 Build and test
+
+The library is built by its own `makefile`, and the tests are run by the runner of the AMPS test application `test/axisymmetric-mhd` ([Section 7.10](#710-the-test-table-and-the-runner)). From the AMPS root:
 
 ```bash
 m=src/models/axisymmetric_mhd
 mkdir -p test_output/axisymmetric_mhd
-job=$(mktemp -d test_output/axisymmetric_mhd/amhd-review.XXXXXXXX)
-cmake -S "$m" -B "$job/build" -DCMAKE_BUILD_TYPE=Release \
-      -DAMHD_SOLAR=ON -DAMHD_MPI=OFF -DBUILD_TESTING=ON
-cmake --build "$job/build" --parallel 4
+job=$(mktemp -d test_output/axisymmetric_mhd/my-job.XXXXXXXX)
+make -f "$m/makefile" AMHD_BUILD="$PWD/$job/build" -j 4
+c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -o "$job/amps" test/srcAxisymmetricMHD/main.cpp
+for g in general bounded planar-release qualification; do
+  "$job/amps" --build "$PWD/$job/build" --group "$g" --output-on-failure
+done
 ```
 
-CMake 3.16 has no `ctest --test-dir` option (it needs CMake 3.20 or newer). Run `ctest` inside the build directory instead:
+`tests/run_review.sh` runs the whole E2 sequence in its part-1 form ([Section 7.9](#79-the-review-script)). [Section 7.11](#711-the-tests-as-an-amps-test-application) shows how AMPS builds the runner and the library with `Config.pl` and `make amps`.
 
-```bash
-( cd "$job/build" && ctest -L general        --no-tests=error --output-on-failure )
-( cd "$job/build" && ctest -L bounded        --no-tests=error --output-on-failure )
-( cd "$job/build" && ctest -L planar-release --no-tests=error --output-on-failure )
-( cd "$job/build" && ctest -L qualification  --no-tests=error --output-on-failure )
-```
-
-`tests/run_review.sh` runs the whole E2 sequence in its part-1 form ([Section 7.9](#79-the-review-script)).
-
-If `CMAKE_BUILD_TYPE` is not set and the generator is single-configuration, the top-level `CMakeLists.txt` sets it to `Release` in the cache.
+Without `AMHD_BUILD_TYPE` the build is `Release`.
 
 ### 2.3 Options
 
-| Option | Default | Effect |
+The options are make variables. Every one is recorded in `<build>/identity/build_config.txt`, and a change of any of them in the same build directory builds everything again.
+
+| Variable | Default | Effect |
 |---|---|---|
-| `AMHD_SOLAR` | `ON` | `ON` builds the solar packs, the deck layer of `solar-cap-1`, the stage B references, the cap path of `amhd-run` and the group `solar` (all part 2, stage B, EXPERIMENTAL; [Chapter 12](#12-part-2-stage-b-the-solar-packs-the-cap-run-tracking-and-the-series-archive-experimental)). With `OFF` none of it is compiled, and `amhd-run` refuses `solar-cap-1` as not enabled. Part 1 contains no solar pack. E2 builds the library both ways (`no-sun`) to show that the planar and general groups do not depend on solar code. |
-| `AMHD_MPI` | `OFF` | `ON` stops configuration with `FATAL_ERROR`. Distributed execution needs serial qualification first and a separate owner decision (decision row 14, package P8). |
-| `AMHD_SANITIZE` | `OFF` | Adds AddressSanitizer and UndefinedBehaviorSanitizer to every library target and program (see [Section 2.6](#26-sanitizer-build)). |
-| `BUILD_TESTING` | `ON` | Builds the verification executables and registers the CTest groups (`cmake/AmhdTests.cmake`). With `OFF`, only the libraries, `amhd-run`, `amhd-receipt` and the reference targets are built. |
+| `AMHD_BUILD` | none; required | The build directory. It must lie outside the library. Nothing is written anywhere else. |
+| `AMHD_CXX` | `c++` | The compiler command. |
+| `AMHD_BUILD_TYPE` | `Release` | `Release` compiles with `-O3 -DNDEBUG`, `Debug` with `-g`. |
+| `AMHD_SOLAR` | `1` | `1` builds the solar packs, the deck layer of `solar-cap-1`, the stage B references, the cap path of `amhd-run` and the test programs of the group `solar` (all part 2, stage B, EXPERIMENTAL; [Chapter 12](#12-part-2-stage-b-the-solar-packs-the-cap-run-tracking-and-the-series-archive-experimental)). With `0` none of it is compiled, and `amhd-run` refuses `solar-cap-1` as not enabled. Part 1 contains no solar pack. E2 builds the library both ways (`no-sun`) to show that the planar and general groups do not depend on solar code. |
+| `AMHD_SANITIZE` | `0` | `1` adds AddressSanitizer and UndefinedBehaviorSanitizer at compile and link time ([Section 2.6](#26-sanitizer-build)). The formal sanitizer build also sets `AMHD_BUILD_TYPE=Debug`. |
+| `AMHD_MPI` | `0` | `1` stops make. Distributed execution needs serial qualification first and a separate owner decision (decision row 14, package P8). |
+| `AMHD_REFERENCE_OPT_FLAG` | `-O2` | Optimisation of the reference libraries. |
+| `AMHD_CYLINDRICAL_OPT_FLAG` | `-O3`; `-O1` in a Debug build | Optimisation of the cylindrical reference. |
+| `AMHD_LDLIBS` | empty | Appended to every link line. |
+| `AMHD_VERBOSE` | `0` | `1` shows every command. |
+
+There is no switch for the tests: the goal `all` builds the test programs with everything else, and the goal `libraries` builds only the static libraries ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)).
 
 ### 2.4 Compiler flags
 
-The top-level file sets C++17 with extensions off (`CMAKE_CXX_STANDARD 17`, `CMAKE_CXX_STANDARD_REQUIRED ON`, `CMAKE_CXX_EXTENSIONS OFF`). The function `amhd_target_options()` adds these flags to every library and program target:
+The makefile fixes `-std=c++17`, without GNU extensions, and gives every library and program these flags:
 
 ```text
 -Wall -Wextra -Werror -pedantic          warnings are errors
 -fno-fast-math -ffp-contract=off         binary64 arithmetic, no FMA contraction (A2)
 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
-                                          only with AMHD_SANITIZE=ON (also at link time)
+                                          only with AMHD_SANITIZE=1 (also at link time)
 ```
 
 `-ffp-contract=off` makes results independent of whether the target has FMA instructions. The bitwise tests, such as uniform preservation and the exterior ghost round trip, depend on this flag.
 
-The reference library (`reference/CMakeLists.txt`) uses its own flags: `-std=c++17 -O2 -Wall -Wextra -Werror -pedantic`. It refuses `-ffast-math`/`-Ofast` at configure time and `__FAST_MATH__` at compile time.
+There are three flag sets. The library, the archive layer and their tests take the build-type flags of [Section 2.3](#23-options). The independent references (planar, geometry, radial, solar, manufactured) add `AMHD_REFERENCE_OPT_FLAG`, and the cylindrical reference adds `AMHD_CYLINDRICAL_OPT_FLAG`; each comes after the build-type flags, so it wins. In a Debug build the cylindrical reference is also compiled with range-checked array access (`-DAMHD_CYLINDRICAL_BOUNDS_CHECK`). The makefile stops when the compiler command or one of the two optimisation variables asks for `-ffast-math` or `-Ofast`, and the reference sources refuse `__FAST_MATH__` at compile time.
 
 ### 2.5 Targets and dependency graph
+
+The kinds and the words PUBLIC and PRIVATE in the tables below are those of the former CMake build. The makefile keeps the same targets with the same sources, include directories and libraries ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)).
 
 | Target | Kind | Sources | Public include directory | Links (PUBLIC) |
 |---|---|---|---|---|
@@ -204,72 +211,66 @@ amhd_test_support = amhd_analysis + amhd_common + amhd_reference
 
 The reference reads nothing from `include/`, `src/`, `problems/`, `analysis/` or `tests/`. The test adapters in `tests/support/oracle_adapter.cpp` are the only place where reference results meet candidate results.
 
-**Part 2, stage B (EXPERIMENTAL).** Stage B adds the following targets and sources ([Section 12.13](#1213-files-and-targets-added-by-stage-b) lists its files). The solar targets exist only with `AMHD_SOLAR=ON`.
+**Part 2, stage B (EXPERIMENTAL).** Stage B adds the following targets and sources ([Section 12.13](#1213-files-and-targets-added-by-stage-b) lists its files). The solar targets exist only with `AMHD_SOLAR=1`.
 
 | Target | Kind | Stage B sources | Links | Built |
 |---|---|---|---|---|
 | `amhd_solver` | STATIC | adds `src/meridian_audit.cpp` | as before | always |
 | `amhd_analysis` | STATIC | adds `analysis/ideal_jump.cpp`, `analysis/meridian_tracker.cpp`, `analysis/region_map.cpp`, `analysis/cap_metrics.cpp` | as before | always |
 | `amhd_meridian_series` | STATIC | `src/meridian_series.cpp` | `amhd_solver`, `amhd_analysis`, `amhd_writer` (PUBLIC) | always |
-| `amhd_source_identity` | custom target, run at every build | `cmake/AmhdSourceIdentity.cmake` writes `<build>/generated/amps_mhd/source_identity.hpp` | – | always |
-| `amhd_problems_solar` | STATIC | `problems/solar/solar.cpp`; public include directory `problems/solar/include/` | `amhd_solver` (PUBLIC) | `AMHD_SOLAR=ON` |
-| `amhd_solar_deck` | STATIC | `problems/solar/solar_deck.cpp` | `amhd_problems_solar`, `amhd_common` (PUBLIC) | `AMHD_SOLAR=ON` |
-| `amhd-run` | program | adds `apps/run_solar.cpp` | adds `amhd_solar_deck`, `amhd_meridian_series` (PRIVATE); depends on `amhd_source_identity` | `AMHD_SOLAR=ON` (the program itself is always built) |
-| `amhd_reference_radial`, `amhd_reference_solar`, `amhd_reference_manufactured` | STATIC | `reference/radial/`, `reference/solar/`, `reference/manufactured/` | `amhd_reference` (its error type) only; never the solver | `AMHD_SOLAR=ON` |
-| `amhd-radial-pulse` | program | `reference/radial/apps/amhd_radial_pulse.cpp` | `amhd_reference_radial` | `AMHD_SOLAR=ON` |
-| `amhd-test-solar-*` | programs (tests) | `tests/test_solar_*.cpp` | see `cmake/AmhdTests.cmake` | `AMHD_SOLAR=ON` with `BUILD_TESTING=ON` |
-| `amhd-test-region-map` | program (test) | `tests/test_region_map.cpp` | `amhd_analysis` | `BUILD_TESTING=ON` |
-| `amhd-test-cap-metrics` | program (test) | `tests/test_cap_metrics.cpp` | `amhd_analysis` | `BUILD_TESTING=ON` |
+| the source identity | a rule run at every call of make | the makefile writes `<build>/generated/amps_mhd/source_identity.hpp` ([Section 12.13](#1213-files-and-targets-added-by-stage-b)) | – | always |
+| `amhd_problems_solar` | STATIC | `problems/solar/solar.cpp`; public include directory `problems/solar/include/` | `amhd_solver` (PUBLIC) | `AMHD_SOLAR=1` |
+| `amhd_solar_deck` | STATIC | `problems/solar/solar_deck.cpp` | `amhd_problems_solar`, `amhd_common` (PUBLIC) | `AMHD_SOLAR=1` |
+| `amhd-run` | program | adds `apps/run_solar.cpp` | adds `amhd_solar_deck`, `amhd_meridian_series` (PRIVATE); includes the source identity | `AMHD_SOLAR=1` (the program itself is always built) |
+| `amhd_reference_radial`, `amhd_reference_solar`, `amhd_reference_manufactured` | STATIC | `reference/radial/`, `reference/solar/`, `reference/manufactured/` | `amhd_reference` (its error type) only; never the solver | `AMHD_SOLAR=1` |
+| `amhd-radial-pulse` | program | `reference/radial/apps/amhd_radial_pulse.cpp` | `amhd_reference_radial` | `AMHD_SOLAR=1` |
+| `amhd-test-solar-*` | programs (tests) | `tests/test_solar_*.cpp` | see the makefile (`make print-build`) | `AMHD_SOLAR=1` |
+| `amhd-test-region-map` | program (test) | `tests/test_region_map.cpp` | `amhd_analysis` | always |
+| `amhd-test-cap-metrics` | program (test) | `tests/test_cap_metrics.cpp` | `amhd_analysis` | always |
 
 ### 2.6 Sanitizer build
 
 The E2 contract requires a separate debug build with sanitizers:
 
 ```bash
-cmake -S "$m" -B "$job/sanitize" -DCMAKE_BUILD_TYPE=Debug -DAMHD_SANITIZE=ON -DBUILD_TESTING=ON
-cmake --build "$job/sanitize" --parallel 4
-( cd "$job/sanitize" && ctest -L general --output-on-failure )
-( cd "$job/sanitize" && ctest -L bounded --output-on-failure )
+make -f "$m/makefile" AMHD_BUILD="$PWD/$job/sanitize" AMHD_BUILD_TYPE=Debug AMHD_SANITIZE=1 -j 4
+"$job/amps" --build "$PWD/$job/sanitize" --group general --output-on-failure
+"$job/amps" --build "$PWD/$job/sanitize" --group bounded --output-on-failure
 ```
 
-`-fno-sanitize-recover=all` makes every UBSan finding fatal. A wrapped unit test that is killed this way exits with a status other than 0 or 1, and its row becomes `ERROR`. The reference targets are built without sanitizer flags, because they use their own flag set.
+`-fno-sanitize-recover=all` makes every UBSan finding fatal. A wrapped unit test that is killed this way exits with a status other than 0 or 1, and its row becomes `ERROR`. The sanitizer flags reach every library and program, the references included ([Section 2.4](#24-compiler-flags)).
 
 ### 2.7 Why the default AMPS build is unaffected
 
 The library is opt-in:
 
-- The AMPS `Makefile` compiles only the source directories it lists explicitly. `src/models/axisymmetric_mhd` is not among them, and nothing here is installed or exported.
+- The AMPS `Makefile` compiles only the source directories it lists explicitly. `src/models/axisymmetric_mhd` is not among them, and nothing here is installed or exported. The one exception is the test application `test/axisymmetric-mhd`, whose own makefile calls the library's makefile ([Section 7.11](#711-the-tests-as-an-amps-test-application)).
 - `ampsConfig.pl` copies the whole source tree into the AMPS build tree (`cp -r src/* $BuildDir`, about line 176). It then rewrites two placeholder tokens in every copied file (`RecursiveSubstitute`, about lines 1245–1246). The tokens are written in this manual as **dollar-PREFIX-colon** and **dollar-ERRORLOG** so that this manual cannot trip that rewrite.
   - The copied library files contain neither token, so the copy is inert.
-  - The CTest test `general.no_amps_placeholders` (`cmake/CheckPlaceholders.cmake`) enforces this. It searches every file under the library's source directory recursively and fails if a token appears. The script builds the two token strings from pieces, so it does not contain them either.
+  - The test `general.no_amps_placeholders` (`tests/check_placeholders.sh`) enforces this. It searches every file under the library's source directory recursively and fails if a token appears. The script builds the two token strings from pieces, so it does not contain them either.
 
 Consequences for contributors:
 
 1. Never write either token literally in any file under `src/models/axisymmetric_mhd`, including comments, documentation and test data.
-2. Put build directories outside the source tree (for example, under `test_output/`). A build directory inside `src/` is copied by `ampsConfig.pl` and searched by the placeholder test.
+2. Put build directories outside the source tree (for example, under `test_output/`). The makefile refuses a build directory inside the library; a build directory elsewhere inside `src/` would be copied by `ampsConfig.pl`.
 
 ### 2.8 Installing
 
-There are no install or export rules. Use the libraries from the build tree, or bring them into another CMake project with `add_subdirectory` ([Section 5.4](#54-linking-from-another-amps-application)).
+There are no install or export rules. Use the libraries from the build tree ([Section 5.4](#54-linking-from-another-amps-application)).
 
-### 2.9 Building with make, without CMake
+### 2.9 The makefile: goals, build tree and rules
 
-The file `makefile` in the library root is a second description of the same build, for GNU make. It was added so that the AMPS make build and the nightly tests can build the library without CMake (DECISIONS items 49 to 51).
+The file `makefile` in the library root is the build of the library. It was added so that the AMPS make build and the nightly tests can build the library without CMake (DECISIONS items 49 to 51), and it has been the only build since the retirement of CMake (DECISIONS items 59 and 60).
 
-**What it is for, and what it is not.**
-
-- It builds every static library, every program and every header check of the CMake build, each with the same sources, definitions, include directories and compiler flags.
-- It runs no test. The tests, their groups, order and time limits are still registered in the CMake files and run by CTest ([Chapter 7](#7-verification-system)). The same tests can be run on a make build with the test table and the runner of [Section 7.10](#710-running-the-tests-without-cmake-the-test-table-and-the-runner).
-- The formal scripts (`tests/run_review.sh`, `tests/run_stage_a.sh`, `tests/run_stage_b.sh`) and every run of record use the CMake build. A result of the make build is development evidence.
+- It builds every static library, every program and every header check.
+- It runs no test. The tests, their groups, order and time limits are in the test table `tests/test_table.txt`, and the runner of [Section 7.10](#710-the-test-table-and-the-runner) runs them.
 - The AMPS build calls it in one case only: for the test application `test/axisymmetric-mhd`, whose makefile runs it ([Section 7.11](#711-the-tests-as-an-amps-test-application)). No other application builds the library.
-
-**Requirements.** GNU make 3.81 or newer, a C++17 compiler, and a POSIX shell with `find`, `sed`, `sort`, `tr`, `xargs`, `cmp`, `cp`, `printf` and a SHA-256 program (`sha256sum`, or `shasum`). The build was tested with GNU Make 4.2.1 and GCC 9.4.0.
 
 **Use.** From the AMPS root:
 
 ```bash
 m=src/models/axisymmetric_mhd
-b=test_output/axisymmetric_mhd/my-make-build          # any directory outside the library
+b=$PWD/test_output/axisymmetric_mhd/my-make-build    # any directory outside the library
 make -f "$m/makefile" AMHD_BUILD="$b" -j 4            # everything
 make -f "$m/makefile" AMHD_BUILD="$b" amhd-run        # one target and what it needs
 make -f "$m/makefile" AMHD_BUILD="$b" print-build     # what would be built, one line per target
@@ -280,27 +281,14 @@ make -f "$m/makefile" help
 |---|---|
 | `all` (default) | Builds every library, program and header check. |
 | `libraries` | Builds the static libraries only. |
-| a target name, such as `amhd-run` or `amhd_solver` | Builds that target and the libraries it uses. The names are those of [Section 2.5](#25-targets-and-dependency-graph). |
+| a target name, such as `amhd-run` or `amhd_solver` | Builds that target. A program is built with the libraries it links; a library is built alone ([Section 5.4](#54-linking-from-another-amps-application)). The names are those of [Section 2.5](#25-targets-and-dependency-graph). |
 | `print-build` | Prints one line per target: kind, flags, definitions, include directories, sources and libraries. It builds nothing. |
 | `clean` | Removes the files that the makefile creates in the build directory, each by its name, and nothing else. |
 | `help` | Prints the goals and variables. It needs no build directory. |
 
-| Variable | Default | Effect |
-|---|---|---|
-| `AMHD_BUILD` | none; required | The build directory. Nothing is written anywhere else. |
-| `AMHD_CXX` | `c++` | The compiler command. |
-| `AMHD_BUILD_TYPE` | `Release` | `Release` compiles with `-O3 -DNDEBUG`, `Debug` with `-g`. |
-| `AMHD_SOLAR` | `1` | `0` builds without the solar part, as `-DAMHD_SOLAR=OFF` does ([Section 2.3](#23-options)). |
-| `AMHD_SANITIZE` | `0` | `1` adds the sanitizers at compile and link time ([Section 2.6](#26-sanitizer-build)). The formal sanitizer build also sets `AMHD_BUILD_TYPE=Debug`. |
-| `AMHD_REFERENCE_OPT_FLAG` | `-O2` | Optimisation of the reference library. |
-| `AMHD_CYLINDRICAL_OPT_FLAG` | `-O3`; `-O1` in a Debug build | Optimisation of the cylindrical reference. |
-| `AMHD_LDLIBS` | empty | Appended to every link line. |
-| `AMHD_VERBOSE` | `0` | `1` shows every command. |
-| `AMHD_MPI` | `0` | `1` stops make: the library is serial only (decision row 14). |
+The variables are those of [Section 2.3](#23-options). The warning flags, `-std=c++17`, `-fno-fast-math` and `-ffp-contract=off` are fixed, as in [Section 2.4](#24-compiler-flags). A compiler warning is an error.
 
-The warning flags, `-std=c++17`, `-fno-fast-math` and `-ffp-contract=off` are fixed, as in [Section 2.4](#24-compiler-flags). A compiler warning is an error.
-
-**The build tree** has the layout of a CMake build tree, so a program is found in the same place in both:
+**The build tree** keeps the layout of the former CMake build tree, so that every program is where the test table and the formal scripts look for it:
 
 | Path under the build directory | Contents |
 |---|---|
@@ -310,6 +298,7 @@ The warning flags, `-std=c++17`, `-fno-fast-math` and `-ffp-contract=off` are fi
 | `obj/<target>/` | Object files, one directory per target. |
 | `generated/amps_mhd/source_identity.hpp` | The identity of the sources that `amhd-run` records in a manifest ([Section 12.9](#129-running-a-cap-with-amhd-run)). |
 | `identity/` | The digests behind that identity and the record of the configuration, `build_config.txt`. |
+| `results/<group>/` | Written by the tests, not by the build ([Section 7.4](#74-row-fields-and-where-results-go)). |
 
 **Rules of use.**
 
@@ -325,7 +314,7 @@ The warning flags, `-std=c++17`, `-fno-fast-math` and `-ffp-contract=off` are fi
 - the compiler command or one of the two optimisation variables asks for fast-math (`-ffast-math` or `-Ofast`);
 - a library is missing from the makefile's link order, or one of its per-program link lists does not name exactly the libraries of that program.
 
-**Agreement with the CMake build.** For ten programs the makefile lists the libraries in the order CMake puts them on the link line. With these lists the programs of the two builds are byte-identical, which was the check of step N1 (DECISIONS item 51). The lists have no other purpose.
+**The per-program link lists.** For ten programs the makefile lists the libraries in the order the CMake build put them on the link line. With these lists the programs of the two builds were byte-identical, which was the check of step N1 (DECISIONS item 51). They are kept after the retirement of CMake, so that every program stays the one that was verified and that the runs of record used.
 
 ---
 
@@ -1682,36 +1671,32 @@ For equal states the result reproduces `PhysicalFlux` to rounding. On the refere
 
 > **Authorization.** Using this library inside an AMPS application (for example `srcSEP`) is **not authorized** by part 1 (§3.5; Appendix F rows 01 and 11). This section documents only the build mechanics, for use after such a decision.
 
-The default AMPS build (`Makefile` and `ampsConfig.pl`) does not compile this library. An application that adopts it must build it with CMake, separately or as a subproject. There are no install or export rules, so `find_package` is not available. Use `add_subdirectory` with tests disabled:
+The default AMPS build (`Makefile` and `ampsConfig.pl`) does not compile this library. An application that adopts it builds the static libraries it needs with the library's makefile, in a build directory of its own, and links them. There are no install or export rules. The library goals build one library each, not the libraries it uses, so every library is named. From the AMPS root:
 
-```cmake
-cmake_minimum_required(VERSION 3.16)
-project(my_consumer LANGUAGES CXX)
-set(CMAKE_CXX_STANDARD 17)              # the library's INTERFACE target does not export C++17
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(BUILD_TESTING OFF CACHE BOOL "Do not build the amhd verification tests" FORCE)
-set(AMHD_DIR "" CACHE PATH "Path to <AMPS>/src/models/axisymmetric_mhd")
-add_subdirectory(${AMHD_DIR} amhd EXCLUDE_FROM_ALL)    # binary dir outside src/
-
-add_executable(my_tool my_tool.cpp)
-target_link_libraries(my_tool PRIVATE amhd_problems)   # brings amhd_solver and include dirs
-# amhd_analysis for scoring, amhd_common for the parser / SHA-256 / rows.
-target_compile_options(my_tool PRIVATE -fno-fast-math -ffp-contract=off)
+```bash
+m=$PWD/src/models/axisymmetric_mhd
+b=$PWD/test_output/my-consumer/amhd-build              # outside the library and outside src/
+make -f "$m/makefile" AMHD_BUILD="$b" AMHD_SOLAR=0 -j 4 \
+     amhd_solver amhd_problems amhd_analysis amhd_common
+c++ -std=c++17 -O3 -DNDEBUG -fno-fast-math -ffp-contract=off \
+    -I"$m/include" -I"$m/problems/planar/include" -I"$m/problems/meridian/include" \
+    -I"$m/analysis/include" -o my_tool my_tool.cpp \
+    "$b/libamhd_analysis.a" "$b/libamhd_problems.a" "$b/libamhd_solver.a" "$b/libamhd_common.a"
 ```
 
-This consumer pattern was verified with `piston_example.cpp` from [Section 5.2](#52-a-moving-wall-piston). Notes:
+This consumer pattern was verified on 28 December 2026 with `piston_example.cpp` from [Section 5.2](#52-a-moving-wall-piston), compiled with the library's warning flags as well: the four libraries built without a warning, and the program ran and printed the exact wall position and zero closures. Notes:
 
-- **Link targets.**
-  - `amhd_solver` provides the face kernel and column.
-  - `amhd_problems` adds the planar pack.
-  - `amhd_analysis` adds scoring.
-  - `amhd_common` provides the parser, SHA-256 and rows.
-  - Linking a target brings in its public include directories: `include/`, `problems/planar/include/` and `analysis/include/`.
+- **Libraries.**
+  - `libamhd_solver.a` provides the face kernel and column.
+  - `libamhd_problems.a` adds the planar pack.
+  - `libamhd_analysis.a` adds scoring.
+  - `libamhd_common.a` provides the parser, SHA-256 and rows.
+  - Give them in this order on the link line: a library before the libraries it uses.
+  - `make print-build` prints the include directories and libraries of every target ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)).
 - **Floating-point flags.** Many state functions are `inline` in the headers (`ToPrimitive`, `FastSpeed`, `CompensatedSum`), so they compile with the **consumer's** flags. Use `-fno-fast-math -ffp-contract=off` in the consumer to keep the arithmetic identical to the library's own tests.
-- **Build directory.** Keep the subproject's binary directory outside `src/` (see [Section 2.7](#27-why-the-default-amps-build-is-unaffected)).
-- **Build type.** The library sets `CMAKE_BUILD_TYPE=Release` in the cache if the consumer has not set a build type.
-- **MPI.** The library is serial. Do not enable `AMHD_MPI`.
+- **Build directory.** Keep the library's build directory outside `src/` (see [Section 2.7](#27-why-the-default-amps-build-is-unaffected)).
+- **Build type.** Without `AMHD_BUILD_TYPE` the libraries are built as `Release`.
+- **MPI.** The library is serial. Do not set `AMHD_MPI=1`.
 
 ---
 
@@ -1736,7 +1721,7 @@ The value of `problem` in the deck selects the path and the deck schema. This ch
 The driver runs these steps:
 
 1. Read the deck bytes. An unreadable deck gives exit 3.
-2. Find the `problem=` value with a pre-scan that separates lines, keys and values exactly as the strict parser does. Of several `problem` lines the last is taken, and the strict parser then refuses the duplicate. In a build with `AMHD_SOLAR=ON`, `solar-cap-1` is handed to the cap path of Section 12.9. A spherical-meridian problem is handed to the path of Section 11.11. Every other value is checked against the planar allowlist; a problem outside it gives exit 2 with `unsupported`.
+2. Find the `problem=` value with a pre-scan that separates lines, keys and values exactly as the strict parser does. Of several `problem` lines the last is taken, and the strict parser then refuses the duplicate. In a build with `AMHD_SOLAR=1`, `solar-cap-1` is handed to the cap path of Section 12.9. A spherical-meridian problem is handed to the path of Section 11.11. Every other value is checked against the planar allowlist; a problem outside it gives exit 2 with `unsupported`.
 3. Build the problem's schema and parse the deck strictly. Any deck error gives exit 2.
 4. Build the problem and the column with `PlanarColumn::Create`. Errors give exit 2.
 5. Create `DIR` with one exclusive `mkdir`. A directory, a file or a link of that name is refused (exit 3, "output directory exists; refusing to overwrite"), and of two invocations with the same `--output` only one proceeds. Missing parent directories are created. Any other failure is exit 3 with the reason the operating system gave.
@@ -1871,17 +1856,17 @@ Set `flux_correction=none`, or delete the key, to run the base scheme on the sam
 <build>/amhd-run --input src/models/axisymmetric_mhd/examples/planar-fast-shock.in --output test_output/axisymmetric_mhd/fast-shock-1
 ```
 
-These decks are examples, not verification evidence. The verification rows come only from the CTest groups.
+These decks are examples, not verification evidence. The verification rows come only from the test groups ([Chapter 7](#7-verification-system)).
 
 ---
 
 ## 7. Verification system
 
-### 7.1 The four CTest groups
+### 7.1 The four groups
 
-Each group is a CTest **label**:
+Each test of the test table belongs to one **group** (the key `group`; under CTest it was a label, and older texts call the groups "CTest groups"):
 
-| Group | Purpose | Members (CTest test names, without the group prefix) |
+| Group | Purpose | Members (test names, without the group prefix) |
 |---|---|---|
 | `general` | Unit tests of the generic library; no solar dependency. | `face_kernel`, `degeneracy`, `solver_registry`, `config`, `reference_{planar_jump, leading_front, gas_riemann}` (wrapped); `column`, `flux_correction` (rows); `receipt_self_test`; `no_amps_placeholders`. See [Section 7.8](#78-the-reference-ladder-fixture). |
 | `bounded` | Fast rows: the unit tests again, the bounded §10 meshes (candidate and historical) and the uniform-translation piston checks. | `face_kernel`, `degeneracy`, `solver_registry`, `config`, `column`, `flux_correction`, `pmhd_hlld2`, `pmhd_historical`, `piston_uniform` |
@@ -1890,7 +1875,7 @@ Each group is a CTest **label**:
 
 Every group also has `<group>.begin` and `<group>.receipt` ([Section 7.2](#72-begin-and-receipt-fixtures)).
 
-A fifth group, `meridian`, holds the stage A rows of part 2. It is experimental. Its gates were approved on 20 December 2026; see [Section 11.10](#1110-verification-the-group-meridian). A sixth group, `solar`, holds the stage B rows of part 2. It is registered only with `AMHD_SOLAR=ON` and is experimental. Its gates were approved on 20 December 2026 (DECISIONS item 30), and those of the shock-front switch on 22 December 2026 (DECISIONS item 35); see [Section 12.12](#1212-verification-the-group-solar).
+A fifth group, `meridian`, holds the stage A rows of part 2. It is experimental. Its gates were approved on 20 December 2026; see [Section 11.10](#1110-verification-the-group-meridian). A sixth group, `solar`, holds the stage B rows of part 2. It exists only in a build with `AMHD_SOLAR=1` and is experimental. Its gates were approved on 20 December 2026 (DECISIONS item 30), and those of the shock-front switch on 22 December 2026 (DECISIONS item 35); see [Section 12.12](#1212-verification-the-group-solar).
 
 The schemes are defined in `tests/support`:
 
@@ -1902,18 +1887,18 @@ The schemes are defined in `tests/support`:
 
 ### 7.2 Begin and receipt fixtures
 
-The fixture tests are defined by the `amhd_group()` function in `cmake/AmhdTests.cmake`:
+The fixture tests are entries of the test table `tests/test_table.txt` ([Section 7.10](#710-the-test-table-and-the-runner)):
 
-- **`<group>.begin`** is `FIXTURES_SETUP amhd_<group>`. It runs `amhd-receipt --begin --group-dir <build>/results/<group>/current`, which:
+- **`<group>.begin`** sets up the fixture `amhd_<group>` (`sets-up amhd_<group>`). It runs `amhd-receipt --begin --group-dir <build>/results/<group>/current`, which:
   1. archives an existing `current/` as `<build>/results/<group>/run-<old token>` (with `.1`, `.2`, … appended on a name collision, and `run-untokened` if there was no token);
   2. creates `current/rows/`;
   3. writes a fresh random 32-hex-digit `token`.
 
   Nothing is overwritten.
-- **Row tests** are `FIXTURES_REQUIRED amhd_<group>`. Each writes rows stamped with the token and its own executable path and SHA-256.
-- **`<group>.receipt`** is `FIXTURES_CLEANUP amhd_<group>`, so it runs after every member, even after failures. It runs `amhd-receipt --check --group-dir … --expected tests/expected/<group>.txt`.
+- **Row tests** need it (`needs amhd_<group>`). Each writes rows stamped with the token and its own executable path and SHA-256.
+- **`<group>.receipt`** cleans it up (`cleans-up amhd_<group>`), so it runs after every member, even after failures. It runs `amhd-receipt --check --group-dir … --expected tests/expected/<group>.txt`.
 
-**The receipt, not the CTest exit code, decides coverage** (E2). It fails on any of these:
+**The receipt, not the exit status of the runner, decides coverage** (E2). It fails on any of these:
 
 - a missing row;
 - a row with a stale token, from a previous run;
@@ -1933,14 +1918,14 @@ It writes `receipt.txt` and prints each problem and each accepted limitation by 
 | `RECEIPT PASS WITH n ACCEPTED LIMITATION(S)` | Every mandatory row has its required status, and `n` rows held as accepted limitations are `FAIL` as recorded. This is not a clean pass and must not be reported as one. | 0 |
 | `RECEIPT FAIL` | At least one problem. | 1 |
 
-The receipt covers only rows. Tests that write no rows are outside it, and their outcome appears only in the CTest result:
+The receipt covers only rows. Tests that write no rows are outside it, and their outcome appears only in the runner's result:
 
 - `general.receipt_self_test`;
 - `general.no_amps_placeholders`.
 
 The reference package's unit tests run in `general` through `amhd-receipt --wrap`, as rows `reference_planar_jump`, `reference_leading_front` and `reference_gas_riemann`, so their failure is visible in the receipt.
 
-Read both the receipt and the CTest summary.
+Read both the receipt and the runner's summary.
 
 ### 7.3 Inventories and status vocabulary
 
@@ -1960,7 +1945,7 @@ prefix <row-prefix> DIAGNOSTIC        any number (>= 1) of DIAGNOSTIC rows with 
 - If the row has any other status, including `PASS`, the receipt fails. The inventory then needs a new decision; it cannot go stale silently.
 - The two entries are `hlld2.PMHD01.deep.local` and `hlld2.PMHD02.deep.local` (step-started shocks; DECISIONS item 19). Only the owner adds one.
 
-**Rows recorded as FAIL are named twice.** The test that writes them receives `--expected-fail <row>[,<row>…]` in `cmake/AmhdTests.cmake`. `amhd-planar-benchmark` then exits 0 only when exactly those rows fail. The receipt checks the same statuses independently against the inventory.
+**Rows recorded as FAIL are named twice.** The test that writes them receives `--expected-fail <row>[,<row>…]` in the test table. `amhd-planar-benchmark` then exits 0 only when exactly those rows fail. The receipt checks the same statuses independently against the inventory.
 
 - `planar-release.pmhd_deep`: the two accepted limitations.
 - `qualification.pmhd_bounded_shock_layer`: the two bounded convergence-ratio rows of the experimental method, which its inventory records as `FAIL`.
@@ -1981,7 +1966,7 @@ Row-name patterns:
 
 | Pattern | Producer | Meaning |
 |---|---|---|
-| `face_kernel`, `degeneracy`, `solver_registry`, `config`, `reference_{planar_jump, leading_front, gas_riemann}`, `lagrangian_sudden_verification` | `amhd-receipt --wrap` | One row from the wrapped program's exit code. Details are in the CTest log. |
+| `face_kernel`, `degeneracy`, `solver_registry`, `config`, `reference_{planar_jump, leading_front, gas_riemann}`, `lagrangian_sudden_verification` | `amhd-receipt --wrap` | One row from the wrapped program's exit code. Details are in the test's log (`logs/<test>.log` of the runner's records). |
 | `column.<check>` | `amhd-test-column` | Column-level checks (GCL, Galilean, mirror, contact, closure, wall mass/work, landing, ramp position, halving, refusals, characteristic projection). |
 | `correction.<check>` | `amhd-test-flux-correction` | The flux-correction interface and the built-in `shock-layer` correction: 18 rows, including the negative controls ([Section 4.3.6](#436-stage-flux-corrections-amps_mhdflux_correctionhpp)). |
 | `hlld2+shock-layer.<…>` | `amhd-planar-benchmark`, `amhd-piston` | The same §9.2, §9.3 and §10 rows as `hlld2.<…>`, for the experimental method (`qualification` group). |
@@ -2022,26 +2007,24 @@ All results stay in the build tree:
 <build>/results/receipt-self-test/current/    receipt self-test scratch
 ```
 
-Build in a fresh job directory under `test_output/axisymmetric_mhd/` (as `run_review.sh` does) so that each campaign is preserved. To publish a result, copy the whole `results/<group>/current` directory together with the build and CTest logs. Do not edit rows.
+Build in a fresh job directory under `test_output/axisymmetric_mhd/` (as `run_review.sh` does) so that each campaign is preserved. To publish a result, copy the whole `results/<group>/current` directory together with the build log and the runner's records. Do not edit rows.
 
 ### 7.5 Running the groups
 
-Run `ctest` from inside the build directory (CMake 3.16). The timeouts below are the CTest `TIMEOUT` values, not measured run times.
+Run the groups with the runner from the AMPS root ([Section 7.10](#710-the-test-table-and-the-runner)); `$job/amps` and `$job/build` are those of [Section 2.2](#22-build-and-test). The time limits below are the `limit` values of the test table, not measured run times.
 
-| Command | Contents and limits |
+| Command (after `"$job/amps" --build "$PWD/$job/build"`) | Contents and limits |
 |---|---|
-| `ctest -L general --output-on-failure` | Seconds. Unit tests: 300 s limit each; column: 600 s. |
-| `ctest -L bounded --output-on-failure` | Bounded meshes: 1800 s limit per benchmark test. |
-| `ctest -L planar-release --output-on-failure` | Deep meshes: 3600 s. Sudden piston: 3600 s. Reference sudden verification: 1800 s. Reference ladder: 1,800–28,800 s per level. Ramp: 3600 s. Expect about an hour or more. |
-| `ctest -L qualification --output-on-failure` | Historical deep replay: 3600 s. Matrix: 7200 s per scheme. Piston matrix: 7200 s. Experimental method: 1800–3600 s per test. Run it after `planar-release` in the same build tree. |
-| `ctest -L '^reference$' --output-on-failure` | Reference unit, refusal and 25,600-interval piston tests: 120–900 s limits. |
-| `ctest -L reference-ladder --output-on-failure` | Reference self-check ladder: 3600–28,800 s limits. |
+| `--group general --output-on-failure` | Seconds. Unit tests: 300 s limit each; column: 600 s. |
+| `--group bounded --output-on-failure` | Bounded meshes: 1800 s limit per benchmark test. |
+| `--group planar-release --output-on-failure` | Deep meshes: 3600 s. Sudden piston: 3600 s. Reference sudden verification: 1800 s. Reference ladder: 1,800–28,800 s per level. Ramp: 3600 s. Expect about an hour or more. |
+| `--group qualification --output-on-failure` | Historical deep replay: 3600 s. Matrix: 7200 s per scheme. Piston matrix: 7200 s. Experimental method: 1800–3600 s per test. Run it after `planar-release` in the same build tree. |
+| `--group reference --output-on-failure` | Reference unit, refusal and 25,600-interval piston tests: 120–900 s limits. |
+| `--group reference-ladder --output-on-failure` | Reference self-check ladder: 3600–28,800 s limits. |
 
-Use `-j N` to run members in parallel. The fixtures keep `begin` first and `receipt` last.
+Use `--jobs N` to run members in parallel. The fixtures keep `begin` first and `receipt` last. A group name is exact, not a pattern: `--group reference` selects only the short reference tests, not `reference-ladder`.
 
-`-L` takes a regular expression. `ctest -L reference` therefore also selects the multi-hour `reference-ladder` tests. Anchor the expression (`'^reference$'`) to get only the short reference tests.
-
-**Running one member.** If you select a single test with `-R`, CTest automatically adds its fixture's `begin` and `receipt`. The receipt then fails, because the other rows are missing. That is the intended behaviour: a partial run never yields a receipt PASS. To run one test while developing, exclude the cleanup, for example `ctest -R bounded.column -FC amhd_bounded`, and read its rows from `results/bounded/current/rows/`.
+**Running one member.** If you select a single test with `--test`, the runner adds its fixture's `begin` and `receipt`. The receipt then fails, because the other rows are missing. That is the intended behaviour: a partial run never yields a receipt PASS. The rows of the selected test are in `results/<group>/current/rows/`. To run a row test without the receipt, run its program by hand as below.
 
 The row-test executables can also be run by hand, after `amhd-receipt --begin --group-dir DIR`:
 
@@ -2104,7 +2087,7 @@ Exit codes:
   - bitwise inactivity on uniform flow, a contact, a resolved smooth compression and a shock formed from one;
   - Galilean invariance, mirror symmetry and conservation with the correction active;
   - a negative control: the start-up defect must be present without the correction and absent with it.
-- **`amhd-startup-study`** (`tests/startup_study.cpp`) is a DIAGNOSTIC tool of the §10 repair investigation (REPAIR_INVESTIGATION.md). It writes no rows and is not registered with CTest.
+- **`amhd-startup-study`** (`tests/startup_study.cpp`) is a DIAGNOSTIC tool of the §10 repair investigation (REPAIR_INVESTIGATION.md). It writes no rows and is not registered in the test table.
   - It runs PMHD01, PMHD02 or PMHD03 with any registered scheme and traces the start-up emission: the excess of the discrete shock profile over the exact step, decomposed into a shift and the characteristic families; the emitted entropy content; and the peak and width of the wave.
   - It scores with the production §10 metric.
   - Usage: `amhd-startup-study --case PMHD01 --cells 6400 --scheme hlld2 --out DIR`; `DIR` must not exist.
@@ -2192,7 +2175,7 @@ The §9.3 driven rows need the independent Lagrangian reference at four levels:
 | 102,400 | 1 |
 | 102,400 | 0.5 |
 
-The four tests `planar-release.lagrangian_reference_<L>_dt<F>` are `FIXTURES_SETUP amhd_lagrangian_reference`. Their timeouts are 1,800, 3,600, 14,400 and 28,800 s. Each runs `cmake/RunLagrangianReference.cmake`, which:
+The four tests `planar-release.lagrangian_reference_<L>_dt<F>` set up the fixture `amhd_lagrangian_reference`. Their time limits are 1,800, 3,600, 14,400 and 28,800 s. Each runs `tests/run_lagrangian_reference.sh`, which:
 
 1. renames an existing `ramp_<L>_dt<F>.txt` in `<build>/results/lagrangian-reference/` to `….previous-<timestamp>`, and a leftover `….partial` to `….interrupted-<timestamp>` (never deletes either);
 2. runs `amhd-lagrangian-piston --intervals-per-2e9 L --dt-factor F --ramp-s 40 --t-end 180 --output <file>.partial`;
@@ -2204,13 +2187,13 @@ A fifth setup test, `planar-release.lagrangian_sudden_verification` (row `lagran
 2. checks the run with `amhd-reference-check-piston --mode sudden`: front speed within 0.1% of $M a_1$, wall work within 0.1% of $p_2 U t$, budgets, geometry and causal buffer;
 3. only on success, writes `sudden_25600.verified` containing the SHA-256 of the verified file.
 
-`qualification.piston_ramp_shock_layer` reads the same files but does **not** require the fixture. Requiring it would make `ctest -L qualification` start a new `planar-release` run and archive its results.
+`qualification.piston_ramp_shock_layer` reads the same files but does **not** need the fixture. Needing it would make a run of the group `qualification` start a new `planar-release` run and archive its results.
 
-`planar-release.piston_ramp` requires both `amhd_planar-release` and `amhd_lagrangian_reference`. It first checks that the marker exists and matches the sudden-start file present. If not, `hlld2.piston_ramp.reference` and every driven row are `SKIP`. It then reads the four ramp files and their metadata (`front_180_m`, `front_speed_135_180_m_s`, `wall_work_J_m2`, `far_buffer_m`).
+`planar-release.piston_ramp` needs both `amhd_planar-release` and `amhd_lagrangian_reference`. It first checks that the marker exists and matches the sudden-start file present. If not, `hlld2.piston_ramp.reference` and every driven row are `SKIP`. It then reads the four ramp files and their metadata (`front_180_m`, `front_speed_135_180_m_s`, `wall_work_J_m2`, `far_buffer_m`).
 
-The reference's own tests come from `reference/CMakeLists.txt`. They are registered both in the parent build and in a standalone build (`cmake -S src/models/axisymmetric_mhd/reference -B <dir>`):
+The reference's own tests are entries of the test table, in two groups (until the retirement of CMake they came from `reference/CMakeLists.txt`, which also allowed a standalone build of the reference):
 
-| Label | Tests |
+| Group | Tests |
 |---|---|
 | `reference` | Unit tests `amhd_reference.{planar_jump, leading_front, gas_riemann}` (also wrapped as `general` rows, above). |
 | `reference` | Program-contract refusals (`piston_refuses_short_domain`, `piston_refuses_overwrite` with its `piston_coarse_result` fixture). |
@@ -2230,19 +2213,19 @@ sh src/models/axisymmetric_mhd/tests/run_review.sh        # AMHD_JOBS=N sets the
 It:
 
 1. creates a new job directory `test_output/axisymmetric_mhd/amhd-review.XXXXXXXX`;
-2. records the source revision, the dirty-diff and library digests, the compiler and CMake versions;
-3. performs a Release build and runs all four groups. Every group runs even if an earlier one fails, and the exit codes are recorded;
+2. records the source revision, the dirty-diff and library digests, the digests of the runner and of the test table, and the compiler and make versions;
+3. compiles the runner into the job directory, performs a Release build with the library's makefile and runs all four groups with the runner. Every group runs even if an earlier one fails, and the exit codes are recorded;
 4. runs `amhd-run` on the three example decks, and the fast-shock deck again with `flux_correction=none`;
 5. checks that a part-2 deck (`problem=solar-cap-1`) is refused with exit 2;
 6. repeats the deep rows of `hlld2` and of `hlld2+shock-layer` on the same binary and compares them with the group rows;
-7. performs a `no-sun` build (`AMHD_SOLAR=OFF`) and runs `general` and `planar-release`;
+7. performs a `no-sun` build (`AMHD_SOLAR=0`) and runs `general` and `planar-release`;
 8. performs a sanitizer Debug build and runs `general` and `bounded`.
 
-The summary lines go to `review.log`. Nothing is overwritten.
+The summary lines go to `review.log`; each group's runner output goes to `<build>/runner-<group>.log`. Nothing is overwritten. Until DECISIONS item 59 the script used CMake and CTest; that form can be read in commit `a048540`, and the runs of record made with it are reproduced by the make form (DECISIONS item 60).
 
-### 7.10 Running the tests without CMake: the test table and the runner
+### 7.10 The test table and the runner
 
-The make build ([Section 2.9](#29-building-with-make-without-cmake)) runs no test. Two files let the same tests run without CMake and CTest. They are step N2 of the nightly-test proposal (DECISIONS items 52 and 53).
+The library's makefile ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)) runs no test. Two files run the tests. They were added in step N2 of the nightly-test proposal (DECISIONS items 52 and 53), beside CMake and CTest, and have been the only way to run the tests since the retirement of CMake (DECISIONS items 59 and 60).
 
 | File | What it is |
 |---|---|
@@ -2251,10 +2234,10 @@ The make build ([Section 2.9](#29-building-with-make-without-cmake)) runs no tes
 
 **What they are for, and what they are not.**
 
-- The table holds the same tests as the CMake files: 199 in the default build, 127 without the solar part, 192 in a Debug build. The group, working directory, time limit, fixtures, predecessors and command of each test are those of CTest.
-- The table defines no test, row, gate or inventory. The test programs write their rows as before, and `amhd-receipt` judges a group against `tests/expected/` ([Section 7.2](#72-begin-and-receipt-fixtures)).
-- CMake and CTest stay. A change of a test is made in the CMake files and in the table.
-- The formal scripts (`run_review.sh`, `run_stage_a.sh`, `run_stage_b.sh`) use CMake and CTest. No formal result was made with the runner.
+- The table holds 199 tests in the default build, 127 without the solar part and 192 in a Debug build. When it was made, the group, working directory, time limit, fixtures, predecessors and command of each test were those of CTest, and they were checked against CTest's own lists (DECISIONS items 53 and 59).
+- The table defines no test, row, gate or inventory. The test programs write their rows, and `amhd-receipt` judges a group against `tests/expected/` ([Section 7.2](#72-begin-and-receipt-fixtures)).
+- A new or changed test is made in the test program and in the table ([Section 8.4](#84-adding-verification-rows)).
+- The formal scripts (`run_review.sh`, `run_stage_a.sh`, `run_stage_b.sh`) build with the library's makefile and run the groups with the runner. Their development runs of 27 and 28 December 2026 reproduce the runs of record that were made with CMake and CTest (DECISIONS item 60).
 - The runner can be compiled by hand, as below, or built by AMPS as a test application ([Section 7.11](#711-the-tests-as-an-amps-test-application)). The runner is the same.
 
 **Use.** From the AMPS root:
@@ -2275,15 +2258,15 @@ $BUILD.amps --build $BUILD --test meridian.kernel --output-on-failure
 | `--source DIR` | The library. Default: the line `library:` of the build's record. |
 | `--table FILE` | Default: `<source>/tests/test_table.txt`. |
 | `--record FILE` | The build's record. Default: `<build>/identity/build_config.txt`. |
-| `--set NAME=VALUE` | Gives a variable of the table another value. The table declares `make` (default `make`) and `nm` (default `nm`). May be repeated. |
-| `--group NAME` | Selects every test of this group. The name is exact; it is not a pattern as with `ctest -L`. May be repeated. |
+| `--set NAME=VALUE` | Gives a variable of the table another value. The table declares `make` (default `make`), `nm` (default `nm`) and `campaign_cores` (default `0`: the processors of the cap campaign, [Section 12.12](#1212-verification-the-group-solar)). A name that the table does not declare is refused. May be repeated. |
+| `--group NAME` | Selects every test of this group. The name is exact; it is not a pattern (as it was with `ctest -L`). May be repeated. |
 | `--test NAME` | Selects this test. May be repeated. Without `--group` and `--test` every test is selected. |
 | `--jobs N` | Runs up to N tests at a time. Default 1. |
 | `--out DIR` | Where the run directory is made. Default: `<build>/runner`. |
 | `--output-on-failure` | Prints the end of the log of a test that did not pass. |
 | `--list`, `--list-json` | Print the selected tests and run nothing: in the form of `ctest -N`, or with every property as JSON. |
 
-**How a test is run.** Each rule is the one CTest applies to the same property.
+**How a test is run.** Each rule is the one CTest applied to the same property, so that the runner reproduces the results of the CMake build.
 
 | Table key | CTest property | Rule |
 |---|---|---|
@@ -2295,12 +2278,12 @@ $BUILD.amps --build $BUILD --test meridian.kernel --output-on-failure
 | `alone` | `RUN_SERIAL` | The test runs while no other test runs. |
 | `exit` | none: CTest requires 0 | The exit status the test must end with. Default 0. `any`: the status is not judged. |
 | `output-has` | `PASS_REGULAR_EXPRESSION` | A text that the output must hold. It is a plain text, not a pattern. |
-| `only`, `[condition]` | `if()` in the CMake files | The test, or the line, exists only in a build for which the condition holds. The conditions use the build's record: `solar`, `build_type`, `sanitize`. |
+| `only`, `[condition]` | `if()` in the former CMake files | The test, or the line, exists only in a build for which the condition holds. The conditions use the build's record: `solar`, `build_type`, `sanitize`. |
 | `directory`, before the first test | `file(MAKE_DIRECTORY ...)` when a build is configured | A directory that the tests write into. The runner makes it, with its parents, before it starts the first test of a run. It must lie below the build directory. The runner makes none when it only lists. |
 
-The table names three such directories, all of the reference programs: `reference/reference_runs`, `reference/cylindrical/cylindrical_runs` and, only in a build with the solar part, `reference/radial/radial_test_scratch`. A make build does not have them; CMake makes them when it configures a build.
+The table names three such directories, all of the reference programs: `reference/reference_runs`, `reference/cylindrical/cylindrical_runs` and, only in a build with the solar part, `reference/radial/radial_test_scratch`. A make build does not have them; the CMake build made them when it configured a build.
 
-A test is `PASSED` only when it ended by itself within its limit, with the required exit status, and its output holds the required text. Selecting one member of a group brings the group's `begin` and `receipt`, as `ctest -R` does; the receipt then fails because the other rows are missing ([Section 7.5](#75-running-the-groups)).
+A test is `PASSED` only when it ended by itself within its limit, with the required exit status, and its output holds the required text. Selecting one member of a group brings the group's `begin` and `receipt`, as `ctest -R` did; the receipt then fails because the other rows are missing ([Section 7.5](#75-running-the-groups)).
 
 **Records.** Each call makes a new directory `<out>/run-<UTC time>-<process id>/` and overwrites nothing.
 
@@ -2310,7 +2293,7 @@ A test is `PASSED` only when it ended by itself within its limit, with the requi
 | `tests.tsv` | One line per test, written when the test ends: sequence, name, group, status, detail, exit status, seconds, log. |
 | `summary.txt` | The command, the table, the build, the times, the counts and the result. |
 
-The rows and receipts of the groups are where CTest puts them: `<build>/results/<group>/current/` ([Section 7.4](#74-row-fields-and-where-results-go)).
+The rows and receipts of the groups are where the test programs write them: `<build>/results/<group>/current/` ([Section 7.4](#74-row-fields-and-where-results-go)).
 
 **Exit status.**
 
@@ -2321,7 +2304,7 @@ The rows and receipts of the groups are where CTest puts them: `<build>/results/
 | 2 | The command line, the table or the build's record cannot be used. No test was started. |
 | 3 | No test was selected. |
 
-**Tests that the table runs differently from CTest.** CTest runs 17 tests through CMake scripts and lets two tests call CMake. For these 19 tests the table names another command. The checks are the same.
+**Tests that the table runs differently from CTest.** CTest ran 17 tests through CMake scripts and let two tests call CMake. For these 19 tests the table names another command. The checks are the same. The CMake scripts and the two scripts that called CMake were removed with the CMake build (DECISIONS item 59); they can be read in commit `a048540`.
 
 | Tests | Under CTest | In the table |
 |---|---|---|
@@ -2333,36 +2316,35 @@ The rows and receipts of the groups are where CTest puts them: `<build>/results/
 | `meridian.ring_solar_off_build` | `tests/ring_solar_off_digest.sh`, which calls CMake | `tests/ring_solar_off_digest_make.sh`, which calls the library's makefile |
 | `solar.scope_solar_off_build` | `tests/scope_solar_off_build.sh`, which calls CMake and CTest | `tests/scope_solar_off_build_make.sh`, which calls the library's makefile and the runner |
 
-The shell scripts differ from the CMake scripts in these points. The head of each script lists them in full.
+The shell scripts differ from the former CMake scripts in these points. The head of each script lists them in full.
 
 - *Two scripts are stricter.* `check_placeholders.sh` and `check_sources.sh` find a placeholder token that follows a NUL byte in a file; the CMake scripts read a file only up to its first NUL byte. `check_placeholders.sh` refuses a directory that does not exist; the CMake script passes it with "0 files".
 - *A check that was not performed ends with status 2.* The CMake scripts end with 1 for every error.
 - *`check_sources.sh` writes the problems of one file on one line.* The CMake script writes the second and later problems on lines of their own.
 - *`check_reader_independence.sh` also takes a program name without a path for `nm`* and looks it up in `PATH`.
 
-Two tests are judged by their output alone, in the table as under CTest: `amhd_reference.piston_refuses_short_domain` and `amhd_reference.piston_refuses_overwrite` have `exit any`. Fourteen tests have no time limit of their own (`limit none`): the `begin` and `receipt` tests of six groups, `general.receipt_self_test` and `general.no_amps_placeholders`.
+Two tests are judged by their output alone, in the table as they were under CTest: `amhd_reference.piston_refuses_short_domain` and `amhd_reference.piston_refuses_overwrite` have `exit any`. Fourteen tests have no time limit of their own (`limit none`): the `begin` and `receipt` tests of six groups, `general.receipt_self_test` and `general.no_amps_placeholders`.
 
 **Failure behaviour.** Nothing is guessed. The runner stops with status 2, before any test is started, for an unknown key, an unknown name in braces or in a condition, a test named twice, a key given twice, a fixture that no test sets up or cleans up, a predecessor that the table does not hold, a `directory` line that names a place outside the build tree, and a directory of such a line that cannot be made. A program or working directory that does not exist is a `FAILED` test, never a pass. On an interrupt, a termination or a hang-up signal the running tests are stopped, the records are written and the status is 1. A signal that was ignored when the runner was started stays ignored.
 
-**Agreement with CTest.** Checked on 27 December 2026 (DECISIONS item 53). It is development evidence, not a formal run.
+**Agreement with CTest.** Checked in three steps; each is development evidence, not a formal run.
 
-- *The list.* In five builds the runner lists the same tests as CTest, with the same properties and the same command for every test.
-- *The verdicts.* On a fresh make build, beside CTest on the same programs, the groups `general`, `bounded`, `archive`, `analysis`, `run2d` and `reference` gave the same verdict for every test. `general` and `bounded` gave the same 103 rows as the CMake build.
-- *Not run through the runner in that check:* 94 of the 199 tests. They are most of `planar-release`, `meridian` and `solar`, and all of `qualification` and `reference-ladder`. The trial of [Section 7.11](#711-the-tests-as-an-amps-test-application) ran 81 of them; 13 tests of `solar` have not run through the runner.
-
+- *27 December 2026, step N2 (DECISIONS item 53).* In five builds the runner listed the same tests as CTest, with the same properties and the same command for every test. On a fresh make build, beside CTest on the same programs, the groups `general`, `bounded`, `archive`, `analysis`, `run2d` and `reference` gave the same verdict for every test, and `general` and `bounded` gave the same 103 rows as the CMake build.
+- *27 December 2026, step N3 (DECISIONS item 55).* The trial of [Section 7.11](#711-the-tests-as-an-amps-test-application) ran 186 of the 199 tests.
+- *27 and 28 December 2026, step N6 (DECISIONS item 60).* The three formal scripts, in their make form, ran every group, all 199 tests, and reproduced the runs of record of part 1, stage A and stage B. The only differences are rows that measure the speed or the memory of a run, and rows and tests that are newer than the run of record.
 
 ### 7.11 The tests as an AMPS test application
 
-The tests can be built the way every AMPS test application is built: configured with `Config.pl` and compiled and linked with `make`. This is step N3 of the nightly-test proposal (DECISIONS items 54 and 55). It needs no CMake.
+The tests can be built the way every AMPS test application is built: configured with `Config.pl` and compiled and linked with `make`. This is step N3 of the nightly-test proposal (DECISIONS items 54 and 55). It needs no CMake; the build was checked again after the removal of the CMake files (DECISIONS item 60).
 
 **The files.** They lie in AMPS, outside the library. The first three are new in this step.
 
 | File | What it is |
 |---|---|
 | `input/test/axisymmetric-mhd.input` | The input file of the application `test/axisymmetric-mhd`. Its settings are those of `input/test/cell-measure.input`, an application that the nightly builds; only the project directory differs. The application uses nothing that these settings select. They are there because the AMPS core is compiled for every application. |
-| `test/srcAxisymmetricMHD/makefile` | The application's makefile, with the two targets that the AMPS makefile calls. `lib` makes `mainlib.a` and also runs the library's makefile ([Section 2.9](#29-building-with-make-without-cmake)). `amps` makes `main.a` from the runner. |
+| `test/srcAxisymmetricMHD/makefile` | The application's makefile, with the two targets that the AMPS makefile calls. `lib` makes `mainlib.a` and also runs the library's makefile ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). `amps` makes `main.a` from the runner. |
 | `test/srcAxisymmetricMHD/main_lib.cpp` | One variable and nothing else, so that the archive `mainlib.a` exists. |
-| `test/srcAxisymmetricMHD/main.cpp` | The runner of [Section 7.10](#710-running-the-tests-without-cmake-the-test-table-and-the-runner), unchanged. |
+| `test/srcAxisymmetricMHD/main.cpp` | The runner of [Section 7.10](#710-the-test-table-and-the-runner), unchanged. |
 
 **Building.** From the AMPS root of a checkout that is installed (`./Config.pl -install ...` and `make share_lib`, as for every application):
 
@@ -2378,11 +2360,11 @@ make -j 4 amps
 - The AMPS configuration makes `build/` anew and copies `test/srcAxisymmetricMHD/` to `build/main/`. The AMPS makefile compiles the AMPS core and runs `make` in `build/main/`, as for every application.
 - The target `lib` runs the library's own makefile. The sources are compiled where they are, in `src/models/axisymmetric_mhd`. The copy of the library that the AMPS configuration puts into `build/models/axisymmetric_mhd` is not compiled: the AMPS macro checker rewrites files of that copy.
 - The build tree of the library is `build/main/axisymmetric_mhd`. It holds the 89 programs of the default build and the build's record.
-- The compiler is that of the AMPS configuration (`COMPILE.mpicxx` of `Makefile.conf`; `mpicxx` on the development machine). The flags are the library's own fixed set ([Section 2.9](#29-building-with-make-without-cmake)). No compile option of the application reaches the library. The build tree and the compiler cannot be changed from the command line of `make`.
-- Only the default build is made: with the solar part, Release, no sanitizers. The builds without the solar part and with the sanitizers are made by calling the library's makefile directly ([Section 2.9](#29-building-with-make-without-cmake)).
+- The compiler is that of the AMPS configuration (`COMPILE.mpicxx` of `Makefile.conf`; `mpicxx` on the development machine). The flags are the library's own fixed set ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). No compile option of the application reaches the library. The build tree and the compiler cannot be changed from the command line of `make`.
+- Only the default build is made: with the solar part, Release, no sanitizers. The builds without the solar part and with the sanitizers are made by calling the library's makefile directly ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)).
 - `amps` is linked by the AMPS makefile from `build/main/main.a` and `build/libAMPS.a`. It is the runner: it holds no solver code, calls nothing of the AMPS core, and needs no MPI start program.
 
-**Running.** From the AMPS root. The options are those of [Section 7.10](#710-running-the-tests-without-cmake-the-test-table-and-the-runner); `--build` is required.
+**Running.** From the AMPS root. The options are those of [Section 7.10](#710-the-test-table-and-the-runner); `--build` is required.
 
 ```bash
 ./amps --build build/main/axisymmetric_mhd --list
@@ -2396,18 +2378,18 @@ The rows and the receipt of a group are in `build/main/axisymmetric_mhd/results/
 
 - If the library is not at `src/models/axisymmetric_mhd` beside the application, `make` stops in `build/main` with a message that names the place. Nothing is built.
 - If the library's build fails, for example by a warning, which is an error there, the target `lib` fails and `mainlib.a` is not made. The AMPS makefile then stops before the link. It removes an older `amps` only after this point, so an executable left by an earlier build may still be there: check the exit status of `make`, not the presence of `amps`.
-- The runner's own failure behaviour is that of [Section 7.10](#710-running-the-tests-without-cmake-the-test-table-and-the-runner).
+- The runner's own failure behaviour is that of [Section 7.10](#710-the-test-table-and-the-runner).
 
 **Agreement with the formal jobs.** Checked on 27 December 2026 on the development machine, in a copy of the checkout (DECISIONS item 55). It is development evidence, not a formal run, and gives no receipt of record.
 
 - *The build.* Every command ended with status 0 and without a warning. The library's source directory was unchanged by the build. A second build with other link options of the top `Makefile` gave a byte-identical `amps`.
-- *The list.* 199 tests, equal in every property to the list of [Section 7.10](#710-running-the-tests-without-cmake-the-test-table-and-the-runner).
+- *The list.* 199 tests, equal in every property to the list of [Section 7.10](#710-the-test-table-and-the-runner).
 - *The verdicts.* 186 of the 199 tests ran. Each has the verdict that the CTest log of the formal job has: 185 passed, and the receipt of `solar` failed, as it must when part of the group is run.
 - *The rows.* The 321 rows of part 1 and the 92 rows of `meridian` are equal to those of the formal jobs in status, measured value, unit, threshold and comparison. The receipts have the same status lines, and the rows recorded as FAIL are FAIL again. Of the 89 rows of the short solar tests, 86 are equal.
 - *Three rows differ:* `cap.pilot.cell_steps_per_second`, `cap.pilot.peak_resident_GiB` and `cap.pilot.projected_core_hours`. They measure the speed and the memory of the run, not the solution. They are DIAGNOSTIC rows without a threshold, and they differ between any two runs.
-- *Not run:* 13 tests of `solar`. Five are newer than the run of record and have no formal rows. Seven take 900 s or more each, about 23 hours together. One waits for four of those.
+- *Not run in that trial:* 13 tests of `solar`. Five are newer than the run of record and have no formal rows. Seven take 900 s or more each, about 23 hours together. One waits for four of those. All 13 ran in the development run of the stage B script of step N6 (DECISIONS item 60).
 
-**What is not part of it.** The nightly routine does not build or run the application: nothing in `utility/nightly/` or `MakefileTest/Table` names it (step N4 of the proposal, not approved). The formal scripts use CMake and CTest.
+**What is not part of it.** The nightly routine does not build or run the application: nothing in `utility/nightly/` or `MakefileTest/Table` names it (step N4 of the proposal, not approved). The formal scripts compile the runner into their job directory and call the library's makefile directly; they do not configure AMPS, because that would replace the application of the checkout.
 
 ---
 
@@ -2444,9 +2426,10 @@ See [Section 4.3.5](#435-face-solvers-amps_mhdface_solverhpp). In short: impleme
    - closed form, or the `reference/` library (which must not include solver headers), or an invariant;
    - never a frozen copy of current solver output.
 3. Write rows with `RunContext::Write`. Fill `measured`, `unit`, `threshold`, `comparison`, `oracle` and `max_location`. A blocked row is `SKIP` with `predecessor` set; a numerical-path failure is `ERROR`; a measurement without a vote is `DIAGNOSTIC`.
-4. Register the executable in `cmake/AmhdTests.cmake`:
-   - use `amhd_row_test(<group> <name> <timeout> <exe> args…)` for row writers;
-   - use `amhd_wrapped_test(...)` for plain unit tests that only print and exit 0 or 1.
+4. Give the program a target in the library's `makefile` (its sources, libraries and flag set; [Section 2.9](#29-the-makefile-goals-build-tree-and-rules)), and register the test in the test table `tests/test_table.txt` ([Section 7.10](#710-the-test-table-and-the-runner)):
+   - a row writer is an entry with `group`, `limit`, `needs amhd_<group>` and a command that passes `--group-dir {build}/results/<group>/current`, `--group <group>` and `--test-name <name>`, as the entries beside it do;
+   - a plain unit test that only prints and exits 0 or 1 is wrapped: its command is `{build}/amhd-receipt --wrap <row> --group-dir … --group <group>` followed by the program and its arguments.
+   Then check that `amps --build <build> --list` shows the new test with the intended properties.
 5. Add every expected row to `tests/expected/<group>.txt`, derived from the specification and **not from a run**. Use `prefix … DIAGNOSTIC` only for genuinely diagnostic families.
 6. Run the group and confirm `RECEIPT PASS`. Then confirm that the receipt fails if the new row is removed (or run `--self-test`).
 
@@ -2468,21 +2451,21 @@ See [Section 4.3.5](#435-face-solvers-amps_mhdface_solverhpp). In short: impleme
 
 | Symptom | Cause and remedy |
 |---|---|
-| `ctest: unknown option --test-dir` | CMake < 3.20. Run `cd <build> && ctest -L <group>`. |
-| Configure fails with "Cannot find source file: tests/…cpp" | `BUILD_TESTING=ON` registers every test source listed in `cmake/AmhdTests.cmake`. Restore the missing file, or configure with `-DBUILD_TESTING=OFF` to build only the libraries and programs. |
-| Configure stops: "AMHD_MPI=ON is not authorized" | Intended. Use `-DAMHD_MPI=OFF`. |
+| Make stops: "No rule to make target …/tests/….cpp" | A source that the makefile lists is missing. Restore the file; the makefile is the list of the sources ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). The goal `libraries` builds the static libraries only. |
+| Make stops: "AMHD_MPI=1 is not authorized" | Intended. Leave `AMHD_MPI` at `0`. |
+| The runner ends with status 2 before any test | The command line, the test table or the build's record cannot be used; the message names the cause ([Section 7.10](#710-the-test-table-and-the-runner)). `--build` must name a tree made by the library's makefile. |
 | Build error from a warning | Warnings are errors (`-Werror`). Fix the warning; do not drop the flag. |
-| `RECEIPT FAIL … row X has status FAIL, required PASS` | A gate failed. Read the row's `reason`, `measured`, `threshold` and `max_location`, and the test's CTest log. Do not edit the inventory. |
+| `RECEIPT FAIL … row X has status FAIL, required PASS` | A gate failed. Read the row's `reason`, `measured`, `threshold` and `max_location`, and the test's log in the runner's records. Do not edit the inventory. |
 | `RECEIPT PASS WITH 2 ACCEPTED LIMITATIONS` | Expected for `planar-release`: the two step-start local rows of `hlld2` are `FAIL` as recorded (DECISIONS item 19). It is not a clean pass. |
 | `RECEIPT FAIL … is an accepted limitation (recorded as FAIL) but has status …` | A `LIMITATION` row no longer fails, or was blocked. Do not edit the inventory: report it; the entry needs a new owner decision. |
 | The rows `hlld2+shock-layer.piston_ramp.*` are `SKIP` in `qualification` | The Lagrangian reference of a `planar-release` run is missing from this build tree. Run `planar-release` first. |
-| `RECEIPT FAIL … missing row` after `ctest -R <one test>` | The receipt runs as fixture cleanup even when you select one test. Use `-FC amhd_<group>` while developing, or run the whole label. |
-| A wrapped row is `ERROR` with `exit status 127` | The wrapped command was not found. `amhd-receipt --wrap` execs with `execv` and does not search `PATH`, so register wrapped commands with absolute paths (for example `$<TARGET_FILE:…>` or a `find_program` result). |
+| `RECEIPT FAIL … missing row` after `--test <one test>` | The receipt runs as fixture cleanup even when you select one test. Read the test's rows in `results/<group>/current/rows/`, run its program by hand ([Section 7.5](#75-running-the-groups)), or run the whole group. |
+| A wrapped row is `ERROR` with `exit status 127` | The wrapped command was not found. `amhd-receipt --wrap` execs with `execv` and does not search `PATH`, so name wrapped commands in the test table with absolute paths (for example `{build}/<program>`). |
 | `RECEIPT FAIL` with stale-token or digest problems | Rows come from an earlier run, or the binary was rebuilt after the rows were written. Re-run the whole group, so that `begin` issues a new token. |
 | A row test fails with "missing run token … (group setup did not run)" | The executable was run without `amhd-receipt --begin` on that directory, or with `-FS` excluding setup. |
 | Driven §9.3 rows are `SKIP` | The reference ladder is missing or did not qualify (uncertainty above 0.0015 local or 0.1% speed/work, or non-decreasing changes). Check `results/lagrangian-reference/` and the `hlld2.piston_ramp.reference` row. A SKIP blocks release; it is not a PASS. |
-| A `….interrupted-<timestamp>` file appears in `results/lagrangian-reference/` | An earlier reference run was interrupted. `RunLagrangianReference.cmake` renamed its `.partial` output aside before rerunning. Keep it for diagnosis; it is never used. |
-| A `lagrangian_reference_*` test times out | The §9.3 fixture tests allow 1,800 / 3,600 / 14,400 / 28,800 s for 25,600 / 51,200 / 102,400 / 102,400 at dt/2 (`cmake/AmhdTests.cmake`). `ctest --timeout` does not override a test's own `TIMEOUT` property. A timeout is an `ERROR`-class infrastructure failure, not a physics result: report it with the log, and do not reuse partial output. |
+| A `….interrupted-<timestamp>` file appears in `results/lagrangian-reference/` | An earlier reference run was interrupted. `tests/run_lagrangian_reference.sh` renamed its `.partial` output aside before rerunning. Keep it for diagnosis; it is never used. |
+| A `lagrangian_reference_*` test times out | The §9.3 fixture tests allow 1,800 / 3,600 / 14,400 / 28,800 s for 25,600 / 51,200 / 102,400 / 102,400 at dt/2 (the `limit` lines of the test table). The runner has no option that overrides a test's own limit. A timeout is an `ERROR`-class infrastructure failure, not a physics result: report it with the log, and do not reuse partial output. |
 | `amhd-run` exit 2: "key '…': unknown key …" | A misspelt key or a wrong unit suffix (for example `length_km`). The message names the declared key that shares its stem. |
 | `amhd-run` exit 2 on a line like `gamma = 2` or `gamma=2 # two` | Whitespace around `=` and inline comments are not allowed. |
 | `amhd-run` exit 2: "problem '…' is not in the part-1 allowlist" | Only `planar-step` and `planar-piston` exist in part 1. |
@@ -2511,7 +2494,7 @@ These are the places where the code, which this manual follows, differs from the
    - The build has no install or export rules.
 3. **E2 commands.**
    - The listed `solar-cap-1` and `magnetic-ring-1` decks, `--compare-columns` and `amhd-inspect` belong to part 2: `magnetic-ring-1` and `amhd-inspect` to stage A ([Chapter 11](#11-part-2-stage-a-the-spherical-meridian-library-experimental)), `solar-cap-1` and `--compare-columns` to stage B ([Chapter 12](#12-part-2-stage-b-the-solar-packs-the-cap-run-tracking-and-the-series-archive-experimental)). `run_review.sh` does not run them; it checks only that an incomplete `solar-cap-1` deck is refused with exit 2 ([Section 7.9](#79-the-review-script)).
-   - `ctest --test-dir` needs CMake ≥ 3.20, so `run_review.sh` runs `ctest` inside each build.
+   - `run_review.sh` builds with the library's makefile and runs the groups with the runner of the AMPS test application; until DECISIONS item 59 it used CMake and CTest.
    - The `general` and `bounded` groups are also run in the sanitizer build.
 4. **`AMHD_SOLAR`** changes nothing in part 1, which has no solar code. It switches the solar code of part 2, stage B ([Section 2.3](#23-options)).
 5. **§7 "recheck the bound in both stages".** The stage recheck uses the forward-Euler admissibility limits (Courant number 1 for constant data, 0.5 for MC), evaluated with the actual face signal speeds, not the planning CFL of 0.35 (DECISIONS item 1).
@@ -2808,21 +2791,21 @@ int main() {
 }
 ```
 
-Link with `amhd_problems amhd_solver amhd_common`. `amhd-run` runs the stage A problems from a deck ([Section 11.11](#1111-two-dimensional-runs-with-amhd-run)) and, in a build with `AMHD_SOLAR=ON`, the cap of stage B ([Section 12.9](#129-running-a-cap-with-amhd-run)).
+Link with `amhd_problems amhd_solver amhd_common`. `amhd-run` runs the stage A problems from a deck ([Section 11.11](#1111-two-dimensional-runs-with-amhd-run)) and, in a build with `AMHD_SOLAR=1`, the cap of stage B ([Section 12.9](#129-running-a-cap-with-amhd-run)).
 
 ### 11.9 The archive and the independent references
 
-- **Archive `amhd-series-1`** (`archive/`, own `README.md`): format codec, read-only reader, transactional writer and `amhd-inspect`. It is built with the library and has its own tests (CTest label `archive`). The stage A path does not write it; the cap path of stage B writes it from the solver ([Section 12.10](#1210-the-series-archive-of-a-cap-run)).
+- **Archive `amhd-series-1`** (`archive/`, own `README.md`): format codec, read-only reader, transactional writer and `amhd-inspect`. It is built with the library and has its own tests (group `archive`). The stage A path does not write it; the cap path of stage B writes it from the solver ([Section 12.10](#1210-the-series-archive-of-a-cap-run)).
 - **Geometry oracle** (`reference/geometry/`): high-precision quadrature of ring measures, flux functions and the torsional wave. It judges the mesh rows.
-- **Cylindrical ring reference** (`reference/cylindrical/`): an independent cylindrical (R, z) calculation of the magnetic ring with its own refinement and domain study (CTest label `reference-ladder`, fixture `amhd_cyl_ladder`). It judges the ring rows.
+- **Cylindrical ring reference** (`reference/cylindrical/`): an independent cylindrical (R, z) calculation of the magnetic ring with its own refinement and domain study (group `reference-ladder`, fixture `amhd_cyl_ladder`). It judges the ring rows.
 
 `reference/` includes nothing from the solver, the packs, the analysis, the tests or the archive.
 
 ### 11.10 Verification: the group `meridian`
 
-The fifth CTest group, `meridian`, follows the protocol of [Section 7](#7-verification-system): an inventory (`tests/expected/meridian.txt`, 78 named rows, six of them of class `LIMITATION`, and 3 diagnostic prefixes), a begin fixture, row-writing tests and a receipt.
+The fifth group, `meridian`, follows the protocol of [Section 7](#7-verification-system): an inventory (`tests/expected/meridian.txt`, 78 named rows, six of them of class `LIMITATION`, and 3 diagnostic prefixes), a begin fixture, row-writing tests and a receipt.
 
-| CTest test | Program | Rows | Runs the 2-D solver |
+| Test | Program | Rows | Runs the 2-D solver |
 |---|---|---|---|
 | `meridian.kernel` | `tests/test_meridian_kernel.cpp` | `mesh.*` (17), `induction.*` (7) | no |
 | `meridian.solver` | `tests/test_meridian_solver.cpp` | constant state, one-dimensional limits, four-state corner, degeneracy replay, faults, rejection, restart, tags (23) | yes |
@@ -2832,23 +2815,23 @@ The fifth CTest group, `meridian`, follows the protocol of [Section 7](#7-verifi
 | `meridian.ring` | `… --only ring` | `ring.*` (12, and trend diagnostics) | yes |
 | `meridian.ring_solar_off_build` | `tests/ring_solar_off_digest.sh` | none (fixture for `ring.solar_disabled_build`) | yes |
 
-`meridian.ring` requires the fixture `amhd_cyl_ladder`, so CTest first runs the reference ladder (about ten minutes), and the fixture `amhd_ring_solar_off`, which configures a second build tree with `-DAMHD_SOLAR=OFF`.
+`meridian.ring` needs the fixture `amhd_cyl_ladder`, so the runner first runs the reference ladder (about ten minutes), and the fixture `amhd_ring_solar_off`, which builds a second tree with the library's makefile and `AMHD_SOLAR=0` (`tests/ring_solar_off_digest_make.sh`).
 
-**Running the group.** The gates were approved on 20 December 2026 (DECISIONS item 21), so the whole group may be run:
+**Running the group.** The gates were approved on 20 December 2026 (DECISIONS item 21), so the whole group may be run (the runner and the build of [Section 2.2](#22-build-and-test)):
 
 ```sh
-cd <build> && ctest -L '^meridian$'
+"$job/amps" --build "$PWD/$job/build" --group meridian --output-on-failure
 ```
 
 The evolution families take hours of serial time (the ring uses a 512 × 1,024 mesh twice). The kernel test alone is
 
 ```sh
-cd <build> && ctest -R '^meridian\.(begin|kernel|receipt)$'
+"$job/amps" --build "$PWD/$job/build" --test meridian.kernel
 ```
 
 and its receipt then fails by design, because the solver rows are missing.
 
-**Formal run.** `tests/run_stage_a.sh`, started from the AMPS root under `taskset` on two cores, makes a new job directory `test_output/axisymmetric_mhd/amhd-stage-a.XXXXXXXX`, records the source revision, the hash of every library file, the hash of the inventory, the compiler and CMake, builds, and runs the labels `reference`, `reference-ladder`, `archive`, `general` and `meridian` with their receipts. Before the group `meridian` it runs the label `run2d` ([Section 11.11.9](#11119-tests)) as a supporting step and counts its check lines by status; that label has no receipt and no inventory. It records every exit code and interprets none. The current run of 20 December 2026 took 1 h 47 min on two cores; the torsional-wave test alone takes about 80 minutes. Since the ring test requires the reference ladder as a fixture, the group also starts the four ladder runs itself when they have not run in the same build tree.
+**Formal run.** `tests/run_stage_a.sh`, started from the AMPS root under `taskset` on two cores, makes a new job directory `test_output/axisymmetric_mhd/amhd-stage-a.XXXXXXXX`, records the source revision, the hash of every library file, the hash of the inventory, the digests of the runner and of the test table, the compiler and make, builds with the library's makefile, and runs the groups `reference`, `reference-ladder`, `archive`, `general` and `meridian` with the runner. Before the group `meridian` it runs the group `run2d` ([Section 11.11.9](#11119-tests)) as a supporting step and counts its check lines by status, read from the logs of its tests; that group has no receipt and no inventory. It records every exit code and interprets none. The current run of 20 December 2026 was made with CMake and CTest and took 1 h 47 min on two cores; the make form of the script reproduced it on 27 December 2026 (DECISIONS item 60); the torsional-wave test alone takes about 80 minutes. Since the ring test requires the reference ladder as a fixture, the group also starts the four ladder runs itself when they have not run in the same build tree.
 
 **A change of any gate, row or fixture needs a versioned decision** (item 21). A failing row is reported as FAIL and analysed; the gate is not touched.
 
@@ -2869,18 +2852,18 @@ Each test file states, in its opening comment, the contract of every row: fixtur
 
 ### 11.11 Two-dimensional runs with `amhd-run`
 
-**EXPERIMENTAL**, like the rest of this chapter. The `amhd-run` driver of [Chapter 6](#6-the-amhd-run-driver) has a second path, for the stage A problems on the spherical-meridian mesh. In a build with `AMHD_SOLAR=ON` it also has a third path, for the cap of stage B, which [Section 12.9](#129-running-a-cap-with-amhd-run) describes; this section describes the second path. Its runs are not verification evidence, and its tests are outside every receipt group. Statements marked *proposed* are choices made in the code that the owner has not approved; [Section 11.11.10](#111110-choices-that-await-the-owner) lists them together (DECISIONS item 28).
+**EXPERIMENTAL**, like the rest of this chapter. The `amhd-run` driver of [Chapter 6](#6-the-amhd-run-driver) has a second path, for the stage A problems on the spherical-meridian mesh. In a build with `AMHD_SOLAR=1` it also has a third path, for the cap of stage B, which [Section 12.9](#129-running-a-cap-with-amhd-run) describes; this section describes the second path. Its runs are not verification evidence, and its tests are outside every receipt group. Statements marked *proposed* are choices made in the code that the owner has not approved; [Section 11.11.10](#111110-choices-that-await-the-owner) lists them together (DECISIONS item 28).
 
 #### 11.11.1 What the program does
 
-`amhd-run` has two paths, and a third, the cap path of stage B, in a build with `AMHD_SOLAR=ON`. The value of `problem` in the deck selects the path and the deck schema.
+`amhd-run` has two paths, and a third, the cap path of stage B, in a build with `AMHD_SOLAR=1`. The value of `problem` in the deck selects the path and the deck schema.
 
 | `problem` | Path | Geometry the deck must state |
 |---|---|---|
 | `planar-step`, `planar-piston` | planar column (part 1) | `planar` |
 | `magnetic-ring-1` | meridian solver, pack `magnetic_ring` | `spherical-axisymmetric` |
 | `axial_wave/uniform-axial-field`, `axial_wave/rest-gas`, `axial_wave/torsional-wave`, `axial_wave/flux-loop` | meridian solver, pack `axial_wave` | `spherical-axisymmetric` |
-| `solar-cap-1` | cap path of stage B, pack `wind` with the driver; only with `AMHD_SOLAR=ON` ([Section 12.9](#129-running-a-cap-with-amhd-run)) | `spherical-axisymmetric` |
+| `solar-cap-1` | cap path of stage B, pack `wind` with the driver; only with `AMHD_SOLAR=1` ([Section 12.9](#129-running-a-cap-with-amhd-run)) | `spherical-axisymmetric` |
 
 Every other problem is refused with exit status 2. A geometry that does not belong to the problem is refused by the strict parser, because each schema admits one geometry only.
 
@@ -3149,13 +3132,13 @@ The three example decks of the meridian path:
 
 #### 11.11.9 Tests
 
-CTest label `run2d` (program `amhd-test-run-meridian`, source `tests/test_run_meridian.cpp`). The label is outside every receipt group and has no inventory under `tests/expected`. Neither the label nor the test names contain `meridian`, so `ctest -L meridian` and `ctest -R meridian` do not select them.
+Group `run2d` (program `amhd-test-run-meridian`, source `tests/test_run_meridian.cpp`). The group is outside every receipt group and has no inventory under `tests/expected`. A group name is exact, so `--group meridian` does not select these tests.
 
 ```text
-cd <build> && ctest -L run2d
+"$job/amps" --build "$PWD/$job/build" --group run2d
 ```
 
-| CTest test | What it checks |
+| Test | What it checks |
 |---|---|
 | `run2d.deck` | accepted decks of all five problems, the B2 constants in the resolved deck, the mesh keys, the refusals (also the cell count and the number of outputs), the output directory (existing directory, existing file, new parents, both paths), the white space of the problem line, the notice for a boundary that just misses the axis, memory that runs out (both paths), the output schedule |
 | `run2d.manifest` | the class of the initial data and its label in both paths; the piston cases, which follow the rule of DECISIONS item 29; the schema token; boundaries, solver, geometry digest and μ₀ of the meridian manifest; the statement that no series archive was written |
@@ -3209,7 +3192,7 @@ What stage B covers (item 30, "Scope of stage B"):
 - shock and contact tracking (§13) and the numerical part of §16;
 - the series archive `amhd-series-1` written from the solver, with its two surface tables (§14, Appendix C2).
 
-What stage B does not cover (item 30, "Not in stage B"; item 20, term 6): rotation and the aligned rotating wind; a lower corona, heat conduction and radiative loss; design A beyond phase DP1a; any parallel execution; the SEP reader and particles; any use of event data. The code is serial, runs offline and is not linked into AMPS. The wind and the cap are verification inputs chosen to admit a known solution; they are not a model of an event (`amps_mhd/problems/solar.hpp`). All of it is built only with `AMHD_SOLAR=ON`, the default, except the generic parts named in [Section 12.13](#1213-files-and-targets-added-by-stage-b).
+What stage B does not cover (item 30, "Not in stage B"; item 20, term 6): rotation and the aligned rotating wind; a lower corona, heat conduction and radiative loss; design A beyond phase DP1a; any parallel execution; the SEP reader and particles; any use of event data. The code is serial, runs offline and is not linked into AMPS. The wind and the cap are verification inputs chosen to admit a known solution; they are not a model of an event (`amps_mhd/problems/solar.hpp`). All of it is built only with `AMHD_SOLAR=1`, the default, except the generic parts named in [Section 12.13](#1213-files-and-targets-added-by-stage-b).
 
 **Where the authority lies.**
 
@@ -3499,7 +3482,7 @@ The ledger quantities are counted by `kMeridianLedgerQuantities` = 6 + 4: mass, 
 
 ### 12.5 `amps_mhd/problems/solar.hpp`: the solar packs
 
-Namespace `AMPS::MHD::Solar`; target `amhd_problems_solar`, include directory `problems/solar/include/`; built only with `AMHD_SOLAR=ON`. Every class is pure analytic data.
+Namespace `AMPS::MHD::Solar`; target `amhd_problems_solar`, include directory `problems/solar/include/`; built only with `AMHD_SOLAR=1`. Every class is pure analytic data.
 
 | Name | Purpose |
 |---|---|
@@ -3529,7 +3512,7 @@ Namespace `AMPS::MHD::Solar`; target `amhd_problems_solar`, include directory `p
 
 ### 12.6 `amps_mhd/problems/solar_deck.hpp`: the deck `solar-cap-1`
 
-Target `amhd_solar_deck` (built only with `AMHD_SOLAR=ON`). The run program and the tests use this one piece of code, so the run that a deck describes is the run that the tests check.
+Target `amhd_solar_deck` (built only with `AMHD_SOLAR=1`). The run program and the tests use this one piece of code, so the run that a deck describes is the run that the tests check.
 
 | Name | Purpose |
 |---|---|
@@ -3758,11 +3741,11 @@ The measures of item 30, definitions 6 to 8, as read in item 31, reading y and i
 
 What is merely absent is not an error. A sample that cannot be scored is returned with the reason in `status` and NaN in what does not exist; a front that is valid but has no normal speed, compression or obliquity is the status `front_incomplete`. Rates of the moving volume that cannot be formed, for instance because a normal has no positive radial component, are returned with `exists` false.
 
-**Its test.** `tests/test_cap_metrics.cpp` (CTest `analysis.cap_metrics`, label `analysis`, target `amhd-test-cap-metrics`) checks every function against closed forms of spherical geometry, hand-computed dyadic numbers and the mass conservation of a moving control volume. It was written from this header by an engineer who did not write the module, and it calls no function of the module to form an expectation. It is a counted-check program outside every receipt group, like `analysis.region_map`. It covers the arithmetic of the measures; it does not show that the tracker supplies them with correct surfaces, and no cap run has yet supplied a scored sample (`STATUS.md`).
+**Its test.** `tests/test_cap_metrics.cpp` (test `analysis.cap_metrics`, group `analysis`, target `amhd-test-cap-metrics`) checks every function against closed forms of spherical geometry, hand-computed dyadic numbers and the mass conservation of a moving control volume. It was written from this header by an engineer who did not write the module, and it calls no function of the module to form an expectation. It is a counted-check program outside every receipt group, like `analysis.region_map`. It covers the arithmetic of the measures; it does not show that the tracker supplies them with correct surfaces, and no cap run has yet supplied a scored sample (`STATUS.md`).
 
 ### 12.9 Running a cap with `amhd-run`
 
-**EXPERIMENTAL**, like the rest of this chapter. In a build with `AMHD_SOLAR=ON` the `amhd-run` driver of [Chapter 6](#6-the-amhd-run-driver) has a third path, for the profile `solar-cap-1` (`apps/run_solar.cpp`; item 31, reading v). Its runs are not verification evidence. A build with `AMHD_SOLAR=OFF` compiles none of this path; there `solar-cap-1` is refused with exit status 2 as not enabled, and no output directory is created.
+**EXPERIMENTAL**, like the rest of this chapter. In a build with `AMHD_SOLAR=1` the `amhd-run` driver of [Chapter 6](#6-the-amhd-run-driver) has a third path, for the profile `solar-cap-1` (`apps/run_solar.cpp`; item 31, reading v). Its runs are not verification evidence. A build with `AMHD_SOLAR=0` compiles none of this path; there `solar-cap-1` is refused with exit status 2 as not enabled, and no output directory is created.
 
 #### 12.9.1 Arms
 
@@ -3925,7 +3908,7 @@ amhd-inspect --series DIR/full/series.txt --expected-digest HEX --replay-ledger
 
 #### 12.9.9 Worked example
 
-The deck `examples/solar-cap-1.in` is the card of Appendix B1: all 40 keys in the order of the card, on 256×64 cells with `drive=localized`, `transport=full`, `balance=steady-wind-1`, `solver=hlld`, `induction=uct-hlld`, `reconstruction=mc`, `cfl=0.35`, `max_halvings=8`, `stop_s=10800`, `output_stride_s=60` and `checkpoint_stride_s=1800`. The commands below follow the code; they were not run for this manual, and no measured number is given (see [Section 12.1](#121-status-and-scope)). Run them from the library root with the programs of a build tree that has `AMHD_SOLAR=ON`.
+The deck `examples/solar-cap-1.in` is the card of Appendix B1: all 40 keys in the order of the card, on 256×64 cells with `drive=localized`, `transport=full`, `balance=steady-wind-1`, `solver=hlld`, `induction=uct-hlld`, `reconstruction=mc`, `cfl=0.35`, `max_halvings=8`, `stop_s=10800`, `output_stride_s=60` and `checkpoint_stride_s=1800`. The commands below follow the code; they were not run for this manual, and no measured number is given (see [Section 12.1](#121-status-and-scope)). Run them from the library root with the programs of a build tree that has `AMHD_SOLAR=1`.
 
 ```text
 amhd-run --input examples/solar-cap-1.in --output cap
@@ -4054,7 +4037,7 @@ S_k is the compensated sum of the array over the region in cut k, A_k the same s
 
 The tables judge nothing, and no row of item 30 judges them. The archive package stores, hashes and checks them as tables only; it has no content rules for them (`archive/README.md`, "Deferred"). With tracking switched off (`SeriesRunInfo::track` false) both tables hold their header only, every cell is smooth ambient and valid, and only the axis and fallback flags and flag bit 5 of the shock-front switch are set. The cap path always tracks.
 
-**The source identity of a build** (`cmake/AmhdSourceIdentity.cmake`; item 31, reading w). The custom target `amhd_source_identity` runs at every build and writes `<build>/generated/amps_mhd/source_identity.hpp` when its content changes. It holds four constants:
+**The source identity of a build** (item 31, reading w). A rule of the library's makefile runs at every call of make and writes `<build>/generated/amps_mhd/source_identity.hpp` when its content changes (until DECISIONS item 59 the CMake build did the same with `cmake/AmhdSourceIdentity.cmake`). It holds four constants:
 
 | Constant | Root key, manifest key | Meaning |
 |---|---|---|
@@ -4067,7 +4050,7 @@ A file that cannot be hashed stops the build.
 
 ### 12.11 The independent references of stage B
 
-Item 30 names four references, each built and checked before the solver it judges (item 20, term 2). They include and link nothing of the solver; they share only the reference package's error type and, for R3, its planar jump roots. They hold the data of the solar verification problems and exist only with `AMHD_SOLAR=ON`. Their own tests carry the CTest label `reference`; the production ladder of R1 carries `reference-ladder`.
+Item 30 names four references, each built and checked before the solver it judges (item 20, term 2). They include and link nothing of the solver; they share only the reference package's error type and, for R3, its planar jump roots. They hold the data of the solar verification problems and exist only with `AMHD_SOLAR=1`. Their own tests are in the group `reference`; the production ladder of R1 is in `reference-ladder`.
 
 | Reference | Directory, library | What it is | Oracle of |
 |---|---|---|---|
@@ -4080,7 +4063,7 @@ Each directory has its own `README.md` with the construction, the qualification 
 
 ### 12.12 Verification: the group `solar`
 
-The sixth CTest group, `solar`, follows the protocol of [Section 7](#7-verification-system): an inventory, a begin fixture, row-writing tests and a receipt. It is registered only with `AMHD_SOLAR=ON` (`cmake/AmhdTests.cmake`, `amhd_group(solar)`). The inventory `tests/expected/solar.txt` holds 159 named rows, every one expected PASS and none entered as a limitation, and 16 diagnostic prefixes. The run of record was made with 134 rows and 9 prefixes; the other 25 rows and 7 prefixes belong to DECISIONS items 40 and 44, whose work is not finished: the eight `track.r2.*` rows have a test, the tests `solar.wall-512x128` and `solar.wall-1024x256` write the six `wall.*` rows, and the scorer of the campaign writes the eleven `cap.*.r2` rows. The six `wall.*` rows took the place of six rows `incline.*` on 25 December 2026. Those belonged to the plane shock of item 40, part D; all six failed in the development run of that day (DECISIONS item 42), and the owner decided that the test is replaced (item 43) and approved the replacement (item 44). In the development runs of 25 and 26 December 2026 all six rows `wall.*` fail (STATUS, "Second reading of the front"), so the receipt of the group would read FAIL on this source. It was written with the 106 rows and 6 prefixes of item 30 on 20 December 2026. It was extended twice on 22 December 2026: right after the owner approved item 35 and before any code of the shock-front switch, by the 17 rows and the prefix `cap.switch.` of item 35; and after the owner approved item 38, before any code of the finer comparison was in the source tree, by the 11 rows `cap.finer.*` and the prefixes `cap.angle.` and `cap.order.`. It was extended a third time on 24 December 2026, after the owner approved item 40 and before any code of the second reading existed, by 25 rows (`track.r2.*`, `incline.*`, `cap.u16.*.r2`, `cap.finer.*.r2`) and the prefixes `track.r2.first.`, `incline.first.`, `incline.order.` and `cap.r2.`. The earlier rows are unchanged in it each time. On 25 December 2026, after the owner approved item 44 and before any code of its test existed, the six rows `incline.*` and the prefixes `incline.first.` and `incline.order.` were taken out, and the six rows `wall.*` and the prefixes `wall.first.`, `wall.order.`, `wall.missing.`, `wall.upstream.` and `wall.start.` were entered; the other 153 rows and 11 prefixes are unchanged (SHA-256 `d3ba6fce9a6a6c42d7d4957ecb40902ad852fb115e215f2454a0f20e2128d319`). As in every group, the receipt fails on any missing, blocked, unsuccessful, stale or rebuilt row.
+The sixth group, `solar`, follows the protocol of [Section 7](#7-verification-system): an inventory, a begin fixture, row-writing tests and a receipt. It exists only in a build with `AMHD_SOLAR=1` (its entries in the test table carry `only solar=1`). The inventory `tests/expected/solar.txt` holds 159 named rows, every one expected PASS and none entered as a limitation, and 16 diagnostic prefixes. The run of record was made with 134 rows and 9 prefixes; the other 25 rows and 7 prefixes belong to DECISIONS items 40 and 44, whose work is not finished: the eight `track.r2.*` rows have a test, the tests `solar.wall-512x128` and `solar.wall-1024x256` write the six `wall.*` rows, and the scorer of the campaign writes the eleven `cap.*.r2` rows. The six `wall.*` rows took the place of six rows `incline.*` on 25 December 2026. Those belonged to the plane shock of item 40, part D; all six failed in the development run of that day (DECISIONS item 42), and the owner decided that the test is replaced (item 43) and approved the replacement (item 44). In the development runs of 25 and 26 December 2026 all six rows `wall.*` fail (STATUS, "Second reading of the front"), so the receipt of the group would read FAIL on this source. It was written with the 106 rows and 6 prefixes of item 30 on 20 December 2026. It was extended twice on 22 December 2026: right after the owner approved item 35 and before any code of the shock-front switch, by the 17 rows and the prefix `cap.switch.` of item 35; and after the owner approved item 38, before any code of the finer comparison was in the source tree, by the 11 rows `cap.finer.*` and the prefixes `cap.angle.` and `cap.order.`. It was extended a third time on 24 December 2026, after the owner approved item 40 and before any code of the second reading existed, by 25 rows (`track.r2.*`, `incline.*`, `cap.u16.*.r2`, `cap.finer.*.r2`) and the prefixes `track.r2.first.`, `incline.first.`, `incline.order.` and `cap.r2.`. The earlier rows are unchanged in it each time. On 25 December 2026, after the owner approved item 44 and before any code of its test existed, the six rows `incline.*` and the prefixes `incline.first.` and `incline.order.` were taken out, and the six rows `wall.*` and the prefixes `wall.first.`, `wall.order.`, `wall.missing.`, `wall.upstream.` and `wall.start.` were entered; the other 153 rows and 11 prefixes are unchanged (SHA-256 `d3ba6fce9a6a6c42d7d4957ecb40902ad852fb115e215f2454a0f20e2128d319`). As in every group, the receipt fails on any missing, blocked, unsuccessful, stale or rebuilt row.
 
 **Families of the inventory** (item 30, "Expected rows"; item 35, "Rows added to the group `solar`"):
 
@@ -4205,9 +4188,9 @@ Under the existing prefix `cap.control.`, `cap.control.noswitch_mid.` compares `
 
 These diagnostics decide nothing. Item 38 declares them before any output on 2,048×512, so that a later decision of the owner on the three failing rows of §16 rests on numbers named in advance.
 
-**CTest tests of the group.** Every test program writes its rows itself and receives `--group-dir`, `--group` and `--test-name` (`amhd_row_test`). Its opening comment describes every row it writes and the fixture it uses; DECISIONS item 30 and the readings of item 31 hold the gates and fixtures.
+**Tests of the group.** Every test program writes its rows itself and receives `--group-dir`, `--group` and `--test-name` from its entry in the test table. Its opening comment describes every row it writes and the fixture it uses; DECISIONS item 30 and the readings of item 31 hold the gates and fixtures.
 
-| CTest test | Program and options | Timeout |
+| Test | Program and options | Time limit |
 |---|---|---|
 | `solar.quiet-preserved`, `-ledger`, `-restart`, `-tags`, `-donor`, `-audit`, `-gravity` | `amhd-test-solar-quiet --only <family>` | 7200 s |
 | `solar.inputs` | `amhd-test-solar-inputs` | 3600 s |
@@ -4225,31 +4208,31 @@ These diagnostics decide nothing. Item 38 declares them before any output on 2,0
 | `solar.pulse-wind-subtracted`, `-wind-plain`, `-hydrostatic-subtracted`, `-hydrostatic-plain` | `amhd-test-solar-pulse --only <family>` | 28800 s |
 | `solar.pulse-difference` | `amhd-test-solar-pulse --only difference`; depends on the four run families | 600 s |
 | `solar.columns` | `amhd-test-solar-columns` | 3600 s |
-| `solar.scope_solar_off_build` | `tests/scope_solar_off_build.sh`: configures a second build tree with `-DAMHD_SOLAR=OFF`, builds `amhd-run` there and lists its targets and tests; writes no row (fixture `amhd_scope_solar_off`) | 3600 s |
+| `solar.scope_solar_off_build` | `tests/scope_solar_off_build_make.sh`: builds a second tree with the library's makefile and `AMHD_SOLAR=0`, builds `amhd-run` there and lists its targets and tests (the tests through the runner); writes no row (fixture `amhd_scope_solar_off`) | 3600 s |
 | `solar.scope-labels`, `solar.scope-disabled` | `amhd-test-solar-scope --only labels`, `--only disabled`, with `--amhd-run` and `--examples`; `disabled` also needs the second build tree | 1800 s |
 | `solar.archive-solver`, `-epochs`, `-fault` | `amhd-test-solar-archive --only <family>`, with `--amhd-run`, `--amhd-inspect` and `--examples` | 3600 s |
 | `solar.cap-restart` | `amhd-test-solar-restart --examples` (the row `cap.restart.bitwise`) | 3600 s |
-| `solar.cap-pilot` | `amhd-test-solar-pilot --examples`: the timing pilot (diagnostics `cap.pilot.` only). It has the CTest property `RUN_SERIAL`, so no other test runs beside it (item 31, addition to reading z) | 3600 s |
+| `solar.cap-pilot` | `amhd-test-solar-pilot --examples`: the timing pilot (diagnostics `cap.pilot.` only). Its entry in the test table has `alone yes`, so no other test runs beside it (item 31, addition to reading z) | 3600 s |
 | `solar.cap-campaign-run` | `amhd-test-solar-campaign --run` with the campaign directory, the inventory, `--examples`, `--amhd-run`, `--script tests/run_cap_campaign.sh` and `--cores`: the step that makes the campaign; writes no row | 864000 s |
 | `solar.cap-campaign` | `amhd-test-solar-campaign --campaign <dir> --expected tests/expected/solar.txt --amhd-inspect <program>`: scores the campaign runs found in `<dir>` | 14400 s |
 
-The fifteen rows `switch.*` are written by the program `amhd-test-solar-switch` (`tests/test_solar_switch.cpp`), which `cmake/AmhdTests.cmake` registers in this group beside the tests above.
+The fifteen rows `switch.*` are written by the program `amhd-test-solar-switch` (`tests/test_solar_switch.cpp`), which the test table registers in this group beside the tests above.
 
 The scope and archive tests start the program `amhd-run` as a user runs it and read the files it leaves; the archive tests read the series back through the standalone reader and replay its ledger with `amhd-inspect`. The tracker test runs no solver.
 
-**Running one family.** Run `ctest` from inside the build directory (CMake 3.16, [Section 7.5](#75-running-the-groups)). The whole group is
+**Running one family.** Run the group with the runner ([Section 7.5](#75-running-the-groups)). The whole group is
 
 ```sh
-cd <build> && ctest -L '^solar$'
+"$job/amps" --build "$PWD/$job/build" --group solar --jobs 4 --output-on-failure
 ```
 
 and one family, for example the quiet-state ledgers, is
 
 ```sh
-cd <build> && ctest -R '^solar\.(begin|quiet-ledger|receipt)$'
+"$job/amps" --build "$PWD/$job/build" --test solar.quiet-ledger
 ```
 
-The receipt of such a partial run fails by design, because the other rows are missing. To read one test's rows without the receipt, exclude the cleanup fixture as in [Section 7.5](#75-running-the-groups) (`ctest -R '^solar\.quiet-ledger$' -FC amhd_solar`) and read them from `results/solar/current/rows/`. Several families take hours of serial time: the four pulse runs and `solar.cap-inputs-boundary` have time limits of 28,800 s each. The whole group's receipt cannot pass until the cap campaign has been run and scored. A run of the whole group starts the campaign when the stop rule and the budget rule allow it (below).
+The receipt of such a partial run fails by design, because the other rows are missing. The rows of the selected test are in `results/solar/current/rows/`. Several families take hours of serial time: the four pulse runs and `solar.cap-inputs-boundary` have time limits of 28,800 s each. The whole group's receipt cannot pass until the cap campaign has been run and scored. A run of the whole group starts the campaign when the stop rule and the budget rule allow it (below).
 
 **Supporting checks outside the receipt.**
 
@@ -4260,15 +4243,15 @@ The receipt of such a partial run fails by design, because the other rows are mi
 
 **Stop and report before the cap campaign** (item 30, the two additions and the timing pilot). The campaign is every run of the run matrix, eighteen cases (item 31, reading y; item 35, "The campaign"; item 38; `tests/support/cap_campaign_matrix.hpp`): the drives `none`, `uniform` and `localized` on 256×64, 512×128 and 1,024×256, each as a comparison run (`transport=full` and `transport=columns` in lockstep); four variants of the localized drive with one arm, `transport=full` (the 769×193 mesh, and on 1,024×256 half the Courant number, an output every 30 s, and an outer radius extended to at least 60 solar radii); the two controls on 512×128 with the localized drive, the two-wave face solver (`twowave-mid`) and first-order reconstruction (`firstorder-mid`), as comparison runs; and the two controls of the shock-front switch, `noswitch-mid` on 512×128 and `noswitch-fine` on 1,024×256, with the localized drive, one arm (`transport=full`), the HLLD pair and `shock_switch=none`; and the case of item 38, `localized-finer`, which is the deck of `localized-fine` with `nr=2048` and `ntheta=512` and one arm (`transport=full`). Every second face of the 2,048×512 mesh is a face of the 1,024×256 mesh. The deck of every case states the key `shock_switch`, appended to the card. Every case that uses the HLLD pair states `shock_switch=pressure-jump-1` with `shock_switch_threshold=5`, the first-order control included, so that it differs from its base in the reconstruction alone, except the two `noswitch-*` cases, which are the configuration of the first formal run (job `amhd-stage-b.npw2OynC`). `twowave-mid` states `shock_switch=none`: with the two-wave solver everywhere there is nothing to switch to, and the deck refuses the switch.
 
-- Before it, the timing pilot runs 200 accepted steps on 1,024×256 with the drive on and one output, and reports steps per simulated hour, cell steps per second, peak resident memory and bytes per cut (prefix `cap.pilot.`). CTest runs the pilot alone, whatever `-j` is given, so that the rate it measures is not shared with another test. The campaign starts without a further question only when the projected serial time of the whole matrix is at most 100 core-hours and its output at most 200 GiB; otherwise the implementer reports and waits.
+- Before it, the timing pilot runs 200 accepted steps on 1,024×256 with the drive on and one output, and reports steps per simulated hour, cell steps per second, peak resident memory and bytes per cut (prefix `cap.pilot.`). The runner runs the pilot alone, whatever `--jobs` is given, so that the rate it measures is not shared with another test. The campaign starts without a further question only when the projected serial time of the whole matrix is at most 100 core-hours and its output at most 200 GiB; otherwise the implementer reports and waits.
 - Its predecessors are `pulse.reference_qualified.wind`; the five input rows `wind.*`; every `boundary.*` row; every `quiet.*` row; `pulse.wind.response.subtracted` and `pulse.wind.response.plain`; every `cap.deck.*`, `cap.driver.*` and `cap.boundary.*` row; `columns.suppression`, `columns.lockstep`, `columns.uniform_null.smooth` and `columns.fault.polar_source_kept`; and every `track.*` row. If a predecessor is FAIL, ERROR or SKIP, the campaign is not run, the implementer reports and waits, and the rows that need the campaign are SKIP with the predecessor named, never PASS and never FAIL.
 - The order rows of the steady state and of the pulse, the static-control rows and the material rows are not predecessors; a failure there is reported as FAIL and does not stop the campaign. Item 30 also lists every `quiet.*` row; the second addition to reading y (for the owner's review) takes that list as written, so the two rows `quiet.hydrostatic.preserved.*` are predecessors, and a predecessor without a row stops the campaign rows as well.
 
-**How the campaign is made and scored.** The last three tests of the group make the pilot, make the campaign and score it. Their opening comments are their full description; readings y and z of item 31 record what they measure. The CMake cache variables `AMHD_CAP_CAMPAIGN_DIR` (default `<build>/results/solar/campaign`) and `AMHD_CAP_CAMPAIGN_CORES` (default `0`) are set when the build is configured.
+**How the campaign is made and scored.** The last three tests of the group make the pilot, make the campaign and score it. Their opening comments are their full description; readings y and z of item 31 record what they measure. The campaign is written to `<build>/results/solar/campaign`, which the test table names. The processors on which it runs its cases are the table variable `campaign_cores` (default `0`), given as `--set campaign_cores=<list>` to the runner ([Section 7.10](#710-the-test-table-and-the-runner)). Until DECISIONS item 59 the two were the CMake cache variables `AMHD_CAP_CAMPAIGN_DIR` and `AMHD_CAP_CAMPAIGN_CORES`, with the same defaults.
 
 - `solar.cap-pilot` (`tests/test_solar_pilot.cpp`) makes the timing pilot of item 30 in the test program itself, through the deck layer with the solver and the series recorder that `amhd-run` uses, because `amhd-run` has no option that stops after a number of steps. It times the configuration of record, so its deck states `shock_switch=pressure-jump-1` with the threshold 5 (reading aa). It writes the measured numbers and the projected cost of the seventeen cases (reading z; the two control cases of item 35 included) as diagnostics `cap.pilot.`, with no vote, whether or not the predecessors pass. The two projection rows `cap.pilot.projected_core_hours` and `cap.pilot.projected_GiB` carry `within_budget` (1 or 0). With the options `--mesh` or `--steps`, which exist to exercise the program quickly, every row says that it is not the pilot of item 30.
-- `solar.cap-campaign-run` runs `amhd-test-solar-campaign --run`, the step that makes the campaign. It reads the rows the group has written so far and applies two rules in this order. The **stop rule**: every predecessor named in the frozen inventory must have a PASS row; a predecessor without a row holds the campaign back as well. The **budget rule**: both projection rows of the pilot must exist, must come from the pilot of item 30 and not from a run with `--mesh` or `--steps`, and must carry `within_budget` = 1. When a rule holds the campaign back, the step prints the first row that holds it back and the reason, runs nothing, writes no row and ends with exit status 0, so CTest counts the test as passed. Otherwise it writes the decks of the eighteen cases and their list `cases.tsv` into `<campaign>/decks` (unless a list is already there) and starts `tests/run_cap_campaign.sh`, which runs `amhd-run` once for every case into `<campaign>/<case>`, one serial case at a time on each processor of `AMHD_CAP_CAMPAIGN_CORES`. The list starts with `localized-finer`, the longest case, and has the other cases in the order of the matrix after it (reading ad). The script gives each processor the lines of the list that fall to it in turn, so the processor of the first line also runs the lines one processor count further on; with seven processors these are `localized-coarse` and `twowave-mid`. The order changes no row, because every case is a serial run of its own. The output of the script goes to `<campaign>/campaign-run.log`. The step ends with status 0 when the script ends with 0, and with 1 otherwise. Its time limit is 864,000 s (ten days).
-- `solar.cap-campaign` runs `amhd-test-solar-campaign` without `--run`: the scorer. It runs no solver and reads the archives in `AMHD_CAP_CAMPAIGN_DIR` through the standalone reader and `amhd-inspect` only. Its first act is the same two rules. When a rule holds the campaign back, it writes all 47 voting rows as SKIP, each naming the first row that holds the campaign back, reads nothing, and ends with exit status 1, so CTest counts the test as failed. Otherwise a case that a row needs and that was not run, did not complete, or left an archive the reader refuses makes that row ERROR, as do a table that cannot be parsed and an inspection tool that cannot be run. A criterion evaluated and not met is FAIL, and a comparison row without a single scored sample is FAIL (definition 7). The scorer ends with status 1 when any row is not PASS.
+- `solar.cap-campaign-run` runs `amhd-test-solar-campaign --run`, the step that makes the campaign. It reads the rows the group has written so far and applies two rules in this order. The **stop rule**: every predecessor named in the frozen inventory must have a PASS row; a predecessor without a row holds the campaign back as well. The **budget rule**: both projection rows of the pilot must exist, must come from the pilot of item 30 and not from a run with `--mesh` or `--steps`, and must carry `within_budget` = 1. When a rule holds the campaign back, the step prints the first row that holds it back and the reason, runs nothing, writes no row and ends with exit status 0, so the runner counts the test as passed. Otherwise it writes the decks of the eighteen cases and their list `cases.tsv` into `<campaign>/decks` (unless a list is already there) and starts `tests/run_cap_campaign.sh`, which runs `amhd-run` once for every case into `<campaign>/<case>`, one serial case at a time on each processor of `AMHD_CAP_CAMPAIGN_CORES`. The list starts with `localized-finer`, the longest case, and has the other cases in the order of the matrix after it (reading ad). The script gives each processor the lines of the list that fall to it in turn, so the processor of the first line also runs the lines one processor count further on; with seven processors these are `localized-coarse` and `twowave-mid`. The order changes no row, because every case is a serial run of its own. The output of the script goes to `<campaign>/campaign-run.log`. The step ends with status 0 when the script ends with 0, and with 1 otherwise. Its time limit is 864,000 s (ten days).
+- `solar.cap-campaign` runs `amhd-test-solar-campaign` without `--run`: the scorer. It runs no solver and reads the archives in the campaign directory through the standalone reader and `amhd-inspect` only. Its first act is the same two rules. When a rule holds the campaign back, it writes all 47 voting rows as SKIP, each naming the first row that holds the campaign back, reads nothing, and ends with exit status 1, so the runner counts the test as failed. Otherwise a case that a row needs and that was not run, did not complete, or left an archive the reader refuses makes that row ERROR, as do a table that cannot be parsed and an inspection tool that cannot be run. A criterion evaluated and not met is FAIL, and a comparison row without a single scored sample is FAIL (definition 7). The scorer ends with status 1 when any row is not PASS.
   - *The eleven rows of the second reading* (names ending in `.r2`; DECISIONS item 40, part B, and item 31, reading ae) have a third rule, applied after the other two. Their predecessors are the eight rows `track.r2.*` and the rows `wall.*` of the meshes concerned (item 44; until 25 December 2026 the rows `incline.*`): both meshes for `cap.u16.*.r2`, 1,024×256 alone for `cap.finer.*.r2`. A predecessor without a PASS row makes them SKIP, each naming it. These known-answer rows are not predecessors of the other 36 rows.
   - *How they are judged.* A row takes the samples that its first-reading row scores, with the gate of that row. The normal speed, the compression and the obliquity of the front come from the columns `normal_speed2_m_s`, `compression_jump` and `obliquity2_rad` of `tracks/surfaces.tsv`, brought to the fixed angle by the same stencil. A scored sample without the second reading on either run of a comparison is missing, and one missing sample makes every `.r2` row of that comparison FAIL. An archive without the seven columns, or one written with another half-angle, makes the rows ERROR.
   - *Diagnostics without a vote,* under `cap.r2.`: the second reading by pair and angle, the fitted compression over the ideal jump by mesh and angle, and the first-order extrapolation of the fitted compression from the two finest meshes over the ideal jump of 2,048×512.
@@ -4278,7 +4261,7 @@ The receipt of such a partial run fails by design, because the other rows are mi
 
 **By hand.** `amhd-test-solar-campaign --write-decks <deck-dir> --examples <examples>` writes the decks and `cases.tsv` and writes no row. `tests/run_cap_campaign.sh <amhd-run> <deck-dir> <campaign-dir> [<cores>]` then runs the cases. The script judges nothing and **does not check either rule**: whoever starts it by hand has to know that every predecessor has a PASS row and that the pilot is inside its budget. It leaves a case directory that holds a complete run alone, so it can be started again after an interruption, and stops before starting anything if a case directory is in any other state; it never deletes or overwrites.
 
-**The development matrix** (second addition to reading y). Each of the three modes of `amhd-test-solar-campaign` accepts `--matrix development --stop-s T`, with T a multiple of 60 s: the same eighteen cases on 64×16, 128×32, 256×64 and 193×49, with 512×128 for the level of item 38, run to T. It exists to exercise the programs before the campaign. With the development matrix, and only with it, `--sizes LEVEL=NRxNTHETA[,LEVEL=NRxNTHETA...]` replaces the mesh of the levels named, `LEVEL` being `coarse`, `mid`, `fine`, `phase` or `finer` (reading ad): it allows the scorer to be rehearsed on archives that already exist, and it writes the deck of a single level on its formal mesh with a short stop time. With it, the step that makes the campaign does not apply the two rules, and the scorer reports them without applying them. Every row the scorer writes then says that it comes from the development matrix and is not a row of record; such rows are never part of a formal run. The registered CTest tests do not use the development matrix.
+**The development matrix** (second addition to reading y). Each of the three modes of `amhd-test-solar-campaign` accepts `--matrix development --stop-s T`, with T a multiple of 60 s: the same eighteen cases on 64×16, 128×32, 256×64 and 193×49, with 512×128 for the level of item 38, run to T. It exists to exercise the programs before the campaign. With the development matrix, and only with it, `--sizes LEVEL=NRxNTHETA[,LEVEL=NRxNTHETA...]` replaces the mesh of the levels named, `LEVEL` being `coarse`, `mid`, `fine`, `phase` or `finer` (reading ad): it allows the scorer to be rehearsed on archives that already exist, and it writes the deck of a single level on its formal mesh with a short stop time. With it, the step that makes the campaign does not apply the two rules, and the scorer reports them without applying them. Every row the scorer writes then says that it comes from the development matrix and is not a row of record; such rows are never part of a formal run. The tests of the test table do not use the development matrix.
 
 **The formal run of stage B.** The script `tests/run_stage_b.sh` is run from the AMPS root, for example on a list of processors with `taskset`:
 
@@ -4286,7 +4269,7 @@ The receipt of such a partial run fails by design, because the other rows are mi
 AMHD_CAMPAIGN_CORES=<a>,<b>,... taskset -c <list> sh src/models/axisymmetric_mhd/tests/run_stage_b.sh
 ```
 
-`AMHD_CAMPAIGN_CORES` (default `0`) lists the processors on which the campaign runs its cases and must lie inside the affinity of the script; `AMHD_JOBS` (default 2) is the number of CTest tests run at a time. The script creates a new job directory below `test_output/axisymmetric_mhd/`, named `amhd-stage-b.` with a random suffix, for every invocation and overwrites nothing. It configures and builds with `AMHD_SOLAR=ON`, then runs, on the same build, the labels `reference`, `reference-ladder`, `archive` and `general`, the supporting labels `analysis` and `run2d` (counted for information, outside every receipt), the stage A group `meridian` (so that stage A is repeated on the stage B source), and last the group `solar`, which holds the campaign. It records the source revision, the hash of every library file that is not Markdown, the hashes of the two inventories and of `DECISIONS.md`, the compiler, CMake, the processor affinity, the configure and build logs, the CTest log and receipt of every group, the wall time of each test, and the row counts by status. Every group runs even if an earlier one fails; exit codes are recorded, not interpreted. Its `review.log` records the first SKIP row of the scorer, if there is one, as the reason the campaign was held back, and the case list of the campaign with the exit status and wall time of each case, or that the campaign was not run. When the campaign is held back, the receipt of `solar` fails; the header of the script calls that the intended outcome, not an error of the script. The script does not check that the gates and the inventory are approved; it records the hash of the inventory it ran against. It does not run the part-1 groups `bounded`, `planar-release` and `qualification` or the sanitizer build (`tests/run_review.sh` does). A complete campaign under this script takes many core-hours and needs disk space under the job directory; the header of the script gives an estimate, and the pilot's projection is in `STATUS.md`.
+`AMHD_CAMPAIGN_CORES` (default `0`) lists the processors on which the campaign runs its cases and must lie inside the affinity of the script; `AMHD_JOBS` (default 2) is the number of tests the runner runs at a time; the script gives `AMHD_CAMPAIGN_CORES` to the runner as `--set campaign_cores=<list>`. The script creates a new job directory below `test_output/axisymmetric_mhd/`, named `amhd-stage-b.` with a random suffix, for every invocation and overwrites nothing. It compiles the runner into the job directory and builds with the library's makefile and `AMHD_SOLAR=1`, then runs, on the same build, the groups `reference`, `reference-ladder`, `archive` and `general`, the supporting groups `analysis` and `run2d` (counted for information, outside every receipt), the stage A group `meridian` (so that stage A is repeated on the stage B source), and last the group `solar`, which holds the campaign. It records the source revision, the hash of every library file that is not Markdown, the hashes of the two inventories and of `DECISIONS.md`, the digests of the runner and of the test table, the compiler, make, the processor affinity, the build log, the runner's log and the receipt of every group, the wall time of each test, and the row counts by status. Every group runs even if an earlier one fails; exit codes are recorded, not interpreted. Its `review.log` records the first SKIP row of the scorer, if there is one, as the reason the campaign was held back (a SKIP row of the second reading, `cap.*.r2`, is recorded there too, although the campaign ran; DECISIONS item 60), and the case list of the campaign with the exit status and wall time of each case, or that the campaign was not run. When the campaign is held back, the receipt of `solar` fails; the header of the script calls that the intended outcome, not an error of the script. The script does not check that the gates and the inventory are approved; it records the hash of the inventory it ran against. It does not run the part-1 groups `bounded`, `planar-release` and `qualification` or the sanitizer build (`tests/run_review.sh` does). A complete campaign under this script takes many core-hours and needs disk space under the job directory; the header of the script gives an estimate, and the pilot's projection is in `STATUS.md`.
 
 **Results.** `STATUS.md`, section "Part 2, stage B", records which rows pass, fail or have no result in development, and which open decision of the owner a failing row waits for. None of it is a row of record. A change of any gate, row or fixture needs a versioned decision; a failing row is reported as FAIL and analysed, and the gate is not touched.
 
@@ -4299,18 +4282,18 @@ AMHD_CAMPAIGN_CORES=<a>,<b>,... taskset -c <list> sh src/models/axisymmetric_mhd
 | `include/amps_mhd/meridian_series.hpp`, `src/meridian_series.cpp` | The series recorder | `amhd_meridian_series` | always |
 | `analysis/include/amps_mhd/analysis/ideal_jump.hpp`, `meridian_tracker.hpp`, `region_map.hpp` | The analysis of [Section 12.8](#128-the-analysis-headers) | `amhd_analysis` | always |
 | `analysis/include/amps_mhd/analysis/cap_metrics.hpp`, `analysis/cap_metrics.cpp` | Measures of a driven cap ([Section 12.8.4](#1284-amps_mhdanalysiscap_metricshpp-measures-of-a-driven-cap)) | `amhd_analysis` | always |
-| `problems/solar/include/amps_mhd/problems/solar.hpp`, `problems/solar/solar.cpp` | The solar packs | `amhd_problems_solar` | `AMHD_SOLAR=ON` |
-| `problems/solar/include/amps_mhd/problems/solar_deck.hpp`, `problems/solar/solar_deck.cpp` | The deck `solar-cap-1` | `amhd_solar_deck` | `AMHD_SOLAR=ON` |
-| `apps/run_solar.cpp` | The cap path of `amhd-run` | `amhd-run` | `AMHD_SOLAR=ON` |
-| `cmake/AmhdSourceIdentity.cmake` | The source identity of a build | `amhd_source_identity` | always |
-| `reference/radial/`, `reference/solar/`, `reference/manufactured/` | R1, R2 and R4, R3 | `amhd_reference_radial`, `amhd_reference_solar`, `amhd_reference_manufactured` | `AMHD_SOLAR=ON` |
+| `problems/solar/include/amps_mhd/problems/solar.hpp`, `problems/solar/solar.cpp` | The solar packs | `amhd_problems_solar` | `AMHD_SOLAR=1` |
+| `problems/solar/include/amps_mhd/problems/solar_deck.hpp`, `problems/solar/solar_deck.cpp` | The deck `solar-cap-1` | `amhd_solar_deck` | `AMHD_SOLAR=1` |
+| `apps/run_solar.cpp` | The cap path of `amhd-run` | `amhd-run` | `AMHD_SOLAR=1` |
+| `makefile` (the rule of `generated/amps_mhd/source_identity.hpp`) | The source identity of a build (until DECISIONS item 59: `cmake/AmhdSourceIdentity.cmake`) | – | always |
+| `reference/radial/`, `reference/solar/`, `reference/manufactured/` | R1, R2 and R4, R3 | `amhd_reference_radial`, `amhd_reference_solar`, `amhd_reference_manufactured` | `AMHD_SOLAR=1` |
 | `examples/solar-cap-1.in` | The card of Appendix B1 | – | – |
-| `tests/test_solar_*.cpp`, `tests/scope_solar_off_build.sh`, `tests/expected/solar.txt` | The group `solar` | `amhd-test-solar-*` | `AMHD_SOLAR=ON` with `BUILD_TESTING=ON` |
-| `tests/test_solar_switch.cpp` | The fifteen rows `switch.*` of the shock-front switch (DECISIONS item 35; fixtures of item 31, reading ab) | `amhd-test-solar-switch` | `AMHD_SOLAR=ON` with `BUILD_TESTING=ON` |
-| `tests/test_solar_incline.cpp` | The plane shock of DECISIONS item 40, part D (item 31, reading af). Its six rows `incline.*` failed in the development run of 25 December 2026 and left the inventory by item 44. Built so that the recorded result can be repeated by hand; not registered as a test | `amhd-test-solar-incline` | `AMHD_SOLAR=ON` with `BUILD_TESTING=ON` |
-| `tests/test_solar_wall.cpp` | The six rows `wall.*` of the plane shock that leaves the reflecting equatorial plane, and the diagnostics `wall.first.`, `wall.missing.`, `wall.upstream.`, `wall.start.` and `wall.order.` (DECISIONS item 44; item 31, reading ag) | `amhd-test-solar-wall` | `AMHD_SOLAR=ON` with `BUILD_TESTING=ON` |
-| `tests/test_region_map.cpp` | The region-map checks | `amhd-test-region-map` | `BUILD_TESTING=ON` |
-| `tests/test_cap_metrics.cpp` | The checks of the measures of a driven cap (CTest `analysis.cap_metrics`) | `amhd-test-cap-metrics` | `BUILD_TESTING=ON` |
+| `tests/test_solar_*.cpp`, `tests/scope_solar_off_build_make.sh`, `tests/expected/solar.txt` | The group `solar` | `amhd-test-solar-*` | `AMHD_SOLAR=1` |
+| `tests/test_solar_switch.cpp` | The fifteen rows `switch.*` of the shock-front switch (DECISIONS item 35; fixtures of item 31, reading ab) | `amhd-test-solar-switch` | `AMHD_SOLAR=1` |
+| `tests/test_solar_incline.cpp` | The plane shock of DECISIONS item 40, part D (item 31, reading af). Its six rows `incline.*` failed in the development run of 25 December 2026 and left the inventory by item 44. Built so that the recorded result can be repeated by hand; not registered as a test | `amhd-test-solar-incline` | `AMHD_SOLAR=1` |
+| `tests/test_solar_wall.cpp` | The six rows `wall.*` of the plane shock that leaves the reflecting equatorial plane, and the diagnostics `wall.first.`, `wall.missing.`, `wall.upstream.`, `wall.start.` and `wall.order.` (DECISIONS item 44; item 31, reading ag) | `amhd-test-solar-wall` | `AMHD_SOLAR=1` |
+| `tests/test_region_map.cpp` | The region-map checks | `amhd-test-region-map` | always |
+| `tests/test_cap_metrics.cpp` | The checks of the measures of a driven cap (test `analysis.cap_metrics`) | `amhd-test-cap-metrics` | always |
 | `tests/support/cap_campaign_matrix.hpp` | The run matrix of eighteen cases, the order in which they are started and the development matrix, with the keys of the shock-front switch that each case states, shared by the pilot and the campaign program (header only) | – | – |
 | `tests/run_cap_campaign.sh` | Runs `amhd-run` for every case of the campaign; checks neither rule. Started by `solar.cap-campaign-run` | – | – |
 | `tests/run_stage_b.sh` | The formal run of stage B | – | – |

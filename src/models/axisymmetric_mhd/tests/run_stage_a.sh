@@ -1,13 +1,20 @@
 #!/bin/sh
 # tests/run_stage_a.sh -- formal run of part 2, stage A (DECISIONS.md items
-# 20-22 and 29): the CTest group `meridian` with its receipt, the tests of the
-# portable archive (label `archive`), the two independent references that the
-# group is judged against (labels `reference` and `reference-ladder` of
+# 20-22 and 29): the group `meridian` with its receipt, the tests of the
+# portable archive (group `archive`), the two independent references that the
+# group is judged against (groups `reference` and `reference-ladder` of
 # reference/geometry and reference/cylindrical), and the part-1 group
 # `general`, which shares the headers that stage A changed.  The checks of the
-# two-dimensional path of amhd-run (label `run2d`) are run as well; they are
+# two-dimensional path of amhd-run (group `run2d`) are run as well; they are
 # outside every receipt group and have no inventory, so their counts are
 # recorded for information and are never part of a receipt verdict.
+#
+# The build and the runner (DECISIONS.md item 59).  The library is built by
+# its own makefile and the groups are run by the runner of the AMPS test
+# application, test/srcAxisymmetricMHD/main.cpp, which reads the test table
+# tests/test_table.txt.  The script compiles the runner into the job
+# directory; it does not configure AMPS.  Until item 59 this script used CMake
+# and CTest; that form is in commit a048540.
 #
 # Run from the AMPS root, on two cores:
 #     taskset -c <a>,<b> sh src/models/axisymmetric_mhd/tests/run_stage_a.sh
@@ -23,9 +30,11 @@
 # prints them from the receipt and counts them under status=FAIL.
 #
 # What it records (root AGENTS.md, "Test outputs"): source revision and the
-# hash of every library file, compiler and CMake, configure and build logs,
-# the CTest log of every group, every receipt verdict, the rows, and the
-# wall time of each test.  A new job directory is created for every
+# hash of every library file, the hashes of the runner and of the test table,
+# compiler and make, the build logs, the runner's log of every group
+# (<build>/runner-<group>.log; the output of each test is in the directory
+# named on its last line), every receipt verdict, the rows, and the wall time
+# of each test.  A new job directory is created for every
 # invocation; nothing is overwritten.  Every group runs even if an earlier
 # one fails; exit codes are recorded, never interpreted.
 #
@@ -34,9 +43,11 @@
 # magnetic ring's own solar-disabled build is part of the group `meridian`.
 set -u
 m=src/models/axisymmetric_mhd
+root=$(pwd)
 mkdir -p test_output/axisymmetric_mhd
 job=$(mktemp -d test_output/axisymmetric_mhd/amhd-stage-a.XXXXXXXX)
 log="$job/review.log"
+runner="$root/$job/amps"
 jobs=${AMHD_JOBS:-2}
 echo "job=$job" | tee "$log"
 {
@@ -48,30 +59,42 @@ echo "job=$job" | tee "$log"
   find "$m" -type f ! -name '*.md' -print0 | sort -z | xargs -0 sha256sum > "$job/source-files.sha256"
   echo "library_code_sha256=$(sha256sum < "$job/source-files.sha256" | cut -d' ' -f1)"
   echo "expected_meridian_sha256=$(sha256sum < "$m/tests/expected/meridian.txt" | cut -d' ' -f1)"
+  echo "runner_sha256=$(sha256sum < test/srcAxisymmetricMHD/main.cpp | cut -d' ' -f1)"
+  echo "test_table_sha256=$(sha256sum < "$m/tests/test_table.txt" | cut -d' ' -f1)"
   echo "compiler=$(c++ --version | head -1)"
-  echo "cmake=$(cmake --version | head -1)"
-  echo "ctest_jobs=$jobs"
+  echo "make=$(make --version | head -1)"
+  echo "runner_jobs=$jobs"
   echo "affinity=$(taskset -p $$ 2>/dev/null | sed 's/.*: //')"
   echo "mpi=off openmp=off (serial; DECISIONS.md item 20, term 6)"
 } >> "$log"
 
+# The runner ends with 0 when every test of the group passed, with 1 when a
+# test failed, ran over its time limit or was not run, with 2 when the table
+# or the build cannot be used, and with 3 when the group holds no test.
 run_group() {  # build_dir group
-  ( cd "$1" && ctest -L "^$2\$" --no-tests=error --output-on-failure -j "$jobs" ) \
-      > "$1/ctest-$2.log" 2>&1
+  "$runner" --build "$root/$1" --group "$2" --jobs "$jobs" --output-on-failure \
+      > "$1/runner-$2.log" 2>&1
   rc=$?
-  echo "ctest build=$(basename "$1") group=$2 exit=$rc" | tee -a "$log"
-  grep -E '^[0-9]+% tests passed' "$1/ctest-$2.log" | tee -a "$log"
-  # Wall time of every test of the group, as CTest reports it.
-  grep -E '^ *[0-9]+/[0-9]+ Test +#' "$1/ctest-$2.log" | sed "s/^/time group=$2: /" >> "$log"
+  echo "runner build=$(basename "$1") group=$2 exit=$rc" | tee -a "$log"
+  # The runner's line of counts: "<n> tests: <p> passed, <f> failed, ...".
+  grep -E '^[0-9]+ tests: ' "$1/runner-$2.log" | tee -a "$log"
+  # Wall time of every test of the group, as the runner reports it.
+  grep -E '^\[ *[0-9]+/[0-9]+\] ' "$1/runner-$2.log" | sed "s/^/time group=$2: /" >> "$log"
   if [ -f "$1/results/$2/current/receipt.txt" ]; then
     grep -E '^(RECEIPT|  PROBLEM|  LIMITATION)' "$1/results/$2/current/receipt.txt" \
         | sed "s/^/receipt build=$(basename "$1") group=$2: /" | tee -a "$log"
   fi
 }
 
-cmake -S "$m" -B "$job/build" -DCMAKE_BUILD_TYPE=Release \
-      -DAMHD_SOLAR=ON -DAMHD_MPI=OFF -DBUILD_TESTING=ON > "$job/configure.log" 2>&1 \
-  && cmake --build "$job/build" --parallel "$jobs" > "$job/build.log" 2>&1
+# The runner, compiled from the source of the test application.  A warning
+# is an error.
+c++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -o "$runner" \
+    test/srcAxisymmetricMHD/main.cpp > "$job/runner-build.log" 2>&1
+echo "runner build exit=$?" | tee -a "$log"
+
+# The default build of the library: Release, with the solar part, serial.
+make -f "$m/makefile" AMHD_BUILD="$root/$job/build" AMHD_BUILD_TYPE=Release \
+     AMHD_SOLAR=1 -j "$jobs" > "$job/build.log" 2>&1
 echo "build exit=$?" | tee -a "$log"
 echo "build warnings=$(grep -c 'warning' "$job/build.log")" | tee -a "$log"
 
@@ -81,21 +104,24 @@ echo "build warnings=$(grep -c 'warning' "$job/build.log")" | tee -a "$log"
 # `meridian` runs the cylindrical ladder again as a fixture of its ring test.
 for g in reference reference-ladder archive general; do run_group "$job/build" "$g"; done
 
-# Supporting checks of the two-dimensional path of amhd-run (label `run2d`,
+# Supporting checks of the two-dimensional path of amhd-run (group `run2d`,
 # program amhd-test-run-meridian).  No receipt and no inventory exist for
-# them: the verbose log is kept and the check lines are counted by status.
-# They run before the group `meridian` only because that group takes hours.
-( cd "$job/build" && ctest -L '^run2d$' --no-tests=error -V -j "$jobs" ) > "$job/build/ctest-run2d.log" 2>&1
-echo "ctest build=build label=run2d exit=$? (supporting; outside every receipt group)" | tee -a "$log"
-grep -E '^[0-9]+% tests passed' "$job/build/ctest-run2d.log" | tee -a "$log"
+# them: the output of every test is kept by the runner, in the directory
+# named on the last line of its log, and the check lines are counted by
+# status.  They run before the group `meridian` only because that group
+# takes hours.
+"$runner" --build "$root/$job/build" --group run2d --jobs "$jobs" > "$job/build/runner-run2d.log" 2>&1
+echo "runner build=build label=run2d exit=$? (supporting; outside every receipt group)" | tee -a "$log"
+grep -E '^[0-9]+ tests: ' "$job/build/runner-run2d.log" | tee -a "$log"
+records=$(sed -n 's/^records: //p' "$job/build/runner-run2d.log" | tail -n 1)
 for s in PASS FAIL ERROR SKIP; do
-  n=$(grep -c -E "^[0-9]+: $s " "$job/build/ctest-run2d.log")
+  n=$(cat "$records"/logs/*.log 2>/dev/null | grep -c -E "^$s ")
   echo "checks label=run2d status=$s count=$n" | tee -a "$log"
 done
 
 run_group "$job/build" meridian
 
-# Row counts by status, from the rows this run wrote (not from CTest).
+# Row counts by status, from the rows this run wrote (not from the runner).
 for g in general meridian; do
   d="$job/build/results/$g/current/rows"
   if [ -d "$d" ]; then

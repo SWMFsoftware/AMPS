@@ -4,16 +4,17 @@
 # What it is
 #   The list of tests that the runner of the AMPS test application
 #   test/axisymmetric-mhd reads (test/srcAxisymmetricMHD/main.cpp, the
-#   executable `amps`).  For every test it holds what CTest holds for the
-#   CMake build: the group, the working directory, the time limit, the
-#   fixtures, the predecessors and the command.  The runner applies CTest's
-#   rules to them (see the head of main.cpp).
+#   executable `amps`).  For every test it holds what CTest held for the
+#   former CMake build: the group, the working directory, the time limit,
+#   the fixtures, the predecessors and the command.  The runner applies
+#   CTest's rules to them (see the head of main.cpp).
 #
-#   Until CMake is retired this table and the CMake files (cmake/AmhdTests.cmake
-#   and the CMakeLists.txt of reference/ and archive/) describe the same
-#   tests, and a change of a test is made in both.  No test, row, gate or
-#   inventory is defined here: the test programs and tests/expected/ do that.
-#   DECISIONS.md items 49, 50, 52.
+#   Since the retirement of CMake (DECISIONS.md item 59, step N6) this table
+#   is the only list of the tests.  Until then the CMake files
+#   (cmake/AmhdTests.cmake and the CMakeLists.txt of reference/ and archive/;
+#   they can be read in commit a048540) described the same tests.  No test,
+#   row, gate or inventory is defined here: the test programs and
+#   tests/expected/ do that.  DECISIONS.md items 49, 50, 52, 59.
 #
 # Form
 #   A line that begins with '#' and an empty line are ignored.
@@ -24,10 +25,10 @@
 #                              runner makes it, with its parents, before it
 #                              starts the first test of a run.  It must lie
 #                              below {build}.  The line stands before the
-#                              first test and may carry a condition.  (CMake
-#                              makes the same directories when a build is
-#                              configured: file(MAKE_DIRECTORY ...) in the
-#                              CMakeLists.txt of reference/.)
+#                              first test and may carry a condition.  (The
+#                              CMake build made the same directories when a
+#                              build was configured: file(MAKE_DIRECTORY ...)
+#                              in the CMakeLists.txt of reference/.)
 #   test <name>                begins the entry of a test; the entry ends at
 #                              the next `test`
 #     group <name>             the group of the test (CTest: LABELS)
@@ -63,18 +64,18 @@
 #     sanitize (0 or 1), compiler_command, and the others
 #     the variables declared below
 #
-# Tests that are run differently from CTest (the checks are the same)
-#   CTest runs 17 tests through CMake scripts and lets 2 tests call CMake.
+# Tests that were run differently under CTest (the checks are the same)
+#   Under CTest, 17 tests ran through CMake scripts and 2 tests called CMake.
 #   Here:
 #   - general.no_amps_placeholders, the four planar-release.lagrangian_reference_*
 #     tests, archive.reader_independence and archive.source_hygiene call a shell
-#     script that does what the CMake script does;
+#     script that does what the CMake script did;
 #   - the ten amhd_reference_cylindrical.cli_* tests name their exit status and
-#     their text in `exit` and `output-has`, where CTest uses expect_exit.cmake;
+#     their text in `exit` and `output-has`, where CTest used expect_exit.cmake;
 #   - meridian.ring_solar_off_build and solar.scope_solar_off_build build their
 #     second tree with the library's makefile.
 #   amhd_reference.piston_refuses_short_domain and
-#   amhd_reference.piston_refuses_overwrite have `exit any`: CTest judges them
+#   amhd_reference.piston_refuses_overwrite have `exit any`: CTest judged them
 #   by their output alone, and so does this table.
 #
 # First form generated on 27 December 2026 from CTest's own lists of five
@@ -85,13 +86,19 @@
 variable make make
 # The program that lists symbols, for archive.reader_independence.
 variable nm nm
+# The processors on which the cap campaign runs its cases, one serial case on
+# each: numbers separated by commas, for solar.cap-campaign-run.  The formal
+# stage B script sets it (tests/run_stage_b.sh, AMHD_CAMPAIGN_CORES).  The
+# default is the one the CMake option AMHD_CAP_CAMPAIGN_CORES had.
+variable campaign_cores 0
 
-# The directories that the tests of the reference programs write into.
-# reference/CMakeLists.txt: the runs of the Lagrangian piston.
+# The directories that the tests of the reference programs write into, as
+# the CMakeLists.txt files of reference/ made them until DECISIONS.md item 59.
+# The runs of the Lagrangian piston (reference/CMakeLists.txt).
 directory {build}/reference/reference_runs
-# reference/cylindrical/CMakeLists.txt: the runs of the cylindrical ring.
+# The runs of the cylindrical ring (reference/cylindrical/CMakeLists.txt).
 directory {build}/reference/cylindrical/cylindrical_runs
-# reference/radial/CMakeLists.txt, only in a build with the solar part: the
+# Only in a build with the solar part (reference/radial/CMakeLists.txt): the
 # scratch files of the quick tests of the radial reference.
 [solar=1] directory {build}/reference/radial/radial_test_scratch
 
@@ -1038,7 +1045,7 @@ test solar.cap-campaign-run
   after solar.wall-order
   run {build}/amhd-test-solar-campaign --run --group-dir {build}/results/solar/current --group solar
   args --campaign {build}/results/solar/campaign --expected {source}/tests/expected/solar.txt
-  args --examples {source}/examples --amhd-run {build}/amhd-run --script {source}/tests/run_cap_campaign.sh --cores 0
+  args --examples {source}/examples --amhd-run {build}/amhd-run --script {source}/tests/run_cap_campaign.sh --cores {campaign_cores}
 
 test solar.cap-campaign
   group solar

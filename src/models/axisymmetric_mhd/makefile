@@ -1,15 +1,17 @@
 # makefile -- plain-make build of the AMPS axisymmetric ideal-MHD library.
 #
 # What it is
-#   The same build that CMakeLists.txt describes, written for GNU make: every
-#   static library, every program (amhd-run, amhd-inspect, amhd-receipt, the
-#   independent references and all test programs) and every header check,
-#   each with the sources, definitions, include directories and compiler
-#   flags that the CMake build gives it.  It was added so that the library
-#   can be built by the AMPS make build, without CMake (DECISIONS.md items 49
-#   and 50; NIGHTLY_TEST_PROPOSAL_v1.md, step N1).  It builds; it runs no
-#   test.  The CMake files are unchanged and stay the build of the runs of
-#   record until the owner decides otherwise.
+#   The build of the library, written for GNU make: every static library,
+#   every program (amhd-run, amhd-inspect, amhd-receipt, the independent
+#   references and all test programs) and every header check, each with the
+#   sources, definitions, include directories and compiler flags that the
+#   former CMake build gave it.  It was added so that the library can be
+#   built by the AMPS make build, without CMake (DECISIONS.md items 49 and 50;
+#   NIGHTLY_TEST_PROPOSAL_v1.md, step N1).  Since the retirement of CMake
+#   (DECISIONS.md item 59, step N6) it is the only build; the CMake files can
+#   be read in commit a048540.  It builds; it runs no test: the runner of the
+#   AMPS test application (test/srcAxisymmetricMHD/main.cpp) runs the tests of
+#   tests/test_table.txt.
 #
 # Use
 #   make -f <library>/makefile AMHD_BUILD=<build directory> [-j N] [goal ...]
@@ -29,8 +31,8 @@
 #   libraries       the static libraries only
 #   <target name>   one library, program or header check, e.g. amhd-run
 #   print-build     one line per target: flags, definitions, include
-#                   directories, sources and libraries (a diagnostic; it is
-#                   what the comparison with the CMake build reads)
+#                   directories, sources and libraries (a diagnostic; step
+#                   N1 compared it with the CMake build)
 #   clean           removes the files this makefile creates, and nothing else
 #   help            this text in short
 #
@@ -150,7 +152,8 @@ AMHD_TYPE_FLAGS.Debug := -g
 AMHD_TYPE_FLAGS := $(AMHD_TYPE_FLAGS.$(AMHD_BUILD_TYPE))
 # The cylindrical reference: -O3 as its brief requires; -O1 and range-checked
 # array access in a Debug build, so that the sanitized tests finish in
-# reasonable time (reference/cylindrical/CMakeLists.txt).
+# reasonable time (as reference/cylindrical/CMakeLists.txt had it; commit
+# a048540).
 ifeq ($(AMHD_BUILD_TYPE),Debug)
 AMHD_CYLINDRICAL_OPT_FLAG ?= -O1
 AMHD_DEFS.cylindrical := -DAMHD_CYLINDRICAL_BOUNDS_CHECK
@@ -179,7 +182,7 @@ AMHD_SAN :=
 endif
 AMHD_STD := -std=c++17
 
-# Three flag sets ("styles"), in the order in which CMake writes them.  The
+# Three flag sets ("styles"), in the order in which CMake wrote them.  The
 # optimisation flag of a reference comes after the build-type flags, so it
 # wins.
 #   main         the library, the archive layer and their tests
@@ -585,15 +588,16 @@ ifneq ($(filter-out $(AMHD_LINK_ORDER),$(AMHD_LIBRARIES)),)
 $(error not in AMHD_LINK_ORDER: $(filter-out $(AMHD_LINK_ORDER),$(AMHD_LIBRARIES)); a library must be given its place there)
 endif
 
-# Ten programs are linked in the order in which the CMake build names their
+# Ten programs are linked in the order in which the CMake build named their
 # libraries (a library may stand twice there).  The order of static libraries
 # does not change what a program computes, but it changes where the linker
 # places the code; with these lists every program of this build is, byte for
 # byte, the program of the CMake build (amhd-run apart from the text of its
-# source identity).  For the other programs the order above already gives
-# that.  The lists exist for the comparison of the two builds: once the CMake
-# build is retired they can be deleted, and the order above applies.  A list
-# that does not name exactly the libraries its program uses stops make.
+# source identity), as steps N1 and N2 verified.  For the other programs the
+# order above already gives that.  The CMake build is retired (DECISIONS.md
+# item 59); the lists are kept, so that every program stays the one that was
+# verified and that the runs of record used.  A list that does not name
+# exactly the libraries its program uses stops make.
 amhd-test-meridian-kernel.linkorder := amhd_test_support amhd_solver amhd_reference_geometry amhd_analysis \
   amhd_problems amhd_solver amhd_common amhd_reference
 amhd-test-run-meridian.linkorder := amhd_meridian_output amhd_problems amhd_common amhd_writer amhd_reader \
@@ -760,13 +764,17 @@ endef
 $(AMHD_SOURCE_DIGEST): FORCE
 	$(call amhd_tree_digest,$(AMHD_SRC),find . -type f ! -name '*.md',$@)
 
-# The sources of the planar reference package, as its CMakeLists.txt selects
+# The sources of the planar reference package, as its CMakeLists.txt selected
 # them: every CMakeLists.txt below reference/, the headers below include/ and
-# src/, the sources below src/ and apps/.
+# src/, the sources below src/ and apps/.  Since the CMake files were removed
+# (DECISIONS.md item 59) the search for CMakeLists.txt finds nothing; the rule
+# is kept as it was, and the digest differs from that of a build before the
+# removal.
 $(AMHD_REFERENCE_DIGEST): FORCE
 	$(call amhd_tree_digest,$(AMHD_SRC)/reference,find . -type f -name CMakeLists.txt; find include -type f -name '*.hpp'; find src -type f -name '*.hpp'; find src -type f -name '*.cpp'; find apps -type f -name '*.cpp',$@)
 
-# The sources of the cylindrical reference, as its CMakeLists.txt selects them.
+# The sources of the cylindrical reference, as its CMakeLists.txt selected
+# them; since DECISIONS.md item 59 the search for CMakeLists.txt finds nothing.
 $(AMHD_CYLINDRICAL_DIGEST): FORCE
 	$(call amhd_tree_digest,$(AMHD_SRC)/reference/cylindrical,find . -type f -name CMakeLists.txt; find include -type f -name '*.hpp'; find src -type f -name '*.cpp'; find apps -type f -name '*.cpp',$@)
 

@@ -4,10 +4,11 @@
 # (part 2, stage B; DECISIONS.md item 30, row "Build without the solar pack",
 # and item 31, reading v; proposal B4).
 #
-# This is the make form of tests/scope_solar_off_build.sh.  That script does
-# the same with CMake and CTest and stays as it is for CTest; this one is
-# what the test table (tests/test_table.txt) names for the make build
-# (DECISIONS.md item 52).  The steps are the same:
+# This is the make form of tests/scope_solar_off_build.sh, which did the same
+# with CMake and CTest.  That script was removed with the CMake build
+# (DECISIONS.md item 59) and can be read in commit a048540; this one is what
+# the test table (tests/test_table.txt) names (DECISIONS.md item 52).  The
+# steps are those of the former script:
 #
 #   Builds a second tree of this library without the solar part
 #   (AMHD_SOLAR=0) and otherwise with the compiler and build type of the
@@ -55,7 +56,7 @@ rm -f "$build_dir.targets.txt" "$build_dir.tests.txt" "$build_dir.print-build.tx
 # MFLAGS are emptied, so that options of an outer make (a job server, -n, -k)
 # do not reach it.  Every switch that decides what is built is given, so that
 # a variable of the same name in the environment cannot change it.  As in the
-# CMake form, the second tree is built without sanitizers.
+# former CMake form, the second tree is built without sanitizers.
 second_tree() {
   MAKEFLAGS= MFLAGS= "$make_bin" -f "$source_dir/makefile" AMHD_BUILD="$build_dir" \
       AMHD_SOLAR=0 AMHD_MPI=0 AMHD_SANITIZE=0 AMHD_BUILD_TYPE="$build_type" AMHD_CXX="$compiler" "$@"

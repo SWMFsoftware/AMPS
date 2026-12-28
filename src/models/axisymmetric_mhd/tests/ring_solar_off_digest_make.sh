@@ -4,10 +4,11 @@
 # proposal Section 12, magnetic ring: "Require a solar-disabled build";
 # DECISIONS.md item 21).
 #
-# This is the make form of tests/ring_solar_off_digest.sh.  That script does
-# the same with CMake and stays as it is for CTest; this one is what the test
-# table (tests/test_table.txt) names for the make build (DECISIONS.md item
-# 52).  The steps are the same:
+# This is the make form of tests/ring_solar_off_digest.sh, which did the same
+# with CMake for CTest.  That script was removed with the CMake build
+# (DECISIONS.md item 59) and can be read in commit a048540; this one is what
+# the test table (tests/test_table.txt) names (DECISIONS.md item 52).  The
+# steps are those of the former script:
 #
 #   Builds a second tree of this library without the solar part
 #   (AMHD_SOLAR=0) and otherwise with the compiler and build type of the
@@ -25,9 +26,9 @@
 #   <build-type>    Release or Debug, as in the calling tree
 #   <c++-compiler>  the compiler command of the calling tree
 #
-# As in the CMake form, the second tree is built without sanitizers whatever
-# the calling tree uses: the row compares solver results, and those do not
-# depend on the sanitizers.
+# As in the former CMake form, the second tree is built without sanitizers
+# whatever the calling tree uses: the row compares solver results, and those
+# do not depend on the sanitizers.
 #
 # Exit status: 0 when the digest file was written; 2 for a wrong call;
 # otherwise the status of the step that failed (the log of the build is

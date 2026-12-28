@@ -23,9 +23,8 @@ no singleton, nothing executable is ever deserialized.
 | `src/writer.cpp` | The writer. Temporary sibling directory, sync, re-read, seal, rename without replacement. |
 | `apps/inspect.cpp` | `amhd-inspect`: options, the three modes, the reports. Links the reader only. |
 | `apps/replay_ledger.hpp`, `apps/replay_ledger.cpp` | The ledger replay of `amhd-inspect --replay-ledger`: table revision `amhd-ledger-1`, compensated sums, closure. Reader and codec only. |
-| `CMakeLists.txt` | Stand-alone project and `add_subdirectory` sub-project. |
-| `cmake/CheckReaderIndependence.cmake` | `nm` proof that reader, codec and `amhd-inspect` hold no writer symbol (with controls). |
-| `cmake/CheckSources.cmake` | No AMPS placeholder token, no trailing whitespace, UTF-8 (with a self-test). |
+| `tests/check_reader_independence.sh` | `nm` proof that reader, codec and `amhd-inspect` hold no writer symbol (with controls). |
+| `tests/check_sources.sh` | No AMPS placeholder token, no trailing whitespace, UTF-8 (with a self-test). |
 | `tests/test_support.hpp` | Check reporting, file helpers, tree digest, child-process runner. |
 | `tests/fixture_values.hpp` | Keyed deterministic fixture values (standard library only). |
 | `tests/fixture_writer.hpp` | Writes the fixture through the production writer. |
@@ -365,18 +364,24 @@ grow with the number of cuts.
 
 ## Build and test
 
-CMake 3.16 has no `ctest --test-dir`; change into the build directory.
+The archive is built by the library's makefile, with the rest of the
+library, and its tests are the group `archive` of the library's test table,
+run by the runner of the AMPS test application (library MANUAL §2 and §7.10).
+Its programs and libraries are in `<build>/archive/`. Until the retirement of
+CMake (library DECISIONS items 59 and 60) the archive also had a stand-alone
+CMake project; it can be read in commit `a048540`.
 
 ```sh
+# from the AMPS root; <build> and <build-san> are absolute paths outside the library
+c++ -std=c++17 -O2 -o <runner> test/srcAxisymmetricMHD/main.cpp
+
 # Release, strict flags (-O3 -Wall -Wextra -Werror -pedantic -fno-fast-math -ffp-contract=off)
-cmake -S <library>/archive -B <build> -DCMAKE_BUILD_TYPE=Release
-cmake --build <build> --parallel 4
-cd <build> && ctest -L archive --output-on-failure
+make -f src/models/axisymmetric_mhd/makefile AMHD_BUILD=<build> -j 4
+<runner> --build <build> --group archive --output-on-failure
 
 # Debug with address and undefined-behaviour sanitizers
-cmake -S <library>/archive -B <build-san> -DCMAKE_BUILD_TYPE=Debug -DAMHD_SANITIZE=ON
-cmake --build <build-san> --parallel 4
-cd <build-san> && ctest -L archive --output-on-failure
+make -f src/models/axisymmetric_mhd/makefile AMHD_BUILD=<build-san> AMHD_BUILD_TYPE=Debug AMHD_SANITIZE=1 -j 4
+<runner> --build <build-san> --group archive --output-on-failure
 ```
 
 Every test program prints one line per check (`PASS|FAIL <name> | measured: ...
@@ -385,7 +390,7 @@ status is 0 only if no check failed. Test archives are a few kilobytes each,
 are written below `<build>/scratch/<test>` (the `--scratch` argument) and are
 removed at the end of the test.
 
-| CTest name | Program | What it shows |
+| Test | Program | What it shows |
 |---|---|---|
 | `archive.sha256` | `amhd-test-archive-sha256` | FIPS 180-4 vectors (empty, `abc`, 448-bit, 896-bit, one million `a`), padding boundaries against coreutils digests, streaming splits |
 | `archive.codec` | `amhd-test-archive-codec` | every codec rule accepted and refused: numbers, tokens, metadata, tables, index rows, paths, overflow, encoders, root, cuts, lineage, normative records, content, grid |
@@ -396,8 +401,8 @@ removed at the end of the test.
 | `archive.reader_only` | `amhd-test-archive-reader-only` | a program linked against the reader only reads an archive written by another process |
 | `archive.inspect` | `amhd-test-archive-inspect` | exit statuses, identity mode, JSON report, flux gate, archive untouched, report never overwritten |
 | `archive.replay_ledger` | `amhd-test-archive-replay-ledger` | `--replay-ledger`: a ledger that closes by construction (four cuts, one tag, both ledgers, a sector) closes at rounding level; with three arrays changed without the ledger every reported closure and inventory disagreement equals an extended-precision reference; the sum of an ill-conditioned array is exact; the closure gate; 28 defective tables or arrays refused with class and cut; optional blocks; 0/0 and x/0; a series of one cut; usage errors; archive untouched |
-| `archive.reader_independence` | `cmake -P cmake/CheckReaderIndependence.cmake` | no writer symbol in codec, reader, `amhd-inspect`, reader-only program; no reader symbol in the writer; no file-modifying reference in codec and reader; controls |
-| `archive.source_hygiene` | `cmake -P cmake/CheckSources.cmake` | no placeholder token, no trailing whitespace, UTF-8 |
+| `archive.reader_independence` | `tests/check_reader_independence.sh` | no writer symbol in codec, reader, `amhd-inspect`, reader-only program; no reader symbol in the writer; no file-modifying reference in codec and reader; controls |
+| `archive.source_hygiene` | `tests/check_sources.sh` | no placeholder token, no trailing whitespace, UTF-8 |
 
 Negative tests come in two forms. Raw damage is opened with the genuine
 identity. A forged archive is made self-consistent by `tests/forge.hpp`
@@ -411,13 +416,14 @@ identity can refuse it; the tests show exactly that.
 Public headers are compiled in isolation by the target
 `amhd_archive_header_check`.
 
-## Use as a sub-project
+## Use from other code
 
-`add_subdirectory(archive)` after the parent has defined `amhd_types` and
-`amhd_target_options`; both are reused when they exist and defined locally
-otherwise. Targets: `amhd_archive_codec`, `amhd_reader`, `amhd_writer`,
-`amhd-inspect`, and with `BUILD_TESTING` the test programs. The CTest entries
-(label `archive`) are registered unless `AMHD_ARCHIVE_CTEST=OFF`.
+The library's makefile builds the targets `amhd_archive_codec`, `amhd_reader`,
+`amhd_writer`, `amhd-inspect` and the test programs. A library goal builds
+that library alone; a program that uses the archive links the static
+libraries `<build>/archive/libamhd_reader.a` (or `libamhd_writer.a`) and
+`<build>/archive/libamhd_archive_codec.a`, a library before the libraries it
+uses (library MANUAL §5.4).
 
 ## Choices where the specification is silent
 
