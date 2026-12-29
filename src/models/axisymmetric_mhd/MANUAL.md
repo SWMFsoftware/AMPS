@@ -88,8 +88,8 @@ Under the §10 disposition, a mandatory FAIL leaves package P4 open and labels t
 
 | Path | Contents |
 |---|---|
-| `include/amps_mhd/` | Public core headers: `status.hpp`, `state.hpp`, `riemann.hpp`, `face_solver.hpp`, `planar_column.hpp`, `config.hpp`, `sha256.hpp`, `result_row.hpp`. Stage A (experimental): `meridian_mesh.hpp`, `meridian_induction.hpp`, `meridian_solver.hpp`, `meridian_restart.hpp`. Stage B (experimental): `meridian_audit.hpp`, `meridian_series.hpp`. |
-| `src/` | Core implementation: `riemann.cpp`, `face_solver.cpp`, `solvers/`, `planar_column.cpp`, `config.cpp`, `sha256.cpp`, `result_row.cpp`. Stage A: `meridian_mesh.cpp`, `meridian_induction.cpp`, `meridian_solver.cpp`, `meridian_restart.cpp`. Stage B: `meridian_audit.cpp`, `meridian_series.cpp`. |
+| `include/amps_mhd/` | Public core headers: `status.hpp`, `state.hpp`, `riemann.hpp`, `face_solver.hpp`, `planar_column.hpp`, `config.hpp`, `sha256.hpp`, `result_row.hpp`. Stage A (experimental): `meridian_mesh.hpp`, `meridian_induction.hpp`, `meridian_solver.hpp`, `meridian_restart.hpp`. Stage B (experimental): `meridian_audit.hpp`, `meridian_series.hpp`. Since step MP1 of the parallelization proposal: `meridian_window.hpp`, a rectangle of cells of a meridian mesh ([Section 11.5](#115-amps_mhdmeridian_solverhpp-the-update)). |
+| `src/` | Core implementation: `riemann.cpp`, `face_solver.cpp`, `solvers/`, `planar_column.cpp`, `config.cpp`, `sha256.cpp`, `result_row.cpp`. Stage A: `meridian_mesh.cpp`, `meridian_induction.cpp`, `meridian_solver.cpp`, `meridian_restart.cpp`. Stage B: `meridian_audit.cpp`, `meridian_series.cpp`. Since step MP1: the private header `meridian_transport.hpp`, which is not installed with the public headers. |
 | `problems/planar/` | The planar pack, `amps_mhd/problems/planar.hpp` (namespace `AMPS::MHD::Planar`). |
 | `problems/meridian/` | Stage A packs `axial_wave` and `magnetic_ring`, `amps_mhd/problems/meridian.hpp` (namespace `AMPS::MHD::Meridian`). |
 | `problems/solar/` | Stage B, only with `AMHD_SOLAR=1`: the solar packs, `amps_mhd/problems/solar.hpp`, and the deck layer of `solar-cap-1`, `amps_mhd/problems/solar_deck.hpp` (namespace `AMPS::MHD::Solar`). |
@@ -117,7 +117,7 @@ Under the §10 disposition, a mandatory FAIL leaves package P4 open and labels t
   - directory handling uses POSIX calls.
 - No third-party libraries.
 
-CMake is not needed. Until 28 December 2026 the library had a second build, with CMake and CTest. It was retired in step N6 of the nightly-test proposal (DECISIONS items 56, 59 and 60), and its files can be read in commit `a048540`. The runs of record up to that day were made with it; the formal scripts in their make form reproduce them (DECISIONS item 60).
+CMake is not needed. Until 28 December 2026 the library had a second build, with CMake and CTest. It was retired in step N6 of the nightly-test proposal (DECISIONS items 56, 59 and 60), and its files can be read in commit `09aa002`. The runs of record up to that day were made with it; the formal scripts in their make form reproduce them (DECISIONS item 60).
 
 ### 2.2 Build and test
 
@@ -2221,7 +2221,7 @@ It:
 7. performs a `no-sun` build (`AMHD_SOLAR=0`) and runs `general` and `planar-release`;
 8. performs a sanitizer Debug build and runs `general` and `bounded`.
 
-The summary lines go to `review.log`; each group's runner output goes to `<build>/runner-<group>.log`. Nothing is overwritten. Until DECISIONS item 59 the script used CMake and CTest; that form can be read in commit `a048540`, and the runs of record made with it are reproduced by the make form (DECISIONS item 60).
+The summary lines go to `review.log`; each group's runner output goes to `<build>/runner-<group>.log`. Nothing is overwritten. Until DECISIONS item 59 the script used CMake and CTest; that form can be read in commit `09aa002`, and the runs of record made with it are reproduced by the make form (DECISIONS item 60).
 
 ### 7.10 The test table and the runner
 
@@ -2308,7 +2308,7 @@ The rows and receipts of the groups are where the test programs write them: `<bu
 | 2 | The command line, the table or the build's record cannot be used, or the file of `--results` exists already or cannot be made. No test was started. Also: the file of `--results` could not be written when the run had ended. |
 | 3 | No test was selected, also when a tier has no step in this build. |
 
-**Tests that the table runs differently from CTest.** CTest ran 17 tests through CMake scripts and let two tests call CMake. For these 19 tests the table names another command. The checks are the same. The CMake scripts and the two scripts that called CMake were removed with the CMake build (DECISIONS item 59); they can be read in commit `a048540`.
+**Tests that the table runs differently from CTest.** CTest ran 17 tests through CMake scripts and let two tests call CMake. For these 19 tests the table names another command. The checks are the same. The CMake scripts and the two scripts that called CMake were removed with the CMake build (DECISIONS item 59); they can be read in commit `09aa002`.
 
 | Tests | Under CTest | In the table |
 |---|---|---|
@@ -2794,6 +2794,29 @@ On any failure the accepted state is the last one that was committed; a failed s
 The local fraction is of order one in a cell that a compact field has left: the fluxes that remain there are rounding residue of earlier values. Until 20 December 2026 the tests gated it, and the flux-loop row failed on it (DECISIONS item 26).
 
 **Ledger.** Each `MeridianLedgerLine` holds `initial`, `current`, `boundary` (time-integrated inflow), `source` (time-integrated sources: the geometric sources and, since stage B, gravity and heating), `equilibrium` (zero in the effective ledger `Ledger()`; in the raw ledger `RawLedger()` of stage B, the correction term that carries the difference between the unsubtracted operator and what was applied, [Section 12.3](#123-what-the-solver-does-differently-in-stage-b)), `residual = current − initial − boundary − source − equilibrium` and `scale` (the sum of the absolute operands). The boundary, source and equilibrium terms are booked once per accepted step: the stage rates are combined with their Runge–Kutta weights, and the step's net increment is added; a rejected step adds nothing. The scale sums the operands by absolute value, before any cancellation: the integral of every cell at the start and now, and, for every accepted step with the same weights, the flux through every non-axis boundary face, the source of every cell and the unsigned `equilibrium` term. A line whose total vanishes by symmetry, such as the polar momentum of a state that is symmetric about the equator, therefore keeps a scale of the size of its operands. Until 20 December 2026 the scale summed |initial|, |current| and the absolute value of each step's net increment. For such a line those are rounding residues, and three rows of the first stage A run failed on the ratio (DECISIONS item 25). The sums are compensated. The stage A gate is `|residual| ≤ 10⁻¹⁰ · scale`.
+
+**How the source of the update is organized.** Since step MP1 of `PARALLELIZATION_PROPOSAL_v1.md` (DECISIONS items 67 to 69) `src/meridian_solver.cpp` has three parts. The step changed the form of the source and none of its results; the interface above is unchanged, and the solver still runs as one piece in one process.
+
+| Part | Where | What it holds |
+|---|---|---|
+| A piece | `struct Piece` in `src/meridian_solver.cpp` | One rectangle of cells: its part of the state and of the stage arrays, the tables of the problem's data, the work arrays of one evaluation, and the routines that loop over its cells. It reads the mesh through a `MeridianWindow` |
+| The driver | `MeridianSolver::Impl` | What belongs to the run: the stepping (plan, attempt, commit), the ledgers, the counters, the boundary audit and the public calls. It runs the phases of its piece |
+| The transport | `MeridianPieceTransport` in `src/meridian_transport.hpp` | What crosses a seam between two pieces. The only one is the transport of a mesh in one piece, which moves nothing |
+
+One evaluation of the spatial operator is five phases of the piece, with the calls of the transport between them:
+
+| Phase | Routine of the piece | What it forms | Then the driver calls |
+|---|---|---|---|
+| A | `PhaseRecover` | The primitives of the cells | `Agree`: did the recovery fail anywhere? |
+| | `GhostCellsRadial`, `GhostCellsAngular` | Ghost cells on the physical sides | `Exchange(cells_radial)`, then `Exchange(cells_angular)` |
+| B | `PhaseSlopesAndMarks` | Limited slopes and the marks of the shock-front switch | nothing |
+| C | `PhaseFaces` | The Riemann problem of every face | `Exchange(faces)` |
+| D | `PhaseEdges` | Ghost face data on the physical sides and one voltage per edge | `Exchange(voltages)` |
+| E | `PhaseRates` | Effective fluxes, the curl, cell rates, sources, the sums of the ledger and the bound of the time step | `Agree`, and `AgreeMinimum` for the bound |
+
+`amps_mhd/meridian_window.hpp` declares `MeridianWindow`: the cells `[i0, i0 + nr) × [j0, j0 + ntheta)` of a `MeridianMesh`. Its sizes and its index functions (`cell`, `radial_face`, `conical_face`, `edge`) are those of the rectangle, for the arrays of a piece. Its geometric accessors take the same local indices and return the number of the whole mesh at the shifted index, so that a geometric number does not depend on how a mesh is cut. `MeridianWindow::Whole(mesh)` is the window that the solver uses. The window keeps a pointer to the mesh, which must outlive it and must not be moved.
+
+Nothing in these parts lets a caller choose the number of pieces. Cutting a mesh into pieces, in one process or on several, is the subject of steps MP2 and MP3 of the proposal, which are not started.
 
 ### 11.6 `amps_mhd/meridian_restart.hpp`: restart
 
