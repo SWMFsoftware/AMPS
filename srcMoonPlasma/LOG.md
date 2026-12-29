@@ -336,3 +336,209 @@ directory. Figures: `$C/tools/visualize_run.py` (usage in its docstring; MU6 fig
   MU6 were not followed beyond 50 s.
 - The production deck `input/moon-plasma-production.in` uses `field_partition = owned`, which admits only
   `boundary = prescribed` on the six faces. It is unchanged by this commit.
+
+## 2026-12-29: the Moon with fixed walls and the wall treatments: compile, run, switch, plot
+
+- Date: 2026-12-29
+- Commit described: `d2935dbefc0ef68525886a90644afd20739da93f` (branch `master`, "feat(ecsim): opt-in wall
+  treatments for the bounded wind"; author date 2026-12-29 14:57 CST, message amended 15:46 CST). Parent
+  `e40e016d89ab2f69664b6df61a6afe1e6a85a25f` (entry of 2026-12-27, rebased), on `origin/master`
+  `23afba911789ed5404ae85c9a873f60d044290b4`. Not pushed on 2026-12-29. This entry is not part of that commit.
+- Case: the MU6 set-up of the entry of 2026-12-27 (uniform 64³ mesh of 212.25 km cells, Moon, characteristic
+  closure on the exit face x-min, E fixed and B0 ghost cells on the other five faces), with or without one wall
+  treatment.
+- Paths `R`, `C` and `W` as in the entry of 2026-12-24. Everything under `$C` is not tracked.
+- Decks of the tests: tracked in `input/test/moon_plasma/` (added with this entry, not part of `d2935db`). They are
+  byte-identical copies of `$C/decks/` (sha256 in `$C/decks/SHA256SUMS`); their comment lines name campaign files.
+
+### What the commit adds
+
+- Three optional treatments of the outer faces, chosen in `lunar_wind: setup` and off by default: refill
+  (particle filling), relaxation (a sponge that damps E and B in a band next to the faces) and periodic y and z.
+  Keys and equations: `BOUNDARIES.md`, "Wall-treatment library". API: `../src/pic/ecsim/SETTINGS.md`,
+  "4. Optional wall treatments".
+- Why: with E fixed on the side faces of a flowing wind, the field in the cell layers next to those faces grows
+  (largest wall-layer rms over the interior rms: 1.51 at 50 s and 4.38 at 100 s in WF0 below). This is the open
+  point of the entry of 2026-12-27. The growth needs the flow and does not need the Moon
+  (`$C/MOON_WALL_SOURCE_RESULTS.md`, runs WS1 to WS6).
+- From the rebase onto `origin/master`: `refill_faces` and `periodic_axes` are refused together with the
+  population observer (`population_observer_steps`) or `population_experiment`.
+
+### Which code the runs used
+
+- The runs WF0 to WF4 used `$C/bin_wallfix2/amps` (sha256 `68eba589a229...`, build job 263876), built from the
+  scratch tree `/data001/highresolu_vt/MOON/AMPS_wallfix_20261228` (logs in `$C/wallfix_build2_20261228/`).
+- The code of the commit was built twice and compared with that executable on the four 20-step probe decks
+  `input/test/moon_plasma/wallfix-wf*-probe-20.in`, on one node: receipts and boundary tables identical
+  (`$C/MOON_WALL_FIX_PRODUCTION_MOVE.md`).
+  - Before the rebase: `$C/bin_prodlib/amps` `49d643510954` (build job 266212, check job 266213).
+  - After the rebase conflicts were resolved, from a tree equal to the tree of `d2935db`: `$C/bin_rebase/amps`
+    `e9dc1d14e025` (build job 266530, check job 266531).
+- Not repeated with a build of the commit: the 100-s runs.
+
+### 1. Compile
+
+The commands and configuration of the entry of 2026-12-24 (steps 1 to 6). The treatments need no compile-time
+switch: one executable runs every set-up below. `$R/amps` and `$R/build` are still from 2026-12-21; build in a
+copy of the checkout. `$C/jobs/build_rebase.sbatch` does the following (job 266530: 4 min on 16 CPUs of an
+EPYC 7763 node, `--partition=normal128cores --cpus-per-task=16 --mem=64G`):
+
+```sh
+T=/data001/highresolu_vt/MOON/AMPS_<new name>        # a new tree
+rsync -a --exclude=/build --exclude=/amps --exclude=/share/lib --exclude=/test_output \
+  --exclude=/moon-plasma-production-cluster.tar.gz /data001/highresolu_vt/MOON/AMPS/ "$T/"
+cd "$T"
+sed -i -e "s|^PTDIR    = .*|PTDIR    = $T|" -e "s|^MYDIR    = .*|MYDIR    = $T|" Makefile.def
+mkdir -p share/lib
+make -C share/Library/src LIB
+./Config.pl -application=moon-plasma-production -amps-test=off -openmp=off \
+  -spice-path=nospice -spice-kernels=nospice
+make -j16 amps
+```
+
+- On a compute node, sources edited on the login node may show stale NFS attributes for up to 600 s. The script
+  reads every source file first (`find src srcMoonPlasma test/srcGCUniformOscillation input -type f -exec cat {} +`)
+  and checks file hashes written on the login node.
+- `build_rebase.sbatch` refuses an existing tree or `bin_rebase/amps` and checks the source against
+  `$C/rebase_build_20261229/source.diff.login`. To reuse it, copy it and change `T`, `L`, `B` and the two
+  login-side records.
+
+### 2. Run
+
+Decks, in `input/test/moon_plasma/` (tracked) and `$C/decks/` (the copies the job script reads):
+
+| Deck | Steps | Use |
+|---|---:|---|
+| `wallfix-wf0-control-40000.in` | 40,000 (100 s) | WF0: the MU6 set-up of 2026-12-27, no treatment |
+| `wallfix-wf2-refill3-40000.in` | 40,000 | WF2: WF0 with refill |
+| `wallfix-wf3-relax6-40000.in` | 40,000 | WF3: WF0 with relaxation |
+| `wallfix-wf4-periodic-yz-40000.in` | 40,000 | WF4: WF0 with periodic y and z |
+| `wallfix-wf*-probe-20.in` (four) | 20 | the same four decks with `steps = 20`: start-up probes and the build regressions |
+
+WF0 is the MU6 deck `$C/decks/diag-moon-uniform-mixed-20000.in` with `steps = 40000`. WF2, WF3 and WF4 differ
+from WF0 only in the lines of section 3. All are for the uniform 64³ mesh, 64 markers, seed 8054.
+
+Run without the campaign scripts, inside a 128-task allocation on one node (what the job script executes; the
+run directory must be new and holds every output):
+
+```sh
+R=/data001/highresolu_vt/MOON/AMPS
+AMPS_EXE=/path/to/amps                       # built as in section 1
+RUN=/path/to/new-run-directory
+mkdir "$RUN" && cp "$R/input/test/moon_plasma/wallfix-wf2-refill3-40000.in" "$RUN/run.in" && cd "$RUN"
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  mpiexec -n 128 --bind-to core --map-by core --mca coll ^hcoll "$AMPS_EXE" -i run.in > stdout.log 2>&1
+```
+
+The recorded runs used `$C/jobs/wallfix2.sbatch` (1 node, 128 ranks, hcoll off, launcher
+`$W/packet/run-moon.sh`, which also writes `run-manifest.txt` and `run-exit.txt`). Submit line from Slurm
+accounting; `DECK` and `NAME` from the job log:
+
+```sh
+cd /data001/highresolu_vt/MOON/AMPS/test_output/srcMoonPlasma/production_20261223
+DECK=decks/wallfix-wf2-refill3-40000.in NAME=wf2-refill3-n1 sbatch --parsable --export=ALL \
+  --job-name=wf2-refill3-n1 --account=general --partition=long128cores --nice=1000 --nodes=1 --ntasks=128 \
+  --time=1-12:00:00 --no-requeue --exclude=node[002,007] \
+  --output=/data001/highresolu_vt/MOON/AMPS/test_output/srcMoonPlasma/production_20261223/runs/wf2-refill3-n1.log \
+  jobs/wallfix2.sbatch
+```
+
+- The job executes `mpiexec -n 128 --bind-to core --map-by core --mca coll ^hcoll $C/bin_wallfix2/amps -i run.in`
+  in the new directory `runs/$NAME` (deck copied to `run.in`).
+- `NAME` is single use (exit 2 on an existing directory). The script checks the sha256 of the executable (it must
+  be `68eba589...`), of the packet and of the decks (`$C/decks/SHA256SUMS`; a new deck must be added there), exit 3
+  on a mismatch.
+- To run the code of the commit, copy the script and change `B=$P/bin_wallfix2` to the new executable, its sha256
+  line and `AMPS_SOURCE_REVISION`. Not done on 2026-12-29.
+
+| Label | Deck | Treatment | Job, node (EPYC 7763) | Wall time | Time per step |
+|---|---|---|---|---|---:|
+| WF0 | `wallfix-wf0-control-40000.in` | none (control) | 263881, node003 | 14 h 27 min | 1.300 s |
+| WF2 | `wallfix-wf2-refill3-40000.in` | refill, 3 layers | 263882, node004 | 17 h 07 min | 1.540 s |
+| WF3 | `wallfix-wf3-relax6-40000.in` | relaxation, 6 layers | 263883, node005 | 24 h 43 min | 2.223 s |
+| WF4 | `wallfix-wf4-periodic-yz-40000.in` | periodic y and z | 263884, node006 | 14 h 52 min | 1.338 s |
+
+40,000 steps of 2.5 ms (100 s), 64 markers per species per cell, seed 8054. Option 1 of the test plan (a
+face-node deposit as in FLEKS) was not built: SKIPPED / NOT APPLICABLE (`$C/MOON_WALL_FIX_TESTS.md`).
+
+### 3. Switch between the treatments
+
+Start from `input/test/moon_plasma/wallfix-wf0-control-40000.in` and add the lines to its
+`#begin lunar_wind: setup` block (this gives the WF2, WF3 and WF4 decks). The tested values:
+
+| Treatment | Lines in `lunar_wind: setup` | Other changes | Time per step against none |
+|---|---|---|---:|
+| None | — | — | 1.300 s |
+| Refill (particle filling) | `refill_faces = y-min y-max z-min z-max`<br>`refill_layers = 3` | — | +18 % |
+| Relaxation (sponge filter of E and B) | `relax_faces = y-min y-max z-min z-max`<br>`relax_layers = 6`<br>`relax_electric = 0.1`<br>`relax_magnetic = 0.05` | — | +71 % |
+| Periodic y and z | `periodic_axes = y z` | `reservoir_faces = x-min x-max` (WF0: `all`); in `bounded_magnetic: ecsim`, `ghost = x-max` (WF0: the five fixed faces) | +3 % |
+
+- Off: delete the lines (`periodic_axes = none` is the same). Without the keys the output is byte-identical to the
+  executable before the library in 20-step probes (B1 of `$C/MOON_WALL_FIX_TESTS.md`).
+- What `stdout.log` shows: `LUNAR_WALL_TREATMENT_V1` (only when a key is set); `WALL_REFILL_STEP` every step
+  (refill: removed and added count, weight, momentum, energy); `ECSIM_WALL_RELAX_V1` at start-up and
+  `ECSIM_WALL_RELAX_STEP` every step (relaxation: removed field energy); `ECSIM_WALL_PERIODIC_V1` and
+  `WALL_PERIODIC_STEP` (periodic: wrapped markers).
+- Refused at start-up: faces without layers or the reverse; layers outside 1 to 16 or not below half of
+  `base_cells`; `relax_electric` outside 0 to 1, `relax_magnetic` outside 0 to 0.1; a face of a periodic axis in
+  `reservoir_faces`, `characteristic_faces`, `refill_faces`, `relax_faces`, `ghost` or `prescribed`; `x`
+  periodic; relaxation or periodic without `method = native-constrained-amr` and `field_partition = distributed`
+  or `replicated`; periodic with `refined_width_km > 0`; refill or periodic with the population observer or
+  `population_experiment`.
+- Accepted but not run: other faces, layer counts and coefficients, and combinations (for example refill with
+  relaxation).
+
+### 4. Check, evaluate and plot
+
+On compute nodes with `/opt/miniconda3/bin/python3`, from `$C`. The recorded jobs used
+`srun --partition=normal128cores --account=general --nice=1000 --nodes=1 --ntasks=1 --cpus-per-task=24 --mem=96G`
+(jobs 265570, 265574 and 265617).
+
+```sh
+PY=/opt/miniconda3/bin/python3
+$PY tools/check_sizing.py runs/wf3-relax6-n1 > runs/wf3-relax6-n1.check_sizing.txt          # each run
+$PY tools/refill_ledger_check.py runs/wf2-refill3-n1 runs/wf2-refill3-n1.refill_ledger.txt   # refill runs
+$PY tools/moon_wall_fix.py eval runs/wallfix.eval_step40000.txt                              # readings
+$PY tools/plot_wall_fix.py analysis_wallfix_20261229/figures_v2 runs/wallfix.eval_step40000.txt
+$PY tools/visualize_run.py runs/wf2-refill3-n1 analysis_wallfix_20261229/vis_wf2 WF2 "WF2 (refill, 3 layers)" - 20000 40000
+```
+
+- `check_sizing.py` does not count refill markers, so a refill run fails its marker ledger and nothing else.
+  `refill_ledger_check.py` shows that the gap equals the refill counts (Amendment 2 of
+  `$C/MOON_WALL_FIX_TESTS.md`).
+- `moon_wall_fix.py` and `plot_wall_fix.py` have the run names WF0 to WF4 written in them. Output files and folders
+  must not exist.
+- `visualize_run.py RUN_DIR OUT_DIR CODE TITLE RECORD [STEP ...]` works for any run on the 64³ uniform mesh:
+  22 maps per run for two steps (density, B, temperature, current, E, cuts through the wake). `$C/jobs/vis_wallfix.sh`
+  runs it for the four runs.
+- Figures: `$C/analysis_wallfix_20261229/figures_v2` (fig_wf_01 to fig_wf_06, linear and log versions) and
+  `vis_wf0`, `vis_wf2`, `vis_wf3`, `vis_wf4`. `figures/` is an earlier rendering with wrong log ticks in fig_wf_06.
+- Tracked alternative: `srcMoonPlasma/tools/view_snapshot.py RUN_DIR STEP OUT.vtu` writes VTK (`README.md`). It was
+  not used in this campaign.
+
+### Results
+
+From `$C/runs/wallfix.eval_step40000.txt` and `$C/MOON_WALL_FIX_RESULTS.md`:
+
+| Run | Largest wall-layer rms / interior, 50 s / 100 s | Interior noise against WF0 (two measures) | Wake readings |
+|---|---|---|---|
+| WF0 | 1.51 / 4.38 | — | — |
+| WF2 refill | 1.15 / 1.07 | 0.968, 0.721 | as WF0 |
+| WF3 relaxation | 1.00 / 0.99 | 0.835, 0.510 | as WF0 |
+| WF4 periodic | 1.06 / 1.03 | 0.951, 0.705 | as WF0 |
+
+All three treatments are recommended under the frozen rule. Report only: the refill keeps an excess at start-up
+until about 35 s; the relaxation band (6 cells, 1,274 km at each side face) is damped by design and is not solution,
+and the E noise far from the walls is about four times lower (11 against 42 mV/m at 100 s); with periodic faces the
+Moon has images every 13,584 km in y and z. One seed, 64 markers, 100 s.
+
+### Open
+
+- Not run: a refined mesh (`refined_width_km > 0`), combinations, other values, more markers or seeds, beyond 100 s.
+- `field_partition = owned` refuses relaxation and periodic; the production deck `input/moon-plasma-production.in`
+  uses `owned` and is unchanged.
+- Why the relaxation lowers the far E noise (inferred: it absorbs waves reflected by the fixed walls; not measured).
+  The cause of the refill start-up excess.
+- `check_sizing.py` does not count refill markers.
+- The 100-s runs used `bin_wallfix2`, not a build of this commit. The builds of the commit reproduce it on the
+  20-step probes only.
