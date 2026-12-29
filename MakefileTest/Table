@@ -11147,3 +11147,78 @@ Check=
 >>>@echo Test test_Geospace-SWMF-AMPS verification completed: `date`
 
 <#
+
+==============================================================================
+Axisymmetric ideal-MHD library (src/models/axisymmetric_mhd), the group `bounded` of its stand-alone tests,
+built, run and checked as a Table test (added 2026-12-28; DECISIONS.md items 61 and 62 of the library). It is
+also the worked example of the library's three steps:
+    compile   Config.pl -application=test/axisymmetric-mhd, then make amps: the AMPS core, the runner `amps`
+              (test/srcAxisymmetricMHD/main.cpp) and, through the application's makefile, the library with
+              its programs in build/main/axisymmetric_mhd (about 4 min with 4 jobs)
+    rundir    the runner and the library's build tree move into run_test_axisymmetric-mhd, because the next
+              test's compile makes build/ anew (no program of the tree holds its own path)
+    run       ./amps --group bounded: the 12 tests of the group, serial programs without MPI (about 20 s);
+              each test program writes its rows (measured value, unit, threshold, status) and the last one,
+              bounded.receipt (amhd-receipt), judges all 65 rows against the committed inventory
+              src/models/axisymmetric_mhd/tests/expected/bounded.txt
+    check     the runner's exit status and the receipt's verdict
+No reference output files are needed: the gates are in the test programs, the expected status of every row is
+in the inventory, and nothing is compared with an earlier run. Result: empty test_axisymmetric-mhd.diff only
+when every test passed and the receipt reads RECEIPT PASS; otherwise the runner's status, the tests that did
+not pass and the receipt. A failed compile leaves the diff at "test_axisymmetric-mhd_compile...". The other
+tests of the library run every night in the command runner model-axisymmetric-mhd of
+utility/nightly/runners.json (amps --tier nightly and --tier nightly-sanitizer); `bounded` is left out of the
+tier nightly there, so that it runs once on the default build.
+Description: src/models/axisymmetric_mhd/MANUAL.md, section 7.12.
+==============================================================================
+
+#>
+Name=test/axisymmetric-mhd
+Family=model-axisymmetric-mhd
+Time=1
+
+Compile=
+>>>@echo "test_axisymmetric-mhd_compile..." > test_axisymmetric-mhd.diff
+>>>@# the AMPS way: configure the test application and make amps (its makefile also runs the library's makefile)
+>>>./Config.pl -application=test/axisymmetric-mhd -spice-path=nospice -spice-kernels=nospice
+>>>@($(MAKE) -j$(or $(TESTCOMPILEJOBS),4) amps)
+>>>@echo "test_axisymmetric-mhd_compile... done" >> test_axisymmetric-mhd.diff
+
+Rundir=
+>>>@echo "test_axisymmetric-mhd_rundir..." >> test_axisymmetric-mhd.diff
+>>>@# everything the run needs moves into the run directory: the runner and the library's build tree
+>>>rm -rf $(TESTaxisymmetric-mhdDIR); mkdir -p $(TESTaxisymmetric-mhdDIR)
+>>>mv amps $(TESTaxisymmetric-mhdDIR)/amps
+>>>mv build/main/axisymmetric_mhd $(TESTaxisymmetric-mhdDIR)/axisymmetric_mhd
+>>>@echo "test_axisymmetric-mhd_rundir... done" >> test_axisymmetric-mhd.diff
+
+Run=
+>>>@echo "test_axisymmetric-mhd_run..." >> test_axisymmetric-mhd.diff
+>>>@echo Test test_axisymmetric-mhd has started: `date`
+>>>@# The output goes to amps.log and the exit status to exit.status; the check stage judges them, so a failing
+>>>@# test does not stop the stage. The rows and the receipt are in axisymmetric_mhd/results/bounded/current/,
+>>>@# the runner's records (a log per test, tests.tsv, summary.txt) in runner/.
+>>>@cd $(TESTaxisymmetric-mhdDIR) || exit 1; rm -f amps.log exit.status;                                          \
+>>>./amps --build axisymmetric_mhd --group bounded --jobs 1 --out runner > amps.log 2>&1; s=$$?;                   \
+>>>echo $$s > exit.status; cat amps.log
+>>>@echo "test_axisymmetric-mhd_run... done" >> test_axisymmetric-mhd.diff
+
+Check=
+>>>@echo "test_axisymmetric-mhd_check..." >> test_axisymmetric-mhd.diff
+>>>@# The analysis: the runner's verdicts and the receipt, which judged every row against the inventory. The
+>>>@# result file is emptied and gets one line per finding: it stays empty only when the runner ended with 0
+>>>@# (every test passed) and the receipt reads RECEIPT PASS. The receipt's counts are printed to the log.
+>>>@d=$(TESTaxisymmetric-mhdDIR); f=test_axisymmetric-mhd.diff; r=$$d/axisymmetric_mhd/results/bounded/current/receipt.txt; \
+>>>s=`cat $$d/exit.status 2>/dev/null`; : > $$f;                                                                  \
+>>>if [ -z "$$s" ]; then echo "amps: not run (no $$d/exit.status)" >> $$f;                                         \
+>>>else                                                                                                           \
+>>>  if [ "$$s" != 0 ]; then echo "amps: exited with status $$s" >> $$f; grep '^  not passed: ' $$d/amps.log >> $$f; fi; \
+>>>  if [ ! -f $$r ]; then echo "no receipt $$r" >> $$f;                                                           \
+>>>  else echo "receipt of bounded: `head -1 $$r | sed 's/^receipt .* rows=/rows=/'`; `tail -1 $$r`";              \
+>>>    if [ "`tail -1 $$r`" != "RECEIPT PASS" ]; then echo "receipt: `tail -1 $$r`; the receipt:" >> $$f; cat $$r >> $$f; fi; \
+>>>  fi;                                                                                                            \
+>>>fi
+>>>@ls -l test_axisymmetric-mhd.diff
+>>>@echo Test test_axisymmetric-mhd has finished: `date`
+>>>@test ! -s test_axisymmetric-mhd.diff
+<#

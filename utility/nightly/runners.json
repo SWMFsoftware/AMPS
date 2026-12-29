@@ -227,6 +227,19 @@
       "results": {"reader": "sep-orchestrator-json", "file": "{out}/run/run_all_test.json"},
       "families": "app-sep3d",
       "logs": ["{out}/run/*.log", "{out}/run/failed_tests.txt"]
+    },
+    {
+      "id": "model-axisymmetric-mhd",
+      "title": "Axisymmetric MHD library (stand-alone): tiers T0 to T3b",
+      "prepare": ["./Config.pl -application=test/axisymmetric-mhd -spice-path=nospice -spice-kernels=nospice",
+                  "make -j{jobs} amps"],
+      "command": ["/bin/sh", "test/srcAxisymmetricMHD/nightly.sh", "{out}/run", "{jobs}"],
+      "jobs": 4,
+      "time_limit_min": 240,
+      "note": "last, so that no runner of 27 December 2026 starts later; the builds without the solar part and with the sanitizers, then amps --tier nightly and --tier nightly-sanitizer (src/models/axisymmetric_mhd/tests/test_table.txt; DECISIONS.md items 61 and 62 of the library). The group bounded runs in the Table test test/axisymmetric-mhd of the same family instead, on the default build. The 12 rows that the library's inventories record as FAIL are FAILED every night, so the workspace (about 3 GB) is kept until the next night",
+      "results": {"reader": "amps-results", "file": "{out}/run/results.jsonl"},
+      "families": "model-axisymmetric-mhd",
+      "logs": ["{out}/run/logs/*.log", "{out}/run/runs-*/run-*/summary.txt", "{out}/run/runs-*/run-*/tests.tsv"]
     }
   ],
   "disabled": [

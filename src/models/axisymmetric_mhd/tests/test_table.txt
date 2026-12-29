@@ -14,7 +14,7 @@
 #   (cmake/AmhdTests.cmake and the CMakeLists.txt of reference/ and archive/;
 #   they can be read in commit a048540) described the same tests.  No test,
 #   row, gate or inventory is defined here: the test programs and
-#   tests/expected/ do that.  DECISIONS.md items 49, 50, 52, 59.
+#   tests/expected/ do that.  DECISIONS.md items 49, 50, 52, 59, 61.
 #
 # Form
 #   A line that begins with '#' and an empty line are ignored.
@@ -29,6 +29,18 @@
 #                              CMake build made the same directories when a
 #                              build was configured: file(MAKE_DIRECTORY ...)
 #                              in the CMakeLists.txt of reference/.)
+#   tier <tier> <step> group <group>
+#   tier <tier> <step> tests <test> ...
+#   tier <tier> <step> without-cleanup <fixture> ...
+#                              a line of a step of a tier, which `amps --tier`
+#                              runs.  The steps run one after another, in the
+#                              order of their first line; a step holds its
+#                              groups and tests and the tests of the fixtures
+#                              they need, except the cleanup tests of a fixture
+#                              named without-cleanup.  A test runs once in a
+#                              run of a tier.  The line stands before the first
+#                              test and may carry a condition; every name must
+#                              be one of the build.  No test is defined here.
 #   test <name>                begins the entry of a test; the entry ends at
 #                              the next `test`
 #     group <name>             the group of the test (CTest: LABELS)
@@ -101,6 +113,65 @@ directory {build}/reference/cylindrical/cylindrical_runs
 # Only in a build with the solar part (reference/radial/CMakeLists.txt): the
 # scratch files of the quick tests of the radial reference.
 [solar=1] directory {build}/reference/radial/radial_test_scratch
+
+# ---------------------------------------------------------------------------
+# Tiers: what the AMPS nightly routine runs (DECISIONS.md items 61 and 62;
+# NIGHTLY_TEST_PROPOSAL_v1.md, sections 3.1 and 3.2).  `amps --tier <name>`
+# runs the steps one after another; see the head of the runner.
+# ---------------------------------------------------------------------------
+# nightly: the tiers T1, T2, T3 and T3b of the proposal, on the default build.
+# Each group runs whole, with its receipt, in the order of the formal scripts:
+# qualification reads the Lagrangian reference that planar-release writes,
+# and meridian.ring the cylindrical ladder of reference-ladder.  The group
+# bounded is not here: it is the one test of MakefileTest/Table,
+# test/axisymmetric-mhd, which builds, runs and checks it the way a Table test
+# does (DECISIONS.md item 62).
+tier nightly general group general
+tier nightly archive group archive
+tier nightly run2d group run2d
+tier nightly analysis group analysis
+tier nightly reference group reference
+tier nightly reference-ladder group reference-ladder
+tier nightly planar-release group planar-release
+tier nightly qualification group qualification
+tier nightly meridian group meridian
+# T3b: the solar tests under 15 minutes each that need the output of no test
+# left out, without the receipt of the group (item 61 states the rule and the
+# times it was applied to; the list is not changed after a nightly result).
+# solar.begin comes with the fixture amhd_solar; its cleanup, the receipt,
+# is kept out.
+[solar=1] tier nightly solar-short tests solar.quiet-preserved
+[solar=1] tier nightly solar-short tests solar.quiet-ledger solar.quiet-restart
+[solar=1] tier nightly solar-short tests solar.quiet-tags solar.quiet-donor
+[solar=1] tier nightly solar-short tests solar.quiet-audit solar.quiet-gravity
+[solar=1] tier nightly solar-short tests solar.inputs solar.boundary
+[solar=1] tier nightly solar-short tests solar.cap-inputs-deck
+[solar=1] tier nightly solar-short tests solar.cap-inputs-driver
+[solar=1] tier nightly solar-short tests solar.cap-inputs-voltage
+[solar=1] tier nightly solar-short tests solar.material solar.tracker-accuracy
+[solar=1] tier nightly solar-short tests solar.tracker-roots
+[solar=1] tier nightly solar-short tests solar.tracker-admission
+[solar=1] tier nightly solar-short tests solar.tracker-refused
+[solar=1] tier nightly solar-short tests solar.tracker-fault
+[solar=1] tier nightly solar-short tests solar.tracker-second
+[solar=1] tier nightly solar-short tests solar.pulse-reference
+[solar=1] tier nightly solar-short tests solar.pulse-energy solar.columns
+[solar=1] tier nightly solar-short tests solar.scope_solar_off_build
+[solar=1] tier nightly solar-short tests solar.scope-labels
+[solar=1] tier nightly solar-short tests solar.scope-disabled
+[solar=1] tier nightly solar-short tests solar.archive-solver
+[solar=1] tier nightly solar-short tests solar.archive-epochs
+[solar=1] tier nightly solar-short tests solar.archive-fault solar.cap-restart
+[solar=1] tier nightly solar-short tests solar.switch-sensor
+[solar=1] tier nightly solar-short tests solar.switch-identity
+[solar=1] tier nightly solar-short tests solar.switch-configuration
+[solar=1] tier nightly solar-short tests solar.switch-faces solar.switch-quirk
+[solar=1] tier nightly solar-short tests solar.cap-pilot
+[solar=1] tier nightly solar-short without-cleanup amhd_solar
+# nightly-sanitizer: the groups that tier T0 runs on the sanitizer build
+# (bounded too: this is another build than that of the Table test).
+tier nightly-sanitizer general group general
+tier nightly-sanitizer bounded group bounded
 
 # ---------------------------------------------------------------------------
 # group planar-release: 11 tests

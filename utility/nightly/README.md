@@ -79,6 +79,20 @@ python3 tools/sep_test_orchestrator.py --app srcsep \
   --nightly-selection srcSEP/test/nightly_selection_20261207.json --dry-run
 ```
 
+The **Axisymmetric MHD library (stand-alone)** family has two sources.
+The Table test `test/axisymmetric-mhd` builds the test application the
+AMPS way, runs the library's group `bounded` and checks its receipt. It
+is the worked example of compiling, running and checking the library.
+The `model-axisymmetric-mhd` command runner, the last of the night, runs
+the other tests. It configures the same application and runs
+`test/srcAxisymmetricMHD/nightly.sh`. The script builds the library
+without its solar part and with the sanitizers, then runs the runner's
+tiers `nightly` and `nightly-sanitizer`. The runner's rows are one per
+test, with the counts of the library rows that test wrote. Each of the
+12 rows that the library's inventories record as FAIL is its own FAILED
+row, every night, with the inventory line as its reason. Rows from the
+sanitizer build begin with `sanitize/`. [Tiers, rows and commands](../../src/models/axisymmetric_mhd/MANUAL.md#712-the-nightly-tiers)
+
 ## Adding and removing machines
 
 **Add a machine** (no other file needs to change):

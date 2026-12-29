@@ -2236,6 +2236,7 @@ The library's makefile ([Section 2.9](#29-the-makefile-goals-build-tree-and-rule
 
 - The table holds 199 tests in the default build, 127 without the solar part and 192 in a Debug build. When it was made, the group, working directory, time limit, fixtures, predecessors and command of each test were those of CTest, and they were checked against CTest's own lists (DECISIONS items 53 and 59).
 - The table defines no test, row, gate or inventory. The test programs write their rows, and `amhd-receipt` judges a group against `tests/expected/` ([Section 7.2](#72-begin-and-receipt-fixtures)).
+- The table also names the tiers of the AMPS nightly routine: which groups and tests run, in which steps ([Section 7.12](#712-the-nightly-tiers)). A tier line selects tests; it defines none.
 - A new or changed test is made in the test program and in the table ([Section 8.4](#84-adding-verification-rows)).
 - The formal scripts (`run_review.sh`, `run_stage_a.sh`, `run_stage_b.sh`) build with the library's makefile and run the groups with the runner. Their development runs of 27 and 28 December 2026 reproduce the runs of record that were made with CMake and CTest (DECISIONS item 60).
 - The runner can be compiled by hand, as below, or built by AMPS as a test application ([Section 7.11](#711-the-tests-as-an-amps-test-application)). The runner is the same.
@@ -2254,17 +2255,20 @@ $BUILD.amps --build $BUILD --test meridian.kernel --output-on-failure
 
 | Option | Meaning |
 |---|---|
-| `--build DIR` | A build tree made by the library's makefile. Required. |
+| `--build DIR` | A build tree made by the library's makefile. Default: `build/main/axisymmetric_mhd` below the current directory, the tree that `make amps` of the test application makes ([Section 7.11](#711-the-tests-as-an-amps-test-application)), when it exists; otherwise required. |
 | `--source DIR` | The library. Default: the line `library:` of the build's record. |
 | `--table FILE` | Default: `<source>/tests/test_table.txt`. |
 | `--record FILE` | The build's record. Default: `<build>/identity/build_config.txt`. |
 | `--set NAME=VALUE` | Gives a variable of the table another value. The table declares `make` (default `make`), `nm` (default `nm`) and `campaign_cores` (default `0`: the processors of the cap campaign, [Section 12.12](#1212-verification-the-group-solar)). A name that the table does not declare is refused. May be repeated. |
 | `--group NAME` | Selects every test of this group. The name is exact; it is not a pattern (as it was with `ctest -L`). May be repeated. |
-| `--test NAME` | Selects this test. May be repeated. Without `--group` and `--test` every test is selected. |
+| `--test NAME` | Selects this test. May be repeated. Without `--group`, `--test` and `--tier` every test is selected. |
+| `--tier NAME` | Runs the steps of this tier of the table one after another ([Section 7.12](#712-the-nightly-tiers)). Not together with `--group` or `--test`. |
 | `--jobs N` | Runs up to N tests at a time. Default 1. |
 | `--out DIR` | Where the run directory is made. Default: `<build>/runner`. |
+| `--results FILE` | Writes the rows that the AMPS nightly routine reads into FILE, when the run has ended ([Section 7.12](#712-the-nightly-tiers)). The file must not exist; it is never replaced. |
+| `--results-label NAME` | Puts `NAME/` in front of every test name of the file of `--results`. Only with `--results`. |
 | `--output-on-failure` | Prints the end of the log of a test that did not pass. |
-| `--list`, `--list-json` | Print the selected tests and run nothing: in the form of `ctest -N`, or with every property as JSON. |
+| `--list`, `--list-json` | Print the selected tests and run nothing: in the form of `ctest -N`, or with every property as JSON. With `--tier`, a line `Step <name>:` stands before the tests of each step, and the JSON names the tier and the step of each test. Without `--tier` the output is that of step N2, byte for byte. |
 
 **How a test is run.** Each rule is the one CTest applied to the same property, so that the runner reproduces the results of the CMake build.
 
@@ -2291,7 +2295,7 @@ A test is `PASSED` only when it ended by itself within its limit, with the requi
 |---|---|
 | `logs/<test>.log` | Standard output and standard error of the test. For a test with `output-has` the standard error is in `logs/<test>.stderr.log`. |
 | `tests.tsv` | One line per test, written when the test ends: sequence, name, group, status, detail, exit status, seconds, log. |
-| `summary.txt` | The command, the table, the build, the times, the counts and the result. |
+| `summary.txt` | The command, the table, the build, the times, the counts and the result; with `--tier`, the tier and the number of tests of each step; with `--results`, how many rows were written into which file. |
 
 The rows and receipts of the groups are where the test programs write them: `<build>/results/<group>/current/` ([Section 7.4](#74-row-fields-and-where-results-go)).
 
@@ -2301,8 +2305,8 @@ The rows and receipts of the groups are where the test programs write them: `<bu
 |---|---|
 | 0 | Every test of the run passed. |
 | 1 | At least one test is `FAILED`, `TIMEOUT`, `NOT RUN` or `INTERRUPTED`. |
-| 2 | The command line, the table or the build's record cannot be used. No test was started. |
-| 3 | No test was selected. |
+| 2 | The command line, the table or the build's record cannot be used, or the file of `--results` exists already or cannot be made. No test was started. Also: the file of `--results` could not be written when the run had ended. |
+| 3 | No test was selected, also when a tier has no step in this build. |
 
 **Tests that the table runs differently from CTest.** CTest ran 17 tests through CMake scripts and let two tests call CMake. For these 19 tests the table names another command. The checks are the same. The CMake scripts and the two scripts that called CMake were removed with the CMake build (DECISIONS item 59); they can be read in commit `a048540`.
 
@@ -2325,7 +2329,7 @@ The shell scripts differ from the former CMake scripts in these points. The head
 
 Two tests are judged by their output alone, in the table as they were under CTest: `amhd_reference.piston_refuses_short_domain` and `amhd_reference.piston_refuses_overwrite` have `exit any`. Fourteen tests have no time limit of their own (`limit none`): the `begin` and `receipt` tests of six groups, `general.receipt_self_test` and `general.no_amps_placeholders`.
 
-**Failure behaviour.** Nothing is guessed. The runner stops with status 2, before any test is started, for an unknown key, an unknown name in braces or in a condition, a test named twice, a key given twice, a fixture that no test sets up or cleans up, a predecessor that the table does not hold, a `directory` line that names a place outside the build tree, and a directory of such a line that cannot be made. A program or working directory that does not exist is a `FAILED` test, never a pass. On an interrupt, a termination or a hang-up signal the running tests are stopped, the records are written and the status is 1. A signal that was ignored when the runner was started stays ignored.
+**Failure behaviour.** Nothing is guessed. The runner stops with status 2, before any test is started, for an unknown key, an unknown name in braces or in a condition, a test named twice, a key given twice, a fixture that no test sets up or cleans up, a predecessor that the table does not hold, a `directory` line that names a place outside the build tree, a directory of such a line that cannot be made, and a wrong `tier` line ([Section 7.12](#712-the-nightly-tiers)). A program or working directory that does not exist is a `FAILED` test, never a pass. On an interrupt, a termination or a hang-up signal the running tests are stopped, no test is started any more (with `--tier`, the tests of the later steps are `NOT RUN`), the records and the file of `--results` are written and the status is 1. A signal that was ignored when the runner was started stays ignored.
 
 **Agreement with CTest.** Checked in three steps; each is development evidence, not a formal run.
 
@@ -2337,14 +2341,15 @@ Two tests are judged by their output alone, in the table as they were under CTes
 
 The tests can be built the way every AMPS test application is built: configured with `Config.pl` and compiled and linked with `make`. This is step N3 of the nightly-test proposal (DECISIONS items 54 and 55). It needs no CMake; the build was checked again after the removal of the CMake files (DECISIONS item 60).
 
-**The files.** They lie in AMPS, outside the library. The first three are new in this step.
+**The files.** They lie in AMPS, outside the library. The first three are new in step N3, the last in step N4.
 
 | File | What it is |
 |---|---|
 | `input/test/axisymmetric-mhd.input` | The input file of the application `test/axisymmetric-mhd`. Its settings are those of `input/test/cell-measure.input`, an application that the nightly builds; only the project directory differs. The application uses nothing that these settings select. They are there because the AMPS core is compiled for every application. |
-| `test/srcAxisymmetricMHD/makefile` | The application's makefile, with the two targets that the AMPS makefile calls. `lib` makes `mainlib.a` and also runs the library's makefile ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). `amps` makes `main.a` from the runner. |
+| `test/srcAxisymmetricMHD/makefile` | The application's makefile, with the two targets that the AMPS makefile calls. `lib` makes `mainlib.a` and also runs the library's makefile ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). `amps` makes `main.a` from the runner. Two more goals, `mhd-library-no-sun` and `mhd-library-sanitize`, make the other two variants of the library for the nightly script (step N4). |
 | `test/srcAxisymmetricMHD/main_lib.cpp` | One variable and nothing else, so that the archive `mainlib.a` exists. |
-| `test/srcAxisymmetricMHD/main.cpp` | The runner of [Section 7.10](#710-the-test-table-and-the-runner), unchanged. |
+| `test/srcAxisymmetricMHD/main.cpp` | The runner of [Section 7.10](#710-the-test-table-and-the-runner). |
+| `test/srcAxisymmetricMHD/nightly.sh` | What the AMPS nightly routine runs after `make amps` ([Section 7.12](#712-the-nightly-tiers)). |
 
 **Building.** From the AMPS root of a checkout that is installed (`./Config.pl -install ...` and `make share_lib`, as for every application):
 
@@ -2361,15 +2366,16 @@ make -j 4 amps
 - The target `lib` runs the library's own makefile. The sources are compiled where they are, in `src/models/axisymmetric_mhd`. The copy of the library that the AMPS configuration puts into `build/models/axisymmetric_mhd` is not compiled: the AMPS macro checker rewrites files of that copy.
 - The build tree of the library is `build/main/axisymmetric_mhd`. It holds the 89 programs of the default build and the build's record.
 - The compiler is that of the AMPS configuration (`COMPILE.mpicxx` of `Makefile.conf`; `mpicxx` on the development machine). The flags are the library's own fixed set ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). No compile option of the application reaches the library. The build tree and the compiler cannot be changed from the command line of `make`.
-- Only the default build is made: with the solar part, Release, no sanitizers. The builds without the solar part and with the sanitizers are made by calling the library's makefile directly ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)).
+- `make amps` makes only the default build: with the solar part, Release, no sanitizers. After it, `make -C build/main mhd-library-no-sun` makes the build without the solar part in `build/main/axisymmetric_mhd_no_sun` (`AMHD_SOLAR=0`), and `make -C build/main mhd-library-sanitize` the build with the sanitizers in `build/main/axisymmetric_mhd_sanitize` (`AMHD_BUILD_TYPE=Debug AMHD_SANITIZE=1`), each with the same compiler. The library's makefile can also be called directly ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)).
 - `amps` is linked by the AMPS makefile from `build/main/main.a` and `build/libAMPS.a`. It is the runner: it holds no solver code, calls nothing of the AMPS core, and needs no MPI start program.
 
-**Running.** From the AMPS root. The options are those of [Section 7.10](#710-the-test-table-and-the-runner); `--build` is required.
+**Running.** From the AMPS root. The options are those of [Section 7.10](#710-the-test-table-and-the-runner); without `--build` the runner uses `build/main/axisymmetric_mhd`.
 
 ```bash
-./amps --build build/main/axisymmetric_mhd --list
-./amps --build build/main/axisymmetric_mhd --group general --jobs 4
-./amps --build build/main/axisymmetric_mhd --group meridian --jobs 4 --output-on-failure
+./amps --list
+./amps --group general --jobs 4
+./amps --group meridian --jobs 4 --output-on-failure
+./amps --build build/main/axisymmetric_mhd_no_sun --list     # after make -C build/main mhd-library-no-sun
 ```
 
 The rows and the receipt of a group are in `build/main/axisymmetric_mhd/results/<group>/current/`, and the runner's records in `build/main/axisymmetric_mhd/runner/`. `make amps` makes `build/` anew, so results that are to be kept must be copied out first.
@@ -2389,7 +2395,105 @@ The rows and the receipt of a group are in `build/main/axisymmetric_mhd/results/
 - *Three rows differ:* `cap.pilot.cell_steps_per_second`, `cap.pilot.peak_resident_GiB` and `cap.pilot.projected_core_hours`. They measure the speed and the memory of the run, not the solution. They are DIAGNOSTIC rows without a threshold, and they differ between any two runs.
 - *Not run in that trial:* 13 tests of `solar`. Five are newer than the run of record and have no formal rows. Seven take 900 s or more each, about 23 hours together. One waits for four of those. All 13 ran in the development run of the stage B script of step N6 (DECISIONS item 60).
 
-**What is not part of it.** The nightly routine does not build or run the application: nothing in `utility/nightly/` or `MakefileTest/Table` names it (step N4 of the proposal, not approved). The formal scripts compile the runner into their job directory and call the library's makefile directly; they do not configure AMPS, because that would replace the application of the checkout.
+**The nightly.** Step N4 adds two things ([Section 7.12](#712-the-nightly-tiers)): the Table test `test/axisymmetric-mhd` in `MakefileTest/Table`, which builds this application, runs the group `bounded` and checks its receipt, and the entry `model-axisymmetric-mhd` in `utility/nightly/runners.json`, which builds the application and runs `nightly.sh` for the other tests. The formal scripts compile the runner into their job directory and call the library's makefile directly; they do not configure AMPS, because that would replace the application of the checkout.
+
+### 7.12 The nightly tiers
+
+The AMPS nightly routine (`utility/nightly/`) can build the test application of [Section 7.11](#711-the-tests-as-an-amps-test-application) and run part of the tests every night. This is step N4 of the nightly-test proposal (DECISIONS items 61 and 62). It has two parts, both in the family `model-axisymmetric-mhd`:
+
+- the Table test `test/axisymmetric-mhd` in `MakefileTest/Table`. It runs the group `bounded` and is the worked example of building, running and checking the library as a Table test (below);
+- the command runner `model-axisymmetric-mhd` in `utility/nightly/runners.json`. It runs everything else.
+
+The routine takes the Table and its list of runners from the branch on GitHub, so both take effect only the night after they are pushed (step N5, the owner's).
+
+**What runs.** The tiers T0 to T3b of the proposal:
+
+| Tier | Where | What |
+|---|---|---|
+| T0 | `nightly.sh` | The three builds: the default build (`make amps`), the build without the solar part and the build with the sanitizers. On the sanitizer build, the runner's tier `nightly-sanitizer`: the groups `general` and `bounded`, 26 tests. |
+| T1 | Table test `test/axisymmetric-mhd` | `bounded`, on its own default build. |
+| T1 | tier `nightly`, steps 1 to 4 | `general`, `archive`, `run2d`, `analysis`. |
+| T2 | tier `nightly`, steps 5 to 8 | `reference`, `reference-ladder`, `planar-release`, `qualification`. |
+| T3 | tier `nightly`, step 9 | `meridian`. |
+| T3b | tier `nightly`, step 10 (`solar-short`) | 35 short solar tests, with `solar.begin`; not the receipt of `solar`. |
+
+On the default build the tier `nightly` holds 174 tests: nine groups whole, 138 tests, and the 36 of T3b. The twelve tests of `bounded` run in the Table test instead, so that every test runs once a night on a default build. Each group runs with its `begin` and `receipt`, and the groups run one after another in the order of the formal scripts. `qualification` reads the Lagrangian reference that `planar-release` writes, and `meridian.ring` needs the cylindrical ladder of `reference-ladder`; each of these tests runs once.
+
+*Why T3b runs without the receipt.* The receipt of `solar` judges the whole group against `tests/expected/solar.txt`, and fails when part of the group is run ([Section 7.5](#75-running-the-groups)). So the short solar tests run each night with their own verdicts and the counts of their rows, but their rows are not compared with the inventory that night. The long solar tests and the receipt stay with the formal script `run_stage_b.sh`.
+
+*Which solar tests are short.* By the proposal's rule: the solar tests under 15 minutes each that need the output of no test left out. The time of a test is its time in the run of record of stage B, or, for a test newer than the record, in the development run of step N6. Left out are the receipt, the campaign step and its scorer, the eight tests of 15 minutes or more, and `pulse-difference` and `wall-order`, which read the output of tests left out. The list is fixed in DECISIONS item 61 and is not changed after a nightly result.
+
+**The Table test `test/axisymmetric-mhd`.** Its block at the end of `MakefileTest/Table` has the four stages of every Table test, each written out. The nightly's legacy runner compiles all Table tests first and runs them afterwards, so the rundir stage moves everything the run needs out of `build/`.
+
+| Stage | What it does |
+|---|---|
+| compile | `./Config.pl -application=test/axisymmetric-mhd -spice-path=nospice -spice-kernels=nospice`, then `make -j$(TESTCOMPILEJOBS) amps` (4 jobs when the variable is not set): the AMPS core, the runner `amps` and, through the application's makefile, the library in `build/main/axisymmetric_mhd`. |
+| rundir | Moves `amps` and `build/main/axisymmetric_mhd` into `run_test_axisymmetric-mhd/`. No program of the build tree holds its own path, so the moved tree runs as it is. |
+| run | `./amps --build axisymmetric_mhd --group bounded --jobs 1 --out runner`, about 20 s. The output goes to `amps.log`, the exit status to `exit.status`. |
+| check | The analysis: the runner's exit status, and the receipt `axisymmetric_mhd/results/bounded/current/receipt.txt`, which judged all 65 rows against `tests/expected/bounded.txt`. The result file `test_axisymmetric-mhd.diff` stays empty, which is PASS, only when the runner ended with 0 and the receipt reads `RECEIPT PASS`. Otherwise it holds the findings: the runner's status, the tests that did not pass, and the receipt. |
+
+By hand, from the AMPS root of an installed copy kept for tests:
+
+```bash
+make test_axisymmetric-mhd                    # the four stages one after another
+make test_axisymmetric-mhd_check              # the check again, on the outputs of the last run
+```
+
+**Tier lines in the test table.** They stand before the first test, as `variable` and `directory` lines do, and may carry a condition:
+
+```text
+tier nightly general group general
+[solar=1] tier nightly solar-short tests solar.quiet-preserved
+[solar=1] tier nightly solar-short without-cleanup amhd_solar
+tier nightly-sanitizer general group general
+```
+
+- A line `tier <tier> <step> group <group>` adds a group to a step; `tests <test> ...` adds tests; `without-cleanup <fixture> ...` keeps the cleanup tests of a fixture out of the step, unless the step names them (the rule of CTest's option `-FC`).
+- `amps --tier <tier>` runs the steps one after another, in the order of their first line. A step starts when every test of the step before it has ended. Within a step the rules of [Section 7.10](#710-the-test-table-and-the-runner) hold: a step brings the tests that set up and clean up the fixtures its tests need.
+- A test runs at most once in a run of a tier. A later step that would bring a test again uses the result the test already has: a test that needs a fixture whose setup failed in an earlier step is `NOT RUN`.
+- Every name is checked when the table is read. A group without a test in this build, a test of another build named without a condition, an unknown fixture, a step without a group or test, and a test that two steps select stop the runner with status 2 before any test starts. A tier whose lines all belong to other builds selects nothing (status 3).
+
+**The rows the nightly reads.** `amps --results FILE` writes one JSON object a line, in the form the nightly's reader `amps-results` reads. `nightly.sh` joins the rows of its steps into one file.
+
+| Row | Status and reason |
+|---|---|
+| `axisymmetric-mhd` (the Table test) | PASS when its result file is empty. Otherwise FAILED, with the stage that did not finish or the findings of the check stage. |
+| `<test>`, one per test of the runner's run | PASS when the test passed, otherwise FAILED. A test over its time limit, ended by a signal, not started, not run or interrupted has the stage `run` and a reason that begins with "error:"; a wrong exit status or a missing text has the stage `check`. A test `<group>.<x>` that wrote `results/<group>/current/rows/<x>.jsonl` carries the counts of that file: `cases_total`, the rows that are not DIAGNOSTIC, and `cases_failed`, those that are FAIL or ERROR. The runner judges nothing by these counts. |
+| `<group>: <row>`, one per row that an inventory records as FAIL | Written for each group whose receipt this run wrote. FAILED, with the reason "accepted limitation, recorded as FAIL" or "the inventory requires FAIL" and the inventory's file and line, when the row is FAIL, as recorded. PASS when the row is PASS; the reason says it was recorded as FAIL, and the receipt then fails. FAILED, with "error:", when the row is missing, written twice, or cannot be read. |
+| `build.default`, `build.no-sun`, `build.sanitize` | PASS, or FAILED with the stage `build` and the status of `make`. |
+| `sanitize/<test>`, `sanitize/<group>: <row>` | The rows of the sanitizer build (`--results-label sanitize`). |
+| `tier.nightly`, `sanitize/tier.nightly-sanitizer`, `nightly.sh: stopped` | Only when something stopped a step: the runner could not write its rows, the sanitizer build failed, or the script was told to stop. FAILED, with "error:". |
+
+Twelve rows are FAILED every night by decision (NT-05): two `<row> LIMITATION` lines of `tests/expected/planar-release.txt`, six of `tests/expected/meridian.txt`, and four `<row> FAIL` lines of `tests/expected/qualification.txt`. They are the accepted limitations and required failures of part 1 and stage A, not regressions. A change shows as a test that is FAILED, a receipt that fails, or one of the twelve rows that turns PASS.
+
+**The script and the entry.**
+
+| Item | Value |
+|---|---|
+| Entry | `model-axisymmetric-mhd`, the last of `utility/nightly/runners.json`; family `model-axisymmetric-mhd` in the group `legacy` of `families.json`, which a family with a Table test must belong to. |
+| Prepare | `./Config.pl -application=test/axisymmetric-mhd -spice-path=nospice -spice-kernels=nospice`, then `make -j4 amps`. |
+| Command | `/bin/sh test/srcAxisymmetricMHD/nightly.sh {out}/run 4`. |
+| Tests at a time | 4 (NT-09). |
+| Time limit | 240 minutes, counted by the nightly from the start of the runner, the configuration of its workspace included. |
+| Disk | The nightly keeps the workspace of a runner with a FAILED row until the next night. With the twelve rows above, that is every night: about 3 GB, the sanitizer build 1.9 GB of it. |
+
+The script refuses an output directory that is not empty, and a start outside the AMPS root or before the prepare commands (status 2). A step that fails does not stop the later steps, except that the sanitizer tier needs the sanitizer build. At the time limit the nightly sends an interrupt to the runner's process group: the step that runs ends, the runner writes the rows of the tests that ended, the script starts nothing more, joins the rows and ends with status 1. It ends with status 0 only when every `make` and every run of the runner ended with 0.
+
+**By hand.** From the AMPS root of a checkout or copy kept for tests ([Section 7.11](#711-the-tests-as-an-amps-test-application)):
+
+```bash
+./Config.pl -application=test/axisymmetric-mhd -spice-path=nospice -spice-kernels=nospice
+make -j 4 amps
+./amps --tier nightly --list                                  # the steps and their tests
+sh test/srcAxisymmetricMHD/nightly.sh /a/new/directory 4      # what the nightly runs
+```
+
+**The trial of step N4** (28 December 2026, in a fresh copy of the checkout, with the configuration of the nightly on passion; DECISIONS item 62). It is development evidence, not a formal run.
+
+- *The entry,* as it stood before `bounded` moved to the Table: every configuration, prepare and script step ended with status 0. The nightly's reader took all 227 rows, each test name once: 215 PASS and the 12 recorded rows FAILED, with their inventory lines. All 186 tests of the tier `nightly` and the 26 of `nightly-sanitizer` passed, each with the verdict of the development runs of step N6. The rows of `general`, `bounded`, `planar-release`, `qualification` and `meridian`, on both builds where they ran, equal those runs in every required field. Of the 93 rows of the short solar tests, 90 are equal. The three pilot rows that measure speed and memory differ, as stated in advance. The whole run took 150 of its 240 minutes; `meridian.torsional` alone took 85 minutes.
+- *The Table test:* see DECISIONS item 62 for its stage-by-stage trial.
+
+**What it is not.** A night's rows are development evidence, as the runs of [Section 7.11](#711-the-tests-as-an-amps-test-application) are. They give no receipt of record and qualify nothing. The tier lines and the script change no test, row, gate, threshold or inventory.
 
 ---
 

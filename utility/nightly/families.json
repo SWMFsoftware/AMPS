@@ -14,6 +14,8 @@
     {"id": "pic-field-solver-whole-edge-reconstructed", "group": "legacy", "title": "PIC field solver (Reconstructed whole edge)"},
     {"id": "pic-field-solver-gc-ecsim", "group": "legacy", "title": "PIC Field Solver (GC + ECSIM)",
      "runner": "MakefileTest/Table and SW-1 application runners"},
+    {"id": "model-axisymmetric-mhd", "group": "legacy", "title": "Axisymmetric MHD library (stand-alone)",
+     "runner": "MakefileTest/Table test/axisymmetric-mhd and runners.json model-axisymmetric-mhd (amps --tier nightly)"},
     {"id": "sep", "group": "legacy", "title": "SEP field-line & focused transport"},
     {"id": "sep-swmf", "group": "legacy", "title": "SEP coupled with SWMF"},
     {"id": "earth", "group": "legacy", "title": "Earth & Geospace"},
