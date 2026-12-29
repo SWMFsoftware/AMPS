@@ -62,10 +62,13 @@ outgoing perturbations and `reservoir_faces` to select the active particle
 reservoirs. `characteristic_faces` restricts the characteristic closure
 to a list of faces and fixes the electric field on the others. The
 `bounded_magnetic: ecsim` block selects the magnetic field the particles
-see at the box wall (`boundary`, `ghost`). The shipped smoke uses pinned
-fields and the x-max reservoir.
+see at the box wall (`boundary`, `ghost`). Optional wall treatments
+(`refill_*`, `relax_*`, `periodic_axes`) stop the field growth next to
+fixed side faces; they are experimental and off by default. The shipped
+smoke uses pinned fields and the x-max reservoir.
 [Boundary equations and configuration](BOUNDARIES.md) ·
-[which combination to use](BOUNDARIES.md#choosing-the-set-up)
+[which combination to use](BOUNDARIES.md#choosing-the-set-up) ·
+[wall treatments](BOUNDARIES.md#wall-treatment-library-experimental-added-2026-12-28)
 
 Run the sampling arithmetic checks from the repository root. The checks
 use two marker weights, a large common drift, known surface and histogram

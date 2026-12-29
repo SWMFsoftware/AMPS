@@ -1973,6 +1973,7 @@ z-min 16, z-max 32, all six 63.
 | Faces with background ghost cells | `ghost` = `none`, `all` or a list of faces, in `bounded_magnetic: ecsim` | `BoundedMagnetic::Settings::ghostFaces` | `none` (0) |
 | Faces with a particle reservoir | `reservoir_faces` = `x-max`, `all`, `none` or a list of faces, in `lunar_wind: setup` | `MoonPlasma::Parameters::reservoirFaces` | `x-max` |
 | Absorbing body | `particle_boundary`, `particle_geometry` in `material: sphere` | `SphereMaterial::Configure` | no body |
+| Optional wall treatments | `refill_faces`, `refill_layers`; `relax_faces`, `relax_layers`, `relax_electric`, `relax_magnetic`; `periodic_axes`, in `lunar_wind: setup` | `BoundedCompositeNodal::Settings::relaxFaces`, `relaxLayers`, `relaxElectric`, `relaxMagnetic`, `periodicAxes`; refill has no solver field | off |
 
 The `lunar_wind: setup` block belongs to the application `srcMoonPlasma`
 ([key reference and equations](../../../srcMoonPlasma/BOUNDARIES.md)).
@@ -2066,6 +2067,60 @@ is an imposed value. The keys, their combinations and the receipt are in
 The reservoir choice is independent of the two field choices. Removing
 the reservoir of the exit face did not change the field at that face in
 a test without a body (run X3 below).
+
+#### 4. Optional wall treatments
+
+With E fixed on the side faces of a flowing wind, the magnetic
+fluctuations in the cell layers next to those faces grow. In MU6 the
+largest wall-layer rms over the interior rms was 1.51 at 50 s and 4.38
+at 100 s. Three optional treatments remove that growth. Each defaults to
+off, and a deck without them runs as before.
+
+- **Refill** (`refill_faces`, `refill_layers`). Every step the wind
+  driver replaces the markers in the cell layers next to the listed
+  faces by the undisturbed drifting Maxwellian. The field solver is not
+  involved, so there is no API field.
+- **Relaxation** (`relax_faces`, `relax_layers`, `relax_electric`,
+  `relax_magnetic`). A sponge band in the field solver. After each field
+  update it scales $e$ on the free nodes of the band and applies one
+  magnetic-diffusion step through the curl, so the discrete divergence
+  of B is unchanged. The field inside the band is damped by design and is
+  not part of the solution.
+- **Periodic y and z** (`periodic_axes`). The solver identifies the
+  electric nodes of the two faces of a periodic axis, and the drift
+  filter wraps. The wind driver moves the markers that leave through a
+  periodic face to the opposite face. The body then has images every box
+  width.
+
+The equations, ranges and receipts are in the
+[wall-treatment library](../../../srcMoonPlasma/BOUNDARIES.md#wall-treatment-library-experimental-added-2026-12-28).
+Another application sets the solver half in its settings:
+
+```cpp
+s.relaxFaces=60u;        // y-min y-max z-min z-max
+s.relaxLayers=6;         // band width in base cells
+s.relaxElectric=0.1;     // e <- (1 - 0.1 w) e,  w = ((N-d)/N)^2
+s.relaxMagnetic=0.05;    // eta = 0.05 w h^2/dt
+// or instead: s.periodicAxes=6u;   // y and z periodic (bit d = axis d; x is refused)
+```
+
+The periodic marker transfer and the refill are in the wind driver
+(`test/srcGCUniformOscillation/bounded_wind_comparison.h`). Another
+application that sets `periodicAxes` has to move its own markers across
+the periodic faces.
+
+Restrictions: `relaxFaces` and `periodicAxes` need
+`native-constrained-amr` with the distributed or replicated field
+partition (`owned` is refused). `periodicAxes` also needs the uniform
+chart and no open, ghost or prescribed face on that axis.
+
+Status: experimental (added 2026-12-28). In 100 s runs with the MU6
+set-up, 64 markers and one seed, each treatment removed the growth (1.07,
+0.99 and 1.03 at 100 s for refill, relaxation and periodic). None made
+the interior noisier, and the wake readings matched the untreated run.
+The time per step rose by
+18 %, 71 % and 3 %. The treatments have not been run with
+`refined_width_km > 0` or combined.
 
 #### How to combine the choices
 

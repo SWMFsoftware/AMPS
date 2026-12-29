@@ -603,6 +603,32 @@ void AccumulateFlux(WorkerFlux& queue,int face,int s,bool exit,double weight,con
   }
 }
 
+// Wall-treatment library, periodic_axes (added 2026-12-28): markers whose end
+// point lies beyond a periodic face. The Lapenta mover deletes every marker
+// whose end point has no tree node and calls the observer below first. For a
+// periodic exit the observer records the marker with its end point moved by
+// one box width (velocity and represented weight unchanged) instead of booking
+// an exit; DeliverWrapped re-inserts it on the rank owning that point at the
+// start of the next reservoir call (after the particle exchange, before the
+// deposit), through the same tagged all-gather as reservoir arrivals, so a
+// wrap can reach any rank. The mover itself is not changed.
+std::vector<std::vector<Entry>> wrapPending;   // one list per mover worker
+
+// Shift the coordinates of the periodic axes into [min, max); returns whether
+// any moved. A step is far shorter than the box, so one period suffices.
+bool WrapPeriodicAxes(double* y) {
+  const auto* mesh=PIC::Mesh::mesh;
+  bool moved=false;
+  for(int d=0;d<3;++d) if(pilotConfig->periodicAxes&(1u<<d)) {
+    const double lo=mesh->xGlobalMin[d], hi=mesh->xGlobalMax[d];
+    if(y[d]<lo) {y[d]+=hi-lo; moved=true;}
+    else if(y[d]>=hi) {y[d]-=hi-lo; moved=true;}
+    if(y[d]>=hi) y[d]=std::nextafter(hi,lo);   // rounding guard
+    if(y[d]<lo) y[d]=lo;
+  }
+  return moved;
+}
+
 void ObservePilotDomainLoss(long slot,const double* start,const double* end,
                             const double* velocity,double weight) {
   int worker=0;
@@ -612,10 +638,59 @@ void ObservePilotDomainLoss(long slot,const double* start,const double* end,
   const int sp=PB::GetI(slot);
   const int s=sp==species[0] ? 0 : (sp==species[1] ? 1 : -1);
   const auto* mesh=PIC::Mesh::mesh;
-  const int face=Reservoir::ExitFace(start,end,mesh->xGlobalMin,mesh->xGlobalMax);
+  int face=Reservoir::ExitFace(start,end,mesh->xGlobalMin,mesh->xGlobalMax);
+  if(pilotConfig && pilotConfig->periodicAxes) {
+    Vec y{end[0],end[1],end[2]};
+    if(WrapPeriodicAxes(y.data())) {
+      int beyond=-1;
+      for(int d=0;d<3;++d) if(!(pilotConfig->periodicAxes&(1u<<d))) {
+        if(y[d]<mesh->xGlobalMin[d]) beyond=2*d;
+        else if(y[d]>=mesh->xGlobalMax[d]) beyond=2*d+1;
+      }
+      if(beyond<0) {
+        auto* node=PIC::Mesh::mesh->findTreeNode(y.data());
+        Check(node && s>=0,"periodic wrap: a wrapped marker has no destination");
+        wrapPending.at(worker).push_back({y,Vec{velocity[0],velocity[1],velocity[2]},y,weight,0.,s,node->Thread});
+        return;
+      }
+      face=beyond;   // also beyond a bounded face: it leaves there
+    }
+  }
+  // Only a marker that leaves the box is a recorded exit; a wrapped marker
+  // returned above. ReadWindPolicy refuses the population observer with
+  // periodic_axes, so no wrapped marker carries an observer identity.
   if(Recorder::Recording(cycle))
     Recorder::Exit(cycle,s,face,start,end,velocity,weight,Recorder::Retire(slot));
   AccumulateFlux(workerFlux.at(worker),face,s,true,weight,velocity);
+}
+
+// Re-insert the wrapped markers of the last push on their owner ranks. Every
+// rank sees all records; the global count before and after insertion must
+// agree. Prints WALL_PERIODIC_STEP step electrons protons (wrapped markers).
+void DeliverWrapped() {
+  std::vector<Entry> local;
+  for(auto& list:wrapPending) {local.insert(local.end(),list.begin(),list.end()); list.clear();}
+  Check(local.size()<=static_cast<std::size_t>(std::numeric_limits<int>::max())/sizeof(Entry),
+        "periodic wrap: local messages exceed MPI count limit");
+  const int n=static_cast<int>(local.size()*sizeof(Entry));
+  std::vector<int> sizes(PIC::nTotalThreads), offsets(PIC::nTotalThreads);
+  MPI_Allgather(&n,1,MPI_INT,sizes.data(),1,MPI_INT,MPI_GLOBAL_COMMUNICATOR);
+  int total=0;
+  for(int r=0;r<PIC::nTotalThreads;++r) {
+    Check(sizes[r]<=std::numeric_limits<int>::max()-total,"periodic wrap: aggregated messages exceed MPI count limit");
+    offsets[r]=total; total+=sizes[r];
+  }
+  std::vector<Entry> entries(total/sizeof(Entry));
+  MPI_Allgatherv(local.data(),n,MPI_BYTE,entries.data(),sizes.data(),offsets.data(),MPI_BYTE,MPI_GLOBAL_COMMUNICATOR);
+  long long counts[3]{};   // electrons, protons, inserted here
+  for(const auto& e:entries) ++counts[e.species];
+  const auto mine=std::count_if(entries.begin(),entries.end(),[](const Entry& e){return e.owner==PIC::ThisThread;});
+  Check(mine<=PB::GetMaxNPart()-PB::GetAllPartNum(),"periodic wrap: particle capacity exceeded");
+  for(const auto& e:entries) if(e.owner==PIC::ThisThread) {Put(e.species,e.x,e.v,e.weight); ++counts[2];}
+  long long inserted=counts[2];
+  MPI_Allreduce(MPI_IN_PLACE,&inserted,1,MPI_LONG_LONG,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  Check(inserted==static_cast<long long>(entries.size()),"periodic wrap: lost or duplicate wrapped marker");
+  if(!PIC::ThisThread) std::printf("WALL_PERIODIC_STEP %d %lld %lld\n",cycle,counts[0],counts[1]);
 }
 
 void PreparePilotBoundaryBudget() {
@@ -623,6 +698,7 @@ void PreparePilotBoundaryBudget() {
         _PIC_PARTICLE_DOMAIN_BOUNDARY_INTERSECTION_PROCESSING_MODE__DELETE_,
         "lunar plasma requires deleting particles that leave the outer box");
   workerFlux.resize(Hybrid::Hybrid() ? PIC::nTotalThreadsOpenMP : 1);
+  wrapPending.resize(workerFlux.size());
   PIC::Mover::LinkedParticleFields::observeDomainLoss=ObservePilotDomainLoss;
   if(!PIC::ThisThread) {
     faceFluxOutput.open("boundary-flux.tsv");
@@ -664,11 +740,42 @@ void PublishPilotBoundaryBudget(const FS::BoundedCompositeNodal::StepReport& ste
   Check(bool(faceFluxOutput) && bool(fieldBoundaryOutput),"lunar plasma: boundary output write failed");
 }
 
+// ---------------------------------------------------------------------------
+// Wall-treatment library (experimental, added 2026-12-28; srcMoonPlasma/BOUNDARIES.md,
+// production_20261223/MOON_WALL_FIX_TESTS.md). Every part is inactive unless its
+// lunar_wind: setup key is given.
+
+// periodic_axes: move a point that left through a periodic face by one box
+// width. Returns false, leaving the point unchanged, when nothing needed a wrap
+// or when the point is outside the box along a bounded axis (that marker
+// leaves as before). Installed as the Lapenta mover's wrapDomainExit hook and
+// used for reservoir flights. A step is far shorter than the box.
+bool WrapPeriodicExit(double* x) {
+  const auto* mesh=PIC::Mesh::mesh;
+  double y[3]={x[0],x[1],x[2]};
+  bool moved=false;
+  for(int d=0;d<3;++d) {
+    const double lo=mesh->xGlobalMin[d], hi=mesh->xGlobalMax[d];
+    if(!(pilotConfig->periodicAxes&(1u<<d))) {
+      if(y[d]<lo || y[d]>=hi) return false;
+      continue;
+    }
+    if(y[d]<lo) {y[d]+=hi-lo; moved=true;}
+    else if(y[d]>=hi) {y[d]-=hi-lo; moved=true;}
+    if(y[d]>=hi) y[d]=std::nextafter(hi,lo);   // rounding guard
+    if(y[d]<lo) y[d]=lo;
+  }
+  if(!moved) return false;
+  std::copy_n(y,3,x);
+  return true;
+}
+
 long PilotInflow() {
   // Use the common fine-weight reservoir for every selected face. Physical
   // face tiles seed independent draws regardless of the rank owning them.
   // If a new marker reaches a different face before its insertion time,
   // record both actual crossings and leave it out of the particle buffer.
+  if(pilotConfig->periodicAxes) DeliverWrapped();
   const double side=FineWidth(), weight=FineWeight();
   auto* mesh=PIC::Mesh::mesh;
   long total=0;
@@ -735,8 +842,11 @@ long PilotInflow() {
                     sphereCenter.data(),sphereRadius),
                     "lunar plasma: inlet substep reaches the sphere; reduce timestep");
             }
-            const int beyond=Reservoir::ExitFace(contact.data(),x.data(),
-                                                  mesh->xGlobalMin,mesh->xGlobalMax);
+            int beyond=Reservoir::ExitFace(contact.data(),x.data(),
+                                            mesh->xGlobalMin,mesh->xGlobalMax);
+            // Wall-treatment library: a free flight through a periodic face
+            // re-enters at the opposite face instead of leaving the box.
+            if(beyond>=0 && pilotConfig->periodicAxes && WrapPeriodicExit(x.data())) beyond=-1;
             AccumulateFlux(workerFlux.front(),face,s,false,weight,v.data());
             if(beyond>=0) {
               if(Recorder::Recording(cycle)) {
@@ -766,6 +876,92 @@ long PilotInflow() {
     }
   });
   Deliver();
+  return total;
+}
+
+// refill_faces / refill_layers: delete every marker in the cells within
+// refill_layers base cells of a listed face, then re-create the upstream state
+// exactly as the initial load does (fine branch of Load): in each fine tile,
+// markers_per_fine_cell sites stratified by octant, electron and proton
+// co-located, v = flow + sigma N(0,1), fine weight. Fields are not changed.
+// Called after the reservoir injection and before the next deposit, so the
+// deposit samples the new markers. New random streams 40 (sites) and 41
+// (velocities) are keyed by fine tile, step and marker. Removed and added
+// sums per species (count, represented weight, weight*v, weight*|v|^2, in
+// mover units) are printed every step as WALL_REFILL_STEP.
+bool RefillCell(const Index& c) {
+  for(int face=0;face<6;++face) if((pilotConfig->refillFaces>>face)&1u) {
+    const int d=face/2;
+    const int distance=(face&1) ? cells[d]-1-c[d] : c[d];
+    if(distance<pilotConfig->refillLayers) return true;
+  }
+  return false;
+}
+
+void RefillWallLayers() {
+  const double hf=FineWidth(), weight=FineWeight();
+  const int fineN=int(4./hf);
+  // [removed=0/added=1][species][count, weight, w vx, w vy, w vz, w |v|^2]
+  long double ledger[2][2][6]{};
+  const auto book=[&](int which,int s,double w,const double* v) {
+    auto* row=ledger[which][s];
+    row[0]+=1.L; row[1]+=w;
+    long double v2=0.L;
+    for(int d=0;d<3;++d) {row[2+d]+=static_cast<long double>(w)*v[d]; v2+=static_cast<long double>(v[d])*v[d];}
+    row[5]+=w*v2;
+  };
+  ForOwnedCells([&](Block* block,int i,int j,int k,const Index& c) {
+    if(!RefillCell(c)) return;
+    const double size=Width(block);
+    const Vec lower{block->xmin[0]+i*size,block->xmin[1]+j*size,block->xmin[2]+k*size};
+    const Vec centre{lower[0]+.5*size,lower[1]+.5*size,lower[2]+.5*size};
+    long& first=block->block->FirstCellParticleTable[i+blockCells[0]*(j+blockCells[1]*k)];
+    for(long p=first;p!=-1;) {
+      const long next=PB::GetNext(p);
+      const int sp=PB::GetI(p);
+      Check(sp==species[0] || sp==species[1],"wall refill: unknown species in a refill cell");
+      const int s=sp==species[1];
+      book(0,s,block->block->GetLocalParticleWeight(sp)*PB::GetIndividualStatWeightCorrection(p),PB::GetV(p));
+      PB::DeleteParticle(p,first);
+      p=next;
+    }
+    const int n=int(std::lround(size/hf));
+    for(int kk=0;kk<n;++kk) for(int jj=0;jj<n;++jj) for(int ii=0;ii<n;++ii) {
+      const Index fine{int(lower[0]/hf)+ii,int(lower[1]/hf)+jj,int(lower[2]/hf)+kk};
+      const auto tile=uint64_t(fine[0])+uint64_t(fineN)*(fine[1]+uint64_t(fineN)*fine[2]);
+      for(int o=0;o<ppc;++o) {
+        std::mt19937_64 position(Key(40,tile,cycle,o));
+        Vec x{};
+        for(int d=0;d<3;++d) {
+          const double draw=Uniform(position);
+          x[d]=hf*(fine[d]+(ppc%8 ? draw : .5*((o>>d&1)+draw)));
+        }
+        if(ExcludeLaunch(x,centre)) continue;
+        for(int s=0;s<2;++s) {
+          Vec v=flow;
+          if(!cold) {
+            std::mt19937_64 velocity(Key(41,tile*uint64_t(ppc)+uint64_t(o),cycle,s));
+            std::normal_distribution<double> normal;
+            for(int d=0;d<3;++d) v[d]+=sigma[s]*normal(velocity);
+          }
+          Put(s,x,v,weight);
+          book(1,s,weight,v.data());
+        }
+      }
+    }
+  });
+  MPI_Allreduce(MPI_IN_PLACE,&ledger[0][0][0],24,MPI_LONG_DOUBLE,MPI_SUM,MPI_GLOBAL_COMMUNICATOR);
+  if(!PIC::ThisThread) {
+    std::printf("WALL_REFILL_STEP %d",cycle);
+    for(int which=0;which<2;++which) for(int s=0;s<2;++s) for(int q=0;q<6;++q)
+      std::printf(" %.17Lg",ledger[which][s][q]);
+    std::printf("\n");
+  }
+}
+
+long PilotInflowAndRefill() {
+  const long total=PilotInflow();
+  RefillWallLayers();
   return total;
 }
 
@@ -1395,6 +1591,13 @@ WindPolicy ReadWindPolicy(const char* path) {
     if(status.ok() && pilotConfig && (config.enriched!=WindPolicy::Enriched::Absent ||
                                      config.s0!=S0Mode::Absent))
       status=In::Status::Error("lunar wind pilot does not enable the enriched verification controls");
+    // Wall-treatment library: refill and periodic wrap delete and re-create
+    // markers outside the identity hooks of the population observer and
+    // the birth tags of a population experiment. Refuse the combination.
+    if(status.ok() && pilotConfig && (pilotParameters.refillFaces || pilotParameters.periodicAxes) &&
+       (pilotParameters.populationObserverSteps || config.study!=PopulationStudy::Absent))
+      status=In::Status::Error("lunar wind: refill_faces and periodic_axes cannot be combined with "
+                               "the population observer or population_experiment");
     if(!status.ok()) std::fprintf(stderr,"%s\n",status.message.c_str());
     wire[0]=status.ok();
     wire[1]=config.relative;
@@ -1637,7 +1840,8 @@ int Run(int argc,char** argv,bool standalone=false) {
                   EndpointAbsorption() ? "off" : "on");
   }
   if(pilotConfig) PreparePilotBoundaryBudget();
-  FS::setParticle_BC=pilotConfig ? PilotInflow : (cold ? nullptr : Inflow);
+  FS::setParticle_BC=pilotConfig ? (pilotConfig->refillFaces ? PilotInflowAndRefill : PilotInflow) :
+                                   (cold ? nullptr : Inflow);
   if (badRoute) {
     // Plant each fault on one rank after mesh initialization. The
     // check must reach one collective decision before either callback.
@@ -1709,6 +1913,10 @@ int Run(int argc,char** argv,bool standalone=false) {
     if(body && !Recorder::first) FS::InsulatingBodyCharge::observeTap=Recorder::Contact;
   }
   if(!constrainedNative) FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
+  // Wall-treatment library: the solver half exists only in the constrained native advance.
+  Check(!pilotConfig || (!pilotConfig->periodicAxes && !pilotConfig->relaxFaces) || (constrainedNative && !enriched),
+        "wall treatment: periodic_axes and relax_faces require ecsim_method: full_orbit "
+        "method = native-constrained-amr");
   if(enriched) {
     using Current=FS::BoundedCompositeNodal::Current;
     const bool lab=policy.enriched==WindPolicy::Enriched::Laboratory;
@@ -1728,9 +1936,18 @@ int Run(int argc,char** argv,bool standalone=false) {
     FS::LinearSolverSettings.Preconditioner=FS::LinearSolverPreconditioner::None;
     FS::SolverConfig::ApplyLinearSolverInput(policy.solver);
     using Source=FS::BoundedCompositeNodal::Current;
-    FS::NativeAMR::Enable({electric,backgroundB,flow,
+    FS::BoundedCompositeNodal::Settings nativeSettings{electric,backgroundB,flow,
         policy.relative ? Source::Comoving : Source::Laboratory,body,policy.magnetic,
-        pilotConfig && pilotConfig->openFields,pilotConfig ? pilotConfig->openFaces : 63u},policy.shadow);
+        pilotConfig && pilotConfig->openFields,pilotConfig ? pilotConfig->openFaces : 63u};
+    // Wall-treatment library: the solver half (periodic axes, relaxation layer).
+    if(pilotConfig) {
+      nativeSettings.periodicAxes=pilotConfig->periodicAxes;
+      nativeSettings.relaxFaces=pilotConfig->relaxFaces;
+      nativeSettings.relaxLayers=pilotConfig->relaxLayers;
+      nativeSettings.relaxElectric=pilotConfig->relaxElectric;
+      nativeSettings.relaxMagnetic=pilotConfig->relaxMagnetic;
+    }
+    FS::NativeAMR::Enable(nativeSettings,policy.shadow);
   } else if(!native) {
     // The lab source isolates the current law within the nodal advance
     // and allows comparisons with the native laboratory arm on equal

@@ -64,6 +64,22 @@ struct Settings {
   // Declared last so that existing aggregate initializers keep their
   // meaning.
   unsigned openFaces=63u;
+  // Wall-treatment library (experimental, added 2026-12-28; srcMoonPlasma/BOUNDARIES.md). Assigned after
+  // aggregate initialization; the defaults leave the advance unchanged.
+  //  periodicAxes: bit d set = axis d is periodic. The electric masters of opposite faces of that axis are
+  //    identified (PeriodicFieldKeys) and stay free; the comoving drift filter wraps instead of mirroring.
+  //    Requires no open, ghost or prescribed face on that axis and the distributed or replicated field
+  //    partition; x (bit 0) is refused.
+  //  relaxFaces, relaxLayers, relaxElectric, relaxMagnetic: sponge layer of relaxLayers base cells next to
+  //    the listed faces (face bit layout above). After each field update, on free masters at distance d <
+  //    relaxLayers base cells from a listed face, with w=((N-d)/N)^2:
+  //      e <- (1 - relaxElectric w) e   and   b <- b - dt L(eta J),  J = L^T V_B b / D,  eta = relaxMagnetic w h^2/dt.
+  //    b changes only through the curl L, so the discrete divergence of B is unchanged. The removed field
+  //    energy is printed every step; an increase stops the run.
+  unsigned periodicAxes=0u;
+  unsigned relaxFaces=0u;
+  int relaxLayers=0;
+  double relaxElectric=0., relaxMagnetic=0.;
 };
 
 struct StepReport {

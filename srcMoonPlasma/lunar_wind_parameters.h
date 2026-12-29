@@ -40,6 +40,23 @@ struct Parameters {
   // characteristic (bit 2*axis+high as reservoirFaces; default all six).
   // The electric field is fixed to the background on the other faces.
   unsigned openFaces=63u;
+  // Wall-treatment library (experimental, added 2026-12-28; production_20261223/MOON_WALL_FIX_TESTS.md).
+  // Every default reproduces the behaviour without these keys.
+  //  refillFaces/refillLayers: every step delete all markers in the refillLayers base-cell layers next to
+  //    each listed face (bit layout of reservoirFaces) and re-create markers_per_fine_cell markers per
+  //    species from the upstream drifting Maxwellian, as in the initial load.
+  //  relaxFaces/relaxLayers/relaxElectric/relaxMagnetic: sponge layer of relaxLayers base cells. The
+  //    electric perturbation is multiplied by 1-relaxElectric*w(d) and the magnetic perturbation is damped
+  //    by one explicit magnetic-diffusion step of diffusion number relaxMagnetic*w(d) (curl form, so the
+  //    discrete divergence of B is unchanged); w(d)=((N-d)/N)^2, d = node distance in base cells.
+  //  periodicAxes: bit d set = axis d periodic (y = 2, z = 4; x is refused) for fields and particles.
+  unsigned refillFaces=0u, relaxFaces=0u, periodicAxes=0u;
+  int refillLayers=0, relaxLayers=0;
+  double relaxElectric=0., relaxMagnetic=0.;
+  bool WallTreatment() const {
+    return refillFaces || relaxFaces || periodicAxes || refillLayers || relaxLayers ||
+           relaxElectric!=0. || relaxMagnetic!=0.;
+  }
   int sampleEvery=10;
   // Independent development tape in physical push time. The initial state
   // is the completed state at populationObserverStart. The default starts
@@ -121,6 +138,27 @@ inline bool ReadReservoirFaces(const std::string& value,unsigned& faces) {
   return faces!=0;
 }
 
+// periodic_axes: none, or one or two of y and z (x carries the wind and is refused).
+inline bool ReadPeriodicAxes(const std::string& value,unsigned& axes) {
+  axes=0;
+  if(value=="none") return true;
+  std::istringstream words(value);
+  std::string name;
+  while(words>>name) {
+    const unsigned bit=name=="y" ? 2u : name=="z" ? 4u : 0u;
+    if(!bit || (axes&bit)) return false;
+    axes|=bit;
+  }
+  return axes!=0;
+}
+
+// Faces of the periodic axes in the face bit layout (2*axis+high).
+inline unsigned PeriodicFaceBits(unsigned axes) {
+  unsigned faces=0;
+  for(int d=0;d<3;++d) if(axes&(1u<<d)) faces|=3u<<(2*d);
+  return faces;
+}
+
 inline AMPS::Input::Status ParseParameters(const AMPS::Input::Block& block,Parameters& output) {
   namespace In=AMPS::Input;
   if(block.Label()!="lunar_wind: setup" || !block.blocks.empty())
@@ -131,12 +169,14 @@ inline AMPS::Input::Status ParseParameters(const AMPS::Input::Block& block,Param
       {"radius_km",&p.radiusKm}, {"step_s",&p.stepS}, {"density_cm3",&p.densityCm3},
       {"light_speed_km_s",&p.lightSpeedKmS}, {"electron_temperature_k",&p.electronTemperatureK},
       {"ion_temperature_k",&p.ionTemperatureK}, {"ion_electron_mass_ratio",&p.massRatio},
-      {"histogram_max_km_s",&p.histogramMaxKmS}};
+      {"histogram_max_km_s",&p.histogramMaxKmS},
+      {"relax_electric",&p.relaxElectric}, {"relax_magnetic",&p.relaxMagnetic}};
   const std::map<std::string,int*> integer{
       {"population_observer_start_state",&p.populationObserverStart},
       {"population_observer_steps",&p.populationObserverSteps},
       {"base_cells",&p.baseCells}, {"steps",&p.steps},
-      {"markers_per_fine_cell",&p.markersPerFineCell}, {"sample_every",&p.sampleEvery}};
+      {"markers_per_fine_cell",&p.markersPerFineCell}, {"sample_every",&p.sampleEvery},
+      {"refill_layers",&p.refillLayers}, {"relax_layers",&p.relaxLayers}};
   const std::map<std::string,bool*> switches{{"body",&p.body},{"sample_planes",&p.samplePlanes}};
   for(const auto& a:block.assignments) {
     bool valid=true;
@@ -154,11 +194,34 @@ inline AMPS::Input::Status ParseParameters(const AMPS::Input::Block& block,Param
     } else if(a.key=="characteristic_faces") {
       // all, or a list of faces. An empty set is field_boundary = pinned.
       valid=ReadReservoirFaces(a.value,p.openFaces) && p.openFaces!=0;
-    } else return In::ErrorAt(a.where,"unknown lunar wind parameter",a.text);
+    } else if(a.key=="refill_faces") valid=ReadReservoirFaces(a.value,p.refillFaces);
+    else if(a.key=="relax_faces") valid=ReadReservoirFaces(a.value,p.relaxFaces);
+    else if(a.key=="periodic_axes") valid=ReadPeriodicAxes(a.value,p.periodicAxes);
+    else return In::ErrorAt(a.where,"unknown lunar wind parameter",a.text);
     if(!valid) return In::ErrorAt(a.where,"invalid lunar wind parameter value",a.text);
   }
   if(!p.openFields && p.openFaces!=63u)
     return In::ErrorAt(block.begin,"characteristic_faces requires field_boundary = characteristic");
+  // Wall-treatment library: each option needs its faces and its thickness together; a periodic face
+  // cannot carry any face condition. The base-cell bound keeps two layers of opposite faces apart.
+  if((p.refillFaces!=0)!=(p.refillLayers!=0) || p.refillLayers<0 || p.refillLayers>16 ||
+     2*p.refillLayers>=p.baseCells)
+    return In::ErrorAt(block.begin,"refill_faces and refill_layers (1 through 16, under half of "
+        "base_cells) must be given together");
+  if((p.relaxFaces!=0)!=(p.relaxLayers!=0) || p.relaxLayers<0 || p.relaxLayers>16 ||
+     2*p.relaxLayers>=p.baseCells || !(p.relaxElectric>=0. && p.relaxElectric<=1.) ||
+     !(p.relaxMagnetic>=0. && p.relaxMagnetic<=.1) ||
+     (p.relaxFaces && p.relaxElectric==0. && p.relaxMagnetic==0.) ||
+     (!p.relaxFaces && (p.relaxElectric!=0. || p.relaxMagnetic!=0.)))
+    return In::ErrorAt(block.begin,"relax_faces and relax_layers (1 through 16, under half of base_cells) "
+        "must be given together with relax_electric (0 to 1) and/or relax_magnetic (0 to 0.1)");
+  if(p.periodicAxes) {
+    const unsigned periodicFaces=PeriodicFaceBits(p.periodicAxes);
+    if((p.reservoirFaces&periodicFaces) || (p.refillFaces&periodicFaces) || (p.relaxFaces&periodicFaces) ||
+       (p.openFields && (p.openFaces&periodicFaces)))
+      return In::ErrorAt(block.begin,"a face of a periodic axis cannot appear in reservoir_faces, "
+          "characteristic_faces, refill_faces or relax_faces");
+  }
   // The shared implementation uses signed int indices for vectors
   // with three components per cell. A 512^3 base leaves room for
   // a central patch under that bound and the next power does not.
@@ -251,5 +314,12 @@ inline void PrintParameters(const Parameters& p) {
                           thermal/wc,thermal/(wc*h));
     else std::puts("thermal_gyroradius_m=unbounded");
   }
+  // Printed only when a wall-treatment key differs from its default, so the
+  // output of a deck without these keys is unchanged.
+  if(p.WallTreatment())
+    std::printf("LUNAR_WALL_TREATMENT_V1 refill_faces=%u refill_layers=%d relax_faces=%u relax_layers=%d "
+                "relax_electric=%.17g relax_magnetic=%.17g periodic_axes=%u reservoir_faces=%u\n",
+                p.refillFaces,p.refillLayers,p.relaxFaces,p.relaxLayers,p.relaxElectric,p.relaxMagnetic,
+                p.periodicAxes,p.reservoirFaces);
 }
 }

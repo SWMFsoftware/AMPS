@@ -333,6 +333,10 @@ struct MixedVelocity {
 struct BoundedComoving {
   const N::Operator& mesh;
   int end;
+  // Wall-treatment library: bit d set = axis d is periodic (uniform chart
+  // only). The filter then wraps across that axis instead of reading the
+  // mirrored inward sample or the exterior drift. Zero = bounded box.
+  unsigned periodicAxes=0u;
   std::unique_ptr<MixedVelocity> mixedVelocity;
   std::vector<std::size_t> nodeAt;
   std::vector<std::array<double,4>> moment;
@@ -347,16 +351,22 @@ struct BoundedComoving {
     return p[0]+(end+1)*(p[1]+(end+1)*p[2]);
   }
 
-  BoundedComoving(const N::Operator& op,const Catalogue& geometry,int last,bool refined,const Vec& flow)
-      :mesh(op),end(last),nodeAt(mesh.nodes.size()),moment(mesh.nodes.size()),
+  BoundedComoving(const N::Operator& op,const Catalogue& geometry,int last,bool refined,const Vec& flow,
+                  unsigned periodic=0u)
+      :mesh(op),end(last),periodicAxes(periodic),
+       nodeAt(static_cast<std::size_t>(last+1)*(last+1)*(last+1)),moment(mesh.nodes.size()),
        velocity(mesh.volume.size()),motional(mesh.volume.size()),exterior(flow) {
     if(refined) {
+      Check(!periodicAxes,"relative current: periodic axes require the uniform chart");
       mixedVelocity=std::make_unique<MixedVelocity>(op,geometry,last,flow);
       return;
     }
-    Check(static_cast<std::size_t>((end+1)*(end+1)*(end+1))==mesh.nodes.size(),
-          "relative current: a complete uniform cube is required");
-    std::vector<bool> owned(mesh.nodes.size());
+    // A bounded axis has end+1 node planes; a periodic axis end planes, its
+    // two faces being one identified plane at 0.
+    std::size_t expected=1;
+    for(int d=0;d<3;++d) expected*=static_cast<std::size_t>((periodicAxes>>d)&1u ? end : end+1);
+    Check(expected==mesh.nodes.size(),"relative current: a complete uniform cube is required");
+    std::vector<bool> owned(nodeAt.size());
     for(std::size_t i=0;i<mesh.nodes.size();++i) {
       const auto& x=mesh.nodes[i];
       const auto key=Key(x);
@@ -376,7 +386,8 @@ struct BoundedComoving {
   Vec Read(const Values& old,const N::Point& x,int axis,int shift) const {
     N::Point at=x;
     at[axis]+=shift;
-    if(at[axis]<0 || at[axis]>end) return exterior;
+    if((periodicAxes>>axis)&1u) at[axis]=((at[axis]%end)+end)%end;
+    else if(at[axis]<0 || at[axis]>end) return exterior;
     Vec value{};
     std::copy_n(old.data()+3*nodeAt[Key(at)],3,value.begin());
     return value;
@@ -459,8 +470,11 @@ struct BoundedComoving {
           // A valid node on the physical plane uses the inward sample
           // twice. Inside the plane a stride of two can still reach an
           // exterior ghost, which reads the prescribed reservoir drift.
-          if(x[axis]==0) lo=hi;
-          if(x[axis]==end) hi=lo;
+          // A periodic axis has no physical plane: Read has wrapped both samples.
+          if(!((periodicAxes>>axis)&1u)) {
+            if(x[axis]==0) lo=hi;
+            if(x[axis]==end) hi=lo;
+          }
           for(int d=0;d<3;++d) velocity[3*i+d]=.5*old[3*i+d]+.25*(lo[d]+hi[d]);
         }
       }

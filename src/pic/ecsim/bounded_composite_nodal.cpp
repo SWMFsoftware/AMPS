@@ -134,6 +134,9 @@ struct Geometry {
   double tick=std::numeric_limits<double>::infinity();
   int wallTick=0,coarseWidth=0;
   const bool periodic;
+  // Wall-treatment library: axes made periodic on an otherwise bounded box
+  // (bit d = axis d). Zero keeps the bounded geometry unchanged.
+  unsigned periodicAxes=0u;
 
   bool Physical(const Block* b) const {
     if(!b->IsUsedInCalculationFlag || b->IsGhostNodeFlag) return false;
@@ -152,6 +155,7 @@ struct Geometry {
     // each seam. Image blocks never acquire field rows or volume.
     PeriodicFieldKeys keys;
     if(periodic) keys.period.fill(wallTick);
+    else for(int d=0;d<3;++d) if(periodicAxes&(1u<<d)) keys.period[d]=wallTick;
     return keys;
   }
 
@@ -1244,6 +1248,108 @@ class Advance {
     return change/(2*fourPi);
   }
 
+  // ---------------------------------------------------------------------
+  // Wall-treatment library: relaxation (sponge) layer (experimental, added
+  // 2026-12-28; settings in bounded_composite_nodal.h). Built once from the
+  // free masters; applied after the field update and its energy audit, so
+  // the audit of each step sees the fields that step started from.
+  std::vector<std::pair<std::size_t,double>> relaxNodes;   // master, w(d)=((N-d)/N)^2
+  double relaxWidth=0.;                                    // base-cell width h (Gaussian NORM length)
+  long double relaxRemoved=0.L;                            // cumulative removed field energy
+
+  // Field energy sum(D e^2 + V_B b^2)/(8 pi) of full perturbation vectors.
+  long double FieldEnergy(const Values& ev,const Values& bv) const {
+    long double sum=0;
+    for(std::size_t i=0;i<ev.size();++i) sum+=static_cast<long double>(mesh.volume[i])*ev[i]*ev[i];
+    for(std::size_t i=0;i<bv.size();++i) sum+=static_cast<long double>(mesh.CellVolume(i/3))*bv[i]*bv[i];
+    return sum/(2*fourPi);
+  }
+
+  // One explicit magnetic-diffusion increment of the sponge: dt L(eta J) with
+  // J = L^T V_B b / D on the listed masters, eta = relaxMagnetic w h^2 / dt.
+  // Uses the unpacked operators (identical on every rank, no MPI).
+  Values RelaxationIncrement(const Values& bv) const {
+    const auto weak=mesh.CurlTranspose(bv);
+    Values eta(e.size(),0.);
+    const double scale=settings.relaxMagnetic*relaxWidth*relaxWidth/dt;
+    for(const auto& [n,w]:relaxNodes) for(int d=0;d<3;++d)
+      eta[3*n+d]=scale*w*weak[3*n+d]/mesh.volume[3*n+d];
+    auto increment=mesh.Curl(eta);
+    for(auto& value:increment) value*=dt;
+    return increment;
+  }
+
+  void BuildRelaxation(int baseWidth) {
+    const int layers=settings.relaxLayers;
+    Check(layers>0 && settings.relaxFaces && !(settings.relaxFaces&~63u) && baseWidth>0 &&
+          settings.relaxElectric>=0. && settings.relaxElectric<=1. &&
+          settings.relaxMagnetic>=0. && settings.relaxMagnetic<=.1,"wall relaxation: invalid settings");
+    relaxWidth=tick*baseWidth;
+    std::vector<bool> isFree(mesh.nodes.size());
+    for(auto index:free) isFree[index/3]=true;
+    for(std::size_t n=0;n<mesh.nodes.size();++n) {
+      if(!isFree[n]) continue;          // fixed wall masters keep e = 0 and get no eta
+      double w=0.;
+      for(int face=0;face<6;++face) if((settings.relaxFaces>>face)&1u) {
+        const int axis=face/2;
+        const int ticks=(face&1) ? wallTick-mesh.nodes[n][axis] : mesh.nodes[n][axis];
+        const double d=double(ticks)/baseWidth;
+        if(d<layers) w=std::max(w,std::pow((layers-d)/layers,2));
+      }
+      if(w>0.) relaxNodes.emplace_back(n,w);
+    }
+    // Largest eigenvalue of the diffusion step A b = RelaxationIncrement(b),
+    // self-adjoint in the magnetic energy norm: 30 power iterations from a
+    // fixed start vector. The explicit step damps every mode for lambda <= 2;
+    // require lambda <= 1 (monotone damping).
+    double lambda=0.;
+    if(settings.relaxMagnetic>0.) {
+      Values x(b.size());
+      for(std::size_t i=0;i<x.size();++i) x[i]=std::sin(1.e-3*double(i*i%104729)+.37*double(i));
+      const auto norm=[&](const Values& v) {
+        long double s=0; for(std::size_t i=0;i<v.size();++i) s+=static_cast<long double>(mesh.CellVolume(i/3))*v[i]*v[i];
+        return static_cast<double>(std::sqrt(s));
+      };
+      double length=norm(x);
+      for(auto& v:x) v/=length;
+      for(int iteration=0;iteration<30;++iteration) {
+        auto y=RelaxationIncrement(x);
+        long double rayleigh=0;
+        for(std::size_t i=0;i<x.size();++i) rayleigh+=static_cast<long double>(mesh.CellVolume(i/3))*x[i]*y[i];
+        lambda=static_cast<double>(rayleigh);
+        length=norm(y);
+        if(!(length>0.)) break;
+        for(std::size_t i=0;i<y.size();++i) x[i]=y[i]/length;
+      }
+      Check(std::isfinite(lambda) && lambda<=1.,"wall relaxation: diffusion step exceeds its stability limit");
+    }
+    if(!ThisThread)
+      std::printf("ECSIM_WALL_RELAX_V1 faces=%u layers=%d layer_nodes=%zu electric=%.17g magnetic=%.17g "
+                  "width=%.17g diffusion_lambda_max=%.17g\n",settings.relaxFaces,layers,relaxNodes.size(),
+                  settings.relaxElectric,settings.relaxMagnetic,relaxWidth,lambda);
+  }
+
+  // e and b hold the new fields; every rank holds the same full vectors in
+  // the replicated and distributed partitions, so this is rank-local.
+  void ApplyRelaxation() {
+    const long double before=FieldEnergy(e,b);
+    if(settings.relaxElectric>0.)
+      for(const auto& [n,w]:relaxNodes) for(int d=0;d<3;++d) e[3*n+d]*=1.-settings.relaxElectric*w;
+    if(settings.relaxMagnetic>0.) {
+      const auto increment=RelaxationIncrement(b);
+      for(std::size_t i=0;i<b.size();++i) b[i]-=increment[i];
+    }
+    const long double after=FieldEnergy(e,b);
+    Check(std::isfinite(static_cast<double>(after)) &&
+          after<=before+64*std::numeric_limits<double>::epsilon()*before,
+          "wall relaxation: field energy increased");
+    relaxRemoved+=before-after;
+    if(!ThisThread)
+      std::printf("ECSIM_WALL_RELAX_STEP %llu %.17Lg %.17Lg %.17Lg\n",
+                  static_cast<unsigned long long>(report.step+1),before-after,relaxRemoved,after);
+  }
+  // ---------------------------------------------------------------------
+
   using AuditTerms=std::array<long double,Count>;
 
   AuditTerms GatherMoverFields(const Cell& cell,long p,Particle& sample,
@@ -1650,7 +1756,8 @@ public:
           "nodal wind: mesh ownership is incomplete or duplicated");
     if(settings.current==Current::Comoving)
       comoving=std::make_unique<BoundedComoving>(mesh,leaves,wallTick,
-                                                geometry.coarseWidth==2,settings.exteriorDrift);
+                                                geometry.coarseWidth==2,settings.exteriorDrift,
+                                                settings.periodicAxes);
     // field_partition = distributed also filters the comoving drift by rank
     // boxes (composite_nodal_drift.h). Only the mixed 2:1 chart has the box
     // filter; a uniform chart keeps the replicated filter.
@@ -1692,6 +1799,10 @@ public:
     // closure there is none; with it, the selected faces (all six by
     // default, which keeps every wall row as before).
     const unsigned openMask=radiation ? settings.openFaces : 0u;
+    // Wall-treatment library: the faces of a periodic axis are no walls. Their
+    // masters (identified across the seam by the field keys) stay free.
+    unsigned periodicFaceMask=0u;
+    for(int d=0;d<3;++d) if(settings.periodicAxes&(1u<<d)) periodicFaceMask|=3u<<(2*d);
     std::size_t fixedWallNodes=0;
     for(std::size_t n=0;n<mesh.nodes.size();++n) {
       // Freeze all three electric components, matching the intended
@@ -1704,7 +1815,7 @@ public:
         if(at[d]==0) onFaces|=1u<<(2*d);
         if(at[d]==wallTick) onFaces|=2u<<(2*d);
       }
-      if(!periodic && (onFaces&~openMask)) {
+      if(!periodic && (onFaces&~openMask&~periodicFaceMask)) {
         ++fixedWallNodes;
         continue;
       }
@@ -1718,6 +1829,10 @@ public:
     if(!ThisThread && radiation && settings.openFaces!=63u)
       std::printf("ECSIM_BOUNDED_RADIATION_FACES_V1 open_mask=%u fixed_wall_nodes=%zu\n",
           settings.openFaces,fixedWallNodes);
+    if(!ThisThread && settings.periodicAxes)
+      std::printf("ECSIM_WALL_PERIODIC_V1 axes=%u fixed_wall_nodes=%zu electric_masters=%zu\n",
+          settings.periodicAxes,fixedWallNodes,mesh.nodes.size());
+    if(settings.relaxFaces) BuildRelaxation(geometry.coarseWidth);
     if(native) {
       Sum(ownerPlusOne);
       std::vector<int> owners;
@@ -2381,6 +2496,9 @@ public:
     // Swapping also avoids a full snapshot copy in non-shadow advances.
     e.swap(en);
     b.swap(bn);
+    // Wall-treatment library: the sponge acts on the new fields, after the
+    // audit above and before the mover fields and the publication below.
+    if(!relaxNodes.empty()) ApplyRelaxation();
     // Compare full-step and stage changes on the same free degrees of
     // freedom. Fast sign-alternating fields can have small stage changes.
     if(gmres.diagnostics && !diagnosticPreviousE.empty() && !PIC::ThisThread) {
@@ -2668,12 +2786,38 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
   // this advance. Check all ranks choose the same field and inflow lifts.
   Check(!(settings.openFaces&~63u) && (!settings.openFields || settings.openFaces),
         "ECSIM_COMPOSITE_NODAL_INVALID_OPEN_FACES");
-  std::array<double,18> selection{settings.electric[0],settings.electric[1],settings.electric[2],
+  // Wall-treatment library (experimental, added 2026-12-28). Periodic axes:
+  // y and/or z on the bounded wind box, never with a face condition on that
+  // axis, the owned partition or the periodic research fixture. Relaxation:
+  // faces with a thickness and at least one nonzero strength, not on the
+  // owned partition (its step has no sponge).
+  {
+    unsigned periodicFaces=0u;
+    for(int d=0;d<3;++d) if(settings.periodicAxes&(1u<<d)) periodicFaces|=3u<<(2*d);
+    Check(!(settings.periodicAxes&~6u),"wall treatment: only the y and z axes can be periodic");
+    Check(!settings.periodicAxes || (!periodicFixture && !execution.ownedField &&
+          !(settings.magneticGather.prescribedFaces&periodicFaces) &&
+          !(settings.magneticGather.ghostFaces&periodicFaces) &&
+          !(settings.openFields && (settings.openFaces&periodicFaces)) &&
+          !(settings.relaxFaces&periodicFaces)),
+          "wall treatment: a periodic axis cannot carry an open, ghost, prescribed or relaxation face, "
+          "and needs field_partition = distributed or replicated");
+    Check(!(settings.relaxFaces&~63u) && (settings.relaxFaces!=0)==(settings.relaxLayers>0) &&
+          settings.relaxLayers>=0 && settings.relaxLayers<=16 &&
+          settings.relaxElectric>=0. && settings.relaxElectric<=1. &&
+          settings.relaxMagnetic>=0. && settings.relaxMagnetic<=.1 &&
+          (!settings.relaxFaces || settings.relaxElectric>0. || settings.relaxMagnetic>0.) &&
+          (!settings.relaxFaces || !execution.ownedField),
+          "wall treatment: invalid relaxation layer settings");
+  }
+  std::array<double,23> selection{settings.electric[0],settings.electric[1],settings.electric[2],
       settings.magnetic[0],settings.magnetic[1],settings.magnetic[2],settings.exteriorDrift[0],
       settings.exteriorDrift[1],settings.exteriorDrift[2],double(settings.current),double(native),double(shadow),
       double(settings.fieldThroughAbsorbingSphere),double(settings.magneticGather.prescribedFaces),
       double(settings.magneticGather.reconstruction),double(settings.openFields),
-      double(settings.magneticGather.ghostFaces),double(settings.openFaces)};
+      double(settings.magneticGather.ghostFaces),double(settings.openFaces),
+      double(settings.periodicAxes),double(settings.relaxFaces),double(settings.relaxLayers),
+      settings.relaxElectric,settings.relaxMagnetic};
   auto master=selection;
   MPI_Bcast(master.data(),master.size(),MPI_DOUBLE,0,MPI_GLOBAL_COMMUNICATOR);
   Check(selection==master && std::all_of(selection.begin(),selection.end(),[](double a){return std::isfinite(a);}) &&
@@ -2681,6 +2825,7 @@ void Configure(const Settings& settings,bool native,bool shadow,bool periodicFix
         "ECSIM_COMPOSITE_NODAL_INVALID_OR_INCONSISTENT_SETTINGS");
   BoundedOpenMP::Timer setup(BoundedOpenMP::Phase::Setup);
   Geometry geometry(periodicFixture);
+  geometry.periodicAxes=settings.periodicAxes;
   // The owned drift needs the mixed 2:1 chart (coarse and fine levels).
   if(execution.ownedField)
     Check(geometry.coarseWidth==2,"field_partition = owned requires lunar_wind: setup refined_width_km > 0");
