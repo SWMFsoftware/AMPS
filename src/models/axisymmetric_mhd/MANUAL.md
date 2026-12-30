@@ -2795,36 +2795,36 @@ The local fraction is of order one in a cell that a compact field has left: the 
 
 **Ledger.** Each `MeridianLedgerLine` holds `initial`, `current`, `boundary` (time-integrated inflow), `source` (time-integrated sources: the geometric sources and, since stage B, gravity and heating), `equilibrium` (zero in the effective ledger `Ledger()`; in the raw ledger `RawLedger()` of stage B, the correction term that carries the difference between the unsubtracted operator and what was applied, [Section 12.3](#123-what-the-solver-does-differently-in-stage-b)), `residual = current − initial − boundary − source − equilibrium` and `scale` (the sum of the absolute operands). The boundary, source and equilibrium terms are booked once per accepted step: the stage rates are combined with their Runge–Kutta weights, and the step's net increment is added; a rejected step adds nothing. The scale sums the operands by absolute value, before any cancellation: the integral of every cell at the start and now, and, for every accepted step with the same weights, the flux through every non-axis boundary face, the source of every cell and the unsigned `equilibrium` term. A line whose total vanishes by symmetry, such as the polar momentum of a state that is symmetric about the equator, therefore keeps a scale of the size of its operands. Until 20 December 2026 the scale summed |initial|, |current| and the absolute value of each step's net increment. For such a line those are rounding residues, and three rows of the first stage A run failed on the ratio (DECISIONS item 25). The sums are compensated. The stage A gate is `|residual| ≤ 10⁻¹⁰ · scale`.
 
-**A mesh in several pieces (`amps_mhd/meridian_layout.hpp`; EXPERIMENTAL, a development step).** The solver can cut its mesh into radial slabs, the *pieces*. This is step MP2a of `PARALLELIZATION_PROPOSAL_v1.md` (DECISIONS items 71 and 72) and prepares runs on several processes. **It does not make a run faster:** all pieces live in one process and are advanced one after the other. A caller who wants results needs none of it; without a layout the solver has one piece, and that is the solver of every formal run.
+**A mesh in several pieces (`amps_mhd/meridian_layout.hpp`; EXPERIMENTAL, a development step).** The solver can cut its mesh into rectangles, the *pieces*: in radius, in angle or in both. These are steps MP2a and MP2b of `PARALLELIZATION_PROPOSAL_v1.md` (DECISIONS items 71, 72, 75 and 76), and they prepare runs on several processes. **It does not make a run faster:** all pieces live in one process and are advanced one after the other. A caller who wants results needs none of it; without a layout the solver has one piece, and that is the solver of every formal run.
 
 ```cpp
-// Three radial slabs of the mesh made in Section 11.3; full angular range.
-Result<MeridianLayout> layout = MeridianLayout::Create(mesh.value().nr(), mesh.value().ntheta(), 3, 1);
+// The mesh made in Section 11.3 in six pieces: three radial parts, two angular ones.
+Result<MeridianLayout> layout = MeridianLayout::Create(mesh.value().nr(), mesh.value().ntheta(), 3, 2);
 Result<MeridianSolver> solver = MeridianSolver::Create(mesh.value(), problem, options, 0.0, layout.value());
 ```
 
 | Call | Meaning |
 |---|---|
 | `MeridianLayout()` | The mesh is not cut |
-| `MeridianLayout::Create(nr, ntheta, pr, ptheta)` | `pr` radial parts times `ptheta` angular parts. Part `a` of a direction with `n` cells begins at the cell `floor(a n / parts)`, so parts differ by at most one row. Refused (`Code::invalid_input`): fewer than one part, or a part of a cut direction with fewer than 4 cells |
+| `MeridianLayout::Create(nr, ntheta, pr, ptheta)` | `pr` radial parts times `ptheta` angular parts. Part `a` of a direction with `n` cells begins at the cell `floor(a n / parts)`, so parts differ by at most one row or column. Refused (`Code::invalid_input`): fewer than one part, or a part of a cut direction with fewer than 4 cells |
 | `radial_cut(a)`, `angular_cut(b)` | First index of a part |
 | `owner_of_cell`, `owner_of_radial_face`, `owner_of_conical_face`, `owner_of_edge` | The piece that computes an object. A face or edge on a cut belongs to the piece with the lower index; every object has one owner |
 | `MeridianSolver::Create(…, start_s, layout)`, `Restore(…, snapshot, layout)` | The last argument is optional |
 | `MeridianSolver::layout()` | The layout of the solver |
 
 - *What does not depend on the layout, bit for bit:* the state, the time steps, the counters, the rejection history, the text and index of an error, and every array that `Primitives`, `SampleOperator`, `LastStepFluxes` and `Snapshot` return.
-- *What may differ in its last digits:* the accumulated boundary, source and correction terms of the ledgers, and what is formed from them (residual, scale, the audit's comparison with the ledger). Each piece sums its own part; the parts are then added in the order of the pieces. The inventories (`initial`, `current`) are equal.
+- *What may differ in its last digits:* the accumulated boundary, source and correction terms of the ledgers, and what is formed from them (residual, scale, the audit's comparison with the ledger). Each piece sums its own part; the parts are then added in the order of the pieces. The inventories (`initial`, `current`) are summed over the cells in the storage order of the mesh, whatever the pieces are, and are equal.
 - *Restart.* A snapshot holds the whole mesh and does not depend on the layout that wrote it. `Restore` takes any layout.
 - *`solution()`* of a solver in several pieces returns a copy of the whole state, which this call brings up to date. Call it again after a step; do not keep the reference.
 - *Lockstep.* All arms need the same layout (`Code::invalid_input` otherwise).
-- *Refused:* a cut in angle and a cut across periodic radial boundaries (`Code::unsupported`); a layout made for a mesh with other numbers of cells (`Code::invalid_input`).
+- *Refused:* a cut in radius of a mesh with periodic radial boundaries, and a cut in angle of a mesh with periodic angular boundaries (`Code::unsupported`); a layout made for a mesh with other numbers of cells (`Code::invalid_input`).
 - *Indices in options and errors* are always those of the mesh.
 
-**How the source of the update is organized.** `src/meridian_solver.cpp` has three parts since step MP1 (DECISIONS items 67 to 69); step MP2a gave the second and the third a mesh in several pieces.
+**How the source of the update is organized.** `src/meridian_solver.cpp` has three parts since step MP1 (DECISIONS items 67 to 69); steps MP2a and MP2b gave the second and the third a mesh in several pieces.
 
 | Part | Where | What it holds |
 |---|---|---|
-| A piece | `struct Piece` in `src/meridian_solver.cpp` | One rectangle of cells: its part of the state and of the stage arrays, the tables of the problem's data, the work arrays of one evaluation, and the routines that loop over its cells. It reads the mesh through a `MeridianWindow`. It knows which of its radial sides is a boundary of the mesh and which is a *seam* to another piece, and it computes the faces and edges that it owns and no others |
+| A piece | `struct Piece` in `src/meridian_solver.cpp` | One rectangle of cells: its part of the state and of the stage arrays, the tables of the problem's data, the work arrays of one evaluation, and the routines that loop over its cells. It reads the mesh through a `MeridianWindow`. It knows which of its four sides is a boundary of the mesh and which is a *seam* to another piece, and it computes the faces and edges that it owns and no others |
 | The driver | `MeridianSolver::Impl` | What belongs to the run: the stepping (plan, attempt, commit), the ledgers, the counters, the boundary audit and the public calls. It runs the phases over its pieces, finds the failure that a solver in one piece would report, and forms from the pieces what the public calls return for the whole mesh |
 | The transport | `MeridianPieceTransport` in `src/meridian_transport.hpp` | What crosses a seam between two pieces. A piece lists the places in its arrays that an exchange reads and writes; the transport copies between them and knows no physics. The only one is `MeridianLocalTransport`, for pieces in one process |
 
@@ -2833,15 +2833,17 @@ One evaluation of the spatial operator is five phases of every piece, with the c
 | Phase | Routine of the piece | What it forms | Then the driver calls |
 |---|---|---|---|
 | A | `PhaseRecover` | The primitives of the cells | `Agree`: did the recovery fail anywhere? |
-| | `GhostCellsRadial`, `GhostCellsAngular` | Ghost cells on the physical sides | `Exchange(cells_radial)`: the primitives of two rows of cells, both ways; then `Exchange(cells_angular)`, which carries nothing until a mesh is cut in angle |
+| | `GhostCellsRadial`, `GhostCellsAngular` | Ghost cells on the physical sides | `Exchange(cells_radial)`: the primitives of two rows of cells, both ways; then `Exchange(cells_angular)`: the primitives of two columns of cells, both ways, the ghost rows included, which brings the corners |
 | B | `PhaseSlopesAndMarks` | Limited slopes and the marks of the shock-front switch | nothing |
-| C | `PhaseFaces` | The Riemann problem of every owned face, then the effective fluxes | `Exchange(faces)`: the fluxes of the seam's faces from their owner; the edge data of two rows of conical faces, both ways |
+| C | `PhaseFaces` | The Riemann problem of every owned face, then the effective fluxes | `Exchange(faces)`: the fluxes of the seam's faces from their owner; both ways the edge data of two rows of conical faces (radial seam) or of two columns of radial faces (angular seam) |
 | D | `PhaseEdges` | Ghost face data on the physical sides and one voltage per owned edge, raw and applied | `Exchange(voltages)`: the voltages of the seam's edges from their owner |
 | E | `PhaseRates` | The curl, cell rates, sources, the sums of the ledger and the bound of the time step | `Agree`, and `AgreeMinimum` for the bound |
 
 `amps_mhd/meridian_window.hpp` declares `MeridianWindow`: the cells `[i0, i0 + nr) × [j0, j0 + ntheta)` of a `MeridianMesh`. Its sizes and its index functions (`cell`, `radial_face`, `conical_face`, `edge`) are those of the rectangle, for the arrays of a piece. Its geometric accessors take the same local indices and return the number of the whole mesh at the shifted index, so that a geometric number does not depend on how a mesh is cut. `MeridianWindow::Whole(mesh)` is the window of a mesh in one piece. `mesh_cell`, `mesh_radial_face`, `mesh_conical_face` and `mesh_edge` give the index in the mesh, and `touches_inner`, `touches_outer`, `touches_lower` and `touches_upper` say which sides lie on a boundary of the mesh. The window keeps a pointer to the mesh, which must outlive it and must not be moved.
 
-Cuts in angle (step MP2b) and pieces in several processes (step MP3) are not started.
+Every exchange serves all radial seams first and then all angular ones. Where a radial and an angular seam cross, four pieces meet at one edge. Its voltage belongs to the piece inside and below it, and reaches the piece diagonally opposite in two steps: outward, then upward. The ghost cells in the corners take the same way.
+
+Pieces in several processes (step MP3) are not started.
 
 ### 11.6 `amps_mhd/meridian_restart.hpp`: restart
 

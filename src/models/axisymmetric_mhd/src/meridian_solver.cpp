@@ -12,7 +12,7 @@
 //          MeridianPieceTransport (src/meridian_transport.hpp) where data
 //          cross the seams between them.  A mesh has one piece unless the
 //          caller gives a layout (amps_mhd/meridian_layout.hpp;
-//          PARALLELIZATION_PROPOSAL_v1.md; DECISIONS.md items 67 and 71).
+//          PARALLELIZATION_PROPOSAL_v1.md; DECISIONS.md items 67, 71 and 75).
 //   2. the driver's checks of the options; the piece's ghost geometry,
 //      potential moments, the problem's tables, what crosses a seam, recovery,
 //      ghost cells, slopes
@@ -280,26 +280,33 @@ namespace {
 // ---------------------------------------------------------------------------
 // A Piece holds everything of the solver that belongs to one rectangle of
 // cells (PARALLELIZATION_PROPOSAL_v1.md, Sections 4.2 and 4.10; DECISIONS.md
-// items 67 and 71): its window of the mesh, its part of the stored state and
-// of the stage arrays, the tables of the problem's data, the work arrays of
-// one evaluation and the stored operator of the quiet state.  Its routines
+// items 67, 71 and 75): its window of the mesh, its part of the stored state
+// and of the stage arrays, the tables of the problem's data, the work arrays
+// of one evaluation and the stored operator of the quiet state.  Its routines
 // are the phases of one evaluation and the loops over its own cells.  A piece
 // knows nothing of the time step, of the ledgers or of other pieces: the
 // driver (MeridianSolver::Impl) runs its phases, and a MeridianPieceTransport
 // carries what crosses a seam.
 //
-// Sides.  Each radial side of a piece is either a boundary of the mesh, with
-// the boundary kind of the options, or a SEAM, beyond which another piece
-// continues the mesh.  (The angular sides are boundaries: a mesh is cut in
-// radius only until step MP2b.)  A solver in one piece has no seam, and the
-// arrays of its piece are the arrays of the mesh.
+// Sides.  Each side of a piece (inner and outer in radius, lower and upper in
+// angle) is either a boundary of the mesh, with the boundary kind of the
+// options, or a SEAM, beyond which another piece continues the mesh.  A solver
+// in one piece has no seam, and the arrays of its piece are the arrays of the
+// mesh.
 //
 // Ownership (amps_mhd/meridian_layout.hpp).  The piece owns the faces and
-// edges on its outer seam and computes them.  Those on its inner seam belong
-// to the piece below: this piece receives their fluxes and voltages and
-// computes none of them.  Its loops over radial faces and over edges
-// therefore start at `rf0`.  Both pieces store the magnetic flux of a seam
-// face and advance it with the same voltages.
+// edges on its outer and upper seams and computes them.  Those on its inner
+// and lower seams belong to the pieces there: this piece receives their fluxes
+// and voltages and computes none of them.  Its loops over radial faces and
+// over the rows of edges therefore start at `rf0`, those over conical faces
+// and over the columns of edges at `cf0`.  Both pieces store the magnetic flux
+// of a seam face and advance it with the same voltages.
+//
+// Corners.  Where a radial and an angular seam cross, four pieces meet at one
+// edge.  Its owner is the piece inside and below it; the voltage reaches the
+// other three over the seams, the diagonal one in two steps
+// (src/meridian_transport.hpp).  The two by two cells diagonally beyond a
+// corner arrive in the same way, as ghost rows of the angular neighbour.
 //
 // Indices i, j are those of the piece.  An index that leaves the piece (in an
 // error) or enters it (in an option) is an index of the mesh.
@@ -314,10 +321,11 @@ struct Piece final : MeridianSeamPiece {
   // The options of the run.  They belong to the driver, which outlives the
   // piece and never changes them.
   const MeridianOptions& opt;
-  // Which radial sides are seams, and the first radial face (and row of
-  // edges) that the piece owns: 0, or 1 behind an inner seam.
-  bool seam_inner = false, seam_outer = false;
-  int rf0 = 0;
+  // Which sides are seams; the first radial face (and row of edges) that the
+  // piece owns: 0, or 1 behind an inner seam; and the first conical face (and
+  // column of edges): 0, or 1 behind a lower seam.
+  bool seam_inner = false, seam_outer = false, seam_lower = false, seam_upper = false;
+  int rf0 = 0, cf0 = 0;
   // What the loops since the last agreement came to; the driver collects it.
   MeridianOutcome outcome;
   // The rates of the evaluation in progress (k0 or k1), for the exchanges.
@@ -375,10 +383,11 @@ struct Piece final : MeridianSeamPiece {
   // because of a marked cell.  All zero without the switch and in a quiet
   // pass.  Nothing of this is kept between evaluations.
   std::vector<std::uint8_t> shock_cell, swR, swT;
-  // The marks of the first row of cells beyond an outer seam, which the
-  // piece's faces on that seam need.  They are formed here from the two rows
-  // received, by the operations of the piece that owns the cells.
-  std::vector<std::uint8_t> shock_ghost;
+  // The marks of the first row of cells beyond an outer seam and of the first
+  // column beyond an upper seam, which the piece's faces on those seams need.
+  // They are formed here from the two rows or columns received, by the
+  // operations of the piece that owns the cells.
+  std::vector<std::uint8_t> shock_row, shock_column;
   // What the face solver reported per face (diagnostics; SampleOperator).
   std::vector<std::uint8_t> repR_branch, repR_reason, repR_deg, repT_branch, repT_reason, repT_deg;
   SolverOptions two_wave;                              // the registered two-wave face solver ("hll")
@@ -404,7 +413,8 @@ struct Piece final : MeridianSeamPiece {
   bool axis_face(int j_face) const { return win.axis_face(j_face); }
   // A conical face that is a mirror wall (kind `reflect`).
   bool wall_face(int j_face) const {
-    return (j_face == 0 && opt.lower == MeridianBoundary::reflect) || (j_face == nt && opt.upper == MeridianBoundary::reflect);
+    return (j_face == 0 && !seam_lower && opt.lower == MeridianBoundary::reflect) ||
+           (j_face == nt && !seam_upper && opt.upper == MeridianBoundary::reflect);
   }
 
   MeridianPoint Point(double t, double x1, double x2) const {
@@ -496,8 +506,11 @@ struct Piece final : MeridianSeamPiece {
   void Slopes(Rates* k);
   void MarkShockCells(Rates* k);
   bool Marked(int i, int j) const;
-  // What crosses the seams (src/meridian_transport.hpp).
+  // What crosses the seams (src/meridian_transport.hpp): rows across a radial
+  // seam, columns across an angular one.
   void SeamRuns(MeridianExchange what, MeridianSeam side, bool outgoing, std::vector<MeridianSeamRun>* runs) override;
+  void SeamRows(MeridianExchange what, bool outer, bool outgoing, std::vector<MeridianSeamRun>* runs);
+  void SeamColumns(MeridianExchange what, bool upper, bool outgoing, std::vector<MeridianSeamRun>* runs);
   // The spatial operator, in the five phases A to E of
   // PARALLELIZATION_PROPOSAL_v1.md, Section 4.4 (comment at Evaluate).
   // `quiet_pass` evaluates the quiet state with the quiet boundary data and
@@ -540,9 +553,9 @@ struct Piece final : MeridianSeamPiece {
 // It runs the phases of an evaluation over its pieces and calls the transport
 // between them (Evaluate).
 //
-// Several pieces (DECISIONS.md item 71).  The state that the pieces hold is
-// the state of the solver in one piece, bit for bit, and so is everything the
-// driver derives from it:
+// Several pieces (DECISIONS.md items 71 and 75).  The state that the pieces
+// hold is the state of the solver in one piece, bit for bit, and so is
+// everything the driver derives from it:
 //   * the time step, the counters, the smallest and largest values (minima,
 //     maxima and counts are exact);
 //   * the failure that is reported (Settle);
@@ -594,24 +607,39 @@ struct MeridianSolver::Impl {
   template <class Value>
   CompensatedSum CellSum(int j_end, Value value) const {
     CompensatedSum total;
-    // Radial slabs in their order: the rows follow each other as in the mesh.
-    for (const auto& p : pieces)
-      for (int i = 0; i < p->nr; ++i)
-        for (int j = 0; j < std::min(j_end, p->nt); ++j) total.Add(value(*p, p->win.cell(i, j)));
+    // A row of the mesh runs through all pieces of a radial part, from the
+    // lowest angle to the highest.
+    for (int a = 0; a < layout.pr(); ++a) {
+      const int rows = At(a, 0).nr;
+      for (int i = 0; i < rows; ++i)
+        for (int b = 0; b < layout.ptheta(); ++b) {
+          const Piece& p = At(a, b);
+          const int end = std::min(j_end - p.win.j0(), p.nt);  // in the piece's columns
+          for (int j = 0; j < end; ++j) total.Add(value(p, p.win.cell(i, j)));
+        }
+    }
     return total;
   }
+  const Piece& At(int part_r, int part_theta) const { return *pieces[static_cast<std::size_t>(layout.piece(part_r, part_theta))]; }
   // Inventory of a state (signed, or with every cell by absolute value: the
   // inventory part of the ledger scale) over the first `j_end` columns.
   std::array<double, kQuantities> Totals(const MeridianSolution Piece::*U, int j_end) const;
   std::array<double, kQuantities> GrossTotals(const MeridianSolution Piece::*U, int j_end) const;
 
-  // Rows of an array of the given shape: first and end row that piece p owns,
-  // and the values per row.
-  static int FirstRow(const Piece& p, Shape s) { return s == Shape::radial_face || s == Shape::edge ? p.rf0 : 0; }
-  static int EndRow(const Piece& p, Shape s) { return s == Shape::radial_face || s == Shape::edge ? p.nr + 1 : p.nr; }
-  static std::size_t Width(const Piece& p, Shape s) {
-    return static_cast<std::size_t>(s == Shape::cell || s == Shape::radial_face ? p.nt : p.nt + 1);
+  // An array of the given shape in piece p: its rows and columns, the first row
+  // and column that the piece owns (1 behind a seam that has faces or edges of
+  // this shape on it, otherwise 0), and the columns of that array in the mesh.
+  struct Extent {
+    int first_row, rows, first_column, columns, mesh_columns;
+  };
+  static Extent ExtentOf(const Piece& p, Shape s) {
+    const bool by_radial_face = s == Shape::radial_face || s == Shape::edge;    // one row more than the cells
+    const bool by_conical_face = s == Shape::conical_face || s == Shape::edge;  // one column more
+    const int more = by_conical_face ? 1 : 0;
+    return {by_radial_face ? p.rf0 : 0, p.nr + (by_radial_face ? 1 : 0), by_conical_face ? p.cf0 : 0, p.nt + more, p.win.mesh().ntheta() + more};
   }
+  // Offset of a value in an array stored by rows of `columns` values.
+  static std::ptrdiff_t Offset(int row, int column, int columns) { return static_cast<std::ptrdiff_t>(row) * columns + column; }
   std::size_t Size(Shape s) const {
     return s == Shape::cell ? mesh.cells() : s == Shape::radial_face ? mesh.radial_faces() : s == Shape::conical_face ? mesh.conical_faces() : mesh.edges();
   }
@@ -625,19 +653,21 @@ struct MeridianSolver::Impl {
     out.resize(Size(shape));
     for (const auto& p : pieces) {
       const auto& mine = get(*p);
-      const std::size_t width = Width(*p, shape);
-      for (int i = FirstRow(*p, shape); i < EndRow(*p, shape); ++i)
-        std::copy_n(mine.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(i) * width), width,
-                    out.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(i + p->win.i0()) * width));
+      const Extent e = ExtentOf(*p, shape);
+      for (int i = e.first_row; i < e.rows; ++i)
+        std::copy_n(mine.begin() + Offset(i, e.first_column, e.columns), e.columns - e.first_column,
+                    out.begin() + Offset(i + p->win.i0(), e.first_column + p->win.j0(), e.mesh_columns));
     }
     return out;
   }
   // The part of an array of the mesh that piece p stores, its copies of the
   // faces and edges on its seams included.
   static std::vector<double> Part(const Piece& p, Shape shape, const std::vector<double>& whole) {
-    const std::size_t width = Width(p, shape);
-    const auto first = whole.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(p.win.i0()) * width);
-    return std::vector<double>(first, first + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(EndRow(p, shape)) * width));
+    const Extent e = ExtentOf(p, shape);
+    std::vector<double> mine(static_cast<std::size_t>(e.rows) * static_cast<std::size_t>(e.columns));
+    for (int i = 0; i < e.rows; ++i)
+      std::copy_n(whole.begin() + Offset(i + p.win.i0(), p.win.j0(), e.mesh_columns), e.columns, mine.begin() + Offset(i, 0, e.columns));
+    return mine;
   }
   MeridianSolution GatherSolution(const MeridianSolution Piece::*U) const;
   // What the public calls hand out by reference.  With one piece these are
@@ -805,9 +835,10 @@ Status MeridianSolver::Impl::Setup() {
   if (layout.pieces() > 1) {
     if (layout.nr() != nr || layout.ntheta() != nt)
       return Fail(Code::invalid_input, op, "the layout was made for a mesh with other numbers of cells");
-    if (layout.ptheta() > 1)
-      return Fail(Code::unsupported, op, "a mesh can be cut along radial faces only (a process grid P x 1)");
-    if (rper) return Fail(Code::unsupported, op, "a mesh with periodic radial boundaries cannot be cut in radius");
+    // A periodic boundary joins the first and the last cell of a direction;
+    // the pieces that hold them exchange nothing (PA-12 of the proposal).
+    if (rper && layout.pr() > 1) return Fail(Code::unsupported, op, "a mesh with periodic radial boundaries cannot be cut in radius");
+    if (tper && layout.ptheta() > 1) return Fail(Code::unsupported, op, "a mesh with periodic angular boundaries cannot be cut in angle");
   }
 
   // ---- the pieces ----------------------------------------------------------------
@@ -854,7 +885,10 @@ Status Piece::Setup() {
   has_fref = problem->HasReferenceMassFlux();
   seam_inner = !win.touches_inner();
   seam_outer = !win.touches_outer();
+  seam_lower = !win.touches_lower();
+  seam_upper = !win.touches_upper();
   rf0 = seam_inner ? 1 : 0;
+  cf0 = seam_lower ? 1 : 0;
   now = &k0;
   const char* op = "Create";
   // Periodic boundaries come in pairs, and never across a cut (checked by the
@@ -907,7 +941,7 @@ Status Piece::Setup() {
       rc[i + G] = rcf[i + G] = 0.5 * (a + b);
     }
   }
-  // ---- padded angular coordinates --------------------------------------------
+  // ---- padded angular coordinates (the same two rules) -----------------------
   const double* th = win.theta_face_rad();
   const double tlen = th[nt] - th[0];
   tf.assign(nt + 1 + 2 * G, 0.0);
@@ -927,6 +961,14 @@ Status Piece::Setup() {
       tf[nt + G + k] = 2.0 * th[nt] - th[nt - k];
       tc[G - k] = 2.0 * th[0] - tc[G + k - 1];
       tc[nt + G + k - 1] = 2.0 * th[nt] - tc[nt + G - k];
+    }
+    if (seam_lower) {
+      tf[G - k] = th[-k];
+      tc[G - k] = win.centroid_theta_rad(-k);
+    }
+    if (seam_upper) {
+      tf[nt + G + k] = th[nt + k];
+      tc[nt + G + k - 1] = win.centroid_theta_rad(nt + k - 1);
     }
   }
 
@@ -994,7 +1036,8 @@ Status Piece::Setup() {
   uT_fb.assign(ncu, 0);
   edge_hll.assign(win.edges(), 0);
   shock_cell.assign(win.cells(), 0);
-  shock_ghost.assign(seam_outer ? static_cast<std::size_t>(nt) : 0, 0);
+  shock_row.assign(seam_outer ? static_cast<std::size_t>(nt) : 0, 0);
+  shock_column.assign(seam_upper ? static_cast<std::size_t>(nr) : 0, 0);
   swR.assign(win.radial_faces(), 0);
   swT.assign(win.conical_faces(), 0);
   for (std::vector<std::uint8_t>* v : {&repR_branch, &repR_reason, &repR_deg}) v->assign(win.radial_faces(), 0);
@@ -1025,10 +1068,10 @@ Status Piece::Setup() {
 
 // Everything that belongs to another piece is NaN from the start: what this
 // piece receives before it reads it, and what it neither receives nor may
-// read (for example the donor fractions of a face on the inner seam, whose
-// tag flux the owner forms).  An exchange that is missing, and a use of a
-// value that nobody provides, then spoil the result instead of passing
-// unnoticed.
+// read (for example the donor fractions of a face on the inner or the lower
+// seam, whose tag flux the owner forms).  An exchange that is missing, and a
+// use of a value that nobody provides, then spoil the result instead of
+// passing unnoticed.
 void Piece::MarkForeign() {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const auto blank = [&](std::vector<double>& v, std::size_t first, std::size_t count) {
@@ -1057,6 +1100,32 @@ void Piece::MarkForeign() {
   };
   if (seam_inner) beyond(-G);
   if (seam_outer) beyond(nr);
+  if (seam_lower) {
+    // The first column of conical faces and of edges is that of the seam.
+    for (int i = 0; i < nr; ++i) {
+      const std::size_t f = win.conical_face(i, 0);
+      for (int q = 0; q < 5; ++q)
+        for (std::vector<double>* v : {&IT[q], &ITe[q], &kq.IT[q], &kq.ITh[q]}) blank(*v, f, 1);
+      for (int q = 0; q < ntag; ++q)
+        for (std::vector<double>* v : {&ITtag[q], &tagTm[q], &tagTp[q]}) blank(*v, f, 1);
+      for (std::vector<double>* v : {&FrefT, &FbT, &FbTe, &alphaT, &kq.FbT, &kq.FbTh}) blank(*v, f, 1);
+      for (Rates* k : {&k0, &k1})
+        for (std::vector<double>* v : {&k->rec_mass_t, &k->rec_ref_t, &k->rec_e_t}) blank(*v, f, 1);
+    }
+    for (int i = -G; i < nr + G; ++i)
+      for (std::vector<double>* v : {&uT_v, &uT_vh, &uT_b, &uT_am, &uT_ap, &uT_dm, &uT_dp, &uT_hm, &uT_hp, &uT_hd}) blank(*v, cu(i, 0), 1);
+    for (int i = 0; i <= nr; ++i)
+      for (std::vector<double>* v : {&psi, &kq.emf, &kq.emf_h, &k0.emf, &k1.emf, &k0.raw_emf, &k1.raw_emf}) blank(*v, win.edge(i, 0), 1);
+  }
+  // The two columns of cells and of radial faces beyond each angular seam.
+  const auto beside = [&](int column) {
+    for (int i = -G; i < nr + G; ++i)
+      for (std::vector<double>* v : {&W, &Sr, &St}) blank(*v, pc(i, column), G * static_cast<std::size_t>(nv));
+    for (int i = 0; i <= nr; ++i)
+      for (std::vector<double>* v : {&uR_v, &uR_vh, &uR_b, &uR_am, &uR_ap, &uR_dm, &uR_dp, &uR_hm, &uR_hp, &uR_hd}) blank(*v, ru(i, column), G);
+  };
+  if (seam_lower) beside(-G);
+  if (seam_upper) beside(nt);
 }
 
 // The reference mass flux of the faces that the piece owns.
@@ -1079,7 +1148,7 @@ Status Piece::ReferenceFlux() {
       FrefR[win.radial_face(i, j)] = v.value();
     }
   for (int i = 0; i < nr; ++i)
-    for (int j = 0; j <= nt; ++j) {
+    for (int j = cf0; j <= nt; ++j) {
       if (axis_face(j) || wall_face(j)) continue;  // no area, or no mass through a wall
       MeridianFaceBox box;
       box.radial = false;
@@ -1135,17 +1204,30 @@ Status Piece::ProblemTables() {
   return Status::Ok();
 }
 
-// What crosses the seams.  Three kinds of rows:
-//   * the row of radial faces, or of edges, that lies on the seam: outward
-//     only, from the piece that owns it (face or edge row nr of the piece
-//     below the seam, row 0 of the piece above);
-//   * G rows of cells or of conical faces next to the seam, both ways: the
-//     rows nr-G .. nr-1 of the lower piece are the ghost rows -G .. -1 of the
-//     upper one, and the rows 0 .. G-1 of the upper piece are the ghost rows
-//     nr .. nr+G-1 of the lower one.
-// The arrays are stored by radial rows, so every row is one run.
+// What crosses the seams, as places in the arrays of this piece.  Two kinds:
+//   * the faces, or the edges, that lie on the seam: outward only, from the
+//     piece that owns them (its outer or upper side) to the piece beyond (its
+//     inner or lower side);
+//   * the G rows or columns of cells and of edge data next to the seam, both
+//     ways: the last G of the lower piece are the ghost ones before the first
+//     of the upper piece, and the first G of the upper piece are the ghost
+//     ones after the last of the lower one.
+// A piece sends only what it owns or has received before (the two passes of an
+// exchange, src/meridian_transport.hpp).
 void Piece::SeamRuns(MeridianExchange what, MeridianSeam side, bool outgoing, std::vector<MeridianSeamRun>* runs) {
-  const bool outer = side == MeridianSeam::outer;
+  switch (side) {
+    case MeridianSeam::inner: return SeamRows(what, false, outgoing, runs);
+    case MeridianSeam::outer: return SeamRows(what, true, outgoing, runs);
+    case MeridianSeam::lower: return SeamColumns(what, false, outgoing, runs);
+    case MeridianSeam::upper: return SeamColumns(what, true, outgoing, runs);
+  }
+}
+
+// A radial seam.  The arrays are stored by radial rows, so every row is one
+// run.  Behind a lower seam the first conical face and the first edge of a row
+// belong to the piece there: this piece does not send them, and the piece
+// beyond the seam gets them, where it needs them, over its own lower seam.
+void Piece::SeamRows(MeridianExchange what, bool outer, bool outgoing, std::vector<MeridianSeamRun>* runs) {
   const auto add = [&](auto& v, std::size_t first, std::size_t count) {
     runs->push_back({reinterpret_cast<unsigned char*>(v.data() + first), count * sizeof(v[0])});
   };
@@ -1153,10 +1235,11 @@ void Piece::SeamRuns(MeridianExchange what, MeridianSeam side, bool outgoing, st
   const bool outward = outer == outgoing;
   const int seam = outer ? nr : 0;                                              // the row on the seam
   const int rows = outgoing ? (outer ? nr - G : 0) : (outer ? nr : -G);         // the first of the G rows
-  const std::size_t nf = static_cast<std::size_t>(nt), ne = nf + 1;
+  const std::size_t nf = static_cast<std::size_t>(nt);                          // radial faces of a row
+  const std::size_t ne = static_cast<std::size_t>(nt + 1 - cf0);                // its conical faces and edges, from cf0 on
   switch (what) {
     case MeridianExchange::flux_function:
-      if (outward) add(psi, win.edge(seam, 0), ne);
+      if (outward) add(psi, win.edge(seam, cf0), ne);
       break;
     case MeridianExchange::reference_flux:
       if (outward) add(FrefR, win.radial_face(seam, 0), nf);
@@ -1183,15 +1266,78 @@ void Piece::SeamRuns(MeridianExchange what, MeridianSeam side, bool outgoing, st
       }
       // The edge data of the conical faces next to the seam.
       for (int k = 0; k < G; ++k) {
-        const std::size_t u = cu(rows + k, 0);
+        const std::size_t u = cu(rows + k, cf0);
         for (std::vector<double>* v : {&uT_v, &uT_vh, &uT_b, &uT_am, &uT_ap, &uT_dm, &uT_dp, &uT_hm, &uT_hp, &uT_hd}) add(*v, u, ne);
         add(uT_fb, u, ne);
       }
       break;
     case MeridianExchange::voltages:
       if (outward) {
-        add(now->emf, win.edge(seam, 0), ne);
-        if (has_quiet) add(now->raw_emf, win.edge(seam, 0), ne);
+        add(now->emf, win.edge(seam, cf0), ne);
+        if (has_quiet) add(now->raw_emf, win.edge(seam, cf0), ne);
+      }
+      break;
+  }
+}
+
+// An angular seam.  A column has one value (of cells and of edge data: G
+// neighbouring ones) in every radial row, and each is a run.  The columns of
+// edges run over all rows, that of an inner seam included: its values came
+// with the first pass of the same exchange, and the one on the angular seam is
+// the corner that the piece beyond needs.  The columns of cells run over the
+// ghost rows as well, for the corners of the ghost layers.  The edge data are
+// those of the radial faces that the piece owns; the piece beyond an angular
+// seam owns the same rows.
+void Piece::SeamColumns(MeridianExchange what, bool upper, bool outgoing, std::vector<MeridianSeamRun>* runs) {
+  const auto add = [&](auto& v, std::size_t first, std::size_t count) {
+    runs->push_back({reinterpret_cast<unsigned char*>(v.data() + first), count * sizeof(v[0])});
+  };
+  // Outward data leave through the upper side and arrive at the lower one.
+  const bool outward = upper == outgoing;
+  const int seam = upper ? nt : 0;                                              // the column on the seam
+  const int columns_from = outgoing ? (upper ? nt - G : 0) : (upper ? nt : -G);  // the first of the G columns
+  const auto on_faces = [&](std::vector<double>& v) {
+    for (int i = 0; i < nr; ++i) add(v, win.conical_face(i, seam), 1);
+  };
+  const auto on_edges = [&](std::vector<double>& v) {
+    for (int i = 0; i <= nr; ++i) add(v, win.edge(i, seam), 1);
+  };
+  switch (what) {
+    case MeridianExchange::flux_function:
+      if (outward) on_edges(psi);
+      break;
+    case MeridianExchange::reference_flux:
+      if (outward) on_faces(FrefT);
+      break;
+    case MeridianExchange::cells_radial:
+      break;
+    case MeridianExchange::cells_angular:
+      for (int i = -G; i < nr + G; ++i) add(W, pc(i, columns_from), static_cast<std::size_t>(G) * nv);
+      break;
+    case MeridianExchange::quiet_faces:
+    case MeridianExchange::faces:
+      if (outward) {
+        // The same values as on a radial seam (SeamRows).
+        for (int q = 0; q < 5; ++q) on_faces(IT[q]);
+        on_faces(FbT);
+        if (what == MeridianExchange::faces) {
+          for (int q = 0; q < 5; ++q) on_faces(ITe[q]);
+          on_faces(FbTe);
+          for (int q = 0; q < ntag; ++q) on_faces(ITtag[q]);
+          on_faces(alphaT);
+        }
+      }
+      // The edge data of the radial faces next to the seam.
+      for (int i = rf0; i <= nr; ++i) {
+        const std::size_t u = ru(i, columns_from);
+        for (std::vector<double>* v : {&uR_v, &uR_vh, &uR_b, &uR_am, &uR_ap, &uR_dm, &uR_dp, &uR_hm, &uR_hp, &uR_hd}) add(*v, u, G);
+        add(uR_fb, u, G);
+      }
+      break;
+    case MeridianExchange::voltages:
+      if (outward) {
+        on_edges(now->emf);
+        if (has_quiet) on_edges(now->raw_emf);
       }
       break;
   }
@@ -1362,9 +1508,10 @@ Status Piece::GhostCellsRadial(double t, bool quiet_data) {
 }
 
 // Angular pass: the two ghost layers beyond the lower and the upper boundary,
-// for every radial row, the ghost rows included.  The ghost rows beyond a seam
-// are completed here by the same rule as in the piece that owns them, from
-// the same values.
+// for every radial row, the ghost rows included.  The ghost rows beyond a
+// radial seam are completed here by the same rule as in the piece that owns
+// them, from the same values.  Beyond an angular seam the layers come from the
+// piece there (MeridianExchange::cells_angular), and nothing is done here.
 Status Piece::GhostCellsAngular(double t, bool quiet_data) {
   // Fault control equator_parity (tests only): the mirror wall keeps the sign
   // of v_theta.
@@ -1373,31 +1520,35 @@ Status Piece::GhostCellsAngular(double t, bool quiet_data) {
     for (int i = -G; i < nr + G; ++i) {
       // Position in the loop over the whole mesh and its ghost rows.
       const std::int64_t at = 2 * (static_cast<std::int64_t>(k - 1) * (win.mesh().nr() + 2 * G) + (i + win.i0() + G));
-      switch (opt.lower) {
-        case MeridianBoundary::axis: CopyCell(i, -k, i, k - 1, true, true); break;
-        case MeridianBoundary::reflect: CopyCell(i, -k, i, k - 1, wall_flip_v, true); break;
-        case MeridianBoundary::copy: CopyCell(i, -k, i, 0, false, false); break;
-        case MeridianBoundary::periodic: CopyCell(i, -k, i, nt - k, false, false); break;
-        case MeridianBoundary::exterior: {
-          const Status st = GhostCellFromProblem(t, i, -k, quiet_data);
-          if (!st.ok()) return Stop(lGhostT, at, st.error());
-          break;
+      if (!seam_lower) {
+        switch (opt.lower) {
+          case MeridianBoundary::axis: CopyCell(i, -k, i, k - 1, true, true); break;
+          case MeridianBoundary::reflect: CopyCell(i, -k, i, k - 1, wall_flip_v, true); break;
+          case MeridianBoundary::copy: CopyCell(i, -k, i, 0, false, false); break;
+          case MeridianBoundary::periodic: CopyCell(i, -k, i, nt - k, false, false); break;
+          case MeridianBoundary::exterior: {
+            const Status st = GhostCellFromProblem(t, i, -k, quiet_data);
+            if (!st.ok()) return Stop(lGhostT, at, st.error());
+            break;
+          }
+          case MeridianBoundary::inflow:
+          case MeridianBoundary::outflow: break;  // refused by Setup
         }
-        case MeridianBoundary::inflow:
-        case MeridianBoundary::outflow: break;  // refused by Setup
       }
-      switch (opt.upper) {
-        case MeridianBoundary::axis: CopyCell(i, nt + k - 1, i, nt - k, true, true); break;
-        case MeridianBoundary::reflect: CopyCell(i, nt + k - 1, i, nt - k, wall_flip_v, true); break;
-        case MeridianBoundary::copy: CopyCell(i, nt + k - 1, i, nt - 1, false, false); break;
-        case MeridianBoundary::periodic: CopyCell(i, nt + k - 1, i, k - 1, false, false); break;
-        case MeridianBoundary::exterior: {
-          const Status st = GhostCellFromProblem(t, i, nt + k - 1, quiet_data);
-          if (!st.ok()) return Stop(lGhostT, at + 1, st.error());
-          break;
+      if (!seam_upper) {
+        switch (opt.upper) {
+          case MeridianBoundary::axis: CopyCell(i, nt + k - 1, i, nt - k, true, true); break;
+          case MeridianBoundary::reflect: CopyCell(i, nt + k - 1, i, nt - k, wall_flip_v, true); break;
+          case MeridianBoundary::copy: CopyCell(i, nt + k - 1, i, nt - 1, false, false); break;
+          case MeridianBoundary::periodic: CopyCell(i, nt + k - 1, i, k - 1, false, false); break;
+          case MeridianBoundary::exterior: {
+            const Status st = GhostCellFromProblem(t, i, nt + k - 1, quiet_data);
+            if (!st.ok()) return Stop(lGhostT, at + 1, st.error());
+            break;
+          }
+          case MeridianBoundary::inflow:
+          case MeridianBoundary::outflow: break;  // refused by Setup
         }
-        case MeridianBoundary::inflow:
-        case MeridianBoundary::outflow: break;  // refused by Setup
       }
     }
   return Status::Ok();
@@ -1405,7 +1556,8 @@ Status Piece::GhostCellsAngular(double t, bool quiet_data) {
 
 // Limited slopes in r and theta for the piece's cells and one ghost layer.  At
 // a seam the ghost layer holds the neighbour's first cells, and their slopes
-// are the neighbour's own: the same operations on the same numbers.
+// are the neighbour's own: the same operations on the same numbers.  (The four
+// corner cells of the layer have no use: no face of the piece touches them.)
 // A cell whose reconstructed density or pressure is not positive at one of
 // its four face points keeps its mean (slopes dropped, counted): §7,
 // "reduce the slope toward its valid cell average and record the reduction".
@@ -1484,24 +1636,32 @@ void Piece::Slopes(Rates* k) {
 // Nothing is kept between calls: the marks of a stage belong to that stage.
 //
 // Beyond an outer seam the first row of the neighbour's cells is marked as
-// well (`shock_ghost`), because the piece solves the faces on that seam.  The
-// stencil of that row reaches the second row received.
+// well (`shock_row`), and beyond an upper seam the first column
+// (`shock_column`), because the piece solves the faces on those seams.  The
+// stencil there reaches the second row or column received, and at the end of
+// the row or column a ghost cell in the corner.  The cell beyond both seams is
+// not marked: no face of the piece touches it.
 void Piece::MarkShockCells(Rates* k) {
   std::fill(shock_cell.begin(), shock_cell.end(), static_cast<std::uint8_t>(0));
-  std::fill(shock_ghost.begin(), shock_ghost.end(), static_cast<std::uint8_t>(0));
+  std::fill(shock_row.begin(), shock_row.end(), static_cast<std::uint8_t>(0));
+  std::fill(shock_column.begin(), shock_column.end(), static_cast<std::uint8_t>(0));
   const int rows = seam_outer ? nr + 1 : nr;
-  const auto mark = [&](int i, int j) { (i < nr ? shock_cell[win.cell(i, j)] : shock_ghost[static_cast<std::size_t>(j)]) = 1; };
+  // The cells of the row i that get a mark.
+  const auto width_of = [&](int i) { return seam_upper && i < nr ? nt + 1 : nt; };
+  const auto mark = [&](int i, int j) {
+    (i == nr ? shock_row[static_cast<std::size_t>(j)] : j == nt ? shock_column[static_cast<std::size_t>(i)] : shock_cell[win.cell(i, j)]) = 1;
+  };
   if (opt.shock_switch_test_cells) {
     // Indices of the mesh, checked in MeridianSolver::Impl::Setup.
     const std::size_t width = static_cast<std::size_t>(win.mesh().ntheta());
     for (std::size_t c : *opt.shock_switch_test_cells) {
       const int i = static_cast<int>(c / width) - win.i0(), j = static_cast<int>(c % width) - win.j0();
-      if (i >= 0 && i < rows && j >= 0 && j < nt) mark(i, j);
+      if (i >= 0 && i < rows && j >= 0 && j < width_of(i)) mark(i, j);
     }
   } else {
     const double threshold = opt.shock_switch_threshold;
     for (int i = 0; i < rows; ++i)
-      for (int j = 0; j < nt; ++j) {
+      for (int j = 0, width_i = width_of(i); j < width_i; ++j) {
         const double* w = &W[pc(i, j)];
         const double* wrm = &W[pc(i - 1, j)];  // radial neighbours (ghost cells beyond the boundary)
         const double* wrp = &W[pc(i + 1, j)];
@@ -1618,18 +1778,21 @@ void Piece::PhaseSlopesAndMarks(Rates* k, bool quiet_pass) {
     MarkShockCells(k);
   else if (switch_on) {
     std::fill(shock_cell.begin(), shock_cell.end(), static_cast<std::uint8_t>(0));
-    std::fill(shock_ghost.begin(), shock_ghost.end(), static_cast<std::uint8_t>(0));
+    std::fill(shock_row.begin(), shock_row.end(), static_cast<std::uint8_t>(0));
+    std::fill(shock_column.begin(), shock_column.end(), static_cast<std::uint8_t>(0));
   }
 }
 
-  // Whether the cell (i, j) is marked.  A cell beyond an outer seam is a cell
-  // of the next piece (the piece never asks beyond an inner seam: it solves no
-  // face there).  A cell beyond a periodic boundary is the image of a cell of
+  // Whether the cell (i, j) is marked.  A cell beyond an outer or an upper seam
+  // is a cell of the piece there (the piece never asks beyond an inner or a
+  // lower seam, where it solves no face, nor for a cell beyond two seams).  A
+  // cell beyond a periodic boundary is the image of a cell of
   // the mesh; a cell beyond any other boundary is a ghost cell and is never
   // marked, so that a face of an `exterior` or `copy` boundary follows its one
   // interior cell.
 bool Piece::Marked(int i, int j) const {
-  if (i == nr && seam_outer) return shock_ghost[static_cast<std::size_t>(j)] != 0;
+  if (i == nr && seam_outer) return shock_row[static_cast<std::size_t>(j)] != 0;
+  if (j == nt && seam_upper) return shock_column[static_cast<std::size_t>(i)] != 0;
   if (i < 0 || i >= nr) {
     if (opt.inner != MeridianBoundary::periodic) return false;
     i = i < 0 ? i + nr : i - nr;
@@ -1648,8 +1811,8 @@ bool Piece::Marked(int i, int j) const {
 // speeds, the donor fractions of the tags, the flags, and the edge data
 // uR_*/uT_* of the faces that the piece owns; in the quiet pass also the
 // two-wave fluxes of kq, and otherwise the effective fluxes (EffectiveFluxes).
-// The radial faces on an inner seam belong to the piece below and are
-// skipped.
+// The radial faces on an inner seam and the conical faces on a lower seam
+// belong to the pieces there and are skipped.
 Status Piece::PhaseFaces(const MeridianSolution& U, double t, Rates* k, bool quiet_pass) {
   const double mu0 = opt.face.mu0, gamma = opt.face.gamma;
   const MeridianFault fault = opt.fault;
@@ -1868,7 +2031,7 @@ Status Piece::PhaseFaces(const MeridianSolution& U, double t, Rates* k, bool qui
 
   // ---- conical faces: frame (n, t1, t2) = (theta, phi, r) ----------------------
   for (int i = 0; i < nr; ++i)
-    for (int j = 0; j <= nt; ++j) {
+    for (int j = cf0; j <= nt; ++j) {
       const std::size_t f = win.conical_face(i, j);
       const std::int64_t f_mesh = at_conical_face(i, j);
       const std::size_t u = cu(i, j);
@@ -2076,7 +2239,7 @@ void Piece::EffectiveFluxes(Rates* k) {
       }
     }
   for (int i = 0; i < nr; ++i)
-    for (int j = 0; j <= nt; ++j) {
+    for (int j = cf0; j <= nt; ++j) {
       const std::size_t f = win.conical_face(i, j);
       double fluid_e;
       if (!has_quiet) {
@@ -2108,17 +2271,20 @@ void Piece::EffectiveFluxes(Rates* k) {
 
 // ---- phase D: ghost face data on the physical sides, and one voltage per edge --------
 // Reads the edge data uR_*/uT_* of the faces (PhaseFaces), and those of the
-// conical faces beyond a seam, which were received.  Writes the same data for
-// the faces beyond the physical boundaries, then for every edge that the
-// piece owns the raw voltage, its two-wave mark and the applied voltage; in
-// the quiet pass the two voltages of kq.  The edges on an inner seam belong
-// to the piece below.
+// conical faces beyond a radial seam and of the radial faces beyond an angular
+// seam, which were received.  Writes the same data for the faces beyond the
+// physical boundaries, then for every edge that the piece owns the raw
+// voltage, its two-wave mark and the applied voltage; in the quiet pass the
+// two voltages of kq.  The edges on an inner and on a lower seam belong to the
+// pieces there.  An edge reads faces of its own two rows and columns and of
+// one more on each side, never one that lies beyond two seams.
 Status Piece::PhaseEdges(double t, Rates* k, bool quiet_pass) {
   const MeridianFault fault = opt.fault;
   const auto from_problem = [](MeridianBoundary b) { return b == MeridianBoundary::exterior || b == MeridianBoundary::inflow; };
 
   // ---- ghost face data for the edge reconstruction -----------------------------
-  // Radial faces beyond the two angular boundaries.
+  // Radial faces beyond the two angular boundaries (beyond a seam they were
+  // received).
   const bool wall_odd_v = fault != MeridianFault::equator_parity;
   for (int i = rf0; i <= nr; ++i)
     for (int kk = 1; kk <= G; ++kk) {
@@ -2154,14 +2320,14 @@ Status Piece::PhaseEdges(double t, Rates* k, bool quiet_pass) {
       const auto mirror = [](MeridianBoundary b) { return b == MeridianBoundary::axis || b == MeridianBoundary::reflect; };
       const int lo_src = mirror(opt.lower) ? kk - 1 : opt.lower == MeridianBoundary::periodic ? nt - kk : 0;
       const int hi_src = mirror(opt.upper) ? nt - kk : opt.upper == MeridianBoundary::periodic ? kk - 1 : nt - 1;
-      Status s1 = fill(-kk, lo_src, opt.lower);
+      Status s1 = seam_lower ? Status::Ok() : fill(-kk, lo_src, opt.lower);
       if (!s1.ok()) return Stop(lGhostFacesR, at, s1.error());
-      s1 = fill(nt + kk - 1, hi_src, opt.upper);
+      s1 = seam_upper ? Status::Ok() : fill(nt + kk - 1, hi_src, opt.upper);
       if (!s1.ok()) return Stop(lGhostFacesR, at + 1, s1.error());
     }
   // Conical faces beyond the two radial boundaries (beyond a seam they were
   // received).
-  for (int j = 0; j <= nt; ++j)
+  for (int j = cf0; j <= nt; ++j)
     for (int kk = 1; kk <= G; ++kk) {
       const std::int64_t at = 2 * (static_cast<std::int64_t>(j + win.j0()) * G + (kk - 1));
       const auto fill = [&](int ig, int is, MeridianBoundary kind) -> Status {
@@ -2220,7 +2386,7 @@ Status Piece::PhaseEdges(double t, Rates* k, bool quiet_pass) {
   const bool second = opt.order == 2;
   std::vector<double>& raw_emf = has_quiet ? k->raw_emf : k->emf;
   for (int i = rf0; i <= nr; ++i)
-    for (int j = 0; j <= nt; ++j) {
+    for (int j = cf0; j <= nt; ++j) {
       const std::size_t e = win.edge(i, j);
       if (axis_face(j) || wall_face(j) || columns) {
         // Exactly zero on the axis, on a mirror wall (v_theta and B_theta
@@ -2233,7 +2399,7 @@ Status Piece::PhaseEdges(double t, Rates* k, bool quiet_pass) {
       }
       const bool prescribed = (i == 0 && from_problem(opt.inner)) || (i == nr && !seam_outer && from_problem(opt.outer)) ||
                               (j == 0 && opt.lower == MeridianBoundary::exterior) ||
-                              (j == nt && opt.upper == MeridianBoundary::exterior);
+                              (j == nt && !seam_upper && opt.upper == MeridianBoundary::exterior);
       if (prescribed) {
         const auto v = quiet_pass ? problem->QuietBoundaryVoltageV(Corner(t, i, j)) : problem->BoundaryVoltageV(Corner(t, i, j));
         if (!v.ok()) return Stop(lEdges, at_edge(i, j), v.error());
@@ -2312,17 +2478,21 @@ Status Piece::PhaseEdges(double t, Rates* k, bool quiet_pass) {
   // Applied edge voltage: raw minus the quiet voltage of the same stencil.
   // Formed by the owner of the edge, before the voltages are sent.
   if (has_quiet && !quiet_pass)
-    for (std::size_t e = win.edge(rf0, 0); e < k->emf.size(); ++e) k->emf[e] = k->raw_emf[e] - (edge_hll[e] ? kq.emf_h[e] : kq.emf[e]);
+    for (int i = rf0; i <= nr; ++i)
+      for (int j = cf0; j <= nt; ++j) {
+        const std::size_t e = win.edge(i, j);
+        k->emf[e] = k->raw_emf[e] - (edge_hll[e] ? kq.emf_h[e] : kq.emf[e]);
+      }
   return Status::Ok();
 }
 
 // ---- phase E: curl, cell rates, sources, step bound, ledger rates --------------------
-// Reads the results of PhaseFaces and PhaseEdges, those of an inner seam as
-// received from their owner, and the stored operator of the quiet state.  In
-// the quiet pass it stores that operator and returns.  Otherwise it writes the
-// rates of *k: the applied rates of the cells and of all faces that the piece
-// stores, the copies on its seams included; the bound of the time step over
-// its cells; and its share of the sums of the ledgers.
+// Reads the results of PhaseFaces and PhaseEdges, those of an inner or a lower
+// seam as received from their owner, and the stored operator of the quiet
+// state.  In the quiet pass it stores that operator and returns.  Otherwise it
+// writes the rates of *k: the applied rates of the cells and of all faces that
+// the piece stores, the copies on its seams included; the bound of the time
+// step over its cells; and its share of the sums of the ledgers.
 Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
   const double mu0 = opt.face.mu0;
   const MeridianFault fault = opt.fault;
@@ -2388,7 +2558,8 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
   // The fault controls below name the middle of the mesh.  In the piece's
   // indices that is the radial face `i_mid`, the column `j_mid`.
   const int i_mid = win.mesh().nr() / 2 - win.i0(), j_mid = win.mesh().ntheta() / 2 - win.j0();
-  if (fault == MeridianFault::boundary_face_omitted && !seam_inner) {
+  const bool holds_mid = j_mid >= 0 && j_mid < nt;  // the column is one of the piece's
+  if (fault == MeridianFault::boundary_face_omitted && !seam_inner && holds_mid) {
     // Fault control (tests only): one face of the inner boundary is left out
     // of the update and of both ledgers.  Only a check that rebuilds the
     // boundary transfers from upstream data can see it.
@@ -2402,7 +2573,7 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
     for (int j = 0; j < nt; ++j) k->dfr[win.radial_face(i, j)] = -(k->emf[win.edge(i, j + 1)] - k->emf[win.edge(i, j)]);
   for (int i = 0; i < nr; ++i)
     for (int j = 0; j <= nt; ++j) k->dft[win.conical_face(i, j)] = k->emf[win.edge(i + 1, j)] - k->emf[win.edge(i, j)];
-  if (fault == MeridianFault::doubled_edge && i_mid >= 0 && i_mid <= nr)  // every piece that stores the face
+  if (fault == MeridianFault::doubled_edge && i_mid >= 0 && i_mid <= nr && holds_mid)  // every piece that stores the face
     k->dfr[win.radial_face(i_mid, j_mid)] -= k->emf[win.edge(i_mid, j_mid + 1)];
 
   // ---- cell rates: flux differences and sources -----------------------------------
@@ -2411,7 +2582,10 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
   CompensatedSum raw_src_r, raw_src_t, raw_src_e;  // sources of the live state alone (raw ledger)
   std::array<CompensatedSum, kQuantities> corr;    // sum over cells of (applied rate - raw rate)
   std::array<CompensatedSum, kQuantities> sec_src; // applied sources inside the fixed sector
-  const int sector = opt.sector_cells;
+  // The end of the fixed sector among the piece's columns: the sector is the
+  // columns j < sector.  Below 1 the piece has none of it; above nt it has all
+  // of the piece and ends further on.
+  const int sector = opt.sector_cells - win.j0();
   for (int i = 0; i < nr; ++i)
     for (int j = 0; j < nt; ++j) {
       const std::size_t c = win.cell(i, j);
@@ -2510,12 +2684,12 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
           k->applied[sOuter][qFphi][j] = -lr_p * FbRe[rp];
           for (int q = 0; q < ntag; ++q) k->applied[sOuter][qFirstTag + q][j] = -IRtag[q][rp];
         }
-        if (j == 0) {
+        if (j == 0 && !seam_lower) {
           for (int q = 0; q < 5; ++q) k->applied[sLower][q][i] = ITe[q][tm];
           k->applied[sLower][qFphi][i] = lt * FbTe[tm];
           for (int q = 0; q < ntag; ++q) k->applied[sLower][qFirstTag + q][i] = ITtag[q][tm];
         }
-        if (j == nt - 1) {
+        if (j == nt - 1 && !seam_upper) {
           for (int q = 0; q < 5; ++q) k->applied[sUpper][q][i] = -ITe[q][tp];
           k->applied[sUpper][qFphi][i] = -lt * FbTe[tp];
           for (int q = 0; q < ntag; ++q) k->applied[sUpper][qFirstTag + q][i] = -ITtag[q][tp];
@@ -2544,7 +2718,7 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
     k->correction[q] = corr[q].Value();
     k->correction_abs[q] = corr[q].AbsoluteScale();
   }
-  if (fault == MeridianFault::reversed_face && i_mid >= 1 && i_mid <= nr) {  // the piece of that cell
+  if (fault == MeridianFault::reversed_face && i_mid >= 1 && i_mid <= nr && holds_mid) {  // the piece of that cell
     // The low-index cell of one interior radial face adds the flux it should subtract.
     const std::size_t f = win.radial_face(i_mid, j_mid), c = win.cell(i_mid - 1, j_mid);
     k->dmass[c] += 2.0 * IRe[qMass][f];
@@ -2555,7 +2729,7 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
   }
 
   // ---- ledger rates: inflow through the non-axis boundaries -----------------------
-  // A radial side that is a seam is no boundary: nothing is booked there.
+  // A side that is a seam is no boundary: nothing is booked there.
   // b: effective (applied) fluxes; braw: fluxes of the live state alone, the
   // energy with its potential part.  A tag has only the effective form.
   std::array<CompensatedSum, kQuantities> b, braw, bsec;
@@ -2586,19 +2760,21 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
   }
   for (int i = 0; i < nr; ++i) {
     const std::size_t f0 = win.conical_face(i, 0), f1 = win.conical_face(i, nt);
+    const bool low = !seam_lower, up = !seam_upper;
     for (int q = 0; q < 5; ++q) {
-      book(sLower, q, ITe[q][f0], q == qE ? raw_energy_t(f0, i) : IT[q][f0], sector > 0);
-      book(sUpper, q, -ITe[q][f1], q == qE ? -raw_energy_t(f1, i) : -IT[q][f1], false);
+      if (low) book(sLower, q, ITe[q][f0], q == qE ? raw_energy_t(f0, i) : IT[q][f0], sector > 0);
+      if (up) book(sUpper, q, -ITe[q][f1], q == qE ? -raw_energy_t(f1, i) : -IT[q][f1], false);
     }
     for (int q = 0; q < ntag; ++q) {
-      book(sLower, qFirstTag + q, ITtag[q][f0], ITtag[q][f0], sector > 0);
-      book(sUpper, qFirstTag + q, -ITtag[q][f1], -ITtag[q][f1], false);
+      if (low) book(sLower, qFirstTag + q, ITtag[q][f0], ITtag[q][f0], sector > 0);
+      if (up) book(sUpper, qFirstTag + q, -ITtag[q][f1], -ITtag[q][f1], false);
     }
-    book(sLower, qFphi, win.meridian_length_theta_m(i) * FbTe[f0], win.meridian_length_theta_m(i) * FbT[f0], sector > 0);
-    book(sUpper, qFphi, -win.meridian_length_theta_m(i) * FbTe[f1], -win.meridian_length_theta_m(i) * FbT[f1], false);
-    if (sector > 0) {
+    if (low) book(sLower, qFphi, win.meridian_length_theta_m(i) * FbTe[f0], win.meridian_length_theta_m(i) * FbT[f0], sector > 0);
+    if (up) book(sUpper, qFphi, -win.meridian_length_theta_m(i) * FbTe[f1], -win.meridian_length_theta_m(i) * FbT[f1], false);
+    if (sector > 0 && sector <= nt) {
       // The conical face that closes the fixed sector (an interior face
-      // unless the sector is the whole domain): outflow toward +theta.
+      // unless the sector is the whole domain): outflow toward +theta.  The
+      // piece that owns the face books it, and no other.
       const std::size_t fs = win.conical_face(i, sector);
       for (int q = 0; q < 5; ++q) bsec[q].Add(-ITe[q][fs]);
       for (int q = 0; q < ntag; ++q) bsec[qFirstTag + q].Add(-ITtag[q][fs]);
@@ -2673,7 +2849,7 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
 // two numbers.
 Status Piece::CornerFlux(bool quiet_data, double start_s) {
   for (int i = rf0; i <= nr; ++i)
-    for (int j = 0; j <= nt; ++j) {
+    for (int j = cf0; j <= nt; ++j) {
       const auto v = quiet_data ? problem->QuietPsiWb(Corner(start_s, i, j)) : problem->PsiWb(Corner(start_s, i, j));
       if (!v.ok()) return Stop(lCorners, at_edge(i, j), v.error());
       if (!std::isfinite(v.value()))
@@ -3015,8 +3191,10 @@ const MeridianBoundaryAudit::Entries& MeridianSolver::Impl::AppliedEntries(const
       std::vector<double>& whole = (*room)[side][q];
       whole.assign(static_cast<std::size_t>(radial ? mesh.ntheta() : mesh.nr()), 0.0);
       for (const auto& p : pieces) {
-        // The two radial boundaries belong to the first and to the last piece.
-        if ((side == sInner && p->seam_inner) || (side == sOuter && p->seam_outer)) continue;
+        // A side of the mesh belongs to the pieces that touch it.
+        if ((side == sInner && p->seam_inner) || (side == sOuter && p->seam_outer) || (side == sLower && p->seam_lower) ||
+            (side == sUpper && p->seam_upper))
+          continue;
         const std::vector<double>& mine = ((*p).*k).applied[side][q];
         std::copy(mine.begin(), mine.end(), whole.begin() + (radial ? p->win.j0() : p->win.i0()));
       }

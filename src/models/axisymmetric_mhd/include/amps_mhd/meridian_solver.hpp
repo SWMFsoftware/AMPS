@@ -715,15 +715,16 @@ class MeridianSolver {
   // varies along the axis.
   //
   // `layout` cuts the mesh into pieces (amps_mhd/meridian_layout.hpp;
-  // EXPERIMENTAL, PARALLELIZATION_PROPOSAL_v1.md step MP2a; DECISIONS.md item
-  // 71).  Without it the solver has one piece, which is the solver that every
-  // formal run uses.  All pieces live in this process and are advanced one
-  // after the other: a cut mesh is not faster.  The state, the counters, the
-  // errors and all arrays that the calls below return have the bits of the
-  // solver in one piece; the accumulated boundary, source and correction
-  // terms of the ledgers may differ in their last digits.  Refused: a layout
-  // made for another mesh size (Code::invalid_input), a cut in angle and a cut
-  // across periodic radial boundaries (Code::unsupported).
+  // EXPERIMENTAL, PARALLELIZATION_PROPOSAL_v1.md steps MP2a and MP2b;
+  // DECISIONS.md items 71 and 75), in radius, in angle or in both.  Without it
+  // the solver has one piece, which is the solver that every formal run uses.
+  // All pieces live in this process and are advanced one after the other: a
+  // cut mesh is not faster.  The state, the counters, the errors and all
+  // arrays that the calls below return have the bits of the solver in one
+  // piece; the accumulated boundary, source and correction terms of the
+  // ledgers may differ in their last digits.  Refused: a layout made for
+  // another mesh size (Code::invalid_input), and a cut of a direction whose
+  // boundaries are periodic (Code::unsupported).
   static Result<MeridianSolver> Create(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
                                        MeridianOptions options, double start_s, const MeridianLayout& layout = MeridianLayout());
   ~MeridianSolver();

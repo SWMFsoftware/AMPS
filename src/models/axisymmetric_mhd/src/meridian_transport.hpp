@@ -5,7 +5,7 @@
 // What it is
 // ----------
 // The two-dimensional solver works on pieces of its mesh
-// (PARALLELIZATION_PROPOSAL_v1.md, Section 4; DECISIONS.md items 67 and 71).
+// (PARALLELIZATION_PROPOSAL_v1.md, Section 4; DECISIONS.md items 67, 71, 75).
 // A piece computes on its own cells, faces and edges.  Whatever one piece
 // needs from another passes through a MeridianPieceTransport, and the
 // solver's driver calls it at fixed points:
@@ -40,6 +40,14 @@
 // * Exchange copies values; it computes nothing.  After it returns, every
 //   piece holds on each of its seams the values that the piece beyond the
 //   seam computed, bit for bit.
+// * Every exchange has two passes: all radial seams, then all angular seams.
+//   What the first pass brought to a piece is in its place before the second
+//   pass reads what that piece sends.  The edge at which four pieces meet
+//   needs this: its owner is the piece inside and below it, no seam joins that
+//   piece to the one outside and above, and the value gets there in two steps,
+//   outward and then upward.  The voltages and the flux function of the start
+//   have such an edge; in the other exchanges the passes do not depend on each
+//   other.
 // * Every piece takes part in every exchange of an evaluation, also after it
 //   has failed, so that no piece waits for data that never come.  What a
 //   failed piece sends is meaningless; the agreement that follows discards
@@ -65,15 +73,22 @@ namespace AMPS::MHD {
 
 // The data that an exchange carries (Section 4.4 of the proposal).
 // "Outward" means from the owner of the seam's faces and edges, the piece
-// with the lower index, to the piece beyond.
+// with the lower index, to the piece beyond: toward larger radius across a
+// radial seam, toward larger angle across an angular one.
 enum class MeridianExchange {
   flux_function,   // creation, outward: the flux function at the corners on the seam
   reference_flux,  // creation, outward: the reference mass flux of the seam's faces
-  cells_radial,    // X1, first pass, both ways: the primitives of two rows of cells
-  cells_angular,   // X1, second pass: two columns to each angular neighbour, the ghost
-                   //   rows included (nothing to carry until a mesh is cut in angle)
+  cells_radial,    // X1 across radial seams, both ways: the primitives of two rows of
+                   //   cells; nothing across angular seams
+  cells_angular,   // X1 across angular seams, both ways: the primitives of two
+                   //   columns of cells, in the ghost rows as well; nothing
+                   //   across radial seams.  It follows cells_radial and the
+                   //   ghost cells of the radial boundaries, so that the corners
+                   //   take part
   quiet_faces,     // X2 of the quiet pass; outward: the fluxes of the seam's faces;
                    //   both ways: the edge data of two rows of conical faces
+                   //   across a radial seam, of two columns of radial faces
+                   //   across an angular one
   faces,           // X2, the same, with the effective fluxes and the bounding speeds
   voltages         // X3, outward: the voltages of the edges on the seam
 };
@@ -81,9 +96,9 @@ constexpr MeridianExchange kMeridianExchanges[] = {
     MeridianExchange::flux_function, MeridianExchange::reference_flux, MeridianExchange::cells_radial, MeridianExchange::cells_angular,
     MeridianExchange::quiet_faces,   MeridianExchange::faces,          MeridianExchange::voltages};
 
-// The sides of a piece that can be a seam.  (The two angular sides come with
-// step MP2b.)
-enum class MeridianSeam { inner, outer };
+// The sides of a piece that can be a seam: toward smaller and larger radius,
+// toward smaller and larger angle.
+enum class MeridianSeam { inner, outer, lower, upper };
 
 // Consecutive bytes in one array of a piece.
 struct MeridianSeamRun {
@@ -144,9 +159,12 @@ class MeridianLocalTransport final : public MeridianPieceTransport {
     seams_.clear();
     if (static_cast<int>(pieces.size()) != layout.pieces())
       return MakeError(Code::invalid_input, op, "the number of pieces is not the one of the layout");
+    const auto at = [&](int a, int b) { return pieces[static_cast<std::size_t>(layout.piece(a, b))]; };
+    // In the order of the two passes: the radial seams, then the angular ones.
     for (int a = 0; a + 1 < layout.pr(); ++a)
-      for (int b = 0; b < layout.ptheta(); ++b)
-        seams_.push_back({pieces[static_cast<std::size_t>(layout.piece(a, b))], pieces[static_cast<std::size_t>(layout.piece(a + 1, b))]});
+      for (int b = 0; b < layout.ptheta(); ++b) seams_.push_back({at(a, b), at(a + 1, b), MeridianSeam::outer, MeridianSeam::inner});
+    for (int a = 0; a < layout.pr(); ++a)
+      for (int b = 0; b + 1 < layout.ptheta(); ++b) seams_.push_back({at(a, b), at(a, b + 1), MeridianSeam::upper, MeridianSeam::lower});
     for (MeridianExchange what : kMeridianExchanges)
       for (const Seam& s : seams_)
         for (bool outward : {true, false}) {
@@ -159,6 +177,8 @@ class MeridianLocalTransport final : public MeridianPieceTransport {
   }
 
   void Exchange(MeridianExchange what) override {
+    // A copy is complete when it returns, so the order of the list is the
+    // order of the passes.
     for (const Seam& s : seams_)
       for (bool outward : {true, false}) {
         List(what, s, outward);
@@ -170,10 +190,13 @@ class MeridianLocalTransport final : public MeridianPieceTransport {
   double AgreeMinimum(double mine) override { return mine; }
 
  private:
-  // A radial seam: the piece with the lower indices and the one beyond it.
+  // A seam: the piece with the lower indices and the one beyond it, and the
+  // side of each that lies on the seam.
   struct Seam {
     MeridianSeamPiece* low;
     MeridianSeamPiece* high;
+    MeridianSeam low_side;
+    MeridianSeam high_side;
   };
   // The runs of one direction: out of the lower piece into the higher one
   // (outward), or back.
@@ -182,8 +205,8 @@ class MeridianLocalTransport final : public MeridianPieceTransport {
     to_.clear();
     MeridianSeamPiece* source = outward ? s.low : s.high;
     MeridianSeamPiece* target = outward ? s.high : s.low;
-    source->SeamRuns(what, outward ? MeridianSeam::outer : MeridianSeam::inner, true, &from_);
-    target->SeamRuns(what, outward ? MeridianSeam::inner : MeridianSeam::outer, false, &to_);
+    source->SeamRuns(what, outward ? s.low_side : s.high_side, true, &from_);
+    target->SeamRuns(what, outward ? s.high_side : s.low_side, false, &to_);
   }
 
   std::vector<Seam> seams_;
