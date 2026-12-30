@@ -5,32 +5,35 @@
 // What it is
 // ----------
 // The two-dimensional solver works on pieces of its mesh
-// (PARALLELIZATION_PROPOSAL_v1.md, Section 4; DECISIONS.md item 67).  A piece
-// computes on its own cells, faces and edges.  Whatever one piece needs from
-// another passes through a MeridianPieceTransport, and the solver's driver calls
-// it at fixed points of one evaluation of the spatial operator:
+// (PARALLELIZATION_PROPOSAL_v1.md, Section 4; DECISIONS.md items 67 and 71).
+// A piece computes on its own cells, faces and edges.  Whatever one piece
+// needs from another passes through a MeridianPieceTransport, and the
+// solver's driver calls it at fixed points:
 //
+//   at creation, once for the initial and once for the quiet state
+//     flux function at the corners   -> Exchange(flux_function)
+//     reference mass flux            -> Exchange(reference_flux)
+//   in every evaluation of the spatial operator
 //     phase A (recovery)             -> Agree                 "agreement 1"
 //     ghost cells, radial pass       -> Exchange(cells_radial)
 //     ghost cells, angular pass      -> Exchange(cells_angular)
 //     phase B (slopes, marks)
-//     phase C (faces)                -> Exchange(faces)
+//     phase C (faces)                -> Exchange(faces), or quiet_faces
 //     phase D (edge voltages)        -> Exchange(voltages)
 //     phase E (rates, step bound)    -> Agree, AgreeMinimum   "agreement 2"
 //
 // The solver includes no MPI header and knows nothing of processes: it sees
-// this interface.  A transport for pieces that live in one process, and one
-// for pieces on the processes of an MPI communicator, are steps MP2 and MP3
-// of the proposal.
+// this interface.
 //
-// State of the interface
-// ----------------------
-// Step MP1 fixes the points of call and what each call means.  The only
-// transport is the one of a mesh in one piece (MakeOnePieceTransport): it
-// has no seam, so an exchange moves nothing and an agreement returns what it
-// was given.  How a transport reaches the arrays of its pieces is defined
-// with the first transport that has a seam (step MP2); nothing of that is
-// declared here before it can be exercised.
+// Who knows what
+// --------------
+// A piece knows the meaning of its arrays.  For every exchange it lists the
+// RUNS of bytes that hold what it sends across a side, and the runs that take
+// what it receives there (MeridianSeamPiece).  The two lists of a seam have
+// the same lengths in the same order.  A transport copies the bytes of one
+// list into the other.  It knows which piece lies beyond which side, and
+// nothing about cells, faces or physics.  A transport for pieces in several
+// processes (step MP3 of the proposal) packs the same lists into messages.
 //
 // Rules a transport must keep (Section 3 of the proposal)
 // ---------------------------------------------------------
@@ -38,57 +41,157 @@
 //   piece holds on each of its seams the values that the piece beyond the
 //   seam computed, bit for bit.
 // * Every piece takes part in every exchange of an evaluation, also after it
-//   has failed, so that no piece waits for data that never come.
-// * Agree returns the same Status on every piece: Ok when every piece gave
+//   has failed, so that no piece waits for data that never come.  What a
+//   failed piece sends is meaningless; the agreement that follows discards
+//   the evaluation on every piece.
+// * Agree returns the same Status on every process: Ok when every piece gave
 //   Ok, otherwise the failure that the program with one piece reports first
 //   (same code, same index, same text).
-// * AgreeMinimum returns the same number on every piece: the smallest of the
-//   pieces' values.  A minimum is exact, so the result does not depend on the
-//   number of pieces.
+// * AgreeMinimum returns the same number on every process: the smallest of
+//   the pieces' values.  A minimum is exact, so the result does not depend on
+//   the number of pieces.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <memory>
+#include <vector>
 
+#include "amps_mhd/meridian_layout.hpp"
 #include "amps_mhd/status.hpp"
 
 namespace AMPS::MHD {
 
 // The data that an exchange carries (Section 4.4 of the proposal).
+// "Outward" means from the owner of the seam's faces and edges, the piece
+// with the lower index, to the piece beyond.
 enum class MeridianExchange {
-  cells_radial,   // X1, first pass: the primitives of two rows of cells to each radial neighbour
-  cells_angular,  // X1, second pass: two columns to each angular neighbour, the ghost rows included
-  faces,          // X2: the results of the faces on a seam, and the edge data of the faces next to it
-  voltages        // X3: the voltages of the edges on a seam
+  flux_function,   // creation, outward: the flux function at the corners on the seam
+  reference_flux,  // creation, outward: the reference mass flux of the seam's faces
+  cells_radial,    // X1, first pass, both ways: the primitives of two rows of cells
+  cells_angular,   // X1, second pass: two columns to each angular neighbour, the ghost
+                   //   rows included (nothing to carry until a mesh is cut in angle)
+  quiet_faces,     // X2 of the quiet pass; outward: the fluxes of the seam's faces;
+                   //   both ways: the edge data of two rows of conical faces
+  faces,           // X2, the same, with the effective fluxes and the bounding speeds
+  voltages         // X3, outward: the voltages of the edges on the seam
+};
+constexpr MeridianExchange kMeridianExchanges[] = {
+    MeridianExchange::flux_function, MeridianExchange::reference_flux, MeridianExchange::cells_radial, MeridianExchange::cells_angular,
+    MeridianExchange::quiet_faces,   MeridianExchange::faces,          MeridianExchange::voltages};
+
+// The sides of a piece that can be a seam.  (The two angular sides come with
+// step MP2b.)
+enum class MeridianSeam { inner, outer };
+
+// Consecutive bytes in one array of a piece.
+struct MeridianSeamRun {
+  unsigned char* data = nullptr;
+  std::size_t bytes = 0;
+};
+
+// What a piece shows to a transport.
+class MeridianSeamPiece {
+ public:
+  virtual ~MeridianSeamPiece() = default;
+  // Appends to `runs` the places of what the exchange `what` takes from this
+  // piece across `side` (outgoing), or brings to it from there (incoming).
+  // The list may be empty.  Its lengths depend on the sizes of the piece and
+  // on `what`, never on the state.
+  virtual void SeamRuns(MeridianExchange what, MeridianSeam side, bool outgoing, std::vector<MeridianSeamRun>* runs) = 0;
+};
+
+// The outcome of the loops that a piece ran since the last agreement.  A
+// failure carries its place in the program with one piece: the number of the
+// loop that failed, in the order in which that program runs its loops, and
+// the position inside the loop, counted over the whole mesh.
+struct MeridianOutcome {
+  Status status;
+  int loop = 0;
+  std::int64_t position = 0;
+  // Whether this failure comes before `o` in the program with one piece.
+  bool Before(const MeridianOutcome& o) const { return loop != o.loop ? loop < o.loop : position < o.position; }
 };
 
 class MeridianPieceTransport {
  public:
   virtual ~MeridianPieceTransport() = default;
 
-  // Number of pieces of the mesh.
-  virtual int pieces() const = 0;
+  // Introduces the pieces of this process, in the order of their numbers in
+  // `layout`, after their arrays have been sized.  Refuses pieces whose lists
+  // of runs do not fit each other across a seam (an error of the program).
+  virtual Status Attach(const MeridianLayout& layout, const std::vector<MeridianSeamPiece*>& pieces) = 0;
 
   // Brings `what` across every seam (see the rules above).
   virtual void Exchange(MeridianExchange what) = 0;
 
-  // The outcome of a phase for the whole mesh, from this piece's outcome.
-  virtual Status Agree(const Status& mine) = 0;
+  // The outcome for the whole mesh, from the earliest failure of this process
+  // (or its success).
+  virtual Status Agree(const MeridianOutcome& mine) = 0;
 
-  // The smallest value over the pieces, from this piece's value.
+  // The smallest value over the processes, from this process's value.
   virtual double AgreeMinimum(double mine) = 0;
 };
 
-// The transport of a mesh in one piece.
-class MeridianOnePieceTransport final : public MeridianPieceTransport {
+// All pieces in this process: an exchange is a copy, and what this process
+// found is what the mesh found.  A mesh in one piece is the case without a
+// seam.
+class MeridianLocalTransport final : public MeridianPieceTransport {
  public:
-  int pieces() const override { return 1; }
-  void Exchange(MeridianExchange) override {}
-  Status Agree(const Status& mine) override { return mine; }
+  Status Attach(const MeridianLayout& layout, const std::vector<MeridianSeamPiece*>& pieces) override {
+    const char* op = "MeridianLocalTransport::Attach";
+    seams_.clear();
+    if (static_cast<int>(pieces.size()) != layout.pieces())
+      return MakeError(Code::invalid_input, op, "the number of pieces is not the one of the layout");
+    for (int a = 0; a + 1 < layout.pr(); ++a)
+      for (int b = 0; b < layout.ptheta(); ++b)
+        seams_.push_back({pieces[static_cast<std::size_t>(layout.piece(a, b))], pieces[static_cast<std::size_t>(layout.piece(a + 1, b))]});
+    for (MeridianExchange what : kMeridianExchanges)
+      for (const Seam& s : seams_)
+        for (bool outward : {true, false}) {
+          List(what, s, outward);
+          bool fit = from_.size() == to_.size();
+          for (std::size_t n = 0; fit && n < from_.size(); ++n) fit = from_[n].bytes == to_[n].bytes;
+          if (!fit) return MakeError(Code::invalid_input, op, "the two sides of a seam do not describe the same data");
+        }
+    return Status::Ok();
+  }
+
+  void Exchange(MeridianExchange what) override {
+    for (const Seam& s : seams_)
+      for (bool outward : {true, false}) {
+        List(what, s, outward);
+        for (std::size_t n = 0; n < from_.size(); ++n) std::memcpy(to_[n].data, from_[n].data, from_[n].bytes);
+      }
+  }
+
+  Status Agree(const MeridianOutcome& mine) override { return mine.status; }
   double AgreeMinimum(double mine) override { return mine; }
+
+ private:
+  // A radial seam: the piece with the lower indices and the one beyond it.
+  struct Seam {
+    MeridianSeamPiece* low;
+    MeridianSeamPiece* high;
+  };
+  // The runs of one direction: out of the lower piece into the higher one
+  // (outward), or back.
+  void List(MeridianExchange what, const Seam& s, bool outward) {
+    from_.clear();
+    to_.clear();
+    MeridianSeamPiece* source = outward ? s.low : s.high;
+    MeridianSeamPiece* target = outward ? s.high : s.low;
+    source->SeamRuns(what, outward ? MeridianSeam::outer : MeridianSeam::inner, true, &from_);
+    target->SeamRuns(what, outward ? MeridianSeam::inner : MeridianSeam::outer, false, &to_);
+  }
+
+  std::vector<Seam> seams_;
+  std::vector<MeridianSeamRun> from_, to_;  // kept between calls for their storage
 };
 
-inline std::unique_ptr<MeridianPieceTransport> MakeOnePieceTransport() {
-  return std::unique_ptr<MeridianPieceTransport>(new MeridianOnePieceTransport());
+inline std::unique_ptr<MeridianPieceTransport> MakeLocalTransport() {
+  return std::unique_ptr<MeridianPieceTransport>(new MeridianLocalTransport());
 }
 
 }  // namespace AMPS::MHD

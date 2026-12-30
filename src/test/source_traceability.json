@@ -254,6 +254,17 @@
       "gaps": ["nonmanifold and large production surface fixtures", "axisymmetric and spherical-coordinate adaptation", "multi-level imbalance rejection beyond the bounded fixture"]
     },
     {
+      "area_id": "axisymmetric-mhd",
+      "component": "src/models/axisymmetric_mhd",
+      "path": "src/models/axisymmetric_mhd",
+      "status": "planned",
+      "suite_ids": [],
+      "case_ids": [],
+      "local_registries": ["src/models/axisymmetric_mhd/tests/test_table.txt"],
+      "reason": "Stand-alone experimental library that no AMPS application links. It keeps its own test table and runner; the nightly runs them as the family model-axisymmetric-mhd (test/srcAxisymmetricMHD).",
+      "gaps": ["no core suite is registered for the library"]
+    },
+    {
       "area_id": "charge-exchange",
       "component": "src/models/charge_exchange",
       "path": "src/models/charge_exchange",

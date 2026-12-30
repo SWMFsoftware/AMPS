@@ -1,11 +1,12 @@
 # Parallel operation of the axisymmetric MHD library: a design for MPI and a plan for OpenMP
 
-**Proposal, decided by the owner on 28 December 2026 · Draft 1.2 · 29 December 2026**
+**Proposal, decided by the owner on 28 December 2026 · Draft 1.3 · 29 December 2026**
 
-**Status: the owner accepted the fourteen recommendations of Section 11 on 28 December 2026 and ordered step MP0 (DECISIONS item 65). Step MP0, the measurement of the serial solver, is done in its first part (Section 2.8; item 66); its repetition on a quiet machine is queued. Step MP1, ordered by the owner on 28 December 2026, is done (Section 8; items 67 to 69): the source of the solver has the structure of Section 4.10 for one piece, and its results are those of the committed library. No parallel code is written, and no other step is started. This document changes no code, no gate, no row and no earlier document.**
+**Status: the owner accepted the fourteen recommendations of Section 11 on 28 December 2026 and ordered step MP0 (DECISIONS item 65). Step MP0, the measurement of the serial solver, is done in its first part (Section 2.8; item 66); its repetition on a quiet machine is queued. Step MP1, ordered by the owner on 28 December 2026, is done (Section 8; items 67 to 69): the source of the solver has the structure of Section 4.10 for one piece, and its results are those of the committed library. Step MP2a, ordered by the owner on 29 December 2026, is done (Section 8; items 71 and 72): the solver can cut its mesh into radial slabs that live in one process. Nothing runs in parallel yet, and no other step is started. This document changes no code, no gate, no row and no earlier document.**
 
 - **Draft 1.1** records the decision, puts the measurement of step MP0 in the place of the estimates (Sections 2.8 and 6), and adds Section 12 on the goal the owner stated: the solver advanced inside the SEP simulation. Draft 1.0, as the owner read it, is kept beside the measurement's evidence.
 - **Draft 1.2** records step MP1 in Sections 4.10 and 8, and nothing else. Draft 1.1 is kept beside the evidence of step MP1.
+- **Draft 1.3** records step MP2a: "as built" notes at the end of Sections 4.2, 4.4, 4.6, 4.7, 4.9, 4.10 and 4.11, one row in Section 8 and one in Section 9. The design text itself is not rewritten; where the note differs from it, the note holds. Draft 1.2 is kept beside the evidence of step MP2a.
 - The library is serial by decision. Row 14 of the review table reads "Serial first. Parallel operation is decided after the §17 pilot", term 6 of DECISIONS item 20 keeps "Serial only", and the makefile stops when `AMHD_MPI=1` is given. Section 11 asked the owner what to change; under PA-01 development may start, and the rest stands until step MP5.
 - The frozen proposal (`AXISYMMETRIC_MHD_IMPLEMENTATION_PROPOSAL_v3.md`, draft 3.1) already fixes an MPI convention: §17, work package P8 and the paragraph "MPI convention when authorized". This design follows it. Section 9 lists every place where it departs or adds.
 - The source was read on 28 December 2026 at revision `23afba9`: the two-dimensional solver (`src/meridian_solver.cpp`, 3,014 lines, and its header), the mesh, the output, restart and archive code, the programs under `apps/`, the problem packs, and the AMPS start-up of MPI and OpenMP. Line numbers below are of that revision.
@@ -24,7 +25,7 @@
 - **OpenMP, planned:** run the pieces of one process on threads, which reuses the same seam logic, and thread the output path. Threading the loops over cells comes last, and only if a measurement shows a gain.
 - **Measured (step MP0, first part):** one step of the coupled solver on 1,024×256 takes 0.62 s on one core. Eight copies of the serial program side by side keep 89% of their speed, and a small piece costs no more per cell than the whole mesh. So the stepping should scale nearly in proportion up to 8 processes; 16 awaits a quiet machine.
 - **Expected gain:** a cap run that writes a cut every simulated minute is bounded near 9 times at 16 processes, because the file writing stays on one process (5.4% of a serial run).
-- **Order:** P8 follows P7 in the frozen proposal, and P7 is not closed. The owner granted the exception for steps MP0 to MP3 (PA-01). Each step still needs a go-ahead; only MP0 has one.
+- **Order:** P8 follows P7 in the frozen proposal, and P7 is not closed. The owner granted the exception for steps MP0 to MP3 (PA-01). Each step still needs a go-ahead; MP0, MP1 and MP2a have one.
 
 ## 2. What exists
 
@@ -223,6 +224,7 @@ Out of scope: the planar column (`src/planar_column.cpp`; its face loop carries 
 - The default grid is `P × 1`, radial slabs. The storage order is radial-major, so a slab is one contiguous block, and its messages are whole rows. The caller may give another grid; the ring on 512×1,024 would use angular cuts.
 - **Geometry.** `MeridianMesh` stores only one-dimensional tables. Every piece keeps the global mesh and reads it through a window that shifts the indices. No geometric number is recomputed, so none can differ. The padded coordinates of the ghost rows (`:510` to `:566`) are the true coordinates of the neighbour's cells at a seam, and today's mirror rule at a physical boundary.
 - Each of the four sides of a piece is either a physical boundary, with today's rule, or a seam.
+- **As built in step MP2a** (DECISIONS item 71): `MeridianLayout` (`amps_mhd/meridian_layout.hpp`). Part `a` begins at the cell `floor(a n / parts)`. The class serves any process grid; the solver accepts `P × 1` and refuses a cut in angle until step MP2b.
 
 ### 4.3 Ownership
 
@@ -263,6 +265,11 @@ Both pieces store the magnetic flux of a seam face, because both need it for the
 - With radial slabs each exchange is one message to each of two neighbours. For 1,024×256 the three exchanges carry about 0.2 MB per seam and evaluation (an estimate from the array sizes).
 - The quiet pass of the equilibrium-preserving mode runs the same phases once at the start. Its stored fluxes and voltages of seam faces and edges are copied the same way.
 - Every piece completes every exchange, also after a local failure. It then sends a marker in place of data. No piece waits for a message that never comes.
+- **As built in step MP2a:**
+  - The owner of a face forms its effective fluxes before X2, and the owner of an edge its applied voltage before X3. With one piece this moves two blocks of statements past others that do not touch the same values. The flags of a face are then not needed by the receiver and are not sent.
+  - The quiet pass sends the face results and the edge data, and no voltages: each stored voltage is subtracted by the owner of its edge alone.
+  - A piece that has failed sends what its arrays hold. No marker is needed while the pieces share one process, because the agreement that follows discards the evaluation on every piece.
+  - What a piece neither computes nor receives is set to NaN at the start, so that its use cannot pass unnoticed.
 
 ### 4.5 Why these exchanges are enough
 
@@ -278,6 +285,7 @@ Both pieces store the magnetic flux of a seam face, because both need it for the
 - **Which error.** The serial program reports the first failure in its loop order. The pieces reproduce that: each reports its first failure as a phase number and a global index, and the smallest pair wins. The winning piece sends the complete error, so every piece returns the same code, index and text. The text is part of the restart record, so this keeps the record's rejection history equal to the serial one.
 - **Errors that end the step.** Invalid input, a missing capability and an incoming characteristic at an outflow boundary end the step on every piece with the accepted state unchanged, as today.
 - **The test hook `stage_fault`.** It is asked on one piece and its answer is sent to all.
+- **As built in step MP2a:** a failure is ordered by the number of the loop in which it occurs, in the order of the serial program, and by the position in that loop counted over the whole mesh. A phase number is too coarse, because one phase has several loops that can fail. The driver asks `stage_fault` once.
 
 ### 4.7 Ledgers, counters and the audit
 
@@ -288,6 +296,10 @@ Both pieces store the magnetic flux of a seam face, because both need it for the
 - **The boundary audit.** Each piece rebuilds the transfers of the boundary faces it owns from its own work arrays. The sums go to the root as partial sums; the worst entry is chosen by value and then by the serial loop position.
 - **The fixed sector.** The face that closes the sector is booked by its owner. A piece knows its global angular indices, so `sector_cells` keeps its meaning.
 - The root holds the ledgers, the audit and the global counters. Other pieces hold only what they need to step.
+
+- **As built in step MP2a, two points differ.**
+  - *Totals of the state are summed over the cells in the storage order of the whole mesh.* Partial sums would break Section 4.9: `Restore` compares the initial and the quiet inventory of a record bit for bit, so a record written by one layout would be refused by another. With radial slabs the pieces follow each other in storage order, and the sum runs through them. In step MP3 this needs the cell values on the root, or the running sum passed from process to process; it is needed at the start and when a ledger is read, not in a step.
+  - *The audit collects its entries, not sums.* A boundary has at most `2 (nr + ntheta)` faces. The comparison then runs over the boundary of the whole mesh as in the serial program, and its sums and its worst entry are the serial ones.
 
 Two alternatives were weighed and are not recommended:
 
@@ -311,6 +323,7 @@ Two alternatives were weighed and are not recommended:
 - **Restart records.** The root gathers the state by global index and writes the record with today's writer. The record format does not change. A record restores into any layout, and into the serial program. The `partition` field gets a second accepted value for a record written by a decomposed run; the writer's layout goes into the run manifest, not into the record's identity.
 - **What is equal.** The field digest of a record equals the serial one. The record digest does not, when the ledger accumulators differ in their last digits.
 - **Series archive and tables.** The root gathers the state and the sampled operator at every output and runs today's recorder, tracker and writer on the global arrays. One process writes one archive, as the writer requires.
+- **As built in step MP2a:** the flux function at the corners of a seam is exchanged, not the flux of its faces; both pieces form the flux from the same corner values. The record names its partition `serial-one-process` as before, because the pieces live in one process; the second value is left to step MP3.
 - **Cost of the gather.** One cut is 43.5 MB on 1,024×256, about once per 33 to 100 steps. The root needs the memory of the global arrays at an output.
 
 ### 4.10 Structure of the code
@@ -327,6 +340,7 @@ Two alternatives were weighed and are not recommended:
 - The core library contains everything but `MpiTransport`, and needs no MPI header. With one piece the driver calls the phases in a row, which is today's `Evaluate`.
 - `LocalTransport` is not only a test device. It lets the ordinary serial tests, the sanitizer build and a debugger run every seam, every ownership rule and every agreement in one process. It is also the base of the OpenMP plan (Section 7).
 - **As built in step MP1** (draft 1.2; DECISIONS item 69). The piece is `struct Piece` in `src/meridian_solver.cpp`, and it reads the mesh through `MeridianWindow` (`amps_mhd/meridian_window.hpp`). The driver is `MeridianSolver::Impl`. The interface is `MeridianPieceTransport` (`src/meridian_transport.hpp`); the name `MeridianTransport` was taken by an option of the solver. The only transport is `MeridianOnePieceTransport`, for a mesh in one piece. `Layout`, `LocalTransport`, `MpiTransport` and the gathers do not exist, and the interface does not yet say how a transport reaches the arrays of a piece: that is defined in step MP2, with the first transport that has a seam.
+- **As built in step MP2a** (draft 1.3; DECISIONS items 71 and 72). A piece shows itself to a transport as a `MeridianSeamPiece`: for every exchange and side it lists the runs of bytes to send and to receive. A transport copies runs, or packs them into messages, and knows no physics. `MeridianLocalTransport` serves all pieces of one process and replaces `MeridianOnePieceTransport`. The driver holds the pieces, the agreement on a failure, and the gathers (`Gather`, `CellSum`, `MergedRates`, `AppliedEntries` in `src/meridian_solver.cpp`). `MpiTransport` does not exist.
 
 ### 4.11 The interface, and use from AMPS
 
@@ -335,6 +349,7 @@ Two alternatives were weighed and are not recommended:
 - The accessors that return whole-mesh data (`Snapshot`, `Primitives`, `SampleOperator`, `LastStepFluxes`, the ledgers, the audit report, the counters) become collective too. They return the global object on the root. A call on another process returns an explicit "not on this process" result. `solution()` returns the local piece; the layout says where it lies.
 - `MakeMpiTransport(MPI_Comm, grid)` lives in a separate small library and header. It duplicates the communicator it is given, so its messages cannot meet the application's. It asks for no more than `MPI_THREAD_FUNNELED`, which is what AMPS requests.
 - An AMPS application would pass `MPI_GLOBAL_COMMUNICATOR`, or a part of it. That use is a later decision; this design only keeps it possible.
+- **As built in step MP2a:** the optional last argument of `Create` and `Restore` is the layout alone. All pieces are in the calling process, so every accessor returns the whole mesh. `solution()` of a cut solver returns a copy that the call brings up to date.
 
 ### 4.12 Build
 
@@ -421,13 +436,13 @@ Build: `AMHD_OPENMP=1` adds `-fopenmp`. The AMPS test application would set it w
 
 ## 8. Steps
 
-Step MP0 is done in its first part, and step MP1 is done. No other step is started. Each needs the owner's go-ahead, and each ends with a report of its checks.
+Step MP0 is done in its first part, and steps MP1 and MP2a are done. No other step is started. Each needs the owner's go-ahead, and each ends with a report of its checks.
 
 | Step | What | Check that ends it |
 |---|---|---|
 | MP0 | Measure the serial solver: shares of the phases, of the sums and of the output path | A table of measured shares in place of the estimates of Sections 2.8 and 6. **Done on 28 December 2026 beside the nightly routine; the same series on a quiet machine, with 16 copies, is queued.** |
 | MP1 | Restructure without changing behaviour: the phases, the window, the `Transport` interface with one piece | Every row of every group equal to the last development run in every required field; restart records byte for byte equal; no compiler warning; the sanitizer build passes. **Done on 29 December 2026 for the tier `nightly` and the group `bounded`, 186 of the 199 tests: no row and no written number differs from the committed library. A restart record names the executable that wrote it, so its record files are equal byte for byte and one line of its root file differs (DECISIONS items 68 and 69). The 13 long tests of the group `solar` were not run and await the owner's word.** |
-| MP2a | Pieces in one process, radial seams | The in-process rows of Section 5 for grids `P × 1` |
+| MP2a | Pieces in one process, radial seams | The in-process rows of Section 5 for grids `P × 1`. **Done on 29 December 2026 (DECISIONS items 71 and 72). For every number of pieces tried, up to the largest that a mesh allows, the state, the counters, the errors and the restart are equal bit for bit to those of one piece, and the ledgers differ by at most 6e-16 of their scale. In one piece the solver reproduces the committed library on the tier `nightly` and the group `bounded`. The checks are development programs; no row of Section 5 is registered.** |
 | MP2b | Angular seams and corners | The same rows for grids `pr × ptheta`, with the pole and the driver seam |
 | MP3 | `MpiTransport`, the build switch, `amhd-run` under an MPI launcher, the root's outputs, restart across layouts, the manifest | The MPI rows on 1, 2, 3 and 4 processes on passion |
 | MP4 | The group `parallel` in the test table and the inventory; the runner's key for processes; documentation in the MANUAL | The group's receipt; the lists of the other groups unchanged |
@@ -447,6 +462,7 @@ The nightly routine is not part of these steps. Adding parallel tests to it woul
 | "Restore using global indices, independent of the writer layout" | Followed; the record format is unchanged | Section 4.9 |
 | C5, the `partition` field | A second accepted value | The field exists for this. |
 | P8 depends on "P7 and separate authority" | P7 is not closed (stage B is not qualified) | Any step before that needs the owner's exception (PA-01). |
+| "fixed global summation order or compensated deterministic tree" | As built, both: the global order for the inventories, the tree for what is booked in every step | A record must restore into any layout, and `Restore` compares the inventories bit for bit (Section 4.7). |
 | Not in the frozen text | `LocalTransport`: all pieces in one process | Tests without MPI; the base of the OpenMP plan |
 | Not in the frozen text | The error of a failed stage equals the serial one | The rejection history is part of the restart record. |
 

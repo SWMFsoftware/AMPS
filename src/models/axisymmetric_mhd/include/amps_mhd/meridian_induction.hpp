@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "amps_mhd/meridian_mesh.hpp"
+#include "amps_mhd/meridian_window.hpp"
 #include "amps_mhd/status.hpp"
 
 namespace AMPS::MHD {
@@ -79,6 +80,12 @@ struct FluxImbalance {
 FluxImbalance MeasureFluxImbalance(const MeridianMesh& mesh, const MeridianFluxes& fluxes);
 // The signed sum of one cell [Wb].
 double CellFluxSum(const MeridianMesh& mesh, const MeridianFluxes& fluxes, int i, int j);
+// The same two measures on a window of the mesh: `fluxes` has the shapes of
+// the window, i and j are its indices, and `worst_cell` is the index of the
+// cell in the mesh.  The operations are the ones above, so the largest value
+// over windows that cover the mesh is the value of the mesh.
+FluxImbalance MeasureFluxImbalance(const MeridianWindow& window, const MeridianFluxes& fluxes);
+double CellFluxSum(const MeridianWindow& window, const MeridianFluxes& fluxes, int i, int j);
 
 // Faraday update of the poloidal fluxes by the edge voltages over dt_s:
 //   flux_r     -= dt * D_theta emf_phi

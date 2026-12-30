@@ -13,10 +13,10 @@
 // Why it exists
 // -------------
 // The two-dimensional solver works on pieces of a mesh
-// (PARALLELIZATION_PROPOSAL_v1.md, Sections 4.2 and 4.10; DECISIONS.md item
-// 67).  A piece stores its arrays by its own indices and reads the geometry
-// of the whole mesh through a window.  Until step MP2 of that proposal there
-// is one piece, and its window is the whole mesh.
+// (PARALLELIZATION_PROPOSAL_v1.md, Sections 4.2 and 4.10; DECISIONS.md items
+// 67 and 71).  A piece stores its arrays by its own indices and reads the
+// geometry of the whole mesh through a window.  With one piece the window is
+// the whole mesh.
 //
 // Two rules
 // ---------
@@ -87,6 +87,19 @@ class MeridianWindow {
   std::size_t radial_face(int i_face, int j) const { return static_cast<std::size_t>(i_face) * ntheta_ + j; }
   std::size_t conical_face(int i, int j_face) const { return static_cast<std::size_t>(i) * (ntheta_ + 1) + j_face; }
   std::size_t edge(int i_face, int j_face) const { return static_cast<std::size_t>(i_face) * (ntheta_ + 1) + j_face; }
+
+  // ---- the same cell, face or edge in the mesh --------------------------------
+  // The index the mesh gives to it: for errors, for options that name an index
+  // and for collecting the arrays of several windows into those of the mesh.
+  std::size_t mesh_cell(int i, int j) const { return mesh_->cell(i + i0_, j + j0_); }
+  std::size_t mesh_radial_face(int i_face, int j) const { return mesh_->radial_face(i_face + i0_, j + j0_); }
+  std::size_t mesh_conical_face(int i, int j_face) const { return mesh_->conical_face(i + i0_, j_face + j0_); }
+  std::size_t mesh_edge(int i_face, int j_face) const { return mesh_->edge(i_face + i0_, j_face + j0_); }
+  // Whether a side of the window lies on that side of the mesh.
+  bool touches_inner() const { return i0_ == 0; }
+  bool touches_outer() const { return i0_ + nr_ == mesh_->nr(); }
+  bool touches_lower() const { return j0_ == 0; }
+  bool touches_upper() const { return j0_ + ntheta_ == mesh_->ntheta(); }
 
   // ---- coordinates (rule 2) ---------------------------------------------------
   // The face coordinates as arrays indexed by the window's face index:

@@ -17,6 +17,7 @@
 // N m (angular momentum), W (energy); the toroidal entry is in Wb/s.
 #include "amps_mhd/meridian_audit.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -105,7 +106,7 @@ struct Reader {
         St(quiet_data ? view.Stq : view.St),
         fluxes(quiet_data ? view.quiet_fluxes : view.fluxes),
         time_s(quiet_data ? view.start_s : view.time_s),
-        nt(view.mesh->ntheta()) {}
+        nt(view.window.ntheta()) {}
 
   std::size_t at(int i, int j) const {
     return (static_cast<std::size_t>(i + v.ghost) * static_cast<std::size_t>(nt + 2 * v.ghost) + static_cast<std::size_t>(j + v.ghost)) *
@@ -150,10 +151,11 @@ Result<FaceFlux> Kernel(const MeridianAuditStage& v, const FrameState& minus, co
 }
 
 // One radial boundary face (i_face = 0 or nr, column j): frame
-// (n, t1, t2) = (r, theta, phi).
+// (n, t1, t2) = (r, theta, phi).  Indices are those of the piece; an index
+// in an error, and the one the options name, are the mesh's.
 Status RadialFace(const MeridianAuditStage& v, bool quiet, int i_face, int j, bool two_wave, FaceTransfer* out) {
   const Reader rd(v, quiet);
-  const MeridianMesh& mesh = *v.mesh;
+  const MeridianWindow& mesh = v.window;
   const MeridianOptions& opt = *v.options;
   const int nr = mesh.nr(), g = v.ghost;
   const bool inner = i_face == 0;
@@ -161,6 +163,7 @@ Status RadialFace(const MeridianAuditStage& v, bool quiet, int i_face, int j, bo
   const bool columns = opt.transport == MeridianTransport::columns;
   const double gamma = opt.face.gamma, mu0 = opt.face.mu0;
   const std::size_t f = mesh.radial_face(i_face, j);
+  const std::int64_t f_mesh = static_cast<std::int64_t>(mesh.mesh_radial_face(i_face, j));
   const double area = mesh.area_r_m2(i_face, j);
   // The face state carries v_phi = Omega L and B_phi = beta L with L the
   // root-mean-square lever arm of the face; the toroidal induction flux
@@ -214,7 +217,7 @@ Status RadialFace(const MeridianAuditStage& v, bool quiet, int i_face, int j, bo
     s.bn = bn;
     s.b1 = columns ? 0.0 : b.B.y;
     s.b2 = columns ? 0.0 : b.B.z;
-    if (!Admissible(s)) return Fail(Code::invalid_input, "the prescribed inflow state is not admissible", static_cast<std::int64_t>(f));
+    if (!Admissible(s)) return Fail(Code::invalid_input, "the prescribed inflow state is not admissible", f_mesh);
     fl = OwnFlux(s, gamma, mu0);
     // Donor fractions: the prescribed ones on the exterior side, the
     // interior cell's on the other.
@@ -228,7 +231,7 @@ Status RadialFace(const MeridianAuditStage& v, bool quiet, int i_face, int j, bo
   } else if (kind == MeridianBoundary::outflow) {
     // The interior state at the face; the other side has no data.
     const FrameState s = side(i_in);
-    if (!Admissible(s)) return Fail(Code::nonphysical, "inadmissible state at an outflow face", static_cast<std::int64_t>(f));
+    if (!Admissible(s)) return Fail(Code::nonphysical, "inadmissible state at an outflow face", f_mesh);
     fl = OwnFlux(s, gamma, mu0);
     fractions(i_in, out->minus);
     fractions(i_in, out->plus);
@@ -236,7 +239,7 @@ Status RadialFace(const MeridianAuditStage& v, bool quiet, int i_face, int j, bo
     // A Riemann problem between the two padded cells (the ghost values are
     // the stage's; they are not rebuilt here).
     const FrameState a = side(i_face - 1), b = side(i_face);
-    const bool forced = !quiet && opt.force_two_wave_radial_face == static_cast<std::int64_t>(f);
+    const bool forced = !quiet && opt.force_two_wave_radial_face == f_mesh;
     const auto r = Kernel(v, a, b, two_wave || forced);
     if (!r.ok()) return r.error();
     const FaceFlux& k = r.value();
@@ -264,7 +267,7 @@ Status RadialFace(const MeridianAuditStage& v, bool quiet, int i_face, int j, bo
 // (n, t1, t2) = (theta, phi, r).
 Status ConicalFace(const MeridianAuditStage& v, bool quiet, int i, int j_face, bool two_wave, FaceTransfer* out) {
   const Reader rd(v, quiet);
-  const MeridianMesh& mesh = *v.mesh;
+  const MeridianWindow& mesh = v.window;
   const MeridianOptions& opt = *v.options;
   const int nt = mesh.ntheta(), g = v.ghost;
   const bool lower = j_face == 0;
@@ -361,10 +364,10 @@ void MeridianBoundaryAudit::Reset(int nr, int ntheta, int tags, bool enabled) {
   worst_where_ = {0, 0, 0, 0};
 }
 
-Status MeridianBoundaryAudit::Stage(int stage, const MeridianAuditStage& v) {
+Status MeridianBoundaryAudit::Stage(int stage, const MeridianAuditStage& v, std::int64_t* position) {
   if (!enabled_) return Status::Ok();
   if (stage < 0 || stage > 1) return Fail(Code::invalid_input, "the stage index must be 0 or 1");
-  const MeridianMesh& mesh = *v.mesh;
+  const MeridianWindow& mesh = v.window;  // of the piece; the loops below run over its own faces
   const MeridianOptions& opt = *v.options;
   const bool has_quiet = v.Wq != nullptr;
   const bool gravity = opt.gm_m3_s2 > 0.0;
@@ -406,18 +409,27 @@ Status MeridianBoundaryAudit::Stage(int stage, const MeridianAuditStage& v) {
     *fb_mag = std::fabs(live.fb) + std::fabs(q->fb);
   };
 
+  // Notes where a call for the whole mesh would stand at the entry `n` (an
+  // index of the mesh) of the side `s`.
+  const auto stop = [&](int s, int n, const Error& error) -> Status {
+    if (position) *position = static_cast<std::int64_t>(s) * std::max(nr_, nt_) + n;
+    return error;
+  };
+
   // ---- the two radial boundaries -------------------------------------------------
   for (int s = 0; s < 2; ++s) {
+    if (!(s == 0 ? mesh.touches_inner() : mesh.touches_outer())) continue;  // the boundary belongs to another piece
     const int i_face = s == 0 ? 0 : mesh.nr();
     const double into = s == 0 ? 1.0 : -1.0;  // sign that turns a flux toward +r into a transfer into the domain
-    for (int j = 0; j < nt_; ++j) {
+    for (int j = 0; j < mesh.ntheta(); ++j) {
+      const int n_mesh = j + mesh.j0();  // position along the side
       FaceTransfer live, quiet;
       Status st = RadialFace(v, false, i_face, j, false, &live);
-      if (!st.ok()) return st;
+      if (!st.ok()) return stop(s, n_mesh, st.error());
       if (has_quiet) {
         // "The quiet counterpart uses the live face's stencil."
         st = RadialFace(v, true, i_face, j, live.fallback, &quiet);
-        if (!st.ok()) return st;
+        if (!st.ok()) return stop(s, n_mesh, st.error());
       }
       double reference = 0.0;
       if (has_reference) {
@@ -427,40 +439,42 @@ Status MeridianBoundaryAudit::Stage(int stage, const MeridianAuditStage& v) {
         box.x2_lo = mesh.theta_face_rad()[j];
         box.x2_hi = mesh.theta_face_rad()[j + 1];
         const auto ref = v.problem->ReferenceMassFluxKgS(box);
-        if (!ref.ok()) return ref.error();
+        if (!ref.ok()) return stop(s, n_mesh, ref.error());
         reference = ref.value();
       }
       double eff[5], fb, mag[5], fb_mag;
       combine(live, has_quiet ? &quiet : nullptr, reference, gravity ? v.phi_rface[i_face] : 0.0, eff, &fb, mag, &fb_mag);
       for (int n = 0; n < 5; ++n) {
-        e[s][n][j] = into * eff[n];
-        ops[s][n][j] = mag[n];
+        e[s][n][n_mesh] = into * eff[n];
+        ops[s][n][n_mesh] = mag[n];
       }
-      e[s][qFphi][j] = into * mesh.meridian_length_r_m(i_face, j) * fb;
-      ops[s][qFphi][j] = mesh.meridian_length_r_m(i_face, j) * fb_mag;
+      e[s][qFphi][n_mesh] = into * mesh.meridian_length_r_m(i_face, j) * fb;
+      ops[s][qFphi][n_mesh] = mesh.meridian_length_r_m(i_face, j) * fb_mag;
       // Tags: the fraction of the donor chosen by the sign of the effective
       // mass flux, times that flux; never subtracted.
       for (int n = 0; n < tags_; ++n) {
         const double fraction = eff[qMass] >= 0.0 ? live.minus[n] : live.plus[n];
-        e[s][qFirstTag + n][j] = into * eff[qMass] * fraction;
-        ops[s][qFirstTag + n][j] = mag[qMass] * std::fabs(fraction);
+        e[s][qFirstTag + n][n_mesh] = into * eff[qMass] * fraction;
+        ops[s][qFirstTag + n][n_mesh] = mag[qMass] * std::fabs(fraction);
       }
     }
   }
 
   // ---- the two conical boundaries ------------------------------------------------
   for (int s = 2; s < 4; ++s) {
-    const int j_face = s == 2 ? 0 : nt_;
+    if (!(s == 2 ? mesh.touches_lower() : mesh.touches_upper())) continue;
+    const int j_face = s == 2 ? 0 : mesh.ntheta();
     const double into = s == 2 ? 1.0 : -1.0;
     const MeridianBoundary kind = s == 2 ? opt.lower : opt.upper;
     const bool closed = mesh.axis_face(j_face) || kind == MeridianBoundary::reflect;  // no mass crosses
-    for (int i = 0; i < nr_; ++i) {
+    for (int i = 0; i < mesh.nr(); ++i) {
+      const int n_mesh = i + mesh.i0();
       FaceTransfer live, quiet;
       Status st = ConicalFace(v, false, i, j_face, false, &live);
-      if (!st.ok()) return st;
+      if (!st.ok()) return stop(s, n_mesh, st.error());
       if (has_quiet) {
         st = ConicalFace(v, true, i, j_face, live.fallback, &quiet);
-        if (!st.ok()) return st;
+        if (!st.ok()) return stop(s, n_mesh, st.error());
       }
       double reference = 0.0;
       if (has_reference && !closed) {
@@ -470,21 +484,21 @@ Status MeridianBoundaryAudit::Stage(int stage, const MeridianAuditStage& v) {
         box.x1_hi = mesh.r_face_m()[i + 1];
         box.x2_lo = box.x2_hi = mesh.theta_face_rad()[j_face];
         const auto ref = v.problem->ReferenceMassFluxKgS(box);
-        if (!ref.ok()) return ref.error();
+        if (!ref.ok()) return stop(s, n_mesh, ref.error());
         reference = ref.value();
       }
       double eff[5], fb, mag[5], fb_mag;
       combine(live, has_quiet ? &quiet : nullptr, reference, gravity ? v.phi_cface[i] : 0.0, eff, &fb, mag, &fb_mag);
       for (int n = 0; n < 5; ++n) {
-        e[s][n][i] = into * eff[n];
-        ops[s][n][i] = mag[n];
+        e[s][n][n_mesh] = into * eff[n];
+        ops[s][n][n_mesh] = mag[n];
       }
-      e[s][qFphi][i] = into * mesh.meridian_length_theta_m(i) * fb;
-      ops[s][qFphi][i] = mesh.meridian_length_theta_m(i) * fb_mag;
+      e[s][qFphi][n_mesh] = into * mesh.meridian_length_theta_m(i) * fb;
+      ops[s][qFphi][n_mesh] = mesh.meridian_length_theta_m(i) * fb_mag;
       for (int n = 0; n < tags_; ++n) {
         const double fraction = eff[qMass] >= 0.0 ? live.minus[n] : live.plus[n];
-        e[s][qFirstTag + n][i] = into * eff[qMass] * fraction;
-        ops[s][qFirstTag + n][i] = mag[qMass] * std::fabs(fraction);
+        e[s][qFirstTag + n][n_mesh] = into * eff[qMass] * fraction;
+        ops[s][qFirstTag + n][n_mesh] = mag[qMass] * std::fabs(fraction);
       }
     }
   }

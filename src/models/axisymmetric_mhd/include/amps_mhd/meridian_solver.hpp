@@ -159,6 +159,7 @@
 #include <vector>
 
 #include "amps_mhd/meridian_induction.hpp"
+#include "amps_mhd/meridian_layout.hpp"
 #include "amps_mhd/meridian_mesh.hpp"
 #include "amps_mhd/riemann.hpp"
 #include "amps_mhd/state.hpp"
@@ -712,8 +713,19 @@ class MeridianSolver {
   // energies (so that recovery returns that pressure).  Refuses inadmissible
   // data, boundary kinds that do not fit the mesh, and a flux function that
   // varies along the axis.
+  //
+  // `layout` cuts the mesh into pieces (amps_mhd/meridian_layout.hpp;
+  // EXPERIMENTAL, PARALLELIZATION_PROPOSAL_v1.md step MP2a; DECISIONS.md item
+  // 71).  Without it the solver has one piece, which is the solver that every
+  // formal run uses.  All pieces live in this process and are advanced one
+  // after the other: a cut mesh is not faster.  The state, the counters, the
+  // errors and all arrays that the calls below return have the bits of the
+  // solver in one piece; the accumulated boundary, source and correction
+  // terms of the ledgers may differ in their last digits.  Refused: a layout
+  // made for another mesh size (Code::invalid_input), a cut in angle and a cut
+  // across periodic radial boundaries (Code::unsupported).
   static Result<MeridianSolver> Create(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
-                                       MeridianOptions options, double start_s);
+                                       MeridianOptions options, double start_s, const MeridianLayout& layout = MeridianLayout());
   ~MeridianSolver();
   MeridianSolver(MeridianSolver&&) noexcept;
   MeridianSolver& operator=(MeridianSolver&&) noexcept;
@@ -734,7 +746,8 @@ class MeridianSolver {
   // One step of several solver objects with the common smallest time step:
   // every arm plans its own bound, the smallest is tried by all, and if any
   // arm rejects the attempt all arms discard it and retry with half the step
-  // (each arm counts the rejection).  All arms must stand at the same time.
+  // (each arm counts the rejection).  All arms must stand at the same time
+  // and have the same layout.
   // `land_s` as in StepToward: the step lands exactly on it when it is within
   // reach.  On an error no arm has advanced.
   static Status StepLockstep(const std::vector<MeridianSolver*>& arms, double land_s);
@@ -743,6 +756,11 @@ class MeridianSolver {
 
   const MeridianMesh& mesh() const;
   const MeridianOptions& options() const;
+  const MeridianLayout& layout() const;
+  // The accepted state of the whole mesh.  With one piece the reference is to
+  // the solver's own state and follows it from step to step.  With several
+  // pieces it is to a copy that this call brings up to date: call it again
+  // after a step.
   const MeridianSolution& solution() const;
   const MeridianCounters& counters() const;
   // The effective ledger: what the update applied (see MeridianLedgerLine).
@@ -831,8 +849,13 @@ class MeridianSolver {
   // refused with Code::corrupt.  With identical inputs the continued run is
   // bitwise identical to the uninterrupted one (one process, fixed order of
   // operations).  The test hook `stage_fault` is not part of the identity.
+  // Neither is the layout: a snapshot holds the whole mesh, and a run may be
+  // continued with another `layout` than the one that wrote it.  Its state is
+  // then the uninterrupted one bit for bit; its ledgers are, up to their last
+  // digits.
   static Result<MeridianSolver> Restore(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
-                                        MeridianOptions options, const MeridianRestart& snapshot);
+                                        MeridianOptions options, const MeridianRestart& snapshot,
+                                        const MeridianLayout& layout = MeridianLayout());
 
  private:
   struct Impl;

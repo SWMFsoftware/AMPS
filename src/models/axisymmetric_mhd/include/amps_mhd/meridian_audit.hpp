@@ -67,6 +67,7 @@
 #include <vector>
 
 #include "amps_mhd/meridian_solver.hpp"
+#include "amps_mhd/meridian_window.hpp"
 #include "amps_mhd/state.hpp"
 #include "amps_mhd/status.hpp"
 
@@ -86,7 +87,10 @@ constexpr int beta = 7;     // B_phi / R, T m^-1
 constexpr int first_tag = 8;
 }  // namespace MeridianPrimitiveIndex
 
-// One stage as the audit sees it.  The pointers are valid during the call
+// One stage of one piece of the mesh as the audit sees it.  `window` names
+// the piece (the whole mesh for a solver in one piece), and nr and ntheta
+// below are the window's.  All arrays, and the face indices of the two sets
+// of fluxes, are those of the piece.  The pointers are valid during the call
 // only.  Padded cell arrays hold `nv` values per cell for cells
 // (i, j), i = -ghost .. nr + ghost - 1, j = -ghost .. ntheta + ghost - 1, at
 // offset ((i + ghost) * (ntheta + 2 ghost) + (j + ghost)) * nv.  Padded
@@ -94,7 +98,7 @@ constexpr int first_tag = 8;
 // rcf[i + ghost] (centroid of a conical face), tf[j_face + ghost],
 // tc[j + ghost].
 struct MeridianAuditStage {
-  const MeridianMesh* mesh = nullptr;
+  MeridianWindow window;
   const MeridianProblem* problem = nullptr;
   const MeridianOptions* options = nullptr;
   double time_s = 0.0;   // time of the stage
@@ -121,15 +125,20 @@ class MeridianBoundaryAudit {
  public:
   // Transfer rates into the domain, [side][quantity][position along the
   // side]; sides 0 inner, 1 outer (position j), 2 lower, 3 upper (position i).
+  // Positions are those of the mesh.
   using Entries = std::array<std::array<std::vector<double>, kMeridianLedgerQuantities>, 4>;
 
   // Sizes the audit and clears every accumulator.
   void Reset(int nr, int ntheta, int tags, bool enabled);
-  // Rebuilds the expected transfers of stage 0 or 1 of a trial step.  They
-  // are kept provisionally; a later call for the same stage replaces them.
-  Status Stage(int stage, const MeridianAuditStage& view);
+  // Rebuilds the expected transfers of stage 0 or 1 of a trial step through
+  // those boundary faces of the mesh that belong to the piece of `view`; one
+  // call per piece makes the stage complete.  The transfers are kept
+  // provisionally; a later call for the same stage replaces them.  On a
+  // failure `*position`, if given, is the place of the face in the order in
+  // which one call for the whole mesh visits the boundary.
+  Status Stage(int stage, const MeridianAuditStage& view, std::int64_t* position = nullptr);
   // The trial was accepted: compares both stages entry by entry with the
-  // applied transfers and adds to the accumulators.
+  // applied transfers of the whole boundary and adds to the accumulators.
   void Commit(double dt_s, std::uint64_t generation, const Entries& applied0, const Entries& applied1,
               const std::array<double, kMeridianLedgerQuantities>& ledger_boundary_increment);
   MeridianAuditReport Report() const;

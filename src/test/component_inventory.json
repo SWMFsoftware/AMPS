@@ -26,6 +26,12 @@
       "remaining": "T3 covers one-rank Cartesian topology/adaptation/cut-cell/interpolation. T10 adds replicated 1/2/4-rank owner maps, unique local load lists, received ghosts, weighted block/particle repartition, distributed cut-cell receipts, and same/changed-decomposition particle restart. Nonmanifold/large surface fixtures, non-Cartesian coordinates, deeper imbalance scenarios, and mesh-topology file restart remain open."
     },
     {
+      "component": "src/models/axisymmetric_mhd",
+      "status": "planned",
+      "test_ids": [],
+      "remaining": "Stand-alone experimental library with its own test table (src/models/axisymmetric_mhd/tests/test_table.txt) and runner. The nightly runs it as the family model-axisymmetric-mhd (test/srcAxisymmetricMHD). No core suite is registered for it."
+    },
+    {
       "component": "src/models/charge_exchange",
       "status": "partial",
       "test_ids": ["CORE-T6-REACTIONS-NATIVE-001"],

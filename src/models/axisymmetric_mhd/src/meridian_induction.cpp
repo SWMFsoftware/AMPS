@@ -63,17 +63,23 @@ Status SetPoloidalFluxesFromPsi(const MeridianMesh& mesh, const std::function<do
   return Status::Ok();
 }
 
-double CellFluxSum(const MeridianMesh& mesh, const MeridianFluxes& f, int i, int j) {
+namespace {
+
+// The two measures, for a mesh and for a window of one: both have the same
+// sizes and index functions.
+template <class Grid>
+double FluxSumOf(const Grid& mesh, const MeridianFluxes& f, int i, int j) {
   // Outward flux: +r face minus -r face, +theta face minus -theta face.
   return (f.flux_r[mesh.radial_face(i + 1, j)] - f.flux_r[mesh.radial_face(i, j)]) +
          (f.flux_theta[mesh.conical_face(i, j + 1)] - f.flux_theta[mesh.conical_face(i, j)]);
 }
 
-FluxImbalance MeasureFluxImbalance(const MeridianMesh& mesh, const MeridianFluxes& f) {
+template <class Grid>
+FluxImbalance ImbalanceOf(const Grid& mesh, const MeridianFluxes& f) {
   FluxImbalance out;
   for (int i = 0; i < mesh.nr(); ++i)
     for (int j = 0; j < mesh.ntheta(); ++j) {
-      const double sum = CellFluxSum(mesh, f, i, j);
+      const double sum = FluxSumOf(mesh, f, i, j);
       const double scale = std::fabs(f.flux_r[mesh.radial_face(i + 1, j)]) + std::fabs(f.flux_r[mesh.radial_face(i, j)]) +
                            std::fabs(f.flux_theta[mesh.conical_face(i, j + 1)]) +
                            std::fabs(f.flux_theta[mesh.conical_face(i, j)]);
@@ -85,6 +91,21 @@ FluxImbalance MeasureFluxImbalance(const MeridianMesh& mesh, const MeridianFluxe
       else if (sum != 0.0) out.nonzero_on_zero_scale = true;
       out.max_unsigned_Wb = std::fmax(out.max_unsigned_Wb, scale);
     }
+  return out;
+}
+
+}  // namespace
+
+double CellFluxSum(const MeridianMesh& mesh, const MeridianFluxes& f, int i, int j) { return FluxSumOf(mesh, f, i, j); }
+double CellFluxSum(const MeridianWindow& window, const MeridianFluxes& f, int i, int j) { return FluxSumOf(window, f, i, j); }
+
+FluxImbalance MeasureFluxImbalance(const MeridianMesh& mesh, const MeridianFluxes& f) { return ImbalanceOf(mesh, f); }
+
+FluxImbalance MeasureFluxImbalance(const MeridianWindow& window, const MeridianFluxes& f) {
+  FluxImbalance out = ImbalanceOf(window, f);
+  // From the window's index of the cell to the mesh's.
+  const std::size_t nt = static_cast<std::size_t>(window.ntheta());
+  out.worst_cell = window.mesh_cell(static_cast<int>(out.worst_cell / nt), static_cast<int>(out.worst_cell % nt));
   return out;
 }
 
