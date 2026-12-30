@@ -11,8 +11,11 @@
 //          the public calls.  It runs the phases of its pieces and calls a
 //          MeridianPieceTransport (src/meridian_transport.hpp) where data
 //          cross the seams between them.  A mesh has one piece unless the
-//          caller gives a layout (amps_mhd/meridian_layout.hpp;
-//          PARALLELIZATION_PROPOSAL_v1.md; DECISIONS.md items 67, 71 and 75).
+//          caller gives a layout (amps_mhd/meridian_layout.hpp), and all
+//          pieces live in this process unless the caller gives a group of
+//          processes (amps_mhd/process_group.hpp;
+//          PARALLELIZATION_PROPOSAL_v1.md; DECISIONS.md items 67, 71, 75
+//          and 79).
 //   2. the driver's checks of the options; the piece's ghost geometry,
 //      potential moments, the problem's tables, what crosses a seam, recovery,
 //      ghost cells, slopes
@@ -53,6 +56,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <type_traits>
 #include <utility>
 
 #include "amps_mhd/meridian_audit.hpp"
@@ -209,8 +213,7 @@ struct Rates : LedgerRates {
   // consumed, per side, quantity and position along the side; filled when
   // the boundary audit is on.
   std::array<std::array<std::vector<double>, kQuantities>, 4> applied;
-  double dt_unit = 0.0;                                       // min over cells of 2V / sum(A alpha), s
-  double dt_cfl = 0.0;                                        // cfl * dt_unit
+  double dt_unit = 0.0;                                       // min over the piece's cells of 2V / sum(A alpha), s
   std::uint64_t face_solves = 0, fallbacks = 0, degenerate = 0, hll_edges = 0, slope_reductions = 0;
   // Shock-front switch: cells the sensor marked and faces switched to the
   // two-wave flux in this evaluation (zero without the switch).
@@ -267,6 +270,34 @@ auto& StateArray(Solution& u, int n) {
 // The array that a ledger quantity sums.
 constexpr int StateArrayOf(int q) { return q <= qE ? q : q == qFphi ? 7 : kStateArrays + (q - qFirstTag); }
 
+// Potential moments of `nr` rows of cells between the faces r[0] .. r[nr]
+// (A2 items 3 and 5; design A, N11).  With a and b the radial faces of a cell:
+//   volume mean of 1/r    = int r dr / int r^2 dr = (3/2)(a + b)/(a^2 + a b + b^2)
+//   area mean on r = a    = 1/a
+//   conical-face mean     = int dr / int r dr     = 2/(a + b)      (area element r dr)
+//   volume mean of 1/r^2  = int dr / int r^2 dr   = 3/(a^2 + a b + b^2)
+// These closed forms have no cancellation.  All zero for gm = 0.
+struct PotentialMoments {
+  std::vector<double> cell, radial_face, conical_face;  // of -GM/r [J/kg]
+  std::vector<double> attraction;                       // of GM/r^2 per cell [m/s^2]
+};
+PotentialMoments FormPotentialMoments(double gm, const double* r, int nr) {
+  PotentialMoments m;
+  m.cell.assign(nr, 0.0);
+  m.radial_face.assign(nr + 1, 0.0);
+  m.conical_face.assign(nr, 0.0);
+  m.attraction.assign(nr, 0.0);
+  if (!(gm > 0.0)) return m;
+  for (int i = 0; i <= nr; ++i) m.radial_face[i] = -gm / r[i];
+  for (int i = 0; i < nr; ++i) {
+    const double a = r[i], b = r[i + 1], p3 = a * a + a * b + b * b;
+    m.cell[i] = -gm * 1.5 * (a + b) / p3;
+    m.conical_face[i] = -2.0 * gm / (a + b);
+    m.attraction[i] = 3.0 * gm / p3;
+  }
+  return m;
+}
+
 // Which objects of the mesh an array has one value for.
 enum class Shape { cell, radial_face, conical_face, edge };
 constexpr Shape StateShape(int n) { return n == 5 ? Shape::radial_face : n == 6 ? Shape::conical_face : Shape::cell; }
@@ -314,6 +345,7 @@ struct Piece final : MeridianSeamPiece {
   Piece(const MeridianWindow& w, std::shared_ptr<const MeridianProblem> p, const MeridianOptions& o)
       : win(w), problem(std::move(p)), opt(o) {}
 
+  int number = 0;  // in the layout
   // The piece's view of the mesh (amps_mhd/meridian_window.hpp): its own
   // indices for the arrays below, the geometry of the whole mesh.
   MeridianWindow win;
@@ -560,17 +592,35 @@ struct Piece final : MeridianSeamPiece {
 //     maxima and counts are exact);
 //   * the failure that is reported (Settle);
 //   * the inventories, which are summed over the cells in the storage order
-//     of the mesh, whatever the pieces are (CellSum): a restart compares them
-//     bit for bit;
+//     of the mesh, whatever the pieces are (InventoryOf): a restart compares
+//     them bit for bit;
 //   * the boundary audit, whose entries are collected for the whole boundary;
 //   * the arrays of the public calls (Gather), each value from its owner.
 // The one exception is what the ledgers book in every step: the sum of the
 // boundary fluxes, of the sources and of the correction is formed in each
 // piece and then added in the order of the pieces (MergedRates).  Its last
 // digits depend on the layout.  No ledger enters the state.
+//
+// Several processes (item 79).  With a group, process n holds piece n and
+// nothing of the others; a process beyond the last piece holds none.  Every
+// process has a driver, and all drivers run the same program.  They stay in
+// step because each of their decisions rests on values that are the same
+// everywhere:
+//   * what the caller gives (compared in Create and at every call that steps);
+//   * the agreements: the failure of an evaluation and the bound of the step
+//     (MeridianPieceTransport::Agree);
+//   * the partial sums, counts and extremes of all pieces, which every process
+//     receives when a step is accepted (Commit).  Each then books the same
+//     numbers in the same order, so the clock, the counters, the ledgers'
+//     accumulators and the audit are the same everywhere;
+//   * what the root found and tells the others (FromRoot): the sums over the
+//     whole mesh, the answer of the stage hook, the checks of a restart.
+// Arrays of the whole mesh exist on the root only.  A routine marked
+// "collective" sends messages: every process must reach it.
 struct MeridianSolver::Impl {
-  Impl(MeridianMesh m, std::shared_ptr<const MeridianProblem> p, MeridianOptions o, MeridianLayout l)
-      : mesh(std::move(m)), problem(std::move(p)), opt(std::move(o)), layout(l), transport(MakeLocalTransport()) {}
+  Impl(MeridianMesh m, std::shared_ptr<const MeridianProblem> p, MeridianOptions o, MeridianLayout l, std::shared_ptr<ProcessGroup> g)
+      : mesh(std::move(m)), problem(std::move(p)), opt(std::move(o)), layout(l), group(std::move(g)),
+        number(group ? group->NextNumber() : 0), transport(group ? MakeMessageTransport(group) : MakeLocalTransport()) {}
 
   // `mesh` and `opt` are members of this object, which is created on the
   // heap and never moved, so the pointers of the pieces' windows and their
@@ -578,19 +628,42 @@ struct MeridianSolver::Impl {
   MeridianMesh mesh;
   std::shared_ptr<const MeridianProblem> problem;
   MeridianOptions opt;
-  // The pieces in the order of their numbers; made by Setup.
   MeridianLayout layout;
+  // The processes that share this solver; null for a solver in one process.
+  std::shared_ptr<ProcessGroup> group;
+  // The number of this solver among those of the group, from 1, the same on
+  // every process; 0 without a group.
+  std::uint64_t number;
+  // The pieces that live in this process, in the order of their numbers; made
+  // by Setup.  Without a group: all of them.
   std::vector<std::unique_ptr<Piece>> pieces;
   // What crosses the seams between pieces (src/meridian_transport.hpp).
   std::unique_ptr<MeridianPieceTransport> transport;
 
-  // The clock, which every piece's state carries.
-  double Time() const { return pieces.front()->sol.time_s; }
-  std::uint64_t Generation() const { return pieces.front()->sol.generation; }
+  // The clock: time [s] and generation of the accepted state, which every
+  // piece's state carries as well.
+  double now_s = 0.0;
+  std::uint64_t generation = 0;
+  double Time() const { return now_s; }
+  std::uint64_t Generation() const { return generation; }
+  void SetClock(double time_s, std::uint64_t accepted) {
+    now_s = time_s;
+    generation = accepted;
+    nothing.time_s = time_s;
+    nothing.generation = accepted;
+  }
+  // The bound of the last evaluation for the whole mesh:
+  // min over cells of 2V / sum(A alpha) [s].
+  double dt_unit = 0.0;
 
-  // Runs `work(piece)`, which returns a Status, on every piece that has not
-  // failed since the last agreement.  A piece that fails notes the place of
-  // its failure (Piece::Stop).
+  // Whether this process receives what is gathered.
+  bool Root() const { return IsRoot(group.get()); }
+  // The number of this process among those of a group; piece 0 is the root's.
+  int Me() const { return group ? group->rank() : 0; }
+
+  // Runs `work(piece)`, which returns a Status, on every piece of this process
+  // that has not failed since the last agreement.  A piece that fails notes
+  // the place of its failure (Piece::Stop).
   template <class Work>
   void Run(Work work) {
     for (auto& p : pieces)
@@ -598,94 +671,206 @@ struct MeridianSolver::Impl {
   }
   // The agreement: the outcome of everything since the last one, for the
   // whole mesh.  Of several failures it is the one that the solver in one
-  // piece meets first.  Every piece starts afresh.
-  Status Settle();
+  // piece meets first.  Every piece starts afresh.  `bound` as in
+  // MeridianPieceTransport::Agree.  Collective.
+  Status Settle(double* bound = nullptr);
+  // The outcome that the root found, on every process.  Collective.
+  Status FromRoot(const Status& mine) const { return AMPS::MHD::FromRoot(group.get(), mine); }
 
   // ---- the whole mesh from its pieces ------------------------------------------
-  // The sum of value(piece, index of the cell in the piece) over the cells
-  // (i, j) with j < j_end, in the storage order of the mesh.
-  template <class Value>
-  CompensatedSum CellSum(int j_end, Value value) const {
-    CompensatedSum total;
-    // A row of the mesh runs through all pieces of a radial part, from the
-    // lowest angle to the highest.
-    for (int a = 0; a < layout.pr(); ++a) {
-      const int rows = At(a, 0).nr;
-      for (int i = 0; i < rows; ++i)
-        for (int b = 0; b < layout.ptheta(); ++b) {
-          const Piece& p = At(a, b);
-          const int end = std::min(j_end - p.win.j0(), p.nt);  // in the piece's columns
-          for (int j = 0; j < end; ++j) total.Add(value(p, p.win.cell(i, j)));
-        }
-    }
-    return total;
-  }
-  const Piece& At(int part_r, int part_theta) const { return *pieces[static_cast<std::size_t>(layout.piece(part_r, part_theta))]; }
-  // Inventory of a state (signed, or with every cell by absolute value: the
-  // inventory part of the ledger scale) over the first `j_end` columns.
-  std::array<double, kQuantities> Totals(const MeridianSolution Piece::*U, int j_end) const;
-  std::array<double, kQuantities> GrossTotals(const MeridianSolution Piece::*U, int j_end) const;
-
-  // An array of the given shape in piece p: its rows and columns, the first row
-  // and column that the piece owns (1 behind a seam that has faces or edges of
-  // this shape on it, otherwise 0), and the columns of that array in the mesh.
+  // An array of the given shape in piece n: the first cell of the piece in the
+  // mesh; its rows and columns; the first row and column that the piece owns (1
+  // behind a seam that has faces or edges of this shape on it, otherwise 0);
+  // and the columns of that array in the mesh.  Every process can form it for
+  // every piece.
   struct Extent {
+    int i0, j0;
     int first_row, rows, first_column, columns, mesh_columns;
+    std::size_t stored() const { return static_cast<std::size_t>(rows) * static_cast<std::size_t>(columns); }
+    std::size_t owned() const { return static_cast<std::size_t>(rows - first_row) * static_cast<std::size_t>(columns - first_column); }
   };
-  static Extent ExtentOf(const Piece& p, Shape s) {
+  Extent ExtentOf(int n, Shape s) const {
     const bool by_radial_face = s == Shape::radial_face || s == Shape::edge;    // one row more than the cells
     const bool by_conical_face = s == Shape::conical_face || s == Shape::edge;  // one column more
-    const int more = by_conical_face ? 1 : 0;
-    return {by_radial_face ? p.rf0 : 0, p.nr + (by_radial_face ? 1 : 0), by_conical_face ? p.cf0 : 0, p.nt + more, p.win.mesh().ntheta() + more};
+    const int a = layout.radial_part(n), b = layout.angular_part(n), more = by_conical_face ? 1 : 0;
+    // The layout that does not cut knows no numbers of cells.
+    const bool is_cut = layout.pieces() > 1;
+    const int i0 = is_cut ? layout.radial_cut(a) : 0, i1 = is_cut ? layout.radial_cut(a + 1) : mesh.nr();
+    const int j0 = is_cut ? layout.angular_cut(b) : 0, j1 = is_cut ? layout.angular_cut(b + 1) : mesh.ntheta();
+    return {i0, j0,
+            by_radial_face && a > 0 ? 1 : 0, i1 - i0 + (by_radial_face ? 1 : 0),
+            by_conical_face && b > 0 ? 1 : 0, j1 - j0 + more,
+            mesh.ntheta() + more};
   }
   // Offset of a value in an array stored by rows of `columns` values.
   static std::ptrdiff_t Offset(int row, int column, int columns) { return static_cast<std::ptrdiff_t>(row) * columns + column; }
   std::size_t Size(Shape s) const {
     return s == Shape::cell ? mesh.cells() : s == Shape::radial_face ? mesh.radial_faces() : s == Shape::conical_face ? mesh.conical_faces() : mesh.edges();
   }
+  // Labels of the messages below; the transport uses others.
+  enum Label : int { gLabel = 200, dLabel = 201 };
+
   // The array of the mesh from the array `get(piece)` of every piece, each
   // value taken from its owner.  An array that the pieces do not have is
-  // empty.
+  // empty.  Collective; on another process than the root the result is empty.
   template <class Get>
   auto Gather(Shape shape, Get get) const {
-    auto out = get(*pieces.front());  // a copy: with one piece, the answer
-    if (pieces.size() == 1 || out.empty()) return out;
-    out.resize(Size(shape));
+    using Array = std::decay_t<decltype(get(std::declval<const Piece&>()))>;
+    using Value = typename Array::value_type;
+    if (pieces.empty()) return Array();
+    if (!Root()) {
+      // The values that this piece owns, row after row.  Piece n is n's.
+      const Array& mine = get(*pieces.front());
+      if (!mine.empty()) {
+        const Extent e = ExtentOf(Me(), shape);
+        Array packed(e.owned());
+        for (int i = e.first_row; i < e.rows; ++i)
+          std::copy_n(mine.begin() + Offset(i, e.first_column, e.columns), e.columns - e.first_column,
+                      packed.begin() + Offset(i - e.first_row, 0, e.columns - e.first_column));
+        group->Swap({{0, gLabel, packed.data(), packed.size() * sizeof(Value), nullptr, 0}});
+      }
+      return Array();
+    }
+    Array out = get(*pieces.front());  // a copy: with one piece, the answer
+    if (layout.pieces() == 1 || out.empty()) return out;
+    out.assign(Size(shape), Value());
     for (const auto& p : pieces) {
       const auto& mine = get(*p);
-      const Extent e = ExtentOf(*p, shape);
+      const Extent e = ExtentOf(p->number, shape);
       for (int i = e.first_row; i < e.rows; ++i)
         std::copy_n(mine.begin() + Offset(i, e.first_column, e.columns), e.columns - e.first_column,
-                    out.begin() + Offset(i + p->win.i0(), e.first_column + p->win.j0(), e.mesh_columns));
+                    out.begin() + Offset(i + e.i0, e.first_column + e.j0, e.mesh_columns));
+    }
+    if (!group) return out;
+    std::vector<Array> theirs(static_cast<std::size_t>(layout.pieces()));
+    std::vector<ProcessMessage> messages;
+    for (int n = 1; n < layout.pieces(); ++n) {
+      Array& packed = theirs[static_cast<std::size_t>(n)];
+      packed.resize(ExtentOf(n, shape).owned());
+      messages.push_back({n, gLabel, nullptr, 0, packed.data(), packed.size() * sizeof(Value)});
+    }
+    group->Swap(messages);
+    for (int n = 1; n < layout.pieces(); ++n) {
+      const Array& packed = theirs[static_cast<std::size_t>(n)];
+      const Extent e = ExtentOf(n, shape);
+      const int wide = e.columns - e.first_column;
+      for (int i = e.first_row; i < e.rows; ++i)
+        std::copy_n(packed.begin() + Offset(i - e.first_row, 0, wide), wide, out.begin() + Offset(i + e.i0, e.first_column + e.j0, e.mesh_columns));
     }
     return out;
   }
-  // The part of an array of the mesh that piece p stores, its copies of the
+  // The part of an array of the mesh that piece n stores, its copies of the
   // faces and edges on its seams included.
-  static std::vector<double> Part(const Piece& p, Shape shape, const std::vector<double>& whole) {
-    const Extent e = ExtentOf(p, shape);
-    std::vector<double> mine(static_cast<std::size_t>(e.rows) * static_cast<std::size_t>(e.columns));
+  std::vector<double> Part(int n, Shape shape, const std::vector<double>& whole) const {
+    const Extent e = ExtentOf(n, shape);
+    std::vector<double> mine(e.stored());
     for (int i = 0; i < e.rows; ++i)
-      std::copy_n(whole.begin() + Offset(i + p.win.i0(), p.win.j0(), e.mesh_columns), e.columns, mine.begin() + Offset(i, 0, e.columns));
+      std::copy_n(whole.begin() + Offset(i + e.i0, e.j0, e.mesh_columns), e.columns, mine.begin() + Offset(i, 0, e.columns));
     return mine;
   }
+  // The way back: every piece's `put(piece)` becomes its part of the array
+  // `whole`, which is read on the root only.  Collective.
+  template <class Put>
+  void Deal(Shape shape, const std::vector<double>& whole, Put put) {
+    if (!Root()) {
+      if (pieces.empty()) return;
+      std::vector<double> mine(ExtentOf(Me(), shape).stored());
+      group->Swap({{0, dLabel, nullptr, 0, mine.data(), mine.size() * sizeof(double)}});
+      put(*pieces.front()) = std::move(mine);
+      return;
+    }
+    for (auto& p : pieces) put(*p) = Part(p->number, shape, whole);
+    if (!group) return;
+    std::vector<std::vector<double>> theirs(static_cast<std::size_t>(layout.pieces()));
+    std::vector<ProcessMessage> messages;
+    for (int n = 1; n < layout.pieces(); ++n) {
+      std::vector<double>& part = theirs[static_cast<std::size_t>(n)];
+      part = Part(n, shape, whole);
+      messages.push_back({n, dLabel, part.data(), part.size() * sizeof(double), nullptr, 0});
+    }
+    group->Swap(messages);
+  }
+
+  // A state of the whole mesh.  Collective; the arrays are on the root.
   MeridianSolution GatherSolution(const MeridianSolution Piece::*U) const;
-  // What the public calls hand out by reference.  With one piece these are
-  // the piece's own objects; otherwise copies, of which the accepted state is
-  // formed when it is asked for and kept until the state changes.
-  const MeridianSolution& WholeSolution() const;
+  // The accepted state of the whole mesh, on the root: the piece's own object
+  // when it is the mesh, otherwise a copy, which is formed when it is asked for
+  // and kept until the state changes.  Collective.
+  const MeridianSolution& Whole() const;
+  // What this process holds of a state (header, solution() and
+  // quiet_solution()).  No message.
+  const MeridianSolution& Held(const MeridianSolution Piece::*U) const;
   mutable MeridianSolution whole_sol;
   mutable bool whole_fresh = false;
-  MeridianSolution whole_quiet;
-  std::vector<double> whole_heat_W;
+  MeridianSolution whole_quiet;      // of a mesh in several pieces within this process
+  // What a process without a piece holds: empty arrays, and the clock.
+  MeridianSolution nothing, nothing_quiet;
+  std::vector<double> whole_heat_W;  // of a mesh in several pieces; on the root
   // The heating of all cells [W], and the sum of the absolute values.
   double heat_total_W = 0.0, heat_abs_W = 0.0;
+  // The potential moments of the whole mesh, from the routine that the pieces
+  // use (FormPotentialMoments).
+  PotentialMoments potential;
 
-  // The ledger terms of an evaluation for the whole mesh.
-  LedgerRates MergedRates(const Rates Piece::*k) const;
+  // The inventories of a state, over the whole mesh and over the fixed sector
+  // (zero without one): the sum over the cells, and the sum with every cell by
+  // absolute value, which is the inventory part of the ledger scale.
+  struct Inventory {
+    std::array<double, kQuantities> total{}, gross{}, sector_total{}, sector_gross{};
+  };
+  // Of the state `whole`, which is read on the root only.  Collective.
+  Inventory InventoryOf(const MeridianSolution& whole) const;
+  // The sum of the array `whole` of the mesh over the cells (i, j) with
+  // j < j_end, in storage order; or the sum of the absolute values.
+  CompensatedSum CellSum(const std::vector<double>& whole, int j_end, bool absolute = false) const;
+  // Of the accepted state; kept until it changes.  Collective.
+  const Inventory& Now() const;
+  mutable Inventory now_sums;
+  mutable bool now_fresh = false;
+  // The accepted state is another one than before.
+  void StateChanged() {
+    whole_fresh = false;
+    now_fresh = false;
+  }
+
+  // What the pieces contribute to the books of an accepted step.
+  struct Extremes {
+    double min_rho, min_p, min_fraction;  // of the accepted state
+    double flux_imbalance, flux_drift;    // the largest of the piece's cells
+  };
+  struct StepShare {
+    LedgerRates stage[2];
+    // In the order of MeridianCounters: face solves, fallbacks, degenerate
+    // limits, two-wave edges, shock cells, shock faces, slope reductions; of
+    // both stages.
+    std::array<std::uint64_t, 7> counts;
+    Extremes extremes;
+  };
+  // One block per piece of the layout, in the order of their numbers.  The
+  // blocks of this process's pieces are filled; after the call every process
+  // has all of them.  Collective.
+  template <class Block>
+  void ShareBlocks(std::vector<Block>* blocks) const {
+    static_assert(std::is_trivially_copyable<Block>::value, "a block is sent as bytes");
+    if (group) group->ShareWithAll(blocks->data(), sizeof(Block), static_cast<int>(blocks->size()));
+  }
+  // The ledger terms of an evaluation (stage 0 or 1) for the whole mesh.
+  static LedgerRates MergedRates(const std::vector<StepShare>& shares, int stage);
   // The transfers that the update consumed, for the whole boundary; `room` is
   // where they are put together from several pieces.
   const MeridianBoundaryAudit::Entries& AppliedEntries(const Rates Piece::*k, MeridianBoundaryAudit::Entries* room) const;
+  // The part of piece n of one side of the mesh: whether the piece touches the
+  // side, and its positions there (columns on the radial sides, rows on the
+  // angular ones).
+  struct SidePart {
+    bool touches;
+    int first, count;
+  };
+  SidePart SideOf(int n, int side) const;
+  // Boundary entries of all pieces: in every set each process has filled those
+  // of its piece, at their places in the mesh, and receives the others.
+  // Collective.
+  void ShareEntries(const std::vector<MeridianBoundaryAudit::Entries*>& sets) const;
 
   MeridianCounters counters;
   double start_s = 0.0;  // start time of the run (kept for the restart identity)
@@ -707,13 +892,19 @@ struct MeridianSolver::Impl {
   MeridianBoundaryAudit audit;
   MeridianBoundaryAudit::Entries applied_room[2];
 
+  // Whether all processes were given the same arguments; the same answer on
+  // each.  Collective.
+  Status CompareArguments(double start_s) const;
+  Status CompareTimes(const char* operation, double time_s) const;
+  static Status CompareArms(const char* operation, const std::vector<MeridianSolver*>& arms, double time_s);
   // Checks the options against the mesh and the problem, then makes the
   // pieces.  The order of the checks is the order of the errors a caller sees.
   Status Setup();
   Status Initialize(double start_s);
   // One evaluation of the spatial operator on the state `U` of every piece at
-  // the time t [s], with its results in `k`: the phases of the pieces, and
-  // the calls of the transport between them (comment at the definition).
+  // the time t [s], with its results in `k` and in `dt_unit`: the phases of the
+  // pieces, and the calls of the transport between them (comment at the
+  // definition).
   Status Evaluate(const MeridianSolution Piece::*U, double t, Rates Piece::*k, bool quiet_pass = false);
   // One step in three parts, so that several solver objects can be advanced
   // in lockstep (v3 §2).  Plan evaluates the first stage on the accepted
@@ -732,22 +923,96 @@ struct MeridianSolver::Impl {
   // output and stop times are landed on without rounding drift, A4).
   Status StepOnce(double dt_max, double land_s);
   MeridianLedger MakeLedger(const std::array<double, kQuantities>& initial, const std::array<double, kQuantities>& initial_abs,
+                            const std::array<double, kQuantities>& now, const std::array<double, kQuantities>& now_abs,
                             const std::array<CompensatedSum, kQuantities>& boundary,
                             const std::array<CompensatedSum, kQuantities>& source,
-                            const std::array<CompensatedSum, kQuantities>* extra, int j_end) const;
+                            const std::array<CompensatedSum, kQuantities>* extra) const;
+  // Whether a restart record belongs to this run and holds a state that can be
+  // continued.  Reads the record; no message.
+  Status CheckRecord(const MeridianRestart& snap) const;
   // Rebuilds the boundary transfers of one stage for the audit.
   Status AuditStage(int stage, const MeridianSolution Piece::*U, double t);
   // The view of one stage of one piece handed to the boundary audit.
   MeridianAuditStage AuditView(const Piece& p, const MeridianSolution& U, double t) const;
 };
 
-Status MeridianSolver::Impl::Settle() {
+Status MeridianSolver::Impl::Settle(double* bound) {
   MeridianOutcome first;
   for (auto& p : pieces) {
     if (!p->outcome.status.ok() && (first.status.ok() || p->outcome.Before(first))) first = p->outcome;
     p->outcome = MeridianOutcome();
   }
-  return transport->Agree(first);
+  return transport->Agree(first, bound);
+}
+
+// Every process forms one number from all that it was given; the numbers must
+// agree.  What two processes read differently from a deck or from a file is
+// refused here instead of ending in processes that wait for each other.  The
+// values of the problem's functions and of the stage hook are not compared.
+Status MeridianSolver::Impl::CompareArguments(double start) const {
+  if (!group) return Status::Ok();
+  std::uint64_t mark = 14695981039346656037u;  // FNV-1a, by bytes
+  const auto bytes = [&](const void* data, std::size_t count) {
+    const unsigned char* b = static_cast<const unsigned char*>(data);
+    for (std::size_t n = 0; n < count; ++n) mark = (mark ^ b[n]) * 1099511628211u;
+  };
+  const auto real = [&](double x) { bytes(&x, sizeof x); };
+  const auto whole = [&](std::int64_t x) { bytes(&x, sizeof x); };
+  const auto text = [&](const std::string& t) {
+    whole(static_cast<std::int64_t>(t.size()));
+    bytes(t.data(), t.size());
+  };
+  whole(mesh.spherical());
+  for (const std::vector<double>* v : {&mesh.r_face_m(), &mesh.theta_face_rad()}) {
+    whole(static_cast<std::int64_t>(v->size()));
+    bytes(v->data(), v->size() * sizeof(double));
+  }
+  text(problem ? problem->Name() : std::string());
+  text(problem ? problem->QuietName() : std::string());
+  text(opt.face.solver ? opt.face.solver->Name() : std::string());
+  for (double x : {opt.face.gamma, opt.face.mu0, opt.cfl, opt.gm_m3_s2, opt.shock_switch_threshold, start}) real(x);
+  for (std::int64_t x : {static_cast<std::int64_t>(opt.order), static_cast<std::int64_t>(opt.max_halvings), static_cast<std::int64_t>(opt.inner),
+                         static_cast<std::int64_t>(opt.outer), static_cast<std::int64_t>(opt.lower), static_cast<std::int64_t>(opt.upper),
+                         static_cast<std::int64_t>(opt.tags), static_cast<std::int64_t>(opt.subtract_equilibrium), static_cast<std::int64_t>(opt.heating),
+                         static_cast<std::int64_t>(opt.transport), static_cast<std::int64_t>(opt.quadrature_points),
+                         static_cast<std::int64_t>(opt.sector_cells), static_cast<std::int64_t>(opt.audit_boundary),
+                         static_cast<std::int64_t>(opt.record_step_fluxes), opt.force_two_wave_radial_face,
+                         static_cast<std::int64_t>(opt.shock_switch), static_cast<std::int64_t>(opt.polar_source_at_face_centroid),
+                         static_cast<std::int64_t>(opt.freeze_fluid), static_cast<std::int64_t>(opt.fault),
+                         static_cast<std::int64_t>(static_cast<bool>(opt.stage_fault)), static_cast<std::int64_t>(layout.nr()),
+                         static_cast<std::int64_t>(layout.ntheta()), static_cast<std::int64_t>(layout.pr()), static_cast<std::int64_t>(layout.ptheta())})
+    whole(x);
+  // No list and an empty list are two things: with a list the sensor is off.
+  whole(opt.shock_switch_test_cells ? static_cast<std::int64_t>(opt.shock_switch_test_cells->size()) : -1);
+  if (opt.shock_switch_test_cells)
+    for (std::size_t c : *opt.shock_switch_test_cells) whole(static_cast<std::int64_t>(c));
+  if (!SameOnAll(group.get(), mark))
+    return Fail(Code::invalid_input, "Create", "the processes do not give the same mesh, problem, options, start time and layout");
+  if (layout.pieces() > group->size())
+    return Fail(Code::invalid_input, "Create",
+                "the layout has " + std::to_string(layout.pieces()) + " pieces and the group " + std::to_string(group->size()) +
+                    " processes: each piece needs a process");
+  return Status::Ok();
+}
+Status MeridianSolver::Impl::CompareTimes(const char* operation, double time_s) const {
+  std::uint64_t bits = 0;
+  std::memcpy(&bits, &time_s, sizeof bits);
+  if (SameOnAll(group.get(), bits)) return Status::Ok();
+  return Fail(Code::invalid_input, operation, "the processes do not give the same time");
+}
+// Of a lockstep call: which solvers, in which order, and the time.  Asked before
+// anything that depends on the list, on the group of the first solver.
+Status MeridianSolver::Impl::CompareArms(const char* operation, const std::vector<MeridianSolver*>& arms, double time_s) {
+  ProcessGroup* const group = arms.front()->impl_->group.get();
+  if (group == nullptr) return Status::Ok();
+  std::uint64_t mark = 14695981039346656037u;  // FNV-1a, by numbers
+  for (const MeridianSolver* a : arms) {
+    const bool known = a && a->impl_ && a->impl_->group.get() == group;
+    mark = (mark ^ (known ? a->impl_->number : 0)) * 1099511628211u;
+  }
+  mark = (mark ^ arms.size()) * 1099511628211u;
+  if (!SameOnAll(group, mark)) return Fail(Code::invalid_input, operation, "the processes do not give the same solvers in the same order");
+  return arms.front()->impl_->CompareTimes(operation, time_s);
 }
 
 // ---------------------------------------------------------------------------
@@ -842,17 +1107,19 @@ Status MeridianSolver::Impl::Setup() {
   }
 
   // ---- the pieces ----------------------------------------------------------------
+  potential = FormPotentialMoments(opt.gm_m3_s2, mesh.r_face_m().data(), nr);
   std::vector<MeridianSeamPiece*> parties;
   for (int n = 0; n < layout.pieces(); ++n) {
     MeridianWindow window = MeridianWindow::Whole(mesh);
     if (layout.pieces() > 1) {
-      const int a = layout.radial_part(n), b = layout.angular_part(n);
-      const int i0 = layout.radial_cut(a), j0 = layout.angular_cut(b);
-      const auto made = MeridianWindow::Create(mesh, i0, layout.radial_cut(a + 1) - i0, j0, layout.angular_cut(b + 1) - j0);
+      const Extent e = ExtentOf(n, Shape::cell);
+      const auto made = MeridianWindow::Create(mesh, e.i0, e.rows, e.j0, e.columns);
       if (!made.ok()) return made.error();
       window = made.value();
     }
+    if (group && n != group->rank()) continue;  // lives in another process
     pieces.push_back(std::make_unique<Piece>(window, problem, opt));
+    pieces.back()->number = n;
     parties.push_back(pieces.back().get());
   }
   Run([](Piece& p) { return p.Setup(); });
@@ -866,11 +1133,18 @@ Status MeridianSolver::Impl::Setup() {
   st = Settle();
   if (!st.ok()) return st;
   if (opt.heating) {
-    const CompensatedSum total = CellSum(nt, [](const Piece& p, std::size_t c) { return p.heatW[c]; });
-    heat_total_W = total.Value();
-    heat_abs_W = total.AbsoluteScale();
+    const std::vector<double> heat = Gather(Shape::cell, [](const Piece& p) -> const std::vector<double>& { return p.heatW; });
+    double sums[2] = {0.0, 0.0};
+    if (Root()) {
+      const CompensatedSum total = CellSum(heat, nt);
+      sums[0] = total.Value();
+      sums[1] = total.AbsoluteScale();
+    }
+    if (group) group->Broadcast(0, sums, sizeof sums);
+    heat_total_W = sums[0];
+    heat_abs_W = sums[1];
+    if (layout.pieces() > 1) whole_heat_W = heat;
   }
-  if (pieces.size() > 1) whole_heat_W = Gather(Shape::cell, [](const Piece& p) -> const std::vector<double>& { return p.heatW; });
   return Status::Ok();
 }
 
@@ -972,27 +1246,15 @@ Status Piece::Setup() {
     }
   }
 
-  // ---- potential moments (A2 items 3 and 5; design A, N11) ---------------------
-  // With a and b the radial faces of a cell:
-  //   volume mean of 1/r    = int r dr / int r^2 dr = (3/2)(a + b)/(a^2 + a b + b^2)
-  //   area mean on r = a    = 1/a
-  //   conical-face mean     = int dr / int r dr     = 2/(a + b)      (area element r dr)
-  //   volume mean of 1/r^2  = int dr / int r^2 dr   = 3/(a^2 + a b + b^2)
-  // These closed forms have no cancellation.  The same arrays are read by the
-  // initial data, the recovery and the face fluxes.
-  phi_cell.assign(nr, 0.0);
-  phi_rface.assign(nr + 1, 0.0);
-  phi_cface.assign(nr, 0.0);
-  grav_cell.assign(nr, 0.0);
-  if (gravity) {
-    const double gm = opt.gm_m3_s2;
-    for (int i = 0; i <= nr; ++i) phi_rface[i] = -gm / r[i];
-    for (int i = 0; i < nr; ++i) {
-      const double a = r[i], b = r[i + 1], p3 = a * a + a * b + b * b;
-      phi_cell[i] = -gm * 1.5 * (a + b) / p3;
-      phi_cface[i] = -2.0 * gm / (a + b);
-      grav_cell[i] = 3.0 * gm / p3;
-    }
+  // ---- potential moments -------------------------------------------------------
+  // The same arrays are read by the initial data, the recovery and the face
+  // fluxes.
+  {
+    PotentialMoments m = FormPotentialMoments(opt.gm_m3_s2, r, nr);
+    phi_cell = std::move(m.cell);
+    phi_rface = std::move(m.radial_face);
+    phi_cface = std::move(m.conical_face);
+    grav_cell = std::move(m.attraction);
   }
 
   // ---- the problem's tables (filled by ReferenceFlux and ProblemTables) ----------
@@ -1742,17 +2004,14 @@ Status MeridianSolver::Impl::Evaluate(const MeridianSolution Piece::*U, double t
   if (!quiet_pass) transport->Exchange(MeridianExchange::voltages);
   Run([&](Piece& p) { return p.PhaseRates(p.*U, &(p.*k), quiet_pass); });
   // Agreement 2: the outcome, and the bound of the time step.  The bound of
-  // the mesh is the smallest of the pieces' bounds; every piece keeps the
-  // agreed one.  The quiet pass forms no bound (PhaseRates returns before it).
-  st = Settle();
-  if (!st.ok() || quiet_pass) return st;
+  // the mesh is the smallest of the pieces' bounds.  The quiet pass forms none
+  // (PhaseRates returns before it).
+  if (quiet_pass) return Settle();
   double least = std::numeric_limits<double>::infinity();
-  for (const auto& p : pieces) least = std::min(least, ((*p).*k).dt_unit);
-  least = transport->AgreeMinimum(least);
-  for (auto& p : pieces) {
-    ((*p).*k).dt_unit = least;
-    ((*p).*k).dt_cfl = opt.cfl * least;
-  }
+  for (const auto& p : pieces)
+    if (p->outcome.status.ok()) least = std::min(least, ((*p).*k).dt_unit);
+  st = Settle(&least);
+  if (st.ok()) dt_unit = least;
   return st;
 }
 
@@ -2701,7 +2960,6 @@ Status Piece::PhaseRates(const MeridianSolution& U, Rates* k, bool quiet_pass) {
       if (sum > 0.0) dt_min = std::min(dt_min, 2.0 * win.volume_m3(i, j) / sum);
     }
   k->dt_unit = dt_min;
-  k->dt_cfl = opt.cfl * dt_min;
   k->boundary.fill(0.0);
   k->source.fill(0.0);
   k->boundary_abs.fill(0.0);
@@ -3071,15 +3329,20 @@ Status MeridianSolver::Impl::Initialize(double start) {
     p->stageY = p->sol;
     p->stageZ = p->sol;
   }
-  const int nt = mesh.ntheta();
-  initial_total = Totals(&Piece::sol, nt);
-  initial_gross = GrossTotals(&Piece::sol, nt);
-  quiet_total = Totals(&Piece::quiet, nt);
-  sector_initial_total.fill(0.0);
-  sector_initial_gross.fill(0.0);
-  if (opt.sector_cells > 0) {
-    sector_initial_total = Totals(&Piece::sol, opt.sector_cells);
-    sector_initial_gross = GrossTotals(&Piece::sol, opt.sector_cells);
+  SetClock(start_s, 0);
+  nothing_quiet = nothing;
+  StateChanged();
+  const Inventory& start_sums = Now();
+  initial_total = start_sums.total;
+  initial_gross = start_sums.gross;
+  sector_initial_total = start_sums.sector_total;
+  sector_initial_gross = start_sums.sector_gross;
+  if (layout.pieces() == 1) {
+    quiet_total = InventoryOf(Held(&Piece::quiet)).total;
+  } else {
+    MeridianSolution whole = GatherSolution(&Piece::quiet);
+    quiet_total = InventoryOf(whole).total;
+    if (!group) whole_quiet = std::move(whole);
   }
 
   // The operator of the quiet state, evaluated once with the quiet boundary
@@ -3094,16 +3357,22 @@ Status MeridianSolver::Impl::Initialize(double start) {
   // bound.
   st = Evaluate(&Piece::sol, start_s, &Piece::k0);
   if (!st.ok()) return st;
-  counters.min_rho = pieces.front()->k0.min_rho;
-  counters.min_p = pieces.front()->k0.min_p;
-  counters.min_internal_fraction = pieces.front()->k0.min_frac;
-  counters.max_flux_imbalance = 0.0;
+  std::vector<Extremes> extremes(static_cast<std::size_t>(layout.pieces()));
   for (auto& p : pieces) {
-    counters.min_rho = std::min(counters.min_rho, p->k0.min_rho);
-    counters.min_p = std::min(counters.min_p, p->k0.min_p);
-    counters.min_internal_fraction = std::min(counters.min_internal_fraction, p->k0.min_frac);
-    counters.max_flux_imbalance = std::max(counters.max_flux_imbalance, MeasureFluxImbalance(p->win, p->sol.fluxes).max_relative);
+    extremes[static_cast<std::size_t>(p->number)] = {p->k0.min_rho, p->k0.min_p, p->k0.min_frac,
+                                                     MeasureFluxImbalance(p->win, p->sol.fluxes).max_relative, 0.0};
     p->StartDriftMeasure();
+  }
+  ShareBlocks(&extremes);
+  counters.min_rho = extremes.front().min_rho;
+  counters.min_p = extremes.front().min_p;
+  counters.min_internal_fraction = extremes.front().min_fraction;
+  counters.max_flux_imbalance = 0.0;
+  for (const Extremes& e : extremes) {
+    counters.min_rho = std::min(counters.min_rho, e.min_rho);
+    counters.min_p = std::min(counters.min_p, e.min_p);
+    counters.min_internal_fraction = std::min(counters.min_internal_fraction, e.min_fraction);
+    counters.max_flux_imbalance = std::max(counters.max_flux_imbalance, e.flux_imbalance);
   }
   counters.max_flux_drift = 0.0;
   if (opt.fault == MeridianFault::stale_cell_field) {
@@ -3113,34 +3382,52 @@ Status MeridianSolver::Impl::Initialize(double start) {
       p->stale_ready = true;
     }
   }
-  audit.Reset(mesh.nr(), nt, opt.tags, opt.audit_boundary);
+  audit.Reset(mesh.nr(), mesh.ntheta(), opt.tags, opt.audit_boundary);
   last_step_valid = false;
-  whole_fresh = false;
-  if (pieces.size() > 1) whole_quiet = GatherSolution(&Piece::quiet);
   return Status::Ok();
 }
 
 // ---------------------------------------------------------------------------
 // 5. Time stepping, ledgers and accessors
 // ---------------------------------------------------------------------------
-// Totals over the cells of the first `j_end` angular columns (all cells for
-// j_end = ntheta), summed in the storage order of the mesh.
-std::array<double, kQuantities> MeridianSolver::Impl::Totals(const MeridianSolution Piece::*U, int j_end) const {
-  std::array<double, kQuantities> out{};
-  for (int q = 0; q < qFirstTag + opt.tags; ++q)
-    out[q] = CellSum(j_end, [&](const Piece& p, std::size_t c) { return StateArray(p.*U, StateArrayOf(q))[c]; }).Value();
+CompensatedSum MeridianSolver::Impl::CellSum(const std::vector<double>& whole, int j_end, bool absolute) const {
+  CompensatedSum total;
+  const int nt = mesh.ntheta();
+  for (int i = 0; i < mesh.nr(); ++i) {
+    const double* row = whole.data() + Offset(i, 0, nt);
+    for (int j = 0; j < j_end; ++j) total.Add(absolute ? std::fabs(row[j]) : row[j]);
+  }
+  return total;
+}
+
+// The root sums, because it has the cells of the mesh in their order.
+MeridianSolver::Impl::Inventory MeridianSolver::Impl::InventoryOf(const MeridianSolution& whole) const {
+  Inventory out;
+  if (Root())
+    for (int q = 0; q < qFirstTag + opt.tags; ++q) {
+      const std::vector<double>& cells = StateArray(whole, StateArrayOf(q));
+      out.total[q] = CellSum(cells, mesh.ntheta()).Value();
+      out.gross[q] = CellSum(cells, mesh.ntheta(), true).Value();
+      if (opt.sector_cells == 0) continue;
+      out.sector_total[q] = CellSum(cells, opt.sector_cells).Value();
+      out.sector_gross[q] = CellSum(cells, opt.sector_cells, true).Value();
+    }
+  static_assert(std::is_trivially_copyable<Inventory>::value, "an inventory is sent as bytes");
+  if (group) group->Broadcast(0, &out, sizeof out);
   return out;
 }
 
-std::array<double, kQuantities> MeridianSolver::Impl::GrossTotals(const MeridianSolution Piece::*U, int j_end) const {
-  std::array<double, kQuantities> out{};
-  for (int q = 0; q < qFirstTag + opt.tags; ++q)
-    out[q] = CellSum(j_end, [&](const Piece& p, std::size_t c) { return std::fabs(StateArray(p.*U, StateArrayOf(q))[c]); }).Value();
-  return out;
+const MeridianSolver::Impl::Inventory& MeridianSolver::Impl::Now() const {
+  if (!now_fresh) {
+    now_sums = InventoryOf(Whole());
+    now_fresh = true;
+  }
+  return now_sums;
 }
 
 MeridianSolution MeridianSolver::Impl::GatherSolution(const MeridianSolution Piece::*U) const {
   MeridianSolution out;
+  if (pieces.empty()) return out;
   out.time_s = ((*pieces.front()).*U).time_s;
   out.generation = ((*pieces.front()).*U).generation;
   for (int n = 0; n < kStateArrays + opt.tags; ++n)
@@ -3148,8 +3435,8 @@ MeridianSolution MeridianSolver::Impl::GatherSolution(const MeridianSolution Pie
   return out;
 }
 
-const MeridianSolution& MeridianSolver::Impl::WholeSolution() const {
-  if (pieces.size() == 1) return pieces.front()->sol;
+const MeridianSolution& MeridianSolver::Impl::Whole() const {
+  if (layout.pieces() == 1 && !pieces.empty()) return pieces.front()->sol;
   if (!whole_fresh) {
     whole_sol = GatherSolution(&Piece::sol);
     whole_fresh = true;
@@ -3157,16 +3444,23 @@ const MeridianSolution& MeridianSolver::Impl::WholeSolution() const {
   return whole_sol;
 }
 
+const MeridianSolution& MeridianSolver::Impl::Held(const MeridianSolution Piece::*U) const {
+  const bool quiet = U == &Piece::quiet;
+  if (pieces.empty()) return quiet ? nothing_quiet : nothing;
+  if (pieces.size() == 1) return (*pieces.front()).*U;
+  return quiet ? whole_quiet : Whole();  // several pieces in one process, without a group
+}
+
 // Partial sums of the pieces, added in the order of the pieces with a
 // compensated sum (PARALLELIZATION_PROPOSAL_v1.md, Section 4.7).  With one
 // piece its sums are the answer as they stand.
-LedgerRates MeridianSolver::Impl::MergedRates(const Rates Piece::*k) const {
-  if (pieces.size() == 1) return (*pieces.front()).*k;
+LedgerRates MeridianSolver::Impl::MergedRates(const std::vector<StepShare>& shares, int stage) {
+  if (shares.size() == 1) return shares.front().stage[stage];
   LedgerRates out;
   const auto merge = [&](auto line) {  // line(rates) is one of the arrays of sums
     for (int q = 0; q < kQuantities; ++q) {
       CompensatedSum total;
-      for (const auto& p : pieces) total.Add(line((*p).*k)[q]);
+      for (const StepShare& share : shares) total.Add(line(share.stage[stage])[q]);
       line(out)[q] = total.Value();
     }
   };
@@ -3184,23 +3478,62 @@ LedgerRates MeridianSolver::Impl::MergedRates(const Rates Piece::*k) const {
 }
 
 const MeridianBoundaryAudit::Entries& MeridianSolver::Impl::AppliedEntries(const Rates Piece::*k, MeridianBoundaryAudit::Entries* room) const {
-  if (pieces.size() == 1) return ((*pieces.front()).*k).applied;
-  for (int side = 0; side < 4; ++side) {
-    const bool radial = side == sInner || side == sOuter;
+  if (layout.pieces() == 1 && !group) return ((*pieces.front()).*k).applied;
+  for (int side = 0; side < 4; ++side)
     for (int q = 0; q < kQuantities; ++q) {
       std::vector<double>& whole = (*room)[side][q];
-      whole.assign(static_cast<std::size_t>(radial ? mesh.ntheta() : mesh.nr()), 0.0);
+      whole.assign(static_cast<std::size_t>(side == sInner || side == sOuter ? mesh.ntheta() : mesh.nr()), 0.0);
       for (const auto& p : pieces) {
-        // A side of the mesh belongs to the pieces that touch it.
-        if ((side == sInner && p->seam_inner) || (side == sOuter && p->seam_outer) || (side == sLower && p->seam_lower) ||
-            (side == sUpper && p->seam_upper))
-          continue;
-        const std::vector<double>& mine = ((*p).*k).applied[side][q];
-        std::copy(mine.begin(), mine.end(), whole.begin() + (radial ? p->win.j0() : p->win.i0()));
+        const SidePart part = SideOf(p->number, side);
+        if (part.touches) std::copy_n(((*p).*k).applied[side][q].begin(), part.count, whole.begin() + part.first);
       }
     }
-  }
   return *room;
+}
+
+MeridianSolver::Impl::SidePart MeridianSolver::Impl::SideOf(int n, int side) const {
+  const Extent e = ExtentOf(n, Shape::cell);
+  switch (side) {
+    case sInner: return {layout.radial_part(n) == 0, e.j0, e.columns};
+    case sOuter: return {layout.radial_part(n) == layout.pr() - 1, e.j0, e.columns};
+    case sLower: return {layout.angular_part(n) == 0, e.i0, e.rows};
+    default: return {layout.angular_part(n) == layout.ptheta() - 1, e.i0, e.rows};
+  }
+}
+
+void MeridianSolver::Impl::ShareEntries(const std::vector<MeridianBoundaryAudit::Entries*>& sets) const {
+  if (!group) return;
+  // The values of piece n, one after the other; a quantity that the audit does
+  // not use has no values.
+  const auto each_part = [&](int n, auto work) {
+    for (MeridianBoundaryAudit::Entries* set : sets)
+      for (int side = 0; side < 4; ++side) {
+        const SidePart part = SideOf(n, side);
+        if (!part.touches) continue;
+        for (std::vector<double>& values : (*set)[side])
+          if (!values.empty()) work(values.data() + part.first, static_cast<std::size_t>(part.count));
+      }
+  };
+  std::size_t longest = 0;  // the blocks have one size
+  for (int n = 0; n < layout.pieces(); ++n) {
+    std::size_t length = 0;
+    each_part(n, [&](double*, std::size_t count) { length += count; });
+    longest = std::max(longest, length);
+  }
+  if (longest == 0) return;
+  std::vector<double> blocks(longest * static_cast<std::size_t>(layout.pieces()));
+  if (!pieces.empty()) {
+    double* to = blocks.data() + longest * static_cast<std::size_t>(Me());
+    each_part(Me(), [&](double* values, std::size_t count) { to = std::copy_n(values, count, to); });
+  }
+  group->ShareWithAll(blocks.data(), longest * sizeof(double), layout.pieces());
+  for (int n = 0; n < layout.pieces(); ++n) {
+    const double* from = blocks.data() + longest * static_cast<std::size_t>(n);
+    each_part(n, [&](double* values, std::size_t count) {
+      std::copy_n(from, count, values);
+      from += count;
+    });
+  }
 }
 
 // Largest drift of a cell's signed flux sum of the accepted state, by the
@@ -3309,7 +3642,7 @@ Status MeridianSolver::Impl::Plan(double* dt_cfl) {
   // is invalid, which no retry can cure.
   Status st = Evaluate(&Piece::sol, Time(), &Piece::k0);
   if (!st.ok()) return st;
-  const double bound = pieces.front()->k0.dt_cfl;  // every piece holds the agreed one
+  const double bound = opt.cfl * dt_unit;
   if (!(bound > 0.0) || !std::isfinite(bound)) return Fail(Code::nonphysical, "Step", "no positive time-step bound");
   if (opt.audit_boundary) {
     st = AuditStage(0, &Piece::sol, Time());
@@ -3343,18 +3676,22 @@ Status MeridianSolver::Impl::Attempt(double dt, int attempt, bool* rejected, Err
     *why = st.error();
     return Status::Ok();
   }
-  if (!(dt <= stage_limit * pieces.front()->k1.dt_unit)) {
+  if (!(dt <= stage_limit * dt_unit)) {
     // §7: the bound is rechecked with the wave speeds of the second stage.
     *rejected = true;
     *why = Fail(Code::retry_step, op, "the stage Courant number exceeds the admissibility limit in the second stage");
     return Status::Ok();
   }
-  if (opt.stage_fault && opt.stage_fault(attempt, dt)) {
+  if (opt.stage_fault) {
     // Test fixture hook: the trial arrays are written, the parent is not.
-    // It is asked once, whatever the number of pieces.
-    *rejected = true;
-    *why = Fail(Code::retry_step, op, "injected fault (test hook)");
-    return Status::Ok();
+    // It is asked once, on the root, whatever the number of pieces.
+    std::uint8_t injected = Root() && opt.stage_fault(attempt, dt) ? 1 : 0;
+    if (group) group->Broadcast(0, &injected, sizeof injected);
+    if (injected != 0) {
+      *rejected = true;
+      *why = Fail(Code::retry_step, op, "injected fault (test hook)");
+      return Status::Ok();
+    }
   }
   if (opt.audit_boundary) {
     // The work arrays still hold the second stage: rebuild its boundary
@@ -3425,8 +3762,27 @@ void Piece::Accept(double dt, double time_after) {
 // counters are booked.
 void MeridianSolver::Impl::Commit(double dt, double time_after) {
   for (auto& p : pieces) p->Accept(dt, time_after);
-  whole_fresh = false;
-  const LedgerRates a = MergedRates(&Piece::k0), b = MergedRates(&Piece::k1);  // the two stages
+  SetClock(time_after, generation + 1);
+  StateChanged();
+  // What the books need of every piece.  Each face, edge and cell is counted
+  // by the piece that owns it.
+  std::vector<StepShare> shares(static_cast<std::size_t>(layout.pieces()));
+  for (const auto& piece : pieces) {
+    const Piece& p = *piece;
+    StepShare& share = shares[static_cast<std::size_t>(p.number)];
+    share.stage[0] = p.k0;
+    share.stage[1] = p.k1;
+    share.counts = {p.k0.face_solves + p.k1.face_solves,
+                    p.k0.fallbacks + p.k1.fallbacks,
+                    p.k0.degenerate + p.k1.degenerate,
+                    p.k0.hll_edges + p.k1.hll_edges,
+                    p.k0.shock_cells + p.k1.shock_cells,
+                    p.k0.shock_faces + p.k1.shock_faces,
+                    p.k0.slope_reductions + p.k1.slope_reductions};
+    share.extremes = {p.check.min_rho, p.check.min_p, p.check.min_frac, MeasureFluxImbalance(p.win, p.sol.fluxes).max_relative, p.FluxDrift()};
+  }
+  ShareBlocks(&shares);
+  const LedgerRates a = MergedRates(shares, 0), b = MergedRates(shares, 1);  // the two stages
   std::array<double, kQuantities> boundary_increment{};
   for (int q = 0; q < kQuantities; ++q) {
     // The net increment of the accepted step, and for the scale the
@@ -3453,27 +3809,31 @@ void MeridianSolver::Impl::Commit(double dt, double time_after) {
   if (opt.heating) acc_heating.AddWithScale(dt * heat_total_W, dt * heat_abs_W);
   ++counters.steps;
   double drift = 0.0;
-  for (const auto& piece : pieces) {
-    // Each face, edge and cell is counted by the piece that owns it.
-    const Piece& p = *piece;
-    counters.face_solves += p.k0.face_solves + p.k1.face_solves;
-    counters.face_fallbacks += p.k0.fallbacks + p.k1.fallbacks;
-    counters.degenerate_limits += p.k0.degenerate + p.k1.degenerate;
-    counters.compatible_hll_edges += p.k0.hll_edges + p.k1.hll_edges;
-    counters.shock_cells += p.k0.shock_cells + p.k1.shock_cells;
-    counters.shock_faces += p.k0.shock_faces + p.k1.shock_faces;
-    counters.slope_reductions += p.k0.slope_reductions + p.k1.slope_reductions;
-    counters.min_rho = std::min(counters.min_rho, p.check.min_rho);
-    counters.min_p = std::min(counters.min_p, p.check.min_p);
-    counters.min_internal_fraction = std::min(counters.min_internal_fraction, p.check.min_frac);
-    counters.max_flux_imbalance = std::max(counters.max_flux_imbalance, MeasureFluxImbalance(p.win, p.sol.fluxes).max_relative);
-    drift = std::fmax(drift, p.FluxDrift());
+  for (const StepShare& share : shares) {
+    counters.face_solves += share.counts[0];
+    counters.face_fallbacks += share.counts[1];
+    counters.degenerate_limits += share.counts[2];
+    counters.compatible_hll_edges += share.counts[3];
+    counters.shock_cells += share.counts[4];
+    counters.shock_faces += share.counts[5];
+    counters.slope_reductions += share.counts[6];
+    const Extremes& e = share.extremes;
+    counters.min_rho = std::min(counters.min_rho, e.min_rho);
+    counters.min_p = std::min(counters.min_p, e.min_p);
+    counters.min_internal_fraction = std::min(counters.min_internal_fraction, e.min_fraction);
+    counters.max_flux_imbalance = std::max(counters.max_flux_imbalance, e.flux_imbalance);
+    drift = std::fmax(drift, e.flux_drift);
   }
   counters.max_flux_drift = std::max(counters.max_flux_drift, drift);
   counters.last_dt_s = dt;
   if (opt.record_step_fluxes) last_step_valid = true;
-  if (opt.audit_boundary)
-    audit.Commit(dt, Generation(), AppliedEntries(&Piece::k0, &applied_room[0]), AppliedEntries(&Piece::k1, &applied_room[1]), boundary_increment);
+  if (opt.audit_boundary) {
+    const MeridianBoundaryAudit::Entries& applied0 = AppliedEntries(&Piece::k0, &applied_room[0]);
+    const MeridianBoundaryAudit::Entries& applied1 = AppliedEntries(&Piece::k1, &applied_room[1]);
+    const auto rebuilt0 = audit.StageEntries(0), rebuilt1 = audit.StageEntries(1);
+    ShareEntries({&applied_room[0], &applied_room[1], rebuilt0[0], rebuilt0[1], rebuilt1[0], rebuilt1[1]});
+    audit.Commit(dt, Generation(), applied0, applied1, boundary_increment);
+  }
 }
 
 // Rejected: the candidate is discarded whole; the parent was not touched.
@@ -3526,9 +3886,12 @@ MeridianSolver::MeridianSolver(MeridianSolver&&) noexcept = default;
 MeridianSolver& MeridianSolver::operator=(MeridianSolver&&) noexcept = default;
 
 Result<MeridianSolver> MeridianSolver::Create(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
-                                              MeridianOptions options, double start_s, const MeridianLayout& layout) {
-  std::unique_ptr<Impl> impl(new Impl(std::move(mesh), std::move(problem), std::move(options), layout));
-  Status st = impl->Setup();
+                                              MeridianOptions options, double start_s, const MeridianLayout& layout,
+                                              std::shared_ptr<ProcessGroup> processes) {
+  std::unique_ptr<Impl> impl(new Impl(std::move(mesh), std::move(problem), std::move(options), layout, std::move(processes)));
+  Status st = impl->CompareArguments(start_s);
+  if (!st.ok()) return st.error();
+  st = impl->Setup();
   if (!st.ok()) return st.error();
   st = impl->Initialize(start_s);
   if (!st.ok()) return st.error();
@@ -3536,20 +3899,26 @@ Result<MeridianSolver> MeridianSolver::Create(MeridianMesh mesh, std::shared_ptr
 }
 
 Status MeridianSolver::Step(double dt_max_s) {
+  const Status st = impl_->CompareTimes("Step", dt_max_s);
+  if (!st.ok()) return st;
   return impl_->StepOnce(dt_max_s, std::numeric_limits<double>::quiet_NaN());
 }
 
 Status MeridianSolver::StepToward(double time_s) {
+  const Status st = impl_->CompareTimes("StepToward", time_s);
+  if (!st.ok()) return st;
   if (!std::isfinite(time_s) || !(time_s > impl_->Time()))
     return Fail(Code::invalid_input, "StepToward", "the target time must be finite and later than now");
   return impl_->StepOnce(time_s - impl_->Time(), time_s);
 }
 
 Status MeridianSolver::AdvanceTo(double time_s) {
+  Status st = impl_->CompareTimes("AdvanceTo", time_s);
+  if (!st.ok()) return st;
   if (!std::isfinite(time_s) || time_s < impl_->Time())
     return Fail(Code::invalid_input, "AdvanceTo", "the target time must be finite and not earlier than now");
   while (impl_->Time() < time_s) {
-    const Status st = impl_->StepOnce(time_s - impl_->Time(), time_s);
+    st = impl_->StepOnce(time_s - impl_->Time(), time_s);
     if (!st.ok()) return st;
   }
   return Status::Ok();
@@ -3564,8 +3933,16 @@ Status MeridianSolver::AdvanceTo(double time_s) {
 Status MeridianSolver::StepLockstep(const std::vector<MeridianSolver*>& arms, double land_s) {
   const char* op = "StepLockstep";
   if (arms.empty()) return Fail(Code::invalid_input, op, "no solver given");
+  if (arms[0] && arms[0]->impl_) {
+    const Status alike = Impl::CompareArms(op, arms, land_s);
+    if (!alike.ok()) return alike;
+  }
   for (const MeridianSolver* a : arms)
     if (!a || !a->impl_) return Fail(Code::invalid_input, op, "a null solver was given");
+  // One group for all: the arms' messages are then sent in one order.
+  for (const MeridianSolver* a : arms)
+    if (a->impl_->group != arms[0]->impl_->group)
+      return Fail(Code::invalid_input, op, "the solvers do not share one group of processes");
   const double now = arms[0]->impl_->Time();
   for (const MeridianSolver* a : arms) {
     const double its_time = a->impl_->Time();
@@ -3629,6 +4006,8 @@ Status MeridianSolver::StepLockstep(const std::vector<MeridianSolver*>& arms, do
 
 Status MeridianSolver::AdvanceLockstep(const std::vector<MeridianSolver*>& arms, double time_s) {
   if (arms.empty() || !arms[0] || !arms[0]->impl_) return Fail(Code::invalid_input, "AdvanceLockstep", "no solver given");
+  const Status alike = Impl::CompareArms("AdvanceLockstep", arms, time_s);
+  if (!alike.ok()) return alike;
   if (!std::isfinite(time_s) || time_s < arms[0]->impl_->Time())
     return Fail(Code::invalid_input, "AdvanceLockstep", "the target time must be finite and not earlier than now");
   while (arms[0]->impl_->Time() < time_s) {
@@ -3641,26 +4020,41 @@ Status MeridianSolver::AdvanceLockstep(const std::vector<MeridianSolver*>& arms,
 const MeridianMesh& MeridianSolver::mesh() const { return impl_->mesh; }
 const MeridianOptions& MeridianSolver::options() const { return impl_->opt; }
 const MeridianLayout& MeridianSolver::layout() const { return impl_->layout; }
-const MeridianSolution& MeridianSolver::solution() const { return impl_->WholeSolution(); }
-const MeridianSolution& MeridianSolver::quiet_solution() const {
-  return impl_->pieces.size() == 1 ? impl_->pieces.front()->quiet : impl_->whole_quiet;
+const std::shared_ptr<ProcessGroup>& MeridianSolver::processes() const { return impl_->group; }
+double MeridianSolver::time_s() const { return impl_->Time(); }
+std::uint64_t MeridianSolver::generation() const { return impl_->Generation(); }
+const MeridianSolution& MeridianSolver::solution() const { return impl_->Held(&Piece::sol); }
+const MeridianSolution& MeridianSolver::quiet_solution() const { return impl_->Held(&Piece::quiet); }
+// What the calls whose result the root receives return on the other processes.
+static Error NotTheRoot(const char* operation) {
+  return Fail(Code::unsupported, operation, "the result is given on the root process only");
+}
+Result<const MeridianSolution*> MeridianSolver::WholeSolution() const {
+  const MeridianSolution& whole = impl_->Whole();
+  if (!impl_->Root()) return NotTheRoot("WholeSolution");
+  return &whole;
 }
 const MeridianCounters& MeridianSolver::counters() const { return impl_->counters; }
-FluxImbalance MeridianSolver::Imbalance() const { return MeasureFluxImbalance(impl_->mesh, impl_->WholeSolution().fluxes); }
-double MeridianSolver::cell_potential_J_kg(int i) const {
-  const Piece& p = *impl_->pieces[static_cast<std::size_t>(impl_->layout.owner_of_cell(i, 0))];
-  return p.phi_cell[i - p.win.i0()];
+FluxImbalance MeridianSolver::Imbalance() const {
+  const Impl& s = *impl_;
+  const MeridianSolution& whole = s.Whole();
+  FluxImbalance out;
+  if (s.Root()) out = MeasureFluxImbalance(s.mesh, whole.fluxes);
+  static_assert(std::is_trivially_copyable<FluxImbalance>::value, "the measure is sent as bytes");
+  if (s.group) s.group->Broadcast(0, &out, sizeof out);
+  return out;
 }
-double MeridianSolver::radial_face_potential_J_kg(int i_face) const {
-  const Piece& p = *impl_->pieces[static_cast<std::size_t>(impl_->layout.owner_of_radial_face(i_face, 0))];
-  return p.phi_rface[i_face - p.win.i0()];
-}
-double MeridianSolver::conical_face_potential_J_kg(int i) const {
-  const Piece& p = *impl_->pieces[static_cast<std::size_t>(impl_->layout.owner_of_cell(i, 0))];
-  return p.phi_cface[i - p.win.i0()];
-}
+double MeridianSolver::cell_potential_J_kg(int i) const { return impl_->potential.cell[static_cast<std::size_t>(i)]; }
+double MeridianSolver::radial_face_potential_J_kg(int i_face) const { return impl_->potential.radial_face[static_cast<std::size_t>(i_face)]; }
+double MeridianSolver::conical_face_potential_J_kg(int i) const { return impl_->potential.conical_face[static_cast<std::size_t>(i)]; }
 const std::vector<double>& MeridianSolver::heating_W() const {
+  // Several pieces in this process, or none: the driver's array, which is
+  // empty in a process without a piece.
   return impl_->pieces.size() == 1 ? impl_->pieces.front()->heatW : impl_->whole_heat_W;
+}
+Result<const std::vector<double>*> MeridianSolver::WholeHeating_W() const {
+  if (!impl_->Root()) return NotTheRoot("WholeHeating_W");
+  return impl_->layout.pieces() == 1 ? &impl_->pieces.front()->heatW : &impl_->whole_heat_W;
 }
 MeridianAuditReport MeridianSolver::AuditReport() const { return impl_->audit.Report(); }
 
@@ -3670,8 +4064,10 @@ Result<MeridianStepFluxes> MeridianSolver::LastStepFluxes() const {
   if (!impl_->last_step_valid) return Fail(Code::missing_coverage, "LastStepFluxes", "no step has been accepted yet");
   const Impl& s = *impl_;
   MeridianStepFluxes out;
-  out.dt_s = s.pieces.front()->last_step.dt_s;
-  out.generation = s.pieces.front()->last_step.generation;
+  if (s.Root()) {
+    out.dt_s = s.pieces.front()->last_step.dt_s;
+    out.generation = s.pieces.front()->last_step.generation;
+  }
   const auto gather = [&](Shape shape, std::vector<double> MeridianStepFluxes::*m) {
     out.*m = s.Gather(shape, [m](const Piece& p) -> const std::vector<double>& { return p.last_step.*m; });
   };
@@ -3679,20 +4075,20 @@ Result<MeridianStepFluxes> MeridianSolver::LastStepFluxes() const {
   for (auto m : {&MeridianStepFluxes::mass_theta, &MeridianStepFluxes::reference_mass_theta, &MeridianStepFluxes::fluid_energy_theta})
     gather(Shape::conical_face, m);
   gather(Shape::cell, &MeridianStepFluxes::heating_J);
+  if (!s.Root()) return NotTheRoot("LastStepFluxes");
   return out;
 }
 
-// One ledger from its accumulators.  `extra` is the third term of the
-// identity (the equilibrium term of the effective ledger, which stays zero,
-// or the correction of the raw ledger); null for none.  `j_end` selects the
-// cells that are counted (ntheta: all; fewer: the fixed sector).
+// One ledger from its inventories, at the start and now, of the whole mesh or
+// of the fixed sector, and from its accumulators.  `extra` is the third term
+// of the identity (the equilibrium term of the effective ledger, which stays
+// zero, or the correction of the raw ledger); null for none.
 MeridianLedger MeridianSolver::Impl::MakeLedger(const std::array<double, kQuantities>& initial,
                                                 const std::array<double, kQuantities>& initial_abs,
+                                                const std::array<double, kQuantities>& now, const std::array<double, kQuantities>& now_abs,
                                                 const std::array<CompensatedSum, kQuantities>& boundary,
                                                 const std::array<CompensatedSum, kQuantities>& source,
-                                                const std::array<CompensatedSum, kQuantities>* extra, int j_end) const {
-  const std::array<double, kQuantities> now = Totals(&Piece::sol, j_end);
-  const std::array<double, kQuantities> now_gross = GrossTotals(&Piece::sol, j_end);
+                                                const std::array<CompensatedSum, kQuantities>* extra) const {
   const auto line = [&](int q) {
     MeridianLedgerLine l;
     l.initial = initial[q];
@@ -3703,7 +4099,7 @@ MeridianLedger MeridianSolver::Impl::MakeLedger(const std::array<double, kQuanti
     l.residual = l.current - l.initial - l.boundary - l.source - l.equilibrium;
     // Sum of the absolute operands: every cell's integral at the start and
     // now, and the unsigned boundary, source and third terms.
-    l.scale = now_gross[q] + initial_abs[q] + boundary[q].AbsoluteScale() + source[q].AbsoluteScale() +
+    l.scale = now_abs[q] + initial_abs[q] + boundary[q].AbsoluteScale() + source[q].AbsoluteScale() +
               (extra ? (*extra)[q].AbsoluteScale() : 0.0);
     return l;
   };
@@ -3720,12 +4116,14 @@ MeridianLedger MeridianSolver::Impl::MakeLedger(const std::array<double, kQuanti
 
 MeridianLedger MeridianSolver::Ledger() const {
   const Impl& s = *impl_;
-  return s.MakeLedger(s.initial_total, s.initial_gross, s.acc_boundary, s.acc_source, &s.acc_eq, s.mesh.ntheta());
+  const Impl::Inventory& now = s.Now();
+  return s.MakeLedger(s.initial_total, s.initial_gross, now.total, now.gross, s.acc_boundary, s.acc_source, &s.acc_eq);
 }
 
 MeridianLedger MeridianSolver::RawLedger() const {
   const Impl& s = *impl_;
-  MeridianLedger raw = s.MakeLedger(s.initial_total, s.initial_gross, s.acc_raw_boundary, s.acc_raw_source, &s.acc_corr, s.mesh.ntheta());
+  const Impl::Inventory& now = s.Now();
+  MeridianLedger raw = s.MakeLedger(s.initial_total, s.initial_gross, now.total, now.gross, s.acc_raw_boundary, s.acc_raw_source, &s.acc_corr);
   // A tag has only the effective form (header): its raw line repeats it.
   const MeridianLedger eff = Ledger();
   for (int q = 0; q < s.opt.tags; ++q) raw.tag[q] = eff.tag[q];
@@ -3735,7 +4133,8 @@ MeridianLedger MeridianSolver::RawLedger() const {
 Result<MeridianLedger> MeridianSolver::SectorLedger() const {
   const Impl& s = *impl_;
   if (s.opt.sector_cells <= 0) return Fail(Code::unsupported, "SectorLedger", "no fixed sector was requested (MeridianOptions::sector_cells)");
-  return s.MakeLedger(s.sector_initial_total, s.sector_initial_gross, s.acc_sec_boundary, s.acc_sec_source, nullptr, s.opt.sector_cells);
+  const Impl::Inventory& now = s.Now();
+  return s.MakeLedger(s.sector_initial_total, s.sector_initial_gross, now.sector_total, now.sector_gross, s.acc_sec_boundary, s.acc_sec_source, nullptr);
 }
 
 MeridianBoundaryTotals MeridianSolver::BoundaryTotals() const {
@@ -3756,26 +4155,25 @@ Result<MeridianPrimitives> MeridianSolver::Primitives() const {
   const Status st = s.Settle();
   if (!st.ok()) return st.error();
   MeridianPrimitives out;
-  const std::size_t n = s.mesh.cells();
-  for (std::vector<double>* v : {&out.rho, &out.p, &out.v_r, &out.v_theta, &out.omega, &out.B_r, &out.B_theta, &out.beta}) v->resize(n);
-  for (int q = 0; q < s.opt.tags; ++q) out.fraction[q].resize(n);
-  for (const auto& piece : s.pieces) {
-    const Piece& p = *piece;
-    for (int i = 0; i < p.nr; ++i)
-      for (int j = 0; j < p.nt; ++j) {
-        const std::size_t c = p.win.mesh_cell(i, j);
-        const double* w = &p.W[p.pc(i, j)];
-        out.rho[c] = w[kRho];
-        out.p[c] = w[kP];
-        out.v_r[c] = w[kVr];
-        out.v_theta[c] = w[kVt];
-        out.omega[c] = w[kOm];
-        out.B_r[c] = w[kBr];
-        out.B_theta[c] = w[kBt];
-        out.beta[c] = w[kBe];
-        for (int q = 0; q < p.ntag; ++q) out.fraction[q][c] = w[kFirstTag + q];
-      }
-  }
+  // Component w of the primitives of every cell.
+  const auto gather = [&](int w) {
+    return s.Gather(Shape::cell, [w](const Piece& p) {
+      std::vector<double> mine(p.win.cells());
+      for (int i = 0; i < p.nr; ++i)
+        for (int j = 0; j < p.nt; ++j) mine[p.win.cell(i, j)] = p.W[p.pc(i, j) + static_cast<std::size_t>(w)];
+      return mine;
+    });
+  };
+  out.rho = gather(kRho);
+  out.p = gather(kP);
+  out.v_r = gather(kVr);
+  out.v_theta = gather(kVt);
+  out.omega = gather(kOm);
+  out.B_r = gather(kBr);
+  out.B_theta = gather(kBt);
+  out.beta = gather(kBe);
+  for (int q = 0; q < s.opt.tags; ++q) out.fraction[q] = gather(kFirstTag + q);
+  if (!s.Root()) return NotTheRoot("Primitives");
   return out;
 }
 
@@ -3783,6 +4181,10 @@ Result<MeridianPrimitives> MeridianSolver::Primitives() const {
 MeridianRestart MeridianSolver::Snapshot() const {
   const Impl& s = *impl_;
   MeridianRestart out;
+  // The arrays first: every process takes part in gathering them.
+  out.solution = s.Whole();
+  out.edge_abs_Wb = s.Gather(Shape::edge, [](const Piece& p) -> const std::vector<double>& { return p.edge_abs_Wb; });
+  if (!s.Root()) return MeridianRestart();
   out.spherical = s.mesh.spherical();
   out.r_face_m = s.mesh.r_face_m();
   out.theta_face_rad = s.mesh.theta_face_rad();
@@ -3817,10 +4219,8 @@ MeridianRestart MeridianSolver::Snapshot() const {
   out.shock_switch = static_cast<int>(s.opt.shock_switch);
   out.shock_switch_threshold = s.opt.shock_switch_threshold;
   out.quiet = s.problem->QuietName();
-  if (gravity)
-    for (int i = 0; i < s.mesh.nr(); ++i) out.potential_cell_J_kg.push_back(cell_potential_J_kg(i));
+  if (gravity) out.potential_cell_J_kg = s.potential.cell;
   out.quiet_total = s.quiet_total;
-  out.solution = s.WholeSolution();
   for (int q = 0; q < kQuantities; ++q) {
     out.boundary[q] = s.acc_boundary[q].Raw();
     out.source[q] = s.acc_source[q].Raw();
@@ -3839,25 +4239,12 @@ MeridianRestart MeridianSolver::Snapshot() const {
   }
   out.heating_acc = s.acc_heating.Raw();
   s.audit.Save(&out);
-  out.edge_abs_Wb = s.Gather(Shape::edge, [](const Piece& p) -> const std::vector<double>& { return p.edge_abs_Wb; });
   out.counters = s.counters;
   return out;
 }
 
-Result<MeridianSolver> MeridianSolver::Restore(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
-                                               MeridianOptions options, const MeridianRestart& snap, const MeridianLayout& layout) {
+Status MeridianSolver::Impl::CheckRecord(const MeridianRestart& snap) const {
   const char* op = "Restore";
-  // The run is rebuilt from its identity first: this validates the inputs,
-  // allocates the work arrays and recomputes the quiet state with its stored
-  // operator and the initial totals exactly as the original run did.  The
-  // reference is therefore rebuilt from the quiet identity, never from the
-  // disturbed state of the record (design A, N11).
-  if (!std::isfinite(snap.start_s)) return Fail(Code::corrupt, op, "the recorded start time is not finite");
-  auto made = Create(std::move(mesh), std::move(problem), std::move(options), snap.start_s, layout);
-  if (!made.ok()) return made.error();
-  MeridianSolver solver = std::move(made.value());
-  Impl& s = *solver.impl_;
-
   // ---- identity: every field must agree (C5: "Reject altered source history
   // and changed physical parameters") ------------------------------------------
   const auto differs = [&](const char* what) {
@@ -3866,62 +4253,60 @@ Result<MeridianSolver> MeridianSolver::Restore(MeridianMesh mesh, std::shared_pt
   const auto same_bits = [](const std::vector<double>& a, const std::vector<double>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0);
   };
-  if (snap.spherical != s.mesh.spherical()) return differs("geometry");
-  if (!same_bits(snap.r_face_m, s.mesh.r_face_m())) return differs("radial faces");
-  if (!same_bits(snap.theta_face_rad, s.mesh.theta_face_rad())) return differs("angular faces");
-  if (snap.problem != s.problem->Name()) return differs("problem");
-  if (snap.face_solver != s.opt.face.solver->Name()) return differs("face solver");
-  if (!(snap.gamma == s.opt.face.gamma)) return differs("gamma");
-  if (!(snap.mu0 == s.opt.face.mu0)) return differs("mu0");
-  if (snap.order != s.opt.order) return differs("order");
-  if (snap.max_halvings != s.opt.max_halvings) return differs("max_halvings");
-  if (snap.tags != s.opt.tags) return differs("tags");
-  if (!(snap.cfl == s.opt.cfl)) return differs("cfl");
-  if (snap.inner != static_cast<int>(s.opt.inner) || snap.outer != static_cast<int>(s.opt.outer) ||
-      snap.lower != static_cast<int>(s.opt.lower) || snap.upper != static_cast<int>(s.opt.upper))
+  if (snap.spherical != mesh.spherical()) return differs("geometry");
+  if (!same_bits(snap.r_face_m, mesh.r_face_m())) return differs("radial faces");
+  if (!same_bits(snap.theta_face_rad, mesh.theta_face_rad())) return differs("angular faces");
+  if (snap.problem != problem->Name()) return differs("problem");
+  if (snap.face_solver != opt.face.solver->Name()) return differs("face solver");
+  if (!(snap.gamma == opt.face.gamma)) return differs("gamma");
+  if (!(snap.mu0 == opt.face.mu0)) return differs("mu0");
+  if (snap.order != opt.order) return differs("order");
+  if (snap.max_halvings != opt.max_halvings) return differs("max_halvings");
+  if (snap.tags != opt.tags) return differs("tags");
+  if (!(snap.cfl == opt.cfl)) return differs("cfl");
+  if (snap.inner != static_cast<int>(opt.inner) || snap.outer != static_cast<int>(opt.outer) ||
+      snap.lower != static_cast<int>(opt.lower) || snap.upper != static_cast<int>(opt.upper))
     return differs("boundary kinds");
-  if (snap.subtract_equilibrium != s.opt.subtract_equilibrium) return differs("equilibrium subtraction");
-  if (snap.freeze_fluid != s.opt.freeze_fluid) return differs("kinematic mode");
-  if (snap.fault != static_cast<int>(s.opt.fault)) return differs("fault control");
+  if (snap.subtract_equilibrium != opt.subtract_equilibrium) return differs("equilibrium subtraction");
+  if (snap.freeze_fluid != opt.freeze_fluid) return differs("kinematic mode");
+  if (snap.fault != static_cast<int>(opt.fault)) return differs("fault control");
   // Stage B identity.
-  const bool gravity = s.opt.gm_m3_s2 > 0.0;
-  std::vector<double> potential;  // the cell moments of this run; none without gravity
-  if (gravity)
-    for (int i = 0; i < s.mesh.nr(); ++i) potential.push_back(solver.cell_potential_J_kg(i));
+  const bool gravity = opt.gm_m3_s2 > 0.0;
+  const std::vector<double> moments = gravity ? potential.cell : std::vector<double>();  // of this run; none without gravity
   if (snap.energy_convention != (gravity ? 1 : 0))
     return differs("stored-energy convention (fluid energy against combined energy with the potential)");
-  if (!(snap.gm_m3_s2 == s.opt.gm_m3_s2)) return differs("GM");
-  if (!same_bits(snap.potential_cell_J_kg, potential)) return differs("potential moments");
-  if (snap.heating != s.opt.heating) return differs("heating");
-  if (snap.transport != static_cast<int>(s.opt.transport)) return differs("transport (full or columns)");
-  if (snap.quadrature_points != s.opt.quadrature_points) return differs("quadrature of the initial data");
-  if (snap.sector_cells != s.opt.sector_cells) return differs("fixed sector");
-  if (snap.audit_boundary != s.opt.audit_boundary) return differs("boundary audit");
-  if (snap.force_two_wave_radial_face != s.opt.force_two_wave_radial_face) return differs("forced two-wave face (test hook)");
-  if (snap.polar_source_at_face_centroid != s.opt.polar_source_at_face_centroid) return differs("evaluation point of the polar geometric source");
-  if (snap.shock_switch != static_cast<int>(s.opt.shock_switch)) return differs("shock-front switch");
-  if (std::memcmp(&snap.shock_switch_threshold, &s.opt.shock_switch_threshold, sizeof(double)) != 0)
+  if (!(snap.gm_m3_s2 == opt.gm_m3_s2)) return differs("GM");
+  if (!same_bits(snap.potential_cell_J_kg, moments)) return differs("potential moments");
+  if (snap.heating != opt.heating) return differs("heating");
+  if (snap.transport != static_cast<int>(opt.transport)) return differs("transport (full or columns)");
+  if (snap.quadrature_points != opt.quadrature_points) return differs("quadrature of the initial data");
+  if (snap.sector_cells != opt.sector_cells) return differs("fixed sector");
+  if (snap.audit_boundary != opt.audit_boundary) return differs("boundary audit");
+  if (snap.force_two_wave_radial_face != opt.force_two_wave_radial_face) return differs("forced two-wave face (test hook)");
+  if (snap.polar_source_at_face_centroid != opt.polar_source_at_face_centroid) return differs("evaluation point of the polar geometric source");
+  if (snap.shock_switch != static_cast<int>(opt.shock_switch)) return differs("shock-front switch");
+  if (std::memcmp(&snap.shock_switch_threshold, &opt.shock_switch_threshold, sizeof(double)) != 0)
     return differs("threshold of the shock-front switch");
-  if (snap.quiet != s.problem->QuietName()) return differs("quiet state (name)");
+  if (snap.quiet != problem->QuietName()) return differs("quiet state (name)");
   for (int q = 0; q < kQuantities; ++q)
-    if (std::memcmp(&snap.quiet_total[q], &s.quiet_total[q], sizeof(double)) != 0) return differs("quiet state (inventory)");
+    if (std::memcmp(&snap.quiet_total[q], &quiet_total[q], sizeof(double)) != 0) return differs("quiet state (inventory)");
   // The initial totals are a function of the identity: a difference means
   // the problem's data changed although its name did not.
   for (int q = 0; q < kQuantities; ++q)
-    if (std::memcmp(&snap.initial_total[q], &s.initial_total[q], sizeof(double)) != 0) return differs("initial inventory");
+    if (std::memcmp(&snap.initial_total[q], &initial_total[q], sizeof(double)) != 0) return differs("initial inventory");
   for (int q = 0; q < kQuantities; ++q)
-    if (std::memcmp(&snap.sector_initial_total[q], &s.sector_initial_total[q], sizeof(double)) != 0)
+    if (std::memcmp(&snap.sector_initial_total[q], &sector_initial_total[q], sizeof(double)) != 0)
       return differs("initial inventory of the fixed sector");
 
   // ---- accepted state ------------------------------------------------------------
   const MeridianSolution& u = snap.solution;
-  const std::size_t n = s.mesh.cells();
+  const std::size_t n = mesh.cells();
   const auto bad = [&](const char* what) { return Fail(Code::corrupt, op, std::string("the restart state is unusable: ") + what); };
   if (u.mass.size() != n || u.pr.size() != n || u.ptheta.size() != n || u.lz.size() != n || u.etot.size() != n)
     return bad("cell arrays of the wrong size");
   for (int q = 0; q < kMeridianMaxTags; ++q)
-    if (u.tag_mass[q].size() != (q < s.opt.tags ? n : std::size_t{0})) return bad("tag arrays of the wrong size");
-  if (u.fluxes.flux_r.size() != s.mesh.radial_faces() || u.fluxes.flux_theta.size() != s.mesh.conical_faces() ||
+    if (u.tag_mass[q].size() != (q < opt.tags ? n : std::size_t{0})) return bad("tag arrays of the wrong size");
+  if (u.fluxes.flux_r.size() != mesh.radial_faces() || u.fluxes.flux_theta.size() != mesh.conical_faces() ||
       u.fluxes.flux_phi.size() != n)
     return bad("flux arrays of the wrong size");
   if (!std::isfinite(u.time_s) || u.time_s < snap.start_s) return bad("the clock is not finite or precedes the start");
@@ -3937,27 +4322,105 @@ Result<MeridianSolver> MeridianSolver::Restore(MeridianMesh mesh, std::shared_pt
       if (!finite3(snap.side_effective[side][q]) || !finite3(snap.side_raw[side][q])) return bad("a boundary total is not finite");
   }
   if (!finite3(snap.heating_acc) || !std::isfinite(snap.audit_worst)) return bad("a ledger accumulator is not finite");
-  if (snap.edge_abs_Wb.size() != s.mesh.edges()) return bad("the drift scale does not have the edge shape of the mesh");
+  if (snap.edge_abs_Wb.size() != mesh.edges()) return bad("the drift scale does not have the edge shape of the mesh");
   for (double a : snap.edge_abs_Wb)
     if (!(a >= 0.0) || !std::isfinite(a)) return bad("a drift scale is negative or not finite");
+  return Status::Ok();
+}
+
+// What a process needs of a record besides its part of the arrays: the clock,
+// the accumulators, the counters and the audit.  Calls visit(field) for each,
+// and visit(text) for the one string.
+template <class Record, class Visit>
+static void VisitBooks(Record& r, Visit visit) {
+  visit(r.solution.time_s);
+  visit(r.solution.generation);
+  for (auto* a : {&r.boundary, &r.source, &r.equilibrium, &r.raw_boundary, &r.raw_source, &r.correction, &r.sector_boundary, &r.sector_source,
+                  &r.audit_mismatch, &r.audit_expected, &r.audit_aggregate, &r.audit_operand})
+    visit(*a);
+  visit(r.side_effective);
+  visit(r.side_raw);
+  visit(r.heating_acc);
+  visit(r.audit_entries);
+  visit(r.audit_worst);
+  visit(r.audit_worst_generation);
+  visit(r.audit_worst_where);
+  auto& c = r.counters;
+  for (auto* n : {&c.steps, &c.halvings, &c.face_solves, &c.face_fallbacks, &c.degenerate_limits, &c.compatible_hll_edges, &c.shock_cells,
+                  &c.shock_faces, &c.slope_reductions})
+    visit(*n);
+  for (auto* x : {&c.min_rho, &c.min_p, &c.min_internal_fraction, &c.max_flux_imbalance, &c.max_flux_drift, &c.last_dt_s}) visit(*x);
+  visit(c.last_rejection);
+}
+
+// The books of the root's record `mine` into `*received` on the other
+// processes.  Collective.
+static void BroadcastBooks(ProcessGroup* group, const MeridianRestart& mine, MeridianRestart* received) {
+  if (group == nullptr) return;
+  std::string packed;
+  if (group->root())
+    VisitBooks(mine, [&](auto& field) {
+      if constexpr (std::is_same<std::decay_t<decltype(field)>, std::string>::value) {
+        packed += field;  // last: its length is what remains
+      } else {
+        static_assert(std::is_trivially_copyable<std::decay_t<decltype(field)>>::value, "a field is sent as bytes");
+        packed.append(reinterpret_cast<const char*>(&field), sizeof field);
+      }
+    });
+  BroadcastText(group, 0, &packed);
+  if (group->root()) return;
+  std::size_t at = 0;
+  VisitBooks(*received, [&](auto& field) {
+    if constexpr (std::is_same<std::decay_t<decltype(field)>, std::string>::value) {
+      field = packed.substr(at);
+    } else {
+      std::memcpy(&field, packed.data() + at, sizeof field);
+      at += sizeof field;
+    }
+  });
+}
+
+// With a group the root's record is the one that counts: the root checks it
+// and gives every process its part.
+Result<MeridianSolver> MeridianSolver::Restore(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
+                                               MeridianOptions options, const MeridianRestart& record, const MeridianLayout& layout,
+                                               std::shared_ptr<ProcessGroup> processes) {
+  const char* op = "Restore";
+  // The run is rebuilt from its identity first: this validates the inputs,
+  // allocates the work arrays and recomputes the quiet state with its stored
+  // operator and the initial totals exactly as the original run did.  The
+  // reference is therefore rebuilt from the quiet identity, never from the
+  // disturbed state of the record (design A, N11).
+  double start_s = record.start_s;
+  if (processes) processes->Broadcast(0, &start_s, sizeof start_s);
+  if (!std::isfinite(start_s)) return Fail(Code::corrupt, op, "the recorded start time is not finite");
+  auto made = Create(std::move(mesh), std::move(problem), std::move(options), start_s, layout, std::move(processes));
+  if (!made.ok()) return made.error();
+  MeridianSolver solver = std::move(made.value());
+  Impl& s = *solver.impl_;
+  Status st = s.FromRoot(s.Root() ? s.CheckRecord(record) : Status::Ok());
+  if (!st.ok()) return st.error();
+  MeridianRestart received;  // on another process than the root: the books
+  BroadcastBooks(s.group.get(), record, &received);
+  const MeridianRestart& snap = s.Root() ? record : received;
+
   // The record holds the whole mesh; every piece takes its part, whatever the
   // layout of the run that wrote it.
-  for (auto& piece : s.pieces) {
-    Piece& p = *piece;
-    if (s.pieces.size() == 1) {
-      p.sol = u;
-      continue;
-    }
-    p.sol.time_s = u.time_s;
-    p.sol.generation = u.generation;
-    for (int a = 0; a < kStateArrays + p.ntag; ++a) StateArray(p.sol, a) = Impl::Part(p, StateShape(a), StateArray(u, a));
+  const MeridianSolution& u = snap.solution;
+  for (int a = 0; a < kStateArrays + s.opt.tags; ++a)
+    s.Deal(StateShape(a), StateArray(u, a), [a](Piece& p) -> std::vector<double>& { return StateArray(p.sol, a); });
+  for (auto& p : s.pieces) {
+    p->sol.time_s = u.time_s;
+    p->sol.generation = u.generation;
   }
-  s.whole_fresh = false;
+  s.SetClock(u.time_s, u.generation);
+  s.StateChanged();
   // Validation of the accepted state through the real operator (positive
   // density and pressure, finite fluxes, a positive time-step bound).
-  Status st = s.Evaluate(&Piece::sol, s.Time(), &Piece::k0);
-  if (!st.ok()) return bad(st.error().Describe().c_str());
-  const double bound = s.pieces.front()->k0.dt_cfl;
+  const auto bad = [&](const std::string& what) { return Fail(Code::corrupt, op, "the restart state is unusable: " + what); };
+  st = s.Evaluate(&Piece::sol, s.Time(), &Piece::k0);
+  if (!st.ok()) return bad(st.error().Describe());
+  const double bound = s.opt.cfl * s.dt_unit;
   if (!(bound > 0.0) || !std::isfinite(bound)) return bad("no positive time-step bound");
   for (int q = 0; q < kQuantities; ++q) {
     s.acc_boundary[q] = CompensatedSum::FromRaw(snap.boundary[q]);
@@ -3975,7 +4438,7 @@ Result<MeridianSolver> MeridianSolver::Restore(MeridianMesh mesh, std::shared_pt
   }
   s.acc_heating = CompensatedSum::FromRaw(snap.heating_acc);
   s.audit.Load(snap);
-  for (auto& p : s.pieces) p->edge_abs_Wb = Impl::Part(*p, Shape::edge, snap.edge_abs_Wb);
+  s.Deal(Shape::edge, snap.edge_abs_Wb, [](Piece& p) -> std::vector<double>& { return p.edge_abs_Wb; });
   s.counters = snap.counters;
   return solver;
 }
@@ -4001,7 +4464,7 @@ Result<MeridianSolver::OperatorSample> MeridianSolver::SampleOperator() const {
   out.detot = rate(Shape::cell, &Rates::raw_de, &Rates::de);
   out.emf_V = rate(Shape::edge, &Rates::raw_emf, &Rates::emf);
   out.dflux_phi = rate(Shape::cell, &Rates::raw_dfphi, &Rates::dfphi);
-  out.dt_cfl_s = s.pieces.front()->k0.dt_cfl;
+  out.dt_cfl_s = s.opt.cfl * s.dt_unit;
   for (int q = 0; q < 5; ++q) {
     out.radial_flux[q] = s.Gather(Shape::radial_face, [q](const Piece& p) -> const Array& { return p.IR[q]; });
     out.conical_flux[q] = s.Gather(Shape::conical_face, [q](const Piece& p) -> const Array& { return p.IT[q]; });
@@ -4024,6 +4487,7 @@ Result<MeridianSolver::OperatorSample> MeridianSolver::SampleOperator() const {
   out.shock_cell = flags(Shape::cell, &Piece::shock_cell);
   out.radial_switched = flags(Shape::radial_face, &Piece::swR);
   out.conical_switched = flags(Shape::conical_face, &Piece::swT);
+  if (!s.Root()) return NotTheRoot("SampleOperator");
   return out;
 }
 

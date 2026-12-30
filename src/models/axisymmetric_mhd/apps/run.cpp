@@ -4,7 +4,7 @@
 //
 //   amhd-run --input DECK --output DIR
 //            [--max-outputs N] [--restart BUNDLE --restart-identity HEX]
-//            [--compare-columns]
+//            [--compare-columns] [--grid PRxPTHETA]
 //
 // The deck is a strict key=value file (proposal Appendix B1, parser in
 // src/config.cpp).  Its `problem` selects the path and the deck schema:
@@ -18,6 +18,18 @@
 // --restart and --restart-identity exist for the two-dimensional paths only,
 // --compare-columns for the cap path only.  DIR must not exist: no run
 // overwrites an earlier result.
+//
+// Several processes (EXPERIMENTAL; DECISIONS.md items 65 and 79).  Built with
+// AMHD_MPI=1 this is an MPI program:
+//   mpirun -np N amhd-run --input DECK --output DIR [--grid PRxPTHETA] ...
+// The two-dimensional paths then cut the mesh into PR parts in radius and
+// PTHETA in angle, one piece for each process; processes beyond the pieces
+// wait.  Without --grid: radial slabs, one for each process, as many as the
+// mesh allows.  The planar path runs on one process.  The root process alone
+// reads the deck and the bundle, writes the files and prints; its command line
+// counts.  Every process ends with the same exit status.  Such runs are
+// development evidence and qualify nothing.  A program built without MPI
+// refuses --grid.
 //
 // Outputs in DIR (planar path):
 //   input.txt       verbatim input bytes
@@ -39,20 +51,30 @@
 // (state at the last accepted step is written); 2 invalid or unsupported
 // input; 3 the system refused a resource: a file-system failure, an output
 // directory that exists, or memory that ran out (see main).
+#ifdef AMHD_MPI_ENABLED
+#include <mpi.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
-#include <iostream>
+#include <memory>
 #include <new>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "amps_mhd/config.hpp"
 #include "amps_mhd/planar_column.hpp"
 #include "amps_mhd/problems/planar.hpp"
 #include "amps_mhd/result_row.hpp"
 #include "amps_mhd/sha256.hpp"
+#ifdef AMHD_MPI_ENABLED
+#include "amps_mhd/mpi_process_group.hpp"
+#endif
 #include "run_shared.hpp"
 
 using namespace AMPS::MHD;
@@ -209,9 +231,14 @@ std::string PistonManifestLines(const Planar::PistonProblem& p) {
 // ---------------------------------------------------------------------------
 constexpr char kUsage[] =
     "usage: amhd-run --input DECK --output DIR [--max-outputs N] [--restart BUNDLE --restart-identity HEX] "
+#ifdef AMHD_MPI_ENABLED
+    "[--compare-columns] [--grid PRxPTHETA]";
+#else
     "[--compare-columns]";
+#endif
 // The one option that takes no value.
 constexpr char kCompareColumns[] = "--compare-columns";
+constexpr char kGrid[] = "--grid";
 
 // The value of --max-outputs: a decimal count 1 .. Run::kMaxOutputs without
 // sign or leading zero.  Returns 0 for anything else.
@@ -226,21 +253,46 @@ std::uint64_t ParseMaxOutputs(const std::string& text) {
   return value;
 }
 
+// "PRxPTHETA", two counts from 1 to 9999 without a sign or a leading zero.
+bool ParseGrid(const std::string& text, int* pr, int* ptheta) {
+  const auto count = [](const std::string& digits) {
+    if (digits.empty() || digits.size() > 4 || digits[0] == '0') return 0;
+    int value = 0;
+    for (char ch : digits) {
+      if (ch < '0' || ch > '9') return 0;
+      value = 10 * value + (ch - '0');
+    }
+    return value;
+  };
+  const std::size_t x = text.find('x');
+  if (x == std::string::npos) return false;
+  *pr = count(text.substr(0, x));
+  *ptheta = count(text.substr(x + 1));
+  return *pr > 0 && *ptheta > 0;
+}
+
 // Every option but --compare-columns takes one value; each may be given
 // once.  Returns "" on success and the complaint otherwise.
-std::string ParseArguments(int argc, char** argv, Run::Arguments* args) {
-  if (argc < 2) return kUsage;
-  for (int i = 1; i < argc; i += 2) {
-    const std::string k = argv[i];
+std::string ParseArguments(const std::vector<std::string>& words, Run::Arguments* args) {
+  if (words.empty()) return kUsage;
+  for (std::size_t i = 0; i < words.size(); i += 2) {
+    const std::string& k = words[i];
     if (k == kCompareColumns) {
       if (args->compare_columns) return "option " + k + " given twice";
       args->compare_columns = true;
       --i;  // this option has no value: the next option follows it directly
       continue;
     }
-    if (i + 1 >= argc) return kUsage;
-    const std::string v = argv[i + 1];
+    if (i + 1 >= words.size()) return kUsage;
+    const std::string& v = words[i + 1];
     if (v.empty()) return "option " + k + " needs a value";
+    if (k == kGrid) {
+      if (!args->processes) return "--grid needs an amhd-run that was built with MPI (AMHD_MPI=1); this one runs in one process";
+      if (args->grid_r != 0) return "option " + k + " given twice";
+      if (!ParseGrid(v, &args->grid_r, &args->grid_theta))
+        return "--grid needs PRxPTHETA, two counts from 1 to 9999, e.g. 4x2; it is '" + v + "'";
+      continue;
+    }
     if (k == "--max-outputs") {
       if (args->max_outputs != 0) return "option " + k + " given twice";
       args->max_outputs = ParseMaxOutputs(v);
@@ -262,17 +314,25 @@ std::string ParseArguments(int argc, char** argv, Run::Arguments* args) {
 }
 
 // The program proper.  A failed allocation leaves it as std::bad_alloc; see main.
-int Main(int argc, char** argv) {
-  Run::Arguments args;
-  const std::string complaint = ParseArguments(argc, argv, &args);
+// `words`: the command line without the program's name.  `args` comes with the
+// processes of the run.
+int Main(const std::vector<std::string>& words, Run::Arguments args) {
+  const std::string complaint = ParseArguments(words, &args);
   if (!complaint.empty()) return Fail(2, complaint);
   const std::string& input = args.input;
   const std::string& output = args.output;
-  std::ifstream in(input, std::ios::binary);
-  if (!in) return Fail(3, "cannot read " + input);
-  std::ostringstream buf;
-  buf << in.rdbuf();
-  const std::string text = buf.str();
+  ProcessGroup* const group = args.processes.get();
+  std::string text;
+  const int unread = Run::OnRoot(group, [&] {
+    std::ifstream in(input, std::ios::binary);
+    if (!in) return Fail(3, "cannot read " + input);
+    std::ostringstream buf;
+    buf << in.rdbuf();
+    text = buf.str();
+    return 0;
+  });
+  if (unread != 0) return unread;
+  BroadcastText(group, 0, &text);
 
   const std::string problem = PeekProblem(text);
   // The problem selects the path; each path applies its own strict schema,
@@ -298,6 +358,9 @@ int Main(int argc, char** argv) {
   if (args.compare_columns) return Fail(2, std::string(kCompareColumns) + " exists for the problem solar-cap-1 only");
   if (!args.restart.empty() || !args.restart_identity.empty() || args.max_outputs != 0)
     return Fail(2, "--max-outputs, --restart and --restart-identity exist for the spherical-meridian problems only");
+  if (args.grid_r != 0) return Fail(2, std::string(kGrid) + " exists for the two-dimensional problems only");
+  if (group != nullptr && group->size() > 1)
+    return Fail(2, "the planar problems run on one process; this run has " + std::to_string(group->size()));
   auto schema = MakeSchema(problem);
   if (!schema.ok()) return Fail(2, schema.error().Describe());
   auto cfg = ParseConfig(text, schema.value());
@@ -442,7 +505,7 @@ int Main(int argc, char** argv) {
       << "scope=planar pack only (owner decision 01, part 1, 2026-12-18); serial; offline"
       << "\nexit_status=" << code << "\nfailure=" << failure << '\n';
   if (!man.flush()) return Fail(3, "cannot write manifest in " + output);
-  if (code) std::cerr << "amhd-run: evolution refused: " << failure << '\n';
+  if (code) Run::Say("evolution refused: " + failure);
   return code;
 }
 
@@ -466,11 +529,59 @@ constexpr char kOutOfMemoryMessage[] =
 // leaves no output directory.  If memory runs out later, during the
 // evolution, the directory keeps what was complete at that moment and has no
 // manifest, exactly as after a failed write; nothing is removed.
+#ifdef AMHD_MPI_ENABLED
+int main(int argc, char** argv) {
+  // Only this thread calls MPI (the reader of the archive starts others).
+  int provided = MPI_THREAD_SINGLE;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
+  int code = Run::kExitFileSystem;
+  // Declared here, so that it outlives everything that uses it: its end is a
+  // call that all processes make together, which must not happen while an
+  // exception leaves the block below in one of them.
+  std::shared_ptr<ProcessGroup> processes;
+  try {
+    const Result<std::shared_ptr<ProcessGroup>> made = MakeMpiProcessGroup(MPI_COMM_WORLD);
+    if (!made.ok() || provided < MPI_THREAD_FUNNELED) {
+      Fail(code, made.ok() ? "the MPI library does not support MPI_THREAD_FUNNELED" : made.error().Describe());
+      MPI_Abort(MPI_COMM_WORLD, code);
+    }
+    processes = made.value();
+    Run::Arguments args;
+    args.processes = processes;
+    ProcessGroup& group = *processes;
+    Run::Speaks() = group.root();
+    args.mpi_library = MpiLibraryVersion();
+    std::vector<char> hosts(static_cast<std::size_t>(group.size()) * MPI_MAX_PROCESSOR_NAME, '\0');
+    const std::string host = MpiProcessorName();
+    std::copy_n(host.begin(), std::min<std::size_t>(host.size(), MPI_MAX_PROCESSOR_NAME - 1),
+                hosts.begin() + static_cast<std::ptrdiff_t>(group.rank()) * MPI_MAX_PROCESSOR_NAME);
+    group.ShareWithAll(hosts.data(), MPI_MAX_PROCESSOR_NAME, group.size());
+    for (int n = 0; n < group.size(); ++n)
+      args.mpi_hosts += (n == 0 ? "" : ",") + std::string(hosts.data() + static_cast<std::size_t>(n) * MPI_MAX_PROCESSOR_NAME);
+    // The command line of the root counts: MPI may start each process with
+    // its own.
+    std::vector<std::string> words(argv + std::min(argc, 1), argv + argc);
+    std::int64_t count = static_cast<std::int64_t>(words.size());
+    group.Broadcast(0, &count, sizeof count);
+    words.resize(static_cast<std::size_t>(count));
+    for (std::string& word : words) BroadcastText(&group, 0, &word);
+    code = Main(words, std::move(args));
+  } catch (const std::bad_alloc&) {
+    // The other processes may be waiting for this one: all end here.
+    std::fputs(kOutOfMemoryMessage, stderr);
+    MPI_Abort(MPI_COMM_WORLD, Run::kExitFileSystem);
+  }
+  processes.reset();
+  MPI_Finalize();
+  return code;
+}
+#else
 int main(int argc, char** argv) {
   try {
-    return Main(argc, argv);
+    return Main(std::vector<std::string>(argv + std::min(argc, 1), argv + argc), Run::Arguments());
   } catch (const std::bad_alloc&) {
     std::fputs(kOutOfMemoryMessage, stderr);
     return Run::kExitFileSystem;
   }
 }
+#endif

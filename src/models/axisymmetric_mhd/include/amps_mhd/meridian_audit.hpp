@@ -137,6 +137,11 @@ class MeridianBoundaryAudit {
   // failure `*position`, if given, is the place of the face in the order in
   // which one call for the whole mesh visits the boundary.
   Status Stage(int stage, const MeridianAuditStage& view, std::int64_t* position = nullptr);
+  // The rebuilt transfers of a stage and the sums of their absolute operands,
+  // at their places in the mesh.  A solver on several processes calls Stage
+  // for its own piece only, and completes both sets with what the other
+  // processes rebuilt before it calls Commit.
+  std::array<Entries*, 2> StageEntries(int stage) { return {&expected_[stage], &operands_[stage]}; }
   // The trial was accepted: compares both stages entry by entry with the
   // applied transfers of the whole boundary and adds to the accumulators.
   void Commit(double dt_s, std::uint64_t generation, const Entries& applied0, const Entries& applied1,

@@ -168,9 +168,14 @@ std::string FieldDigestHex(const MeridianSolution& u) {
 // ---------------------------------------------------------------------------
 Result<std::string> WriteRestartPayload(const std::string& directory, const MeridianRestart& record,
                                         const std::string& resolved_config,
-                                        const std::string& executable_sha256, const RestartCursor& cursor) {
+                                        const std::string& executable_sha256, const RestartCursor& cursor,
+                                        const std::string& partition) {
   const char* op = "WriteRestartPayload";
   // Everything is validated before the first file is created.
+  if (record.r_face_m.empty() || record.solution.mass.empty())
+    return MakeError(Code::invalid_input, op, "the record is empty: on several processes the root process alone has it");
+  if (partition != kRestartPayloadPartition && partition != kRestartPayloadDecomposed)
+    return MakeError(Code::invalid_input, op, "unknown partition '" + partition + "'");
   const Status rules = CheckCursor(cursor, record.solution.time_s, Code::invalid_input, op);
   if (!rules.ok()) return rules.error();
   if (!Archive::IsDigestHex(executable_sha256))
@@ -197,7 +202,7 @@ Result<std::string> WriteRestartPayload(const std::string& directory, const Meri
     else s = root.Set("next_knot_s", kRestartPayloadNoKnot);
   }
   if (s.ok()) s = root.SetIdentifier("resumable", cursor.resumable ? kRestartPayloadResumable : kRestartPayloadNotResumable);
-  if (s.ok()) s = root.SetIdentifier("partition", kRestartPayloadPartition);
+  if (s.ok()) s = root.SetIdentifier("partition", partition);
   if (!s.ok()) return MakeError(Code::invalid_input, op, "root metadata: " + s.error().detail);
 
   Result<Archive::BundleWriter> writer =
@@ -287,11 +292,12 @@ Result<RestartPayload> ReadRestartPayload(const std::string& directory, const st
   // The record of another kind of run is well formed but cannot be read here.
   const Result<std::string> partition = root.GetIdentifier("partition");
   if (!partition.ok()) return corrupt("root metadata: " + partition.error().detail);
-  if (partition.value() != kRestartPayloadPartition)
+  if (partition.value() != kRestartPayloadPartition && partition.value() != kRestartPayloadDecomposed)
     return MakeError(Code::unsupported, op,
                      "restart payload '" + directory + "': partition '" + partition.value() +
-                         "' is not supported; only records of a serial run of one process (" +
-                         kRestartPayloadPartition + ") are read");
+                         "' is not supported; only records of the whole mesh, written by a serial run of one process (" +
+                         kRestartPayloadPartition + ") or by a run in several pieces (" + kRestartPayloadDecomposed + "), are read");
+  out.partition = partition.value();
 
   // The two records: each is hash-checked by the reader before it is returned.
   Result<Archive::TextPtr> config = bundle.ReadText(kRestartPayloadConfigPath);

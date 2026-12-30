@@ -135,6 +135,16 @@
 // diagnostics from a rejected state").  Any other failure of Append or
 // Publish abandons the series: the partial directory is removed and nothing
 // is published.
+//
+// Several processes (a solver with a ProcessGroup; EXPERIMENTAL, DECISIONS.md
+// item 79).  Create, Append and Publish are then collective: every process has
+// a recorder and calls them in the same order with the same arguments.  The
+// root process receives the arrays of the whole mesh, tracks the surfaces and
+// writes the files; the others write nothing and need no access to the
+// directory.  Every call returns the same outcome on every process, and
+// Publish the same identity.  The archive is the one that the solver in one
+// piece writes, but for the scope that the caller states and the last digits
+// of the ledger's transfers.
 #pragma once
 
 #include <cstdint>
@@ -217,7 +227,7 @@ class MeridianSeriesRecorder {
   std::uint64_t cuts() const;
   bool published() const;
   // The tracked cuts so far (speeds are filled by Publish); empty when
-  // tracking is off.
+  // tracking is off.  This and the next are kept by the root process alone.
   const std::vector<Analysis::TrackedCut>& tracked() const;
   // Number of cells of each region code, summed over the cuts so far.
   const std::array<std::uint64_t, Analysis::kRegionCodes>& cells_by_region() const;

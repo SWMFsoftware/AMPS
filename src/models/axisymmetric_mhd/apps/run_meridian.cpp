@@ -110,6 +110,12 @@
 // be bitwise identical (amps_mhd/meridian_output.hpp, "What bit for bit
 // covers").
 //
+// Several processes (a program built with AMHD_MPI=1; EXPERIMENTAL): head of
+// apps/run.cpp.  The files are those of the run in one process, but for the
+// last digits of the ledger columns and what the manifest and the key
+// `partition` of the bundles say about the processes.  A bundle can be
+// continued on any number of processes, with any grid.
+//
 // Exit status: apps/run_shared.hpp.  After a refusal during evolution (1)
 // the series row and the bundle restart/refused of the last accepted step
 // are written and the manifest carries the reason.  Memory that runs out is
@@ -314,11 +320,11 @@ std::string SeriesHeader() {
 }
 
 // The row of the accepted state of `solver` (see MeridianCounters and
-// MeridianLedgerLine for the meaning of each column).
+// MeridianLedgerLine for the meaning of each column).  Every process calls it.
 std::string SeriesRow(const MeridianSolver& solver) {
   const MeridianCounters& n = solver.counters();
   const MeridianLedger ledger = solver.Ledger();
-  std::string row = G17(solver.solution().time_s);
+  std::string row = G17(solver.time_s());
   for (std::uint64_t count : {n.steps, n.halvings, n.face_fallbacks, n.degenerate_limits, n.compatible_hll_edges,
                               n.slope_reductions})
     row += "\t" + std::to_string(count);
@@ -408,9 +414,8 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
     // mistyped 0 or pi looks exactly like this.
     const double cell_width_rad = (spec.theta_max_rad - spec.theta_min_rad) / spec.ntheta;
     const auto notice = [&](const char* key, const char* boundary, double angle_rad) {
-      std::cerr << "amhd-run: notice: " << key << "=" << G17(angle_rad) << " is not on the polar axis but closer to it than "
-                << "one angular cell width (" << G17(cell_width_rad) << " rad); the " << boundary
-                << " angular boundary is 'exterior', not 'axis'\n";
+      Say(std::string("notice: ") + key + "=" + G17(angle_rad) + " is not on the polar axis but closer to it than one angular cell width (" +
+          G17(cell_width_rad) + " rad); the " + boundary + " angular boundary is 'exterior', not 'axis'");
     };
     if (spec.theta_min_rad != 0.0 && spec.theta_min_rad < cell_width_rad) notice("theta_min_rad", "lower", spec.theta_min_rad);
     if (spec.theta_max_rad != kPi && kPi - spec.theta_max_rad < cell_width_rad) notice("theta_max_rad", "upper", spec.theta_max_rad);
@@ -425,10 +430,17 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
   const std::vector<double>& outputs = schedule.value();
   const std::uint64_t outputs_total = outputs.size();
 
+  // ---- the processes and the pieces of the mesh -------------------------------
+  ProcessGroup* const group = arguments.processes.get();
+  const Result<MeridianLayout> cut = ChooseLayout(arguments, spec.nr, spec.ntheta);
+  if (!cut.ok()) return Fail(kExitInvalidInput, cut.error().Describe());
+  const MeridianLayout& layout = cut.value();
+
   // The source identity of the run.  Without it no restart record can name
   // its writer, so the run does not start.
-  const Result<std::pair<std::string, std::string>> executable = ExecutableIdentity();
-  if (!executable.ok()) return Fail(kExitFileSystem, executable.error().Describe());
+  const Result<std::pair<std::string, std::string>> executable = ExecutableOfRun(group);
+  if (!executable.ok())
+    return Fail(executable.error().code == Code::invalid_input ? kExitInvalidInput : kExitFileSystem, executable.error().Describe());
   const std::string& executable_sha256 = executable.value().second;
 
   // ---- the solver: from the initial data or from a restart --------------------
@@ -437,43 +449,57 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
   const bool resumed = !arguments.restart.empty();
   std::uint64_t cursor = 0;  // outputs of the run that exist so far
   std::unique_ptr<MeridianSolver> solver;
+  std::string resumed_partition = "none";  // how the run that wrote the bundle was cut
   if (resumed) {
-    const Result<RestartPayload> payload = ReadRestartPayload(arguments.restart, arguments.restart_identity);
-    if (!payload.ok()) return Fail(RestartExit(payload.error()), payload.error().Describe());
-    // A sealed bundle is never written into: an output directory at or below
-    // the restart directory would add an entry to its tree, and the reader
-    // refuses a bundle whose tree is not exactly its inventory.
-    const Result<bool> inside = LiesAtOrBelow(arguments.output, arguments.restart);
-    if (!inside.ok()) return Fail(kExitFileSystem, inside.error().Describe());
-    if (inside.value())
-      return Fail(kExitInvalidInput, "--output " + arguments.output + " lies at or below the restart bundle " +
-                                         arguments.restart + "; a sealed bundle is never written into");
-    RestartExpectation expected;
-    expected.executable_sha256 = executable_sha256;
-    expected.resolved_config = d.canonical_text();
-    expected.spherical = mesh.value().spherical();
-    expected.r_face_m = mesh.value().r_face_m();
-    expected.theta_face_rad = mesh.value().theta_face_rad();
-    expected.start_s = start_s;
-    expected.output_times_s = outputs;
-    const Status belongs = CheckRestartPayload(payload.value(), expected);
-    if (!belongs.ok()) return Fail(kExitInvalidInput, belongs.error().Describe());
-    cursor = payload.value().cursor.output_cursor;
-    if (cursor == outputs_total)
-      return Fail(kExitInvalidInput, "the restart is the last output of a complete run: nothing is left to compute");
+    RestartPayload payload;  // on the root
+    const int refused = OnRoot(group, [&] {
+      Result<RestartPayload> read = ReadRestartPayload(arguments.restart, arguments.restart_identity);
+      if (!read.ok()) return Fail(RestartExit(read.error()), read.error().Describe());
+      payload = std::move(read).value();
+      // A sealed bundle is never written into: an output directory at or below
+      // the restart directory would add an entry to its tree, and the reader
+      // refuses a bundle whose tree is not exactly its inventory.
+      const Result<bool> inside = LiesAtOrBelow(arguments.output, arguments.restart);
+      if (!inside.ok()) return Fail(kExitFileSystem, inside.error().Describe());
+      if (inside.value())
+        return Fail(kExitInvalidInput, "--output " + arguments.output + " lies at or below the restart bundle " +
+                                           arguments.restart + "; a sealed bundle is never written into");
+      RestartExpectation expected;
+      expected.executable_sha256 = executable_sha256;
+      expected.resolved_config = d.canonical_text();
+      expected.spherical = mesh.value().spherical();
+      expected.r_face_m = mesh.value().r_face_m();
+      expected.theta_face_rad = mesh.value().theta_face_rad();
+      expected.start_s = start_s;
+      expected.output_times_s = outputs;
+      const Status belongs = CheckRestartPayload(payload, expected);
+      if (!belongs.ok()) return Fail(kExitInvalidInput, belongs.error().Describe());
+      cursor = payload.cursor.output_cursor;
+      if (cursor == outputs_total)
+        return Fail(kExitInvalidInput, "the restart is the last output of a complete run: nothing is left to compute");
+      resumed_partition = payload.partition;
+      return kExitSuccess;
+    });
+    if (refused != kExitSuccess) return refused;
+    if (group != nullptr) group->Broadcast(0, &cursor, sizeof cursor);
+    BroadcastText(group, 0, &resumed_partition);
     // The solver compares the record's own identity block field by field.
-    Result<MeridianSolver> restored = MeridianSolver::Restore(mesh.value(), pack, options, payload.value().record);
+    Result<MeridianSolver> restored = MeridianSolver::Restore(mesh.value(), pack, options, payload.record, layout, arguments.processes);
     if (!restored.ok()) return Fail(kExitInvalidInput, restored.error().Describe());
     // A guard, not a working check: with the present MeridianSolver::Restore,
     // which takes the solution of the record over unchanged, and after
     // ReadRestartPayload has compared the same digest with the same record,
     // this comparison cannot fail, and no test makes it fail.  It is kept
     // against a later Restore that would alter the state it is given.
-    if (FieldDigestHex(restored.value().solution()) != payload.value().field_digest)
+    const Result<const MeridianSolution*> whole = restored.value().WholeSolution();
+    const int altered = OnRoot(group, [&] {
+      if (FieldDigestHex(*whole.value()) == payload.field_digest) return kExitSuccess;
       return Fail(kExitInvalidInput, "the restored state does not have the field digest of the restart");
+    });
+    if (altered != kExitSuccess) return altered;
     solver = std::make_unique<MeridianSolver>(std::move(restored).value());
   } else {
-    Result<MeridianSolver> created = MeridianSolver::Create(mesh.value(), pack, options, start_s);
+    Result<MeridianSolver> created = MeridianSolver::Create(mesh.value(), pack, options, start_s, layout, arguments.processes);
     if (!created.ok()) return Fail(kExitInvalidInput, created.error().Describe());
     solver = std::make_unique<MeridianSolver>(std::move(created).value());
   }
@@ -483,28 +509,32 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
   // Exclusive creation: an existing directory or file of that name is the
   // refusal.  Messages keep the reason the operating system gave.
   const std::string& output = arguments.output;
-  const Status created = CreateOutputDirectory(output);
-  if (!created.ok()) return Fail(kExitFileSystem, created.error().Describe());
-  const Status restart_directory = MakeDirectories(output + "/" + kRestartDirectory);
-  if (!restart_directory.ok()) return Fail(kExitFileSystem, restart_directory.error().Describe());
-  // Every file is checked after writing; a failed write is exit status 3.
-  {
+  std::ofstream series, records;  // open on the root
+  const int unwritable = OnRoot(group, [&] {
+    const Status created = CreateOutputDirectory(output);
+    if (!created.ok()) return Fail(kExitFileSystem, created.error().Describe());
+    const Status restart_directory = MakeDirectories(output + "/" + kRestartDirectory);
+    if (!restart_directory.ok()) return Fail(kExitFileSystem, restart_directory.error().Describe());
+    // Every file is checked after writing; a failed write is exit status 3.
     std::ofstream in_copy(output + "/input.txt", std::ios::binary);
     in_copy << text;
     std::ofstream resolved(output + "/resolved.txt", std::ios::binary);
     resolved << d.canonical_text();
     if (!in_copy.flush() || !resolved.flush()) return Fail(kExitFileSystem, "cannot write input copies in " + output);
-  }
-  std::ofstream series(output + "/series.tsv", std::ios::binary);
-  series << SeriesHeader();
-  std::ofstream records(output + "/restart.tsv", std::ios::binary);
-  records << "output\tt_s\tdirectory\tidentity\n";
+    series.open(output + "/series.tsv", std::ios::binary);
+    series << SeriesHeader();
+    records.open(output + "/restart.tsv", std::ios::binary);
+    records << "output\tt_s\tdirectory\tidentity\n";
+    return kExitSuccess;
+  });
+  if (unwritable != kExitSuccess) return unwritable;
 
   // Writes the accepted state as the sealed bundle `name` (relative to the
   // output directory), with `cursor` as the number of outputs reached, and
   // lists it in restart.tsv under `key`, the entry of the first column, which
   // is unique in the file.  `resumable` is recorded in the bundle (root key
-  // `resumable`): false for the state of a refused run.
+  // `resumable`): false for the state of a refused run.  Every process calls
+  // it; the root writes, and it alone knows what it wrote.
   struct Written {
     std::string directory = "none", identity = "none";
   };
@@ -519,15 +549,19 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
     at.has_next_knot = cursor < outputs_total;
     if (at.has_next_knot) at.next_knot_s = outputs[cursor];
     at.resumable = resumable;
-    const Result<std::string> identity =
-        WriteRestartPayload(output + "/" + name, solver->Snapshot(), d.canonical_text(), executable_sha256, at);
-    if (!identity.ok()) return identity.error();
-    records << key << '\t' << G17(solver->solution().time_s) << '\t' << name << '\t' << identity.value() << '\n';
-    if (!records.flush()) return MakeError(Code::io_failure, "amhd-run", "cannot write restart.tsv");
-    written->directory = name;
-    written->identity = identity.value();
-    ++bundles_written;
-    return Status::Ok();
+    const MeridianRestart record = solver->Snapshot();
+    const auto write = [&]() -> Status {
+      const Result<std::string> identity =
+          WriteRestartPayload(output + "/" + name, record, d.canonical_text(), executable_sha256, at, PartitionOf(layout, resumed_partition));
+      if (!identity.ok()) return identity.error();
+      records << key << '\t' << G17(solver->time_s()) << '\t' << name << '\t' << identity.value() << '\n';
+      if (!records.flush()) return MakeError(Code::io_failure, "amhd-run", "cannot write restart.tsv");
+      written->directory = name;
+      written->identity = identity.value();
+      ++bundles_written;
+      return Status::Ok();
+    };
+    return FromRoot(group, IsRoot(group) ? write() : Status::Ok());
   };
 
   // ---- evolution --------------------------------------------------------------
@@ -544,8 +578,12 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
     const Status advanced = solver->AdvanceTo(outputs[cursor]);
     // On a refusal the solver keeps the last accepted state: the row below
     // is the row of that state.
-    series << SeriesRow(*solver);
-    if (!series.flush()) return Fail(kExitFileSystem, "cannot write series.tsv in " + output);
+    const std::string row = SeriesRow(*solver);
+    const int unwritten = OnRoot(group, [&] {
+      series << row;
+      return series.flush() ? kExitSuccess : Fail(kExitFileSystem, "cannot write series.tsv in " + output);
+    });
+    if (unwritten != kExitSuccess) return unwritten;
     if (!advanced.ok()) {
       code = kExitEvolutionRefused;
       failure = advanced.error().Describe();
@@ -556,7 +594,7 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
           write_restart(std::string(kRestartDirectory) + "/" + kRefusedBundle, kRefusedBundle, false, &refused_state);
       if (!written.ok()) {
         // No manifest will carry the reason of the refusal: print it first.
-        std::cerr << "amhd-run: evolution refused: " << failure << '\n';
+        Say("evolution refused: " + failure);
         return Fail(kExitFileSystem, written.error().Describe());
       }
       break;
@@ -567,31 +605,35 @@ int RunMeridian(const std::string& text, const std::string& problem, const Argum
   }
 
   // ---- manifest ---------------------------------------------------------------
-  std::ofstream man(output + "/manifest.txt", std::ios::binary);
-  man << "schema=" << kManifestSchema << "\nproblem=" << problem << "\nproblem_name=" << pack->Name()
-      << "\ngeometry=" << kGeometry << "\ninput_sha256=" << d.input_sha256()
-      << "\nresolved_sha256=" << d.canonical_sha256() << "\nexecutable=" << executable.value().first
-      << "\nexecutable_sha256=" << executable_sha256 << "\nmu0_H_m=" << kMu0ManifestText
-      << "\nsolver=" << options.face.solver->Name() << "\nsolver_description=" << options.face.solver->Description()
-      // Term 5 of DECISIONS.md item 20: no stage-flux correction exists in two dimensions.
-      << "\nflux_correction=none"
-      << "\nboundary_inner=" << MeridianBoundaryName(options.inner) << "\nboundary_outer=" << MeridianBoundaryName(options.outer)
-      << "\nboundary_lower=" << MeridianBoundaryName(options.lower) << "\nboundary_upper=" << MeridianBoundaryName(options.upper)
-      << "\nfreeze_fluid=" << (options.freeze_fluid ? "true" : "false") << '\n'
-      << InitialDataManifestLines(ClassOfJump(pack->InitialDataContainJump()))
-      << "geometry_digest=" << GeometryDigestHex(mesh.value().spherical(), mesh.value().r_face_m(), mesh.value().theta_face_rad())
-      << "\nseries_archive=not-written\nseries_archive_reason=" << kSeriesArchiveReason
-      << "\nresumed_from=" << (resumed ? arguments.restart : std::string("none"))
-      << "\nresumed_from_identity=" << (resumed ? arguments.restart_identity : std::string("none"))
-      << "\nfirst_output=" << first_cursor << "\noutputs_reached=" << cursor << "\noutputs_total=" << outputs_total
-      << "\nrun_complete=" << (cursor == outputs_total ? "true" : "false")
-      << "\nrestart_bundles_written=" << bundles_written << "\nlast_restart_directory=" << last_output.directory
-      << "\nlast_restart_identity=" << last_output.identity
-      << "\nrefused_state_directory=" << refused_state.directory << "\nrefused_state_identity=" << refused_state.identity
-      << "\nscope=stage A, EXPERIMENTAL: non-solar meridian packs (DECISIONS.md items 20-22); serial; offline"
-      << "\nexit_status=" << code << "\nfailure=" << failure << '\n';
-  if (!man.flush()) return Fail(kExitFileSystem, "cannot write manifest in " + output);
-  if (code != kExitSuccess) std::cerr << "amhd-run: evolution refused: " << failure << '\n';
+  const int unrecorded = OnRoot(group, [&] {
+    std::ofstream man(output + "/manifest.txt", std::ios::binary);
+    man << "schema=" << ManifestSchema(arguments, resumed_partition) << "\nproblem=" << problem << "\nproblem_name=" << pack->Name()
+        << "\ngeometry=" << kGeometry << "\ninput_sha256=" << d.input_sha256()
+        << "\nresolved_sha256=" << d.canonical_sha256() << "\nexecutable=" << executable.value().first
+        << "\nexecutable_sha256=" << executable_sha256 << "\nmu0_H_m=" << kMu0ManifestText
+        << "\nsolver=" << options.face.solver->Name() << "\nsolver_description=" << options.face.solver->Description()
+        // Term 5 of DECISIONS.md item 20: no stage-flux correction exists in two dimensions.
+        << "\nflux_correction=none"
+        << "\nboundary_inner=" << MeridianBoundaryName(options.inner) << "\nboundary_outer=" << MeridianBoundaryName(options.outer)
+        << "\nboundary_lower=" << MeridianBoundaryName(options.lower) << "\nboundary_upper=" << MeridianBoundaryName(options.upper)
+        << "\nfreeze_fluid=" << (options.freeze_fluid ? "true" : "false") << '\n'
+        << InitialDataManifestLines(ClassOfJump(pack->InitialDataContainJump()))
+        << "geometry_digest=" << GeometryDigestHex(mesh.value().spherical(), mesh.value().r_face_m(), mesh.value().theta_face_rad())
+        << "\nseries_archive=not-written\nseries_archive_reason=" << kSeriesArchiveReason
+        << "\nresumed_from=" << (resumed ? arguments.restart : std::string("none"))
+        << "\nresumed_from_identity=" << (resumed ? arguments.restart_identity : std::string("none"))
+        << "\nfirst_output=" << first_cursor << "\noutputs_reached=" << cursor << "\noutputs_total=" << outputs_total
+        << "\nrun_complete=" << (cursor == outputs_total ? "true" : "false")
+        << "\nrestart_bundles_written=" << bundles_written << "\nlast_restart_directory=" << last_output.directory
+        << "\nlast_restart_identity=" << last_output.identity
+        << "\nrefused_state_directory=" << refused_state.directory << "\nrefused_state_identity=" << refused_state.identity << '\n'
+        << ProcessesManifestLines(arguments, layout, spec.nr, spec.ntheta, resumed_partition)
+        << "scope=stage A, EXPERIMENTAL: non-solar meridian packs (DECISIONS.md items 20-22); " << HowComputed(arguments, layout, resumed_partition) << "; offline"
+        << "\nexit_status=" << code << "\nfailure=" << failure << '\n';
+    return man.flush() ? kExitSuccess : Fail(kExitFileSystem, "cannot write manifest in " + output);
+  });
+  if (unrecorded != kExitSuccess) return unrecorded;
+  if (code != kExitSuccess) Say("evolution refused: " + failure);
   return code;
 }
 

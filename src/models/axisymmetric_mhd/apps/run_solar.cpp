@@ -85,6 +85,16 @@
 // configuration: continued alone, an arm would take other steps than the
 // pair.  `--max-outputs N` stops a run cleanly after N outputs.
 //
+// Several processes (a program built with AMHD_MPI=1; EXPERIMENTAL): head of
+// apps/run.cpp.  The files are those of the run in one process, but for the
+// last digits of the ledger terms, the scope of the cuts of the series
+// (kSeriesScopeDecomposed) and what the manifest and the key `partition` of
+// the bundles say about the processes.  Both arms of a comparison run are cut
+// alike.  A checkpoint can be continued on any number of processes; a run that
+// continues one of a cut run keeps the labels of a cut run.  The manifest's
+// peak memory is that of the root process, which holds the arrays
+// of the whole mesh when it writes.
+//
 // Exit status: apps/run_shared.hpp.  After a refusal during evolution (1)
 // the series rows and the bundles restart/ARM/refused of the last accepted
 // step are written, the series archive is published with the cuts reached
@@ -141,6 +151,7 @@ constexpr char kSeriesClock[] = "model-elapsed-seconds-1";
 constexpr char kSeriesEos[] = "ideal-gas-constant-gamma-1";
 constexpr char kSeriesComposition[] = "unspecified";
 constexpr char kSeriesScope[] = "stage-B:experimental:serial:nonrotating";
+constexpr char kSeriesScopeDecomposed[] = "stage-B:experimental:decomposed:nonrotating";  // PartitionOf, apps/run_shared.hpp
 // What every cut of this path holds; bit i of the capability mask is entry i.
 const std::vector<std::string>& SeriesCapabilities() {
   static const std::vector<std::string> names = {"fields", "caches", "regions", "ledger", "tracks"};
@@ -225,13 +236,14 @@ std::string LedgerCells(const MeridianLedger& ledger, int tags) {
 
 // The row of the accepted state of `solver` (see MeridianCounters and
 // MeridianLedgerLine for the meaning of each column).  Code::unsupported if
-// the solver carries no fixed sector, which this path always requests.
+// the solver carries no fixed sector, which this path always requests.  Every
+// process calls it.
 Result<std::string> SeriesRow(const MeridianSolver& solver) {
   const MeridianCounters& n = solver.counters();
   const int tags = solver.options().tags;
   const Result<MeridianLedger> sector = solver.SectorLedger();
   if (!sector.ok()) return sector.error();
-  std::string row = G17(solver.solution().time_s);
+  std::string row = G17(solver.time_s());
   for (std::uint64_t count : {n.steps, n.halvings, n.face_fallbacks, n.degenerate_limits, n.compatible_hll_edges,
                               n.shock_cells, n.shock_faces, n.slope_reductions})
     row += "\t" + std::to_string(count);
@@ -271,7 +283,7 @@ struct Arm {
   std::string name;         // "full" or "columns" (MeridianTransportName)
   MeridianOptions options;  // complete options of its solver
   std::unique_ptr<MeridianSolver> solver;
-  std::ofstream series;     // series-<name>.tsv
+  std::ofstream series;     // series-<name>.tsv; open on the root process
   Written last_checkpoint;  // the last checkpoint written by this invocation
   Written refused_state;    // the bundle of a refused run's last accepted state
   std::optional<MeridianSeriesRecorder> archive;  // the series DIR/<name>/ while it is being written
@@ -350,10 +362,18 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
   const std::vector<double>& outputs = schedule.value();
   const std::uint64_t outputs_total = outputs.size();
 
+  // ---- the processes and the pieces of the mesh -------------------------------
+  ProcessGroup* const group = arguments.processes.get();
+  const int nr = mesh.value().nr(), ntheta = mesh.value().ntheta();
+  const Result<MeridianLayout> cut = ChooseLayout(arguments, nr, ntheta);
+  if (!cut.ok()) return Fail(kExitInvalidInput, cut.error().Describe());
+  const MeridianLayout& layout = cut.value();
+
   // The source identity of the run.  Without it no restart record can name
   // its writer, so the run does not start.
-  const Result<std::pair<std::string, std::string>> executable = ExecutableIdentity();
-  if (!executable.ok()) return Fail(kExitFileSystem, executable.error().Describe());
+  const Result<std::pair<std::string, std::string>> executable = ExecutableOfRun(group);
+  if (!executable.ok())
+    return Fail(executable.error().code == Code::invalid_input ? kExitInvalidInput : kExitFileSystem, executable.error().Describe());
   const std::string& executable_sha256 = executable.value().second;
 
   // ---- the solvers: from the initial data or from a checkpoint ------------------
@@ -361,42 +381,57 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
     return Fail(kExitInvalidInput, "--restart and --restart-identity must be given together");
   const bool resumed = !arguments.restart.empty();
   std::uint64_t cursor = 0;  // outputs of the run that exist so far
+  std::string resumed_partition = "none";  // how the run that wrote the bundle was cut
   if (resumed) {
     // One arm (a comparison run was refused above).  The rules are those of
     // the stage A path.
-    const Result<RestartPayload> payload = ReadRestartPayload(arguments.restart, arguments.restart_identity);
-    if (!payload.ok()) return Fail(RestartExit(payload.error()), payload.error().Describe());
-    // A sealed bundle is never written into.
-    const Result<bool> inside = LiesAtOrBelow(arguments.output, arguments.restart);
-    if (!inside.ok()) return Fail(kExitFileSystem, inside.error().Describe());
-    if (inside.value())
-      return Fail(kExitInvalidInput, "--output " + arguments.output + " lies at or below the restart bundle " +
-                                         arguments.restart + "; a sealed bundle is never written into");
-    RestartExpectation expected;
-    expected.executable_sha256 = executable_sha256;
-    expected.resolved_config = payload_config;
-    expected.spherical = mesh.value().spherical();
-    expected.r_face_m = mesh.value().r_face_m();
-    expected.theta_face_rad = mesh.value().theta_face_rad();
-    expected.start_s = start_s;
-    expected.output_times_s = outputs;
-    const Status belongs = CheckRestartPayload(payload.value(), expected);
-    if (!belongs.ok()) return Fail(kExitInvalidInput, belongs.error().Describe());
-    cursor = payload.value().cursor.output_cursor;
-    if (cursor == outputs_total)
-      return Fail(kExitInvalidInput, "the restart is the last output of a complete run: nothing is left to compute");
+    RestartPayload payload;  // on the root
+    const int refused = OnRoot(group, [&] {
+      Result<RestartPayload> read = ReadRestartPayload(arguments.restart, arguments.restart_identity);
+      if (!read.ok()) return Fail(RestartExit(read.error()), read.error().Describe());
+      payload = std::move(read).value();
+      // A sealed bundle is never written into.
+      const Result<bool> inside = LiesAtOrBelow(arguments.output, arguments.restart);
+      if (!inside.ok()) return Fail(kExitFileSystem, inside.error().Describe());
+      if (inside.value())
+        return Fail(kExitInvalidInput, "--output " + arguments.output + " lies at or below the restart bundle " +
+                                           arguments.restart + "; a sealed bundle is never written into");
+      RestartExpectation expected;
+      expected.executable_sha256 = executable_sha256;
+      expected.resolved_config = payload_config;
+      expected.spherical = mesh.value().spherical();
+      expected.r_face_m = mesh.value().r_face_m();
+      expected.theta_face_rad = mesh.value().theta_face_rad();
+      expected.start_s = start_s;
+      expected.output_times_s = outputs;
+      const Status belongs = CheckRestartPayload(payload, expected);
+      if (!belongs.ok()) return Fail(kExitInvalidInput, belongs.error().Describe());
+      cursor = payload.cursor.output_cursor;
+      if (cursor == outputs_total)
+        return Fail(kExitInvalidInput, "the restart is the last output of a complete run: nothing is left to compute");
+      resumed_partition = payload.partition;
+      return kExitSuccess;
+    });
+    if (refused != kExitSuccess) return refused;
+    if (group != nullptr) group->Broadcast(0, &cursor, sizeof cursor);
+    BroadcastText(group, 0, &resumed_partition);
     // The solver compares the record's own identity block field by field
     // (transport, sector, gravity, heating and quadrature among them).
-    Result<MeridianSolver> restored = MeridianSolver::Restore(mesh.value(), pack, arms[0].options, payload.value().record);
+    Result<MeridianSolver> restored = MeridianSolver::Restore(mesh.value(), pack, arms[0].options, payload.record, layout,
+                                                              arguments.processes);
     if (!restored.ok()) return Fail(kExitInvalidInput, restored.error().Describe());
     // A guard against a later Restore that would alter the state it is given
     // (see the same comparison in apps/run_meridian.cpp).
-    if (FieldDigestHex(restored.value().solution()) != payload.value().field_digest)
+    const Result<const MeridianSolution*> whole = restored.value().WholeSolution();
+    const int altered = OnRoot(group, [&] {
+      if (FieldDigestHex(*whole.value()) == payload.field_digest) return kExitSuccess;
       return Fail(kExitInvalidInput, "the restored state does not have the field digest of the restart");
+    });
+    if (altered != kExitSuccess) return altered;
     arms[0].solver = std::make_unique<MeridianSolver>(std::move(restored).value());
   } else {
     for (Arm& arm : arms) {
-      Result<MeridianSolver> created = MeridianSolver::Create(mesh.value(), pack, arm.options, start_s);
+      Result<MeridianSolver> created = MeridianSolver::Create(mesh.value(), pack, arm.options, start_s, layout, arguments.processes);
       if (!created.ok()) return Fail(kExitInvalidInput, created.error().Describe());
       arm.solver = std::make_unique<MeridianSolver>(std::move(created).value());
     }
@@ -409,32 +444,37 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
   // Exclusive creation: an existing directory or file of that name is the
   // refusal.  Messages keep the reason the operating system gave.
   const std::string& output = arguments.output;
-  const Status created = CreateOutputDirectory(output);
-  if (!created.ok()) return Fail(kExitFileSystem, created.error().Describe());
-  for (const Arm& arm : arms) {
-    const Status made_directory = MakeDirectories(output + "/" + kRestartDirectory + "/" + arm.name);
-    if (!made_directory.ok()) return Fail(kExitFileSystem, made_directory.error().Describe());
-  }
-  // Every file is checked after writing; a failed write is exit status 3.
-  {
+  std::ofstream records;  // open on the root
+  const int unwritable = OnRoot(group, [&] {
+    const Status created = CreateOutputDirectory(output);
+    if (!created.ok()) return Fail(kExitFileSystem, created.error().Describe());
+    for (const Arm& arm : arms) {
+      const Status made_directory = MakeDirectories(output + "/" + kRestartDirectory + "/" + arm.name);
+      if (!made_directory.ok()) return Fail(kExitFileSystem, made_directory.error().Describe());
+    }
+    // Every file is checked after writing; a failed write is exit status 3.
     std::ofstream in_copy(output + "/input.txt", std::ios::binary);
     in_copy << text;
     std::ofstream resolved_copy(output + "/resolved.txt", std::ios::binary);
     resolved_copy << d.canonical_text();
     if (!in_copy.flush() || !resolved_copy.flush()) return Fail(kExitFileSystem, "cannot write input copies in " + output);
-  }
-  for (Arm& arm : arms) {
-    arm.series.open(output + "/series-" + arm.name + ".tsv", std::ios::binary);
-    arm.series << SeriesHeader(arm.options.tags);
-    if (!arm.series.flush()) return Fail(kExitFileSystem, "cannot write series-" + arm.name + ".tsv in " + output);
-  }
-  std::ofstream records(output + "/restart.tsv", std::ios::binary);
-  records << "arm\toutput\tt_s\tdirectory\tidentity\n";
+    for (Arm& arm : arms) {
+      arm.series.open(output + "/series-" + arm.name + ".tsv", std::ios::binary);
+      arm.series << SeriesHeader(arm.options.tags);
+      if (!arm.series.flush()) return Fail(kExitFileSystem, "cannot write series-" + arm.name + ".tsv in " + output);
+    }
+    records.open(output + "/restart.tsv", std::ios::binary);
+    records << "arm\toutput\tt_s\tdirectory\tidentity\n";
+    return kExitSuccess;
+  });
+  if (unwritable != kExitSuccess) return unwritable;
 
   // The series archive of every arm.  Cut 0 is the state the invocation
   // starts from.  A recorder that is not published removes its partial
   // directory when it goes out of scope, so every early return below leaves
-  // no archive behind.
+  // no archive behind.  A run that MPI ends (memory that is not there in
+  // another process than the root) leaves the partial directory, which no
+  // reader accepts.
   for (Arm& arm : arms) {
     SeriesRunInfo info;
     info.run_id = problem + ":" + d.canonical_sha256().substr(0, 16) + ":" + arm.name;
@@ -449,7 +489,7 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
     for (int q = 0; q < arm.options.tags; ++q) info.tag_names.push_back(q == 0 ? std::string(kTagName) : kTagName + std::to_string(q));
     info.capabilities = SeriesCapabilities();
     info.capability_mask = kSeriesCapabilityMask;
-    info.scope = kSeriesScope;
+    info.scope = PartitionOf(layout, resumed_partition) == std::string(kRestartPayloadDecomposed) ? kSeriesScopeDecomposed : kSeriesScope;
     // The second reading of the front in the tracks (DECISIONS.md item 40).
     info.tracker.surface_fit_half_angle_rad = Solar::kSecondNormalHalfAngle_rad;
     const Result<std::string> config = SeriesConfigText(d.canonical_text(), arm.name, compare, arm.options.sector_cells);
@@ -466,7 +506,8 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
   // to the output directory), with `cursor` as the number of outputs reached,
   // and lists it in restart.tsv under `key`.  The pair (arm, key) is unique in
   // that file.  `resumable` is recorded in the bundle: false for the state of
-  // a refused run.
+  // a refused run.  Every process calls it; the root writes, and it alone knows
+  // what it wrote.
   std::uint64_t bundles_written = 0;
   const auto write_bundle = [&](Arm& arm, const std::string& name, const std::string& key, bool resumable,
                                 Written* written) -> Status {
@@ -476,16 +517,20 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
     at.has_next_knot = cursor < outputs_total;
     if (at.has_next_knot) at.next_knot_s = outputs[cursor];
     at.resumable = resumable;
-    const Result<std::string> identity =
-        WriteRestartPayload(output + "/" + name, arm.solver->Snapshot(), payload_config, executable_sha256, at);
-    if (!identity.ok()) return identity.error();
-    records << arm.name << '\t' << key << '\t' << G17(arm.solver->solution().time_s) << '\t' << name << '\t'
-            << identity.value() << '\n';
-    if (!records.flush()) return MakeError(Code::io_failure, "amhd-run", "cannot write restart.tsv");
-    written->directory = name;
-    written->identity = identity.value();
-    ++bundles_written;
-    return Status::Ok();
+    const MeridianRestart record = arm.solver->Snapshot();
+    const auto write = [&]() -> Status {
+      const Result<std::string> identity =
+          WriteRestartPayload(output + "/" + name, record, payload_config, executable_sha256, at, PartitionOf(layout, resumed_partition));
+      if (!identity.ok()) return identity.error();
+      records << arm.name << '\t' << key << '\t' << G17(arm.solver->time_s()) << '\t' << name << '\t'
+              << identity.value() << '\n';
+      if (!records.flush()) return MakeError(Code::io_failure, "amhd-run", "cannot write restart.tsv");
+      written->directory = name;
+      written->identity = identity.value();
+      ++bundles_written;
+      return Status::Ok();
+    };
+    return FromRoot(group, IsRoot(group) ? write() : Status::Ok());
   };
   // A checkpoint: the bundle of every arm at the present output.
   std::uint64_t checkpoint_cursor = cursor;  // output number of the last checkpoint that exists
@@ -517,8 +562,11 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
     for (Arm& arm : arms) {
       const Result<std::string> row = SeriesRow(*arm.solver);
       if (!row.ok()) return Fail(kExitFileSystem, row.error().Describe());
-      arm.series << row.value();
-      if (!arm.series.flush()) return Fail(kExitFileSystem, "cannot write series-" + arm.name + ".tsv in " + output);
+      const int unwritten = OnRoot(group, [&] {
+        arm.series << row.value();
+        return arm.series.flush() ? kExitSuccess : Fail(kExitFileSystem, "cannot write series-" + arm.name + ".tsv in " + output);
+      });
+      if (unwritten != kExitSuccess) return unwritten;
     }
     if (!advanced.ok()) {
       code = kExitEvolutionRefused;
@@ -531,7 +579,7 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
                                             kRefusedBundle, false, &arm.refused_state);
         if (!written.ok()) {
           // No manifest will carry the reason of the refusal: print it first.
-          std::cerr << "amhd-run: evolution refused: " << failure << '\n';
+          Say("evolution refused: " + failure);
           return Fail(kExitFileSystem, written.error().Describe());
         }
       }
@@ -563,7 +611,7 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
     arm.archive_cuts = arm.archive->cuts();
     const Result<std::string> identity = arm.archive->Publish();
     if (!identity.ok()) {
-      if (code != kExitSuccess) std::cerr << "amhd-run: evolution refused: " << failure << '\n';
+      if (code != kExitSuccess) Say("evolution refused: " + failure);
       return Fail(kExitFileSystem, identity.error().Describe());
     }
     arm.archive_identity = identity.value();
@@ -582,61 +630,65 @@ int RunSolar(const std::string& text, const std::string& problem, const Argument
   const long peak_resident_kB = ::getrusage(RUSAGE_SELF, &usage) == 0 ? usage.ru_maxrss : 0;
   const double wall_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_start).count();
 
-  std::ofstream man(output + "/manifest.txt", std::ios::binary);
-  man << "schema=" << kManifestSchema << "\nproblem=" << problem << "\nproblem_name=" << pack->Name()
-      << "\ngeometry=" << kGeometry << "\ninput_sha256=" << d.input_sha256()
-      << "\nresolved_sha256=" << d.canonical_sha256() << "\nexecutable=" << executable.value().first
-      << "\nexecutable_sha256=" << executable_sha256 << "\nmu0_H_m=" << kMu0ManifestText
-      << "\nsolver=" << options.face.solver->Name() << "\nsolver_description=" << options.face.solver->Description()
-      // Item 20, term 5, and item 30: no stage-flux correction exists in two
-      // dimensions; `shock-layer` is off in every stage B run.
-      << "\nflux_correction=none"
-      // The shock-front switch (DECISIONS.md item 35): a second device that
-      // selects between two registered face solvers at the faces of marked
-      // cells; it changes no flux formula.  The threshold is 0 without it.
-      << "\nshock_switch=" << MeridianShockSwitchName(options.shock_switch)
-      << "\nshock_switch_threshold=" << G17(options.shock_switch_threshold)
-      << "\nreconstruction_order=" << options.order << "\ndrive=" << Solar::DriveName(deck.setup.driver.drive)
-      << "\ncompare_columns=" << (compare ? "true" : "false") << "\narms=" << arm_names
-      << "\nsubtract_equilibrium=" << (options.subtract_equilibrium ? "true" : "false")
-      << "\ngravity_gm_m3_s2=" << G17(options.gm_m3_s2) << "\nheating=" << (options.heating ? "true" : "false")
-      << "\npassive_tags=" << options.tags << "\nquadrature_points=" << options.quadrature_points
-      << "\npolar_source=" << (options.polar_source_at_face_centroid ? "conical-face-centroid" : "volume-centroid")
-      << "\nsector_cells=" << options.sector_cells
-      << "\nsector_upper_face_rad=" << G17(deck.theta_face_rad[static_cast<std::size_t>(options.sector_cells)])
-      << "\nboundary_inner=" << MeridianBoundaryName(options.inner) << "\nboundary_outer=" << MeridianBoundaryName(options.outer)
-      << "\nboundary_lower=" << MeridianBoundaryName(options.lower) << "\nboundary_upper=" << MeridianBoundaryName(options.upper)
-      << '\n'
-      // Definition 13 of item 30: a driven cap run is a ramp and is not classified.
-      << InitialDataManifestLines(driven ? InitialDataClass::unclassified : InitialDataClass::no_jump)
-      << "geometry_digest=" << GeometryDigestHex(mesh.value().spherical(), mesh.value().r_face_m(), mesh.value().theta_face_rad())
-      << "\nsource_revision=" << kSourceRevision << "\nsource_tree_digest=" << kSourceTreeDigest
-      << "\nsource_files=" << kSourceFileCount << "\ncompiler=" << kCompilerIdentity
-      << "\nseries_archive=written\nseries_schema=amhd-series-1"
-      << "\nresumed_from=" << (resumed ? arguments.restart : std::string("none"))
-      << "\nresumed_from_identity=" << (resumed ? arguments.restart_identity : std::string("none"))
-      << "\nfirst_output=" << first_cursor << "\noutputs_reached=" << cursor << "\noutputs_total=" << outputs_total
-      << "\nrun_complete=" << (cursor == outputs_total ? "true" : "false")
-      << "\nrestart_bundles_written=" << bundles_written;
-  for (const Arm& arm : arms) {
-    const MeridianCounters& n = arm.solver->counters();
-    man << '\n' << arm.name << "_accepted_steps=" << n.steps << '\n' << arm.name << "_rejected_attempts=" << n.halvings
-        << '\n' << arm.name << "_solver_fallbacks=" << n.face_fallbacks << '\n' << arm.name << "_face_solves=" << n.face_solves
-        << '\n' << arm.name << "_shock_cells=" << n.shock_cells << '\n' << arm.name << "_shock_faces=" << n.shock_faces
-        << '\n' << arm.name << "_last_checkpoint_directory=" << arm.last_checkpoint.directory
-        << '\n' << arm.name << "_last_checkpoint_identity=" << arm.last_checkpoint.identity
-        << '\n' << arm.name << "_refused_state_directory=" << arm.refused_state.directory
-        << '\n' << arm.name << "_refused_state_identity=" << arm.refused_state.identity
-        << '\n' << arm.name << "_series_directory=" << arm.name
-        << '\n' << arm.name << "_series_identity=" << arm.archive_identity
-        << '\n' << arm.name << "_series_cuts=" << arm.archive_cuts;
-  }
-  man << "\nwall_s=" << G17(wall_s) << "\npeak_resident_kB=" << peak_resident_kB
-      << "\nscope=stage B, EXPERIMENTAL: the driven cap of the solar pack (DECISIONS.md items 20 and 30); "
-         "non-rotating; serial; offline"
-      << "\nexit_status=" << code << "\nfailure=" << failure << '\n';
-  if (!man.flush()) return Fail(kExitFileSystem, "cannot write manifest in " + output);
-  if (code != kExitSuccess) std::cerr << "amhd-run: evolution refused: " << failure << '\n';
+  const int unrecorded = OnRoot(group, [&] {
+    std::ofstream man(output + "/manifest.txt", std::ios::binary);
+    man << "schema=" << ManifestSchema(arguments, resumed_partition) << "\nproblem=" << problem << "\nproblem_name=" << pack->Name()
+        << "\ngeometry=" << kGeometry << "\ninput_sha256=" << d.input_sha256()
+        << "\nresolved_sha256=" << d.canonical_sha256() << "\nexecutable=" << executable.value().first
+        << "\nexecutable_sha256=" << executable_sha256 << "\nmu0_H_m=" << kMu0ManifestText
+        << "\nsolver=" << options.face.solver->Name() << "\nsolver_description=" << options.face.solver->Description()
+        // Item 20, term 5, and item 30: no stage-flux correction exists in two
+        // dimensions; `shock-layer` is off in every stage B run.
+        << "\nflux_correction=none"
+        // The shock-front switch (DECISIONS.md item 35): a second device that
+        // selects between two registered face solvers at the faces of marked
+        // cells; it changes no flux formula.  The threshold is 0 without it.
+        << "\nshock_switch=" << MeridianShockSwitchName(options.shock_switch)
+        << "\nshock_switch_threshold=" << G17(options.shock_switch_threshold)
+        << "\nreconstruction_order=" << options.order << "\ndrive=" << Solar::DriveName(deck.setup.driver.drive)
+        << "\ncompare_columns=" << (compare ? "true" : "false") << "\narms=" << arm_names
+        << "\nsubtract_equilibrium=" << (options.subtract_equilibrium ? "true" : "false")
+        << "\ngravity_gm_m3_s2=" << G17(options.gm_m3_s2) << "\nheating=" << (options.heating ? "true" : "false")
+        << "\npassive_tags=" << options.tags << "\nquadrature_points=" << options.quadrature_points
+        << "\npolar_source=" << (options.polar_source_at_face_centroid ? "conical-face-centroid" : "volume-centroid")
+        << "\nsector_cells=" << options.sector_cells
+        << "\nsector_upper_face_rad=" << G17(deck.theta_face_rad[static_cast<std::size_t>(options.sector_cells)])
+        << "\nboundary_inner=" << MeridianBoundaryName(options.inner) << "\nboundary_outer=" << MeridianBoundaryName(options.outer)
+        << "\nboundary_lower=" << MeridianBoundaryName(options.lower) << "\nboundary_upper=" << MeridianBoundaryName(options.upper)
+        << '\n'
+        // Definition 13 of item 30: a driven cap run is a ramp and is not classified.
+        << InitialDataManifestLines(driven ? InitialDataClass::unclassified : InitialDataClass::no_jump)
+        << "geometry_digest=" << GeometryDigestHex(mesh.value().spherical(), mesh.value().r_face_m(), mesh.value().theta_face_rad())
+        << "\nsource_revision=" << kSourceRevision << "\nsource_tree_digest=" << kSourceTreeDigest
+        << "\nsource_files=" << kSourceFileCount << "\ncompiler=" << kCompilerIdentity
+        << "\nseries_archive=written\nseries_schema=amhd-series-1"
+        << "\nresumed_from=" << (resumed ? arguments.restart : std::string("none"))
+        << "\nresumed_from_identity=" << (resumed ? arguments.restart_identity : std::string("none"))
+        << "\nfirst_output=" << first_cursor << "\noutputs_reached=" << cursor << "\noutputs_total=" << outputs_total
+        << "\nrun_complete=" << (cursor == outputs_total ? "true" : "false")
+        << "\nrestart_bundles_written=" << bundles_written;
+    for (const Arm& arm : arms) {
+      const MeridianCounters& n = arm.solver->counters();
+      man << '\n' << arm.name << "_accepted_steps=" << n.steps << '\n' << arm.name << "_rejected_attempts=" << n.halvings
+          << '\n' << arm.name << "_solver_fallbacks=" << n.face_fallbacks << '\n' << arm.name << "_face_solves=" << n.face_solves
+          << '\n' << arm.name << "_shock_cells=" << n.shock_cells << '\n' << arm.name << "_shock_faces=" << n.shock_faces
+          << '\n' << arm.name << "_last_checkpoint_directory=" << arm.last_checkpoint.directory
+          << '\n' << arm.name << "_last_checkpoint_identity=" << arm.last_checkpoint.identity
+          << '\n' << arm.name << "_refused_state_directory=" << arm.refused_state.directory
+          << '\n' << arm.name << "_refused_state_identity=" << arm.refused_state.identity
+          << '\n' << arm.name << "_series_directory=" << arm.name
+          << '\n' << arm.name << "_series_identity=" << arm.archive_identity
+          << '\n' << arm.name << "_series_cuts=" << arm.archive_cuts;
+    }
+    man << "\nwall_s=" << G17(wall_s) << "\npeak_resident_kB=" << peak_resident_kB << '\n'
+        << ProcessesManifestLines(arguments, layout, nr, ntheta, resumed_partition)
+        << "scope=stage B, EXPERIMENTAL: the driven cap of the solar pack (DECISIONS.md items 20 and 30); "
+           "non-rotating; " << HowComputed(arguments, layout, resumed_partition) << "; offline"
+        << "\nexit_status=" << code << "\nfailure=" << failure << '\n';
+    return man.flush() ? kExitSuccess : Fail(kExitFileSystem, "cannot write manifest in " + output);
+  });
+  if (unrecorded != kExitSuccess) return unrecorded;
+  if (code != kExitSuccess) Say("evolution refused: " + failure);
   return code;
 }
 

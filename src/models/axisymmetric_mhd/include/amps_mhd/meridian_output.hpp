@@ -66,10 +66,17 @@
 //                      with that output (a refusal on the first step after
 //                      it), so the clock alone does not tell the two kinds
 //                      apart.  A resume from `false` is always refused.
-//   partition          the partition identity of C5.  The only value is
-//                      `serial-one-process`: the record is the whole domain,
-//                      written by a run of one process without domain
-//                      decomposition.  Any other token is refused
+//   partition          the partition identity of C5: how the run that led to
+//                      the record was cut.  `serial-one-process`: not at all.
+//                      `decomposed-whole-mesh`: the solver had several pieces
+//                      (amps_mhd/meridian_layout.hpp), in the run that wrote
+//                      the record or in one that it continues (DECISIONS.md
+//                      items 65, 79 and 80).  The writer is told which; amhd-run
+//                      keeps account.  In both the record is the whole domain in
+//                      the same layout, so a run with any layout can be
+//                      continued from either; the token says that the last
+//                      digits of the ledger accumulators may be those of a
+//                      sum over pieces.  Any other token is refused
 //                      (unsupported).
 //
 // The problems of stage A are pure functions of time and hold no persistent
@@ -128,9 +135,10 @@ inline constexpr const char* kRestartPayloadConfigPath = "config.txt";
 inline constexpr const char* kRestartPayloadRecordPath = "record.bin";
 // Value of `next_knot_s` when the run is complete (no further knot exists).
 inline constexpr const char* kRestartPayloadNoKnot = "none";
-// Value of `partition`: a serial run of one process (C5, "partition
-// identities"; stage A has no other kind).
+// The two values of `partition` (C5, "partition identities"): a solver in one
+// piece, and a solver in several.
 inline constexpr const char* kRestartPayloadPartition = "serial-one-process";
+inline constexpr const char* kRestartPayloadDecomposed = "decomposed-whole-mesh";
 // The two values of `resumable`.
 inline constexpr const char* kRestartPayloadResumable = "true";
 inline constexpr const char* kRestartPayloadNotResumable = "false";
@@ -187,9 +195,14 @@ struct RestartCursor {
 //   executable_sha256  64 lowercase hex characters
 //   cursor             see RestartCursor; refused if inconsistent with
 //                      itself or with the record's clock
+//   partition          one of the two values above
+// On several processes MeridianSolver::Snapshot gives the record to the root
+// alone, and the root alone calls this.  The empty record of the other
+// processes is refused (Code::invalid_input).
 Result<std::string> WriteRestartPayload(const std::string& directory, const MeridianRestart& record,
                                         const std::string& resolved_config,
-                                        const std::string& executable_sha256, const RestartCursor& cursor);
+                                        const std::string& executable_sha256, const RestartCursor& cursor,
+                                        const std::string& partition = kRestartPayloadPartition);
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -202,6 +215,7 @@ struct RestartPayload {
   std::string geometry_digest;
   std::string field_digest;
   RestartCursor cursor;
+  std::string partition;          // of the writer: one of the two values above
   std::string resolved_config;    // config.txt, byte for byte
   MeridianRestart record;         // decoded record.bin
 };
@@ -212,8 +226,7 @@ struct RestartPayload {
 // record sets; config_digest against config.txt; record_digest, generation,
 // clock, geometry digest and field digest against the decoded record; the
 // cursor rules; `resumable` one of its two values.  A `partition` other than
-// kRestartPayloadPartition is Code::unsupported.  The file system is not
-// modified.
+// the two values above is Code::unsupported.  The file system is not modified.
 Result<RestartPayload> ReadRestartPayload(const std::string& directory, const std::string& expected_identity);
 
 // ---------------------------------------------------------------------------

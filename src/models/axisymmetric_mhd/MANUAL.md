@@ -56,7 +56,7 @@ Part 2 was granted in two stages on 18 December 2026 (DECISIONS item 20). **Stag
 The following await separate owner decisions:
 
 - SEP coupling (Appendix D) and any consumer of the archive;
-- MPI or other distributed execution (`AMHD_MPI=1` stops the build);
+- any use of MPI beyond development evidence: with `AMHD_MPI=1` the two-dimensional solver runs on several processes ([Section 11.11.11](#111111-several-processes)), but such runs qualify nothing;
 - installation and package export.
 
 Do not link this library into an AMPS application. That use is not authorized (§3.5; Appendix F rows 01 and 11). [Section 5.4](#54-linking-from-another-amps-application) describes only the build mechanics, for use after such a decision is made.
@@ -96,6 +96,7 @@ Under the §10 disposition, a mandatory FAIL leaves package P4 open and labels t
 | `archive/` | Stage A: the portable archive `amhd-series-1` (codec, reader, writer, `amhd-inspect`); own `README.md`. Stage B adds the ledger replay of `amhd-inspect` (`apps/replay_ledger.hpp`, `apps/replay_ledger.cpp`). Its two checks for the test table: `tests/check_sources.sh` and `tests/check_reader_independence.sh`. |
 | `analysis/` | Read-only scoring operators: `planar_metrics.hpp` and `characteristics.hpp` (namespace `AMPS::MHD::Analysis`). Stage B: `ideal_jump.hpp`, `meridian_tracker.hpp`, `region_map.hpp`, `cap_metrics.hpp`. |
 | `reference/` | The independent reference library and its programs. See `reference/README.md`. Stage A adds `reference/geometry/` (quadrature oracle) and `reference/cylindrical/` (ring reference). Stage B adds, only with `AMHD_SOLAR=1`, `reference/radial/` (R1), `reference/solar/` (R2 and R4) and `reference/manufactured/` (R3). |
+| `mpi/` | Since step MP3, only with `AMHD_MPI=1`: the library `amhd_mpi`, `amps_mhd/mpi_process_group.hpp`, which implements `amps_mhd/process_group.hpp` on an MPI communicator. No other source file calls MPI, but for a few lines of `apps/run.cpp`. |
 | `apps/` | `run.cpp` (`amhd-run`) and `receipt.cpp` (`amhd-receipt`). Stage B: `run_solar.cpp`, the cap path of `amhd-run` (only with `AMHD_SOLAR=1`). |
 | `examples/` | `planar-brio-wu.in`, `planar-piston-ramp.in` and `planar-fast-shock.in`. Stage B: `solar-cap-1.in`. |
 | `tests/` | Verification programs, `tests/support/`, inventories in `tests/expected/`, and `run_review.sh`. Stage B: `test_solar_*.cpp`, `test_region_map.cpp`, `test_cap_metrics.cpp`, `run_cap_campaign.sh`, `run_stage_b.sh`, the inventory `expected/solar.txt`, and `support/solar_fixtures.hpp` and `support/cap_campaign_matrix.hpp`. The test table `test_table.txt` and the shell scripts that it calls: `check_placeholders.sh`, `run_lagrangian_reference.sh`, `ring_solar_off_digest_make.sh` and `scope_solar_off_build_make.sh` ([Section 7.10](#710-the-test-table-and-the-runner)). |
@@ -145,11 +146,11 @@ The options are make variables. Every one is recorded in `<build>/identity/build
 | Variable | Default | Effect |
 |---|---|---|
 | `AMHD_BUILD` | none; required | The build directory. It must lie outside the library. Nothing is written anywhere else. |
-| `AMHD_CXX` | `c++` | The compiler command. |
+| `AMHD_CXX` | `c++`; `mpicxx` with `AMHD_MPI=1` | The compiler command. |
 | `AMHD_BUILD_TYPE` | `Release` | `Release` compiles with `-O3 -DNDEBUG`, `Debug` with `-g`. |
 | `AMHD_SOLAR` | `1` | `1` builds the solar packs, the deck layer of `solar-cap-1`, the stage B references, the cap path of `amhd-run` and the test programs of the group `solar` (all part 2, stage B, EXPERIMENTAL; [Chapter 12](#12-part-2-stage-b-the-solar-packs-the-cap-run-tracking-and-the-series-archive-experimental)). With `0` none of it is compiled, and `amhd-run` refuses `solar-cap-1` as not enabled. Part 1 contains no solar pack. E2 builds the library both ways (`no-sun`) to show that the planar and general groups do not depend on solar code. |
 | `AMHD_SANITIZE` | `0` | `1` adds AddressSanitizer and UndefinedBehaviorSanitizer at compile and link time ([Section 2.6](#26-sanitizer-build)). The formal sanitizer build also sets `AMHD_BUILD_TYPE=Debug`. |
-| `AMHD_MPI` | `0` | `1` stops make. Distributed execution needs serial qualification first and a separate owner decision (decision row 14, package P8). |
+| `AMHD_MPI` | `0` | `1` adds the library `amhd_mpi` and makes `amhd-run` an MPI program that can cut a two-dimensional mesh over several processes ([Section 11.11.11](#111111-several-processes); EXPERIMENTAL, step MP3, DECISIONS item 79). `AMHD_CXX` must then find `mpi.h`; its default becomes `mpicxx`. With `0` nothing of MPI is compiled, and that is the build of every formal run. |
 | `AMHD_REFERENCE_OPT_FLAG` | `-O2` | Optimisation of the reference libraries. |
 | `AMHD_CYLINDRICAL_OPT_FLAG` | `-O3`; `-O1` in a Debug build | Optimisation of the cylindrical reference. |
 | `AMHD_LDLIBS` | empty | Appended to every link line. |
@@ -184,7 +185,8 @@ The kinds and the words PUBLIC and PRIVATE in the tables below are those of the 
 | `amhd_problems` | STATIC | `problems/planar/planar.cpp` | `problems/planar/include/` | `amhd_solver` |
 | `amhd_analysis` | STATIC | `analysis/planar_metrics.cpp`, `analysis/characteristics.cpp` | `analysis/include/` | `amhd_problems` |
 | `amhd_reference` | STATIC | `reference/src/*.cpp` | `reference/include/` | none; never links the solver |
-| `amhd-run` | program | `apps/run.cpp` | | `amhd_problems`, `amhd_common` |
+| `amhd-run` | program | `apps/run.cpp` | | `amhd_problems`, `amhd_common`; with `AMHD_MPI=1` also `amhd_mpi` |
+| `amhd_mpi` | STATIC, only with `AMHD_MPI=1` | `mpi/src/mpi_process_group.cpp` | `mpi/include/` | `amhd_types` |
 | `amhd-receipt` | program | `apps/receipt.cpp` | | `amhd_common` |
 | `amhd-lagrangian-piston`, `amhd-reference-check-piston` | programs | `reference/apps/` | | `amhd_reference` |
 | `amhd_test_support` | STATIC (tests) | `tests/support/*.cpp` | `tests/` | `amhd_analysis`, `amhd_common`, `amhd_reference` |
@@ -310,7 +312,7 @@ The variables are those of [Section 2.3](#23-options). The warning flags, `-std=
 
 - `AMHD_BUILD` is missing, lies inside the library or has a blank in its path;
 - a switch has a value other than `0` or `1`, or `AMHD_BUILD_TYPE` is neither `Release` nor `Debug`;
-- `AMHD_MPI=1`;
+- `AMHD_MPI=1` and the compiler command does not find `mpi.h`;
 - the compiler command or one of the two optimisation variables asks for fast-math (`-ffast-math` or `-Ofast`);
 - a library is missing from the makefile's link order, or one of its per-program link lists does not name exactly the libraries of that program.
 
@@ -1696,7 +1698,7 @@ This consumer pattern was verified on 28 December 2026 with `piston_example.cpp`
 - **Floating-point flags.** Many state functions are `inline` in the headers (`ToPrimitive`, `FastSpeed`, `CompensatedSum`), so they compile with the **consumer's** flags. Use `-fno-fast-math -ffp-contract=off` in the consumer to keep the arithmetic identical to the library's own tests.
 - **Build directory.** Keep the library's build directory outside `src/` (see [Section 2.7](#27-why-the-default-amps-build-is-unaffected)).
 - **Build type.** Without `AMHD_BUILD_TYPE` the libraries are built as `Release`.
-- **MPI.** The library is serial. Do not set `AMHD_MPI=1`.
+- **MPI.** `libamhd_solver.a` names no MPI function. An application on several processes also needs `libamhd_mpi.a` (built with `AMHD_MPI=1`) and gives the solver its communicator ([Section 11.5](#115-amps_mhdmeridian_solverhpp-the-update), "A mesh over several processes"). EXPERIMENTAL.
 
 ---
 
@@ -1707,10 +1709,10 @@ This consumer pattern was verified on 28 December 2026 with `piston_example.cpp`
 ```text
 amhd-run --input DECK --output DIR
          [--max-outputs N] [--restart BUNDLE --restart-identity HEX]
-         [--compare-columns]
+         [--compare-columns] [--grid PRxPTHETA]
 ```
 
-`--input` and `--output` are required. The options in brackets exist only for part 2: `--max-outputs`, `--restart` and `--restart-identity` for the spherical-meridian problems of stage A ([Section 11.11](#1111-two-dimensional-runs-with-amhd-run)) and the cap of stage B, and `--compare-columns` for the cap only ([Section 12.9](#129-running-a-cap-with-amhd-run)). A planar run that states one of them is refused. `--compare-columns` takes no value; every other option takes one value. Each may be given once. The order is free. Errors give exit status 2:
+`--input` and `--output` are required. The options in brackets exist only for part 2: `--max-outputs`, `--restart` and `--restart-identity` for the spherical-meridian problems of stage A ([Section 11.11](#1111-two-dimensional-runs-with-amhd-run)) and the cap of stage B, `--compare-columns` for the cap only ([Section 12.9](#129-running-a-cap-with-amhd-run)), and `--grid` for a program built with `AMHD_MPI=1`, on both two-dimensional paths ([Section 11.11.11](#111111-several-processes)). A planar run that states one of them is refused. `--compare-columns` takes no value; every other option takes one value. Each may be given once. The order is free. Errors give exit status 2:
 
 - an unknown option prints `unknown option <opt>`;
 - an option given twice prints `option <opt> given twice`, and an empty value prints `option <opt> needs a value`;
@@ -2507,7 +2509,7 @@ Part 1 authorizes the planar pack only. Adding a problem, a geometry, a solver c
 2. An entry in `Planar::AllowedProblems()`, or the corresponding allowlist of a new pack. `amhd-run` refuses anything not listed, with `unsupported`. Never bypass the allowlist.
 3. A versioned schema change if deck keys change. Bump `schema=amhd-run-1` when the meaning of existing keys changes.
 
-`AMHD_MPI` stays refused until package P8 is authorized.
+`AMHD_MPI=1` builds since step MP3 of the parallelization proposal. Formal parallel runs wait for package P8.
 
 ### 8.2 Adding a face solver
 
@@ -2556,7 +2558,9 @@ See [Section 4.3.5](#435-face-solvers-amps_mhdface_solverhpp). In short: impleme
 | Symptom | Cause and remedy |
 |---|---|
 | Make stops: "No rule to make target …/tests/….cpp" | A source that the makefile lists is missing. Restore the file; the makefile is the list of the sources ([Section 2.9](#29-the-makefile-goals-build-tree-and-rules)). The goal `libraries` builds the static libraries only. |
-| Make stops: "AMHD_MPI=1 is not authorized" | Intended. Leave `AMHD_MPI` at `0`. |
+| Make stops with `AMHD_MPI=1`: the compiler does not find `mpi.h` | Give an MPI compiler, e.g. `AMHD_CXX=mpicxx`, or leave `AMHD_MPI` at `0`. |
+| `amhd-run`: "--grid needs an amhd-run that was built with MPI" | Build with `AMHD_MPI=1`, in a build directory of its own. |
+| `mpirun -np N amhd-run …` starts N equal runs, and all but one end with "output directory exists" | The program was built without MPI. Build with `AMHD_MPI=1`. |
 | The runner ends with status 2 before any test | The command line, the test table or the build's record cannot be used; the message names the cause ([Section 7.10](#710-the-test-table-and-the-runner)). `--build` must name a tree made by the library's makefile. |
 | Build error from a warning | Warnings are errors (`-Werror`). Fix the warning; do not drop the flag. |
 | `RECEIPT FAIL … row X has status FAIL, required PASS` | A gate failed. Read the row's `reason`, `measured`, `threshold` and `max_location`, and the test's log in the runner's records. Do not edit the inventory. |
@@ -2795,7 +2799,7 @@ The local fraction is of order one in a cell that a compact field has left: the 
 
 **Ledger.** Each `MeridianLedgerLine` holds `initial`, `current`, `boundary` (time-integrated inflow), `source` (time-integrated sources: the geometric sources and, since stage B, gravity and heating), `equilibrium` (zero in the effective ledger `Ledger()`; in the raw ledger `RawLedger()` of stage B, the correction term that carries the difference between the unsubtracted operator and what was applied, [Section 12.3](#123-what-the-solver-does-differently-in-stage-b)), `residual = current − initial − boundary − source − equilibrium` and `scale` (the sum of the absolute operands). The boundary, source and equilibrium terms are booked once per accepted step: the stage rates are combined with their Runge–Kutta weights, and the step's net increment is added; a rejected step adds nothing. The scale sums the operands by absolute value, before any cancellation: the integral of every cell at the start and now, and, for every accepted step with the same weights, the flux through every non-axis boundary face, the source of every cell and the unsigned `equilibrium` term. A line whose total vanishes by symmetry, such as the polar momentum of a state that is symmetric about the equator, therefore keeps a scale of the size of its operands. Until 20 December 2026 the scale summed |initial|, |current| and the absolute value of each step's net increment. For such a line those are rounding residues, and three rows of the first stage A run failed on the ratio (DECISIONS item 25). The sums are compensated. The stage A gate is `|residual| ≤ 10⁻¹⁰ · scale`.
 
-**A mesh in several pieces (`amps_mhd/meridian_layout.hpp`; EXPERIMENTAL, a development step).** The solver can cut its mesh into rectangles, the *pieces*: in radius, in angle or in both. These are steps MP2a and MP2b of `PARALLELIZATION_PROPOSAL_v1.md` (DECISIONS items 71, 72, 75 and 76), and they prepare runs on several processes. **It does not make a run faster:** all pieces live in one process and are advanced one after the other. A caller who wants results needs none of it; without a layout the solver has one piece, and that is the solver of every formal run.
+**A mesh in several pieces (`amps_mhd/meridian_layout.hpp`; EXPERIMENTAL, a development step).** The solver can cut its mesh into rectangles, the *pieces*: in radius, in angle or in both. These are steps MP2a and MP2b of `PARALLELIZATION_PROPOSAL_v1.md` (DECISIONS items 71, 72, 75 and 76). **By itself this does not make a run faster:** all pieces live in one process and are advanced one after the other. It does when each piece gets a process of its own ("A mesh over several processes" below). A caller who wants results needs none of it; without a layout the solver has one piece, and that is the solver of every formal run.
 
 ```cpp
 // The mesh made in Section 11.3 in six pieces: three radial parts, two angular ones.
@@ -2815,18 +2819,49 @@ Result<MeridianSolver> solver = MeridianSolver::Create(mesh.value(), problem, op
 - *What does not depend on the layout, bit for bit:* the state, the time steps, the counters, the rejection history, the text and index of an error, and every array that `Primitives`, `SampleOperator`, `LastStepFluxes` and `Snapshot` return.
 - *What may differ in its last digits:* the accumulated boundary, source and correction terms of the ledgers, and what is formed from them (residual, scale, the audit's comparison with the ledger). Each piece sums its own part; the parts are then added in the order of the pieces. The inventories (`initial`, `current`) are summed over the cells in the storage order of the mesh, whatever the pieces are, and are equal.
 - *Restart.* A snapshot holds the whole mesh and does not depend on the layout that wrote it. `Restore` takes any layout.
-- *`solution()`* of a solver in several pieces returns a copy of the whole state, which this call brings up to date. Call it again after a step; do not keep the reference.
+- *`solution()`* of a solver in several pieces within one process returns a copy of the whole state, which this call brings up to date. Call it again after a step; do not keep the reference.
 - *Lockstep.* All arms need the same layout (`Code::invalid_input` otherwise).
 - *Refused:* a cut in radius of a mesh with periodic radial boundaries, and a cut in angle of a mesh with periodic angular boundaries (`Code::unsupported`); a layout made for a mesh with other numbers of cells (`Code::invalid_input`).
 - *Indices in options and errors* are always those of the mesh.
 
-**How the source of the update is organized.** `src/meridian_solver.cpp` has three parts since step MP1 (DECISIONS items 67 to 69); steps MP2a and MP2b gave the second and the third a mesh in several pieces.
+**A mesh over several processes (`amps_mhd/process_group.hpp`, `amps_mhd/mpi_process_group.hpp`; EXPERIMENTAL, step MP3, DECISIONS items 79 and 80).** Given a group of processes, the solver puts piece `n` of the layout into process `n`. All processes then hold one solver together, and each advances its own piece. Such runs are development evidence and qualify nothing (DECISIONS item 65, PA-13).
+
+```cpp
+// The application has started MPI.  The library duplicates the communicator.
+Result<std::shared_ptr<ProcessGroup>> group = MakeMpiProcessGroup(communicator);
+int size = group.value()->size();
+Result<MeridianLayout> layout = MeridianLayout::Create(mesh.value().nr(), mesh.value().ntheta(), size, 1);  // radial slabs
+Result<MeridianSolver> solver = MeridianSolver::Create(mesh.value(), problem, options, 0.0, layout.value(), group.value());
+Status st = solver.value().AdvanceTo(t_s);  // every process makes the same calls
+```
+
+| Name | Meaning |
+|---|---|
+| `ProcessGroup` | What the library needs of the processes that share a calculation: their number, the number of this one, messages between two of them (`Swap`), the smallest of numbers (`Least`), a copy from one to all (`Broadcast`) and blocks from all to all (`ShareWithAll`). An interface of the core, without MPI. Process 0 is the *root* |
+| `MakeMpiProcessGroup(communicator)` | The implementation on MPI, in the library `amhd_mpi`. It duplicates the communicator, so its messages cannot be mistaken for the application's. It never starts or stops MPI. `MPI_THREAD_FUNNELED` is enough. The last owner of the group must let it go before `MPI_Finalize` |
+| `MeridianSolver::Create(…, layout, processes)`, `Restore(…, layout, processes)` | The last argument is optional. Without it, nothing of this paragraph applies |
+| `time_s()`, `generation()` | The clock. Every process answers |
+| `WholeSolution()`, `WholeHeating_W()` | The state and the heating of the whole mesh, for the root |
+
+Rules for the caller:
+
+- *Creation, `Restore`, every call that steps and the calls marked COLLECTIVE in the header are made by all processes, in the same order and with the same arguments.* Mesh, names, options, start time, layout and target times are compared; a difference is refused on every process with `Code::invalid_input`. The lockstep calls also compare which solvers they are given. The functions of the problem cannot be compared, only its names, and a call that one process does not make leaves the others waiting.
+- *Every call returns the same `Status` on every process.* A failure is the one that the solver in one piece reports, with its code, index and text.
+- *What the calls return.* `solution()`, `quiet_solution()` and `heating_W()` return what this process holds, its piece, without a message. `WholeSolution`, `Primitives`, `SampleOperator`, `LastStepFluxes` and `Snapshot` gather the whole mesh on the root; elsewhere they return `Code::unsupported`, "on the root process only", and `Snapshot` an empty record. Everything else (clock, counters, ledgers, totals of the sides, audit) has one answer on every process.
+- *There may be more processes than pieces.* Those without a piece take part in every collective call and hold no arrays. Fewer processes than pieces are refused.
+- *Restart.* `Restore` reads the record of the root and ignores what the others pass. The number of processes and the layout may differ from those of the run that wrote it.
+- *Results.* What does not depend on the layout, bit for bit, does not depend on the number of processes. The last digits of the ledgers are those of the same layout within one process. All processes must run the same executable on the same type of processor.
+- *An exception* (memory that is not there) leaves a process out of step with the others, which wait for it. The application has to end them all, for example by `MPI_Abort`. A failure of MPI itself ends the program.
+- *Lockstep.* All arms need the same group.
+- *One thread at a time* uses a solver. That holds for the const calls too, because several of them keep what they form.
+
+**How the source of the update is organized.** `src/meridian_solver.cpp` has three parts since step MP1 (DECISIONS items 67 to 69); steps MP2a and MP2b gave the second and the third a mesh in several pieces, and step MP3 several processes.
 
 | Part | Where | What it holds |
 |---|---|---|
 | A piece | `struct Piece` in `src/meridian_solver.cpp` | One rectangle of cells: its part of the state and of the stage arrays, the tables of the problem's data, the work arrays of one evaluation, and the routines that loop over its cells. It reads the mesh through a `MeridianWindow`. It knows which of its four sides is a boundary of the mesh and which is a *seam* to another piece, and it computes the faces and edges that it owns and no others |
 | The driver | `MeridianSolver::Impl` | What belongs to the run: the stepping (plan, attempt, commit), the ledgers, the counters, the boundary audit and the public calls. It runs the phases over its pieces, finds the failure that a solver in one piece would report, and forms from the pieces what the public calls return for the whole mesh |
-| The transport | `MeridianPieceTransport` in `src/meridian_transport.hpp` | What crosses a seam between two pieces. A piece lists the places in its arrays that an exchange reads and writes; the transport copies between them and knows no physics. The only one is `MeridianLocalTransport`, for pieces in one process |
+| The transport | `MeridianPieceTransport` in `src/meridian_transport.hpp` | What crosses a seam between two pieces. A piece lists the places in its arrays that an exchange reads and writes; the transport copies between them and knows no physics. `MeridianLocalTransport` serves pieces in one process. `MeridianMessageTransport` serves one piece in each process: it packs what crosses one side into one message, sends it through the `ProcessGroup` and unpacks what arrives. At creation the two processes at a seam compare their lists |
 
 One evaluation of the spatial operator is five phases of every piece, with the calls of the transport between them:
 
@@ -2837,13 +2872,13 @@ One evaluation of the spatial operator is five phases of every piece, with the c
 | B | `PhaseSlopesAndMarks` | Limited slopes and the marks of the shock-front switch | nothing |
 | C | `PhaseFaces` | The Riemann problem of every owned face, then the effective fluxes | `Exchange(faces)`: the fluxes of the seam's faces from their owner; both ways the edge data of two rows of conical faces (radial seam) or of two columns of radial faces (angular seam) |
 | D | `PhaseEdges` | Ghost face data on the physical sides and one voltage per owned edge, raw and applied | `Exchange(voltages)`: the voltages of the seam's edges from their owner |
-| E | `PhaseRates` | The curl, cell rates, sources, the sums of the ledger and the bound of the time step | `Agree`, and `AgreeMinimum` for the bound |
+| E | `PhaseRates` | The curl, cell rates, sources, the sums of the ledger and the bound of the time step | `Agree`, which also finds the smallest bound |
 
 `amps_mhd/meridian_window.hpp` declares `MeridianWindow`: the cells `[i0, i0 + nr) × [j0, j0 + ntheta)` of a `MeridianMesh`. Its sizes and its index functions (`cell`, `radial_face`, `conical_face`, `edge`) are those of the rectangle, for the arrays of a piece. Its geometric accessors take the same local indices and return the number of the whole mesh at the shifted index, so that a geometric number does not depend on how a mesh is cut. `MeridianWindow::Whole(mesh)` is the window of a mesh in one piece. `mesh_cell`, `mesh_radial_face`, `mesh_conical_face` and `mesh_edge` give the index in the mesh, and `touches_inner`, `touches_outer`, `touches_lower` and `touches_upper` say which sides lie on a boundary of the mesh. The window keeps a pointer to the mesh, which must outlive it and must not be moved.
 
 Every exchange serves all radial seams first and then all angular ones. Where a radial and an angular seam cross, four pieces meet at one edge. Its voltage belongs to the piece inside and below it, and reaches the piece diagonally opposite in two steps: outward, then upward. The ghost cells in the corners take the same way.
 
-Pieces in several processes (step MP3) are not started.
+Between processes the two passes are two rounds of messages, and the second is packed after the first has arrived. All drivers run the same program. They stay in step because every decision rests on values that are the same everywhere: what the caller gave, the agreements, and the partial sums of all pieces, which every process receives when a step is accepted. Every process books the same ledgers from them. The inventories are summed on the root, over the cells in the storage order of the mesh, and sent to all.
 
 ### 11.6 `amps_mhd/meridian_restart.hpp`: restart
 
@@ -3117,7 +3152,7 @@ No per-cell text profile is written. The per-cell data are in the restart bundle
 
 #### 11.11.4 Manifest
 
-`manifest.txt` is `key=value` text. Its schema token is `amhd-run-manifest-3` in all three paths. Version 1 had no entry for the class of the initial data; version 2 added the keys below; version 3 adds the value `unclassified` (DECISIONS item 29).
+`manifest.txt` is `key=value` text. Its schema token is `amhd-run-manifest-3` in all three paths; a run on several processes writes `amhd-run-manifest-4` ([Section 11.11.11](#111111-several-processes)). Version 1 had no entry for the class of the initial data; version 2 added the keys below; version 3 adds the value `unclassified` (DECISIONS item 29).
 
 Keys added to the planar manifest, after `flux_correction_faces_corrected`:
 
@@ -3201,7 +3236,7 @@ Keys of `restart.txt` (closed set of 14: an unknown or a missing key is refused)
 | `output_cursor`, `outputs_total` | outputs reached when the record was taken; outputs of the complete run |
 | `next_knot_s` | the next output time [s], or `none` in the last bundle of a complete run |
 | `resumable` | `true` for a record taken at an output (and for the initial state); `false` for the record of a refused run. A resume from `false` is always refused. |
-| `partition` | `serial-one-process`: the record is the whole domain of a run of one process (the "partition identities" of C5). Any other token is refused as unsupported. |
+| `partition` | How the run that wrote the record was computed (the "partition identities" of C5). `serial-one-process`: on one piece. `decomposed-whole-mesh`, since step MP3: on several pieces in several processes, or as the continuation of such a run; the record is the whole mesh all the same, gathered on the root. Both are read, and a run may be continued on any number of processes. Any other token is refused as unsupported. |
 
 In both digests integers are unsigned 64-bit little-endian and numbers are the eight bytes of the binary64 value, little-endian. The identity of a bundle is the SHA-256 of `restart.txt`. (*proposed*: the content rules of a restart payload were left open by `archive/README.md`; these are the rules chosen here.)
 
@@ -3315,13 +3350,46 @@ Each of these is a choice made in the code, not an approved decision (DECISIONS 
 | Item | Where | What is proposed |
 |---|---|---|
 | Wording of the two labels | `kLimitationInitialJump`, `kLimitationUnclassifiedRamp`, `apps/run_shared.hpp` | the texts in Section 11.11.4 |
-| Manifest schema token | `kManifestSchema`, `apps/run_shared.hpp` | `amhd-run-manifest-3` |
+| Manifest schema token | `kManifestSchema` and `kManifestSchemaProcesses`, `apps/run_shared.hpp` | `amhd-run-manifest-3`; `amhd-run-manifest-4` for a run on several processes |
 | Rule for `planar-step` | `StepContainsShockJump`, `apps/run.cpp` | no jump for equal states and for a density step alone; a jump otherwise |
 | The four `axial_wave` tokens | `MeridianProblems()`, `apps/run_meridian.cpp` | enabled in the application; the pack's allowlist names only `magnetic-ring-1` |
 | Largest cell count | `kMaxCells`, `apps/run_meridian.cpp` | 2²⁴ cells |
 | Same executable at a resume | `CheckRestartPayload`, `src/meridian_output.cpp` | a resume by another executable file is refused |
-| Content of a restart payload | `amps_mhd/meridian_output.hpp` | the key set of Section 11.11.5, the two digests, the tokens `true`, `false`, `serial-one-process` |
+| Content of a restart payload | `amps_mhd/meridian_output.hpp` | the key set of Section 11.11.5, the two digests, the tokens `true`, `false`, `serial-one-process`, `decomposed-whole-mesh` |
 | A bundle at every output | `apps/run_meridian.cpp` | no separate checkpoint stride |
+
+#### 11.11.11 Several processes
+
+**EXPERIMENTAL; development evidence only.** Built with `AMHD_MPI=1`, `amhd-run` is an MPI program for the meridian path and for the cap path ([Section 12.9](#129-running-a-cap-with-amhd-run)):
+
+```text
+make -f src/models/axisymmetric_mhd/makefile AMHD_BUILD=<build-mpi> AMHD_MPI=1 -j 8 amhd-run
+mpirun -np 4 <build-mpi>/amhd-run --input DECK --output DIR                 # four radial slabs
+mpirun -np 4 <build-mpi>/amhd-run --input DECK --output DIR --grid 2x2      # two parts in radius, two in angle
+```
+
+- **The grid.** `--grid PRxPTHETA` cuts the mesh into PR parts in radius and PTHETA in angle, one piece for each process; processes beyond the pieces wait. Without it the mesh is cut into radial slabs, one for each process, but no more than `nr`/4. A part of a cut direction has at least four cells. A grid with more pieces than processes is refused.
+- **Who does what.** The root process alone reads the deck and the restart bundle, writes every file and prints. Its command line counts. All processes end with the same exit status, that of [Section 11.11.7](#11117-failure-behaviour).
+- **What the files contain.** The files of the run on one process, with these differences: the last digits of the ledger columns, and of what is formed from them, may differ when there is more than one piece; with more than one piece the bundles have `partition=decomposed-whole-mesh` and the cuts of a series the scope token `stage-B:experimental:decomposed:nonrotating`; and the manifest is of version 4. States, times, counters and digests of the fields are the same bit for bit.
+- **Resuming.** A bundle can be continued on any number of processes and with any grid, by the same executable. A run that continues a bundle with `partition=decomposed-whole-mesh` keeps that partition, the scope token of its series and the manifest of version 4, also in one piece on one process: its ledgers contain the sums of the cut run. A program built without MPI is another executable and refuses it.
+- **Refused with exit status 2:** a planar deck on more than one process; `--grid` in a program without MPI; processes that do not run the same executable file.
+- **Memory that runs out** in one process prints the message of [Section 11.11.7](#11117-failure-behaviour) and ends all of them with `MPI_Abort` and status 3. The partial directory of a series (`*.amhd-partial.*`) may then be left behind; no reader accepts it.
+
+The manifest `amhd-run-manifest-4` is written by a run on several processes, and by a run on one process that continues a bundle with `partition=decomposed-whole-mesh`. It has every key of version 3 and, before `scope`:
+
+| Key | Meaning |
+|---|---|
+| `mpi_processes` | Number of processes |
+| `mpi_grid` | `PRxPTHETA` |
+| `mpi_radial_cuts`, `mpi_angular_cuts` | First index of every part and the number of cells, separated by commas |
+| `mpi_library` | Version text of the MPI library |
+| `mpi_hosts` | The machine of every process, in their order |
+| `restart_partition` | `partition` of the bundles this run writes |
+| `resumed_from_partition` | `partition` of the bundle it was resumed from, or `none` |
+
+With several processes the `scope` says `N processes, M pieces, development evidence` where it says `serial` otherwise. On one process that continues a cut run it says `1 process, continues a run on several pieces, development evidence`.
+
+A program built with `AMHD_MPI=1` runs without `mpirun` as well. On one process its files are those of the program without MPI, but for what names the build.
 
 ### 11.12 Not implemented in stage A
 
@@ -3346,7 +3414,7 @@ What stage B covers (item 30, "Scope of stage B"):
 - shock and contact tracking (§13) and the numerical part of §16;
 - the series archive `amhd-series-1` written from the solver, with its two surface tables (§14, Appendix C2).
 
-What stage B does not cover (item 30, "Not in stage B"; item 20, term 6): rotation and the aligned rotating wind; a lower corona, heat conduction and radiative loss; design A beyond phase DP1a; any parallel execution; the SEP reader and particles; any use of event data. The code is serial, runs offline and is not linked into AMPS. The wind and the cap are verification inputs chosen to admit a known solution; they are not a model of an event (`amps_mhd/problems/solar.hpp`). All of it is built only with `AMHD_SOLAR=1`, the default, except the generic parts named in [Section 12.13](#1213-files-and-targets-added-by-stage-b).
+What stage B does not cover (item 30, "Not in stage B"; item 20, term 6): rotation and the aligned rotating wind; a lower corona, heat conduction and radiative loss; design A beyond phase DP1a; any parallel execution as evidence (runs on several processes exist since step MP3 as development runs, [Section 11.11.11](#111111-several-processes)); the SEP reader and particles; any use of event data. The code is serial, runs offline and is not linked into AMPS. The wind and the cap are verification inputs chosen to admit a known solution; they are not a model of an event (`amps_mhd/problems/solar.hpp`). All of it is built only with `AMHD_SOLAR=1`, the default, except the generic parts named in [Section 12.13](#1213-files-and-targets-added-by-stage-b).
 
 **Where the authority lies.**
 
@@ -3720,6 +3788,8 @@ Namespace `AMPS::MHD`; target `amhd_meridian_series` (links the solver, the anal
 
 Until `Publish` succeeds only the archive writer's partial directory exists, which no reader accepts.
 
+**With a solver on several processes** (step MP3) every process creates a recorder, and `Create`, `Append` and `Publish` are collective. The root tracks, classifies and writes; every process receives the same `Status` and the same identity. `tracked()` and `cells_by_region()` are filled on the root only. A solver with another group than the first is refused.
+
 **Failure behaviour.** Every refusal is an `Error` with a code; nothing is clamped or filled in. `Append` refuses with `Code::generation_conflict`, **without** spoiling the series, a state whose generation does not exceed that of the last cut: a state that no accepted step produced (E4, "Write diagnostics from a rejected state"). Any other failure of `Append` or `Publish` abandons the series: the partial directory is removed and nothing is published.
 
 ### 12.8 The analysis headers
@@ -3914,6 +3984,8 @@ amhd-run --input DECK --output DIR --max-outputs N                  # stop clean
 amhd-run --input DECK --output NEW_DIR --restart BUNDLE --restart-identity HEX   # resume one arm
 ```
 
+A program built with `AMHD_MPI=1` takes the same command lines behind `mpirun -np N`, with `--grid PRxPTHETA` as a further option ([Section 11.11.11](#111111-several-processes)).
+
 `--compare-columns` takes no value and may be given once; every other option takes one value and may be given once. `--compare-columns` exists for `solar-cap-1` only; the planar and the meridian paths refuse it with exit status 2. `--max-outputs` takes a count from 1 to 10000. `--restart` and `--restart-identity` must be given together, and not together with `--compare-columns`. `DIR` must not exist; its last component is created with one exclusive `mkdir`, as in [Section 11.11.1](#11111-what-the-program-does).
 
 The order of the checks: the deck is parsed with `CapDeckSchema()`; `nr` × `ntheta` may not exceed 2²⁴ cells; the deck is resolved; mesh and problem are built; the arms and the output schedule are checked (at most 10000 outputs); the program computes the SHA-256 of its own file; a restart is read and checked; the solvers are created or restored. Only then is `DIR` created. A refusal before that point leaves no output directory.
@@ -3991,7 +4063,7 @@ The series archive of an arm has cut 0 for the state this invocation starts from
 
 #### 12.9.5 Manifest
 
-`manifest.txt` is `key=value` text with the schema token `amhd-run-manifest-3`. Keys in file order:
+`manifest.txt` is `key=value` text with the schema token `amhd-run-manifest-3`, or `amhd-run-manifest-4` for a run on several processes, with the further keys of [Section 11.11.11](#111111-several-processes). Keys in file order:
 
 | Key | Value |
 |---|---|
@@ -4126,7 +4198,7 @@ DIR/ARM/
   tracks/limits.tsv              the side-state table
 ```
 
-**Root keys written by the cap path.** `frame=nonrotating-inertial-polar-axis-1`, `origin=controlled`, `clock=model-elapsed-seconds-1`, `eos=ideal-gas-constant-gamma-1`, `composition=unspecified`, `capabilities` = `fields`, `caches`, `regions`, `ledger`, `tracks` (mask 31 in every cut), the tag name `ejecta` for a driven run, and `potential` = `point-mass-cell-mean-1:` followed by GM. `run_id` is `solar-cap-1:` followed by the first 16 hex characters of the SHA-256 of `resolved.txt`, `:` and the arm. `code_revision`, `code_tree_digest` and `compiler` are the source identity below. `gamma` and `mu0_H_m` are the solver's. The scope token of every cut is `stage-B:experimental:serial:nonrotating`. `config.txt` is the resolved deck with three added keys: `run_arm`, `run_compare_columns` and `run_sector_cells`, which the ledger replay reads. In a comparison run the arm `columns` keeps the deck's `transport=full`; `run_arm` names the arm.
+**Root keys written by the cap path.** `frame=nonrotating-inertial-polar-axis-1`, `origin=controlled`, `clock=model-elapsed-seconds-1`, `eos=ideal-gas-constant-gamma-1`, `composition=unspecified`, `capabilities` = `fields`, `caches`, `regions`, `ledger`, `tracks` (mask 31 in every cut), the tag name `ejecta` for a driven run, and `potential` = `point-mass-cell-mean-1:` followed by GM. `run_id` is `solar-cap-1:` followed by the first 16 hex characters of the SHA-256 of `resolved.txt`, `:` and the arm. `code_revision`, `code_tree_digest` and `compiler` are the source identity below. `gamma` and `mu0_H_m` are the solver's. The scope token of every cut is `stage-B:experimental:serial:nonrotating`, and `stage-B:experimental:decomposed:nonrotating` for a run on several pieces. `config.txt` is the resolved deck with three added keys: `run_arm`, `run_compare_columns` and `run_sector_cells`, which the ledger replay reads. In a comparison run the arm `columns` keeps the deck's `transport=full`; `run_arm` names the arm.
 
 **Arrays of a cut** (cell shape (Nr, Nθ), angular index fastest):
 

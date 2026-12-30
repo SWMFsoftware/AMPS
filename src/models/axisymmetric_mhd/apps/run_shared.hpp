@@ -11,23 +11,32 @@
 //     the class of the initial data (DECISIONS.md item 20, term 5);
 //   * what the two-dimensional paths share: the bound on the cell count, the
 //     layout of the restart bundles, the exact number format and the checks
-//     of a restart.
+//     of a restart;
+//   * a run on several processes: who prints, reads and writes, how the mesh
+//     is cut, and what the manifest says about it.
 //
-// Nothing here holds state.  Times are in seconds since the start of the run.
+// Nothing here holds state but Speaks().  Times are in seconds since the start
+// of the run.
 #pragma once
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
+#include "amps_mhd/meridian_layout.hpp"
+#include "amps_mhd/meridian_output.hpp"
+#include "amps_mhd/process_group.hpp"
 #include "amps_mhd/result_row.hpp"
 #include "amps_mhd/status.hpp"
 
@@ -47,9 +56,20 @@ inline constexpr int kExitInvalidInput = 2;
 // output directory exists, or memory ran out (std::bad_alloc, caught in main).
 inline constexpr int kExitFileSystem = 3;
 
+// Whether this process prints: true but in the processes of a run on several
+// that are not its root (set once, in main), so that a message that all find
+// appears once.
+inline bool& Speaks() {
+  static bool speaks = true;
+  return speaks;
+}
+// Prints `message` on the error stream.
+inline void Say(const std::string& message) {
+  if (Speaks()) std::cerr << "amhd-run: " << message << '\n';
+}
 // Prints `message` on the error stream and returns `code`.
 inline int Fail(int code, const std::string& message) {
-  std::cerr << "amhd-run: " << message << '\n';
+  Say(message);
   return code;
 }
 
@@ -93,9 +113,10 @@ inline Status CreateOutputDirectory(const std::string& path) {
 // ---------------------------------------------------------------------------
 //   amhd-run --input DECK --output DIR
 //            [--max-outputs N] [--restart BUNDLE --restart-identity HEX]
-//            [--compare-columns]
+//            [--compare-columns] [--grid PRxPTHETA]
 // --max-outputs, --restart and --restart-identity exist for the
-// two-dimensional paths only, --compare-columns for the cap path only.
+// two-dimensional paths only, --compare-columns for the cap path only, and
+// --grid for the two-dimensional paths of a program built with MPI.
 struct Arguments {
   std::string input;             // --input: the deck
   std::string output;            // --output: the directory to create
@@ -112,7 +133,111 @@ struct Arguments {
   // besides the coupled run of the deck, run its twin of matched radial
   // columns in lockstep (apps/run_solar.cpp).
   bool compare_columns = false;
+  // --grid PRxPTHETA: the number of parts in radius and in angle; 0 = not
+  // given (ChooseLayout).
+  int grid_r = 0, grid_theta = 0;
+
+  // Not of the command line: the processes of the run and what the manifest
+  // says about them, set in main.  Null and empty in a program without MPI,
+  // which runs in one process.
+  std::shared_ptr<ProcessGroup> processes;
+  std::string mpi_library;  // version text of the MPI library
+  std::string mpi_hosts;    // machine of every process, in their order, separated by commas
 };
+
+// ---------------------------------------------------------------------------
+// A run on several processes (DECISIONS.md items 65 and 79; EXPERIMENTAL,
+// development evidence only)
+// ---------------------------------------------------------------------------
+// Every process runs the same program on the same deck.  The solver, the
+// recorder of the archive and what is derived from the deck are the matter of
+// all; files are read and written by the root alone, and only the root prints.
+// Every decision to end the run is the same on every process, because it rests
+// on what the root sent (OnRoot) or on what all compute alike.
+
+// Work of the root alone that ends in an exit status (0: go on), which every
+// process receives.  `work` prints its own message.  Without a group: work().
+template <class Work>
+int OnRoot(ProcessGroup* group, Work work) {
+  std::int64_t code = IsRoot(group) ? work() : 0;
+  if (group != nullptr) group->Broadcast(0, &code, sizeof code);
+  return static_cast<int>(code);
+}
+
+// Path and SHA-256 of the executable of the run.  Code::invalid_input when the
+// processes do not run the same file: equal results rest on that.
+inline Result<std::pair<std::string, std::string>> ExecutableOfRun(ProcessGroup* group) {
+  const Result<std::pair<std::string, std::string>> own = ExecutableIdentity();
+  Status st = FirstFailure(group, own.ok() ? Status::Ok() : Status(own.error()));
+  if (!st.ok()) return st.error();
+  std::string of_root = own.value().second;
+  BroadcastText(group, 0, &of_root);
+  st = FirstFailure(group, of_root == own.value().second
+                               ? Status::Ok()
+                               : Status(MakeError(Code::invalid_input, "amhd-run", "the processes do not run the same executable file")));
+  if (!st.ok()) return st.error();
+  return own;
+}
+
+// How a mesh of nr x ntheta cells is cut: the grid of the command line, or
+// radial slabs, one for each process and at most as many as the mesh allows
+// (at least kMeridianMinimumCut cells each).  One piece without a group.
+// Code::invalid_input for a grid that the mesh or the number of processes does
+// not allow.
+inline Result<MeridianLayout> ChooseLayout(const Arguments& arguments, int nr, int ntheta) {
+  const int size = arguments.processes ? arguments.processes->size() : 1;
+  const bool given = arguments.grid_r > 0;
+  const int pr = given ? arguments.grid_r : std::max(1, std::min(size, nr / kMeridianMinimumCut));
+  const int ptheta = given ? arguments.grid_theta : 1;
+  const Result<MeridianLayout> made = MeridianLayout::Create(nr, ntheta, pr, ptheta);
+  if (!made.ok()) return made;
+  if (made.value().pieces() > size)
+    return MakeError(Code::invalid_input, "amhd-run",
+                     "--grid " + std::to_string(pr) + "x" + std::to_string(ptheta) + " has " + std::to_string(made.value().pieces()) +
+                         " pieces and the run " + std::to_string(size) + " processes: each piece needs a process");
+  return made.value().pieces() == 1 ? MeridianLayout() : made.value();
+}
+
+// Value of `partition` of the restart bundles of a run: with several pieces,
+// or when it continues a bundle of such a run, the accumulators of its ledgers
+// contain sums over pieces.  The label therefore stays through every later
+// restart (DECISIONS.md item 80).
+// `resumed_partition`: of the bundle the run was resumed from, or "none".
+inline const char* PartitionOf(const MeridianLayout& layout, const std::string& resumed_partition) {
+  return layout.pieces() > 1 || resumed_partition == kRestartPayloadDecomposed ? kRestartPayloadDecomposed : kRestartPayloadPartition;
+}
+
+// The words of the manifest's scope for how the run was computed.
+inline std::string HowComputed(const Arguments& arguments, const MeridianLayout& layout, const std::string& resumed_partition) {
+  if (!arguments.processes || arguments.processes->size() == 1)
+    return resumed_partition == kRestartPayloadDecomposed ? "1 process, continues a run on several pieces, development evidence" : "serial";
+  return std::to_string(arguments.processes->size()) + " processes, " + std::to_string(layout.pieces()) +
+         (layout.pieces() == 1 ? " piece" : " pieces") + ", development evidence";
+}
+
+// Whether the manifest says how the run was shared out: it has several
+// processes, or it continues a bundle with the partition of a cut run.  Any
+// other run writes the manifest of a program without MPI.
+inline bool TellsProcesses(const Arguments& arguments, const std::string& resumed_partition) {
+  return arguments.processes && (arguments.processes->size() > 1 || resumed_partition == kRestartPayloadDecomposed);
+}
+
+// The lines that such a manifest adds, each LF-terminated; otherwise empty.
+inline std::string ProcessesManifestLines(const Arguments& arguments, const MeridianLayout& layout, int nr, int ntheta,
+                                          const std::string& resumed_partition) {
+  if (!TellsProcesses(arguments, resumed_partition)) return std::string();
+  // First index of every part and the end of the last.
+  const auto cuts = [&](int parts, int cells, auto cut) {
+    std::string text = "0";
+    for (int part = 1; part < parts; ++part) text += "," + std::to_string(cut(part));
+    return text + "," + std::to_string(cells);
+  };
+  return "mpi_processes=" + std::to_string(arguments.processes->size()) + "\nmpi_grid=" + std::to_string(layout.pr()) + "x" +
+         std::to_string(layout.ptheta()) + "\nmpi_radial_cuts=" + cuts(layout.pr(), nr, [&](int a) { return layout.radial_cut(a); }) +
+         "\nmpi_angular_cuts=" + cuts(layout.ptheta(), ntheta, [&](int b) { return layout.angular_cut(b); }) +
+         "\nmpi_library=" + arguments.mpi_library + "\nmpi_hosts=" + arguments.mpi_hosts + "\nrestart_partition=" + PartitionOf(layout, resumed_partition) +
+         "\nresumed_from_partition=" + resumed_partition + "\n";
+}
 
 // ---------------------------------------------------------------------------
 // Output schedule
@@ -150,6 +275,13 @@ inline Result<std::vector<double>> OutputTimes(double stop_s, double stride_s) {
 // (DECISIONS.md item 29): a reader that knows `true` and `false` only must
 // not take the new value for either.
 inline constexpr const char* kManifestSchema = "amhd-run-manifest-3";
+// Version 4 is written on the two-dimensional paths where TellsProcesses says
+// so: the keys of version 3 and those of ProcessesManifestLines (DECISIONS.md
+// items 79 and 80).
+inline constexpr const char* kManifestSchemaProcesses = "amhd-run-manifest-4";
+inline const char* ManifestSchema(const Arguments& arguments, const std::string& resumed_partition) {
+  return TellsProcesses(arguments, resumed_partition) ? kManifestSchemaProcesses : kManifestSchema;
+}
 
 // Value of the manifest key `mu0_H_m` in both paths: the decimal text of the
 // vacuum permeability kMu0 [H/m] (amps_mhd/state.hpp), as the planar manifest

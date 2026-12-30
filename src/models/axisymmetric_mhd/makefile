@@ -39,7 +39,8 @@
 # Configuration (make variables; every one is recorded in
 # <build>/identity/build_config.txt, and a change of any rebuilds everything)
 #   AMHD_BUILD                 build directory (required)
-#   AMHD_CXX                   C++17 compiler command            [c++]
+#   AMHD_CXX                   C++17 compiler command            [c++; with
+#                              AMHD_MPI=1: mpicxx]
 #   AMHD_BUILD_TYPE            Release: -O3 -DNDEBUG; Debug: -g  [Release]
 #   AMHD_SOLAR                 1: with the solar problem packs of part 2,
 #                              stage B; 0: without any solar code        [1]
@@ -55,7 +56,12 @@
 #   AMHD_SHA256                SHA-256 program                   [sha256sum,
 #                              else "shasum -a 256"]
 #   AMHD_VERBOSE               1: show every command             [0]
-#   AMHD_MPI                   refused when 1 (decision row 14: serial only)
+#   AMHD_MPI                   1: with the library amhd_mpi (mpi/), and
+#                              amhd-run as an MPI program; AMHD_CXX must be
+#                              an MPI compiler wrapper.  Development only:
+#                              runs on several processes qualify nothing
+#                              (DECISIONS.md items 65 and 79).  0: no file
+#                              of the build names MPI                    [0]
 #
 # Fixed, not configurable (proposal A2: reproducible arithmetic)
 #   -std=c++17 without extensions; -Wall -Wextra -Werror -pedantic;
@@ -91,7 +97,8 @@ help:
 	@echo "Goals: all (default), libraries, <target name>, print-build, clean, help."
 	@echo "Variables: AMHD_BUILD (required), AMHD_CXX [c++], AMHD_BUILD_TYPE [Release|Debug],"
 	@echo "  AMHD_SOLAR [1|0], AMHD_SANITIZE [0|1], AMHD_REFERENCE_OPT_FLAG [-O2],"
-	@echo "  AMHD_CYLINDRICAL_OPT_FLAG [-O3], AMHD_LDLIBS [], AMHD_VERBOSE [0|1]."
+	@echo "  AMHD_CYLINDRICAL_OPT_FLAG [-O3], AMHD_LDLIBS [], AMHD_VERBOSE [0|1],"
+	@echo "  AMHD_MPI [0|1] (1: AMHD_CXX is an MPI compiler, [mpicxx])."
 	@echo "The head of the makefile describes each of them."
 
 # Everything below needs a build directory; `make help` alone does not.
@@ -101,14 +108,18 @@ ifneq ($(if $(MAKECMDGOALS),$(filter-out help,$(MAKECMDGOALS)),all),)
 # Configuration and its checks
 # ---------------------------------------------------------------------------
 AMHD_BUILD ?=
+AMHD_MPI ?= 0
+ifeq ($(strip $(AMHD_MPI)),1)
+AMHD_CXX ?= mpicxx
+else
 AMHD_CXX ?= c++
+endif
 AMHD_AR ?= ar
 AMHD_RANLIB ?= ranlib
 AMHD_GIT ?= git
 AMHD_BUILD_TYPE ?= Release
 AMHD_SOLAR ?= 1
 AMHD_SANITIZE ?= 0
-AMHD_MPI ?= 0
 AMHD_VERBOSE ?= 0
 AMHD_REFERENCE_OPT_FLAG ?= -O2
 AMHD_LDLIBS ?=
@@ -124,7 +135,12 @@ $(call amhd_require_01,AMHD_MPI)
 $(call amhd_require_01,AMHD_VERBOSE)
 
 ifeq ($(AMHD_MPI),1)
-$(error AMHD_MPI=1 is not authorized: decision row 14 requires serial qualification first and a separate owner decision (package P8))
+# The two names keep the C++ classes of MPI-2, which the library does not use
+# and which do not compile without warnings, out of the MPI header.
+AMHD_MPI_DEFS := -DOMPI_SKIP_MPICXX -DMPICH_SKIP_MPICXX
+ifneq ($(shell printf '\043include <mpi.h>\nint main() { return 0; }\n' | $(AMHD_CXX) $(AMHD_MPI_DEFS) -x c++ -fsyntax-only - >/dev/null 2>&1 && echo yes),yes)
+$(error AMHD_MPI=1 needs an MPI compiler: "$(AMHD_CXX)" does not find <mpi.h>; give one, e.g. AMHD_CXX=mpicxx)
+endif
 endif
 ifeq ($(filter Release Debug,$(AMHD_BUILD_TYPE)),)
 $(error AMHD_BUILD_TYPE must be Release or Debug; it is "$(AMHD_BUILD_TYPE)")
@@ -489,6 +505,15 @@ $(eval $(call amhd_library,amhd_meridian_series,,main,\
   src/meridian_series.cpp,\
   ,,amhd_solver amhd_analysis amhd_writer))
 
+# amhd_mpi: the group of processes on an MPI communicator (mpi/).  The only
+# library that includes <mpi.h>; no other library uses it.
+ifeq ($(AMHD_MPI),1)
+$(eval $(call amhd_library,amhd_mpi,,main,\
+  mpi/src/mpi_process_group.cpp,\
+  mpi/include,,amhd_types))
+amhd_mpi.defs := $(AMHD_MPI_DEFS)
+endif
+
 # amhd-run: the planar path (apps/run.cpp), the spherical-meridian path
 # (apps/run_meridian.cpp) and, only with AMHD_SOLAR=1, the cap path
 # (apps/run_solar.cpp).  A build without the solar packs compiles no solar
@@ -506,6 +531,10 @@ $(eval $(call amhd_program,amhd-run,,main,\
   apps/run.cpp apps/run_meridian.cpp,,\
   amhd_problems amhd_common amhd_meridian_output,\
   -DAMHD_SOLAR_ENABLED=0))
+endif
+ifeq ($(AMHD_MPI),1)
+amhd-run.deps += amhd_mpi
+amhd-run.defs += -DAMHD_MPI_ENABLED=1 $(AMHD_MPI_DEFS)
 endif
 $(eval $(call amhd_program,amhd-receipt,,main,apps/receipt.cpp,,amhd_common,))
 
@@ -584,6 +613,9 @@ AMHD_LINK_ORDER := amhd_test_support amhd_solar_deck amhd_meridian_series amhd_m
   amhd_reader amhd_writer amhd_archive_codec \
   amhd_reference_cylindrical amhd_reference_geometry amhd_reference_radial \
   amhd_reference_solar amhd_reference_manufactured amhd_reference
+ifeq ($(AMHD_MPI),1)
+AMHD_LINK_ORDER += amhd_mpi
+endif
 ifneq ($(filter-out $(AMHD_LINK_ORDER),$(AMHD_LIBRARIES)),)
 $(error not in AMHD_LINK_ORDER: $(filter-out $(AMHD_LINK_ORDER),$(AMHD_LIBRARIES)); a library must be given its place there)
 endif
@@ -622,6 +654,9 @@ amhd-test-solar-wall.linkorder := amhd_test_support amhd_solar_deck amhd_meridia
 else
 amhd-run.linkorder := amhd_problems amhd_common amhd_meridian_output amhd_solver amhd_common amhd_writer \
   amhd_reader amhd_archive_codec
+endif
+ifeq ($(AMHD_MPI),1)
+amhd-run.linkorder += amhd_mpi
 endif
 # The libraries that a list names without the program using them, and those
 # the program uses without the list naming them.
@@ -730,7 +765,7 @@ $(AMHD_CONFIG_STAMP): FORCE
 	@mkdir -p $(@D)
 	@{ printf '%s\n' 'compiler command: $(AMHD_CXX)'; \
 	   printf 'compiler: '; $(AMHD_CXX) --version 2>&1 | sed -n 1p; \
-	   printf '%s\n' 'build type: $(AMHD_BUILD_TYPE)' 'solar: $(AMHD_SOLAR)' 'sanitize: $(AMHD_SANITIZE)' \
+	   printf '%s\n' 'build type: $(AMHD_BUILD_TYPE)' 'solar: $(AMHD_SOLAR)' 'sanitize: $(AMHD_SANITIZE)' 'mpi: $(AMHD_MPI)' \
 	     'flags, main: $(AMHD_FLAGS.main) $(AMHD_STD)' \
 	     'flags, reference: $(AMHD_FLAGS.reference) $(AMHD_STD)' \
 	     'flags, cylindrical: $(AMHD_FLAGS.cylindrical) $(AMHD_DEFS.cylindrical) $(AMHD_STD)' \

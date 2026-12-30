@@ -72,7 +72,7 @@ struct Books {
 
 Result<Books> ReadBooks(const MeridianSolver& solver) {
   Books b;
-  b.time_s = solver.solution().time_s;
+  b.time_s = solver.time_s();
   b.effective = solver.Ledger();
   b.raw = solver.RawLedger();
   b.has_sector = solver.options().sector_cells > 0;
@@ -361,12 +361,14 @@ std::string PotentialToken(const MeridianOptions& options) {
 // The recorder
 // ---------------------------------------------------------------------------
 struct MeridianSeriesRecorder::Impl {
-  Impl(Archive::SeriesWriter w, MeridianMesh m) : writer(std::move(w)), mesh(std::move(m)) {}
-  Archive::SeriesWriter writer;
+  Impl(MeridianMesh m, std::shared_ptr<ProcessGroup> g) : mesh(std::move(m)), group(std::move(g)) {}
+  std::optional<Archive::SeriesWriter> writer;  // on the root process
   MeridianMesh mesh;
+  std::shared_ptr<ProcessGroup> group;  // the solver's; null for a solver in one process
+  std::uint64_t cuts = 0;
   SeriesRunInfo info;
   int tags = 0;
-  std::optional<Analysis::MeridianTracker> tracker;
+  std::optional<Analysis::MeridianTracker> tracker;  // on the root process
   std::vector<Analysis::TrackedCut> tracked;
   std::array<std::uint64_t, Analysis::kRegionCodes> by_region{};
   bool have_previous = false;
@@ -380,17 +382,22 @@ struct MeridianSeriesRecorder::Impl {
     if (!failed) {
       failed = true;
       first_error = error;
-      writer.Abandon();
+      if (writer) writer->Abandon();
     }
     return error;
   }
+  // The root's part of the three calls.
+  Status Open(const std::string& target_directory, const Archive::SeriesHeader& header, const Analysis::TrackerOptions* tracking);
+  Status Write(const MeridianSolver& solver, const MeridianSolution& sol, const std::vector<double>& heating_W, const MeridianPrimitives& w,
+               const MeridianSolver::OperatorSample& sample, const Books& books, const FluxImbalance& imbalance);
+  Status Finish(std::string* identity);
 };
 
 MeridianSeriesRecorder::MeridianSeriesRecorder(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 MeridianSeriesRecorder::MeridianSeriesRecorder(MeridianSeriesRecorder&&) noexcept = default;
 MeridianSeriesRecorder& MeridianSeriesRecorder::operator=(MeridianSeriesRecorder&&) noexcept = default;
 MeridianSeriesRecorder::~MeridianSeriesRecorder() {
-  if (impl_ && !impl_->published && !impl_->failed) impl_->writer.Abandon();
+  if (impl_ && !impl_->published && !impl_->failed && impl_->writer) impl_->writer->Abandon();
 }
 
 Result<MeridianSeriesRecorder> MeridianSeriesRecorder::Create(const std::string& target_directory,
@@ -420,29 +427,37 @@ Result<MeridianSeriesRecorder> MeridianSeriesRecorder::Create(const std::string&
   header.eos = info.eos;
   header.composition = info.composition;
   header.capabilities = info.capabilities;
-  Result<Archive::SeriesWriter> writer =
-      Archive::SeriesWriter::Create(target_directory, header, info.config_text, mesh.r_face_m(), mesh.theta_face_rad());
-  if (!writer.ok()) return writer.error();
-
-  auto impl = std::make_unique<Impl>(std::move(writer.value()), mesh);
+  auto impl = std::make_unique<Impl>(mesh, solver.processes());
   impl->info = info;
   impl->tags = options.tags;
-  if (info.track) {
-    // Gas constants and the symmetry of the angular boundaries are the
-    // solver's, whatever the caller's tracker options say.
-    Analysis::TrackerOptions tracker = info.tracker;
-    tracker.gamma = options.face.gamma;
-    tracker.mu0 = options.face.mu0;
-    tracker.lower = EdgeOf(options.lower);
-    tracker.upper = EdgeOf(options.upper);
-    Result<Analysis::MeridianTracker> made = Analysis::MeridianTracker::Create(mesh, tracker);
-    if (!made.ok()) {
-      impl->writer.Abandon();
-      return made.error();
-    }
-    impl->tracker.emplace(std::move(made.value()));
-  }
+  // Gas constants and the symmetry of the angular boundaries are the solver's,
+  // whatever the caller's tracker options say.
+  Analysis::TrackerOptions tracker = info.tracker;
+  tracker.gamma = options.face.gamma;
+  tracker.mu0 = options.face.mu0;
+  tracker.lower = EdgeOf(options.lower);
+  tracker.upper = EdgeOf(options.upper);
+  ProcessGroup* const group = impl->group.get();
+  const Status opened =
+      FromRoot(group, IsRoot(group) ? impl->Open(target_directory, header, info.track ? &tracker : nullptr) : Status::Ok());
+  if (!opened.ok()) return opened.error();
   return MeridianSeriesRecorder(std::move(impl));
+}
+
+Status MeridianSeriesRecorder::Impl::Open(const std::string& target_directory, const Archive::SeriesHeader& header,
+                                          const Analysis::TrackerOptions* tracking) {
+  Result<Archive::SeriesWriter> made_writer =
+      Archive::SeriesWriter::Create(target_directory, header, info.config_text, mesh.r_face_m(), mesh.theta_face_rad());
+  if (!made_writer.ok()) return made_writer.error();
+  writer.emplace(std::move(made_writer.value()));
+  if (tracking == nullptr) return Status::Ok();
+  Result<Analysis::MeridianTracker> made = Analysis::MeridianTracker::Create(mesh, *tracking);
+  if (!made.ok()) {
+    writer->Abandon();
+    return made.error();
+  }
+  tracker.emplace(std::move(made.value()));
+  return Status::Ok();
 }
 
 Status MeridianSeriesRecorder::Append(const MeridianSolver& solver) {
@@ -452,27 +467,52 @@ Status MeridianSeriesRecorder::Append(const MeridianSolver& solver) {
   if (s.published) return Fail(Code::invalid_input, "the series is already published");
   const MeridianMesh& mesh = solver.mesh();
   const MeridianOptions& options = solver.options();
-  const MeridianSolution& sol = solver.solution();
   if (mesh.nr() != s.mesh.nr() || mesh.ntheta() != s.mesh.ntheta() || options.tags != s.tags)
     return Fail(Code::invalid_input, "the solver does not have the mesh and the tags of the series");
+  if (solver.processes() != s.group) return Fail(Code::invalid_input, "the solver does not have the processes of the series");
   // E4: a state that no accepted step produced is not a cut.  Refused here,
   // before the archive writer sees it, so that the series stays usable.
-  if (s.have_previous && !(sol.generation > s.previous_generation))
+  if (s.have_previous && !(solver.generation() > s.previous_generation))
     return Fail(Code::generation_conflict,
-                "generation " + std::to_string(sol.generation) + " does not exceed " + std::to_string(s.previous_generation) +
+                "generation " + std::to_string(solver.generation()) + " does not exceed " + std::to_string(s.previous_generation) +
                     " of the last cut: the state was not produced by an accepted step");
 
+  // Everything that every process has a part in.  The results of the first
+  // three are the root's, and its outcome decides for all.
+  ProcessGroup* const group = s.group.get();
+  const auto outcome = [&](const auto& result) { return FromRoot(group, result.ok() ? Status::Ok() : Status(result.error())); };
+  const Result<MeridianPrimitives> recovered = solver.Primitives();
+  Status st = outcome(recovered);
+  if (!st.ok()) return s.Spoil(st.error());
+  const Result<MeridianSolver::OperatorSample> sampled = solver.SampleOperator();
+  st = outcome(sampled);
+  if (!st.ok()) return s.Spoil(st.error());
+  const Result<const MeridianSolution*> whole = solver.WholeSolution();
+  const Result<Books> books = ReadBooks(solver);  // equal on all
+  if (!books.ok()) return s.Spoil(books.error());
+  const FluxImbalance imbalance = solver.Imbalance();
+
+  st = FromRoot(group, IsRoot(group) ? s.Write(solver, *whole.value(), *solver.WholeHeating_W().value(), recovered.value(), sampled.value(),
+                                               books.value(), imbalance)
+                                     : Status::Ok());
+  if (!st.ok()) return s.Spoil(st.error());
+  ++s.cuts;
+  s.previous = books.value();
+  s.previous_generation = solver.generation();
+  s.have_previous = true;
+  return Status::Ok();
+}
+
+// One cut from the accepted state `sol`, its primitives `w` and the operator
+// `sample` on it, all of the whole mesh.
+Status MeridianSeriesRecorder::Impl::Write(const MeridianSolver& solver, const MeridianSolution& sol, const std::vector<double>& heating_W,
+                                           const MeridianPrimitives& w, const MeridianSolver::OperatorSample& sample, const Books& books,
+                                           const FluxImbalance& imbalance) {
+  const MeridianOptions& options = solver.options();
   const int nr = mesh.nr(), nt = mesh.ntheta();
   const std::size_t cells = mesh.cells();
 
   // ---- caches ---------------------------------------------------------------
-  Result<MeridianPrimitives> recovered = solver.Primitives();
-  if (!recovered.ok()) return s.Spoil(recovered.error());
-  const MeridianPrimitives& w = recovered.value();
-  Result<MeridianSolver::OperatorSample> sampled = solver.SampleOperator();
-  if (!sampled.ok()) return s.Spoil(sampled.error());
-  const MeridianSolver::OperatorSample& sample = sampled.value();
-
   Analysis::TrackerField field;
   field.time_s = sol.time_s;
   field.rho = w.rho;
@@ -484,7 +524,6 @@ Status MeridianSeriesRecorder::Append(const MeridianSolver& solver) {
   field.v_phi.resize(cells);
   field.B_phi.resize(cells);
   std::vector<double> v(3 * cells), b(3 * cells), div_v(cells), div_b(cells), heat(cells, 0.0);
-  const std::vector<double>& heating_W = solver.heating_W();
   double min_rho = w.rho[0], min_p = w.p[0];
   for (int i = 0; i < nr; ++i) {
     for (int j = 0; j < nt; ++j) {
@@ -513,56 +552,54 @@ Status MeridianSeriesRecorder::Append(const MeridianSolver& solver) {
       min_p = std::min(min_p, w.p[c]);
     }
   }
-  if (s.tags > 0) field.tag = w.fraction[0];
+  if (tags > 0) field.tag = w.fraction[0];
 
   // ---- regions ----------------------------------------------------------------
-  Analysis::TrackedCut tracked;
-  if (s.tracker) {
-    Result<Analysis::TrackedCut> detected = s.tracker->Detect(field);
-    if (!detected.ok()) return s.Spoil(detected.error());
-    tracked = std::move(detected.value());
+  Analysis::TrackedCut found;
+  if (tracker) {
+    Result<Analysis::TrackedCut> detected = tracker->Detect(field);
+    if (!detected.ok()) return detected.error();
+    found = std::move(detected.value());
   } else {
     // Nothing is looked for: every column is without a candidate.
-    tracked.time_s = sol.time_s;
-    tracked.front.resize(static_cast<std::size_t>(nt));
-    tracked.contact.resize(static_cast<std::size_t>(nt));
+    found.time_s = sol.time_s;
+    found.front.resize(static_cast<std::size_t>(nt));
+    found.contact.resize(static_cast<std::size_t>(nt));
     for (int j = 0; j < nt; ++j) {
-      tracked.front[static_cast<std::size_t>(j)].column = j;
-      tracked.contact[static_cast<std::size_t>(j)].column = j;
+      found.front[static_cast<std::size_t>(j)].column = j;
+      found.contact[static_cast<std::size_t>(j)].column = j;
     }
   }
   Result<Analysis::RegionMap> classified = Analysis::ClassifyRegions(
-      mesh, tracked, s.tracker ? field.tag : std::vector<double>(), sample.radial_fallback, sample.conical_fallback, s.info.regions);
-  if (!classified.ok()) return s.Spoil(classified.error());
+      mesh, found, tracker ? field.tag : std::vector<double>(), sample.radial_fallback, sample.conical_fallback, info.regions);
+  if (!classified.ok()) return classified.error();
   // Flag bit 5: the faces that the shock-front switch gave the two-wave flux
   // in the evaluation of this accepted state, the same operator sample from
   // which the fallback flag is taken (DECISIONS.md item 31, reading aa).
   // Without the switch both arrays are all zero and no bit is set.
   const Status switch_marks =
       Analysis::MarkShockSwitch(mesh, sample.radial_switched, sample.conical_switched, &classified.value());
-  if (!switch_marks.ok()) return s.Spoil(switch_marks.error());
+  if (!switch_marks.ok()) return switch_marks;
   const Analysis::RegionMap& map = classified.value();
 
   // ---- ledger -----------------------------------------------------------------
-  Result<Books> books = ReadBooks(solver);
-  if (!books.ok()) return s.Spoil(books.error());
-  Result<std::string> ledger = LedgerTable(s.have_previous ? s.previous : books.value(), books.value(), s.tags);
-  if (!ledger.ok()) return s.Spoil(ledger.error());
+  Result<std::string> ledger = LedgerTable(have_previous ? previous : books, books, tags);
+  if (!ledger.ok()) return ledger.error();
 
   // ---- epoch header -----------------------------------------------------------
   const MeridianCounters& counters = solver.counters();
   Archive::CutHeader header;
-  header.ordinal = s.writer.cut_count();
+  header.ordinal = writer->cut_count();
   header.elapsed_s = sol.time_s;
   header.accepted_steps = counters.steps;
   header.generation = sol.generation;
-  header.scope = s.info.scope;
-  header.capability_mask = s.info.capability_mask;
+  header.scope = info.scope;
+  header.capability_mask = info.capability_mask;
   header.dt_s = counters.last_dt_s;
   header.cfl = counters.last_dt_s > 0.0 && sample.dt_cfl_s > 0.0 ? options.cfl * counters.last_dt_s / sample.dt_cfl_s : 0.0;
   header.min_rho_kg_m3 = min_rho;
   header.min_p_Pa = min_p;
-  header.max_div_b_residual = solver.Imbalance().max_relative;
+  header.max_div_b_residual = imbalance.max_relative;
   header.fallbacks_total = counters.face_fallbacks;
   header.rejections_total = counters.halvings;
 
@@ -579,7 +616,7 @@ Status MeridianSeriesRecorder::Append(const MeridianSolver& solver) {
   arrays.push_back(ArrayRef::F64("flux_r", {unr + 1, unt}, "Wb", sol.fluxes.flux_r));
   arrays.push_back(ArrayRef::F64("flux_theta", {unr, unt + 1}, "Wb", sol.fluxes.flux_theta));
   arrays.push_back(ArrayRef::F64("flux_phi", cell_shape, "Wb", sol.fluxes.flux_phi));
-  for (int q = 0; q < s.tags; ++q)
+  for (int q = 0; q < tags; ++q)
     arrays.push_back(ArrayRef::F64("tag_mass_" + std::to_string(q), cell_shape, "kg", sol.tag_mass[static_cast<std::size_t>(q)]));
   arrays.push_back(ArrayRef::F64("rho", cell_shape, "kg/m3", w.rho));
   arrays.push_back(ArrayRef::F64("p", cell_shape, "Pa", w.p));
@@ -591,15 +628,12 @@ Status MeridianSeriesRecorder::Append(const MeridianSolver& solver) {
   arrays.push_back(ArrayRef::U8("region", cell_shape, "1", map.region));
   arrays.push_back(ArrayRef::U8("valid", cell_shape, "1", map.valid));
   arrays.push_back(ArrayRef::U32("flags", cell_shape, "1", map.flags));
-  const Status appended = s.writer.AppendCut(header, arrays, ledger.value());
-  if (!appended.ok()) return s.Spoil(appended.error());
+  const Status appended = writer->AppendCut(header, arrays, ledger.value());
+  if (!appended.ok()) return appended;
 
   for (int code = 0; code < Analysis::kRegionCodes; ++code)
-    s.by_region[static_cast<std::size_t>(code)] += map.cells_by_region[static_cast<std::size_t>(code)];
-  if (s.tracker) s.tracked.push_back(std::move(tracked));
-  s.previous = std::move(books.value());
-  s.previous_generation = sol.generation;
-  s.have_previous = true;
+    by_region[static_cast<std::size_t>(code)] += map.cells_by_region[static_cast<std::size_t>(code)];
+  if (tracker) tracked.push_back(std::move(found));
   return Status::Ok();
 }
 
@@ -609,19 +643,29 @@ Result<std::string> MeridianSeriesRecorder::Publish() {
   if (s.failed) return s.first_error;
   if (s.published) return Fail(Code::invalid_input, "the series is already published");
   if (!s.have_previous) return s.Spoil(Fail(Code::invalid_input, "a series needs at least one cut"));
-  std::string surfaces = kSurfacesHeader, limits = kLimitsHeader;
-  if (s.tracker) {
-    const Status completed = s.tracker->Complete(&s.tracked);
-    if (!completed.ok()) return s.Spoil(completed.error());
-    SurfaceTables(s.mesh, s.tracker->options(), s.tracked, &surfaces, &limits);
-  }
-  Status added = s.writer.AddTrackTable("surfaces", surfaces);
-  if (added.ok()) added = s.writer.AddTrackTable("limits", limits);
-  if (!added.ok()) return s.Spoil(added.error());
-  Result<std::string> identity = s.writer.Publish();
-  if (!identity.ok()) return s.Spoil(identity.error());
+  std::string identity;
+  ProcessGroup* const group = s.group.get();
+  const Status st = FromRoot(group, IsRoot(group) ? s.Finish(&identity) : Status::Ok());
+  if (!st.ok()) return s.Spoil(st.error());
+  BroadcastText(group, 0, &identity);
   s.published = true;
   return identity;
+}
+
+Status MeridianSeriesRecorder::Impl::Finish(std::string* identity) {
+  std::string surfaces = kSurfacesHeader, limits = kLimitsHeader;
+  if (tracker) {
+    const Status completed = tracker->Complete(&tracked);
+    if (!completed.ok()) return completed;
+    SurfaceTables(mesh, tracker->options(), tracked, &surfaces, &limits);
+  }
+  Status added = writer->AddTrackTable("surfaces", surfaces);
+  if (added.ok()) added = writer->AddTrackTable("limits", limits);
+  if (!added.ok()) return added;
+  const Result<std::string> sealed = writer->Publish();
+  if (!sealed.ok()) return sealed.error();
+  *identity = sealed.value();
+  return Status::Ok();
 }
 
 void MeridianSeriesRecorder::Abandon() {
@@ -629,7 +673,7 @@ void MeridianSeriesRecorder::Abandon() {
   impl_->Spoil(Fail(Code::invalid_input, "the series was abandoned"));
 }
 
-std::uint64_t MeridianSeriesRecorder::cuts() const { return impl_ ? impl_->writer.cut_count() : 0; }
+std::uint64_t MeridianSeriesRecorder::cuts() const { return impl_ ? impl_->cuts : 0; }
 bool MeridianSeriesRecorder::published() const { return impl_ && impl_->published; }
 const std::vector<Analysis::TrackedCut>& MeridianSeriesRecorder::tracked() const { return impl_->tracked; }
 const std::array<std::uint64_t, Analysis::kRegionCodes>& MeridianSeriesRecorder::cells_by_region() const {

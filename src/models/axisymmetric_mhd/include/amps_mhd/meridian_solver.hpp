@@ -161,6 +161,7 @@
 #include "amps_mhd/meridian_induction.hpp"
 #include "amps_mhd/meridian_layout.hpp"
 #include "amps_mhd/meridian_mesh.hpp"
+#include "amps_mhd/process_group.hpp"
 #include "amps_mhd/riemann.hpp"
 #include "amps_mhd/state.hpp"
 #include "amps_mhd/status.hpp"
@@ -715,18 +716,63 @@ class MeridianSolver {
   // varies along the axis.
   //
   // `layout` cuts the mesh into pieces (amps_mhd/meridian_layout.hpp;
-  // EXPERIMENTAL, PARALLELIZATION_PROPOSAL_v1.md steps MP2a and MP2b;
-  // DECISIONS.md items 71 and 75), in radius, in angle or in both.  Without it
-  // the solver has one piece, which is the solver that every formal run uses.
-  // All pieces live in this process and are advanced one after the other: a
-  // cut mesh is not faster.  The state, the counters, the errors and all
-  // arrays that the calls below return have the bits of the solver in one
-  // piece; the accumulated boundary, source and correction terms of the
-  // ledgers may differ in their last digits.  Refused: a layout made for
-  // another mesh size (Code::invalid_input), and a cut of a direction whose
-  // boundaries are periodic (Code::unsupported).
+  // EXPERIMENTAL, PARALLELIZATION_PROPOSAL_v1.md steps MP2a to MP3;
+  // DECISIONS.md items 71, 75 and 79), in radius, in angle or in both.
+  // Without it the solver has one piece, which is the solver that every formal
+  // run uses.  The state, the counters, the errors and all arrays that the
+  // calls below return have the bits of the solver in one piece; the
+  // accumulated boundary, source and correction terms of the ledgers may
+  // differ in their last digits.  Refused: a layout made for another mesh size
+  // (Code::invalid_input), and a cut of a direction whose boundaries are
+  // periodic (Code::unsupported).
+  //
+  // `processes` are the processes that share the solver
+  // (amps_mhd/process_group.hpp).  Without them all pieces live in this
+  // process and are advanced one after the other: a cut mesh is not faster.
+  // With them, piece n of the layout lives in process n, and the pieces are
+  // advanced at the same time.  See "Several processes" below.
   static Result<MeridianSolver> Create(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
-                                       MeridianOptions options, double start_s, const MeridianLayout& layout = MeridianLayout());
+                                       MeridianOptions options, double start_s, const MeridianLayout& layout = MeridianLayout(),
+                                       std::shared_ptr<ProcessGroup> processes = nullptr);
+  // ---- several processes ---------------------------------------------------------
+  // A solver made with a group of processes is one solver, of which every
+  // process holds a part.
+  //
+  // * Creation, restoring, every call that steps, and the calls marked
+  //   COLLECTIVE below are made by all processes of the group, in the same
+  //   order and with the same arguments.  Mesh, options, start time, layout and
+  //   target times are compared; a difference is refused on every process with
+  //   Code::invalid_input.  The problems must be the same functions: their
+  //   names are compared, their values cannot be.  The lockstep calls compare
+  //   which solvers they are given as well.  What no comparison can find is a
+  //   call that one process does not make, or a lockstep call that has an
+  //   empty list, or a first solver that is null or of another group, on one
+  //   process only: the others then wait.
+  // * Every call returns the same Status on every process.  A failure is the
+  //   one that the solver in one piece reports: code, index and text.
+  // * There may be more processes than pieces.  A process without a piece
+  //   takes part in every collective call and holds no arrays.  Fewer
+  //   processes than pieces are refused.
+  // * Calls that are not marked are answered by each process for itself.  They
+  //   have the same answer everywhere, but for solution(), quiet_solution()
+  //   and heating_W(), which return what this process holds.
+  // * What a call marked ROOT returns, only process 0 receives.  On the others
+  //   it returns Code::unsupported, "on the root process only".
+  // * Several solvers may share one group (lockstep).
+  // * The solver keeps the group alive.  It sends no message when it ends,
+  //   unless it is the last owner of the group, whose end is collective
+  //   (amps_mhd/mpi_process_group.hpp).
+  // * An exception (memory that is not there) leaves this process out of step
+  //   with the others, which wait for it.  The application has to end them all,
+  //   e.g. by MPI_Abort.
+  //
+  // Without a group nothing of this applies: every call is answered at once
+  // and for the whole mesh.
+  //
+  // With or without a group, one thread at a time uses a solver.  That holds
+  // for the const calls too: several of them keep what they form.
+  const std::shared_ptr<ProcessGroup>& processes() const;
+
   ~MeridianSolver();
   MeridianSolver(MeridianSolver&&) noexcept;
   MeridianSolver& operator=(MeridianSolver&&) noexcept;
@@ -748,7 +794,7 @@ class MeridianSolver {
   // every arm plans its own bound, the smallest is tried by all, and if any
   // arm rejects the attempt all arms discard it and retry with half the step
   // (each arm counts the rejection).  All arms must stand at the same time
-  // and have the same layout.
+  // and have the same layout and the same processes.
   // `land_s` as in StepToward: the step lands exactly on it when it is within
   // reach.  On an error no arm has advanced.
   static Status StepLockstep(const std::vector<MeridianSolver*>& arms, double land_s);
@@ -758,13 +804,27 @@ class MeridianSolver {
   const MeridianMesh& mesh() const;
   const MeridianOptions& options() const;
   const MeridianLayout& layout() const;
-  // The accepted state of the whole mesh.  With one piece the reference is to
-  // the solver's own state and follows it from step to step.  With several
-  // pieces it is to a copy that this call brings up to date: call it again
-  // after a step.
+  // The time of the accepted state [s] and the number of accepted steps that
+  // led to it.
+  double time_s() const;
+  std::uint64_t generation() const;
+  // The accepted state that this process holds: without a group, that of the
+  // whole mesh.  With one piece the reference is to the solver's own state and
+  // follows it from step to step.  With several pieces it is to a copy that
+  // this call brings up to date: call it again after a step.
+  // With a group it is the state of this process's piece, whose cells are
+  // those of layout() at the number of the process: its arrays have the shapes
+  // of a mesh of that size, and the fluxes of a seam are held by both pieces.
+  // A process without a piece holds empty arrays; the clock is right there too.
   const MeridianSolution& solution() const;
+  // The accepted state of the whole mesh.  COLLECTIVE, ROOT.  The pointer is
+  // never null and holds until the next step or the end of the solver.
+  // Without a group it is solution().
+  Result<const MeridianSolution*> WholeSolution() const;
   const MeridianCounters& counters() const;
   // The effective ledger: what the update applied (see MeridianLedgerLine).
+  // The ledgers are COLLECTIVE (they sum over the cells of the whole mesh),
+  // and every process receives them.
   MeridianLedger Ledger() const;
   // The raw ledger: the unsubtracted operator plus the correction term.
   MeridianLedger RawLedger() const;
@@ -783,16 +843,20 @@ class MeridianSolver {
   double cell_potential_J_kg(int i) const;
   double radial_face_potential_J_kg(int i_face) const;
   double conical_face_potential_J_kg(int i) const;
-  // Integral of the prescribed heating over each cell [W] (empty when
-  // MeridianOptions::heating is off).
+  // Integral of the prescribed heating over each cell [W] that this process
+  // holds, as solution() does (empty when MeridianOptions::heating is off);
+  // and over each cell of the whole mesh: ROOT, without a message (the root
+  // has it since the creation of the solver).
   const std::vector<double>& heating_W() const;
+  Result<const std::vector<double>*> WholeHeating_W() const;
   // Face transfers of the last accepted step (MeridianOptions::
   // record_step_fluxes); Code::unsupported when not recorded.
+  // COLLECTIVE, ROOT.
   Result<MeridianStepFluxes> LastStepFluxes() const;
   // The boundary audit so far (MeridianOptions::audit_boundary).
   MeridianAuditReport AuditReport() const;
-  Result<MeridianPrimitives> Primitives() const;         // of the accepted state
-  FluxImbalance Imbalance() const;                       // of the accepted fluxes
+  Result<MeridianPrimitives> Primitives() const;         // of the accepted state; COLLECTIVE, ROOT
+  FluxImbalance Imbalance() const;                       // of the accepted fluxes; COLLECTIVE
   // The spatial operator of the accepted state: rates of change of the five
   // fluid integrals per cell and the edge voltages [V] (for the unsubtracted
   // residual test of §11 and for diagnostics).  Equilibrium subtraction is
@@ -838,10 +902,12 @@ class MeridianSolver {
     std::vector<double> radial_effective_mass, conical_effective_mass;
     std::array<std::vector<double>, kMeridianMaxTags> radial_tag_flux, conical_tag_flux;
   };
-  Result<OperatorSample> SampleOperator() const;
+  Result<OperatorSample> SampleOperator() const;         // COLLECTIVE, ROOT
 
   // ---- restart (C5) ----------------------------------------------------------
-  // The complete accepted generation of this run.
+  // The complete accepted generation of this run, for the whole mesh.
+  // COLLECTIVE, ROOT: on another process the record is empty (made by
+  // MeridianRestart()), and WriteRestartPayload refuses it.
   MeridianRestart Snapshot() const;
   // A solver that continues the run of `snapshot`.  `mesh`, `problem` and
   // `options` must be the ones of the original run: every identity field is
@@ -851,12 +917,15 @@ class MeridianSolver {
   // bitwise identical to the uninterrupted one (one process, fixed order of
   // operations).  The test hook `stage_fault` is not part of the identity.
   // Neither is the layout: a snapshot holds the whole mesh, and a run may be
-  // continued with another `layout` than the one that wrote it.  Its state is
-  // then the uninterrupted one bit for bit; its ledgers are, up to their last
-  // digits.
+  // continued with another `layout`, on another number of `processes`, than
+  // the one that wrote it.  Its state is then the uninterrupted one bit for
+  // bit; its ledgers are, up to their last digits.
+  // With `processes` the call is collective, and the record is the one that
+  // the root passes; what the others pass is not read.
   static Result<MeridianSolver> Restore(MeridianMesh mesh, std::shared_ptr<const MeridianProblem> problem,
                                         MeridianOptions options, const MeridianRestart& snapshot,
-                                        const MeridianLayout& layout = MeridianLayout());
+                                        const MeridianLayout& layout = MeridianLayout(),
+                                        std::shared_ptr<ProcessGroup> processes = nullptr);
 
  private:
   struct Impl;

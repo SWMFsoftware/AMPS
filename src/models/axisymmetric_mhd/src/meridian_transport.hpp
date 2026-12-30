@@ -5,7 +5,8 @@
 // What it is
 // ----------
 // The two-dimensional solver works on pieces of its mesh
-// (PARALLELIZATION_PROPOSAL_v1.md, Section 4; DECISIONS.md items 67, 71, 75).
+// (PARALLELIZATION_PROPOSAL_v1.md, Section 4; DECISIONS.md items 67, 71, 75
+// and 79).
 // A piece computes on its own cells, faces and edges.  Whatever one piece
 // needs from another passes through a MeridianPieceTransport, and the
 // solver's driver calls it at fixed points:
@@ -20,10 +21,13 @@
 //     phase B (slopes, marks)
 //     phase C (faces)                -> Exchange(faces), or quiet_faces
 //     phase D (edge voltages)        -> Exchange(voltages)
-//     phase E (rates, step bound)    -> Agree, AgreeMinimum   "agreement 2"
+//     phase E (rates, step bound)    -> Agree with the bound  "agreement 2"
 //
-// The solver includes no MPI header and knows nothing of processes: it sees
-// this interface.
+// Two transports exist.  MeridianLocalTransport serves pieces that all live in
+// this process: an exchange is a copy.  MeridianMessageTransport serves a
+// solver whose pieces live in several processes, one in each: an exchange is a
+// message to each neighbour, sent through a ProcessGroup
+// (amps_mhd/process_group.hpp).  Neither includes an MPI header.
 //
 // Who knows what
 // --------------
@@ -32,8 +36,8 @@
 // what it receives there (MeridianSeamPiece).  The two lists of a seam have
 // the same lengths in the same order.  A transport copies the bytes of one
 // list into the other.  It knows which piece lies beyond which side, and
-// nothing about cells, faces or physics.  A transport for pieces in several
-// processes (step MP3 of the proposal) packs the same lists into messages.
+// nothing about cells, faces or physics.  Between processes the same lists are
+// packed into messages.
 //
 // Rules a transport must keep (Section 3 of the proposal)
 // ---------------------------------------------------------
@@ -55,18 +59,24 @@
 // * Agree returns the same Status on every process: Ok when every piece gave
 //   Ok, otherwise the failure that the program with one piece reports first
 //   (same code, same index, same text).
-// * AgreeMinimum returns the same number on every process: the smallest of
-//   the pieces' values.  A minimum is exact, so the result does not depend on
-//   the number of pieces.
+// * The bound that Agree carries becomes the same number on every process: the
+//   smallest of the pieces' values.  A minimum is exact, so the result does
+//   not depend on the number of pieces.
+// * A process without a piece (there may be more processes than pieces) calls
+//   everything that the others call; it gives success and no bound.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "amps_mhd/meridian_layout.hpp"
+#include "amps_mhd/process_group.hpp"
 #include "amps_mhd/status.hpp"
 
 namespace AMPS::MHD {
@@ -142,11 +152,10 @@ class MeridianPieceTransport {
   virtual void Exchange(MeridianExchange what) = 0;
 
   // The outcome for the whole mesh, from the earliest failure of this process
-  // (or its success).
-  virtual Status Agree(const MeridianOutcome& mine) = 0;
-
-  // The smallest value over the processes, from this process's value.
-  virtual double AgreeMinimum(double mine) = 0;
+  // (or its success).  `bound`, unless null, holds this process's smallest
+  // value (infinity without a piece) and receives the smallest of all; after a
+  // failure it means nothing.
+  virtual Status Agree(const MeridianOutcome& mine, double* bound) = 0;
 };
 
 // All pieces in this process: an exchange is a copy, and what this process
@@ -186,8 +195,7 @@ class MeridianLocalTransport final : public MeridianPieceTransport {
       }
   }
 
-  Status Agree(const MeridianOutcome& mine) override { return mine.status; }
-  double AgreeMinimum(double mine) override { return mine; }
+  Status Agree(const MeridianOutcome& mine, double*) override { return mine.status; }
 
  private:
   // A seam: the piece with the lower indices and the one beyond it, and the
@@ -215,6 +223,152 @@ class MeridianLocalTransport final : public MeridianPieceTransport {
 
 inline std::unique_ptr<MeridianPieceTransport> MakeLocalTransport() {
   return std::unique_ptr<MeridianPieceTransport>(new MeridianLocalTransport());
+}
+
+// Piece n of the layout lives in process n of a group; the processes beyond
+// the last piece hold none.
+class MeridianMessageTransport final : public MeridianPieceTransport {
+ public:
+  explicit MeridianMessageTransport(std::shared_ptr<ProcessGroup> group) : group_(std::move(group)) {}
+
+  // Collective.  The two processes at a seam compare their lists of runs.
+  Status Attach(const MeridianLayout& layout, const std::vector<MeridianSeamPiece*>& pieces) override {
+    const char* op = "MeridianMessageTransport::Attach";
+    for (Pass& pass : passes_) pass.clear();
+    piece_ = nullptr;
+    const int me = group_->rank();
+    const bool has_one = me < layout.pieces();
+    bool good = layout.pieces() <= group_->size() && pieces.size() == (has_one ? 1u : 0u);
+    if (good && has_one) {
+      piece_ = pieces.front();
+      const int a = layout.radial_part(me), b = layout.angular_part(me);
+      if (a > 0) passes_[0].push_back(Side(MeridianSeam::inner, layout.piece(a - 1, b)));
+      if (a + 1 < layout.pr()) passes_[0].push_back(Side(MeridianSeam::outer, layout.piece(a + 1, b)));
+      if (b > 0) passes_[1].push_back(Side(MeridianSeam::lower, layout.piece(a, b - 1)));
+      if (b + 1 < layout.ptheta()) passes_[1].push_back(Side(MeridianSeam::upper, layout.piece(a, b + 1)));
+    }
+    // The answer whether to go on must be the same everywhere before the first
+    // message is awaited.
+    if (!AllGood(good)) return MakeError(Code::invalid_input, op, "the pieces are not one for each process of the layout");
+    // What this piece sends must be what the piece beyond expects, and the
+    // other way round: the number of runs, their bytes and their lengths.
+    std::vector<Side*> sides;
+    for (Pass& pass : passes_)
+      for (Side& s : pass) sides.push_back(&s);
+    std::vector<Table> mine_out(sides.size()), mine_in(sides.size()), theirs_out(sides.size()), theirs_in(sides.size());
+    std::vector<ProcessMessage> messages;
+    for (std::size_t n = 0; n < sides.size(); ++n) {
+      mine_out[n] = Describe(sides[n]->seam, true);
+      mine_in[n] = Describe(sides[n]->seam, false);
+      messages.push_back({sides[n]->partner, kTableOut, mine_out[n].data(), sizeof(Table), theirs_out[n].data(), sizeof(Table)});
+      messages.push_back({sides[n]->partner, kTableIn, mine_in[n].data(), sizeof(Table), theirs_in[n].data(), sizeof(Table)});
+    }
+    group_->Swap(messages);
+    for (std::size_t n = 0; n < sides.size(); ++n) good = good && mine_out[n] == theirs_in[n] && mine_in[n] == theirs_out[n];
+    if (!AllGood(good)) return MakeError(Code::invalid_input, op, "the two sides of a seam do not describe the same data");
+    return Status::Ok();
+  }
+
+  // Two passes; the messages of the second are packed after those of the first
+  // have been put in their places.
+  void Exchange(MeridianExchange what) override {
+    if (piece_ == nullptr) return;
+    for (Pass& pass : passes_) {
+      messages_.clear();
+      for (Side& s : pass) {
+        runs_.clear();
+        piece_->SeamRuns(what, s.seam, true, &runs_);
+        s.out.clear();
+        for (const MeridianSeamRun& r : runs_) s.out.insert(s.out.end(), r.data, r.data + r.bytes);
+        runs_.clear();
+        piece_->SeamRuns(what, s.seam, false, &runs_);
+        s.in.resize(Bytes(runs_));
+        messages_.push_back({s.partner, static_cast<int>(what), s.out.data(), s.out.size(), s.in.data(), s.in.size()});
+      }
+      if (messages_.empty()) continue;
+      group_->Swap(messages_);
+      for (Side& s : pass) {
+        runs_.clear();
+        piece_->SeamRuns(what, s.seam, false, &runs_);
+        const unsigned char* from = s.in.data();
+        for (const MeridianSeamRun& r : runs_) {
+          std::memcpy(r.data, from, r.bytes);
+          from += r.bytes;
+        }
+      }
+    }
+  }
+
+  // One reduction of two numbers while nothing fails.  After a failure: the
+  // smallest position among the processes that failed in the first failing
+  // loop, the lowest process at that position, and its error to all.
+  Status Agree(const MeridianOutcome& mine, double* bound) override {
+    constexpr double kNoLoop = std::numeric_limits<double>::infinity();
+    const bool failed = !mine.status.ok();
+    double v[2] = {failed ? static_cast<double>(mine.loop) : kNoLoop, bound != nullptr ? *bound : 0.0};
+    group_->Least(v, 2);
+    if (bound != nullptr) *bound = v[1];
+    if (v[0] == kNoLoop) return Status::Ok();
+    constexpr std::int64_t kNone = std::numeric_limits<std::int64_t>::max();
+    const bool in_loop = failed && static_cast<double>(mine.loop) == v[0];
+    std::int64_t position = in_loop ? mine.position : kNone;
+    group_->Least(&position, 1);
+    std::int64_t speaker = in_loop && mine.position == position ? group_->rank() : kNone;
+    group_->Least(&speaker, 1);
+    return BroadcastStatus(group_.get(), static_cast<int>(speaker), mine.status);
+  }
+
+ private:
+  // A side of this process's piece that is a seam, and the process beyond it.
+  struct Side {
+    Side(MeridianSeam s, int p) : seam(s), partner(p) {}
+    MeridianSeam seam;
+    int partner;
+    std::vector<unsigned char> out, in;  // the packed messages, kept between calls for their storage
+  };
+  using Pass = std::vector<Side>;
+  // Of every exchange, in the order of kMeridianExchanges: the number of runs,
+  // their bytes, and a mark of the sequence of their lengths.
+  static constexpr std::size_t kExchanges = sizeof(kMeridianExchanges) / sizeof(kMeridianExchanges[0]);
+  using Table = std::array<std::uint64_t, 3 * kExchanges>;
+  // Labels beyond those of the exchanges, which are the numbers of the enum.
+  static constexpr int kTableOut = 100, kTableIn = 101;
+
+  Table Describe(MeridianSeam seam, bool outgoing) {
+    Table t{};
+    std::size_t at = 0;
+    for (MeridianExchange what : kMeridianExchanges) {
+      runs_.clear();
+      piece_->SeamRuns(what, seam, outgoing, &runs_);
+      std::uint64_t mark = 14695981039346656037u;  // FNV-1a over the lengths
+      for (const MeridianSeamRun& r : runs_) mark = (mark ^ static_cast<std::uint64_t>(r.bytes)) * 1099511628211u;
+      t[at++] = runs_.size();
+      t[at++] = Bytes(runs_);
+      t[at++] = mark;
+    }
+    return t;
+  }
+  static std::size_t Bytes(const std::vector<MeridianSeamRun>& runs) {
+    std::size_t bytes = 0;
+    for (const MeridianSeamRun& r : runs) bytes += r.bytes;
+    return bytes;
+  }
+  // Whether every process says yes.
+  bool AllGood(bool mine) {
+    std::int64_t v = mine ? 1 : 0;
+    group_->Least(&v, 1);
+    return v == 1;
+  }
+
+  std::shared_ptr<ProcessGroup> group_;
+  MeridianSeamPiece* piece_ = nullptr;  // null in a process without a piece
+  Pass passes_[2];                      // the radial seams, then the angular ones
+  std::vector<MeridianSeamRun> runs_;   // kept between calls for their storage
+  std::vector<ProcessMessage> messages_;
+};
+
+inline std::unique_ptr<MeridianPieceTransport> MakeMessageTransport(std::shared_ptr<ProcessGroup> group) {
+  return std::unique_ptr<MeridianPieceTransport>(new MeridianMessageTransport(std::move(group)));
 }
 
 }  // namespace AMPS::MHD
