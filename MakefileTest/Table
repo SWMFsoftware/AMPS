@@ -7140,11 +7140,11 @@ Rundir=
 
 Run=
 >>>@echo "test_GOCE-wall-selection_run..." >> test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
->>>@# The four-rank input checks the seed grid and then samples one force window per wall and epoch.
->>>cd $(TESTGOCE-wall-selectionDIR) && ${MPIRUN} ./amps -i goce-wall-selection.in --check-all > check-all.log 2>&1
+>>>@# The deck, seed check, and force references all require four MPI ranks.
+>>>cd $(TESTGOCE-wall-selectionDIR) && $(or $(TESTMPIRUN4),mpirun -np 4) ./amps -i goce-wall-selection.in --check-all > check-all.log 2>&1
 >>>@set -e; for wall in dria folded-e05; do for epoch in two-orbits-001 two-orbits-050; do \
 >>>  (cd "$(TESTGOCE-wall-selectionDIR)/$$wall-$$epoch" && \
->>>   ${MPIRUN} ../amps --surface-model "$$wall" -i ../goce-wall-selection.in -case "$$epoch" > amps.log 2>&1); \
+>>>   $(or $(TESTMPIRUN4),mpirun -np 4) ../amps --surface-model "$$wall" -i ../goce-wall-selection.in -case "$$epoch" > amps.log 2>&1); \
 >>>done; done
 >>>@echo "test_GOCE-wall-selection_run... done" >> test_GOCE-wall-selection$(TESTGOCE-wall-selection-REF).diff
 

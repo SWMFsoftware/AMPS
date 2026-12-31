@@ -4698,3 +4698,406 @@ the checkout, all seven portable tests passed. Running
 `OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -B reproduce.py` reproduced
 all 30 figure files and five LaTeX tables byte for byte. The only change
 in the rebuilt manuscript PDF was the document identifier.
+
+## 27 December 2026 — GOCE Figure 8 evening peaks
+
+Analysis checkout `38882732fee4254b085a7c82a843e4af57616557`.
+The [investigation and replay instructions](GOCE_FIGURE8.md) cover the
+[data reduction](tool/goce_figure8_peaks.py), [plotting](tool/plot_goce_figure8_peaks.py)
+and [diagnostic figure](../studies/spacecraft_drag/figure8/results/figure8-diagnosis.pdf).
+The GOCE data manifest at `/data/vtenishe/goce/manifest.json` includes
+the added 19 October ESA density product, NASA OMNI and NOAA GOES-15 records.
+
+The 21,320 one-second records cover the two manuscript orbits and two
+preceding revolutions. Both large misses on 28 October 2013 occur near
+1.4°S, 215.24 km and 19:36 local mean solar time, 22.23° apart in
+longitude. All 50 NRLMSIS 2.1 states reproduced within 9 × 10⁻¹¹ relative.
+The two raw projections agreed with the archived reduction within
+3.35 × 10⁻⁷ µm/s² at the 49 grid times bracketed by native samples.
+The final midnight endpoint was outside this check. Reprojecting the
+forces from all six laws confirmed that the modeled pressure decrease
+dominates the small evening increase in effective drag area.
+
+The evening pattern predates the 20:57 UTC flare. Geomagnetic indices
+were quiet. Earlier ESA density estimates support a recurring evening
+density excess, but the 28 October background remains unverified.
+The raw accelerometry still requires calibration and non-drag reduction.
+These are development diagnostics using archived AMPS results. No change
+was made to the model, manuscript, or flight-data selection.
+
+## 27 December 2026, 22:31 CST — GOCE GPS, forces and storm response
+
+Checkout `38882732fee4254b085a7c82a843e4af57616557`.
+[Analysis, numerical method and replay](GOCE_STORMS.md) ·
+[GPS](GOCE_GPS.md) · [Forces](GOCE_FORCES.md) ·
+[Flight records](GOCE_STORM_RECORDS.md) ·
+[Nine figures](../studies/spacecraft_drag/storm/results/goce-comparisons.pdf).
+
+- The reduced-dynamic GPS orbit reproduces the alternating Figure 8
+  peaks. The 10,080 new DRIA estimates averaged over 28 six-minute bins
+  fall below GPS by 17.0% and 19.8% at dusk, versus 1.9% and 2.1% in the
+  next morning bins. The first dusk maximum lacks continuous kinematic
+  support. A 180 s window at the second gives 22.59 µm/s² kinematic GPS,
+  21.88 and 22.30 for EGG and 16.34 for the model. Gravity and
+  nongravitational forces are treated separately. The arc was quiet.
+- The 17 March storm raised ESA density 38.1% and reported thrust 42.1%
+  from the first to last six hours. GFZ provided orientation for all
+  1,440 states on 16–17 March. The nominal March control showed a mean
+  −3.57% change from nominal to measured attitude. On 9 October the two
+  21 mN plateaus coincide with negative shifts at both heads and density
+  enhancements of 45.6% and 49.6% over the 8 October matched passes.
+  October remains a nominal-attitude sensitivity pending the ESA files.
+- Independent NRLMSIS and density-scaled calculations used the production
+  DRIA kernel in a direct surface integral. The 50-state solver replay
+  differed from archived AMPS by 0.226% RMS. All six storm comparison
+  tables and the matched-load table reproduced byte for byte. Both GPS
+  checks and six force-budget tests passed. The audit verified 67,372
+  distinct assigned or reserved seeds including the free-decay controls.
+  Raw sensor calibration, other force corrections and shared inputs
+  prevent an independent aerodynamic validation. No manuscript changes.
+- At 22:32 CST both nominal March checks passed the existing native
+  force audit. The six-rank N500 loads were 4.97184 and 6.03855 mN.
+  The initial surface differences were +0.865% and +0.743%. Twenty new
+  batches per case gave +0.279% and +0.108%. An early interrupted launch
+  is excluded. The scaled run completed before its wrapper failed after
+  an in-flight script edit. Post-run checks were rerun separately.
+  [Full execution record](GOCE_STORMS.md#volumetric-checks-at-10-utc-on-17-march)
+  and [review archive](../studies/spacecraft_drag/goce-storm-investigation.zip).
+
+## 28 December 2026, 00:40 CST — GOCE storm figure for three orbits
+
+Base AMPS revision `38882732fee4254b085a7c82a843e4af57616557`. The
+[figure](../spacecraft_drag/figures/goce-storm-orbits.pdf),
+[EPS](../spacecraft_drag/figures/goce-storm-orbits.eps),
+[600 dpi PNG](../spacecraft_drag/figures/goce-storm-orbits.png),
+[caption](../spacecraft_drag/goce-storm-orbits.tex),
+[JSR page proof](../studies/spacecraft_drag/storm-figure/journal-preview.pdf),
+[six-wall table](../studies/spacecraft_drag/storm-figure/summary.csv) and
+[reproduction package](../studies/spacecraft_drag/goce-storm-orbits.zip)
+are separate from the original Figure 8. Include the new plate with
+`\input{goce-storm-orbits}` in the review draft. The existing manuscript
+and production solvers remain unchanged.
+
+### Flight interpretation
+
+Use the three consecutive revolutions bounded by the first catalogue
+sample south of the equator on descending passages on 9 October 2013 at
+07:39:50, 09:09:00, 10:38:00 and 12:07:10 UTC. The last boundary is
+exclusive. The inset repeats 09:48–10:02 on the same scales. All 1,604
+native 10 s ESA samples passed both quality flags. The plot also uses
+2,005 reported thrust magnitudes at 8 s, 8,020 raw X samples per head at
+2 s and 268 one-minute AE records. No resampling or baseline adjustment
+was applied to the traces. The heat maps use nearest reported thrust
+within 3.641 s, including the preceding 07:39:47.639 tag for the first
+epoch. The maps show 100 × (modeled drag / reported thrust − 1) in
+percent. Positive values mean a larger calculated retarding load.
+
+* ESA mass density peaked at 1.76150 × 10⁻¹⁰ kg/m³ at 09:54:10 UTC,
+  2.69° N, 144.59° E and 226.08 km. NRLMSIS 2.1 gave 1.12023 × 10⁻¹⁰
+  kg/m³ for the seven gases. Divide ESA mass density by the simultaneous
+  modeled mean mass per particle to obtain 5.356 × 10¹⁵ m⁻³, compared with
+  3.406 × 10¹⁵ m⁻³ modeled. This +57.2% difference is exactly the mass
+  density ratio expressed as a number-density excess. ESA supplies no
+  independent count or composition in this file.
+* The yellow band spans the first and last 21 mN command tags,
+  09:52:03.640–09:58:19.640. Both head signals have local minima at
+  09:54:14.180, −1.266 and −1.047 µm/s². The larger short excursion at
+  11:48:42 is retained. The telemetry checks support UTC but do not
+  establish a precise physical lag. The two channels include sensor
+  offsets and the effect of active drag compensation.
+* The [geometry-matched 8 October pass](GOCE_FORCES.md#two-intervals-at-the-command-ceiling-on-9-october-2013)
+  was at 10:06:30–10:12:30 UTC. Over 37 aligned density tags, median ESA
+  density increased 49.6% and median NRLMSIS density increased 19.1%.
+  AE ranged from 115 to 129 nT in the earlier pass and 505 to 593 nT in
+  the event, using the minutes containing those tags. This contrasts two
+  similar passes during different activity levels. Winds, longitude,
+  orbital position and local structure remain potential contributors.
+  The orbit-wide AE maximum occurred earlier at 08:04 UTC.
+* At the peak, the six predicted decelerations span 11.65–14.20 µm/s²
+  with NRLMSIS and 18.32–22.33 µm/s² after density scaling. The nearest
+  reported thrust divided by mass was 20.95 µm/s². None of the unscaled
+  calculations exceeded 21 mN in the 37 event samples. Scaled DRIA and
+  folded e = 0 each exceeded it in 36 cases and folded e = 0.5 in 19.
+  Diffuse, Maxwell and CLL remained below it. These are estimates based
+  on the nominal orientation, with no correction for wind or pointing.
+  They cannot identify a best flight wall or validate an atmosphere.
+
+[Flight sources and physical limitations](GOCE_STORMS.md#9-october-with-nominal-attitude)
+and [telemetry channels and timing](GOCE_STORM_RECORDS.md) apply here.
+The [ESA density retrieval](https://ftp.spacecenter.dk/pub/Ioana/papers/s113_5door.pdf)
+uses accelerometry and propulsion information. Reported thrust divided
+by mass measures compensation. A calibrated drag measurement still needs
+flight attitude, vector thrust, calibrated common-mode acceleration and
+other applied forces. The nominal X axis follows inertial velocity. The
+preceding weekly mass of 1002.762 kg sets all acceleration scales.
+Substituting the following 1002.464 kg raises them by 0.030% and leaves
+the thrust ratios unchanged. No mass interpolation was used.
+
+### Model and checks
+
+The [driver](tool/goce_storm_walls.py) checks the archived deck, source,
+mesh, track and N500 library SHA-256 values. It generates a separate
+translation unit from the unchanged [surface estimator](tool/goce_storm_rays.cpp).
+Only the [production scattering callback](tool/goce_storm_walls.h) and
+its selection change. Use all six settings from the Figure 8 deck at
+400 K for N₂, O₂, O, He, H, Ar and N. These are DRIA with 0.82 energy
+accommodation, diffuse, Maxwell with 0.76 diffuse fraction, CLL with
+normal energy accommodation 0.76 and tangential momentum accommodation
+0.5101020514433644, and folded partial CLL with 0.76 energy accommodation
+and eccentricities 0 and 0.5. No coefficients were inferred for additional
+laboratory kernels.
+
+Sixteen independent serial workers ran 9,624 stationary free-molecular
+integrals with 200,000 trials each on the 300-triangle mesh. There were
+1,924,800,000 trials, 1,341,148,624 first impacts and 79,407,297 further
+impacts. Incident streams start at 2081000000 plus six times the zero-based
+epoch index plus the zero-based wall index. Reflection adds 100000.
+The largest pointwise Monte Carlo standard error was 0.253%. These were
+surface integrations linked to the AMPS library. They omit the volumetric
+mesh and time stepping. The six-law bands show the spread of predictions,
+not confidence intervals.
+
+1. The adapter reproduced one archived DRIA state exactly including the
+   covariance and hit counts. At the original 50 October 28–29 states and
+   all six settings, 500,000 trials each gave +0.025% mean difference,
+   0.264% RMS and 0.825% maximum absolute difference relative to the 300
+   archived volumetric AMPS runs. See [transport results](../studies/spacecraft_drag/storm-figure/transport-summary.json).
+2. At fixed temperature, species fractions, velocity, attitude and wall,
+   scaling every concentration by the ESA to modeled mass density ratio
+   scales the collisionless force by that ratio. At all 222 plateau cases
+   direct scaled-input runs with the same random streams reproduced the
+   analytical scaling to 4.05 × 10⁻¹⁴ relative in X and the same counts.
+   Independent scaled runs gave 0.987 RMS in combined standard-error
+   units. The largest difference was −3.985 at 09:53:20 for diffuse.
+   An additional independent pair with two million trials each gave
+   +0.735. The original values are retained. See [follow-up](../studies/spacecraft_drag/storm-figure/scaling-check.json).
+3. [Independent arithmetic checks](tool/goce_storm_walls_audit.py)
+   reproduced all 19,248 contrasts, units, concentration conversions and
+   nearest thrust choices. The flight track, temperature and individual
+   species densities are archived in `storm/results/october09/track.csv`.
+   Build and result hashes are in `storm-figure/build.json` and
+   `storm-figure/diagnostics.json` under `studies/spacecraft_drag`.
+4. PDF and EPS contain vector text and curves with 600 dpi color fills.
+   The 3900 × 4791 PNG carries 600 dpi metadata. The EPS passed Ghostscript
+   and the JSR class rendered one page with no overflow.
+
+From the AMPS root, use the [storm input workflow](GOCE_STORMS.md)
+and the archived N500 build. Preserve existing outputs before a fresh run.
+The last command alone redraws from reduced files.
+
+```bash
+py=studies/spacecraft_drag/.venv/bin/python
+nice -n 8 /usr/bin/python3 -B srcOrbiter/tool/goce_storm_walls.py --workers 16
+nice -n 8 "$py" -B srcOrbiter/tool/goce_storm_walls_check.py
+nice -n 8 "$py" -B srcOrbiter/tool/goce_storm_walls_reduce.py
+nice -n 8 "$py" -B srcOrbiter/tool/goce_storm_walls_scaling.py
+/usr/bin/python3 -B srcOrbiter/tool/goce_storm_walls_audit.py
+/usr/bin/python3 -B srcOrbiter/tool/plot_goce_storm_walls.py
+```
+
+## 28 December 2026 — 9 October 2013 storm reconstruction
+
+AMPS parent revision `38882732fee4254b085a7c82a843e4af57616557`.
+This update supersedes the nominal-attitude storm estimates for the paper.
+The earlier experiment is preserved in `studies/spacecraft_drag/storm-figure`.
+[Manuscript, Sec. VIII](../spacecraft_drag/main.pdf) ·
+[LaTeX](../spacecraft_drag/goce-storm-section.tex) ·
+[Fig. 9 EPS](../spacecraft_drag/figures/goce-storm-orbits-uncaptioned.eps) ·
+[Fig. 10 EPS](../spacecraft_drag/figures/goce-storm-reconstruction.eps) ·
+[Publication ZIP](../spacecraft_drag_storm.zip).
+
+### Flight sources and coverage
+
+The five [ESA archives](../studies/spacecraft_drag/storm-reconstruction/esa-9oct.txt)
+supplied in Downloads have persistent copies at
+`/data/vtenishe/goce/raw/esa-flight-20131009`. The four EGG_NOM_1b
+0202 files supply CCD common modes, GIM rotations and IAQ quaternions.
+The SST_PSO_2 0201 archive supplies the IGb08 fitted state, kinematic
+positions and PRM terrestrial rotations. This reprocessing has no embedded
+orbit quality PDF. Source SHA-256 values and the conditional reduction are
+in [flight-summary.json](../studies/spacecraft_drag/storm-reconstruction/precise/flight-summary.json).
+Individual raw heads and demanded and reported thrust remain separate
+telemetry streams. The density comparison retains the quality-screened ESA
+DNS_ACC_2 baseline 0003 and seven-component NRLMSIS 2.1 mixture.
+
+The half-open interval 07:39:50–12:07:10 UTC contains 1,604 model states
+and 16,039 native CCD epochs. GPS leads UTC by 16 s. The single CCD/GIM
+gap is at 11:22:36.548 UTC. Affected instrument windows stay blank. Of
+268 six-minute centers, 262 have complete projected pair and thrust
+coverage and 178 have a complete kinematic load. The storm maximum is
+covered by both orbit products and both CCD projections.
+
+### Reduction and results
+
+[Flight reduction](tool/goce_storm_flight.py) uses the measured attitude
+and the orbit velocities. Inertial flight tangent and relative gas
+velocity are separate vectors. [GPS analysis](tool/goce_gps_reconstruction.py)
+now accepts a source day, its frame labels and the processing interval.
+It retains the original defaults for 28 October. Both GPS branches subtract
+gravity from the orbit acceleration before changing the sign to positive
+retardation. Gravity includes GOCO03s through degree 250, Sun, Moon and
+leading solid Earth tides. The two GPS solutions share tracking data.
+[Arnold et al.](https://doi.org/10.1007/s00190-023-01752-y) describe the
+empirical acceleration constraints and ionospheric limitations.
+
+The 09:54 UTC six-minute weights are proportional to
+`max(0,1-(dt/180 s)^2)^2`, normalized on each native clock. The projected
+reported thrust is 20.819 µm/s² using the 7 October mass of 1002.762 kg
+and conditional GRF +X pointing. The next weekly mass increases the thrust
+term by 0.030%. [Windowed results](../studies/spacecraft_drag/storm-reconstruction/precise/comparison.csv)
+are in µm/s². Adjacent minute centers share samples.
+
+| Source | Net retardation | Including projected thrust |
+| --- | ---: | ---: |
+| EGG 1–4 | 0.810 | 21.628 |
+| EGG 3–6 | 0.673 | 21.492 |
+| Fitted GPS | 0.451 | 21.270 |
+| Kinematic GPS | 0.971 | 21.790 |
+
+The kinematic load varies from 21.844 to 20.521 µm/s² between the
+180 s and 900 s responses. At 360 s the alternate gravitational model
+GGM05S through degree 150 shifts fitted GPS by −0.00206 µm/s². Changing
+quadrature and rotation polynomial orders together shifts it by
+0.0000004 µm/s². These checks do not bound omitted tidal effects or
+orbit estimation errors. A separate [catalogue coordinate diagnostic](tool/goce_storm_reconstruct.py)
+produced implausible excursions of −12.80 to +13.51 µm/s² over the arc.
+That method was excluded from flight interpretation. The 28 October
+position-versus-velocity check on the same PSO gave 0.031 µm/s² RMS.
+
+[Native-clock means](../studies/spacecraft_drag/storm-reconstruction/precise/blocks.csv)
+use the 376 s between limiting commands. The two EGG estimates average
+21.537 and 21.535 µm/s², but differ by 0.713 µm/s² immediately before.
+[Raw head and unprojected thrust arithmetic](../studies/spacecraft_drag/storm-reconstruction/event.csv)
+is a separate diagnostic. Its change from the previous equal interval
+is +5.473 µm/s², including +4.700 from thrust and +0.774 from the negative
+change of the two-head mean. It does not calibrate a CCD channel.
+
+**Absolute aerodynamic acceleration remains unqualified.** The assumed
+direction of thrust follows the zero-cant limit of
+[Doornbos et al., Eq. 6.6](https://earth.esa.int/eogateway/documents/20142/1181177/GOCE-theme-3-atbd.pdf).
+The files retain both the X and Z projections for an independently
+determined engine angle. Pointing, thrust calibration, sensor response,
+center-of-mass transfer, Earth radiation and thermal terms remain open.
+All 37 ten-second samples during the limit were in full Earth shadow.
+No fitted offsets or gains were applied. The ESA retrieval shares flight
+information with the reconstructed loads.
+
+### Model and reproducibility checks
+
+- 9,624 direct surface integrations used the previous AMPS wall callbacks,
+  16 serial workers and 200,000 trials per case. Seeds start at 2091000000.
+  The [summary](../studies/spacecraft_drag/storm-reconstruction/precise/summary.csv)
+  separates the single maximum and whole command interval. DRIA at the
+  maximum changes from 22.16 to 20.95 µm/s² with measured attitude and
+  PSO velocity at the ESA density. The maximum change in gas speed is
+  0.0091 m/s. The X-axis offset at the maximum is 5.224 degrees.
+- The six-minute scaled model range at 09:54 UTC is 17.23–20.64 µm/s²,
+  compared with 11.11–13.30 for NRLMSIS. The full scaled range is below
+  the four conditional flight estimates. This comparison carries no
+  formal validation score. Independent scaling at 222 event states with
+  seed offset 30000 gives a normalized difference RMS of 1.019 and
+  maximum absolute difference of 2.728 combined sampling errors.
+- GIM and IAQ agree at all retained epochs. The earlier Figure 8 routines
+  independently reproduce the flight tangent and gas velocity over 1,604
+  states to 5.92e-11 in norm and 7.30e-11 m/s respectively. Both analytical
+  GPS estimator tests and all nine manuscript checks pass. The EPS files
+  were rendered with Ghostscript. The paper includes Table 6 and both
+  storm captions in LaTeX, separate from the artwork.
+
+The following commands start in the AMPS checkout. The full replay needs
+the existing storm driver records, verified `storm-figure/storm-walls`
+executable and gravity files. The first command runs mathematical checks.
+The second regenerates the preliminary coordinate and raw diagnostics.
+The third recomputes the flight and model records in `precise/`.
+The paper uses frozen reductions in `spacecraft_drag/data/storm/` and
+checks them against `inputs.json`. Review new outputs before replacing
+any frozen record. The last two commands work from the extracted ZIP.
+
+```bash
+export OPENBLAS_NUM_THREADS=1
+py=studies/spacecraft_drag/.venv/bin/python
+"$py" -B srcOrbiter/tool/goce_gps_checks.py
+"$py" -B srcOrbiter/tool/goce_storm_reconstruct.py
+"$py" -B srcOrbiter/tool/goce_storm_flight.py
+/usr/bin/python3 -B srcOrbiter/tool/plot_goce_storm_walls.py --reconstruction
+cd spacecraft_drag
+/usr/bin/python3 -B test_reproduce.py
+/usr/bin/python3 -B reproduce.py --bundle
+```
+
+## 29 December 2026, 16:22 CST — Review of the author’s GOCE manuscript
+
+The review used checkout `38882732fee4254b085a7c82a843e4af57616557` and
+the supplied `~/spacecraftdrag.zip` (SHA-256
+`9c207d84f80ec6dbb9a3fd06aa8c5de982c5d7f91cfde8fdd95b296df6dcf1a3`).
+The separate [working copy](../spacecraftdrag_review/main.tex),
+[review notes](../spacecraftdrag_review/REVIEW.md) and
+[review package](../spacecraftdrag_review.zip) preserve the submitted
+wording through TeX revision commands. The earlier `spacecraft_drag/`
+project and its scientific data remain unchanged. The new ZIP has SHA-256
+`1a1463522ef52a07bb97c7a600a5df2e1a3061d4f1df4147bcc58907c296f697`.
+
+The two AUTHOR responses identify the source of the prescribed wall
+settings in Monteiro et al. (2025), Sec. 2.2, and document the three
+realized volume cell sizes. The 63,720 cells in the archived DRIA 001
+mesh comprise 10,692, 21,060 and 31,968 cells in decreasing size order.
+See the run generator in `studies/spacecraft_drag/flight/goce_snapshot.py`,
+the 300-case mesh identity in `spacecraft_drag/data/audit.json` and the
+archived volume grid under
+`test_output/srcOrbiter/goce-publication-r4a-300-20261224/jobs/dria/two-orbits-001/`.
+The storm estimator follows [the surface integration code](tool/goce_storm_rays.cpp).
+The added decay-arc figure uses the supplied artwork without modification.
+
+Using the archived reductions reproduced all 30 arc means, 24 residual
+statistics, 24 storm predictions and 24 percent differences in Tables 5–7.
+All 52 original ZIP entries remain present. Reversing the revision markup
+recovered the submitted body wording. Both the 38-page tracked proof and
+32-page reading proof compiled from the extracted ZIP with the commands in
+REVIEW.md. Their extracted text matched the distributed proofs and all
+citation and cross-reference keys resolved. No new simulation or independent
+validation was performed. The reserved arc remains unexamined.
+
+## 30 December 2026 — GOCE wall-selection nightly launch mismatch
+
+Passion's `GOCE-wall-selection` failure is separate from the Dec. 28 and
+29 core inventory failure. The Table launches `--check-all` with
+`MPIRUN`, which uses eight ranks on Passion. The schema 2 input requires
+four ranks, so the preflight rejects the communicator before running any
+of the four force cases. The nightly summary shows the subsequent
+generic preflight failure.
+
+The archived executable reproduced the eight-rank rejection. In an
+isolated generated recipe, using the dedicated four-rank launcher at
+both launch sites checked four selections and 16 distinct rank seeds.
+The four force cases passed the original Check. All four force outputs
+were byte-identical to their frozen four-rank references. The nightly
+Table still uses the general launcher. See the
+[investigation](../test_output/nightly/2026-12-30/INVESTIGATION.md)
+and [four-rank run](../test_output/nightly/2026-12-30/goce-wall-selection/four-rank-run.log).
+
+### Four-rank launcher correction
+
+On 30 December 2026, the `GOCE-wall-selection` Table entry was updated
+to use `TESTMPIRUN4` in preflight and in all four case launches. Both
+commands fall back to `mpirun -np 4` when the override is empty.
+Generating the Passion makefile before and after the edit isolated
+the change to those two commands and their comment. The Table checker
+reported 208 blocks and zero problems.
+
+The generated Rundir, Run and Check passed using the archived linked
+GOCE executable and Passion's normal eight-rank default for other
+tests. All four GOCE cases used four ranks. Their force records were
+byte-identical to the original references, and DiffNum produced an
+empty difference file. [Verification logs and recorded hashes](../test_output/nightly/2026-12-30/goce-wall-selection-table-fix/).
+The live Dec. 30 run started on `8b82ec6d`, before this workspace edit.
+
+A subsequent one-test trial used the actual Passion GNU `amps-nightly`
+runner with `--only legacy --test GOCE-wall-selection --no-upload`.
+The isolated trial commit `697f2c0c` added only the Table patch to the
+scheduled nightly source `8b82ec6d` and used the same companion
+revisions. Compile, Rundir, Run and Check all exited successfully.
+The runner recorded PASS in 277.6 s. The newly built executable used
+four MPI ranks in every case. All four force outputs matched their
+existing references byte for byte. See the
+[result record](../test_output/nightly/2026-12-30/goce-wall-selection-runner-trial/results.jsonl)
+and [runner log](../test_output/nightly/2026-12-30/goce-wall-selection-runner-trial/logs/legacy/tests/GOCE-wall-selection.log).
