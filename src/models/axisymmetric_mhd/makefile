@@ -601,6 +601,26 @@ $(eval $(call amhd_program,amhd-test-solar-pilot,,main,tests/test_solar_pilot.cp
   amhd_test_support amhd_solar_deck amhd_meridian_series,))
 $(eval $(call amhd_program,amhd-test-solar-campaign,,main,tests/test_solar_campaign.cpp,,\
   amhd_test_support amhd_solar_deck amhd_analysis amhd_reader amhd_reference_solar amhd_common,))
+
+# The solver on a mesh that is cut into pieces (PARALLEL_TEST_PROPOSAL_v1.md):
+# the group `parallel` inside one process, `parallel-mpi` on several.  Their
+# cases use the solar packs.  amhd-test-parallel-seams compiles the solver's
+# source file into itself, to look inside the pieces (its head says why); it is
+# built a second time for MPI.  amhd-test-parallel-run starts amhd-run through
+# mpirun and uses no MPI itself.
+$(eval $(call amhd_program,amhd-test-parallel,,main,tests/test_parallel.cpp,,\
+  amhd_test_support amhd_problems_solar amhd_meridian_output amhd_solver amhd_common,))
+$(eval $(call amhd_program,amhd-test-parallel-seams,,main,tests/test_parallel_seams.cpp,src,\
+  amhd_test_support amhd_problems_solar amhd_solver amhd_common,))
+ifeq ($(AMHD_MPI),1)
+$(eval $(call amhd_program,amhd-test-parallel-mpi,,main,tests/test_parallel_mpi.cpp,,\
+  amhd_test_support amhd_problems_solar amhd_meridian_series amhd_solver amhd_common amhd_mpi,$(AMHD_MPI_DEFS)))
+$(eval $(call amhd_program,amhd-test-parallel-seams-mpi,,main,tests/test_parallel_seams.cpp,src,\
+  amhd_test_support amhd_problems_solar amhd_solver amhd_common amhd_mpi,\
+  $(AMHD_MPI_DEFS) -DAMHD_PARALLEL_TESTS_MPI=1))
+$(eval $(call amhd_program,amhd-test-parallel-run,,main,tests/test_parallel_run.cpp,,\
+  amhd_test_support amhd_solar_deck amhd_problems_solar amhd_solver amhd_common,))
+endif
 endif
 
 # ---------------------------------------------------------------------------

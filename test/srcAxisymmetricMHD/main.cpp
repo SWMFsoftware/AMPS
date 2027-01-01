@@ -32,7 +32,8 @@
 //                          --group or --test
 //                          Without --group, --test and --tier every test is
 //                          selected.
-//     --jobs N             run up to N tests at a time; default 1
+//     --jobs N             run up to N tests at a time; default 1.  A test with
+//                          the key `processes` counts as that many tests
 //     --out DIR            where the run directory is made; default
 //                          <build>/runner
 //     --results FILE       write the rows that the AMPS nightly routine reads
@@ -71,6 +72,21 @@
 //                         ended, whatever their status.  Only tests of the
 //                         run count.
 //   alone                 the test runs while no other test runs.
+//   processes             how many of the places of --jobs the test takes while
+//                         it runs; default 1.  For a test that starts several
+//                         processes, such as an MPI run.  The test starts when
+//                         that many places are free.  When the number is larger
+//                         than --jobs, the test starts when nothing else runs,
+//                         and nothing is started beside it.  While a test that
+//                         is ready waits for free places, no test behind it in
+//                         the table is started, so that small tests cannot keep
+//                         it waiting.  The rule for `alone` stands above this
+//                         one: a ready test with `alone` goes first, also
+//                         before a test that waits for places.  (CTest:
+//                         PROCESSORS.  That nothing behind a waiting test is
+//                         started is a rule of this runner.)  The runner only
+//                         counts; it does not check how many processes the test
+//                         starts.
 //   exit                  the exit status the test must end with; default 0;
 //                         `any` when the status is not judged.
 //   output-has            a text that the output of the test must hold
@@ -200,6 +216,8 @@ const long kNoLimitSeconds = 10000000L;
 // Seconds between the request to end (SIGTERM) and the forced end (SIGKILL)
 // of a test that is over its limit or is interrupted.
 const int kGraceSeconds = 10;
+// The largest value of --jobs and of the key `processes`.
+const long kMostPlaces = 1024;
 // Pause of the scheduling loop when nothing changed, in nanoseconds (20 ms).
 const long kIdleNanoseconds = 20000000L;
 // Most bytes of a log printed with --output-on-failure.
@@ -377,6 +395,7 @@ struct Test {
   std::vector<std::string> cleans_up;
   std::vector<std::string> after;    // predecessors named in the table
   bool alone = false;
+  int processes = 1;                 // `processes`: the places of --jobs it takes while it runs
   bool any_exit = false;             // `exit any`
   int exit_status = 0;               // the required exit status otherwise
   bool has_text = false;             // `output-has`
@@ -601,7 +620,8 @@ Table ReadTable(const std::string& path, std::map<std::string, std::string> fact
 
     // Keys with one value: a second line without a condition is an error; a
     // line with a condition that holds replaces the value.
-    const bool scalar = key == "group" || key == "dir" || key == "limit" || key == "alone" || key == "exit" || key == "output-has" || key == "run";
+    const bool scalar = key == "group" || key == "dir" || key == "limit" || key == "alone" || key == "processes" || key == "exit" ||
+                        key == "output-has" || key == "run";
     if (scalar) {
       if (!conditional && !block.given.insert(key).second) Stop(where + "the key \"" + key + "\" is given twice for the test " + t.name);
       if (!applies) continue;
@@ -633,6 +653,13 @@ Table ReadTable(const std::string& path, std::map<std::string, std::string> fact
     } else if (key == "alone") {
       if (words.size() != 1 || (words[0] != "yes" && words[0] != "no")) Stop(where + "expected: alone yes or alone no");
       t.alone = words[0] == "yes";
+    } else if (key == "processes") {
+      if (words.size() != 1) Stop(where + "expected: processes <number>");
+      char* end = nullptr;
+      const long processes = std::strtol(words[0].c_str(), &end, 10);
+      if (*end != '\0' || processes < 1 || processes > kMostPlaces)
+        Stop(where + "the number of processes must be a whole number from 1 to " + std::to_string(kMostPlaces));
+      t.processes = static_cast<int>(processes);
     } else if (key == "exit") {
       if (words.size() != 1) Stop(where + "expected: exit <status> or exit any");
       if (words[0] == "any") {
@@ -922,8 +949,8 @@ void ListJson(const Table& table, const Order& order, const std::vector<Listed>&
                 JsonString(t.group).c_str(), JsonString(t.directory).c_str(), t.limit_is_none ? "null" : std::to_string(t.limit_seconds).c_str());
     std::printf("     \"sets_up\": %s, \"needs\": %s, \"cleans_up\": %s,\n", JsonList(t.sets_up).c_str(), JsonList(t.needs).c_str(),
                 JsonList(t.cleans_up).c_str());
-    std::printf("     \"after\": %s, \"waits_for\": %s, \"alone\": %s,\n", JsonList(t.after).c_str(), JsonList(waits).c_str(),
-                t.alone ? "true" : "false");
+    std::printf("     \"after\": %s, \"waits_for\": %s, \"alone\": %s, \"processes\": %d,\n", JsonList(t.after).c_str(),
+                JsonList(waits).c_str(), t.alone ? "true" : "false", t.processes);
     std::printf("     \"exit\": %s, \"output_has\": %s,\n", t.any_exit ? "\"any\"" : std::to_string(t.exit_status).c_str(),
                 t.has_text ? JsonString(t.text).c_str() : "null");
     if (!tier.empty()) std::printf("     \"step\": %s,\n", JsonString(item.step).c_str());
@@ -1553,7 +1580,10 @@ int RunTests(const Table& table, const Order& order, const std::vector<std::vect
     sigaction(signal_number, &action, nullptr);
   }
 
-  int ended = 0, running = 0;
+  // Two counts of what runs.  `running` is the number of tests; it answers
+  // "does anything run?".  `places` is the sum of their `processes`; it is
+  // what --jobs limits.  In a table without that key the two are equal.
+  int ended = 0, running = 0, places = 0;
   bool stopping = false;
   std::map<std::string, int> counts;
   std::vector<int> end_order;  // the tests in the order in which they ended
@@ -1632,6 +1662,7 @@ int RunTests(const Table& table, const Order& order, const std::vector<std::vect
           Judge(table.tests[i], &s, wait_status);
         }
         --running;
+        places -= table.tests[i].processes;
         record(i);
         changed = true;
       }
@@ -1713,12 +1744,32 @@ int RunTests(const Table& table, const Order& order, const std::vector<std::vect
       } else {
         to_start = ready_tests;
       }
+      // 4c. The tests start in this order while there are free places.
+      //     Why a waiting test blocks those behind it: the loop ends at the
+      //     first test that does not fit, also when one behind it would fit.
+      //     That one would take places the first one waits for, and others
+      //     could follow it, so that a test that needs many places would start
+      //     only after all the small ones.  As it is, the running tests end
+      //     and their places become free for it.  The runner need not remember
+      //     which test waits: every pass lists the ready tests anew in the
+      //     order of the table, and the waiting one stands again before the
+      //     tests behind it.
+      //     Why a wide test starts at zero: a test that needs more places than
+      //     --jobs never fits.  Without a rule of its own it would never start.
+      //     It starts when nothing runs; `places` is then above --jobs until
+      //     it has ended, so that nothing is started beside it.
+      //     Point 5 rests on this: when nothing runs, `places` is 0, and a
+      //     ready test either fits or is a wide one, so it is started.
       for (const int i : to_start) {
-        if (running >= options.jobs) break;
+        const int needed = table.tests[i].processes;
+        const bool fits = needed <= options.jobs - places;
+        const bool too_wide = needed > options.jobs;
+        if (!fits && !(too_wide && running == 0)) break;
         Slot& s = slots[i];
         std::string why;
         if (Start(table.tests[i], &s, logs, &why)) {
           ++running;
+          places += needed;
         } else {
           s.state = State::kEnded;
           s.status = "FAILED";
@@ -1868,7 +1919,7 @@ Options ParseOptions(int argc, char** argv) {
       const std::string text = value();
       char* end = nullptr;
       const long jobs = std::strtol(text.c_str(), &end, 10);
-      if (*end != '\0' || jobs < 1 || jobs > 1024) Stop("--jobs needs a whole number from 1 to 1024");
+      if (*end != '\0' || jobs < 1 || jobs > kMostPlaces) Stop("--jobs needs a whole number from 1 to " + std::to_string(kMostPlaces));
       options.jobs = static_cast<int>(jobs);
     } else if (word == "--output-on-failure") {
       options.output_on_failure = true;

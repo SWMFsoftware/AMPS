@@ -1,0 +1,90 @@
+# Independent expected inventory for the test group 'parallel': the
+# two-dimensional solver with its mesh cut into pieces inside one process.
+# Format: <row-name> <required status>  |  prefix <row-prefix> DIAGNOSTIC
+# STATE: approved by the owner on 30 December 2026 (DECISIONS.md item 83), before
+# any test program of this group existed.  The rows are those of the draft of the
+# same day, and partition.lower_wall, which the owner approved on 31 December 2026
+# (items 84 and 85), after the first runs.  Written from Section 5
+# of PARALLELIZATION_PROPOSAL_v1.md (decision PA-11) before any test program of
+# this group existed.  The rows, their gates and their cases are defined in
+# PARALLEL_TEST_PROPOSAL_v1.md.  The development checks of steps MP2b and MP3
+# had compared most of the same quantities before (DECISIONS.md items 76, 80).
+# The group is EXPERIMENTAL and has no part in the qualification of stage A or
+# stage B.  The receipt fails on any missing, duplicated, unexpected, stale,
+# rebuilt or differently-classified row.
+#
+# --- the pieces and their geometry ---------------------------------------------
+window.geometry PASS
+layout.ownership PASS
+layout.one_piece PASS
+layout.refusals PASS
+# --- a cut mesh against the mesh in one piece: equal bits ------------------------
+fields.identical.constant PASS
+fields.identical.shock PASS
+fields.identical.rough_slab PASS
+fields.identical.rough_shell PASS
+fields.identical.torsional PASS
+fields.identical.ring PASS
+fields.identical.loop PASS
+fields.identical.pulse PASS
+fields.identical.cap PASS
+fields.identical.columns PASS
+fields.identical.pair PASS
+masks.identical.constant PASS
+masks.identical.shock PASS
+masks.identical.rough_slab PASS
+masks.identical.rough_shell PASS
+masks.identical.torsional PASS
+masks.identical.ring PASS
+masks.identical.loop PASS
+masks.identical.pulse PASS
+masks.identical.cap PASS
+masks.identical.columns PASS
+masks.identical.pair PASS
+counters.identical.constant PASS
+counters.identical.shock PASS
+counters.identical.rough_slab PASS
+counters.identical.rough_shell PASS
+counters.identical.torsional PASS
+counters.identical.ring PASS
+counters.identical.loop PASS
+counters.identical.pulse PASS
+counters.identical.cap PASS
+counters.identical.columns PASS
+counters.identical.pair PASS
+bookkeeping.identical PASS
+options.global_index PASS
+# --- ledgers ---------------------------------------------------------------------
+ledger.closure.constant PASS
+ledger.closure.shock PASS
+ledger.closure.rough_slab PASS
+ledger.closure.rough_shell PASS
+ledger.closure.torsional PASS
+ledger.closure.ring PASS
+ledger.closure.pulse PASS
+ledger.closure.cap PASS
+ledger.closure.columns PASS
+ledger.closure.pair PASS
+bookkeeping.side_totals PASS
+restart.ledger_closure PASS
+prefix ledger.difference. DIAGNOSTIC
+# --- the seams ---------------------------------------------------------------------
+seam.copies PASS
+seam.trace PASS
+seam.flux_ct.stokes PASS
+seam.flux_ct.initial PASS
+seam.flux_ct.drift PASS
+# --- rejected steps, failures, restart ----------------------------------------------
+rejection.global PASS
+error.identity PASS
+restart.layout_change PASS
+restart.payload PASS
+# --- cuts through the pole, the driver and the shock ---------------------------------
+partition.pole PASS
+partition.driver_seam PASS
+partition.lower_wall PASS
+partition.shock_seam PASS
+# --- fault controls: the row passes when the planted defect is detected --------------
+fault.ghost_wrong_neighbour PASS
+fault.face_copy PASS
+fault.voltage_not_sent PASS

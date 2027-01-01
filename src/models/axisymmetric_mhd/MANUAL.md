@@ -227,6 +227,8 @@ The reference reads nothing from `include/`, `src/`, `problems/`, `analysis/` or
 | `amhd_reference_radial`, `amhd_reference_solar`, `amhd_reference_manufactured` | STATIC | `reference/radial/`, `reference/solar/`, `reference/manufactured/` | `amhd_reference` (its error type) only; never the solver | `AMHD_SOLAR=1` |
 | `amhd-radial-pulse` | program | `reference/radial/apps/amhd_radial_pulse.cpp` | `amhd_reference_radial` | `AMHD_SOLAR=1` |
 | `amhd-test-solar-*` | programs (tests) | `tests/test_solar_*.cpp` | see the makefile (`make print-build`) | `AMHD_SOLAR=1` |
+| `amhd-test-parallel`, `amhd-test-parallel-seams` | programs (tests), step MP4 ([Section 7.13](#713-the-groups-parallel-and-parallel-mpi)) | `tests/test_parallel.cpp`, `tests/test_parallel_seams.cpp`, both with `tests/support/parallel_cases.hpp` | see the makefile; the second compiles `src/meridian_solver.cpp` into itself | `AMHD_SOLAR=1` |
+| `amhd-test-parallel-mpi`, `amhd-test-parallel-seams-mpi`, `amhd-test-parallel-run` | programs (tests), step MP4 | `tests/test_parallel_mpi.cpp`, `tests/test_parallel_seams.cpp`, `tests/test_parallel_run.cpp` | the first two also `amhd_mpi`; the third holds nothing of MPI and starts `amhd-run` with the launcher | `AMHD_SOLAR=1` and `AMHD_MPI=1` |
 | `amhd-test-region-map` | program (test) | `tests/test_region_map.cpp` | `amhd_analysis` | always |
 | `amhd-test-cap-metrics` | program (test) | `tests/test_cap_metrics.cpp` | `amhd_analysis` | always |
 
@@ -1879,6 +1881,8 @@ Every group also has `<group>.begin` and `<group>.receipt` ([Section 7.2](#72-be
 
 A fifth group, `meridian`, holds the stage A rows of part 2. It is experimental. Its gates were approved on 20 December 2026; see [Section 11.10](#1110-verification-the-group-meridian). A sixth group, `solar`, holds the stage B rows of part 2. It exists only in a build with `AMHD_SOLAR=1` and is experimental. Its gates were approved on 20 December 2026 (DECISIONS item 30), and those of the shock-front switch on 22 December 2026 (DECISIONS item 35); see [Section 12.12](#1212-verification-the-group-solar).
 
+Two more groups test the solver on a mesh that is cut into pieces: `parallel` inside one process, and `parallel-mpi` on several processes, only in a build with `AMHD_MPI=1`. Both need `AMHD_SOLAR=1`. Their rows and gates were approved on 30 December 2026 (DECISIONS item 83); see [Section 7.13](#713-the-groups-parallel-and-parallel-mpi).
+
 The schemes are defined in `tests/support`:
 
 - `hll1`, `hlld1`: piecewise constant, forward Euler, global CFL. This is the historical fixture's method.
@@ -2236,7 +2240,7 @@ The library's makefile ([Section 2.9](#29-the-makefile-goals-build-tree-and-rule
 
 **What they are for, and what they are not.**
 
-- The table holds 199 tests in the default build, 127 without the solar part and 192 in a Debug build. When it was made, the group, working directory, time limit, fixtures, predecessors and command of each test were those of CTest, and they were checked against CTest's own lists (DECISIONS items 53 and 59).
+- The table holds 208 tests in the default build, 222 with `AMHD_MPI=1`, 127 without the solar part and 201 in a Debug build. The groups `parallel` and `parallel-mpi` were added in step MP4 of the parallelization proposal ([Section 7.13](#713-the-groups-parallel-and-parallel-mpi)). The other 199 are those of the former CMake build: when the table was made, the group, working directory, time limit, fixtures, predecessors and command of each test were those of CTest, and they were checked against CTest's own lists (DECISIONS items 53 and 59).
 - The table defines no test, row, gate or inventory. The test programs write their rows, and `amhd-receipt` judges a group against `tests/expected/` ([Section 7.2](#72-begin-and-receipt-fixtures)).
 - The table also names the tiers of the AMPS nightly routine: which groups and tests run, in which steps ([Section 7.12](#712-the-nightly-tiers)). A tier line selects tests; it defines none.
 - A new or changed test is made in the test program and in the table ([Section 8.4](#84-adding-verification-rows)).
@@ -2261,16 +2265,16 @@ $BUILD.amps --build $BUILD --test meridian.kernel --output-on-failure
 | `--source DIR` | The library. Default: the line `library:` of the build's record. |
 | `--table FILE` | Default: `<source>/tests/test_table.txt`. |
 | `--record FILE` | The build's record. Default: `<build>/identity/build_config.txt`. |
-| `--set NAME=VALUE` | Gives a variable of the table another value. The table declares `make` (default `make`), `nm` (default `nm`) and `campaign_cores` (default `0`: the processors of the cap campaign, [Section 12.12](#1212-verification-the-group-solar)). A name that the table does not declare is refused. May be repeated. |
+| `--set NAME=VALUE` | Gives a variable of the table another value. The table declares `make` (default `make`), `nm` (default `nm`), `campaign_cores` (default `0`: the processors of the cap campaign, [Section 12.12](#1212-verification-the-group-solar)) and `launcher` (default `mpirun`: the program that starts several processes, [Section 7.13](#713-the-groups-parallel-and-parallel-mpi)). A name that the table does not declare is refused. May be repeated. |
 | `--group NAME` | Selects every test of this group. The name is exact; it is not a pattern (as it was with `ctest -L`). May be repeated. |
 | `--test NAME` | Selects this test. May be repeated. Without `--group`, `--test` and `--tier` every test is selected. |
 | `--tier NAME` | Runs the steps of this tier of the table one after another ([Section 7.12](#712-the-nightly-tiers)). Not together with `--group` or `--test`. |
-| `--jobs N` | Runs up to N tests at a time. Default 1. |
+| `--jobs N` | Runs up to N tests at a time. Default 1. A test with the key `processes` counts as that many tests. |
 | `--out DIR` | Where the run directory is made. Default: `<build>/runner`. |
 | `--results FILE` | Writes the rows that the AMPS nightly routine reads into FILE, when the run has ended ([Section 7.12](#712-the-nightly-tiers)). The file must not exist; it is never replaced. |
 | `--results-label NAME` | Puts `NAME/` in front of every test name of the file of `--results`. Only with `--results`. |
 | `--output-on-failure` | Prints the end of the log of a test that did not pass. |
-| `--list`, `--list-json` | Print the selected tests and run nothing: in the form of `ctest -N`, or with every property as JSON. With `--tier`, a line `Step <name>:` stands before the tests of each step, and the JSON names the tier and the step of each test. Without `--tier` the output is that of step N2, byte for byte. |
+| `--list`, `--list-json` | Print the selected tests and run nothing: in the form of `ctest -N`, or with every property as JSON. With `--tier`, a line `Step <name>:` stands before the tests of each step, and the JSON names the tier and the step of each test. Without `--tier` the form is that of step N2; since step MP4 the JSON also has the property `processes` of each test. |
 
 **How a test is run.** Each rule is the one CTest applied to the same property, so that the runner reproduces the results of the CMake build.
 
@@ -2282,9 +2286,10 @@ $BUILD.amps --build $BUILD --test meridian.kernel --output-on-failure
 | `sets-up`, `needs`, `cleans-up` | `FIXTURES_SETUP`, `FIXTURES_REQUIRED`, `FIXTURES_CLEANUP` | A test that needs a fixture brings the tests that set it up and clean it up into the run. It starts only after every setup test has passed; if one did not pass, the test is `NOT RUN`. A cleanup test starts after every test that sets up or needs the fixture has ended, and it always runs. |
 | `after` | `DEPENDS` | The test starts after the named tests have ended, whatever their result. |
 | `alone` | `RUN_SERIAL` | The test runs while no other test runs. |
+| `processes` | `PROCESSORS` | How many of the places of `--jobs` the test takes while it runs, from 1 to 1024; default 1. It starts when so many are free. A test that needs more than `--jobs` starts when nothing else runs, and nothing starts beside it. While a ready test waits for places, no test behind it in the table is started; this last rule is the runner's own, not CTest's. A ready test with `alone` goes first, also before a waiting one. The runner counts only; it does not check how many processes the test starts. |
 | `exit` | none: CTest requires 0 | The exit status the test must end with. Default 0. `any`: the status is not judged. |
 | `output-has` | `PASS_REGULAR_EXPRESSION` | A text that the output must hold. It is a plain text, not a pattern. |
-| `only`, `[condition]` | `if()` in the former CMake files | The test, or the line, exists only in a build for which the condition holds. The conditions use the build's record: `solar`, `build_type`, `sanitize`. |
+| `only`, `[condition]` | `if()` in the former CMake files | The test, or the line, exists only in a build for which the condition holds. The conditions use the build's record: `solar`, `build_type`, `sanitize`, `mpi`. |
 | `directory`, before the first test | `file(MAKE_DIRECTORY ...)` when a build is configured | A directory that the tests write into. The runner makes it, with its parents, before it starts the first test of a run. It must lie below the build directory. The runner makes none when it only lists. |
 
 The table names three such directories, all of the reference programs: `reference/reference_runs`, `reference/cylindrical/cylindrical_runs` and, only in a build with the solar part, `reference/radial/radial_test_scratch`. A make build does not have them; the CMake build made them when it configured a build.
@@ -2329,7 +2334,7 @@ The shell scripts differ from the former CMake scripts in these points. The head
 - *`check_sources.sh` writes the problems of one file on one line.* The CMake script writes the second and later problems on lines of their own.
 - *`check_reader_independence.sh` also takes a program name without a path for `nm`* and looks it up in `PATH`.
 
-Two tests are judged by their output alone, in the table as they were under CTest: `amhd_reference.piston_refuses_short_domain` and `amhd_reference.piston_refuses_overwrite` have `exit any`. Fourteen tests have no time limit of their own (`limit none`): the `begin` and `receipt` tests of six groups, `general.receipt_self_test` and `general.no_amps_placeholders`.
+Two tests are judged by their output alone, in the table as they were under CTest: `amhd_reference.piston_refuses_short_domain` and `amhd_reference.piston_refuses_overwrite` have `exit any`. Eighteen tests have no time limit of their own (`limit none`): the `begin` and `receipt` tests of eight groups, `general.receipt_self_test` and `general.no_amps_placeholders`.
 
 **Failure behaviour.** Nothing is guessed. The runner stops with status 2, before any test is started, for an unknown key, an unknown name in braces or in a condition, a test named twice, a key given twice, a fixture that no test sets up or cleans up, a predecessor that the table does not hold, a `directory` line that names a place outside the build tree, a directory of such a line that cannot be made, and a wrong `tier` line ([Section 7.12](#712-the-nightly-tiers)). A program or working directory that does not exist is a `FAILED` test, never a pass. On an interrupt, a termination or a hang-up signal the running tests are stopped, no test is started any more (with `--tier`, the tests of the later steps are `NOT RUN`), the records and the file of `--results` are written and the status is 1. A signal that was ignored when the runner was started stays ignored.
 
@@ -2496,6 +2501,52 @@ sh test/srcAxisymmetricMHD/nightly.sh /a/new/directory 4      # what the nightly
 - *The Table test:* see DECISIONS item 62 for its stage-by-stage trial.
 
 **What it is not.** A night's rows are development evidence, as the runs of [Section 7.11](#711-the-tests-as-an-amps-test-application) are. They give no receipt of record and qualify nothing. The tier lines and the script change no test, row, gate, threshold or inventory.
+
+### 7.13 The groups `parallel` and `parallel-mpi`
+
+**EXPERIMENTAL.** The two groups test one statement: a mesh that is cut into pieces gives the state of the solver in one piece, bit for bit ([Section 11.5](#115-amps_mhdmeridian_solverhpp-the-update)). `parallel` holds all pieces in one process. `parallel-mpi` puts them on 1 to 4 MPI processes, and compares the program `amhd-run` on several processes with the same program on one. Step MP4 of [PARALLELIZATION_PROPOSAL_v1.md](PARALLELIZATION_PROPOSAL_v1.md) added them. Every row, with its gate, its case, its grids and its witness, is defined in [PARALLEL_TEST_PROPOSAL_v1.md](PARALLEL_TEST_PROPOSAL_v1.md), which the owner approved before the programs were written (DECISIONS items 82 and 83). Seven changes, PT-08 to PT-14, followed after the first runs and are defined in DECISIONS items 84 and 85. The groups have 67 and 74 rows. These records are the authority; this section only says how to use the groups.
+
+**What they are not.** They say nothing about the physics: they compare the solver with itself, and the groups `meridian` and `solar` judge the solver in one piece. They are in no tier of the nightly routine. Runs on several pieces or processes stay development evidence.
+
+**Run.** Both groups need the solar part; `parallel-mpi` also needs `AMHD_MPI=1`.
+
+```bash
+make -f src/models/axisymmetric_mhd/makefile AMHD_BUILD=$BUILD AMHD_MPI=1 -j 4
+$BUILD.amps --build $BUILD --group parallel --jobs 4 --output-on-failure
+$BUILD.amps --build $BUILD --group parallel-mpi --jobs 4 --output-on-failure
+```
+
+`--jobs` counts processes: a test on four processes takes four places. The tests start their processes with `mpirun -np N --bind-to none`. `--set launcher=NAME` names another program; it must understand these options of Open MPI.
+
+| Test | Program | Rows |
+|---|---|---|
+| `parallel.geometry` | `amhd-test-parallel` | `window.geometry`, `layout.*` |
+| `parallel.equality` | the same | `fields.identical.*`, `masks.identical.*`, `counters.identical.*`, `bookkeeping.*`, `ledger.*` |
+| `parallel.situations` | the same | `options.global_index`, `partition.*` |
+| `parallel.failures` | the same | `rejection.global`, `error.identity` |
+| `parallel.restart` | the same | `restart.*` |
+| `parallel.flux` | the same | `seam.flux_ct.initial`, `seam.flux_ct.drift` |
+| `parallel.seams` | `amhd-test-parallel-seams` | `seam.copies`, `seam.trace`, `seam.flux_ct.stokes`, `fault.*` |
+| `parallel-mpi.np1` to `.np4` | `amhd-test-parallel-mpi` | `mpi.npN.*`, for the number N of processes |
+| `parallel-mpi.np4-situations` | the same | `mpi.np4.partition.*`, `mpi.np4.series` |
+| `parallel-mpi.np4-faults` | the same | `mpi.np4.fault.*` |
+| `parallel-mpi.np4-seams` | `amhd-test-parallel-seams-mpi` | `mpi.np4.seam_trace`, `mpi.np4.stokes` |
+| `parallel-mpi.run` | `amhd-test-parallel-run` | `mpi.run.*` |
+| `parallel-mpi.scaling-np1` to `.scaling-np4` | `amhd-test-parallel-mpi` | `mpi.scaling.npN`: steps per second, no gate. They run alone; on a busy machine the numbers mean nothing. |
+
+**How a row is read.**
+
+- The measured value of an equality row is the number of values that differ. The gate is 0. The field `compared` says how many values were compared, and `max_location` names the first difference: the case, the grid, the step, the array and its index.
+- A row with several limits gives the largest ratio of a value to its own limit. The gate is 1.
+- `ERROR` means that nothing was compared, that the mesh was not cut as asked, or that the case did not do what it is named for. An example: no attempt was rejected in a case of rejected attempts.
+- The rows of one walk through a case are judged together, so they give the same `elapsed_s`.
+- On several processes each process compares what it holds. The numbers are added by messages of the test program itself, not of the group under test. The root writes the rows. An exception on one process ends all of them; the rows are then missing, and the receipt fails. A process that waits for ever is ended by the time limit of the test.
+
+**What the programs look at.** All rows but those of `parallel.seams` and `parallel-mpi.np4-seams` use the public interface of the library. These two need the arrays of the pieces, which the library does not give out: `tests/test_parallel_seams.cpp` compiles `src/meridian_solver.cpp` into itself. It tests the same source, but not the same object file as the library. The fault rows change nothing in the solver. They put an object of their own before the exchange between the pieces, or before the group of processes. The object passes every call on and disturbs one thing.
+
+**What stays behind.** `mpi.np4.series` leaves its directories below `artifacts/series-*` in the directory of the group, and `parallel-mpi.run` the outputs of its runs. Nothing is removed. The first takes the write permission from a directory to make a write fail; for the superuser that has no effect, and the row is then `ERROR`.
+
+**By hand.** Each program has `--only PART` for the parts of the table above; without `--group-dir` it writes nothing and stops. Under the sanitizers (`AMHD_BUILD_TYPE=Debug AMHD_SANITIZE=1 AMHD_MPI=1`) set `ASAN_OPTIONS=detect_leaks=0` for the programs of `parallel-mpi`: Open MPI reports leaks of its own.
 
 ---
 

@@ -1,0 +1,107 @@
+# Independent expected inventory for the test group 'parallel-mpi': the
+# two-dimensional solver and amhd-run on several MPI processes.  The group
+# exists only in a build with AMHD_MPI=1.
+# Format: <row-name> <required status>  |  prefix <row-prefix> DIAGNOSTIC
+# STATE: approved by the owner on 30 December 2026 (DECISIONS.md item 83), before
+# any test program of this group existed.  The rows are those of the draft of the
+# same day, and mpi.np4.partition.lower_wall and mpi.np4.series, which the owner
+# approved on 31 December 2026 (items 84 and 85), after the first runs.  Written
+# from Section 5
+# of PARALLELIZATION_PROPOSAL_v1.md (decision PA-11) before any test program of
+# this group existed.  The rows, their gates and their cases are defined in
+# PARALLEL_TEST_PROPOSAL_v1.md.  The development checks of step MP3 had
+# compared most of the same quantities before (DECISIONS.md item 80).
+# The group is EXPERIMENTAL and has no part in the qualification of stage A or
+# stage B.  The receipt fails on any missing, duplicated, unexpected, stale,
+# rebuilt or differently-classified row.
+#
+# --- on 1 process ---
+mpi.np1.group PASS
+mpi.np1.fields PASS
+mpi.np1.masks PASS
+mpi.np1.counters PASS
+mpi.np1.bookkeeping PASS
+mpi.np1.ledger_closure PASS
+mpi.np1.side_totals PASS
+mpi.np1.ledger_digits PASS
+mpi.np1.flux_ct PASS
+mpi.np1.rejection PASS
+mpi.np1.error PASS
+mpi.np1.restart PASS
+mpi.np1.restart_closure PASS
+#
+# --- on 2 processes ---
+mpi.np2.group PASS
+mpi.np2.fields PASS
+mpi.np2.masks PASS
+mpi.np2.counters PASS
+mpi.np2.bookkeeping PASS
+mpi.np2.ledger_closure PASS
+mpi.np2.side_totals PASS
+mpi.np2.ledger_digits PASS
+mpi.np2.seam_copies PASS
+mpi.np2.flux_ct PASS
+mpi.np2.rejection PASS
+mpi.np2.error PASS
+mpi.np2.arguments PASS
+mpi.np2.restart PASS
+mpi.np2.restart_closure PASS
+#
+# --- on 3 processes ---
+mpi.np3.group PASS
+mpi.np3.fields PASS
+mpi.np3.masks PASS
+mpi.np3.counters PASS
+mpi.np3.bookkeeping PASS
+mpi.np3.ledger_closure PASS
+mpi.np3.side_totals PASS
+mpi.np3.ledger_digits PASS
+mpi.np3.seam_copies PASS
+mpi.np3.flux_ct PASS
+mpi.np3.rejection PASS
+mpi.np3.error PASS
+mpi.np3.arguments PASS
+mpi.np3.restart PASS
+mpi.np3.restart_closure PASS
+#
+# --- on 4 processes ---
+mpi.np4.group PASS
+mpi.np4.fields PASS
+mpi.np4.masks PASS
+mpi.np4.counters PASS
+mpi.np4.bookkeeping PASS
+mpi.np4.ledger_closure PASS
+mpi.np4.side_totals PASS
+mpi.np4.ledger_digits PASS
+mpi.np4.seam_copies PASS
+mpi.np4.flux_ct PASS
+mpi.np4.rejection PASS
+mpi.np4.error PASS
+mpi.np4.arguments PASS
+mpi.np4.restart PASS
+mpi.np4.restart_closure PASS
+#
+# --- four processes: cuts through the pole, the driver and the shock; the ghost cells ---
+mpi.np4.partition.pole PASS
+mpi.np4.partition.driver_seam PASS
+mpi.np4.partition.lower_wall PASS
+mpi.np4.partition.shock_seam PASS
+mpi.np4.series PASS
+mpi.np4.seam_trace PASS
+mpi.np4.stokes PASS
+#
+# --- fault controls: the row passes when the planted defect is detected ---
+mpi.np4.fault.message_lost PASS
+mpi.np4.fault.wrong_partner PASS
+mpi.np4.fault.agreement_misses_process PASS
+#
+# --- amhd-run on four processes against amhd-run on one ---
+mpi.run.ring PASS
+mpi.run.cap PASS
+mpi.run.restart PASS
+mpi.run.labels PASS
+mpi.run.refusals PASS
+mpi.run.failure PASS
+#
+# --- speed, without a vote ---
+prefix mpi.scaling. DIAGNOSTIC

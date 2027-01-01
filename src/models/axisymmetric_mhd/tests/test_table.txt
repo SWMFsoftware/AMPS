@@ -54,6 +54,13 @@
 #                              these fixtures, and always (FIXTURES_CLEANUP)
 #     after <test> ...         it starts after these tests have ended (DEPENDS)
 #     alone yes                it runs while no other test runs (RUN_SERIAL)
+#     processes <number>       it takes this many places of --jobs while it
+#                              runs, 1 to 1024; 1 when the line is absent
+#                              (PROCESSORS).  It starts when so many places
+#                              are free or, when the number is larger than
+#                              --jobs, when nothing else runs.  While it waits
+#                              for places, no test behind it in this table is
+#                              started, except one with `alone yes`
 #     exit <status>|any        the exit status it must end with; 0 when the
 #                              line is absent; any: not judged
 #     output-has <text>        a text its output must hold; the text is the
@@ -103,6 +110,10 @@ variable nm nm
 # stage B script sets it (tests/run_stage_b.sh, AMHD_CAMPAIGN_CORES).  The
 # default is the one the CMake option AMHD_CAP_CAMPAIGN_CORES had.
 variable campaign_cores 0
+# The program that starts several processes, for the group parallel-mpi.  The
+# options that the tests give it are those of Open MPI: -np for the number, and
+# --bind-to none, without which two tests at a time share the same cores.
+variable launcher mpirun
 
 # The directories that the tests of the reference programs write into, as
 # the CMakeLists.txt files of reference/ made them until DECISIONS.md item 59.
@@ -1842,3 +1853,245 @@ test archive.source_hygiene
   dir {build}/archive
   limit 600
   run /bin/sh {source}/archive/tests/check_sources.sh {source}/archive
+
+# ---------------------------------------------------------------------------
+# group parallel: 9 tests.  The two-dimensional solver on a mesh that is cut
+# into pieces inside one process, against the solver in one piece
+# (PARALLEL_TEST_PROPOSAL_v1.md, Section 4; DECISIONS.md items 83 to 85).  In no tier.
+# ---------------------------------------------------------------------------
+test parallel.begin
+  group parallel
+  dir {build}
+  limit none
+  only solar=1
+  sets-up amhd_parallel
+  run {build}/amhd-receipt --begin --group-dir {build}/results/parallel/current
+
+test parallel.receipt
+  group parallel
+  dir {build}
+  limit none
+  only solar=1
+  cleans-up amhd_parallel
+  run {build}/amhd-receipt --check --group-dir {build}/results/parallel/current
+  args --expected {source}/tests/expected/parallel.txt
+
+test parallel.geometry
+  group parallel
+  dir {build}
+  limit 1800
+  only solar=1
+  needs amhd_parallel
+  run {build}/amhd-test-parallel --group-dir {build}/results/parallel/current --group parallel
+  args --test-name geometry --only geometry
+
+test parallel.equality
+  group parallel
+  dir {build}
+  limit 3600
+  only solar=1
+  needs amhd_parallel
+  run {build}/amhd-test-parallel --group-dir {build}/results/parallel/current --group parallel
+  args --test-name equality --only equality
+
+test parallel.situations
+  group parallel
+  dir {build}
+  limit 3600
+  only solar=1
+  needs amhd_parallel
+  run {build}/amhd-test-parallel --group-dir {build}/results/parallel/current --group parallel
+  args --test-name situations --only situations
+
+test parallel.failures
+  group parallel
+  dir {build}
+  limit 1800
+  only solar=1
+  needs amhd_parallel
+  run {build}/amhd-test-parallel --group-dir {build}/results/parallel/current --group parallel
+  args --test-name failures --only failures
+
+test parallel.restart
+  group parallel
+  dir {build}
+  limit 3600
+  only solar=1
+  needs amhd_parallel
+  run {build}/amhd-test-parallel --group-dir {build}/results/parallel/current --group parallel
+  args --test-name restart --only restart
+
+test parallel.flux
+  group parallel
+  dir {build}
+  limit 1800
+  only solar=1
+  needs amhd_parallel
+  run {build}/amhd-test-parallel --group-dir {build}/results/parallel/current --group parallel
+  args --test-name flux --only flux
+
+test parallel.seams
+  group parallel
+  dir {build}
+  limit 1800
+  only solar=1
+  needs amhd_parallel
+  run {build}/amhd-test-parallel-seams --group-dir {build}/results/parallel/current --group parallel
+  args --test-name seams
+
+# ---------------------------------------------------------------------------
+# group parallel-mpi: 14 tests, only in a build with AMHD_MPI=1.  The same
+# solver on 1 to 4 processes, and amhd-run on several (Section 5 of the same
+# document).  In no tier.
+# ---------------------------------------------------------------------------
+test parallel-mpi.begin
+  group parallel-mpi
+  dir {build}
+  limit none
+  only solar=1 mpi=1
+  sets-up amhd_parallel-mpi
+  run {build}/amhd-receipt --begin --group-dir {build}/results/parallel-mpi/current
+
+test parallel-mpi.receipt
+  group parallel-mpi
+  dir {build}
+  limit none
+  only solar=1 mpi=1
+  cleans-up amhd_parallel-mpi
+  run {build}/amhd-receipt --check --group-dir {build}/results/parallel-mpi/current
+  args --expected {source}/tests/expected/parallel-mpi.txt
+
+test parallel-mpi.np1
+  group parallel-mpi
+  dir {build}
+  limit 3600
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 1
+  run {launcher} -np 1 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name np1 --only common
+
+test parallel-mpi.np2
+  group parallel-mpi
+  dir {build}
+  limit 3600
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 2
+  run {launcher} -np 2 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name np2 --only common
+
+test parallel-mpi.np3
+  group parallel-mpi
+  dir {build}
+  limit 3600
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 3
+  run {launcher} -np 3 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name np3 --only common
+
+test parallel-mpi.np4
+  group parallel-mpi
+  dir {build}
+  limit 3600
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 4
+  run {launcher} -np 4 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name np4 --only common
+
+test parallel-mpi.np4-situations
+  group parallel-mpi
+  dir {build}
+  limit 1800
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 4
+  run {launcher} -np 4 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name np4-situations --only situations
+
+test parallel-mpi.np4-faults
+  group parallel-mpi
+  dir {build}
+  limit 1800
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 4
+  run {launcher} -np 4 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name np4-faults --only faults
+
+test parallel-mpi.np4-seams
+  group parallel-mpi
+  dir {build}
+  limit 1800
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 4
+  run {launcher} -np 4 --bind-to none {build}/amhd-test-parallel-seams-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name np4-seams
+
+test parallel-mpi.run
+  group parallel-mpi
+  dir {build}
+  limit 3600
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  processes 4
+  run {build}/amhd-test-parallel-run --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name run --run {build}/amhd-run --launcher {launcher} --examples {source}/examples
+
+test parallel-mpi.scaling-np1
+  group parallel-mpi
+  dir {build}
+  limit 1800
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  alone yes
+  processes 1
+  run {launcher} -np 1 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name scaling-np1 --only scaling
+
+test parallel-mpi.scaling-np2
+  group parallel-mpi
+  dir {build}
+  limit 1800
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  alone yes
+  processes 2
+  run {launcher} -np 2 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name scaling-np2 --only scaling
+
+test parallel-mpi.scaling-np3
+  group parallel-mpi
+  dir {build}
+  limit 1800
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  alone yes
+  processes 3
+  run {launcher} -np 3 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name scaling-np3 --only scaling
+
+test parallel-mpi.scaling-np4
+  group parallel-mpi
+  dir {build}
+  limit 1800
+  only solar=1 mpi=1
+  needs amhd_parallel-mpi
+  alone yes
+  processes 4
+  run {launcher} -np 4 --bind-to none {build}/amhd-test-parallel-mpi
+  args --group-dir {build}/results/parallel-mpi/current --group parallel-mpi
+  args --test-name scaling-np4 --only scaling
